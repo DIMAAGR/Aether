@@ -1,21 +1,39 @@
 //! Adaptação na carga do TPIDR_EL0 para artefatos auditados.
 //! A imagem de entrada fica imutável. Os stubs ARM64 são publicados uma vez em RX.
+//!
+//! QGK: o Gate In resolve a estratégia e seus literais ([`strategy::Plan`]); o
+//! acoplamento da sessão instancia a célula TLV da thread ([`in_session`]); a
+//! execução segue o código especializado de cada sítio; a saída da sessão
+//! restaura a célula anterior.
 use crate::shared::algorithms::digest::sha256_hex;
-use std::{cell::Cell, io, ops::Range};
+use std::{io, ops::Range};
 
+mod encoding;
+mod strategy;
+#[cfg(feature = "tls-variants")]
+mod variants;
+
+pub use strategy::Strategy;
+#[cfg(feature = "tls-variants")]
+pub use variants::{Component, measure_component};
+
+use encoding::{NOP, branch};
+use strategy::{MRS, MSR, Plan, Site};
+
+std::arch::global_asm!(include_str!("cell.S"));
 std::arch::global_asm!(include_str!("slot.S"));
 unsafe extern "C" {
     fn aether_tls_slot_bridge();
+    // Definida em cell.S. AAPCS64; devolve a célula da thread chamadora.
+    fn aether_current_tls_cell() -> *mut usize;
     fn aether_linux_svc_bridge();
 }
 
-thread_local! { static GUEST_TP: Cell<usize> = const { Cell::new(0) }; }
-
-// SAFETY: símbolo privado do backend no binário final, usado pelo slot.S.
-// A célula vive nesta thread e só é usada durante a chamada síncrona.
-#[unsafe(no_mangle)]
-extern "C" fn aether_current_tls_cell() -> *mut usize {
-    GUEST_TP.with(Cell::as_ptr)
+/// Célula da thread chamadora. O primeiro acesso instancia o bloco TLV.
+fn cell() -> *mut usize {
+    // SAFETY: função sem argumentos de cell.S. O ponteiro devolvido vale
+    // enquanto a thread existir e só é usado por ela.
+    unsafe { aether_current_tls_cell() }
 }
 
 pub(crate) struct Adapted {
@@ -24,24 +42,14 @@ pub(crate) struct Adapted {
     pub sites: usize,
 }
 
-const MRS: u32 = 0xd53bd040;
-const MSR: u32 = 0xd51bd040;
-const STUB_BYTES: usize = 40;
-const NOP: u32 = 0xd503201f;
 const LINKER: &str = "3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790";
-const HOT: &str = "9fee74734da57c6d60f67f735b21a69edd6586e0a1b29ac2cd80c635a8192593";
+const LINKER_SITES: &str = "cb086e7ba6ae6070343fbbe01d56644fef2c5a656539b0e54a53fa8cd2eab2ad";
+const HOT: &str = "f06030745444e452989bc3f1c8984357ae2fb6715a3d2c1b716322b6e54b6593";
 const WINDOW: &str = "3f454d526e6b96bd4b84e4fc19695042e16d73fa0d442b8d5f302964ff302b06";
 
-fn branch(from: usize, to: usize) -> io::Result<u32> {
-    let delta = (to as i128) - (from as i128);
-    if delta % 4 != 0 || !(-(1 << 27)..(1 << 27)).contains(&delta) {
-        return Err(io::Error::other("destino de B fora do alcance"));
-    }
-    Ok(0x14000000 | (delta as u32 >> 2 & 0x03ff_ffff))
-}
-
-// Salva x16/LR, resolve a célula Darwin e efetua a única operação convidada.
-// O destino pode ser o próprio LR. Nenhuma instrução do stub altera NZCV.
+// Referência da AET-014. Salva x16/LR, resolve a célula Darwin e efetua a única
+// operação convidada. O destino pode ser o próprio LR. Nenhuma instrução do
+// stub altera NZCV.
 fn stub(op: u32, pc: usize, resume: usize) -> io::Result<Vec<u8>> {
     let reg = op & 31;
     let read = op & !31 == MRS;
@@ -73,17 +81,23 @@ fn stub(op: u32, pc: usize, resume: usize) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Adapta o artefato com a estratégia de produção.
 pub(crate) fn prepare(file: &[u8], tail: usize) -> io::Result<Adapted> {
-    let identity = sha256_hex(file);
-    let (text, expected_sites): (Range<usize>, Option<&str>) = match identity.as_str() {
-        LINKER => (
-            0x4c000..0x15f908,
-            Some("cb086e7ba6ae6070343fbbe01d56644fef2c5a656539b0e54a53fa8cd2eab2ad"),
-        ),
+    prepare_with(Strategy::PRODUCTION, file, tail)
+}
+
+pub(crate) fn prepare_with(strategy: Strategy, file: &[u8], tail: usize) -> io::Result<Adapted> {
+    adapt(&sha256_hex(file), strategy, file, tail)
+}
+
+// Uma única identificação SHA-256 por imagem decide o perfil admitido.
+fn adapt(identity: &str, strategy: Strategy, file: &[u8], tail: usize) -> io::Result<Adapted> {
+    let (text, expected_sites): (Range<usize>, Option<&str>) = match identity {
+        LINKER => (0x4c000..0x15f908, Some(LINKER_SITES)),
         WINDOW | HOT => (0..file.len(), None), // Assembly próprio, só instruções.
         _ => return Err(io::Error::other("imagem fora do inventário TLS")),
     };
-    encode(file, text, tail, expected_sites)
+    encode(file, text, tail, expected_sites, &Plan::resolve(strategy)?)
 }
 
 fn encode(
@@ -91,6 +105,7 @@ fn encode(
     text: Range<usize>,
     tail: usize,
     expected_sites: Option<&str>,
+    plan: &Plan,
 ) -> io::Result<Adapted> {
     if text.end > file.len()
         || text.end > tail
@@ -102,77 +117,158 @@ fn encode(
     }
     // Nos perfis admitidos os offsets de .text coincidem com os endereços virtuais.
     let mut output = file.to_vec();
-    let mut stubs = Vec::new();
-    let mut inventory = Vec::new();
-    for pc in text.step_by(4) {
-        let op = u32::from_le_bytes(file[pc..pc + 4].try_into().unwrap());
+    // Área auxiliar dimensionada para o inventário conhecido do linker auditado.
+    let mut stubs = Vec::with_capacity(if expected_sites.is_some() {
+        48 << 10
+    } else {
+        4 << 10
+    });
+    stubs.extend(plan.pool());
+    let pool = tail;
+    let mut inventory = Vec::with_capacity(8 << 10);
+    let mut sites = 0;
+    let words = file[text.clone()]
+        .chunks_exact(4)
+        .map(|w| u32::from_le_bytes(w.try_into().unwrap()));
+    for (pc, op) in text.clone().step_by(4).zip(words) {
         if !matches!(op & !31, MRS | MSR) {
             continue;
         }
         inventory.extend((pc as u32).to_le_bytes());
         inventory.extend(op.to_le_bytes());
+        sites += 1;
         let location = tail
             .checked_add(stubs.len())
             .ok_or_else(|| io::Error::other("offset TLS inválido"))?;
-        location
-            .checked_add(STUB_BYTES)
-            .ok_or_else(|| io::Error::other("fim do stub inválido"))?;
-        stubs.extend(stub(op, location, pc + 4)?);
-        output[pc..pc + 4].copy_from_slice(&branch(pc, location)?.to_le_bytes());
+        let word = match plan.site(op, pc, location, pool)? {
+            Site::Rewrite(word) => word,
+            Site::Stub(code) => {
+                stubs.extend(code);
+                branch(pc, location)?
+            }
+            Site::Code(code) => {
+                stubs.extend(code.bytes());
+                branch(pc, location)?
+            }
+        };
+        output[pc..pc + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    // A área termina alinhada em 8 bytes: quem acrescentar trechos com
+    // literais de 64 bits depois dela os mantém alinhados.
+    while stubs.len() % 8 != 0 {
+        stubs.extend(NOP.to_le_bytes());
     }
     if expected_sites.is_some_and(|expected| expected != sha256_hex(&inventory)) {
         return Err(io::Error::other("sítios TLS divergem do inventário LLVM"));
     }
     Ok(Adapted {
         file: output,
-        sites: stubs.len() / STUB_BYTES,
+        sites,
         stubs,
     })
 }
 
+/// Janela própria publicada em RX com a estratégia pedida.
+struct Window {
+    memory: super::memory::Reservation,
+}
+
+impl Window {
+    fn publish(strategy: Strategy, bytes: &[u8]) -> io::Result<Window> {
+        use super::memory::{Protection, Reservation, page_size};
+        let identity = sha256_hex(bytes);
+        if !matches!(identity.as_str(), WINDOW | HOT) {
+            return Err(io::Error::other("janela ARM64 desconhecida"));
+        }
+        let page = page_size();
+        let adapted = adapt(&identity, strategy, bytes, page)?;
+        let mut memory = Reservation::new(2 * page)?;
+        memory.load(0..page, 0, &adapted.file, Protection::ReadExecute)?;
+        memory.load(
+            page..2 * page,
+            page,
+            &adapted.stubs,
+            Protection::ReadExecute,
+        )?;
+        let regions = memory.regions()?;
+        if regions.is_empty()
+            || regions
+                .iter()
+                .any(|r| !r.protection.execute || r.protection.write)
+        {
+            return Err(io::Error::other("janela de TLS sem proteção RX"));
+        }
+        Ok(Window { memory })
+    }
+
+    fn entry(&self) -> *const u8 {
+        self.memory.base() as *const u8
+    }
+}
+
 /// Mantém a imagem própria viva até o fim de todos os callbacks da medição.
 pub(crate) fn measure_window<T>(bytes: &[u8], run: impl FnOnce(*const u8) -> T) -> io::Result<T> {
-    use super::memory::{Protection, Reservation, page_size};
-    if !matches!(sha256_hex(bytes).as_str(), WINDOW | HOT) {
-        return Err(io::Error::other("janela ARM64 desconhecida"));
-    }
-    let page = page_size();
-    let adapted = prepare(bytes, page)?;
-    let mut memory = Reservation::new(2 * page)?;
-    memory.load(0..page, 0, &adapted.file, Protection::ReadExecute)?;
-    memory.load(
-        page..2 * page,
-        page,
-        &adapted.stubs,
-        Protection::ReadExecute,
-    )?;
-    let regions = memory.regions()?;
-    if regions.is_empty()
-        || regions
-            .iter()
-            .any(|r| !r.protection.execute || r.protection.write)
-    {
-        return Err(io::Error::other("janela de TLS sem proteção RX"));
-    }
-    let result = in_session(|| run(memory.base() as *const u8));
-    memory.release()?;
+    measure_window_with(Strategy::PRODUCTION, bytes, run)
+}
+
+pub(crate) fn measure_window_with<T>(
+    strategy: Strategy,
+    bytes: &[u8],
+    run: impl FnOnce(*const u8) -> T,
+) -> io::Result<T> {
+    let window = Window::publish(strategy, bytes)?;
+    let result = in_session(|| run(window.entry()));
+    window.memory.release()?;
     Ok(result)
 }
 
-pub(crate) fn current_cell() -> usize {
-    aether_current_tls_cell() as usize
+/// Executa `run` em `threads` threads, cada uma acoplada à própria sessão.
+/// A janela é liberada depois que todas terminam.
+pub(crate) fn measure_window_threads<T: Send>(
+    strategy: Strategy,
+    bytes: &[u8],
+    threads: usize,
+    run: impl Fn(usize, *const u8) -> T + Sync,
+) -> io::Result<Vec<T>> {
+    let window = Window::publish(strategy, bytes)?;
+    let entry = window.entry() as usize;
+    let results = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|index| {
+                let run = &run;
+                scope.spawn(move || in_session(|| run(index, entry as *const u8)))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("thread da medição"))
+            .collect()
+    });
+    window.memory.release()?;
+    Ok(results)
 }
 
-struct Restore(usize);
+pub(crate) fn current_cell() -> usize {
+    cell() as usize
+}
+
+struct Restore(*mut usize, usize);
 impl Drop for Restore {
     fn drop(&mut self) {
-        GUEST_TP.set(self.0);
+        // SAFETY: célula TLV desta thread, obtida no acoplamento da mesma sessão.
+        unsafe { self.0.write(self.1) }
     }
 }
 
-// Uma nova sessão na mesma thread não herda ponteiros de uma imagem liberada.
+/// Acopla a thread a uma sessão. O primeiro acesso à célula instancia o bloco
+/// TLV da imagem, de modo que os stubs só percorrem o caminho rápido do thunk.
+/// Uma nova sessão na mesma thread não herda ponteiros de uma imagem liberada.
 pub(crate) fn in_session<T>(f: impl FnOnce() -> T) -> T {
-    let _restore = Restore(GUEST_TP.replace(0));
+    let cell = cell();
+    // SAFETY: célula TLV desta thread; nenhuma outra thread a acessa.
+    let _restore = Restore(cell, unsafe { cell.replace(0) });
+    #[cfg(feature = "tls-variants")]
+    variants::couple(cell);
     f()
 }
 
@@ -209,97 +305,4 @@ pub(crate) fn add_linux_gates(original: &[u8], code: &mut Adapted, tail: usize) 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::platform::memory::{Protection, Reservation, page_size};
-    std::arch::global_asm!(include_str!("check.S"));
-    unsafe extern "C" {
-        fn aether_tls_check() -> usize;
-        static aether_tls_check_end: u8;
-        fn aether_tls_snapshot(before: *mut u64, after: *mut u64);
-        static aether_tls_snapshot_end: u8;
-    }
-
-    #[test]
-    fn preserves_live_registers_and_resets_nested_session() {
-        let start = aether_tls_check as *const () as usize;
-        let len = (&raw const aether_tls_check_end as usize) - start;
-        assert!((4..256).contains(&len));
-        // SAFETY: os dois símbolos delimitam a função própria em check.S.
-        let bytes = unsafe { std::slice::from_raw_parts(start as *const u8, len) };
-        let page = page_size();
-        let adapted = encode(bytes, 0..len, page, None).unwrap();
-        let mut image = Reservation::new(2 * page).unwrap();
-        image
-            .load(0..page, 0, &adapted.file, Protection::ReadExecute)
-            .unwrap();
-        image
-            .load(
-                page..2 * page,
-                page,
-                &adapted.stubs,
-                Protection::ReadExecute,
-            )
-            .unwrap();
-        in_session(|| {
-            GUEST_TP.set(73);
-            in_session(|| {
-                assert_eq!(GUEST_TP.get(), 0);
-                // SAFETY: instruções da fixture própria, assinatura e retorno de
-                // check.S, imagem viva em RX. A função só usa a sua pilha e TLS.
-                let result = unsafe {
-                    std::mem::transmute::<usize, unsafe extern "C" fn() -> usize>(image.base())()
-                };
-                assert_eq!(result, 114);
-                assert_eq!(GUEST_TP.get(), 41);
-            });
-            assert_eq!(GUEST_TP.get(), 73);
-        });
-        image.release().unwrap();
-    }
-    #[test]
-    fn preserves_full_simd_status_and_general_registers_for_xzr() {
-        let start = aether_tls_snapshot as *const () as usize;
-        let len = (&raw const aether_tls_snapshot_end as usize) - start;
-        let page = page_size();
-        assert!(len < page);
-        // SAFETY: instruções ARM64 delimitadas pelos símbolos da fixture em check.S.
-        let code = unsafe { std::slice::from_raw_parts(start as *const u8, len) };
-        let prepared = encode(code, 0..len, page, None).unwrap();
-        let mut image = Reservation::new(2 * page).unwrap();
-        image
-            .load(0..page, 0, &prepared.file, Protection::ReadExecute)
-            .unwrap();
-        image
-            .load(
-                page..2 * page,
-                page,
-                &prepared.stubs,
-                Protection::ReadExecute,
-            )
-            .unwrap();
-        let mut before = [0u64; 100];
-        let mut after = [0u64; 100];
-        in_session(|| {
-            GUEST_TP.set(123);
-            // SAFETY: os dois buffers exclusivos têm os 800 bytes escritos
-            // pela fixture. Código e stubs ficam vivos durante toda a chamada.
-            unsafe {
-                std::mem::transmute::<usize, unsafe extern "C" fn(*mut u64, *mut u64)>(
-                    image.base(),
-                )(before.as_mut_ptr(), after.as_mut_ptr());
-            }
-            assert_eq!(before, after);
-            assert_eq!(before[98] & (3 << 22), 1 << 22);
-            assert_ne!(before[99] & (1 << 27), 0);
-            assert_eq!(GUEST_TP.get(), 0);
-        });
-        image.release().unwrap();
-    }
-    #[test]
-    fn refuses_unknown_images_and_unreachable_stubs() {
-        assert!(prepare(&MRS.to_le_bytes(), 16384).is_err());
-        assert!(branch(0, 1 << 27).is_err());
-        assert!(branch(0, 3).is_err());
-    }
-}
+mod tests;

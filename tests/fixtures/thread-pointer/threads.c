@@ -116,13 +116,18 @@ static unsigned no_op(uintptr_t *cell) {
 }
 
 // Mede a janela completa, incluindo as transições e um callback síncrono.
-uint64_t bench_window(window_fn fn, unsigned iterations) {
+// `divergences` conta as iterações em que a escrita imediata ou o callback
+// falharam. No macOS, a janela original escreve no TPIDR_EL0 do próprio host,
+// e o XNU pode substituí-lo entre o msr e o mrs seguinte (R01): o controle
+// nativo registra essas divergências, enquanto a janela adaptada exige zero.
+uint64_t bench_window(window_fn fn, unsigned iterations, unsigned *divergences) {
     _Atomic unsigned ready = 0, resume = 1;
     uintptr_t value = 41, readings[2] = {0};
     struct timespec a, b;
+    *divergences = 0;
     if (clock_gettime(CLOCK_MONOTONIC, &a)) return 0;
     for (unsigned i = 0; i < iterations; ++i)
-        if ((fn(&value, &ready, &resume, no_op, readings) & 3) != 3) return 0;
+        *divergences += (fn(&value, &ready, &resume, no_op, readings) & 3) != 3;
     if (clock_gettime(CLOCK_MONOTONIC, &b)) return 0;
     return (uint64_t)(b.tv_sec - a.tv_sec) * 1000000000 + b.tv_nsec - a.tv_nsec;
 }

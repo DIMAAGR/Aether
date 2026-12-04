@@ -5,3 +5,4 @@ pub(crate) mod elf;
 pub(crate) mod loader;
 pub mod process;
 pub mod runner;
+pub mod tls;

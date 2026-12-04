@@ -1,6 +1,6 @@
 # AET-090 — Otimizar o hot path de TLS do convidado
 
-**Estado** — Planejada.  
+**Estado** — Concluída. A estratégia `tlv` está em produção. A contagem dos sítios TLS no bootstrap completo foi transferida, como critério obrigatório, para a [AET-012](012-bionic-e-linker.md#critérios-de-conclusão).  
 **Dependências** — [AET-014](014-tls-e-registros.md).
 
 Tarefa técnica de desempenho. Nenhuma tarefa depende dela e ela não entra no caminho crítico do bootstrap Bionic ([AET-012](012-bionic-e-linker.md)), que continua sobre a ponte atual. A pesquisa está fechada e os experimentos seguem a [ordem abaixo](#ordem-dos-experimentos). Execute-a em paralelo, sem refatorar o resto do backend. A preservação de x18 e da ShadowCallStack é fidelidade e segurança, não desempenho, e fica na [AET-091](091-x18-e-shadow-call-stack.md).
@@ -35,6 +35,85 @@ Os números de referência abaixo são do M3, em release, com mediana de sete am
 
 Esse benchmark mede o throughput de uma janela sintética. Ele não é a latência de uma aplicação real.
 
+## Resultados
+
+Medido em 04/12/2026 no Apple M3, macOS 27.0, build release com a feature `tls-variants`. Cada valor é a mediana de 8 rodadas, depois de uma de aquecimento, com as estratégias em ordem rotativa e original e adaptada alternadas. Todas as cinco estratégias reproduziram o resultado do Android de referência na janela de duas threads, e a janela adaptada não teve divergência. As amostras brutas, o ambiente e o bench x18 estão em [evidencias/090-tls-amostras.tsv](evidencias/090-tls-amostras.tsv). Comando: `python3 tests/differential/host/thread_pointer.py --variantes --rodadas 9`.
+
+| ns por acesso | Original | Ponte (AET-014) | **tlv (produção)** | A | B | C (experimento) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dependentes (latência) | 0.27 | 11.90 | **1.92** | 11.94 | 1.91 | 0.81 |
+| Independentes (vazão) | 0.27 | 11.94 | **1.95** | 12.01 | 1.95 | 0.86 |
+| Leitura e escrita | 0.27 | 24.00 | **3.54** | 23.96 | 3.57 | 1.35 |
+| Concorrentes, 4 threads | 0.29 | 12.18 | **2.00** | 12.31 | 2.03 | 0.90 |
+| Janela com callback (ns por janela) | 1.95 | 100.1 | **13.95** | 99.6 | 12.95 | 6.40 |
+| Carga do linker (ms) | 0.21 | 1.32 | **1.28** | 1.33 | 1.30 | 1.28 |
+
+- **Ganho da `tlv`.** 83.8 % na latência, 83.6 % na vazão, 85.3 % na leitura e escrita e 86.1 % na janela, sobre a ponte medida na mesma sessão. Sobre os números da AET-014, 86.3 % na leitura e 87.4 % no par. Faixas: ponte dependente 11.82–12.36 ns, contra 1.88–2.03 ns da `tlv`. Janela da ponte 96.9–104.1 ns, contra 13.6–14.0 ns da `tlv`. A carga fica dentro da dispersão.
+- **Componentes da ponte.** Quadro de 688 bytes 11.44 ns, acessor com thunk 1.39 ns, thunk sozinho 0.85 ns. A hipótese da prioridade 1 se confirma: o quadro responde por 96 % do custo.
+- **Caminho real.** Com a `tlv`, o linker auditado executa da entrada até o primeiro `getpid` sem executá-lo, e a célula guarda o valor que o `msr` escreveu (`bionic-prefix.sh --adapted`). Nesse prefixo só o `msr` de 0xaa6ac executa, uma vez, e nenhum `mrs` executa (`bionic-prefix.sh --contagem`). A carga real no modo `process` tem mediana de 0.23 ms no original e 1.43 ms na adaptada, em 7 pares.
+- **Carga.** Dos cerca de 1.06 ms acrescentados, o SHA-256 de identidade do linker (2.1 MB) leva 0.9–1.2 ms. A cópia leva 0.05–0.07 ms, a varredura 0.07–0.10 ms e a geração dos stubs 0.02 ms, contra 0.05 ms antes do buffer fixo.
+
+| Estratégia | Instruções por acesso | Pilha temporária | Stubs no linker |
+| --- | ---: | ---: | ---: |
+| Ponte | 92 | 736 B | 40 B por sítio, 26 560 B |
+| tlv | 20 (comum) ou 23 (x0, x16, x17, x18, LR, `msr`) | 32 ou 48 B | 44 ou 56 B mais 16 B de pool, 29 272 B com o alinhamento final |
+| A | cerca de 95 | 736 B | 26 560 B |
+| B | 14 | 32 B | 40 084 B |
+| C | 7 na leitura | 0 B, ou 16 B no `msr` | 31 896 B |
+
+As contagens incluem o `b` do sítio e o caminho rápido do thunk (8 instruções) ou de `pthread_getspecific` (3).
+
+### Alternativas e decisões
+
+| Alternativa | Fonte da convenção | Classificação | Decisão |
+| --- | --- | --- | --- |
+| Stub da convenção TLV: chamada direta ao thunk do descritor, salvando x0, x16, x17, LR e NZCV, com o destino como temporário | `CSR_Darwin_AArch64_TLS` no LLVM e caminho rápido de `_tlv_get_addr` desassemblado. O teste de todos os destinos e fontes detecta qualquer registrador alterado. Um controle negativo, que quebra a restauração de x17, falha. | Produção | **Adotada** como `Strategy::PRODUCTION` |
+| A: `pthread_getspecific` no quadro completo | API pública | Produção | Descartada. Mesmo custo da ponte, porque o quadro domina. |
+| B: `pthread_getspecific` com o corpo de 3 instruções conferido na seleção | Comportamento observado, não contratado | Requer ADR | Descartada. Empata com a `tlv` dentro da dispersão e exigiria ADR e recaída. |
+| C: TSD direto por `TPIDRRO_EL0`, sem quadro nem chamada | ABI privada do Darwin | Experimento | Limite inferior. Só compila com `tls-variants`. |
+| Acessor em Assembly (`cell.S`) no lugar do `thread_local!` do Rust | Descritor TLV gerado pelo próprio `.S` | Produção | Adotado. A célula deixa de depender do código que o rustc gera. |
+| `mrs xzr` reescrito como NOP | Leitura de sistema sem efeito colateral | Produção | Adotado. O linker não tem o sítio, e a fixture própria cobre o caso. |
+| Remover o salvamento de NZCV | O thunk não garante as flags | — | Descartada. São duas instruções, e o contrato não permite. |
+| Cache persistente da identidade SHA-256 | — | — | Descartada. Abre uma janela TOCTOU entre conferência e uso. O hash duplicado da janela foi eliminado. |
+| Pré-alocar a área de stubs (48 KiB), o inventário (8 KiB) e um buffer fixo por stub | — | Produção | Adotado. A geração caiu de 0.05 ms para 0.02 ms. |
+
+### Hipóteses
+
+| ID | Resposta |
+| --- | --- |
+| H1 | Parcialmente confirmada. A variante C custa 0.81–0.86 ns, contra 0.27 ns do original e 11.9 ns da ponte. Continua experimento. |
+| H2 | Refutada. A variante A custa o mesmo que a ponte. O acessor responde por 1.4 ns, e o quadro por 11.4 ns. |
+| H3 | Confirmada, sem necessidade de produção. A variante B chega a 1.95 ns, mas a `tlv` alcança o mesmo resultado com uma convenção do compilador. |
+| H4 | Confirmada. A especialização por destino e operação é o que leva a `tlv` e a B a cerca de 2 ns. |
+| H6 | Aberta. O SDK do macOS 27.0 não traz contrato público para estado por thread acessível sem chamada. O estado da sessão continua na célula TLV, resolvida no acoplamento. `TPIDR_EL0` pertence ao XNU, que guarda nele a CPU e o bit 48 do modo x18 (visto na desassemblagem de `os_set_custom_x18_abi_enabled`). x18 pertence ao Bionic. |
+
+### Troca de ABI x18 (coordenação com a AET-091)
+
+Bench separado, `tests/fixtures/thread-pointer/x18`, com assinatura ad hoc e o entitlement. Ele fica fora do binário de testes. Medianas de 11 rodadas de 10⁶ acessos, com x18 e o valor lido conferidos:
+
+| ns por acesso | Modo normal | Modo custom |
+| --- | ---: | ---: |
+| Corpo do stub `tlv` | 1.65 | — |
+| Par de trocas isolado | — | 4.58 |
+| Quadro AAPCS64 completo e par de trocas | — | 12.35 |
+| `tlv` com quadro, x18 salvo e par de trocas | — | 12.50 |
+| TSD direto, sem troca (ABI privada) | — | 0.27 |
+
+Com o modo ativo, o thunk TLV é uma chamada ao Darwin. Cada acesso precisa então do quadro completo e do par de trocas, e volta ao custo da ponte. Pontes locais, que não chamam o Darwin, não pagam a troca. A pendência H6 decide se a AET-091 pode ter TLS barato com o modo ligado. O Gate In precisa conferir o entitlement com `SecTask` antes da primeira troca. Sem o entitlement, a troca parece funcionar, o kernel desfaz o modo depois e, com os sinais bloqueados, a troca seguinte fica presa no `brk` da troca repetida.
+
+### Instabilidades corrigidas
+
+- **Reuso de endereço após `munmap`.** Os testes que provam a liberação passaram a rodar em processo próprio, com uma thread (`shared::testing::isolated`). Antes, outra thread do libtest podia reaproveitar o intervalo entre o `munmap` e a consulta. Resultado: 0 falhas em 40 execuções paralelas, contra 6 em 60 antes.
+- **Controle nativo do Darwin.** `bench_window` conta as divergências do original, em que o XNU troca o `TPIDR_EL0` ([R01](../docs/research/registro.md#riscos)), e as registra à parte. A janela adaptada não admite nenhuma divergência.
+
+### Riscos remanescentes
+
+- A `tlv` depende da convenção do thunk TLV e de o primeiro campo do descritor ser o thunk. O observador confere que o pool resolve para `_tlv_get_addr`.
+- FPSR não faz parte da convenção do thunk. O caminho rápido não o altera, e o teste de preservação o confere em todos os destinos.
+- Uma thread convidada que não passe pelo acoplamento cai no caminho lento do dyld, que chama C++ na pilha do convidado.
+- Sinais entregues dentro de um stub não foram testados, e a condição de revisão da ADR 011 continua aberta ([AET-017](017-sinais-e-contexto.md)).
+- Integração com o trabalho em andamento da ponte de syscalls. `stub()` e a ponte de referência não mudaram, e os testes saíram de `mod.rs` para `tests.rs`. A área de stubs termina alinhada em 8 bytes, para os trechos que `add_linux_gates` acrescenta depois dela. `add_linux_gates` pode reaproveitar a identidade calculada por `prepare_with` em vez de recalcular o SHA-256. Num merge de ensaio fora do repositório principal, os conflitos foram só o bloco `extern` e o módulo de testes, e os testes passaram. O worker Linux, com a `tlv`, executou `getpid` e `gettid` e parou no mesmo `mmap` pendente, com os mesmos argumentos, que a ponte de referência.
+
 ## Investigação
 
 Siga o QGK: resolver uma vez e invocar diretamente. Para cada alternativa, registre o mecanismo, a fonte que sustenta a convenção usada, o custo medido, o efeito sobre os contratos abaixo e a classificação na seção [Produção e experimentos](#produção-e-experimentos).
@@ -50,11 +129,11 @@ Siga o QGK: resolver uma vez e invocar diretamente. Para cada alternativa, regis
 | Prioridade | Experimento | Estado |
 | --- | --- | --- |
 | 1 | Desassemblar o acessor Rust atual | Feito. Veja o resultado abaixo. |
-| 2 | Ponte em Assembly com API pública (variante A) | A executar |
-| 3 | Reduzir a preservação comprovadamente desnecessária (variante B) | A executar |
-| 4 | Especializar MRS, MSR e XZR | A executar |
-| Referência | TSD direto (variante C) | Experimento isolado. Não é solução de produção. |
-| Depois | SHA-256 e geração dos buffers na carga do linker | Fora do caminho recorrente |
+| 2 | Ponte em Assembly com API pública (variante A) | Feito. Descartada. |
+| 3 | Reduzir a preservação comprovadamente desnecessária (variante B) | Feito. Descartada a favor da `tlv`. |
+| 4 | Especializar MRS, MSR e XZR | Feito. Adotado na `tlv`. |
+| Referência | TSD direto (variante C) | Medido como limite inferior. |
+| Depois | SHA-256 e geração dos buffers na carga do linker | Feito. Veja a seção Carga. |
 
 **Resultado da prioridade 1.** Medido no build release do HEAD `ea5ff80`. `aether_current_tls_cell` é `stp x29, x30` → `adrp`/`add` do descritor TLV → `ldr x8, [x0]` → `blr x8` → `ldp` → `ret`. Não há ramo de inicialização preguiçosa: a célula tem inicializador constante, e o custo do acessor é o do caminho rápido de `_tlv_get_addr`. Por isso a hipótese de trabalho é que os 14.27 ns por leitura vêm sobretudo do quadro de 688 bytes da ponte, com Q0–Q31, e não do acessor. A medição separada do quadro e do acessor confirma ou descarta essa hipótese.
 
@@ -181,20 +260,20 @@ Registre a mediana, a dispersão e as amostras brutas, o piso do laço de contro
 
 ## Critérios de conclusão
 
-- [ ] Registrar cada alternativa investigada, com mecanismo, fonte da convenção, custo medido, classificação (produção, requer ADR ou experimento) e decisão.
-- [ ] Responder às hipóteses H1 a H4 e H6 com evidência ou registrar por que continuam abertas.
-- [ ] Medir a baseline e as alternativas nos seis cenários, com as amostras brutas e o limite experimental ao lado das variantes de produção.
-- [ ] Mostrar que a estratégia é escolhida antes da publicação RX e que o hot path não tem dispatcher.
-- [ ] Mostrar que o build de produção não contém acesso a ABI privada do Darwin nos stubs nem no Assembly do Aether.
-- [ ] Executar sem regressão os testes diferenciais e de regressão da AET-014 com a alternativa candidata, entre eles:
+- [x] Registrar cada alternativa investigada, com mecanismo, fonte da convenção, custo medido, classificação (produção, requer ADR ou experimento) e decisão.
+- [x] Responder às hipóteses H1 a H4 e H6 com evidência ou registrar por que continuam abertas.
+- [x] Medir a baseline e as alternativas nos seis cenários, com as amostras brutas e o limite experimental ao lado das variantes de produção. No caminho real, a carga foi medida e a contagem cobre o bootstrap executável hoje, até a primeira syscall. A contagem do bootstrap completo passou a ser critério obrigatório da [AET-012](012-bionic-e-linker.md#critérios-de-conclusão).
+- [x] Mostrar que a estratégia é escolhida antes da publicação RX e que o hot path não tem dispatcher. `Plan::resolve` e `Plan::site` só rodam em `prepare_with`, antes de `Reservation::load` publicar RX.
+- [x] Mostrar que o build de produção não contém acesso a ABI privada do Darwin nos stubs nem no Assembly do Aether. Isso é conferido pelo teste `production_code_never_reads_tpidrro`, pelo observador do linker e por inspeção de `cell.S` e `slot.S`.
+- [x] Executar sem regressão os testes diferenciais e de regressão da AET-014 com a alternativa candidata, entre eles:
   - duas threads com suspensão e retomada;
   - preservação de GPR, SP, Q0–Q31, NZCV, FPCR e FPSR;
   - destinos x16, LR e XZR;
   - restauração da sessão anterior;
   - destrutores executados uma vez;
   - as observações do linker no Android de referência.
-- [ ] Substituir a ponte somente se o ganho superar a dispersão observada entre repetições da própria baseline nos cenários dependente e de callback, sem piora fora dessa dispersão nos demais.
-- [ ] Atualizar a ADR 011 com a decisão, as alternativas e a condição de revisão, e manter a baseline atual como variante de referência no harness.
-- [ ] Verificar a baseline do M00.
+- [x] Substituir a ponte somente se o ganho superar a dispersão observada entre repetições da própria baseline nos cenários dependente e de callback, sem piora fora dessa dispersão nos demais.
+- [x] Atualizar a ADR 011 com a decisão, as alternativas e a condição de revisão, e manter a baseline atual como variante de referência no harness.
+- [x] Verificar a baseline do M00.
 
 [Referência de escopo](../docs/decisions/decisoes.md#adr-011--ponteiro-de-thread-android-no-backend-macos)
