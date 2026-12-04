@@ -54,6 +54,7 @@ pub enum ErrorKind {
     Archive,
     Manifest,
     Dex,
+    Library,
 }
 
 impl ErrorKind {
@@ -63,6 +64,7 @@ impl ErrorKind {
             Self::Archive => "zip",
             Self::Manifest => "manifesto",
             Self::Dex => "dex",
+            Self::Library => "biblioteca",
         }
     }
 }
@@ -153,6 +155,11 @@ impl Inventory {
 
 /// Lê `path` com limite de tamanho e faz o inventário.
 pub fn inspect_file(path: &Path) -> Result<Inventory, ApkError> {
+    inspect(&read_file(path)?)
+}
+
+/// Lê um APK inteiro, até [`MAX_APK_SIZE`] bytes.
+pub fn read_file(path: &Path) -> Result<Vec<u8>, ApkError> {
     let read_error = |e: std::io::Error| ApkError::new(ErrorKind::Read, e.to_string());
     let file = File::open(path).map_err(read_error)?;
     let mut bytes = Vec::new();
@@ -165,7 +172,41 @@ pub fn inspect_file(path: &Path) -> Result<Inventory, ApkError> {
             format!("arquivo maior que {MAX_APK_SIZE} bytes"),
         ));
     }
-    inspect(&bytes)
+    Ok(bytes)
+}
+
+/// Extrai em memória a biblioteca nativa `path` (`lib/<abi>/<nome>.so`),
+/// com o ZIP validado e o limite de [`MAX_ENTRY_SIZE`].
+pub fn extract_native_library<'a>(
+    bytes: &'a [u8],
+    path: &str,
+) -> Result<std::borrow::Cow<'a, [u8]>, ApkError> {
+    let abi = native_abi(path).ok_or_else(|| {
+        ApkError::new(
+            ErrorKind::Library,
+            format!("`{path}` não é lib/<abi>/<nome>.so"),
+        )
+    })?;
+    let archive = ZipArchive::parse(bytes)?;
+    let entry = archive.find(path).ok_or_else(|| {
+        let mut abis: Vec<&str> = archive
+            .entries()
+            .iter()
+            .filter_map(|e| native_abi(&e.name))
+            .collect();
+        abis.sort_unstable();
+        abis.dedup();
+        let present = if abis.is_empty() {
+            "nenhuma".to_owned()
+        } else {
+            abis.join(", ")
+        };
+        ApkError::new(
+            ErrorKind::Library,
+            format!("`{path}` ausente no APK (ABI {abi}); ABIs presentes: {present}"),
+        )
+    })?;
+    Ok(archive.read(entry, MAX_ENTRY_SIZE)?)
 }
 
 /// Inventário estático dos bytes de um APK.

@@ -31,7 +31,7 @@ src/
   cli/                      # argumentos, comandos, apresentação e modo interno
   lib.rs                    # superfície da biblioteca
   core/
-    app/                    # supervisão do processo filho
+    app/                    # supervisão do filho e composição do Native Probe (ELF ou APK)
     constants/              # unidades binárias
   shared/
     algorithms/             # CRC-32, Adler-32 e SHA-256
@@ -63,7 +63,7 @@ tests/
 | Código compartilhado | Ferramentas genéricas reutilizáveis, independentes de núcleo, subsistemas e plataforma. |
 | Pontos de entrada | CLI e runner compõem módulos. Daemon e launcher são possibilidades futuras. Uma divisão em `apps/` ou crates precisa justificar build, distribuição ou independência de consumidores. |
 
-O executável chama a biblioteca. O supervisor em `core/app` gerencia o processo filho e o runner em `execution` coordena a carga e a chamada nesse processo. O loader usa `platform::memory`, que seleciona o backend macOS em tempo de compilação. Quando houver importações, sua resolução usará uma fronteira fornecida na composição. Os subsistemas Android e Linux usarão as interfaces de execução, gráficos ou plataforma conforme os contratos exigirem. Dependências devem ser explícitas e acíclicas. Um contrato comum fica com seu consumidor ou com uma fronteira de responsabilidade definida. [Regras de organização](../../RULES.md) · [Revisão da execução nativa](../engineering/revisao-execucao.md)
+O executável chama a biblioteca. O supervisor em `core/app` gerencia o processo filho e o runner em `execution` coordena a carga e a chamada nesse processo. Quando o ELF vem de um APK, `core/app/probe` compõe a extração em `android::package` com o runner, e `execution` continua sem depender de `android`. O loader usa `platform::memory`, que seleciona o backend macOS em tempo de compilação. Quando houver importações, sua resolução usará uma fronteira fornecida na composição. Os subsistemas Android e Linux usarão as interfaces de execução, gráficos ou plataforma conforme os contratos exigirem. Dependências devem ser explícitas e acíclicas. Um contrato comum fica com seu consumidor ou com uma fronteira de responsabilidade definida. [Regras de organização](../../RULES.md) · [Revisão da execução nativa](../engineering/revisao-execucao.md)
 
 ## Fronteira de memória
 

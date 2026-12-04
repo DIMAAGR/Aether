@@ -12,14 +12,15 @@ mod inspect;
 const RUNNER_MODE: &str = "__runner";
 const USAGE: &str = "\
 uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
-     aether probe [--timeout <segundos>] <biblioteca.so>
+     aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect <app.apk>
 
 Valida a biblioteca ELF Android ARM64, mapeia seus segmentos com W^X e chama
 uma função exportada em um processo filho.
 
   call   chama <símbolo> como `int64_t f(int64_t...)`, com 0 a 2 argumentos
-  probe  executa o Native Probe: `int32_t aether_probe(void)`
+  probe  executa o Native Probe: `int32_t aether_probe(void)`, da biblioteca
+         ou de lib/arm64-v8a/libprobe.so dentro do APK
 
 `inspect` lista pacote, Activity inicial, DEX e bibliotecas nativas do APK sem
 executar nada.

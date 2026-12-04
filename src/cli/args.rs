@@ -50,11 +50,11 @@ pub(super) fn parse_call(args: &[String]) -> Result<Request, String> {
     })
 }
 
-/// `probe [--timeout <segundos>] <biblioteca.so>`
+/// `probe [--timeout <segundos>] <biblioteca.so | app.apk>`
 pub(super) fn parse_probe(args: &[String]) -> Result<Request, String> {
     let (timeout, rest) = parse_timeout(args)?;
     let [library] = rest else {
-        return Err("informe somente a biblioteca do probe".into());
+        return Err("informe somente a biblioteca ou o APK do probe".into());
     };
     Ok(Request {
         timeout,

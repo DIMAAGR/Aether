@@ -62,19 +62,7 @@ impl fmt::Display for RunnerError {
     }
 }
 
-/// Símbolo exportado pelas fixtures do Native Probe.
-pub const PROBE_SYMBOL: &str = "aether_probe";
-
-/// Executa o Native Probe: `int32_t aether_probe(void)` em `path`.
-pub fn probe(path: &Path, out: &mut impl Write) -> Result<i64, RunnerError> {
-    call(path, PROBE_SYMBOL, Invocation::Int32NoArgs, out)
-}
-
-/// Valida `path`, carrega a imagem, chama `symbol` com a assinatura de
-/// `invocation`, libera os mapeamentos e relata cada etapa.
-///
-/// O SHA-256 relatado é o dos bytes lidos uma única vez, que são os mesmos
-/// validados e copiados para os mapeamentos.
+/// Lê `path` e executa [`call_image`] sobre seus bytes.
 pub fn call(
     path: &Path,
     symbol: &str,
@@ -83,10 +71,30 @@ pub fn call(
 ) -> Result<i64, RunnerError> {
     invocation.check().map_err(RunnerError::Arity)?;
     let bytes = read_limited(path)?;
-    writeln!(out, "arquivo: {} ({} bytes)", path.display(), bytes.len()).ok();
-    writeln!(out, "sha256: {}", sha256_hex(&bytes)).ok();
+    call_image(&path.display().to_string(), &bytes, symbol, invocation, out)
+}
 
-    let image = ElfImage::parse(&bytes).map_err(RunnerError::Elf)?;
+/// Valida a imagem ELF em `bytes`, carrega, chama `symbol` com a assinatura
+/// de `invocation`, libera os mapeamentos e relata cada etapa. `source`
+/// identifica a origem dos bytes no relatório.
+///
+/// O SHA-256 relatado é o de `bytes`, que são os mesmos validados e
+/// copiados para os mapeamentos.
+pub fn call_image(
+    source: &str,
+    bytes: &[u8],
+    symbol: &str,
+    invocation: Invocation<'_>,
+    out: &mut impl Write,
+) -> Result<i64, RunnerError> {
+    invocation.check().map_err(RunnerError::Arity)?;
+    if bytes.len() as u64 > MAX_IMAGE_SPAN {
+        return Err(RunnerError::TooLarge(bytes.len() as u64));
+    }
+    writeln!(out, "arquivo: {source} ({} bytes)", bytes.len()).ok();
+    writeln!(out, "sha256: {}", sha256_hex(bytes)).ok();
+
+    let image = ElfImage::parse(bytes).map_err(RunnerError::Elf)?;
     writeln!(
         out,
         "ELF: ELF64 AArch64 ET_DYN, SONAME {}",

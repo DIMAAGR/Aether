@@ -15,15 +15,17 @@ Aether Probe é a família permanente de fixtures do projeto. Cada prova usa uma
 2. Acrescentar uma segunda fixture ELF isolada, com a assinatura C `int aether_probe(void)` e retorno `42`. Ela exercita o carregamento real em Apple Silicon como a primeira demonstração do Aether Probe. Para ligar o resultado ao binário, executar também uma variante controlada com retorno diferente pelo mesmo caminho e verificar qual artefato foi carregado. [AET-065](../../tasks/065-native-probe-42.md)
 3. Empacotar exatamente o ELF da prova de `42` em um APK controlado, em `lib/arm64-v8a/libprobe.so`. O pacote terá manifesto e poderá conter DEX e recursos. A prova lê o ZIP/APK, seleciona a entrada ARM64, valida a biblioteca extraída, resolve `aether_probe` e executa o ELF pelo mesmo runner. Confirmar que o hash da biblioteca empacotada corresponde ao artefato isolado. [AET-066](../../tasks/066-native-probe-apk.md)
 
-Exemplo de saída planejada. Nesta etapa, manifesto e DEX servem ao empacotamento e a prova começa pela biblioteca nativa.
+Saída observada na [AET-066](../../tasks/066-native-probe-apk.md), resumida. O manifesto e o DEX são validados no inventário, e a prova executa apenas a biblioteca nativa.
 
 ```text
-$ aether probe aether-probe.apk
-APK analisado
-ELF64 AArch64
-Alinhamento PT_LOAD: 16384 bytes
-Símbolo executado: aether_probe
-Retorno: 42
+$ aether probe tests/fixtures/probe-apk/build/probe.apk
+APK analisado: pacote dev.aether.probe, 4 entradas, ABIs arm64-v8a
+biblioteca extraída: lib/arm64-v8a/libprobe.so (1960 bytes, CRC-32 conferido)
+sha256: b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20
+ELF: ELF64 AArch64 ET_DYN, SONAME libprobe.so
+PT_LOAD 0x0425c..0x04264 r-x offset 0x25c align 0x4000
+assinatura: int32_t aether_probe(void)
+retorno: 42
 ```
 
 ## Provas seguintes

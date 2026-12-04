@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use aether::execution::abi::Invocation;
+use aether::probe;
 use aether::runner::{self, exit};
 use aether::supervisor::{self, Termination};
 
@@ -79,7 +80,15 @@ pub(super) fn supervise(request: &Request) -> i32 {
 pub(super) fn run_as_runner(args: &[String]) -> i32 {
     let mut stdout = std::io::stdout().lock();
     let result = match args {
-        [command, library] if command == "probe" => runner::probe(Path::new(library), &mut stdout),
+        [command, library] if command == "probe" => {
+            return match probe::probe(Path::new(library), &mut stdout) {
+                Ok(_) => exit::OK,
+                Err(e) => {
+                    eprintln!("erro: {e}");
+                    e.exit_code()
+                }
+            };
+        }
         [command, library, symbol, values @ ..] if command == "call" => {
             let Ok(values) = values
                 .iter()

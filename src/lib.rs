@@ -11,7 +11,7 @@ pub mod platform;
 mod shared;
 mod subsystems;
 
-pub use core::app::supervisor;
+pub use core::app::{probe, supervisor};
 pub use subsystems::android;
 pub use subsystems::execution;
 pub use subsystems::execution::runner;

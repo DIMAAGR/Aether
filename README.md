@@ -6,7 +6,7 @@ O Aether é um projeto de infraestrutura para executar APKs originais no desktop
 
 O primeiro alvo é uma **CLI em Rust para macOS ARM64**. As três prioridades são fidelidade ao comportamento do Android, isolamento verificável no hospedeiro e integração com ferramentas de desenvolvimento.
 
-> **Estado do projeto** — primeira prova de execução. A CLI carrega uma biblioteca ELF Android ARM64 de 16 KiB própria, com W^X, no Apple Silicon. Ela distingue entradas inválidas de uma falha por sinal no processo filho. O Native Probe devolveu `42` a partir do ELF carregado, com um build de controle que devolve `7`. O APK de teste já é inspecionado estaticamente. A próxima prova é extrair desse APK o mesmo ELF e executá-lo. [Matriz de compatibilidade](docs/compatibility/matriz.md)
+> **Estado do projeto** — primeira prova de execução. A CLI carrega uma biblioteca ELF Android ARM64 de 16 KiB própria, com W^X, no Apple Silicon. Ela distingue entradas inválidas de uma falha por sinal no processo filho. O Native Probe devolveu `42` a partir do ELF carregado, com um build de controle que devolve `7`. O mesmo ELF, extraído de um APK de teste, devolveu `42` pelo mesmo runner. Com isso, o marco M00 · Native Execution está concluído. [Matriz de compatibilidade](docs/compatibility/matriz.md)
 
 ## O que queremos viabilizar
 
@@ -38,7 +38,7 @@ O [Aether Probe](docs/engineering/aether-probe.md) organiza as fixtures permanen
 
 ## Tarefas e progresso
 
-O quadro organiza 70 tarefas em nove frentes. A AET-001 verificou o build reproduzível da fixture com o NDK r28c. A AET-002 verificou os retornos `2005`, `5002` e `-6958` e as proteções efetivas `r--`, `r-x` e `rw-`. A AET-003 verificou rejeições antes do mapeamento e o relato de `SIGTRAP` no filho, com saída 5 na CLI. A AET-065 executou o Native Probe com `aether probe`: `42` no build principal e `7` no de controle, com o SHA-256 do binário carregado e a liberação dos mapeamentos confirmada no host. A AET-020 inspecionou o APK de teste com `aether inspect`, que relata pacote, Activity inicial, DEX e ABIs e rejeita ZIP truncado, duplicado, com caminho inválido ou acima dos limites. A suíte passa 48 testes. A AET-066 fecha o M00. [AET-001](tasks/001-fixture-elf-arm64.md) · [AET-002](tasks/002-execucao-elf-minima.md) · [AET-003](tasks/003-validacao-cli.md) · [AET-065](tasks/065-native-probe-42.md) · [AET-020](tasks/020-inventario-apk.md) · [Quadro de tarefas](tasks/README.md) · [Progresso por marco](MARCOS.md)
+O quadro organiza 70 tarefas em nove frentes. A AET-001 verificou o build reproduzível da fixture com o NDK r28c. A AET-002 verificou os retornos `2005`, `5002` e `-6958` e as proteções efetivas `r--`, `r-x` e `rw-`. A AET-003 verificou rejeições antes do mapeamento e o relato de `SIGTRAP` no filho, com saída 5 na CLI. A AET-065 executou o Native Probe com `aether probe`: `42` no build principal e `7` no de controle, com o SHA-256 do binário carregado e a liberação dos mapeamentos confirmada no host. A AET-020 inspecionou o APK de teste com `aether inspect`, que relata pacote, Activity inicial, DEX e ABIs e rejeita ZIP truncado, duplicado, com caminho inválido ou acima dos limites. A AET-066 executou o Native Probe a partir do APK com `aether probe app.apk`, conferindo que o ELF extraído tem o hash do artefato isolado e registrando a etapa atingida quando o ZIP, a biblioteca ou o ELF são rejeitados. Isso fecha o M00. A suíte passa 53 testes. [AET-001](tasks/001-fixture-elf-arm64.md) · [AET-002](tasks/002-execucao-elf-minima.md) · [AET-003](tasks/003-validacao-cli.md) · [AET-065](tasks/065-native-probe-42.md) · [AET-020](tasks/020-inventario-apk.md) · [AET-066](tasks/066-native-probe-apk.md) · [Quadro de tarefas](tasks/README.md) · [Progresso por marco](MARCOS.md)
 
 ## Uso
 
@@ -50,10 +50,11 @@ cargo build
 ./target/debug/aether call tests/fixtures/elf-minimal/build/libaether_fixture.so aether_fixture_combine 2 5
 ./target/debug/aether probe tests/fixtures/native-probe/build/libprobe.so
 ./target/debug/aether inspect tests/fixtures/probe-apk/build/probe.apk
+./target/debug/aether probe tests/fixtures/probe-apk/build/probe.apk
 cargo test --all-targets
 ```
 
-`aether call` chama a função como `int64_t f(int64_t...)`, com até dois argumentos. `aether probe` executa o Native Probe, `int32_t aether_probe(void)`. Os dois aceitam apenas bibliotecas no recorte do primeiro marco e mostram o SHA-256 do arquivo, os segmentos, as proteções observadas, o retorno e a liberação dos mapeamentos. `aether inspect` lista pacote, Activity inicial, DEX e bibliotecas nativas de um APK sem executar nada. `aether --help` lista os códigos de saída.
+`aether call` chama a função como `int64_t f(int64_t...)`, com até dois argumentos. `aether probe` executa o Native Probe, `int32_t aether_probe(void)`, de uma biblioteca ou de `lib/arm64-v8a/libprobe.so` dentro de um APK. Os dois aceitam apenas bibliotecas no recorte do primeiro marco e mostram o SHA-256 do arquivo, os segmentos, as proteções observadas, o retorno e a liberação dos mapeamentos. `aether inspect` lista pacote, Activity inicial, DEX e bibliotecas nativas de um APK sem executar nada. `aether --help` lista os códigos de saída.
 
 ## Documentação
 

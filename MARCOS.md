@@ -4,12 +4,12 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M00 · Native Execution** — 75% (3 de 4 tarefas)
+**Marco atual: M01 · Native Compatibility** — 0% (0 de 6 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
-| **M00 · Native Execution** ← atual | `███████████████░░░░░` 75% | 3 de 4 |
-| M01 · Native Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
+| M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
+| **M01 · Native Compatibility** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
 | M02 · System Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
 | M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
@@ -18,14 +18,14 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 
-## M00 · Native Execution · 75%
+## M00 · Native Execution · 100%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-002](tasks/002-execucao-elf-minima.md) · Carregar e chamar uma função ARM64 pela CLI | Concluída | — |
 | [AET-003](tasks/003-validacao-cli.md) · Validar diagnósticos e contenção de falhas | Concluída | — |
 | [AET-065](tasks/065-native-probe-42.md) · Executar o Native Probe com retorno 42 | Concluída | — |
-| [AET-066](tasks/066-native-probe-apk.md) · Extrair e executar o Native Probe a partir de um APK | Planejada | — |
+| [AET-066](tasks/066-native-probe-apk.md) · Extrair e executar o Native Probe a partir de um APK | Concluída | — |
 
 ## M01 · Native Compatibility · 0%
 
