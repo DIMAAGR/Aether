@@ -139,7 +139,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 ## Como fechar uma tarefa
 
-Confira os critérios, registre o resultado e a evidência no arquivo da tarefa e atualize o quadro e o [README do projeto](../README.md) na mesma entrega. Quando houver uma capacidade nova demonstrada, atualize também a [matriz de compatibilidade](../docs/compatibility/matriz.md). [Orientações do repositório](../AGENTS.md)
+Confira os critérios, registre o resultado e a evidência no arquivo da tarefa e atualize o quadro e o [README do projeto](../README.md) na mesma entrega. Depois de mudar o estado de uma tarefa ou as tarefas de um marco no roadmap, rode `tasks/marcos.sh` para regenerar o [quadro de marcos](../MARCOS.md); `tasks/marcos.sh --check` falha se ele estiver desatualizado. Quando houver uma capacidade nova demonstrada, atualize também a [matriz de compatibilidade](../docs/compatibility/matriz.md). [Orientações do repositório](../AGENTS.md)
 
 ## Entregas concluídas
 

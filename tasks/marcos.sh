@@ -1,0 +1,123 @@
+#!/bin/sh
+# Gera MARCOS.md a partir do roadmap (tarefas de cada marco) e do quadro
+# de tarefas (estado e dependências de cada tarefa).
+# Uso: tasks/marcos.sh            (reescreve MARCOS.md)
+#      tasks/marcos.sh --check    (falha se MARCOS.md estiver desatualizado)
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+roadmap="$root/docs/roadmap/roadmap.md"
+board="$root/tasks/README.md"
+target="$root/MARCOS.md"
+
+generate() {
+    awk '
+    # Extrai todos os trechos que casam com `re` em `s`, separados por espaço.
+    function all(s, re,    out) {
+        out = ""
+        while (match(s, re)) {
+            out = out (out == "" ? "" : " ") substr(s, RSTART, RLENGTH)
+            s = substr(s, RSTART + RLENGTH)
+        }
+        return out
+    }
+    function trim(s) { gsub(/^ +| +$/, "", s); return s }
+    function bar(pct,    n, i, s) {
+        n = int(pct / 5 + 0.5); s = ""
+        for (i = 0; i < 20; i++) s = s (i < n ? "█" : "░")
+        return s
+    }
+
+    # Quadro: | AET-001 | [Título](arquivo.md) | Estado | Dependências |
+    FILENAME == ARGV[1] && /^\| AET-[0-9]+ \|/ {
+        split($0, c, "|")
+        id = trim(c[2])
+        cell = trim(c[3])
+        title[id] = cell; sub(/^\[/, "", title[id]); sub(/\]\(.*$/, "", title[id])
+        file[id] = cell; sub(/^.*\]\(/, "", file[id]); sub(/\)$/, "", file[id])
+        state[id] = trim(c[4])
+        deps[id] = all(c[5], "AET-[0-9]+")
+        next
+    }
+
+    # Roadmap: | **M00 · Nome** | Dependência | Evidência | Tarefas |
+    FILENAME == ARGV[2] && /^\| \*\*M[0-9]+ · / {
+        split($0, c, "|")
+        name = trim(c[2]); gsub(/\*/, "", name)
+        n_ms++
+        ms_name[n_ms] = name
+        ids = all(c[5], "tasks/[0-9]+-")
+        gsub(/tasks\//, "AET-", ids); gsub(/-( |$)/, " ", ids)
+        ms_tasks[n_ms] = trim(ids)
+        next
+    }
+
+    END {
+        current = 0
+        for (m = 1; m <= n_ms; m++) {
+            k = split(ms_tasks[m], t, " ")
+            total[m] = k; done[m] = 0
+            for (i = 1; i <= k; i++) if (state[t[i]] == "Concluída") done[m]++
+            pct[m] = k ? int(100 * done[m] / k + 0.5) : 0
+            if (!current && done[m] < total[m]) current = m
+        }
+
+        print "# Marcos do Aether"
+        print ""
+        print "<!-- Gerado por tasks/marcos.sh a partir do roadmap e do quadro de tarefas. Não edite à mão. -->"
+        print ""
+        print "O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas."
+        print ""
+        if (current) {
+            printf "**Marco atual: %s** — %d%% (%d de %d tarefas)\n\n", ms_name[current], pct[current], done[current], total[current]
+        } else {
+            print "**Todos os marcos listados estão concluídos.**"
+            print ""
+        }
+
+        print "| Marco | Progresso | Concluídas |"
+        print "| --- | --- | --- |"
+        for (m = 1; m <= n_ms; m++) {
+            label = (m == current) ? "**" ms_name[m] "** ← atual" : ms_name[m]
+            printf "| %s | `%s` %d%% | %d de %d |\n", label, bar(pct[m]), pct[m], done[m], total[m]
+        }
+
+        for (m = 1; m <= n_ms; m++) {
+            print ""
+            printf "## %s · %d%%\n\n", ms_name[m], pct[m]
+            print "| Tarefa | Estado | Dependências ainda abertas |"
+            print "| --- | --- | --- |"
+            k = split(ms_tasks[m], t, " ")
+            for (i = 1; i <= k; i++) {
+                id = t[i]
+                open_deps = ""
+                if (state[id] != "Concluída") {
+                    nd = split(deps[id], d, " ")
+                    for (j = 1; j <= nd; j++)
+                        if (state[d[j]] != "Concluída")
+                            open_deps = open_deps (open_deps == "" ? "" : ", ") "[" d[j] "](tasks/" file[d[j]] ")"
+                }
+                if (open_deps == "") open_deps = "—"
+                printf "| [%s](tasks/%s) · %s | %s | %s |\n", id, file[id], title[id], state[id], open_deps
+            }
+        }
+    }
+    ' "$board" "$roadmap"
+}
+
+case "${1:-}" in
+    --check)
+        generate | cmp -s - "$target" || {
+            echo "MARCOS.md desatualizado: rode tasks/marcos.sh" >&2
+            exit 1
+        }
+        ;;
+    "")
+        generate > "$target"
+        echo "MARCOS.md atualizado"
+        ;;
+    *)
+        echo "uso: $0 [--check]" >&2
+        exit 2
+        ;;
+esac

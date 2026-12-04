@@ -38,7 +38,7 @@ O [Aether Probe](docs/engineering/aether-probe.md) organiza as fixtures permanen
 
 ## Tarefas e progresso
 
-O quadro organiza 70 tarefas em nove frentes. A AET-001 verificou o build reproduzível da fixture com o NDK r28c. A AET-002 verificou os retornos `2005`, `5002` e `-6958` e as proteções efetivas `r--`, `r-x` e `rw-`. A AET-003 verificou rejeições antes do mapeamento e o relato de `SIGTRAP` no filho, com saída 5 na CLI. A AET-065 executou o Native Probe com `aether probe`: `42` no build principal e `7` no de controle, com o SHA-256 do binário carregado e a liberação dos mapeamentos confirmada no host. A suíte passa 20 testes no macOS ARM64. A AET-066 depende da inspeção de APK da AET-020. [AET-001](tasks/001-fixture-elf-arm64.md) · [AET-002](tasks/002-execucao-elf-minima.md) · [AET-003](tasks/003-validacao-cli.md) · [AET-065](tasks/065-native-probe-42.md) · [Quadro de tarefas](tasks/README.md)
+O quadro organiza 70 tarefas em nove frentes. A AET-001 verificou o build reproduzível da fixture com o NDK r28c. A AET-002 verificou os retornos `2005`, `5002` e `-6958` e as proteções efetivas `r--`, `r-x` e `rw-`. A AET-003 verificou rejeições antes do mapeamento e o relato de `SIGTRAP` no filho, com saída 5 na CLI. A AET-065 executou o Native Probe com `aether probe`: `42` no build principal e `7` no de controle, com o SHA-256 do binário carregado e a liberação dos mapeamentos confirmada no host. A suíte passa 20 testes no macOS ARM64. A AET-066 depende da inspeção de APK da AET-020. [AET-001](tasks/001-fixture-elf-arm64.md) · [AET-002](tasks/002-execucao-elf-minima.md) · [AET-003](tasks/003-validacao-cli.md) · [AET-065](tasks/065-native-probe-42.md) · [Quadro de tarefas](tasks/README.md) · [Progresso por marco](MARCOS.md)
 
 ## Uso
 
