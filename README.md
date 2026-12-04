@@ -6,7 +6,7 @@ O Aether é um projeto de infraestrutura para executar APKs originais no desktop
 
 O primeiro alvo é uma **CLI em Rust para macOS ARM64**. As três prioridades são fidelidade ao comportamento do Android, isolamento verificável no hospedeiro e integração com ferramentas de desenvolvimento.
 
-> **Estado do projeto** — pesquisa e documentação. A primeira prova de execução está planejada. A [matriz de compatibilidade](docs/compatibility/matriz.md) registra o escopo e a evidência de cada capacidade.
+> **Estado do projeto** — pesquisa e preparação. A fixture Android ARM64 de 16 KiB foi construída e verificada estaticamente. A primeira execução pelo Aether está planejada. A [matriz de compatibilidade](docs/compatibility/matriz.md) registra o escopo e a evidência de cada capacidade.
 
 ## O que queremos viabilizar
 
@@ -32,11 +32,11 @@ A CLI supervisiona a execução em um processo filho para conter falhas. O isola
 
 Carregar pelo terminal uma **biblioteca ELF Android ARM64 compatível com páginas de 16 KiB**, chamar uma função exportada e conferir seu retorno no Apple Silicon. A prova também deve diagnosticar entradas inválidas e reportar falhas do processo filho. O suporte do AOSP a páginas de 16 KiB a partir do Android 15 serve de referência para esse contrato.
 
-A progressão prevista vai de linking, ABI e TLS à execução de um método DEX e à primeira Activity aberta em uma janela do Mac. Diagnóstico e testes diferenciais acompanham os marcos. Windows e o launcher Flutter entram depois que o caminho pela CLI estiver validado. [Roadmap técnico](docs/roadmap/roadmap.md) · [Provas do ART](docs/research/art.md#ordem-das-provas)
+O [Aether Probe](docs/engineering/aether-probe.md) organiza as fixtures permanentes. O Native Probe inclui a biblioteca com argumentos já verificada e uma prova planejada que retorna `42`. O mesmo ELF da prova de `42` será empacotado em um APK para testar sua extração e execução. A sequência avança por Bionic, DEX, JNI, Activity e gráficos até o Flutter Counter App. Diagnóstico e testes diferenciais acompanham os marcos. Windows e o launcher Flutter entram depois que o caminho pela CLI estiver validado. [Roadmap técnico](docs/roadmap/roadmap.md) · [Provas do ART](docs/research/art.md#ordem-das-provas)
 
 ## Tarefas e progresso
 
-O quadro organiza 64 tarefas em oito frentes. O primeiro marco mantém três tarefas planejadas: preparar a biblioteca ELF de teste, executar a função pela CLI e verificar os diagnósticos e a contenção de falhas. A [AET-001](tasks/001-fixture-elf-arm64.md) está em andamento. A [fixture ELF](tests/fixtures/elf-minimal/README.md) já tem build reproduzível com o NDK r28c e passa na verificação de formato, alinhamento de 16 KiB e ausência de dependências. Para fechar a tarefa, falta registrar a versão do Rust. [Quadro de tarefas](tasks/README.md)
+O quadro organiza 70 tarefas em nove frentes. A [AET-001](tasks/001-fixture-elf-arm64.md) foi concluída com Rust e Cargo 1.100.1 no Mac e build reproduzido da [fixture ELF](tests/fixtures/elf-minimal/README.md) com o NDK r28c. A [AET-002](tasks/002-execucao-elf-minima.md) cobre a primeira chamada pelo Aether. [Quadro de tarefas](tasks/README.md)
 
 ## Documentação
 

@@ -5,11 +5,11 @@
 
 ## Entrega
 
-Criar o APK de referência com uma tela simples e botão, em Android.
+Criar o Activity Probe, um APK Android mínimo que registra Application, Context, Intent e callbacks da Activity.
 
 ## Critérios de conclusão
 
 - [ ] Fixar nível de API, hash, comportamento esperado e sequência mínima de eventos.
-- [ ] Registrar o resultado de clique e fechamento no Android e as dependências aparentes.
+- [ ] Registrar no Android a ordem observável de inicialização e encerramento e as dependências usadas. Conteúdo interativo pertence ao [Visual Probe](069-fixture-visual-probe.md).
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)

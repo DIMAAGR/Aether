@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 64 tarefas com entregas, dependências e critérios de conclusão. O primeiro passo é [AET-001](001-fixture-elf-arm64.md).
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 70 tarefas com entregas, dependências e critérios de conclusão. A [AET-001](001-fixture-elf-arm64.md) está concluída. A primeira tarefa de execução é [AET-002](002-execucao-elf-minima.md).
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
@@ -10,7 +10,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-001 | [Preparar a fixture ELF e a referência](001-fixture-elf-arm64.md) | Em andamento | — |
+| AET-001 | [Preparar a fixture ELF e a referência](001-fixture-elf-arm64.md) | Concluída | — |
 | AET-002 | [Carregar e chamar uma função ARM64 pela CLI](002-execucao-elf-minima.md) | Planejada | [AET-001](001-fixture-elf-arm64.md) |
 | AET-003 | [Validar diagnósticos e contenção de falhas](003-validacao-cli.md) | Planejada | [AET-002](002-execucao-elf-minima.md) |
 
@@ -69,7 +69,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
 | AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Planejada | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md) |
 | AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Planejada | [AET-030](030-inicializacao-sessao.md) |
-| AET-032 | [Apresentar uma superfície 2D em janela no Mac](032-superficie-2d-macos.md) | Planejada | [AET-031](031-activity-headless.md) |
+| AET-032 | [Apresentar uma superfície 2D em janela no Mac](032-superficie-2d-macos.md) | Planejada | [AET-031](031-activity-headless.md), [AET-069](069-fixture-visual-probe.md) |
 | AET-033 | [Entregar clique, foco e fechamento à Activity](033-entrada-e-foco.md) | Planejada | [AET-032](032-superficie-2d-macos.md) |
 | AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
 | AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
@@ -124,11 +124,26 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-063 | [Registrar proveniência dos componentes integrados](063-proveniencia-upstream.md) | Planejada | [AET-004](004-referencia-android-16k.md) |
 | AET-064 | [Comparar cenários equivalentes entre runtimes](064-bench-comparativo.md) | Condicional | [AET-042](042-bench-arm64.md), [AET-043](043-bench-sessao.md) |
 
+## Aether Probe · Fixtures e compatibilidade por marco
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-065 | [Executar o Native Probe com retorno 42](065-native-probe-42.md) | Planejada | [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md) |
+| AET-066 | [Extrair e executar o Native Probe a partir de um APK](066-native-probe-apk.md) | Planejada | [AET-065](065-native-probe-42.md), [AET-020](020-inventario-apk.md) |
+| AET-067 | [Comparar recursos e ambiente com o System Probe](067-system-probe-recursos.md) | Planejada | [AET-012](012-bionic-e-linker.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md) |
+| AET-068 | [Validar inicialização e finalização de bibliotecas ELF](068-ciclo-de-bibliotecas-elf.md) | Condicional | [AET-008](008-importacao-elf.md) |
+| AET-069 | [Preparar o Visual Probe em Kotlin](069-fixture-visual-probe.md) | Planejada | [AET-031](031-activity-headless.md) |
+| AET-070 | [Validar fluxos de aplicativos Android reais](070-compatibilidade-apps-reais.md) | Condicional | [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md), [AET-062](062-admissao-apks-terceiros.md) |
+
+[Definição dos Probes](../docs/engineering/aether-probe.md) · [Marcos M00–M08](../docs/roadmap/roadmap.md#provas-incrementais)
+
 ## Como fechar uma tarefa
 
 Confira os critérios, registre o resultado e a evidência no arquivo da tarefa e atualize o quadro e o [README do projeto](../README.md) na mesma entrega. Quando houver uma capacidade nova demonstrada, atualize também a [matriz de compatibilidade](../docs/compatibility/matriz.md). [Orientações do repositório](../AGENTS.md)
 
 ## Entregas concluídas
+
+- [AET-001](001-fixture-elf-arm64.md). Toolchain Rust registrada e build e verificação da fixture reproduzidos no Mac.
 
 - [Backlog do roadmap](../README.md#tarefas-e-progresso). O quadro abrange os primeiros testes ELF, o runtime Android, segurança, gráficos, ferramentas de desenvolvimento e os marcos futuros.
 - [Quadro inicial de tarefas e regra de atualização do README](../AGENTS.md). A entrega de documentação detalhou o marco ELF em três tarefas planejadas.

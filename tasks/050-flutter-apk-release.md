@@ -5,11 +5,11 @@
 
 ## Entrega
 
-Provar a execução do engine e Dart AOT de uma fixture Flutter controlada.
+Usar como Flutter Probe o APK Android ARM64 em release do Flutter Counter App. Provar o carregamento do engine e a execução do Dart AOT empacotado.
 
 ## Critérios de conclusão
 
-- [ ] O APK produz um frame utilizável, aceita uma ação e encerra a sessão corretamente.
+- [ ] O APK produz o frame inicial do contador. Um clique altera seu valor e gera outro frame. Fechar a janela encerra a sessão.
 - [ ] Registrar ABI, engine, carregamento JNI e comportamento de plugin ou FFI quando a fixture os exigir.
 
 [Referência de escopo](../docs/research/ferramentas-android.md)

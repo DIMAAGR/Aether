@@ -1,7 +1,7 @@
 # AET-032 — Apresentar uma superfície 2D em janela no Mac
 
 **Estado** — Planejada.  
-**Dependências** — [AET-031](031-activity-headless.md).
+**Dependências** — [AET-031](031-activity-headless.md) e [AET-069](069-fixture-visual-probe.md).
 
 ## Entrega
 

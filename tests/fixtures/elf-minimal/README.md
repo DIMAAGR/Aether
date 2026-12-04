@@ -1,6 +1,6 @@
 # Fixture `elf-minimal` (AET-001)
 
-Biblioteca ELF Android ARM64 própria usada pelo primeiro marco. Ela exporta uma função pura sem dependências externas, TLS, inicializadores, relocações ou syscalls. [Tarefa AET-001](../../../tasks/001-fixture-elf-arm64.md)
+Biblioteca ELF Android ARM64 própria usada nos casos com argumentos do primeiro marco da [família Aether Probe](../../../docs/engineering/aether-probe.md). Ela exporta uma função pura sem dependências externas, TLS, inicializadores, relocações ou syscalls. [Tarefa AET-001](../../../tasks/001-fixture-elf-arm64.md)
 
 ## Contrato
 
@@ -52,7 +52,7 @@ Registrado em 4 de dezembro de 2026.
 | --- | --- |
 | Host | macOS 27.0 (26A428), `arm64` |
 | NDK | r28c, `28.2.13676358`, clang 19.0.1 (Android 13624864, base r530567e) |
-| Rust | Não instalado neste host. Pendente para o fechamento da AET-001 |
+| Rust e Cargo | 1.100.1, `stable-aarch64-apple-darwin` via rustup. Compilação e execução de um programa Mach-O de controle verificadas |
 | SHA-256 | `cc9e37d908297713649098d02bd8c30c5f7086dcc3e709a56f3bb0a3ab235517` |
 | Tamanho | 1.992 bytes |
 | Reprodutibilidade | Mesmo hash em builds repetidas e a partir de outro diretório |

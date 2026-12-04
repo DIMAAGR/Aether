@@ -28,7 +28,7 @@ Framework e serviços          indeterminado
 
 ## Aether Conformance Suite
 
-**Proposta.** Nome provisório para uma coleção de fixtures e comparações. Iniciar com uma prova headless por contrato e automatizar a comparação quando a repetição justificar. Usar o mesmo APK ou programa em um Android real de referência sempre que o caso puder ser reproduzido com a ABI, nível de API e condições necessários. Registrar diferenças permitidas, como PID e timestamps, e comparar invariantes como ordem, identidade relativa, erros e efeitos no armazenamento.
+**Proposta.** Nome provisório para uma coleção de fixtures e comparações. Usar as fixtures da família [Aether Probe](aether-probe.md) e iniciar com uma prova headless por contrato. Automatizar a comparação quando a repetição justificar. Usar o mesmo APK ou programa em um Android real de referência sempre que o caso puder ser reproduzido com a ABI, nível de API e condições necessários. Registrar diferenças permitidas, como PID e timestamps, e comparar invariantes como ordem, identidade relativa, erros e efeitos no armazenamento.
 
 | Área | Evidência comparada |
 | --- | --- |
@@ -41,6 +41,8 @@ Framework e serviços          indeterminado
 Selecionar casos do CTS de acordo com os contratos implementados. Priorizar run-tests do ART que exercitem DEX/JNI isolados e testes da Bionic que meçam o comportamento da operação fornecida pelo Aether. Verificar revisão, licença, dependências do harness e o que o teste assume sobre boot, permissões e dispositivo. Publicar aprovação por caso e versão. Certificação Android exige um processo e uma cobertura distintos da suíte do Aether. [CTS](https://source.android.com/docs/compatibility/cts) · [Testes do ART](https://android.googlesource.com/platform/art/+/1be0dba41d334d3f5c0355922ca1bc60ecdb39d5/test/README.md) · [Testes da Bionic](https://android.googlesource.com/platform/bionic/+/dcbeb9470/README.md)
 
 Para cada execução, preservar hash da fixture, revisão do Aether e upstream, backend, modo e referência, condições iniciais, resultado esperado e observado e diferenças toleradas. Testar reset de estado entre execuções. Registrar separadamente comportamento equivalente, falha observada, contrato não coberto e teste não executado. Alimentar a [matriz](../compatibility/matriz.md) com o recorte e a evidência correspondentes.
+
+Antes de ampliar o recorte de execução, testar ELF e APK malformados, limites e overflow, caminhos inválidos, permissões de páginas, falhas de FFI e liberação após erro ou encerramento inesperado. Usar casos de código controlado para provar negação de acesso ao host e isolamento entre sessões. [Modelo de segurança](engenharia.md#segurança-e-recursos)
 
 ## Metas experimentais
 

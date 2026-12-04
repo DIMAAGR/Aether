@@ -1,9 +1,11 @@
 # Matriz de compatibilidade
 
-A matriz registra capacidades por revisão do Aether, backend e fixture. Os estados abaixo são de planejamento. Até aqui, a evidência é de documentação ou código-fonte upstream. Nenhum nível integral de API é declarado como suportado. [Identidade e versionamento](../foundation/identidade.md) · [Critérios das provas](../roadmap/roadmap.md)
+A matriz registra capacidades por revisão do Aether, backend e fixture. Os estados abaixo distinguem artefatos verificados de capacidades executadas. A evidência local cobre o build e a inspeção da primeira fixture. Nenhum nível integral de API é declarado como suportado. [Identidade e versionamento](../foundation/identidade.md) · [Critérios das provas](../roadmap/roadmap.md)
 
 | Contrato e capacidade | Backend e recorte | Compatibilidade binária a medir | Compatibilidade comportamental a medir | Estado |
 | --- | --- | --- | --- | --- |
+| BIN · Fixture ELF para o primeiro marco | macOS ARM64, NDK r28c e páginas de 16 KiB | Build reproduzível, ELF AArch64 e símbolo exportado verificados | Retornos esperados documentados | Inspeção verificada. [AET-001](../../tasks/001-fixture-elf-arm64.md) |
+| BIN · Native Probe com e sem APK | macOS ARM64, ELF de 16 KiB | Hash do ELF isolado e da biblioteca do APK | Retorno 42 pelo runner e teste com valor de controle | Planejado. [AET-065](../../tasks/065-native-probe-42.md) · [AET-066](../../tasks/066-native-probe-apk.md) |
 | BIN · ELF mínimo | macOS ARM64, ELF Android `arm64-v8a` compatível com 16 KiB | Carga da biblioteca própria e chamada do símbolo | Retorno esperado e rejeição controlada de arquivos inválidos | Planejado |
 | BIN, LNX · ELF exclusivo de 4 KiB | macOS ARM64 de 16 KiB | Admissão fora do recorte | Diagnóstico antes da execução | Fora do recorte inicial |
 | BIN, LNX · Linking, ABI, Bionic e TLS | macOS ARM64, bibliotecas Android selecionadas | Símbolos, relocações, namespaces e entrada dinâmica | Isolamento de TLS, sinais, sincronização e erros | Planejado |
