@@ -20,6 +20,8 @@ Os riscos abaixo descrevem hipóteses de falha ou incerteza. A prioridade reflet
 
 A AET-008 reduziu o risco R11 para a primeira importação com dois argumentos de controle, hashes das duas bibliotecas e uma mutação do nome importado. A [AET-009](../../tasks/009-abi-arm64.md) mediu os slots estreitos da pilha, o retorno e x19 na volta de um callback síncrono. Permanecem abertos em R01 os contratos de TLS, x18 e contexto de sinais nas AET-014 e AET-017. [Resultados](../../tasks/008-importacao-elf.md)
 
+R01 e Q02 têm agora um ponto de reprodução no linker original. O primeiro contrato pendente é instalar o ponteiro de thread em `TPIDR_EL0`. No Mac a medição termina antes da escrita. A AET-014 deve testar a independência do TLS e o retorno ao contexto do host. As diferenças de sinais seguem na AET-017. [Evidência da AET-012](../../tasks/012-bionic-e-linker.md)
+
 ## Questões abertas
 
 | ID | Questão | Evidência que permite decidir |

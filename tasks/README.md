@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**AET-010 concluída.** Em checkout limpo no macOS ARM64, passaram 95/95 testes convencionais. Os 48 casos diferenciais da AET-009 conservaram seus resultados, com 40/48 equivalentes no total e 32/36 no escopo suportado. O próximo passo é a entrada do processo ELF na AET-011. [Toolchain, reprodução e evidências](010-toolchain-e-regressao.md)
+**AET-011 comprovou a entrada de um executável Android ARM64 no M3.** A fixture leu argumentos, ambiente e vetor auxiliar e produziu 40, 45 e 42 nos dois sistemas. Na AET-012, o linker Bionic original chegou à escrita de TLS após 364 instruções ARM64 observadas sob LLDB. O bootstrap completo no Mac aguarda a AET-014. [Entrada ELF](011-entrada-processo-elf.md) · [Validação do linker](012-bionic-e-linker.md)
 
 O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 89 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. A [AET-004](004-referencia-android-16k.md) fixou o Android 15 de 16 KiB do emulador como referência, e a [AET-005](005-suite-diferencial.md) criou a suíte diferencial contra ele. A [AET-007](007-relocacao-e-relro.md) acrescentou relocações relativas e RELRO. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
 
@@ -36,8 +36,8 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-011 | [Provar a entrada de um processo ELF dinâmico](011-entrada-processo-elf.md) | Planejada | [AET-004](004-referencia-android-16k.md), [AET-008](008-importacao-elf.md), [AET-009](009-abi-arm64.md) |
-| AET-012 | [Validar Bionic e linker na primeira fixture dinâmica](012-bionic-e-linker.md) | Planejada | [AET-011](011-entrada-processo-elf.md) |
+| AET-011 | [Provar a entrada de um processo ELF dinâmico](011-entrada-processo-elf.md) | Concluída | [AET-004](004-referencia-android-16k.md), [AET-008](008-importacao-elf.md), [AET-009](009-abi-arm64.md) |
+| AET-012 | [Validar Bionic e linker na primeira fixture dinâmica](012-bionic-e-linker.md) | Concluída | [AET-011](011-entrada-processo-elf.md) |
 | AET-013 | [Testar namespaces e visibilidade do linker](013-namespaces-linker.md) | Condicional | [AET-012](012-bionic-e-linker.md) |
 | AET-014 | [Validar TLS e registradores do convidado](014-tls-e-registros.md) | Planejada | [AET-009](009-abi-arm64.md), [AET-012](012-bionic-e-linker.md) |
 | AET-015 | [Comparar contratos Linux de memória](015-contratos-linux-memoria.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md), [AET-012](012-bionic-e-linker.md) |

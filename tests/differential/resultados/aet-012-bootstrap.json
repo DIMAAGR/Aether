@@ -1,0 +1,43 @@
+{
+  "revisao_aether": "ac7d458",
+  "fixture": "bionic-entry",
+  "sha256_pie": "22d67ff7c67a72af068551afb5f4e3cc0dc80488766b674019406beebb98ff4e",
+  "componentes_sha256": {
+    "/apex/com.android.runtime/bin/linker64": "3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790",
+    "/apex/com.android.runtime/lib64/bionic/libc.so": "1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5",
+    "/apex/com.android.runtime/lib64/bionic/libdl.so": "4841d2c7d1959019ccbdb252a9b844bd874f7c9c53003189353b18cd69bef747"
+  },
+  "macos_lldb": {
+    "instructions": "364",
+    "entry": "0x4c000",
+    "pc": "0xaa6ac",
+    "opcode": "d51bd040",
+    "tcb_on_stack": "yes",
+    "executed_msr": "no"
+  },
+  "android_strace": {
+    "api": 35,
+    "imagem": "google_apis_ps16k/arm64-v8a rev. 5",
+    "argv": [
+      "aether-entry",
+      "1"
+    ],
+    "envp": [
+      "AETHER_PROBE=5"
+    ],
+    "execve": 0,
+    "primeiras_syscalls_do_filho": [
+      "getpid",
+      "gettid",
+      "mmap",
+      "set_tid_address",
+      "gettid"
+    ],
+    "primeiro_mmap": "mmap(NULL, 16384, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)",
+    "bibliotecas_abertas": [
+      "/system/lib64/libc.so",
+      "/system/lib64/libdl.so"
+    ],
+    "exit_group": 40
+  }
+}

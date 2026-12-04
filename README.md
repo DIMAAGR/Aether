@@ -1,6 +1,6 @@
 # Aether
 
-**AET-010 concluída.** Em checkout limpo no macOS ARM64, passaram 95/95 testes convencionais. Os 48 casos diferenciais da AET-009 conservaram seus resultados, com 40/48 equivalentes no total e 32/36 no escopo suportado. O próximo passo é a entrada do processo ELF na AET-011. [Toolchain, reprodução e evidências](tasks/010-toolchain-e-regressao.md)
+**AET-011 comprovou a entrada de um executável Android ARM64 no M3.** A fixture leu argumentos, ambiente e vetor auxiliar e produziu 40, 45 e 42 nos dois sistemas. Na AET-012, o linker Bionic original chegou à escrita de TLS após 364 instruções ARM64 observadas sob LLDB. O bootstrap completo no Mac aguarda a AET-014. [Entrada ELF](tasks/011-entrada-processo-elf.md) · [Validação do linker](tasks/012-bionic-e-linker.md)
 
 **Compatibilidade Android para desktop. Primeiro no macOS com Apple Silicon.**
 

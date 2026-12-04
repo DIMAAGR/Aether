@@ -27,14 +27,16 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 | Classificação | Significado |
 | --- | --- |
-| `equivalente` | Mesmo resultado nos dois ambientes (retorno, sinal ou rejeição), as mesmas regiões e proteções efetivas relativas à base e a mesma liberação. |
+| `equivalente` | Mesmo resultado nos dois ambientes e evidências exigidas pelo contrato do caso. Para bibliotecas, inclui regiões, proteções relativas à base e liberação. Para entrada de processo, aplicam-se as condições abaixo. |
 | `conhecida` | Resultados diferentes que coincidem exatamente com uma diferença registrada, com referência ao risco ou à decisão que a explica. |
 | `divergente` | Qualquer outra diferença. Fica registrada até ser corrigida ou explicada. |
 | `nao-executado` | O caso não rodou: dispositivo ausente, ambiente diferente do lock, SHA-256 diferente ou caminho ainda inexistente. Nunca conta como aprovado. |
 
 O classificador exige a etapa e a causa observadas nas rejeições comparáveis. A divergência de `elf_4k` fica visível no relatório. A classificação `evidencia-insuficiente` identifica observações obrigatórias ausentes. O modo padrão confere a baseline e as políticas de segurança. Use `tests/differential/run.sh --strict` para exigir equivalência em todos os casos selecionados.
 
-O JSON v2 inclui resultados, regiões, identidade dos artefatos, liberação e os cinco indicadores diferenciais. O manifesto fixa as colunas de oráculo Android, escopo suportado e segurança antes de rodar. Para medir separadamente os testes convencionais, execute `python3 tests/differential/correctness.py`. O resultado em `target/differential/correctness.json` registra aprovados, executados e planejados a partir do inventário Cargo. [Escopo e histórico](../../docs/engineering/consolidacao-pre-aet-008.md)
+Nos casos `process`, o resultado funcional do Mac é comparado ao status de saída da mesma fixture após `execve` e `waitpid` no Android. O comparador exige o hash do intérprete, verificação de W^X nas três reservas do Mac e confirmação de liberação. A rejeição por intérprete ausente exige o caminho no Mac e ENOENT no Android, com o PIE já conferido. A observação sob LLDB é separada do indicador diferencial. [Execução do PIE](../../tasks/011-entrada-processo-elf.md) · [Bootstrap Bionic](../../tasks/012-bionic-e-linker.md)
+
+O JSON v3 inclui resultados, regiões, identidade dos artefatos, liberação e os cinco indicadores diferenciais. O manifesto fixa as colunas de oráculo Android, escopo suportado e segurança antes de rodar. Para medir separadamente os testes convencionais, execute `python3 tests/differential/correctness.py`. O resultado em `target/differential/correctness.json` registra aprovados, executados e planejados a partir do inventário Cargo. [Escopo e histórico](../../docs/engineering/consolidacao-pre-aet-008.md)
 
 ## Estrutura
 

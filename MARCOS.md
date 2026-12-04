@@ -1,7 +1,5 @@
 # Marcos do Aether
 
-**AET-010 concluída.** Em checkout limpo no macOS ARM64, passaram 95/95 testes convencionais. Os 48 casos diferenciais da AET-009 conservaram seus resultados, com 40/48 equivalentes no total e 32/36 no escopo suportado. O próximo passo é a entrada do processo ELF na AET-011. [Toolchain, reprodução e evidências](tasks/010-toolchain-e-regressao.md)
-
 <!-- Gerado por tasks/marcos.sh a partir do roadmap e do quadro de tarefas. Não edite à mão. -->
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
@@ -12,7 +10,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
 | **M01 · Native Compatibility** ← atual | `█████████████░░░░░░░` 67% | 4 de 6 |
-| M02 · System Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
+| M02 · System Compatibility | `████░░░░░░░░░░░░░░░░` 20% | 1 de 5 |
 | M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% | 1 de 4 |
@@ -39,24 +37,24 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-007](tasks/007-relocacao-e-relro.md) · Validar relocações relativas e RELRO | Concluída | — |
 | [AET-008](tasks/008-importacao-elf.md) · Resolver a primeira importação ELF | Concluída | — |
 | [AET-009](tasks/009-abi-arm64.md) · Exercitar a fronteira ABI Android e Darwin | Concluída | — |
-| [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Planejada | [AET-012](tasks/012-bionic-e-linker.md) |
+| [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Planejada | — |
 | [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · Validar inicialização e finalização de bibliotecas ELF | Condicional | — |
 
-## M02 · System Compatibility · 0%
+## M02 · System Compatibility · 20%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-012](tasks/012-bionic-e-linker.md) · Validar Bionic e linker na primeira fixture dinâmica | Planejada | [AET-011](tasks/011-entrada-processo-elf.md) |
-| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Planejada | [AET-012](tasks/012-bionic-e-linker.md) |
+| [AET-012](tasks/012-bionic-e-linker.md) · Validar Bionic e linker na primeira fixture dinâmica | Concluída | — |
+| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Planejada | — |
 | [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Planejada | [AET-014](tasks/014-tls-e-registros.md) |
 | [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | [AET-014](tasks/014-tls-e-registros.md) |
-| [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Planejada | [AET-012](tasks/012-bionic-e-linker.md), [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md) |
+| [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Planejada | [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md) |
 
 ## M03 · Managed Runtime · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Planejada | [AET-012](tasks/012-bionic-e-linker.md) |
+| [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Planejada | — |
 | [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Planejada | [AET-014](tasks/014-tls-e-registros.md), [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md), [AET-018](tasks/018-dependencias-de-syscall.md), [AET-022](tasks/022-artefatos-art.md) |
 | [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Condicional | [AET-022](tasks/022-artefatos-art.md) |
 
