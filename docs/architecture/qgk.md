@@ -1,8 +1,8 @@
 # QuickGate Kernel e a arquitetura do Aether
 
-**Proposta.** Este documento registra a filosofia do QuickGate Kernel (QGK), compara com o código do Aether e define critérios para adotar seus conceitos. Ele não cria obrigações de implementação. A organização do código continua definida pelas [regras de organização](../../RULES.md), pela [arquitetura](arquitetura.md) e pelos ADRs [002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo) e [007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão).
+**Decisão aprovada** quanto à direção, registrada no [ADR 008](../decisions/decisoes.md#adr-008--aplicar-o-qgk-ao-comportamento-por-posse-tipos-e-composição). O QGK orienta o comportamento do Aether, não apenas a organização dos diretórios: posse explícita, estados representados por tipos, RAII, composição explícita e resolução seguida de invocação direta. Os mapeamentos específicos e as etapas da seção 16 continuam como propostas e não criam obrigações de implementação. Este documento registra a filosofia do QuickGate Kernel (QGK), compara com o código do Aether e define critérios para adotar seus conceitos. A organização do código continua definida pelas [regras de organização](../../RULES.md), pela [arquitetura](arquitetura.md) e pelos ADRs [002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo) e [007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão).
 
-As referências a arquivos e linhas correspondem ao commit `b77d5ac`, que conclui o M00.
+As referências a arquivos e linhas das seções 14 e 15 correspondem ao commit `b77d5ac`, que conclui o M00. As correções posteriores estão indicadas na seção 15.
 
 ## 1. Contexto e motivação
 
@@ -86,7 +86,18 @@ O QGK Core, associado ao Mini-Mago, concentra o necessário para disponibilizar,
 | Gate Manager | Composição da sessão em `core/app` | Construção explícita, ordem de inicialização e encerramento testada. | Sessão ainda inexistente ([ADR 007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão)). |
 | GatePolicy | Política da sessão, aplicada pelo host | Perfil do runner no host, como App Sandbox, com testes de acesso permitido e negado ([AET-037](../../tasks/037-perfil-runner-macos.md)). | Não implementado. |
 
-Essas equivalências são hipóteses arquiteturais. Nenhum conceito exige uma struct, trait, serviço ou módulo próprio. A adaptação mais importante é tratar o ciclo Gate In → Couple → Execute → Gate Out como **estados de tipo e posse**, e não como um gerenciador com estados em runtime. Em Rust, o compilador garante que um recurso liberado não seja usado e que a limpeza aconteça em falhas, sem custo de despacho.
+Essas equivalências são hipóteses arquiteturais. Nenhum conceito exige uma struct, trait, serviço ou módulo próprio. A adaptação mais importante é tratar o ciclo Gate In → Couple → Execute → Gate Out como **estados de tipo e posse**, e não como um gerenciador com estados em runtime. Em Rust, o compilador impede usar um valor depois que um método o consome, como `release(self)`, sem custo de despacho. O `Drop` libera o recurso quando o valor sai de escopo dentro do processo. Ele não cobre todos os modos de encerramento: os limites estão na seção 15.
+
+### Escopos de capacidade
+
+**Direção.** Conforme surgirem, as capacidades serão distinguidas pelo escopo de posse. O escopo determina quem cria, quem é dono, quanto tempo vive e quem libera. Nenhum desses escopos ganha um tipo ou mecanismo antes de haver consumidor (seção 18).
+
+| Escopo | Vida | Exemplos atuais ou previstos |
+| --- | --- | --- |
+| Global | Do executável, independente de sessão. Imutável ou somente leitura depois da inicialização. | Backends selecionados na compilação, tamanho de página do host, configuração da CLI. |
+| Por processo | Do runner ou de outro processo convidado. Termina com o processo. | Reservas de memória, imagens carregadas, TLS e tratamento de sinais do convidado. |
+| Por sessão | De um app em execução, compostos pela sessão do [ADR 007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão). | Serviços do framework usados pelo app, armazenamento, identidade e política de acesso. |
+| Sob demanda | Do primeiro uso até o fim do uso ou da sessão, o que vier antes. | Backend de câmera, contexto de GPU, dispositivo de áudio. |
 
 ## 14. Auditoria da implementação atual
 
@@ -101,7 +112,7 @@ Escala: **demonstrado** (comportamento exercitado por testes ou pela CLI), **par
 | Gate In | Parcial | Resolve o formato pelo conteúdo ([probe.rs:62-67](../../src/core/app/probe.rs#L62-L67)), valida a imagem ([runner.rs:97](../../src/subsystems/execution/runner.rs#L97)) e resolve o símbolo por GNU hash ([runner.rs:117](../../src/subsystems/execution/runner.rs#L117)). Não há resolução de capacidades nem de dependências. |
 | Couple | Demonstrado | [`LoadedImage::load`](../../src/subsystems/execution/loader.rs#L51) adquire uma `Reservation` e aplica as proteções. O runner confere W^X nas regiões observadas antes de executar ([runner.rs:134-146](../../src/subsystems/execution/runner.rs#L134-L146)). |
 | Execute direto | Demonstrado | [`abi::call`](../../src/subsystems/execution/abi.rs#L84) converte o endereço em ponteiro de função e chama, sem intermediário. |
-| Gate Out | Demonstrado | [`LoadedImage::release`](../../src/subsystems/execution/loader.rs#L136) consome a imagem. [`Reservation::release`](../../src/platform/macos/memory/mod.rs#L208) desmapeia e confirma com o kernel que o intervalo ficou vazio. O [`Drop`](../../src/platform/macos/memory/mod.rs#L236) cobre os caminhos de erro. No timeout, o supervisor mata e recolhe o filho ([supervisor.rs:85-88](../../src/core/app/supervisor.rs#L85-L88)). |
+| Gate Out | Demonstrado | [`LoadedImage::release`](../../src/subsystems/execution/loader.rs#L136) consome a imagem. [`Reservation::release`](../../src/platform/macos/memory/mod.rs#L208) desmapeia e confirma com o kernel que o intervalo ficou vazio. O [`Drop`](../../src/platform/macos/memory/mod.rs#L236) libera nos retornos com erro dentro do processo, com os limites da seção 15. No timeout, o supervisor mata e recolhe o filho ([supervisor.rs:85-88](../../src/core/app/supervisor.rs#L85-L88)). |
 | Ciclo de vida de bibliotecas (init e fini) | Não implementado | Escopo da [AET-068](../../tasks/068-ciclo-de-bibliotecas-elf.md). |
 | Ativação sob demanda | Parcial | Cada comando executa só o que usa. `probe` com ELF não analisa ZIP, e `inspect` não reserva memória executável. Todo o código está ligado ao binário, e não há sessão. |
 | Seleção de implementação por plataforma | Parcial | [platform/mod.rs:6](../../src/platform/mod.rs#L6) escolhe o backend de memória na compilação. O supervisor contorna essa fachada e importa `platform::macos::process` ([supervisor.rs:14-16](../../src/core/app/supervisor.rs#L14-L16)). |
@@ -123,9 +134,18 @@ Escala: **demonstrado** (comportamento exercitado por testes ou pela CLI), **par
 | Gate In | `ElfImage::parse`, `find_function` | Os bytes validados são os mesmos que serão copiados. O símbolo é procurado só na imagem validada. |
 | Couple | `LoadedImage::load`, `regions`, conferência de W^X | Nenhuma página é gravável e executável ao mesmo tempo, e o kernel é consultado antes da chamada. |
 | Execute | `unsafe { loaded.call(...) }` | Contrato `unsafe` documentado. A reserva permanece viva durante a chamada. |
-| Gate Out | `loaded.release()` | Consome `LoadedImage`, desmapeia e confirma com o kernel. Em falha antes deste ponto, o `Drop` desmapeia. |
+| Gate Out | `loaded.release()` | Consome `LoadedImage`, desmapeia e confirma com o kernel. Em retorno com erro antes deste ponto, o `Drop` desmapeia sem confirmar. |
 
 **Posse explícita.** `Reservation` é a única dona do intervalo. `release` usa `ManuallyDrop` para evitar liberação dupla ([memory/mod.rs:208-221](../../src/platform/macos/memory/mod.rs#L208-L221)). O tipo [`Protection`](../../src/platform/macos/memory/mod.rs#L14-L21) não tem variante RWX, então W^X faz parte do contrato da plataforma.
+
+**Limites de RAII e `Drop`.** O `Drop` roda quando o valor sai de escopo por retorno normal, por `?` ou por unwinding de panic, que é a estratégia configurada. Ele não roda quando o processo termina antes:
+
+- sinal fatal do código convidado, como o `SIGTRAP` da [AET-003](../../tasks/003-validacao-cli.md);
+- `SIGKILL` enviado pelo supervisor no timeout;
+- `abort` ou `std::process::exit`;
+- valor esquecido com `mem::forget`.
+
+Nesses casos, os mapeamentos anônimos desaparecem porque o kernel desfaz o espaço de endereços do processo, não por ação do Aether. Hoje o filho não cria recursos que sobrevivam ao processo. Quando criar, como arquivos temporários, processos, portas Mach ou estado compartilhado entre sessões, a limpeza precisará ser feita pelo supervisor e testada com crash e timeout. Mesmo no caminho normal, o `Drop` de `Reservation` só verifica o `munmap` em builds de depuração. Apenas `release` confirma a liberação com o kernel. O código convidado também pode corromper o estado do processo antes de qualquer `Drop` rodar.
 
 **Fronteiras `unsafe`.** Ficam em `platform/macos/memory` (`mmap`, `mprotect`, cópia, invalidação de cache, `munmap`, `mach_vm_region`) e em `execution/abi` e `loader` (chamada por ponteiro). Cada bloco tem um comentário `SAFETY`, e o clippy exige isso.
 
@@ -137,13 +157,21 @@ Escala: **demonstrado** (comportamento exercitado por testes ou pela CLI), **par
 | Supervisor ligado ao backend macOS | [supervisor.rs:14-16](../../src/core/app/supervisor.rs#L14-L16) | Contorna a seleção por capacidade de [platform/mod.rs](../../src/platform/mod.rs) e reexporta uma função do backend como API da aplicação. |
 | Relatório textual dentro do fluxo de execução | `writeln!` ao longo de [runner.rs:94-164](../../src/subsystems/execution/runner.rs#L94-L164) | Mistura apresentação e execução. Já registrado em [revisão da execução](../engineering/revisao-execucao.md#riscos-e-defeitos-fora-da-refatoração). Hoje o relatório é o único consumidor. |
 | API pública maior que o consumo | [lib.rs:11-17](../../src/lib.rs#L11-L17) expõe `platform`, `execution::elf` e `execution::loader`, que a CLI não usa. | Contraria "restrinja a visibilidade ao menor conjunto de consumidores" ([RULES](../../RULES.md#rust-e-revisão-de-mudanças)). |
-| Resolução refeita | O ZIP é analisado em [`inspect`](../../src/subsystems/android/package/mod.rs#L214) e de novo em [`extract_native_library`](../../src/subsystems/android/package/mod.rs#L190), e a biblioteca é descomprimida duas vezes. O formato é lido em uma abertura do arquivo, e o conteúdo em outra ([probe.rs:59](../../src/core/app/probe.rs#L59)). | Custo irrelevante com 2 KiB. Com bibliotecas de dezenas de MiB, dobra a descompressão. A segunda abertura não afeta a segurança, porque executa só os bytes validados. |
+| Resolução refeita ([AET-071](../../tasks/071-reuso-analise-apk.md)) | O ZIP é analisado em [`inspect`](../../src/subsystems/android/package/mod.rs#L214) e de novo em [`extract_native_library`](../../src/subsystems/android/package/mod.rs#L190), e a biblioteca é descomprimida duas vezes. O formato é lido em uma abertura do arquivo, e o conteúdo em outra ([probe.rs:59](../../src/core/app/probe.rs#L59)). | Custo irrelevante com 2 KiB. Com bibliotecas de dezenas de MiB, dobra a descompressão. A segunda abertura não afeta a segurança, porque executa só os bytes validados. |
+
+**Correções feitas no commit `159a00a`.** As três primeiras linhas da tabela acima foram corrigidas, e o comportamento observável foi preservado:
+
+- [`FailureClass`](../../src/core/foundation/failure.rs) em `core/foundation` classifica a falha, e a CLI é dona dos códigos de saída ([cli/exit.rs](../../src/cli/exit.rs)). O `inspect` não importa mais o runner.
+- O supervisor passa pela fachada `platform::process`.
+- `platform`, `execution::elf` e `execution::loader` deixaram a API pública. Isso expôs código morto, que foi removido.
+
+O relatório textual no runner aguarda a AET-005. A resolução refeita virou a tarefa técnica [AET-071](../../tasks/071-reuso-analise-apk.md), sem marco.
 
 ## 16. Estratégia incremental
 
 As etapas descrevem quando cada ideia pode ganhar código. Não são obrigações. Cada capacidade justifica a própria existência.
 
-**Agora (início do M01).** Manter núcleo pequeno, subsistemas especializados, composição explícita e posse por RAII. Correções pequenas que respeitam os acoplamentos já identificados:
+**Agora (início do M01).** Manter núcleo pequeno, subsistemas especializados, composição explícita e posse por RAII. Três correções pequenas para os acoplamentos identificados, concluídas no commit `159a00a`:
 
 1. **Códigos de saída.** Mover a classificação de falhas para fora de `execution`. Cada erro informa a classe da falha (entrada rejeitada ou falha do host), e a CLI converte a classe em código de saída. Essa classificação tem três consumidores (runner, probe e inspect) e cabe em `core/foundation` como "diagnóstico fundamental" ([RULES](../../RULES.md#core)).
 2. **Processo do host.** Expor `platform::process` pela mesma fachada usada para `platform::memory`.
@@ -156,7 +184,7 @@ As etapas descrevem quando cada ideia pode ganhar código. Não são obrigaçõe
 - [AET-068](../../tasks/068-ciclo-de-bibliotecas-elf.md): inicializadores e finalizadores são o Gate In e o Gate Out de bibliotecas convidadas. Modelar a ordem e as falhas parciais com tipos e testar a liberação.
 - [AET-011](../../tasks/011-entrada-processo-elf.md) e [AET-012](../../tasks/012-bionic-e-linker.md): se o linker Android original for hospedado, ele mesmo faz a resolução de bibliotecas (Upstream First), e o Aether não deve duplicá-la.
 
-**Marcos intermediários (M02 a M05).** Avaliar com evidência:
+**Marcos intermediários (M02 a M05).** A composição por sessão do [ADR 007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão) é a direção principal desta fase: a sessão compõe somente os componentes que o app exige, em ordem testada, e encerra cada um com limpeza verificada. Avaliar com evidência:
 
 - contexto de execução e sessão em `core/app`;
 - ciclo de vida independente de serviços;
@@ -182,6 +210,8 @@ Nos syscalls do M02, despachar por tabela estática pelo número da chamada, sem
 
 ## 18. Critérios para introduzir abstrações
 
+Estes oito critérios são permanentes ([ADR 008](../decisions/decisoes.md#adr-008--aplicar-o-qgk-ao-comportamento-por-posse-tipos-e-composição)). Mudá-los exige um novo registro nas decisões. Eles se aplicam ao comportamento do sistema: um diretório, módulo ou nome inspirado no QGK sem efeito sobre posse, resolução ou ciclo de vida não cumpre a filosofia.
+
 Uma nova trait, contrato, gerenciador, índice, roteador ou política entra no código quando todas as condições se aplicam:
 
 1. Existe um consumidor concreto em uma tarefa autorizada, ou uma fronteira real de teste ou de implementação, como um segundo backend.
@@ -189,6 +219,6 @@ Uma nova trait, contrato, gerenciador, índice, roteador ou política entra no c
 3. O dono está claro pela [taxonomia](../../RULES.md), e as dependências continuam acíclicas.
 4. Fora de hot paths, ou com medição que mostre custo aceitável. Seleção de implementação em tempo de compilação é a forma preferida.
 5. Posse, inicialização, encerramento e falha parcial estão definidos e testados, de preferência com tipos e RAII.
-6. Não duplica um mecanismo Android que o caminho upstream já fornece.
+6. Não duplica um mecanismo Android que o caminho upstream já fornece, como linker, namespaces, `servicemanager` ou PackageManager, sem justificativa técnica registrada.
 7. Não é apresentada como garantia de segurança sem validação no host.
 8. Motivo, alternativas e condição de revisão ficam registrados no ADR ou na tarefa correspondente.

@@ -96,3 +96,15 @@ A [viabilidade](../research/viabilidade.md) reúne evidências externas e hipót
 **Consequências.** A prova registra quais recursos iniciam e em que ordem. Otimizações de memória são decisões locais quando houver ganho observável e evidência de isolamento. A CLI segue sendo o primeiro ponto de integração.
 
 **Revisão.** Medir startup e memória das mesmas sessões, custo de primeiro uso, duplicação entre apps e efeitos do encerramento. Introduzir compartilhamento ou parada por ociosidade quando o caso justificar e os testes de separação passarem. [Arquitetura de sessão](../architecture/arquitetura.md#inicialização-sob-demanda)
+
+## ADR 008 — Aplicar o QGK ao comportamento por posse, tipos e composição
+
+**Estado** — Decisão aprovada em 4 de dezembro de 2026.
+
+**Decisão e motivo.** A filosofia do QuickGate Kernel orienta o comportamento do Aether, e não apenas a organização dos diretórios. O ciclo Gate In → Couple → Execute → Gate Out é expresso por posse, estados representados por tipos, RAII e composição explícita. Uma capacidade é resolvida uma vez e depois invocada diretamente, sem intermediário nos caminhos frequentes. A composição por sessão do [ADR 007](#adr-007--composição-de-capacidades-por-sessão) é a direção para os componentes de um app. O Aether não cria mecanismos paralelos aos que o Android upstream já fornece, como linker, namespaces, `servicemanager` e PackageManager, sem justificativa técnica registrada. Os oito critérios para introduzir abstrações do [QGK no Aether](../architecture/qgk.md#18-critérios-para-introduzir-abstrações) são permanentes. A auditoria do M00 mostrou que o fluxo de execução já segue esse modelo.
+
+**Alternativas.** Um gerenciador de Gates com registro, roteador e estados em runtime reproduz a terminologia original, mas acrescenta indireção, estado compartilhado e falhas parciais sem consumidor, e não isola código nativo convidado. Tratar o QGK apenas como inspiração de diretórios perde a disciplina de ciclo de vida e de resolução que ele oferece.
+
+**Consequências.** Novas capacidades começam como tipos e funções concretas com dono claro. Registro, roteamento, ciclo de vida compartilhado e política entram somente quando cumprem os oito critérios. A diferença entre capacidades globais, por processo, por sessão e adquiridas sob demanda passa a orientar o modelo de posse, conforme essas capacidades surgirem.
+
+**Revisão.** Revisar quando a primeira sessão ou o primeiro serviço com ciclo de vida próprio existir, ou se uma medição mostrar que resolução repetida ou despacho estático limita o desempenho. Mudar os critérios exige um novo registro neste documento.

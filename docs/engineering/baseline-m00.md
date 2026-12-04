@@ -1,0 +1,56 @@
+# Baseline de regressão do M00
+
+**Decisão aprovada.** O comportamento demonstrado no M00 · Native Execution é uma baseline permanente de regressão. Toda tarefa, inclusive refatorações, termina com a baseline verificada. Remover ou enfraquecer um caso exige uma decisão registrada em ADR, com motivo e substituto.
+
+A baseline vale para o recorte do M00: macOS ARM64, ELF Android ARM64 de 16 KiB, artefatos próprios, chamada em processo filho. Ela não estende a aprovação a outros recortes. [Critério para fechar um marco](../roadmap/roadmap.md#critério-para-fechar-um-marco)
+
+## Como verificar
+
+```sh
+rm -rf tests/fixtures/*/build
+tests/fixtures/build-all.sh        # regenera as fixtures e confere os SHA-256 abaixo
+cargo fmt --check
+cargo clippy --all-targets         # sem avisos
+cargo test --all-targets           # inclui os testes listados abaixo
+```
+
+Os testes de integração em [tests/](../../tests) regeneram as fixtures ausentes pelo mesmo script.
+
+## Artefatos de referência
+
+| Artefato | SHA-256 | Origem |
+| --- | --- | --- |
+| `elf-minimal/build/libaether_fixture.so` | `cc9e37d908297713649098d02bd8c30c5f7086dcc3e709a56f3bb0a3ab235517` | [AET-001](../../tasks/001-fixture-elf-arm64.md) |
+| `elf-minimal/build/libaether_fault.so` | `72c7dca9193a5d6b8510e9b198f7582941a17ad4a5249aa505ea863e22aef149` | [AET-003](../../tasks/003-validacao-cli.md) |
+| `elf-minimal/build/libaether_fixture_4k.so` | `6ff50dd400135a979f1b43f7c17279bfab2d28c52a2f100cc84a570b126b93ba` | [AET-003](../../tasks/003-validacao-cli.md) |
+| `native-probe/build/libprobe.so` | `b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20` | [AET-065](../../tasks/065-native-probe-42.md) |
+| `native-probe/build/libprobe_control.so` | `bb125e4c6f0e96f5b44e538abce60470a6e3a3ad405561d6292211ae54e800b8` | [AET-065](../../tasks/065-native-probe-42.md) |
+| `probe-apk/build/probe.apk` | `f919a1b7e6ec7fbe6dbcf73ba92749a355613a14263fae2433eac27bf14b6154` | [AET-020](../../tasks/020-inventario-apk.md) |
+
+Os artefatos são gerados com o NDK r28c (28.2.13676358), o Android SDK build-tools 36.1.0 e a plataforma `android-35`. Uma mudança de hash indica mudança de toolchain ou de fonte e deve ser registrada antes de atualizar esta tabela.
+
+## Comportamento de referência
+
+| Caso | Resultado esperado | Saída | Testes |
+| --- | --- | --- | --- |
+| `call libaether_fixture.so aether_fixture_combine` com `2 5`, `5 2` e `-7 42` | Retornos `2005`, `5002` e `-6958` | 0 | `cli::returns_the_values_defined_by_the_fixture` |
+| Proteções efetivas da imagem | `r--`, `r-x` e `rw-`, nenhuma região gravável e executável | 0 | `cli::reports_observed_protections_with_wx` |
+| Liberação | `mapeamentos liberados: 49152 bytes, nenhuma região restante no intervalo` | 0 | `cli::returns_the_values_defined_by_the_fixture`, `probe::native_probe_returns_42_from_the_loaded_binary` |
+| Execução isolada | Chamada em processo filho, com PID relatado | 0 | `cli::runs_the_call_in_a_child_process` |
+| Entradas inválidas | Rejeitadas antes do mapeamento, inclusive o ELF de 4 KiB | 3 | `cli::rejects_invalid_inputs_before_mapping`, `cli::rejects_missing_symbol` |
+| Uso incorreto | Diagnóstico de uso | 2 | `cli::rejects_bad_usage`, `probe::probe_rejects_bad_usage`, `inspect::rejects_bad_usage` |
+| Falha controlada no filho | `SIGTRAP` relatado, pai preservado | 5 | `cli::reports_a_controlled_trap_in_the_child` |
+| Native Probe isolado | `42`, com o SHA-256 do binário carregado | 0 | `probe::native_probe_returns_42_from_the_loaded_binary` |
+| Build de controle | `7` pelo mesmo caminho | 0 | `probe::control_build_returns_its_own_value_through_the_same_path` |
+| Inventário do APK | Pacote `dev.aether.probe`, Activity `.MainActivity`, `classes.dex`, `arm64-v8a`, biblioteca alinhada a 16 KiB | 0 | `inspect::reports_package_activity_dex_and_abis`, `inspect::packaged_library_is_the_native_probe_artifact` |
+| Rejeições do APK | ZIP truncado, duplicado, com caminho inválido, acima dos limites ou com manifesto inválido | 3 | `inspect::rejects_*`, `inspect::enforces_extraction_limits` |
+| Native Probe a partir do APK | ELF extraído com o hash de `libprobe.so` e retorno `42` | 0 | `probe::native_probe_from_the_apk_returns_42_with_the_reference_library` |
+| Etapa atingida em falhas do APK | ZIP inválido, biblioteca ausente, ELF rejeitado e formato desconhecido param antes do mapeamento | 3 | `probe::invalid_zip_stops_before_extraction`, `probe::missing_library_stops_after_the_apk_is_analyzed`, `probe::rejected_elf_stops_after_extraction_and_before_mapping`, `probe::rejects_files_that_are_neither_elf_nor_apk` |
+
+Os testes unitários da biblioteca cobrem as regras internas (ELF, ZIP, XML binário, DEX, somas de verificação e memória) e também fazem parte da baseline.
+
+## Verificações registradas
+
+| Data | Commit | Host | Resultado |
+| --- | --- | --- | --- |
+| 4 dez. 2026 | `159a00a` | macOS 27.0 (26A428), Apple Silicon, Rust 1.100.1 | Fixtures regeneradas com os seis hashes acima. `fmt` e `clippy` sem avisos. 53 testes (29 unitários, 7 `cli`, 8 `inspect`, 9 `probe`). Casos da tabela conferidos também pela CLI. |

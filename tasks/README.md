@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 70 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. O [quadro de marcos](../MARCOS.md) mostra o marco seguinte e suas dependências abertas.
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 71 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. O [quadro de marcos](../MARCOS.md) mostra o marco seguinte e suas dependências abertas.
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
@@ -57,6 +57,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-024 | [Comparar uma rota alternativa para ART ou DEX](024-alternativas-art.md) | Condicional | [AET-022](022-artefatos-art.md) |
 | AET-025 | [Provar a primeira chamada JNI](025-jni-minimo.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-009](009-abi-arm64.md) |
 | AET-026 | [Provar publicação de código com JIT e W^X](026-jit-memoria-executavel.md) | Condicional | [AET-023](023-dex-interpretado.md) |
+| AET-071 | [Analisar o APK uma vez entre inventário e extração](071-reuso-analise-apk.md) | Planejada | [AET-066](066-native-probe-apk.md) |
 
 ## Framework, Binder, janela e entrada
 
