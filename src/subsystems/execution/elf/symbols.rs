@@ -15,12 +15,28 @@ const STV_PROTECTED: u8 = 3;
 const SHN_UNDEF: u16 = 0;
 const SHN_LORESERVE: u16 = 0xff00;
 
-/// Função exportada encontrada na tabela dinâmica.
+/// Função exportada encontrada na tabela dinâmica. O endereço cai nos
+/// bytes de arquivo de um segmento executável da imagem que a resolveu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Symbol {
-    pub name: String,
-    pub value: u64,
-    pub size: u64,
+    name: String,
+    value: u64,
+    size: u64,
+}
+
+impl Symbol {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Endereço virtual ELF da função.
+    pub fn value(&self) -> u64 {
+        self.value
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

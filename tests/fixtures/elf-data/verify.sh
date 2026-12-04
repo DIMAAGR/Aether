@@ -35,3 +35,21 @@ echo "== libaether_data.so"
         }
         printf "ok    PT_LOAD R, R E e RW; BSS de %d bytes além da página do arquivo\n", mem_end - file_page_end
     }'
+
+# As funções de falta acessam exatamente o objeto que dá nome a cada caso.
+# Escrever num objeto `const` ou converter ponteiros entre código e dados é
+# comportamento definido pela implementação ou indefinido em C, então o
+# acesso é conferido no binário gerado.
+address() {
+    "$ndk_bin/llvm-nm" "$lib" | awk -v name="$1" '$3 == name { sub(/^0*/, "", $1); print "0x" $1 }'
+}
+for check in "aether_rodata_write str constant" "aether_text_write str code_target" \
+    "aether_data_execute b table"; do
+    set -- $check
+    target=$(ndk_bin=$ndk_bin "$here/../access-target.sh" "$lib" "$1") \
+        || { echo "FALHA $1 sem acesso reconhecido"; exit 1; }
+    expected="$2 $(address "$3")"
+    [ "$target" = "$expected" ] \
+        && echo "ok    $1: $target ($3)" \
+        || { echo "FALHA $1: $target, esperado $expected"; exit 1; }
+done

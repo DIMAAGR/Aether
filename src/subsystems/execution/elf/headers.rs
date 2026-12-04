@@ -4,7 +4,9 @@ use crate::core::constants::units::{KIB, MIB};
 use crate::shared::codecs::binary::little_endian::{u16_at, u32_at, u64_at};
 
 use super::error::{format_err, unsupported};
-use super::{ElfError, ErrorKind, LoadSegment, MAX_IMAGE_SPAN, PAGE_SIZE, SegmentFlags};
+use super::{
+    ElfError, ErrorKind, LoadSegment, MAX_IMAGE_SPAN, MAX_VADDR_END, PAGE_SIZE, SegmentFlags,
+};
 
 const EHDR_SIZE: usize = 64;
 const PHDR_SIZE: usize = 56;
@@ -101,11 +103,13 @@ fn parse_header(bytes: &[u8]) -> Result<Header, ElfError> {
     Ok(Header { phoff, phnum })
 }
 
-/// Segmentos admitidos, `PT_DYNAMIC` e `PT_GNU_RELRO` (endereço e tamanho).
+/// Segmentos admitidos, `PT_DYNAMIC` e `PT_GNU_RELRO` (endereço e tamanho)
+/// e o pedido de pilha executável de `PT_GNU_STACK`.
 pub(super) struct ProgramHeaders {
     pub segments: Vec<LoadSegment>,
     pub dynamic: Option<(u64, u64)>,
     pub relro: Option<(u64, u64)>,
+    pub executable_stack_requested: bool,
 }
 
 pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
@@ -113,6 +117,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
     let mut segments: Vec<LoadSegment> = Vec::new();
     let mut dynamic = None;
     let mut relro = None;
+    let mut executable_stack_requested = false;
 
     for i in 0..header.phnum as usize {
         let at = header.phoff as usize + i * PHDR_SIZE;
@@ -147,10 +152,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
                     return Err(format_err("mais de um PT_DYNAMIC"));
                 }
             }
-            PT_GNU_STACK if flags & PF_X != 0 => {
-                return Err(unsupported("pilha executável (PT_GNU_STACK com PF_X)"));
-            }
-            PT_NULL | PT_NOTE | PT_PHDR | PT_GNU_STACK | PT_GNU_EH_FRAME | PT_GNU_PROPERTY => {}
+            // O linker do Android ignora `PT_GNU_STACK` em bibliotecas; o
+            // Aether registra o pedido e também mantém a pilha sem execução.
+            PT_GNU_STACK => executable_stack_requested = flags & PF_X != 0,
+            PT_NULL | PT_NOTE | PT_PHDR | PT_GNU_EH_FRAME | PT_GNU_PROPERTY => {}
             PT_INTERP => return Err(unsupported("PT_INTERP (executável, não biblioteca)")),
             PT_TLS => return Err(unsupported("TLS (PT_TLS)")),
             PT_GNU_RELRO => {
@@ -162,13 +167,23 @@ pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
         }
     }
 
-    if segments.is_empty() {
+    let (Some(first), Some(last)) = (segments.first(), segments.last()) else {
         return Err(format_err("sem PT_LOAD"));
+    };
+    // Os segmentos estão em ordem e terminam até MAX_VADDR_END; a extensão
+    // é conferida à parte porque é o tamanho da reserva.
+    let span = last.page_range().1 - first.page_range().0;
+    if span > MAX_IMAGE_SPAN {
+        return Err(unsupported(format!(
+            "imagem de {span:#x} bytes ultrapassa {} MiB",
+            MAX_IMAGE_SPAN / MIB
+        )));
     }
     Ok(ProgramHeaders {
         segments,
         dynamic,
         relro,
+        executable_stack_requested,
     })
 }
 
@@ -195,11 +210,11 @@ fn validate_load(
     if segment
         .vaddr
         .checked_add(segment.memsz)
-        .is_none_or(|end| end > MAX_IMAGE_SPAN)
+        .is_none_or(|end| end > MAX_VADDR_END)
     {
         return Err(unsupported(at(&format!(
-            "imagem ultrapassa {} MiB",
-            MAX_IMAGE_SPAN / MIB
+            "segmento termina após o endereço virtual de {} MiB",
+            MAX_VADDR_END / MIB
         ))));
     }
 

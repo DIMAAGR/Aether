@@ -8,6 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 build_elf "$here" 16384 fixture.c libaether_fixture.so -Wl,--version-script=exports.map
 build_elf "$here" 16384 fault.c libaether_fault.so
+build_elf "$here" 16384 stack-nx.S libaether_stack_nx.so -Wl,-z,execstack
 # Mesma fonte linkada para páginas de 4 KiB: precisa ser rejeitada.
 build_elf "$here" 4096 fixture.c libaether_fixture_4k.so -Wl,--version-script=exports.map
 

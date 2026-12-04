@@ -14,6 +14,7 @@ const ARTIFACTS: &[&str] = &[
     "elf-minimal/build/libaether_fixture.so",
     "elf-minimal/build/libaether_fault.so",
     "elf-minimal/build/libaether_fixture_4k.so",
+    "elf-minimal/build/libaether_stack_nx.so",
     "elf-data/build/libaether_data.so",
     "elf-reloc/build/libaether_reloc.so",
     "elf-reloc/build/libaether_reloc_abs.so",
@@ -35,6 +36,13 @@ fn fixtures_root() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        // A inicialização também é compartilhada entre executáveis libtest.
+        use std::os::fd::AsRawFd;
+        let lock_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+        std::fs::create_dir_all(&lock_dir).unwrap();
+        let lock = std::fs::File::create(lock_dir.join("fixture-build.lock")).unwrap();
+        // SAFETY: o descritor permanece aberto durante o build e a verificação.
+        assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
         let ready = || ARTIFACTS.iter().all(|a| root.join(a).is_file());
         if !ready() {
             let status = Command::new(root.join("build-all.sh")).status();

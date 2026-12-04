@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-for artifact in elf-minimal/build/libaether_fixture.so elf-data/build/libaether_data.so \
+for artifact in elf-minimal/build/libaether_stack_nx.so elf-reloc/build/libaether_reloc.so elf-reloc/build/libaether_reloc_abs.so elf-minimal/build/libaether_fixture.so elf-data/build/libaether_data.so \
     native-probe/build/libprobe.so probe-apk/build/probe.apk; do
     [ -f "$root/tests/fixtures/$artifact" ] || { "$root/tests/fixtures/build-all.sh"; break; }
 done

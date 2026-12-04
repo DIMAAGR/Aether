@@ -1,6 +1,6 @@
 # Casos da suíte diferencial (AET-005). Colunas separadas por tabulação:
 # id, origem, artefato (relativo a tests/fixtures), transformação, modo,
-# símbolo, argumentos, classificação esperada e diferença conhecida.
+# símbolo, argumentos, baseline, diferença conhecida, oráculo Android, escopo suportado e política de segurança.
 #
 # Transformações aplicadas a uma cópia, iguais nos dois ambientes:
 #   truncar (100 bytes), abi-x86-64 (e_machine 62), wx (PF_X no PT_LOAD RW),
@@ -9,40 +9,41 @@
 # Diferença conhecida: <resultado Aether>~<resultado Android>@<referência>,
 #   com resultados retorno:N, sinal:NOME ou rejeitado. Só vale o par exato.
 # Classificações: equivalente, divergente, conhecida, nao-executado.
-combine_2_5	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	2 5	equivalente	-
-combine_5_2	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	5 2	equivalente	-
-combine_neg	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	-7 42	equivalente	-
-trap	M00	elf-minimal/build/libaether_fault.so	-	call	aether_fixture_trap	-	equivalente	-
-probe_42	M00	native-probe/build/libprobe.so	-	probe	aether_probe	-	equivalente	-
-probe_control_7	M00	native-probe/build/libprobe_control.so	-	probe	aether_probe	-	equivalente	-
-missing_symbol	M00	elf-minimal/build/libaether_fixture.so	-	call	nao_existe	-	equivalente	-
-elf_4k	M00	elf-minimal/build/libaether_fixture_4k.so	-	call	aether_fixture_combine	1 2	equivalente	-
-truncated	M00	elf-minimal/build/libaether_fixture.so	truncar	call	aether_fixture_combine	1 2	equivalente	-
-wrong_abi	M00	elf-minimal/build/libaether_fixture.so	abi-x86-64	call	aether_fixture_combine	1 2	equivalente	-
-probe_apk	M00	probe-apk/build/probe.apk	-	probe	aether_probe	-	nao-executado	-
-data_sum	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_sum	-	equivalente	-
-data_add_2	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_add	2	equivalente	-
-data_add_neg	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_add	-40	equivalente	-
-bss_nonzero	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_nonzero	-	equivalente	-
-bss_fill_3	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_fill	3	equivalente	-
-bss_fill_neg	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_fill	-1	equivalente	-
-rodata_read	AET-006	elf-data/build/libaether_data.so	-	call	aether_rodata_read	-	equivalente	-
-rodata_write	AET-006	elf-data/build/libaether_data.so	-	call	aether_rodata_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01
-text_write	AET-006	elf-data/build/libaether_data.so	-	call	aether_text_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01
-data_execute	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_execute	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01
-segment_wx	AET-006	elf-data/build/libaether_data.so	wx	call	aether_data_sum	-	equivalente	-
-segment_no_read	AET-006	elf-data/build/libaether_data.so	sem-leitura	call	aether_data_sum	-	conhecida	rejeitado~retorno:50@AET-006
-stack_exec	AET-006	elf-data/build/libaether_data.so	pilha-exec	call	aether_data_sum	-	divergente	-
-reloc_apply_0	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_apply	0 5	equivalente	-
-reloc_apply_1	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_apply	1 5	equivalente	-
-reloc_offset_0	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_offset	0	equivalente	-
-reloc_offset_1	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_offset	1	equivalente	-
-reloc_string	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_string	-	equivalente	-
-reloc_data	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_data	-	equivalente	-
-reloc_data_write	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_data_write	7	equivalente	-
-relro_write	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_relro_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01
-reloc_target_text	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x3d0=0x4470	call	aether_reloc_data	-	conhecida	rejeitado~sinal:SIGSEGV@AET-007
-reloc_type_unknown	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x3d8=0x7fff	call	aether_reloc_data	-	equivalente	-
-reloc_relaent	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x5b8=0x10	call	aether_reloc_data	-	equivalente	-
-relro_in_text	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x1a0=0x4468	call	aether_reloc_data	-	conhecida	rejeitado~sinal:SIGSEGV@AET-007
-reloc_abs	AET-007	elf-reloc/build/libaether_reloc_abs.so	-	call	aether_abs_call	4	conhecida	rejeitado~retorno:7@AET-008
+combine_2_5	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	2 5	equivalente	-	retorno:2005	sim	nao
+combine_5_2	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	5 2	equivalente	-	retorno:5002	sim	nao
+combine_neg	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	-7 42	equivalente	-	retorno:-6958	sim	nao
+trap	M00	elf-minimal/build/libaether_fault.so	-	call	aether_fixture_trap	-	equivalente	-	sinal:SIGTRAP	sim	nao
+probe_42	M00	native-probe/build/libprobe.so	-	probe	aether_probe	-	equivalente	-	retorno:42	sim	nao
+probe_control_7	M00	native-probe/build/libprobe_control.so	-	probe	aether_probe	-	equivalente	-	retorno:7	sim	nao
+missing_symbol	M00	elf-minimal/build/libaether_fixture.so	-	call	nao_existe	-	equivalente	-	rejeitado	nao	nao
+elf_4k	M00	elf-minimal/build/libaether_fixture_4k.so	-	call	aether_fixture_combine	1 2	divergente	-	rejeitado	nao	nao
+truncated	M00	elf-minimal/build/libaether_fixture.so	truncar	call	aether_fixture_combine	1 2	equivalente	-	rejeitado	nao	nao
+wrong_abi	M00	elf-minimal/build/libaether_fixture.so	abi-x86-64	call	aether_fixture_combine	1 2	equivalente	-	rejeitado	nao	nao
+probe_apk	M00	probe-apk/build/probe.apk	-	probe	aether_probe	-	equivalente	-	retorno:42	sim	nao
+data_sum	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_sum	-	equivalente	-	retorno:50	sim	nao
+data_add_2	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_add	2	equivalente	-	retorno:42	sim	nao
+data_add_neg	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_add	-40	equivalente	-	retorno:0	sim	nao
+bss_nonzero	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_nonzero	-	equivalente	-	retorno:0	sim	nao
+bss_fill_3	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_fill	3	equivalente	-	retorno:24576	sim	nao
+bss_fill_neg	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_fill	-1	equivalente	-	retorno:-8192	sim	nao
+rodata_read	AET-006	elf-data/build/libaether_data.so	-	call	aether_rodata_read	-	equivalente	-	retorno:23130	sim	nao
+rodata_write	AET-006	elf-data/build/libaether_data.so	-	call	aether_rodata_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01	sinal:SIGSEGV	sim	sim
+text_write	AET-006	elf-data/build/libaether_data.so	-	call	aether_text_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01	sinal:SIGSEGV	sim	sim
+data_execute	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_execute	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01	sinal:SIGSEGV	sim	sim
+segment_wx	AET-006	elf-data/build/libaether_data.so	wx	call	aether_data_sum	-	equivalente	-	rejeitado	nao	sim
+segment_no_read	AET-006	elf-data/build/libaether_data.so	sem-leitura	call	aether_data_sum	-	conhecida	rejeitado~retorno:50@AET-006	retorno:50	nao	nao
+stack_exec	AET-006	elf-data/build/libaether_data.so	pilha-exec	call	aether_data_sum	-	equivalente	-	retorno:50	sim	sim
+reloc_apply_0	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_apply	0 5	equivalente	-	retorno:6	sim	nao
+reloc_apply_1	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_apply	1 5	equivalente	-	retorno:10	sim	nao
+reloc_offset_0	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_offset	0	equivalente	-	retorno:17724	sim	nao
+reloc_offset_1	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_offset	1	equivalente	-	retorno:17716	sim	nao
+reloc_string	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_string	-	equivalente	-	retorno:633	sim	nao
+reloc_data	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_data	-	equivalente	-	retorno:80	sim	nao
+reloc_data_write	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_data_write	7	equivalente	-	retorno:7	sim	nao
+relro_write	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_relro_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01	sinal:SIGSEGV	sim	sim
+reloc_target_text	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x3d0=0x4470	call	aether_reloc_data	-	conhecida	rejeitado~sinal:SIGSEGV@AET-007	sinal:SIGSEGV	nao	sim
+reloc_type_unknown	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x3d8=0x7fff	call	aether_reloc_data	-	equivalente	-	rejeitado	nao	nao
+reloc_relaent	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x5c0=0x10	call	aether_reloc_data	-	equivalente	-	rejeitado	nao	nao
+relro_in_text	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x1a0=0x4468	call	aether_reloc_data	-	conhecida	rejeitado~sinal:SIGSEGV@AET-007	sinal:SIGSEGV	nao	sim
+reloc_abs	AET-007	elf-reloc/build/libaether_reloc_abs.so	-	call	aether_abs_call	4	conhecida	rejeitado~retorno:7@AET-008	retorno:7	nao	nao
+stack_nx_fault	consolidacao	elf-minimal/build/libaether_stack_nx.so	-	call	aether_stack_nx	-	equivalente	-	sinal:SIGSEGV	sim	sim

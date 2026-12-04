@@ -52,8 +52,8 @@ fn relocated_function_pointers_reach_their_targets() {
 fn relocated_value_minus_the_load_base_is_the_addend() {
     // Addends das duas primeiras relocações: os endereços virtuais de
     // add_one e twice no ELF.
-    assert_eq!(returned("aether_reloc_offset", &["0"]), 0x4538);
-    assert_eq!(returned("aether_reloc_offset", &["1"]), 0x4530);
+    assert_eq!(returned("aether_reloc_offset", &["0"]), 0x453c);
+    assert_eq!(returned("aether_reloc_offset", &["1"]), 0x4534);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn reports_relocations_and_the_final_relro_protection() {
     let out = stdout(&output);
     assert_eq!(output.status.code(), Some(0), "{out}");
     assert!(
-        out.contains("PT_GNU_RELRO 0x08540..0x09000, páginas 0x08000..0x0c000"),
+        out.contains("PT_GNU_RELRO 0x08548..0x09000, páginas 0x08000..0x0c000"),
         "{out}"
     );
     assert!(out.contains("relocações: 6 R_AARCH64_RELATIVE"), "{out}");
@@ -82,12 +82,12 @@ fn reports_relocations_and_the_final_relro_protection() {
         .and_then(|h| usize::from_str_radix(h, 16).ok())
         .unwrap_or_else(|| panic!("base ausente:\n{out}"));
     for (offset, addend) in [
-        (0x8540, 0x4538),
-        (0x8548, 0x4530),
-        (0x8550, 0x460),
-        (0x8558, 0xc640),
-        (0x8630, 0x0),
-        (0xc638, 0xc640),
+        (0x8548, 0x453c),
+        (0x8550, 0x4534),
+        (0x8558, 0x460),
+        (0x8560, 0xc648),
+        (0x8638, 0x0),
+        (0xc640, 0xc648),
     ] {
         let line = format!(
             "  +{offset:#07x} = base + {addend:#x} = {:#x}",
@@ -141,7 +141,7 @@ fn symbolic_relocation_is_outside_the_scope() {
 // Posições na fixture (SHA-256 fixado em tests/fixtures/elf-reloc).
 const RELA: usize = 0x3d0;
 const RELA_ENTRY: usize = 24;
-const DYNAMIC: usize = 0x560;
+const DYNAMIC: usize = 0x568;
 const PHDRS: usize = 0x40;
 const PHDR: usize = 56;
 const RELRO_PHDR: usize = 6;
@@ -182,48 +182,43 @@ fn rejects_malformed_relocations_before_mapping() {
     let cases: Vec<(&str, Mutation, &str)> = vec![
         (
             "destino-texto",
-            rela(0, 0x8540, 0x4470),
+            rela(0, 0x8548, 0x4470),
             "formato: destino de relocação 0x4470 em PT_LOAD sem escrita (r-x)",
         ),
         (
             "destino-fora",
-            rela(0, 0x8540, 0x2_0000),
+            rela(0, 0x8548, 0x2_0000),
             "formato: destino de relocação 0x20000 fora dos PT_LOAD",
         ),
         (
             "destino-overflow",
-            rela(0, 0x8540, u64::MAX - 7),
+            rela(0, 0x8548, u64::MAX - 7),
             "formato: destino de relocação 0xfffffffffffffff8 inválido",
         ),
         (
             "destino-desalinhado",
-            rela(0, 0x8540, 0x8541),
-            "formato: destino de relocação 0x8541 não alinhado a 8 bytes",
+            rela(0, 0x8548, 0x8549),
+            "formato: destino de relocação 0x8549 não alinhado a 8 bytes",
         ),
         (
             "destino-fim-do-segmento",
-            rela(RELA_ENTRY * 5, 0xc638, 0xc648),
-            "formato: destino de relocação 0xc648 fora dos PT_LOAD",
-        ),
-        (
-            "addend-fora",
-            rela(16, 0x4538, 0x1_0000_0000),
-            "formato: relocação em 0x8540: addend 0x100000000 fora da imagem",
+            rela(RELA_ENTRY * 5, 0xc640, 0xc650),
+            "formato: destino de relocação 0xc650 fora dos PT_LOAD",
         ),
         (
             "tipo-abs64",
             rela(8, 0x403, 0x101),
-            "fora do recorte: relocação R_AARCH64_ABS64 (tipo 257) em 0x8540",
+            "fora do recorte: relocação R_AARCH64_ABS64 (tipo 257) em 0x8548",
         ),
         (
             "tipo-desconhecido",
             rela(8, 0x403, 0x7fff),
-            "fora do recorte: relocação desconhecida (tipo 32767) em 0x8540",
+            "fora do recorte: relocação desconhecida (tipo 32767) em 0x8548",
         ),
         (
             "relativa-com-simbolo",
             rela(8, 0x403, (1 << 32) | 0x403),
-            "fora do recorte: R_AARCH64_RELATIVE em 0x8540 referencia o símbolo 1",
+            "fora do recorte: R_AARCH64_RELATIVE em 0x8548 referencia o símbolo 1",
         ),
         (
             "relaent",
@@ -251,13 +246,13 @@ fn rejects_malformed_relocations_before_mapping() {
         ),
         (
             "relro-em-texto",
-            Box::new(|b| set(b, PHDRS + RELRO_PHDR * PHDR + 16, 0x8540, 0x4468)),
-            "formato: PT_GNU_RELRO 0x4468..0x4f28 fora de um PT_LOAD gravável",
+            Box::new(|b| set(b, PHDRS + RELRO_PHDR * PHDR + 16, 0x8548, 0x4468)),
+            "formato: PT_GNU_RELRO 0x4468..0x4f20 fora de um PT_LOAD gravável",
         ),
         (
             "relro-alem-do-segmento",
-            Box::new(|b| set(b, PHDRS + RELRO_PHDR * PHDR + 40, 0xac0, 0x4000)),
-            "formato: PT_GNU_RELRO 0x8540..0xc540 fora de um PT_LOAD gravável",
+            Box::new(|b| set(b, PHDRS + RELRO_PHDR * PHDR + 40, 0xab8, 0x4000)),
+            "formato: PT_GNU_RELRO 0x8548..0xc548 fora de um PT_LOAD gravável",
         ),
     ];
     for (name, change, expected) in cases {
@@ -270,6 +265,23 @@ fn rejects_malformed_relocations_before_mapping() {
         assert!(
             !out.contains("mapeamento:"),
             "{name} chegou a mapear:\n{out}"
+        );
+    }
+}
+
+#[test]
+fn relative_addends_are_values_and_need_not_be_dereferenceable() {
+    for value in [u64::MAX, 0x10000, 0x7000, 0x1_0000_0000] {
+        let path = mutated(&library(), "addend", |b| set(b, RELA + 16, 0x453c, value));
+        let output = call(&path, "aether_reloc_offset", &["0"]);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(
+            report_value(&stdout(&output), "retorno")
+                .unwrap()
+                .parse::<i64>()
+                .unwrap(),
+            value as i64
         );
     }
 }

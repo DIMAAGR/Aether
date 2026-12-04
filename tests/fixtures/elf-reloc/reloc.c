@@ -8,12 +8,18 @@
  * loader escreve nelas durante a relocação e depois as torna somente
  * leitura. O ponteiro mutável fica em `.data`, que continua gravável.
  *
- * As leituras passam por `volatile` para que o compilador não substitua o
- * valor relocado por uma constante conhecida em tempo de compilação.
+ * Cada ponteiro é lido pelo seu próprio tipo, por um lvalue `volatile`,
+ * para que o compilador não troque o valor relocado por uma constante
+ * conhecida em tempo de compilação. A escrita proibida no RELRO é uma
+ * instrução `str` explícita: escrever em C num objeto `const` seria
+ * comportamento indefinido, e o compilador poderia removê-la.
  */
 #include <stdint.h>
 
 #define EXPORT __attribute__((visibility("default")))
+
+/* Leitura volátil de `slot` no tipo declarado. */
+#define READ(slot) (*(__typeof__(slot) const volatile *)&(slot))
 
 extern const char __ehdr_start[];
 
@@ -33,25 +39,22 @@ static int64_t *const counter_ptr = &counter;
 /* .data: relocação relativa em região que continua gravável. */
 static int64_t *mutable_ptr = &counter;
 
-static uintptr_t load(const void *const *slot) {
-    return (uintptr_t)*(const void *const volatile *)slot;
-}
-
 /* Aplica a operação `index` (0 ou 1) a `value` pela tabela relocada. */
 EXPORT int64_t aether_reloc_apply(int64_t index, int64_t value) {
-    operation op = (operation)load((const void *const *)&operations[index & 1]);
-    return op(value);
+    return READ(operations[index & 1])(value);
 }
 
 /* Endereço relocado da entrada `index` menos a base de carga: o endereço
- * virtual da função no ELF, igual ao addend da relocação. */
+ * virtual da função no ELF, igual ao addend da relocação. A base vem de
+ * `__ehdr_start`, lido pela entrada do GOT, que também é relocada. */
 EXPORT int64_t aether_reloc_offset(int64_t index) {
-    return (int64_t)(load((const void *const *)&operations[index & 1]) - (uintptr_t)__ehdr_start);
+    uintptr_t entry = (uintptr_t)READ(operations[index & 1]);
+    return (int64_t)(entry - (uintptr_t)__ehdr_start);
 }
 
 /* Lê a string por um ponteiro relocado: soma dos bytes de "aether". */
 EXPORT int64_t aether_reloc_string(void) {
-    const char *s = (const char *)load((const void *const *)&text);
+    const char *s = READ(text);
     int64_t sum = 0;
     while (*s) sum += (unsigned char)*s++;
     return sum;
@@ -59,21 +62,21 @@ EXPORT int64_t aether_reloc_string(void) {
 
 /* Lê `counter` pelo ponteiro relocado em RELRO e pelo de `.data`. */
 EXPORT int64_t aether_reloc_data(void) {
-    int64_t *a = (int64_t *)load((const void *const *)&counter_ptr);
-    int64_t *b = (int64_t *)load((const void *const *)&mutable_ptr);
-    return *a + *b;
+    return *READ(counter_ptr) + *READ(mutable_ptr);
 }
 
-/* Escreve pelo ponteiro de `.data` e confirma que a página continua
- * gravável depois que RELRO foi aplicado. */
+/* Escreve o ponteiro de `.data` e o valor apontado, e confirma que a página
+ * continua gravável depois que RELRO foi aplicado. */
 EXPORT int64_t aether_reloc_data_write(int64_t value) {
     *(int64_t *volatile *)&mutable_ptr = &counter;
-    *mutable_ptr = value;
-    return *(int64_t *)load((const void *const *)&counter_ptr);
+    *READ(mutable_ptr) = value;
+    return *READ(counter_ptr);
 }
 
-/* Escreve na tabela protegida por RELRO: precisa causar falta de acesso. */
+/* Escreve na tabela protegida por RELRO: precisa causar falta de acesso.
+ * O `str` grava no endereço de `operations[0]`. */
 EXPORT int64_t aether_relro_write(void) {
-    *(operation volatile *)&operations[0] = twice;
+    operation value = twice;
+    __asm__ volatile("str %0, [%1]" : : "r"(value), "r"(&operations[0]) : "memory");
     return 0;
 }

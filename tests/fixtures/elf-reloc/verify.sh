@@ -12,7 +12,7 @@ abs="$here/build/libaether_reloc_abs.so"
 echo "== libaether_reloc.so"
 ELF_RELOCATIONS=relative "$here/../verify-elf.sh" "$lib" \
     aether_reloc_apply,aether_reloc_offset,aether_reloc_string,aether_reloc_data,aether_reloc_data_write,aether_relro_write \
-    596522423f13fca37bd5c5ba8c4c174297cb65fc3efd7429d5fc809eb66f75b5
+    145ef35aadd4937b3013b68b05c58e706275e58f091b08d8b89bbb571175e07f
 
 # PT_GNU_RELRO dentro de um PT_LOAD RW próprio, e .data num PT_LOAD RW
 # seguinte, em outra página de 16 KiB.
@@ -35,6 +35,15 @@ ELF_RELOCATIONS=relative "$here/../verify-elf.sh" "$lib" \
         if (!ok) { print "FALHA layout:" layout; exit 1 }
         print "ok    PT_GNU_RELRO cobre o primeiro PT_LOAD RW; .data em página própria"
     }'
+
+# A falta de `aether_relro_write` vem de um `str` explícito no início de
+# PT_GNU_RELRO, onde fica `operations[0]`.
+relro=$("$ndk_bin/llvm-readelf" -l -W "$lib" | awk '$1 == "GNU_RELRO" { sub(/^0x0*/, "0x", $3); print $3 }')
+target=$(ndk_bin=$ndk_bin "$here/../access-target.sh" "$lib" aether_relro_write) \
+    || { echo "FALHA aether_relro_write sem str"; exit 1; }
+[ "$target" = "str $relro" ] \
+    && echo "ok    aether_relro_write: $target, início de PT_GNU_RELRO" \
+    || { echo "FALHA aether_relro_write: $target, RELRO em $relro"; exit 1; }
 
 echo "== libaether_reloc_abs.so"
 "$ndk_bin/llvm-readelf" -r -W "$abs" | grep -q 'R_AARCH64_ABS64 .* aether_abs_target' \

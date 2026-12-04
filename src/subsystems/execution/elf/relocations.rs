@@ -1,11 +1,19 @@
 //! Relocações relativas (`R_AARCH64_RELATIVE` em `DT_RELA`) e `PT_GNU_RELRO`.
 //!
 //! O recorte da AET-007 admite apenas relocações que não dependem de
-//! símbolos: o valor escrito é a base de carga mais o addend, como no linker
-//! do Android (`load_bias + r_addend`). Tudo é validado aqui, antes do
-//! mapeamento. O Android não confere o destino de uma relocação. O Aether
-//! exige que ele caiba num `PT_LOAD` gravável, esteja alinhado a 8 bytes e
-//! que o addend aponte para dentro da imagem.
+//! símbolos. O valor escrito é a base de carga mais o addend, como no linker
+//! do Android (`load_bias + r_addend`). `r_addend` é um `Elf64_Sxword`, com
+//! sinal, e a soma é feita módulo 2^64, como na conversão para `ElfW(Addr)`
+//! do Bionic.
+//!
+//! Tudo é validado aqui, antes do mapeamento. O destino, onde o loader
+//! escreve, precisa caber num `PT_LOAD` gravável e estar alinhado a 8 bytes.
+//! O Android não confere o destino, e o Aether recusa por segurança. O valor
+//! escrito é um dado que só o código convidado usa: o loader nunca o acessa.
+//! Por isso o addend é aceito com qualquer valor, como no Android, e
+//! [`AddressPlace`] registra onde ele cai na imagem. Um ponteiro para o fim
+//! de um objeto, uma lacuna entre segmentos ou um endereço fora da imagem são
+//! valores válidos para o ELF.
 
 use crate::shared::codecs::binary::little_endian::u64_at;
 
@@ -28,28 +36,71 @@ const R_AARCH64_TLS_TPREL: u32 = 1030;
 const R_AARCH64_TLSDESC: u32 = 1031;
 const R_AARCH64_IRELATIVE: u32 = 1032;
 
-/// Uma relocação relativa admitida: grava `base + addend` em `offset`.
+/// Uma relocação relativa admitida: grava `base de carga + addend` em
+/// `offset`. O destino está alinhado e cabe num `PT_LOAD` gravável.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Relocation {
+    offset: u64,
+    addend: i64,
+    place: AddressPlace,
+}
+
+impl Relocation {
     /// Endereço virtual ELF da palavra de 64 bits a escrever.
-    pub offset: u64,
-    /// Endereço virtual ELF para o qual a palavra passa a apontar.
-    pub addend: u64,
+    pub fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    /// `r_addend` original, com sinal: o endereço virtual ELF para o qual a
+    /// palavra passa a apontar, módulo 2^64.
+    pub fn addend(&self) -> i64 {
+        self.addend
+    }
+
+    /// Onde o endereço virtual do addend cai na imagem.
+    pub fn place(&self) -> AddressPlace {
+        self.place
+    }
+}
+
+/// Posição de um endereço virtual ELF em relação à imagem carregada.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddressPlace {
+    /// Dentro dos bytes de memória de um `PT_LOAD`.
+    Segment,
+    /// Fim exclusivo de um segmento, que pode representar um ponteiro one-past.
+    SegmentEnd,
+    /// Dentro das páginas reservadas para a imagem, fora de todo `PT_LOAD`:
+    /// preenchimento de página ou lacuna entre segmentos. O fim exclusivo da
+    /// reserva é classificado separadamente.
+    Reservation,
+    ReservationEnd,
+    /// Fora das páginas da imagem, incluindo addends negativos.
+    Outside,
 }
 
 /// Região `PT_GNU_RELRO` admitida, dentro de um único `PT_LOAD` gravável.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Relro {
-    pub vaddr: u64,
-    pub memsz: u64,
+    vaddr: u64,
+    memsz: u64,
 }
 
 impl Relro {
+    pub fn vaddr(&self) -> u64 {
+        self.vaddr
+    }
+
+    /// Fim exclusivo da região.
+    pub fn end(&self) -> u64 {
+        // Sem overflow: a região está dentro de um PT_LOAD validado.
+        self.vaddr + self.memsz
+    }
+
     /// Páginas de 16 KiB que ficam somente leitura depois da relocação.
     /// Como no Android, toda página tocada pela região é protegida.
     pub fn page_range(&self) -> (u64, u64) {
-        // Sem overflow: a região está dentro de um PT_LOAD validado.
-        (align_down(self.vaddr), align_up(self.vaddr + self.memsz))
+        (align_down(self.vaddr), align_up(self.end()))
     }
 }
 
@@ -69,7 +120,7 @@ pub(super) fn validate_relro(
         .ok_or_else(|| format_err("PT_GNU_RELRO com tamanho inválido"))?;
     let inside_writable = segments
         .iter()
-        .any(|s| s.flags.write && s.vaddr <= vaddr && end <= s.vaddr + s.memsz);
+        .any(|s| s.flags.write && s.vaddr <= vaddr && end <= s.end());
     if !inside_writable {
         return Err(format_err(format!(
             "PT_GNU_RELRO {vaddr:#x}..{end:#x} fora de um PT_LOAD gravável"
@@ -107,7 +158,8 @@ impl ElfImage<'_> {
             .map(|entry| {
                 let offset = u64_at(entry, 0);
                 let info = u64_at(entry, 8);
-                let addend = u64_at(entry, 16);
+                // `Elf64_Sxword`: os mesmos 64 bits, lidos com sinal.
+                let addend = u64_at(entry, 16) as i64;
                 let kind = info as u32;
                 let symbol = info >> 32;
                 if kind != R_AARCH64_RELATIVE {
@@ -122,12 +174,11 @@ impl ElfImage<'_> {
                     )));
                 }
                 self.validate_target(offset)?;
-                if addend < first_page || addend > last_page {
-                    return Err(format_err(format!(
-                        "relocação em {offset:#x}: addend {addend:#x} fora da imagem"
-                    )));
-                }
-                Ok(Relocation { offset, addend })
+                Ok(Relocation {
+                    offset,
+                    addend,
+                    place: self.place_of(addend, first_page, last_page),
+                })
             })
             .collect()
     }
@@ -146,7 +197,7 @@ impl ElfImage<'_> {
         let segment = self
             .segments
             .iter()
-            .find(|s| s.vaddr <= offset && end <= s.vaddr + s.memsz)
+            .find(|s| s.vaddr <= offset && end <= s.end())
             .ok_or_else(|| {
                 format_err(format!("destino de relocação {offset:#x} fora dos PT_LOAD"))
             })?;
@@ -157,6 +208,27 @@ impl ElfImage<'_> {
             )));
         }
         Ok(())
+    }
+
+    fn place_of(&self, addend: i64, first_page: u64, last_page: u64) -> AddressPlace {
+        let Ok(vaddr) = u64::try_from(addend) else {
+            return AddressPlace::Outside;
+        };
+        if self
+            .segments
+            .iter()
+            .any(|s| s.vaddr <= vaddr && vaddr < s.end())
+        {
+            AddressPlace::Segment
+        } else if self.segments.iter().any(|s| vaddr == s.end()) {
+            AddressPlace::SegmentEnd
+        } else if vaddr == last_page {
+            AddressPlace::ReservationEnd
+        } else if (first_page..last_page).contains(&vaddr) {
+            AddressPlace::Reservation
+        } else {
+            AddressPlace::Outside
+        }
     }
 }
 

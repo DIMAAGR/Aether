@@ -1,0 +1,120 @@
+#[allow(unused_imports)]
+use super::*;
+
+#[cfg(test)]
+#[allow(dead_code)]
+fn sample(code: i32, text: &str) -> Observation {
+    Observation::parse(&Output {
+        status: exit_status(code),
+        stdout: text.as_bytes().to_vec(),
+        stderr: vec![],
+    })
+}
+#[allow(dead_code)]
+fn case(id: &str) -> Case {
+    load_cases().into_iter().find(|c| c.id == id).unwrap()
+}
+#[allow(dead_code)]
+const REPORT: &str = "mapeamento: 16384 bytes em 0xa000\n  +0x00000..+0x04000 r-x\nretorno: 42\nmapeamentos liberados: 16384 bytes, nenhuma região restante no intervalo\n";
+
+#[test]
+fn valid_report_ignores_aslr_and_relocation_values() {
+    let other = REPORT.replace("0xa000", "0xf000\n  +0x00008 = base + 0x400 = 0xf400");
+    assert_eq!(
+        classify(&case("probe_42"), &sample(0, REPORT), &sample(0, &other)).0,
+        Class::Equivalent
+    );
+}
+#[test]
+fn missing_or_malformed_regions_cannot_match() {
+    for line in [
+        "",
+        "  +0x00000..+0x04000 x-r",
+        "  +0x00001..+0x04000 r-x",
+        "  +0x04000..+0x00000 r-x",
+        "  +0x00000..+0x05000 r-x",
+    ] {
+        let o = sample(0, &REPORT.replace("  +0x00000..+0x04000 r-x", line));
+        assert_eq!(classify(&case("probe_42"), &o, &o).0, Class::Insufficient);
+    }
+}
+#[test]
+fn kernel_release_is_positive_evidence() {
+    let o = sample(
+        0,
+        REPORT
+            .lines()
+            .take(3)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .as_str(),
+    );
+    assert_eq!(classify(&case("probe_42"), &o, &o).0, Class::Insufficient);
+}
+#[test]
+fn independent_oracle_and_permissions() {
+    let o = sample(0, REPORT);
+    let wrong = sample(0, &REPORT.replace("retorno: 42", "retorno: 7"));
+    assert_eq!(
+        classify(&case("probe_42"), &wrong, &wrong).0,
+        Class::Divergent
+    );
+    assert_eq!(
+        classify(
+            &case("probe_42"),
+            &o,
+            &sample(0, &REPORT.replace("r-x", "r--"))
+        )
+        .0,
+        Class::Divergent
+    );
+}
+#[test]
+fn same_exit_different_rejections() {
+    let a = sample(3, "erro: formato: arquivo truncado");
+    assert_eq!(
+        classify(
+            &case("truncated"),
+            &a,
+            &sample(3, "erro: dlopen: invalid phdr offset/size")
+        )
+        .0,
+        Class::Equivalent
+    );
+    assert_eq!(
+        classify(&case("truncated"), &a, &sample(3, "erro: símbolo: ausente")).0,
+        Class::Divergent
+    );
+}
+#[test]
+fn requires_the_identified_bytes() {
+    let h = "a".repeat(64);
+    assert!(report_hash_matches(&format!("sha256: {h}"), Some(&h), None));
+    for report in ["", "sha256: wrong"] {
+        assert!(!report_hash_matches(report, Some(&h), None));
+    }
+    assert!(!report_hash_matches(&format!("sha256: {h}"), None, None));
+    assert!(!report_hash_matches(
+        &format!("sha256: {h}"),
+        Some(&h),
+        Some(&h)
+    ));
+}
+#[test]
+fn known_difference_that_changes_needs_review() {
+    let android = sample(0, &REPORT.replace("retorno: 42", "retorno: 7"));
+    let a = sample(3, "erro: fora do recorte: R_AARCH64_ABS64");
+    let c = case("reloc_abs");
+    assert_eq!(classify(&c, &a, &android).0, Class::Known);
+    assert_eq!(classify(&c, &android, &android).0, Class::Equivalent);
+}
+#[test]
+fn unavailable_reference_is_not_executed() {
+    let r = run_case(
+        case("probe_42"),
+        &Err("offline".into()),
+        &root().join("target"),
+    );
+    assert_eq!(r.class, Class::NotExecuted);
+    assert!(r.android.is_none());
+}

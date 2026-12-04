@@ -11,6 +11,11 @@
 //! leitura. `RW` é a proteção temporária dessas páginas, e `R` a final.
 //! Nenhuma página é gravável e executável em momento algum. Se uma etapa
 //! falhar, o `Drop` da reserva libera tudo o que já foi mapeado.
+//!
+//! O loader só escreve onde a admissão permitiu: o destino de cada relocação
+//! está num `PT_LOAD` gravável, e a plataforma recusa escrita fora de
+//! páginas `RW` carregadas. O valor escrito é calculado módulo 2^64, como no
+//! Android, e nunca é acessado pelo loader.
 
 use std::fmt;
 use std::io;
@@ -67,17 +72,12 @@ impl LoadedImage {
             source,
         })?;
 
-        for segment in image.segments() {
+        for (segment, data) in image.segments_with_data() {
             let (start, end) = segment.page_range();
             let pages = (start - first_page) as usize..(end - first_page) as usize;
-            let data_at = (segment.vaddr - first_page) as usize;
+            let data_at = (segment.vaddr() - first_page) as usize;
             reservation
-                .load(
-                    pages,
-                    data_at,
-                    image.segment_data(segment),
-                    protection_for(segment),
-                )
+                .load(pages, data_at, data, protection_for(segment))
                 .map_err(|source| LoadError::Host {
                     step: "carga de segmento",
                     source,
@@ -86,8 +86,9 @@ impl LoadedImage {
 
         let base = reservation.base();
         for relocation in image.relocations() {
-            let value = relocated_value(base, first_page, relocation);
-            let at = (relocation.offset - first_page) as usize;
+            let value = relocated_value(base, first_page, relocation.addend());
+            // Sem underflow: o destino está num PT_LOAD desta imagem.
+            let at = (relocation.offset() - first_page) as usize;
             reservation
                 .write(at, &(value as u64).to_le_bytes())
                 .map_err(|source| LoadError::Host {
@@ -115,7 +116,7 @@ impl LoadedImage {
     /// Valor que a relocação escreveu nesta imagem: o endereço no host
     /// correspondente ao addend.
     pub fn relocated_value(&self, relocation: &Relocation) -> usize {
-        relocated_value(self.base(), self.first_page, relocation)
+        relocated_value(self.base(), self.first_page, relocation.addend())
     }
 
     pub fn base(&self) -> usize {
@@ -126,9 +127,11 @@ impl LoadedImage {
         self.reservation.len()
     }
 
-    /// Endereço no host de um símbolo da imagem.
-    pub fn address_of(&self, symbol: &Symbol) -> usize {
-        self.base() + (symbol.value - self.first_page) as usize
+    /// Endereço no host de um símbolo, se ele estiver dentro da reserva
+    /// desta imagem.
+    fn address_of(&self, symbol: &Symbol) -> Option<usize> {
+        let offset = symbol.value().checked_sub(self.first_page)? as usize;
+        (offset < self.len()).then(|| self.base() + offset)
     }
 
     /// Proteções efetivas consultadas ao kernel.
@@ -154,7 +157,11 @@ impl LoadedImage {
         symbol: &Symbol,
         invocation: Invocation<'_>,
     ) -> Result<i64, ArityError> {
-        let address = self.address_of(symbol);
+        // Um símbolo de outra imagem viola o contrato; fora da reserva, a
+        // chamada nem chega a acontecer.
+        let address = self
+            .address_of(symbol)
+            .expect("símbolo fora da imagem carregada");
         // SAFETY: pelo contrato deste método, o símbolo vem desta imagem e
         // aponta para código mapeado como RX que permanece vivo durante a chamada.
         // O chamador garante a assinatura e o comportamento do código.
@@ -173,18 +180,30 @@ impl LoadedImage {
     }
 }
 
-/// `base + (addend - primeira página)`: a base de carga mais o addend, como
-/// `load_bias + r_addend` no Android. Sem overflow: o addend foi validado
-/// dentro da imagem, e a reserva cobre a imagem inteira.
-fn relocated_value(base: usize, first_page: u64, relocation: &Relocation) -> usize {
-    base + (relocation.addend - first_page) as usize
+/// `load_bias + r_addend`, módulo 2^64, como no Android. A base de carga é
+/// `base - primeira página`; o addend é um endereço virtual ELF com sinal.
+fn relocated_value(base: usize, first_page: u64, addend: i64) -> usize {
+    let load_bias = (base as u64).wrapping_sub(first_page);
+    load_bias.wrapping_add(addend as u64) as usize
 }
 
 fn protection_for(segment: &LoadSegment) -> Protection {
     // `validate_load` já rejeitou W+X e segmentos sem leitura.
-    match (segment.flags.write, segment.flags.execute) {
+    let flags = segment.flags();
+    match (flags.write, flags.execute) {
         (true, _) => Protection::ReadWrite,
         (false, true) => Protection::ReadExecute,
         (false, false) => Protection::Read,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::relocated_value;
+    #[test]
+    fn nonzero_first_page_and_wrapping_signed_addends() {
+        assert_eq!(relocated_value(0x8000, 0x4000, 0x4008), 0x8008);
+        assert_eq!(relocated_value(0x4000, 0x8000, -1), usize::MAX - 0x4000);
+        assert_eq!(relocated_value(usize::MAX, 0, 2), 1);
     }
 }

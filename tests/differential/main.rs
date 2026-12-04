@@ -53,6 +53,8 @@ struct Observation {
     mapping: Option<u64>,
     regions: Vec<String>,
     released: bool,
+    release_state: &'static str,
+    complete_regions: bool,
     detail: Vec<String>,
 }
 
@@ -68,7 +70,8 @@ impl Observation {
         let mut signal = None;
         let mut mapping = None;
         let mut regions = Vec::new();
-        let mut released = false;
+        let mut release_size = None;
+        let mut malformed_region = false;
         let mut detail = Vec::new();
         for line in text.lines() {
             if let Some(v) = line.strip_prefix("retorno: ") {
@@ -79,10 +82,19 @@ impl Observation {
                 mapping = rest.split_whitespace().next().and_then(|n| n.parse().ok());
             } else if is_region(line) {
                 regions.push(line.trim().to_owned());
-            } else if line.starts_with("mapeamentos liberados:") {
-                released = true;
+            } else if line.starts_with("  +0x") && line.contains("..") {
+                malformed_region = true;
+            } else if let Some(size) = line
+                .strip_prefix("mapeamentos liberados: ")
+                .and_then(|r| r.strip_suffix(" bytes, nenhuma região restante no intervalo"))
+            {
+                release_size = size.parse::<u64>().ok();
             }
-            if line.starts_with("erro:") || line.starts_with("falta:") || line.starts_with("pilha:")
+            if line.starts_with("sha256:")
+                || line.starts_with("sha256 do APK:")
+                || line.starts_with("erro:")
+                || line.starts_with("falta:")
+                || line.starts_with("pilha:")
             {
                 detail.push(line.to_owned());
             }
@@ -96,7 +108,36 @@ impl Observation {
                 code.map_or("por sinal".into(), |c| c.to_string())
             )),
         };
+        let mut cursor = 0;
+        let complete_regions = !malformed_region
+            && !regions.is_empty()
+            && regions.iter().all(|line| {
+                let Some((start, end)) = region_bounds(line) else {
+                    return false;
+                };
+                let contiguous = start == cursor;
+                cursor = end;
+                contiguous
+            })
+            && Some(cursor) == mapping;
+        let released = release_size.is_some() && release_size == mapping;
+        let release_state = if text
+            .lines()
+            .any(|l| l.starts_with("liberação:") || l.starts_with("erro: host: liberação"))
+        {
+            "falha"
+        } else if released {
+            "kernel"
+        } else {
+            match outcome {
+                Outcome::Signal(_) => "fim-do-processo",
+                Outcome::Rejected => "nao-aplicavel",
+                _ => "evidencia-ausente",
+            }
+        };
         Self {
+            release_state,
+            complete_regions,
             exit,
             outcome,
             mapping,
@@ -114,17 +155,22 @@ fn is_region(line: &str) -> bool {
         return false;
     };
     let mut parts = rest.split(' ');
-    let (Some(range), Some(protection), None) = (parts.next(), parts.next(), parts.next()) else {
+    let (Some(_), Some(protection), None) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    let hex = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_hexdigit());
-    range
-        .split_once("..+0x")
-        .is_some_and(|(start, end)| hex(start) && hex(end))
-        && protection.len() == 3
-        && protection
-            .chars()
-            .all(|c| matches!(c, 'r' | 'w' | 'x' | '-'))
+    region_bounds(rest).is_some()
+        && matches!(
+            protection.as_bytes(),
+            [b'r' | b'-', b'w' | b'-', b'x' | b'-']
+        )
+}
+
+fn region_bounds(line: &str) -> Option<(u64, u64)> {
+    let range = line.trim().split_once(' ')?.0.trim_start_matches("+0x");
+    let (start, end) = range.split_once("..+0x")?;
+    let start = u64::from_str_radix(start, 16).ok()?;
+    let end = u64::from_str_radix(end, 16).ok()?;
+    (start < end).then_some((start, end))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +179,7 @@ enum Class {
     Divergent,
     Known,
     NotExecuted,
+    Insufficient,
 }
 
 impl Class {
@@ -151,6 +198,7 @@ impl Class {
             Self::Equivalent => "equivalente",
             Self::Divergent => "divergente",
             Self::Known => "conhecida",
+            Self::Insufficient => "evidencia-insuficiente",
             Self::NotExecuted => "nao-executado",
         }
     }
@@ -164,6 +212,9 @@ struct Case {
     mode: String,
     symbol: String,
     args: Vec<String>,
+    oracle: String,
+    supported: bool,
+    security: bool,
     expected: Class,
     known: Option<(String, String, String)>,
 }
@@ -176,7 +227,7 @@ fn load_cases() -> Vec<Case> {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(|line| {
             let c: Vec<&str> = line.split('\t').collect();
-            assert_eq!(c.len(), 9, "linha malformada em cases.tsv: {line}");
+            assert_eq!(c.len(), 12, "linha malformada em cases.tsv: {line}");
             let known = optional(c[8]).map(|k| {
                 let (pair, reference) = k.split_once('@').expect("diferença sem referência");
                 let (aether, android) = pair.split_once('~').expect("diferença sem par");
@@ -191,6 +242,9 @@ fn load_cases() -> Vec<Case> {
                 symbol: c[5].into(),
                 args: optional(c[6])
                     .map_or(Vec::new(), |a| a.split(' ').map(str::to_owned).collect()),
+                oracle: c[9].into(),
+                supported: c[10] == "sim",
+                security: c[11] == "sim",
                 expected: Class::parse(c[7]),
                 known,
             }
@@ -247,6 +301,18 @@ fn sha256(bytes: &[u8]) -> String {
         })
 }
 
+// O timeout local também cobre transporte ADB desconectado ou bloqueado.
+fn bounded(program: &Path) -> Command {
+    let mut command = Command::new("python3");
+    command
+        .args([
+            "-c",
+            "import subprocess,sys; sys.exit(subprocess.run(sys.argv[1:],timeout=30).returncode)",
+        ])
+        .arg(program);
+    command
+}
+
 struct Device {
     adb: PathBuf,
     serial: String,
@@ -277,7 +343,7 @@ impl Device {
     }
 
     fn adb(&self, args: &[&str]) -> std::io::Result<Output> {
-        Command::new(&self.adb)
+        bounded(&self.adb)
             .arg("-s")
             .arg(&self.serial)
             .args(args)
@@ -285,7 +351,16 @@ impl Device {
     }
 
     fn shell(&self, command: &str) -> Result<Output, String> {
-        self.adb(&["shell", command]).map_err(|e| e.to_string())
+        let output = self.adb(&["shell", command]).map_err(|e| e.to_string())?;
+        if output.status.success() {
+            Ok(output)
+        } else {
+            Err(format!(
+                "adb shell {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            ))
+        }
     }
 
     fn push(&self, local: &Path, name: &str) -> Result<(), String> {
@@ -315,13 +390,18 @@ impl Device {
     /// propaga de forma uniforme entre versões.
     fn run(&self, args: &str) -> Result<Output, String> {
         let mut output = self.shell(&format!(
-            "{DEVICE_DIR}/aether-ref {args}; echo \"#saida=$?\""
+            "timeout -k 2 15 {DEVICE_DIR}/aether-ref {args}; echo \"#saida=$?\""
         ))?;
         let stdout = String::from_utf8_lossy(&output.stdout).replace('\r', "");
         let (body, code) = stdout
             .rsplit_once("#saida=")
             .ok_or("runner sem status de saída")?;
         let code: i32 = code.trim().parse().map_err(|_| "status inválido")?;
+        if !matches!(code, 0 | 3 | 5) {
+            return Err(format!(
+                "runner interrompido ou falha de infraestrutura: {code}"
+            ));
+        }
         output.stdout = body.as_bytes().to_vec();
         output.status = exit_status(code);
         Ok(output)
@@ -336,6 +416,7 @@ fn exit_status(code: i32) -> std::process::ExitStatus {
 struct Result_ {
     case: Case,
     sha256: Option<String>,
+    elf_hash: Option<String>,
     aether: Option<Observation>,
     android: Option<Observation>,
     class: Class,
@@ -346,6 +427,33 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
     let memory_differs = aether.mapping.is_some()
         && android.mapping.is_some()
         && (aether.regions != android.regions || aether.mapping != android.mapping);
+    for (o, is_android) in [(aether, false), (android, true)] {
+        let mapped = matches!(o.outcome, Outcome::Return(_) | Outcome::Signal(_))
+            && !(case.id == "reloc_target_text" && is_android);
+        if mapped && (!o.complete_regions || o.regions.iter().any(|r| r.ends_with("wx"))) {
+            return (
+                Class::Insufficient,
+                "evidência de mapeamento incompleta ou insegura".into(),
+            );
+        }
+        if matches!(o.outcome, Outcome::Return(_)) && o.release_state != "kernel" {
+            return (
+                Class::Insufficient,
+                "liberação sem confirmação positiva".into(),
+            );
+        }
+        if matches!(case.id.as_str(), "stack_exec" | "stack_nx_fault")
+            && !o.detail.iter().any(|d| d == "pilha: rw-")
+        {
+            return (Class::Divergent, "sem evidência de pilha NX".into());
+        }
+    }
+    if android.outcome.token() != case.oracle {
+        return (
+            Class::Divergent,
+            "resultado fora do oráculo funcional".into(),
+        );
+    }
     if memory_differs {
         return (
             Class::Divergent,
@@ -359,15 +467,55 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
         );
     }
     if aether.outcome == android.outcome {
-        if matches!(aether.outcome, Outcome::Return(_)) && aether.released != android.released {
-            return (
-                Class::Divergent,
-                "liberação dos mapeamentos diferente".into(),
-            );
+        if aether.outcome == Outcome::Rejected {
+            let (a, b) = match case.id.as_str() {
+                "missing_symbol" => ("erro: símbolo:", "erro: símbolo:"),
+                "wrong_abi" => ("e_machine 62", "instead of EM_AARCH64"),
+                "truncated" => ("arquivo truncado", "invalid phdr offset/size"),
+                "segment_wx" => ("viola W^X", "W+E load segments"),
+                "reloc_type_unknown" => ("tipo 32767", "unknown reloc type 32767"),
+                "reloc_relaent" => ("DT_RELAENT diferente", "invalid DT_RELAENT"),
+                _ => {
+                    return (
+                        Class::Divergent,
+                        "rejeições sem causa comum demonstrada".into(),
+                    );
+                }
+            };
+            if !aether.detail.iter().any(|s| s.contains(a))
+                || !android.detail.iter().any(|s| s.contains(b))
+                || aether.mapping.is_some()
+                || android.mapping.is_some()
+            {
+                return (
+                    Class::Divergent,
+                    "etapa ou causa de rejeição diferente".into(),
+                );
+            }
         }
         return (Class::Equivalent, String::new());
     }
     if let Some((a, b, reference)) = &case.known {
+        if aether.outcome == Outcome::Rejected {
+            let reason = match case.id.as_str() {
+                "segment_no_read" => "segmento sem leitura",
+                "relro_in_text" => "fora de um PT_LOAD gravável",
+                "reloc_target_text" => "sem escrita",
+                "reloc_abs" => "R_AARCH64_ABS64",
+                _ => {
+                    return (
+                        Class::Divergent,
+                        "rejeição sem diagnóstico especificado".into(),
+                    );
+                }
+            };
+            if aether.mapping.is_some() || !aether.detail.iter().any(|d| d.contains(reason)) {
+                return (
+                    Class::Divergent,
+                    "rejeição fora da etapa ou causa registrada".into(),
+                );
+            }
+        }
         if *a == aether.outcome.token() && *b == android.outcome.token() {
             return (Class::Known, format!("diferença registrada em {reference}"));
         }
@@ -386,18 +534,13 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
     let not_executed = |case, sha256, reason: String| Result_ {
         case,
         sha256,
+        elf_hash: None,
         aether: None,
         android: None,
         class: Class::NotExecuted,
         reason,
     };
-    if !case.artifact.ends_with(".so") {
-        return not_executed(
-            case,
-            None,
-            "a carga a partir do APK exige o caminho de app Android (M05)".into(),
-        );
-    }
+    let apk = case.artifact.ends_with(".apk");
     let source = root().join("tests/fixtures").join(&case.artifact);
     let Ok(original) = std::fs::read(&source) else {
         return not_executed(
@@ -411,7 +554,7 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         None => original,
     };
     let hash = sha256(&bytes);
-    let name = format!("{}.so", case.id);
+    let name = format!("{}.{}", case.id, if apk { "apk" } else { "so" });
     let local = scratch.join(&name);
     std::fs::write(&local, &bytes).expect("grava a cópia do caso");
 
@@ -434,7 +577,19 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
     }
 
     let local_path = local.to_str().unwrap();
-    let remote_path = format!("{DEVICE_DIR}/{name}");
+    let mut remote_path = format!("{DEVICE_DIR}/{name}");
+    let elf_hash = if apk {
+        let elf_name = "probe_apk-inner.so";
+        if let Err(e) = device.shell(&format!(
+            "unzip -p {remote_path} lib/arm64-v8a/libprobe.so > {DEVICE_DIR}/{elf_name}"
+        )) {
+            return not_executed(case, Some(hash), e);
+        }
+        remote_path = format!("{DEVICE_DIR}/{elf_name}");
+        device.sha256(elf_name)
+    } else {
+        Some(hash.clone())
+    };
     let (mut aether_args, mut android_args) = (
         vec![case.mode.clone(), local_path.to_owned()],
         vec![case.mode.clone(), remote_path],
@@ -445,30 +600,43 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         aether_args.extend(case.args.iter().cloned());
         android_args.extend(case.args.iter().cloned());
     }
-    let aether_output = Command::new(env!("CARGO_BIN_EXE_aether"))
+    let aether_output = bounded(Path::new(env!("CARGO_BIN_EXE_aether")))
         .args(&aether_args)
         .output()
         .expect("executa a CLI do Aether");
     let aether = Observation::parse(&aether_output);
-    let aether_hash = String::from_utf8_lossy(&aether_output.stdout)
-        .lines()
-        .find_map(|l| l.strip_prefix("sha256: ").map(str::to_owned));
-    if aether_hash.as_deref().is_some_and(|h| h != hash) {
-        return not_executed(case, Some(hash), "o Aether leu outro SHA-256".into());
-    }
+    let report = String::from_utf8_lossy(&aether_output.stdout);
+    let hash_matches = report_hash_matches(&report, elf_hash.as_deref(), apk.then_some(&hash));
     let android = match device.run(&android_args.join(" ")) {
         Ok(output) => Observation::parse(&output),
         Err(e) => return not_executed(case, Some(hash), format!("runner Android: {e}")),
     };
-    let (class, reason) = classify(&case, &aether, &android);
+    let (class, reason) = if hash_matches {
+        classify(&case, &aether, &android)
+    } else {
+        (Class::Insufficient, "hash ausente ou diferente".into())
+    };
     Result_ {
         case,
         sha256: Some(hash),
+        elf_hash,
         aether: Some(aether),
         android: Some(android),
         class,
         reason,
     }
+}
+
+fn report_hash_matches(report: &str, elf: Option<&str>, apk: Option<&str>) -> bool {
+    let matches = |prefix: &str, expected: &str| {
+        expected.len() == 64
+            && expected.bytes().all(|b| b.is_ascii_hexdigit())
+            && report
+                .lines()
+                .filter_map(|l| l.strip_prefix(prefix))
+                .eq([expected])
+    };
+    elf.is_some_and(|s| matches("sha256: ", s)) && apk.is_none_or(|s| matches("sha256 do APK: ", s))
 }
 
 fn json_str(s: &str) -> String {
@@ -504,12 +672,13 @@ fn json_observation(o: &Option<Observation>) -> String {
         return "null".into();
     };
     format!(
-        "{{\"saida\": {}, \"resultado\": {}, \"mapeamento\": {}, \"regioes\": {}, \"liberado\": {}, \"detalhes\": {}}}",
+        "{{\"saida\": {}, \"resultado\": {}, \"mapeamento\": {}, \"regioes\": {}, \"liberado\": {}, \"liberacao\": {}, \"detalhes\": {}}}",
         o.exit.map_or("null".into(), |c| c.to_string()),
         json_str(&o.outcome.token()),
         o.mapping.map_or("null".into(), |m| m.to_string()),
         json_list(&o.regions),
         o.released,
+        json_str(o.release_state),
         json_list(&o.detail),
     )
 }
@@ -571,6 +740,7 @@ fn metadata(device: &Result<Device, String>) -> BTreeMap<&'static str, String> {
 }
 
 fn main() -> ExitCode {
+    let strict = std::env::args().any(|a| a == "--strict");
     let filter: Vec<String> = std::env::args()
         .skip(1)
         .filter(|a| !a.starts_with('-'))
@@ -579,15 +749,21 @@ fn main() -> ExitCode {
     let scratch = root().join("target/differential/casos");
     std::fs::create_dir_all(&scratch).expect("cria target/differential/casos");
 
-    if let Ok(device) = &device {
+    let device = device.and_then(|device| {
         let runner = root().join("tests/differential/runner/build/aether-ref");
         let ready = device.shell(&format!("mkdir -p {DEVICE_DIR}")).is_ok()
             && device.push(&runner, "aether-ref").is_ok()
             && device
                 .shell(&format!("chmod 755 {DEVICE_DIR}/aether-ref"))
                 .is_ok();
-        assert!(ready, "não foi possível instalar o runner em {DEVICE_DIR}");
-    }
+        if !ready
+            || device.sha256("aether-ref")
+                != Some(sha256(&std::fs::read(runner).map_err(|e| e.to_string())?))
+        {
+            return Err("preparação ou identidade do runner inválida".into());
+        }
+        Ok(device)
+    });
 
     let results: Vec<Result_> = load_cases()
         .into_iter()
@@ -595,7 +771,7 @@ fn main() -> ExitCode {
         .map(|case| run_case(case, &device, &scratch))
         .collect();
 
-    let mut json = String::from("{\n  \"metadados\": {");
+    let mut json = String::from("{\n  \"versao\": 2,\n  \"metadados\": {");
     let meta = metadata(&device);
     json.push_str(
         &meta
@@ -618,12 +794,13 @@ fn main() -> ExitCode {
         }
         let _ = writeln!(
             json,
-            "    {{\"id\": {}, \"origem\": {}, \"artefato\": {}, \"transformacao\": {}, \"sha256\": {}, \"aether\": {}, \"android\": {}, \"classificacao\": {}, \"esperado\": {}, \"motivo\": {}}}{}",
+            "    {{\"id\": {}, \"origem\": {}, \"artefato\": {}, \"transformacao\": {}, \"sha256\": {}, \"sha256_elf_android\": {}, \"aether\": {}, \"android\": {}, \"classificacao\": {}, \"esperado\": {}, \"motivo\": {}}}{}",
             json_str(&r.case.id),
             json_str(&r.case.origin),
             json_str(&r.case.artifact),
             r.case.transform.as_deref().map_or("null".into(), json_str),
             r.sha256.as_deref().map_or("null".into(), json_str),
+            r.elf_hash.as_deref().map_or("null".into(), json_str),
             json_observation(&r.aether),
             json_observation(&r.android),
             json_str(r.class.name()),
@@ -649,7 +826,49 @@ fn main() -> ExitCode {
             if matches { "" } else { " ✗" },
         );
     }
-    json.push_str("  ]\n}\n");
+    let ratio = |predicate: &dyn Fn(&Result_) -> bool, pass: &dyn Fn(&Result_) -> bool| {
+        let total = results.iter().filter(|r| predicate(r)).count();
+        let passed = results.iter().filter(|r| predicate(r) && pass(r)).count();
+        format!("{{\"passaram\":{passed},\"planejados\":{total}}}")
+    };
+    let equivalent = |r: &Result_| r.class == Class::Equivalent;
+    let security_ok = |r: &Result_| {
+        let Some(a) = &r.aether else { return false };
+        let expected = match r.case.id.as_str() {
+            "segment_wx" | "reloc_target_text" | "relro_in_text" => "rejeitado",
+            "stack_exec" => "retorno:50",
+            "stack_nx_fault" => "sinal:SIGSEGV",
+            _ => "sinal:SIGBUS",
+        };
+        a.outcome.token() == expected
+            && match a.outcome {
+                Outcome::Rejected => {
+                    a.mapping.is_none()
+                        && a.detail.iter().any(|s| {
+                            s.contains(match r.case.id.as_str() {
+                                "segment_wx" => "viola W^X",
+                                "reloc_target_text" => "sem escrita",
+                                _ => "fora de um PT_LOAD gravável",
+                            })
+                        })
+                }
+                _ => {
+                    a.complete_regions
+                        && !a.regions.iter().any(|r| r.ends_with("wx"))
+                        && (!matches!(r.case.id.as_str(), "stack_exec" | "stack_nx_fault")
+                            || a.detail.iter().any(|d| d == "pilha: rw-"))
+                }
+            }
+    };
+    let _ = writeln!(
+        json,
+        "  ], \"indicadores\":{{\"supported_compatibility\":{},\"overall_differential_compatibility\":{},\"execution_coverage\":{},\"security_conformance\":{},\"baseline_conformance\":{}}}}}",
+        ratio(&|r| r.case.supported, &equivalent),
+        ratio(&|_| true, &equivalent),
+        ratio(&|_| true, &|r| r.aether.is_some() && r.android.is_some()),
+        ratio(&|r| r.case.security, &security_ok),
+        ratio(&|_| true, &|r| r.class == r.case.expected)
+    );
     let out = root().join("target/differential/resultado.json");
     std::fs::write(&out, json).expect("grava resultado.json");
 
@@ -666,7 +885,15 @@ fn main() -> ExitCode {
     if let Err(reason) = &device {
         println!("dispositivo indisponível: {reason}");
     }
-    if mismatches > 0 || results.is_empty() {
+    if results.iter().any(|r| r.case.security && !security_ok(r))
+        || (strict && results.iter().any(|r| r.class != Class::Equivalent))
+        || device.is_err()
+        || mismatches > 0
+        || results.is_empty()
+        || results
+            .iter()
+            .any(|r| r.class == Class::NotExecuted && r.case.expected != Class::NotExecuted)
+    {
         println!("{mismatches} caso(s) diferem da classificação esperada");
         ExitCode::FAILURE
     } else {
@@ -674,3 +901,7 @@ fn main() -> ExitCode {
         ExitCode::SUCCESS
     }
 }
+
+#[cfg(test)]
+#[path = "checks.rs"]
+mod checks;

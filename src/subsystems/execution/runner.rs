@@ -9,9 +9,10 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use super::abi::{ArityError, Invocation};
-use super::elf::{ElfError, ElfImage, MAX_IMAGE_SPAN};
+use super::elf::{AddressPlace, ElfError, ElfImage, MAX_FILE_SIZE};
 use super::loader::{LoadError, LoadedImage};
 use crate::core::foundation::FailureClass;
+use crate::platform::memory;
 use crate::shared::algorithms::digest::sha256_hex;
 
 /// Relocações listadas uma a uma no relatório; as demais são contadas.
@@ -26,6 +27,7 @@ pub enum RunnerError {
     Load(LoadError),
     Regions(io::Error),
     WriteExecute,
+    ExecutableStack,
 }
 
 impl RunnerError {
@@ -34,7 +36,9 @@ impl RunnerError {
             Self::Read(_) | Self::TooLarge(_) | Self::Elf(_) | Self::Arity(_) => {
                 FailureClass::Rejected
             }
-            Self::Load(_) | Self::Regions(_) | Self::WriteExecute => FailureClass::Host,
+            Self::Load(_) | Self::Regions(_) | Self::WriteExecute | Self::ExecutableStack => {
+                FailureClass::Host
+            }
         }
     }
 }
@@ -46,7 +50,7 @@ impl fmt::Display for RunnerError {
             Self::TooLarge(size) => {
                 write!(
                     f,
-                    "leitura: arquivo de {size} bytes excede {MAX_IMAGE_SPAN} bytes"
+                    "leitura: arquivo de {size} bytes excede {MAX_FILE_SIZE} bytes"
                 )
             }
             Self::Elf(e) => write!(f, "{e}"),
@@ -54,6 +58,7 @@ impl fmt::Display for RunnerError {
             Self::Load(e) => write!(f, "host: {e}"),
             Self::Regions(e) => write!(f, "host: consulta de proteções: {e}"),
             Self::WriteExecute => write!(f, "host: região gravável e executável observada"),
+            Self::ExecutableStack => write!(f, "host: pilha executável observada"),
         }
     }
 }
@@ -84,7 +89,7 @@ pub fn call_image(
     out: &mut impl Write,
 ) -> Result<i64, RunnerError> {
     invocation.check().map_err(RunnerError::Arity)?;
-    if bytes.len() as u64 > MAX_IMAGE_SPAN {
+    if bytes.len() as u64 > MAX_FILE_SIZE {
         return Err(RunnerError::TooLarge(bytes.len() as u64));
     }
     writeln!(out, "arquivo: {source} ({} bytes)", bytes.len()).ok();
@@ -99,18 +104,18 @@ pub fn call_image(
     .ok();
     for s in image.segments() {
         // A parte além de `p_filesz` (BSS) é zerada pelo loader.
-        let zeroed = match s.memsz - s.filesz {
+        let zeroed = match s.memsz() - s.filesz() {
             0 => String::new(),
-            bss => format!(", arquivo {:#x}, zerados {bss:#x}", s.filesz),
+            bss => format!(", arquivo {:#x}, zerados {bss:#x}", s.filesz()),
         };
         writeln!(
             out,
             "PT_LOAD {:#07x}..{:#07x} {} offset {:#x} align {:#x}{zeroed}",
-            s.vaddr,
-            s.vaddr + s.memsz,
-            s.flags,
-            s.offset,
-            s.align
+            s.vaddr(),
+            s.end(),
+            s.flags(),
+            s.offset(),
+            s.align()
         )
         .ok();
     }
@@ -120,8 +125,15 @@ pub fn call_image(
         writeln!(
             out,
             "PT_GNU_RELRO {:#07x}..{:#07x}, páginas {start:#07x}..{end:#07x}",
-            relro.vaddr,
-            relro.vaddr + relro.memsz
+            relro.vaddr(),
+            relro.end()
+        )
+        .ok();
+    }
+    if image.executable_stack_requested() {
+        writeln!(
+            out,
+            "PT_GNU_STACK: pilha executável pedida; ignorada, como no linker do Android"
         )
         .ok();
     }
@@ -138,7 +150,9 @@ pub fn call_image(
     writeln!(
         out,
         "símbolo: {} em {:#x} ({} bytes)",
-        function.name, function.value, function.size
+        function.name(),
+        function.value(),
+        function.size()
     )
     .ok();
     writeln!(out, "assinatura: {}", invocation.declaration(symbol)).ok();
@@ -153,11 +167,21 @@ pub fn call_image(
     .ok();
     let (first_page, _) = image.page_span();
     for relocation in image.relocations().iter().take(MAX_LISTED_RELOCATIONS) {
+        // Distância do addend à base, com sinal: cabe em i128 sem overflow.
+        let delta = relocation.addend() as i128 - first_page as i128;
+        let sign = if delta < 0 { '-' } else { '+' };
+        let place = match relocation.place() {
+            AddressPlace::Segment => "",
+            AddressPlace::SegmentEnd => " (fim exclusivo de segmento)",
+            AddressPlace::ReservationEnd => " (fim exclusivo da reserva)",
+            AddressPlace::Reservation => " (fora dos segmentos, dentro da imagem)",
+            AddressPlace::Outside => " (fora da imagem)",
+        };
         writeln!(
             out,
-            "  +{:#07x} = base + {:#x} = {:#x}",
-            relocation.offset - first_page,
-            relocation.addend - first_page,
+            "  +{:#07x} = base {sign} {:#x} = {:#x}{place}",
+            relocation.offset() - first_page,
+            delta.unsigned_abs(),
             loaded.relocated_value(relocation)
         )
         .ok();
@@ -194,6 +218,17 @@ pub fn call_image(
     }
     writeln!(out, "W^X: nenhuma região gravável e executável").ok();
 
+    // A chamada roda nesta thread, nesta pilha.
+    let marker = 0u8;
+    let stack =
+        memory::protection_at(std::ptr::addr_of!(marker) as usize).map_err(RunnerError::Regions)?;
+    let protection = stack
+        .ok_or_else(|| RunnerError::Regions(io::Error::other("proteção da pilha indisponível")))?;
+    writeln!(out, "pilha: {protection}").ok();
+    if protection.execute {
+        return Err(RunnerError::ExecutableStack);
+    }
+
     writeln!(out, "chamada: {}", invocation.render(symbol)).ok();
     out.flush().ok();
     // SAFETY: a CLI documenta a assinatura de cada comando (`call` usa
@@ -217,14 +252,14 @@ pub fn call_image(
 fn read_limited(path: &Path) -> Result<Vec<u8>, RunnerError> {
     let file = File::open(path).map_err(RunnerError::Read)?;
     let size = file.metadata().map_err(RunnerError::Read)?.len();
-    if size > MAX_IMAGE_SPAN {
+    if size > MAX_FILE_SIZE {
         return Err(RunnerError::TooLarge(size));
     }
     let mut bytes = Vec::with_capacity(size as usize);
-    file.take(MAX_IMAGE_SPAN + 1)
+    file.take(MAX_FILE_SIZE + 1)
         .read_to_end(&mut bytes)
         .map_err(RunnerError::Read)?;
-    if bytes.len() as u64 > MAX_IMAGE_SPAN {
+    if bytes.len() as u64 > MAX_FILE_SIZE {
         return Err(RunnerError::TooLarge(bytes.len() as u64));
     }
     Ok(bytes)

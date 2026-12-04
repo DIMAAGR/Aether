@@ -7,6 +7,11 @@
 //! relativas (`R_AARCH64_RELATIVE` em `DT_RELA`), com `PT_GNU_RELRO`
 //! opcional (AET-007). O resto é rejeitado com um erro que identifica a
 //! categoria do problema.
+//!
+//! Os tipos validados ([`LoadSegment`], [`Relocation`], [`Relro`] e
+//! [`Symbol`]) só são construídos aqui e não têm campos públicos: quem os
+//! recebe pode lê-los, mas não criar nem alterar valores fora das invariantes
+//! conferidas na admissão.
 
 use std::fmt;
 
@@ -20,13 +25,21 @@ mod symbols;
 
 pub use error::{ElfError, ErrorKind};
 use error::{format_err, unsupported};
-pub use relocations::{Relocation, Relro};
+pub use relocations::{AddressPlace, Relocation, Relro};
 pub use symbols::Symbol;
 
 /// Granularidade de página do contrato Android adotado (ADR 006).
 pub const PAGE_SIZE: u64 = 16 * KIB;
 
-/// Maior extensão de memória que uma imagem pode ocupar neste recorte.
+/// Maior arquivo ELF lido. Limita a memória gasta antes da validação.
+pub const MAX_FILE_SIZE: u64 = 64 * MIB;
+
+/// Endereços virtuais admitidos: todo `PT_LOAD` termina até este limite
+/// (exclusivo), o que também evita overflow nas contas de endereço.
+pub const MAX_VADDR_END: u64 = 64 * MIB;
+
+/// Maior extensão mapeada, da primeira à última página da imagem: o
+/// tamanho da reserva de endereços.
 pub const MAX_IMAGE_SPAN: u64 = 64 * MIB;
 
 /// Permissões pedidas por um `PT_LOAD`.
@@ -46,22 +59,52 @@ impl fmt::Display for SegmentFlags {
     }
 }
 
-/// Um `PT_LOAD` validado.
+/// Um `PT_LOAD` validado: bytes de arquivo dentro do arquivo, `filesz <=
+/// memsz`, fim até [`MAX_VADDR_END`], alinhamento de 16 KiB e W^X.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadSegment {
-    pub vaddr: u64,
-    pub memsz: u64,
-    pub offset: u64,
-    pub filesz: u64,
-    pub align: u64,
-    pub flags: SegmentFlags,
+    vaddr: u64,
+    memsz: u64,
+    offset: u64,
+    filesz: u64,
+    align: u64,
+    flags: SegmentFlags,
 }
 
 impl LoadSegment {
+    pub fn vaddr(&self) -> u64 {
+        self.vaddr
+    }
+
+    /// Fim exclusivo do segmento na memória.
+    pub fn end(&self) -> u64 {
+        // Sem overflow: `validate_load` limitou o fim a MAX_VADDR_END.
+        self.vaddr + self.memsz
+    }
+
+    pub fn memsz(&self) -> u64 {
+        self.memsz
+    }
+
+    pub fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    pub fn filesz(&self) -> u64 {
+        self.filesz
+    }
+
+    pub fn align(&self) -> u64 {
+        self.align
+    }
+
+    pub fn flags(&self) -> SegmentFlags {
+        self.flags
+    }
+
     /// Intervalo de páginas de 16 KiB coberto pelo segmento.
     pub fn page_range(&self) -> (u64, u64) {
-        // Sem overflow: `validate_load` limitou vaddr + memsz a MAX_IMAGE_SPAN.
-        (align_down(self.vaddr), align_up(self.vaddr + self.memsz))
+        (align_down(self.vaddr), align_up(self.end()))
     }
 
     fn contains_file_range(&self, vaddr: u64, len: u64) -> bool {
@@ -90,6 +133,7 @@ pub struct ElfImage<'a> {
     soname: Option<String>,
     relocations: Vec<Relocation>,
     relro: Option<Relro>,
+    executable_stack_requested: bool,
 }
 
 impl<'a> ElfImage<'a> {
@@ -113,6 +157,7 @@ impl<'a> ElfImage<'a> {
             soname: None,
             relocations: Vec::new(),
             relro,
+            executable_stack_requested: headers.executable_stack_requested,
         };
         image.parse_dynamic(dynamic)?;
         Ok(image)
@@ -132,14 +177,24 @@ impl<'a> ElfImage<'a> {
         self.relro.as_ref()
     }
 
+    /// `PT_GNU_STACK` pediu pilha executável. O pedido é aceito e ignorado,
+    /// como no linker do Android, que não consulta `PT_GNU_STACK` ao
+    /// carregar bibliotecas: a pilha continua sem execução.
+    pub fn executable_stack_requested(&self) -> bool {
+        self.executable_stack_requested
+    }
+
     pub fn soname(&self) -> Option<&str> {
         self.soname.as_deref()
     }
 
-    /// Bytes do arquivo que pertencem ao segmento.
-    pub fn segment_data(&self, segment: &LoadSegment) -> &'a [u8] {
-        // Limites conferidos em `validate_load`.
-        &self.bytes[segment.offset as usize..(segment.offset + segment.filesz) as usize]
+    /// Segmentos com os bytes do arquivo que pertencem a cada um.
+    pub fn segments_with_data(&self) -> impl Iterator<Item = (&LoadSegment, &'a [u8])> {
+        self.segments.iter().map(|segment| {
+            // Limites conferidos em `validate_load`, para estes bytes.
+            let start = segment.offset as usize;
+            (segment, &self.bytes[start..start + segment.filesz as usize])
+        })
     }
 
     /// Primeira e última página ocupadas pela imagem.

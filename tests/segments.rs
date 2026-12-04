@@ -122,13 +122,11 @@ fn program_header(kind: u32, flags: u32) -> usize {
 #[test]
 fn rejects_incompatible_segment_permissions_before_mapping() {
     const PT_LOAD: u32 = 1;
-    const PT_GNU_STACK: u32 = 0x6474_e551;
     const X: u32 = 1;
     const W: u32 = 2;
     const R: u32 = 4;
     let rw = program_header(PT_LOAD, R | W);
     let rx = program_header(PT_LOAD, R | X);
-    let stack = program_header(PT_GNU_STACK, R | W);
 
     for (name, change, expected) in [
         (
@@ -141,7 +139,6 @@ fn rejects_incompatible_segment_permissions_before_mapping() {
             with_flags(rx, |f| f & !R),
             "segmento sem leitura",
         ),
-        ("pilha-x", with_flags(stack, |f| f | X), "pilha executável"),
     ] {
         let path = mutated(&library(), name, change);
         let output = call(&path, "aether_data_sum", &[]);
@@ -154,4 +151,15 @@ fn rejects_incompatible_segment_permissions_before_mapping() {
             "{name} chegou a mapear:\n{out}"
         );
     }
+}
+
+#[test]
+fn exec_stack_request_keeps_the_stack_non_executable() {
+    let stack = program_header(0x6474_e551, 6);
+    let path = mutated(&library(), "pilha-x", with_flags(stack, |f| f | 1));
+    let output = call(&path, "aether_data_sum", &[]);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stdout(&output).contains("pilha: rw-"));
+    assert!(stdout(&output).contains("retorno: 50"));
 }

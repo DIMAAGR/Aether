@@ -23,3 +23,6 @@ fi
 echo "$out" | grep '^FALHA'
 echo "$out" | grep -q '^FALHA PT_LOAD' || { echo "erro: falha esperada em PT_LOAD" >&2; exit 1; }
 echo "ok    build de 4 KiB rejeitado"
+
+"$verify" "$build/libaether_stack_nx.so" aether_stack_nx \
+    e9e7b38b00969bc24ce106e7e2a337f2316da1b98e962d3e43e49d4a5db581e2

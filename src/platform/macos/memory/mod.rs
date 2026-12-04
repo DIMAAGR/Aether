@@ -68,10 +68,23 @@ pub fn page_size() -> usize {
     usize::try_from(size).expect("tamanho de página positivo")
 }
 
+/// Proteção efetiva, consultada ao kernel, da página do host que contém
+/// `address`, ou `None` se ela não estiver mapeada.
+pub fn protection_at(address: usize) -> io::Result<Option<ObservedProtection>> {
+    let page = page_size();
+    let regions = regions::query(address & !(page - 1), page)?;
+    Ok(regions
+        .first()
+        .filter(|r| r.range.start == 0)
+        .map(|r| r.protection))
+}
+
 /// Reserva anônima e privada de endereços, inicialmente `PROT_NONE`.
 ///
-/// A reserva é dona do intervalo `[base, base + len)`. [`Reservation::release`]
-/// libera e confirma a liberação; o `Drop` libera sem relatar o resultado.
+/// A reserva é dona do intervalo `[base, base + len)` e o devolve ao kernel
+/// no máximo uma vez: por [`Reservation::release`], que confirma a liberação,
+/// ou pelo `Drop`, que libera sem relatar o resultado. Os metadados são
+/// destruídos nos dois caminhos.
 /// Cada intervalo de páginas recebe conteúdo uma única vez, por
 /// [`Reservation::load`]. Depois disso, só páginas `RW` aceitam escrita
 /// ([`Reservation::write`]), e a única mudança de proteção possível é de
@@ -83,6 +96,8 @@ pub struct Reservation {
     len: usize,
     /// Intervalos carregados, sem sobreposição, com a proteção atual.
     loaded: Vec<(Range<usize>, Protection)>,
+    /// `true` até a primeira tentativa de `munmap`, bem-sucedida ou não.
+    mapped: bool,
 }
 
 impl Reservation {
@@ -114,6 +129,7 @@ impl Reservation {
             base,
             len,
             loaded: Vec::new(),
+            mapped: true,
         })
     }
 
@@ -254,11 +270,14 @@ impl Reservation {
 
     /// Libera a reserva e confirma com o kernel que nenhuma região
     /// permanece no intervalo. Retorna o número de bytes liberados.
-    pub fn release(self) -> io::Result<usize> {
+    ///
+    /// Os metadados são destruídos ao sair, com ou sem erro. Se `munmap`
+    /// falhar, o intervalo fica sem dono e não é liberado de novo pelo
+    /// `Drop`: repetir a chamada poderia atingir um mapeamento criado por
+    /// outro código depois de uma liberação parcial.
+    pub fn release(mut self) -> io::Result<usize> {
         let (base, len) = (self.base(), self.len);
-        // O intervalo é liberado aqui; o `Drop` não pode liberá-lo de novo.
-        let this = std::mem::ManuallyDrop::new(self);
-        this.unmap()?;
+        self.unmap()?;
         let remaining = regions::query(base, len)?;
         if !remaining.is_empty() {
             return Err(io::Error::other(format!(
@@ -269,10 +288,15 @@ impl Reservation {
         Ok(len)
     }
 
-    fn unmap(&self) -> io::Result<()> {
-        // SAFETY: a reserva é dona exclusiva do intervalo e é liberada uma
-        // única vez (por `release` ou pelo `Drop`). Nenhum ponteiro derivado
-        // dela sobrevive: quem chama código convidado mantém a reserva viva
+    /// Devolve o intervalo ao kernel. Só a primeira chamada chega a
+    /// `munmap`; as seguintes não fazem nada.
+    fn unmap(&mut self) -> io::Result<()> {
+        if !std::mem::replace(&mut self.mapped, false) {
+            return Ok(());
+        }
+        // SAFETY: a reserva é dona exclusiva do intervalo, e `mapped` garante
+        // uma única tentativa de liberação. Nenhum ponteiro derivado dela
+        // sobrevive: quem chama código convidado mantém a reserva viva
         // durante a chamada.
         let rc = unsafe { libc::munmap(self.base.as_ptr().cast(), self.len) };
         if rc != 0 {
@@ -301,6 +325,25 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protection_at_reports_the_current_stack_page() {
+        let marker = 0u8;
+        let stack = protection_at(std::ptr::addr_of!(marker) as usize)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stack.to_string(), "rw-");
+
+        let page = page_size();
+        let reservation = Reservation::new(page).unwrap();
+        assert_eq!(
+            protection_at(reservation.base())
+                .unwrap()
+                .unwrap()
+                .to_string(),
+            "---"
+        );
+    }
 
     #[test]
     fn load_applies_final_protection_without_wx() {
@@ -450,6 +493,77 @@ mod tests {
         });
     }
 
+    #[test]
+    fn repeated_load_and_release_free_mappings_and_metadata() {
+        isolated::run(
+            "repeated_load_and_release_free_mappings_and_metadata",
+            || {
+                let page = page_size();
+                let cycle = || {
+                    let mut reservation = Reservation::new(4 * page).unwrap();
+                    reservation
+                        .load(0..page, 0, &[1], Protection::Read)
+                        .unwrap();
+                    reservation
+                        .load(page..2 * page, page, &[0; 8], Protection::ReadExecute)
+                        .unwrap();
+                    reservation
+                        .load(2 * page..4 * page, 2 * page, &[2], Protection::ReadWrite)
+                        .unwrap();
+                    reservation.make_read_only(2 * page..3 * page).unwrap();
+                    let (base, len) = (reservation.base(), reservation.len());
+                    assert_eq!(reservation.release().unwrap(), len);
+                    (base, len)
+                };
+                // Aquecimento: alocações preguiçosas do runtime e da libSystem
+                // ficam fora da medição.
+                cycle();
+                const CYCLES: u32 = 1024;
+                let before = isolated::heap_blocks_in_use();
+                for _ in 0..CYCLES {
+                    let (base, len) = cycle();
+                    assert!(isolated::range_is_unmapped(base, len));
+                }
+                let after = isolated::heap_blocks_in_use();
+                // Cada reserva guarda os intervalos carregados num `Vec`. Se
+                // a liberação deixasse os metadados vivos, sobraria pelo menos
+                // um bloco por ciclo. A folga cobre só os blocos que o
+                // `malloc` do macOS guarda em caches por CPU depois de um
+                // `free` e ainda conta como em uso.
+                assert!(
+                    after <= before + CYCLES / 64,
+                    "{} blocos a mais no heap após {CYCLES} ciclos",
+                    after.saturating_sub(before)
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn the_range_is_unmapped_at_most_once() {
+        isolated::run("the_range_is_unmapped_at_most_once", || {
+            let page = page_size();
+            let mut reservation = Reservation::new(2 * page).unwrap();
+            reservation
+                .load(0..page, 0, b"dados", Protection::ReadWrite)
+                .unwrap();
+            let (base, len) = (reservation.base(), reservation.len());
+            // Primeira tentativa, como em `release` antes de um erro na
+            // confirmação.
+            reservation.unmap().unwrap();
+            assert!(isolated::range_is_unmapped(base, len));
+
+            // Outro código passa a ocupar o mesmo intervalo.
+            assert!(isolated::allocate_at(base, len));
+            reservation.unmap().unwrap();
+            drop(reservation);
+            // Nem a segunda chamada nem o `Drop` liberaram o mapeamento alheio.
+            assert!(!isolated::range_is_unmapped(base, len));
+            isolated::deallocate(base, len);
+            assert!(isolated::range_is_unmapped(base, len));
+        });
+    }
+
     /// Execução de um teste em um processo de teste próprio.
     ///
     /// Verificações sobre um intervalo de endereços já liberado só são
@@ -493,27 +607,63 @@ mod tests {
         }
 
         /// Confirma pelo kernel que nenhuma página de `[base, base + len)`
-        /// está mapeada. Uma alocação Mach em endereço fixo, sem
-        /// `VM_FLAGS_OVERWRITE`, falha com `KERN_NO_SPACE` se qualquer parte
-        /// do intervalo estiver em uso. Se ela funcionar, o intervalo é
-        /// devolvido logo em seguida.
+        /// está mapeada: se a alocação em endereço fixo funcionar, o
+        /// intervalo estava livre e é devolvido logo em seguida.
         pub(super) fn range_is_unmapped(base: usize, len: usize) -> bool {
+            if !allocate_at(base, len) {
+                return false;
+            }
+            deallocate(base, len);
+            true
+        }
+
+        /// Aloca exatamente `[base, base + len)`. Uma alocação Mach em
+        /// endereço fixo, sem `VM_FLAGS_OVERWRITE`, falha com
+        /// `KERN_NO_SPACE` se qualquer parte do intervalo estiver em uso.
+        pub(super) fn allocate_at(base: usize, len: usize) -> bool {
             let mut address = base as u64;
             // SAFETY: a alocação fixa não sobrescreve mapeamentos existentes
-            // e só cria um intervalo novo, que é desalocado abaixo, antes de
-            // qualquer acesso. `mach_task_self_` é a porta da própria
-            // tarefa, inicializada pela libSystem antes de `main`.
-            unsafe {
-                let task = mach_task_self_;
-                let kr = mach_vm_allocate(task, &mut address, len as u64, VM_FLAGS_FIXED);
-                if kr != KERN_SUCCESS {
-                    assert_eq!(kr, KERN_NO_SPACE, "mach_vm_allocate falhou: {kr}");
-                    return false;
-                }
-                assert_eq!(address, base as u64);
-                assert_eq!(mach_vm_deallocate(task, address, len as u64), KERN_SUCCESS);
+            // e só cria um intervalo novo, que o teste não acessa.
+            // `mach_task_self_` é a porta da própria tarefa, inicializada
+            // pela libSystem antes de `main`.
+            let kr = unsafe {
+                mach_vm_allocate(mach_task_self_, &mut address, len as u64, VM_FLAGS_FIXED)
+            };
+            if kr != KERN_SUCCESS {
+                assert_eq!(kr, KERN_NO_SPACE, "mach_vm_allocate falhou: {kr}");
+                return false;
             }
+            assert_eq!(address, base as u64);
             true
+        }
+
+        /// Libera um intervalo criado por [`allocate_at`].
+        pub(super) fn deallocate(base: usize, len: usize) {
+            // SAFETY: o intervalo foi alocado por `allocate_at` neste teste
+            // e não é acessado.
+            let kr = unsafe { mach_vm_deallocate(mach_task_self_, base as u64, len as u64) };
+            assert_eq!(kr, KERN_SUCCESS);
+        }
+
+        /// Blocos vivos em todas as zonas do `malloc`, que é o alocador
+        /// global do Rust no macOS. A contagem é exata, ao contrário dos bytes,
+        /// que dependem do arredondamento de cada zona.
+        pub(super) fn heap_blocks_in_use() -> u32 {
+            let mut stats = MallocStatistics::default();
+            // SAFETY: zona nula agrega todas as zonas; a função só escreve
+            // na estrutura passada, que tem o layout de
+            // `malloc_statistics_t` em <malloc/malloc.h>.
+            unsafe { malloc_zone_statistics(std::ptr::null_mut(), &mut stats) };
+            stats.blocks_in_use
+        }
+
+        #[repr(C)]
+        #[derive(Default)]
+        struct MallocStatistics {
+            blocks_in_use: libc::c_uint,
+            size_in_use: libc::size_t,
+            max_size_in_use: libc::size_t,
+            size_allocated: libc::size_t,
         }
 
         // <mach/kern_return.h> e <mach/vm_statistics.h>
@@ -524,6 +674,8 @@ mod tests {
         unsafe extern "C" {
             // <mach/mach_init.h>
             static mach_task_self_: libc::mach_port_t;
+            // <malloc/malloc.h>
+            fn malloc_zone_statistics(zone: *mut libc::c_void, stats: *mut MallocStatistics);
             // <mach/mach_vm.h>
             fn mach_vm_allocate(
                 target: libc::mach_port_t,
