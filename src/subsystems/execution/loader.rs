@@ -6,7 +6,7 @@
 //! afetam o que é executado.
 //!
 //! A ordem segue o linker do Android: cada segmento é carregado com a
-//! proteção pedida pelo ELF, as relocações relativas são escritas em
+//! proteção pedida pelo ELF, as relocações RELA são escritas em
 //! páginas `RW` e só então as páginas de `PT_GNU_RELRO` passam a somente
 //! leitura. `RW` é a proteção temporária dessas páginas, e `R` a final.
 //! Nenhuma página é gravável e executável em momento algum. Se uma etapa
@@ -21,11 +21,12 @@ use std::fmt;
 use std::io;
 
 use super::abi::{ArityError, Invocation};
-use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, Relocation, Symbol};
+use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, RelocationSource, Symbol};
 use crate::platform::memory::{self, Protection, Region, Reservation};
 
 #[derive(Debug)]
 pub enum LoadError {
+    Binding(String),
     /// A página do host não é compatível com o contrato de 16 KiB.
     HostPage(usize),
     /// O host recusou uma operação de memória.
@@ -38,6 +39,7 @@ pub enum LoadError {
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Binding(message) => write!(f, "vinculação: {message}"),
             Self::HostPage(size) => write!(
                 f,
                 "página do host de {size} bytes não divide a página de 16 KiB do contrato"
@@ -55,11 +57,42 @@ pub struct LoadedImage {
     reservation: Reservation,
     /// Endereço virtual ELF que corresponde ao início da reserva.
     first_page: u64,
+    dependency: Option<Box<LoadedImage>>,
 }
 
 impl LoadedImage {
-    /// Mapeia os segmentos com as proteções finais pedidas pelo ELF.
-    pub fn load(image: &ElfImage<'_>) -> Result<Self, LoadError> {
+    /// Uma dependência folha pertence à imagem consumidora até o fim da chamada.
+    pub fn load(image: &ElfImage<'_>, provider: Option<&ElfImage<'_>>) -> Result<Self, LoadError> {
+        let dependency = match (image.needed(), provider) {
+            (None, None) => None,
+            (Some(name), Some(elf))
+                if elf.soname() == Some(name)
+                    && elf.needed().is_none()
+                    && !elf.versioned_symbols() =>
+            {
+                Some(Box::new(Self::load(elf, None)?))
+            }
+            _ => return Err(LoadError::Binding(
+                "DT_NEEDED requer provedor folha com SONAME correspondente e símbolos sem versão"
+                    .into(),
+            )),
+        };
+        let mut loaded = Self::map(image)?;
+        loaded.dependency = dependency;
+        if let Err(error) = loaded.bind(image, provider) {
+            let (main, dependency) = loaded.release()?;
+            return Err(match error {
+                LoadError::Binding(message) => LoadError::Binding(format!(
+                    "{message}; rollback confirmado pelo kernel (consumidor {main} bytes, provedor {} bytes)",
+                    dependency.unwrap_or(0)
+                )),
+                other => other,
+            });
+        }
+        Ok(loaded)
+    }
+
+    fn map(image: &ElfImage<'_>) -> Result<Self, LoadError> {
         let host_page = memory::page_size();
         if PAGE_SIZE as usize % host_page != 0 {
             return Err(LoadError::HostPage(host_page));
@@ -84,12 +117,50 @@ impl LoadedImage {
                 })?;
         }
 
-        let base = reservation.base();
+        Ok(Self {
+            reservation,
+            first_page,
+            dependency: None,
+        })
+    }
+
+    fn bind(
+        &mut self,
+        image: &ElfImage<'_>,
+        provider: Option<&ElfImage<'_>>,
+    ) -> Result<(), LoadError> {
+        let first_page = self.first_page;
         for relocation in image.relocations() {
-            let value = relocated_value(base, first_page, relocation.addend());
+            let symbol_base = match relocation.source() {
+                RelocationSource::Relative(_) => self.base().wrapping_sub(first_page as usize),
+                RelocationSource::Defined(symbol) => {
+                    self.address_of(symbol).expect("definição admitida")
+                }
+                RelocationSource::Imported(name) => {
+                    let diagnostic = |reason: &str| {
+                        LoadError::Binding(format!(
+                            "{}: ABS64 em {:#x}, provedor {}: {reason}",
+                            image.soname().unwrap_or("(sem SONAME)"),
+                            relocation.offset(),
+                            image.needed().unwrap_or("(sem DT_NEEDED)")
+                        ))
+                    };
+                    let (elf, loaded) =
+                        provider.zip(self.dependency.as_ref()).ok_or_else(|| {
+                            diagnostic(&format!("importação de `{name}` sem provedor"))
+                        })?;
+                    let symbol = elf
+                        .find_function(name)
+                        .map_err(|e| diagnostic(&e.to_string()))?;
+                    loaded
+                        .address_of(&symbol)
+                        .expect("definição admitida no provedor")
+                }
+            };
+            let value = symbol_base.wrapping_add_signed(relocation.addend() as isize);
             // Sem underflow: o destino está num PT_LOAD desta imagem.
             let at = (relocation.offset() - first_page) as usize;
-            reservation
+            self.reservation
                 .write(at, &(value as u64).to_le_bytes())
                 .map_err(|source| LoadError::Host {
                     step: "relocação",
@@ -99,7 +170,7 @@ impl LoadedImage {
 
         if let Some(relro) = image.relro() {
             let (start, end) = relro.page_range();
-            reservation
+            self.reservation
                 .make_read_only((start - first_page) as usize..(end - first_page) as usize)
                 .map_err(|source| LoadError::Host {
                     step: "proteção RELRO",
@@ -107,16 +178,15 @@ impl LoadedImage {
                 })?;
         }
 
-        Ok(Self {
-            reservation,
-            first_page,
-        })
+        Ok(())
     }
 
-    /// Valor que a relocação escreveu nesta imagem: o endereço no host
-    /// correspondente ao addend.
-    pub fn relocated_value(&self, relocation: &Relocation) -> usize {
-        relocated_value(self.base(), self.first_page, relocation.addend())
+    pub fn dependency(&self) -> Option<&Self> {
+        self.dependency.as_deref()
+    }
+
+    pub fn relative_value(&self, addend: i64) -> usize {
+        relocated_value(self.base(), self.first_page, addend)
     }
 
     pub fn base(&self) -> usize {
@@ -170,13 +240,19 @@ impl LoadedImage {
 
     /// Libera os mapeamentos e confirma com o host que o intervalo ficou
     /// vazio. Retorna os bytes liberados.
-    pub fn release(self) -> Result<usize, LoadError> {
-        self.reservation
+    pub fn release(self) -> Result<(usize, Option<usize>), LoadError> {
+        let main = self
+            .reservation
             .release()
             .map_err(|source| LoadError::Host {
                 step: "liberação dos mapeamentos",
                 source,
-            })
+            })?;
+        let dependency = self
+            .dependency
+            .map(|d| d.release().map(|(size, _)| size))
+            .transpose()?;
+        Ok((main, dependency))
     }
 }
 

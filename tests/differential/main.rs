@@ -54,6 +54,7 @@ struct Observation {
     regions: Vec<String>,
     released: bool,
     release_state: &'static str,
+    provider: Option<Box<Observation>>,
     complete_regions: bool,
     detail: Vec<String>,
 }
@@ -66,6 +67,18 @@ impl Observation {
             String::from_utf8_lossy(&output.stderr)
         );
         let exit = output.status.code();
+        let mut observation = Self::from_text(&text, exit);
+        let provider: Vec<_> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("provedor | "))
+            .collect();
+        if !provider.is_empty() {
+            observation.provider = Some(Box::new(Self::from_text(&provider.join("\n"), exit)));
+        }
+        observation
+    }
+
+    fn from_text(text: &str, exit: Option<i32>) -> Self {
         let mut ret = None;
         let mut signal = None;
         let mut mapping = None;
@@ -94,6 +107,7 @@ impl Observation {
                 || line.starts_with("sha256 do APK:")
                 || line.starts_with("erro:")
                 || line.starts_with("falta:")
+                || line.starts_with("provedor:")
                 || line.starts_with("pilha:")
             {
                 detail.push(line.to_owned());
@@ -126,6 +140,10 @@ impl Observation {
             .any(|l| l.starts_with("liberação:") || l.starts_with("erro: host: liberação"))
         {
             "falha"
+        } else if detail.iter().any(|l| {
+            l.starts_with("erro: vinculação:") && l.contains("rollback confirmado pelo kernel")
+        }) {
+            "rollback-kernel"
         } else if released {
             "kernel"
         } else {
@@ -137,6 +155,7 @@ impl Observation {
         };
         Self {
             release_state,
+            provider: None,
             complete_regions,
             exit,
             outcome,
@@ -213,6 +232,7 @@ struct Case {
     symbol: String,
     args: Vec<String>,
     oracle: String,
+    provider: Option<String>,
     supported: bool,
     security: bool,
     expected: Class,
@@ -227,7 +247,10 @@ fn load_cases() -> Vec<Case> {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(|line| {
             let c: Vec<&str> = line.split('\t').collect();
-            assert_eq!(c.len(), 12, "linha malformada em cases.tsv: {line}");
+            assert!(
+                matches!(c.len(), 12 | 13),
+                "linha malformada em cases.tsv: {line}"
+            );
             let known = optional(c[8]).map(|k| {
                 let (pair, reference) = k.split_once('@').expect("diferença sem referência");
                 let (aether, android) = pair.split_once('~').expect("diferença sem par");
@@ -243,6 +266,7 @@ fn load_cases() -> Vec<Case> {
                 args: optional(c[6])
                     .map_or(Vec::new(), |a| a.split(' ').map(str::to_owned).collect()),
                 oracle: c[9].into(),
+                provider: c.get(12).map(|name| name.to_string()),
                 supported: c[10] == "sim",
                 security: c[11] == "sim",
                 expected: Class::parse(c[7]),
@@ -417,6 +441,7 @@ struct Result_ {
     case: Case,
     sha256: Option<String>,
     elf_hash: Option<String>,
+    provider_hash: Option<String>,
     aether: Option<Observation>,
     android: Option<Observation>,
     class: Class,
@@ -474,6 +499,26 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
             return (Class::Divergent, "sem evidência de pilha NX".into());
         }
     }
+    if case.provider.is_some() && matches!(android.outcome, Outcome::Return(_)) {
+        let Some((left, right)) = aether.provider.as_deref().zip(android.provider.as_deref())
+        else {
+            return (Class::Insufficient, "sem evidência do provedor".into());
+        };
+        for side in [left, right] {
+            if !side.complete_regions
+                || !side.released
+                || side.regions.iter().any(|r| r.ends_with("wx"))
+            {
+                return (
+                    Class::Insufficient,
+                    "proteções ou liberação do provedor sem confirmação".into(),
+                );
+            }
+        }
+        if left.mapping != right.mapping || left.regions != right.regions {
+            return (Class::Divergent, "proteções diferentes no provedor".into());
+        }
+    }
     if android.outcome.token() != case.oracle {
         return (
             Class::Divergent,
@@ -497,8 +542,22 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
             if case.id == "elf_4k" && observed_4k_rejections(aether, android) {
                 return (Class::Divergent,"Aether rejeitou p_align de 4 KiB antes da carga; dlopen no Android reportou DT_HASH/DT_GNU_HASH ausente".into());
             }
+            if case.id == "import_missing_symbol" && aether.release_state != "rollback-kernel" {
+                return (
+                    Class::Insufficient,
+                    "rollback do provedor e do consumidor sem confirmação".into(),
+                );
+            }
             let (a, b) = match case.id.as_str() {
                 "missing_symbol" => ("erro: símbolo:", "erro: símbolo:"),
+                "import_missing_symbol" => (
+                    "símbolo: `xether_scale` não é exportado",
+                    "cannot locate symbol \"xether_scale\"",
+                ),
+                "import_missing_library" => (
+                    "dependência: DT_NEEDED libaether_provider.so: No such file",
+                    "library \"libaether_provider.so\" not found",
+                ),
                 "wrong_abi" => ("e_machine 62", "instead of EM_AARCH64"),
                 "truncated" => ("arquivo truncado", "invalid phdr offset/size"),
                 "segment_wx" => ("viola W^X", "W+E load segments"),
@@ -530,7 +589,6 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
                 "segment_no_read" => "segmento sem leitura",
                 "relro_in_text" => "fora de um PT_LOAD gravável",
                 "reloc_target_text" => "sem escrita",
-                "reloc_abs" => "R_AARCH64_ABS64",
                 _ => {
                     return (
                         Class::Divergent,
@@ -564,6 +622,7 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         case,
         sha256,
         elf_hash: None,
+        provider_hash: None,
         aether: None,
         android: None,
         class: Class::NotExecuted,
@@ -583,13 +642,49 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         None => original,
     };
     let hash = sha256(&bytes);
-    let name = format!("{}.{}", case.id, if apk { "apk" } else { "so" });
+    let name = if case.provider.is_some() {
+        format!("{}/consumer.so", case.id)
+    } else {
+        format!("{}.{}", case.id, if apk { "apk" } else { "so" })
+    };
     let local = scratch.join(&name);
+    std::fs::create_dir_all(local.parent().unwrap()).expect("cria diretório do caso");
     std::fs::write(&local, &bytes).expect("grava a cópia do caso");
 
     let device = match device {
         Ok(device) => device,
         Err(reason) => return not_executed(case, Some(hash), reason.clone()),
+    };
+    let prepare_provider = || -> Result<Option<String>, String> {
+        let Some(provider) = &case.provider else {
+            return Ok(None);
+        };
+        let dir = &case.id;
+        device.shell(&format!("mkdir -p {DEVICE_DIR}/{dir}"))?;
+        let name = "libaether_provider.so";
+        let local_dep = local.with_file_name(name);
+        let remote_dep = format!("{dir}/{name}");
+        if provider == "ausente" {
+            match std::fs::remove_file(local_dep) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+                _ => {}
+            }
+            device.shell(&format!("rm -f {DEVICE_DIR}/{remote_dep}"))?;
+            return Ok(None);
+        }
+        assert_eq!(provider, name);
+        let bytes = std::fs::read(source.with_file_name(provider)).map_err(|e| e.to_string())?;
+        let hash = sha256(&bytes);
+        std::fs::write(&local_dep, bytes).map_err(|e| e.to_string())?;
+        device.push(&local_dep, &remote_dep)?;
+        if device.sha256(&remote_dep).as_ref() != Some(&hash) {
+            return Err("SHA-256 diferente no provedor Android".into());
+        }
+        Ok(Some(hash))
+    };
+    let provider_hash = match prepare_provider() {
+        Ok(hash) => hash,
+        Err(e) => return not_executed(case, Some(hash), e),
     };
     if let Err(e) = device.push(&local, &name) {
         return not_executed(case, Some(hash), format!("adb push: {e}"));
@@ -635,7 +730,13 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         .expect("executa a CLI do Aether");
     let aether = Observation::parse(&aether_output);
     let report = String::from_utf8_lossy(&aether_output.stdout);
-    let hash_matches = report_hash_matches(&report, elf_hash.as_deref(), apk.then_some(&hash));
+    let provider_matches = provider_hash.as_ref().is_none_or(|hash| {
+        report
+            .lines()
+            .any(|l| l == format!("provedor: libaether_provider.so sha256 {hash}"))
+    });
+    let hash_matches =
+        provider_matches && report_hash_matches(&report, elf_hash.as_deref(), apk.then_some(&hash));
     let android = match device.run(&android_args.join(" ")) {
         Ok(output) => Observation::parse(&output),
         Err(e) => return not_executed(case, Some(hash), format!("runner Android: {e}")),
@@ -649,6 +750,7 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         case,
         sha256: Some(hash),
         elf_hash,
+        provider_hash,
         aether: Some(aether),
         android: Some(android),
         class,
@@ -701,7 +803,7 @@ fn json_observation(o: &Option<Observation>) -> String {
         return "null".into();
     };
     format!(
-        "{{\"saida\": {}, \"resultado\": {}, \"mapeamento\": {}, \"regioes\": {}, \"liberado\": {}, \"liberacao\": {}, \"detalhes\": {}}}",
+        "{{\"saida\": {}, \"resultado\": {}, \"mapeamento\": {}, \"regioes\": {}, \"liberado\": {}, \"liberacao\": {}, \"detalhes\": {}, \"provedor\": {}}}",
         o.exit.map_or("null".into(), |c| c.to_string()),
         json_str(&o.outcome.token()),
         o.mapping.map_or("null".into(), |m| m.to_string()),
@@ -709,6 +811,15 @@ fn json_observation(o: &Option<Observation>) -> String {
         o.released,
         json_str(o.release_state),
         json_list(&o.detail),
+        o.provider.as_ref().map_or_else(
+            || "null".to_string(),
+            |p| format!(
+                "{{\"mapeamento\": {}, \"regioes\": {}, \"liberado\": {}}}",
+                p.mapping.map_or("null".into(), |m| m.to_string()),
+                json_list(&p.regions),
+                p.released
+            )
+        ),
     )
 }
 
@@ -800,7 +911,7 @@ fn main() -> ExitCode {
         .map(|case| run_case(case, &device, &scratch))
         .collect();
 
-    let mut json = String::from("{\n  \"versao\": 2,\n  \"metadados\": {");
+    let mut json = String::from("{\n  \"versao\": 3,\n  \"metadados\": {");
     let meta = metadata(&device);
     json.push_str(
         &meta
@@ -823,13 +934,14 @@ fn main() -> ExitCode {
         }
         let _ = writeln!(
             json,
-            "    {{\"id\": {}, \"origem\": {}, \"artefato\": {}, \"transformacao\": {}, \"sha256\": {}, \"sha256_elf_android\": {}, \"aether\": {}, \"android\": {}, \"classificacao\": {}, \"esperado\": {}, \"motivo\": {}}}{}",
+            "    {{\"id\": {}, \"origem\": {}, \"artefato\": {}, \"transformacao\": {}, \"sha256\": {}, \"sha256_elf_android\": {}, \"sha256_provedor\": {}, \"aether\": {}, \"android\": {}, \"classificacao\": {}, \"esperado\": {}, \"motivo\": {}}}{}",
             json_str(&r.case.id),
             json_str(&r.case.origin),
             json_str(&r.case.artifact),
             r.case.transform.as_deref().map_or("null".into(), json_str),
             r.sha256.as_deref().map_or("null".into(), json_str),
             r.elf_hash.as_deref().map_or("null".into(), json_str),
+            r.provider_hash.as_deref().map_or("null".into(), json_str),
             json_observation(&r.aether),
             json_observation(&r.android),
             json_str(r.class.name()),

@@ -6,10 +6,11 @@
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use super::abi::{ArityError, Invocation};
-use super::elf::{AddressPlace, ElfError, ElfImage, MAX_FILE_SIZE};
+use super::elf::{AddressPlace, ElfError, ElfImage, MAX_FILE_SIZE, RelocationSource};
 use super::loader::{LoadError, LoadedImage};
 use crate::core::foundation::FailureClass;
 use crate::platform::memory;
@@ -21,6 +22,7 @@ const MAX_LISTED_RELOCATIONS: usize = 16;
 #[derive(Debug)]
 pub enum RunnerError {
     Read(io::Error),
+    Dependency(String),
     TooLarge(u64),
     Elf(ElfError),
     Arity(ArityError),
@@ -33,9 +35,12 @@ pub enum RunnerError {
 impl RunnerError {
     pub fn class(&self) -> FailureClass {
         match self {
-            Self::Read(_) | Self::TooLarge(_) | Self::Elf(_) | Self::Arity(_) => {
-                FailureClass::Rejected
-            }
+            Self::Dependency(_)
+            | Self::Load(LoadError::Binding(_))
+            | Self::Read(_)
+            | Self::TooLarge(_)
+            | Self::Elf(_)
+            | Self::Arity(_) => FailureClass::Rejected,
             Self::Load(_) | Self::Regions(_) | Self::WriteExecute | Self::ExecutableStack => {
                 FailureClass::Host
             }
@@ -46,6 +51,8 @@ impl RunnerError {
 impl fmt::Display for RunnerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Dependency(msg) => write!(f, "dependência: {msg}"),
+            Self::Load(e @ LoadError::Binding(_)) => write!(f, "{e}"),
             Self::Read(e) => write!(f, "leitura: {e}"),
             Self::TooLarge(size) => {
                 write!(
@@ -72,7 +79,14 @@ pub fn call(
 ) -> Result<i64, RunnerError> {
     invocation.check().map_err(RunnerError::Arity)?;
     let bytes = read_limited(path)?;
-    call_image(&path.display().to_string(), &bytes, symbol, invocation, out)
+    execute(
+        &path.display().to_string(),
+        path.parent(),
+        &bytes,
+        symbol,
+        invocation,
+        out,
+    )
 }
 
 /// Valida a imagem ELF em `bytes`, carrega, chama `symbol` com a assinatura
@@ -83,6 +97,17 @@ pub fn call(
 /// copiados para os mapeamentos.
 pub fn call_image(
     source: &str,
+    bytes: &[u8],
+    symbol: &str,
+    invocation: Invocation<'_>,
+    out: &mut impl Write,
+) -> Result<i64, RunnerError> {
+    execute(source, None, bytes, symbol, invocation, out)
+}
+
+fn execute(
+    source: &str,
+    directory: Option<&Path>,
     bytes: &[u8],
     symbol: &str,
     invocation: Invocation<'_>,
@@ -137,13 +162,13 @@ pub fn call_image(
         )
         .ok();
     }
-    if !image.relocations().is_empty() {
-        writeln!(
-            out,
-            "relocações: {} R_AARCH64_RELATIVE",
-            image.relocations().len()
-        )
-        .ok();
+    let relatives = image
+        .relocations()
+        .iter()
+        .filter(|r| matches!(r.source(), RelocationSource::Relative(_)))
+        .count();
+    if relatives > 0 {
+        writeln!(out, "relocações: {} R_AARCH64_RELATIVE", relatives).ok();
     }
 
     let function = image.find_function(symbol).map_err(RunnerError::Elf)?;
@@ -157,7 +182,32 @@ pub fn call_image(
     .ok();
     writeln!(out, "assinatura: {}", invocation.declaration(symbol)).ok();
 
-    let loaded = LoadedImage::load(&image).map_err(RunnerError::Load)?;
+    let provider_bytes = image
+        .needed()
+        .map(|name| read_provider(directory, name, out))
+        .transpose()?;
+    let provider = provider_bytes
+        .as_deref()
+        .map(ElfImage::parse)
+        .transpose()
+        .map_err(|e| {
+            RunnerError::Dependency(format!("{}: {e}", image.needed().unwrap_or_default()))
+        })?;
+    let loaded = LoadedImage::load(&image, provider.as_ref()).map_err(RunnerError::Load)?;
+    if let Some(dep) = loaded.dependency() {
+        writeln!(out, "provedor | mapeamento: {} bytes", dep.len()).ok();
+        for region in dep.regions().map_err(RunnerError::Regions)? {
+            if region.protection.violates_wx() {
+                return Err(RunnerError::WriteExecute);
+            }
+            writeln!(
+                out,
+                "provedor |   +{:#07x}..+{:#07x} {}",
+                region.range.start, region.range.end, region.protection
+            )
+            .ok();
+        }
+    }
     writeln!(
         out,
         "mapeamento: {} bytes em {:#x}",
@@ -167,22 +217,37 @@ pub fn call_image(
     .ok();
     let (first_page, _) = image.page_span();
     for relocation in image.relocations().iter().take(MAX_LISTED_RELOCATIONS) {
-        // Distância do addend à base, com sinal: cabe em i128 sem overflow.
-        let delta = relocation.addend() as i128 - first_page as i128;
-        let sign = if delta < 0 { '-' } else { '+' };
-        let place = match relocation.place() {
-            AddressPlace::Segment => "",
-            AddressPlace::SegmentEnd => " (fim exclusivo de segmento)",
-            AddressPlace::ReservationEnd => " (fim exclusivo da reserva)",
-            AddressPlace::Reservation => " (fora dos segmentos, dentro da imagem)",
-            AddressPlace::Outside => " (fora da imagem)",
+        let (name, library) = match relocation.source() {
+            RelocationSource::Imported(name) => (name.as_str(), image.needed()),
+            RelocationSource::Defined(symbol) => (symbol.name(), image.soname()),
+            RelocationSource::Relative(place) => {
+                // Distância do addend à base, com sinal: cabe em i128 sem overflow.
+                let delta = relocation.addend() as i128 - first_page as i128;
+                let sign = if delta < 0 { '-' } else { '+' };
+                let description = match place {
+                    AddressPlace::Segment => "",
+                    AddressPlace::SegmentEnd => " (fim exclusivo de segmento)",
+                    AddressPlace::ReservationEnd => " (fim exclusivo da reserva)",
+                    AddressPlace::Reservation => " (fora dos segmentos, dentro da imagem)",
+                    AddressPlace::Outside => " (fora da imagem)",
+                };
+                writeln!(
+                    out,
+                    "  +{:#07x} = base {sign} {:#x} = {:#x}{description}",
+                    relocation.offset() - first_page,
+                    delta.unsigned_abs(),
+                    loaded.relative_value(relocation.addend())
+                )
+                .ok();
+                continue;
+            }
         };
         writeln!(
             out,
-            "  +{:#07x} = base {sign} {:#x} = {:#x}{place}",
-            relocation.offset() - first_page,
-            delta.unsigned_abs(),
-            loaded.relocated_value(relocation)
+            "ABS64 em {:#x}: {} -> {name}, addend {}",
+            relocation.offset(),
+            library.unwrap_or("(sem SONAME)"),
+            relocation.addend()
         )
         .ok();
     }
@@ -240,7 +305,14 @@ pub fn call_image(
     let result = unsafe { loaded.call(&function, invocation) }.map_err(RunnerError::Arity)?;
     writeln!(out, "retorno: {result}").ok();
 
-    let released = loaded.release().map_err(RunnerError::Load)?;
+    let (released, provider_size) = loaded.release().map_err(RunnerError::Load)?;
+    if let Some(size) = provider_size {
+        writeln!(
+            out,
+            "provedor | mapeamentos liberados: {size} bytes, nenhuma região restante no intervalo"
+        )
+        .ok();
+    }
     writeln!(
         out,
         "mapeamentos liberados: {released} bytes, nenhuma região restante no intervalo"
@@ -249,8 +321,36 @@ pub fn call_image(
     Ok(result)
 }
 
+fn read_provider(
+    directory: Option<&Path>,
+    name: &str,
+    out: &mut impl Write,
+) -> Result<Vec<u8>, RunnerError> {
+    let dir = directory.ok_or_else(|| {
+        RunnerError::Dependency(format!("{name}: origem sem diretório de bibliotecas"))
+    })?;
+    let path = dir.join(name);
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)
+        .map_err(|e| RunnerError::Dependency(format!("DT_NEEDED {name}: {e}")))?;
+    if !file.metadata().map_err(RunnerError::Read)?.is_file() {
+        return Err(RunnerError::Dependency(format!(
+            "{name}: provedor não é arquivo regular"
+        )));
+    }
+    let bytes = read_file(file)?;
+    writeln!(out, "provedor: {name} sha256 {}", sha256_hex(&bytes)).ok();
+    Ok(bytes)
+}
+
 fn read_limited(path: &Path) -> Result<Vec<u8>, RunnerError> {
     let file = File::open(path).map_err(RunnerError::Read)?;
+    read_file(file)
+}
+
+fn read_file(file: File) -> Result<Vec<u8>, RunnerError> {
     let size = file.metadata().map_err(RunnerError::Read)?.len();
     if size > MAX_FILE_SIZE {
         return Err(RunnerError::TooLarge(size));

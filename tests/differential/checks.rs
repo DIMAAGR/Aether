@@ -117,11 +117,11 @@ fn requires_the_identified_bytes() {
     assert!(!report_hash_matches(&report, Some(&apk), Some(&h)));
 }
 #[test]
-fn known_difference_that_changes_needs_review() {
+fn historical_abs64_rejection_is_a_regression() {
     let android = sample(0, &REPORT.replace("retorno: 42", "retorno: 7"));
     let a = sample(3, "erro: fora do recorte: R_AARCH64_ABS64");
     let c = case("reloc_abs");
-    assert_eq!(classify(&c, &a, &android).0, Class::Known);
+    assert_eq!(classify(&c, &a, &android).0, Class::Divergent);
     assert_eq!(classify(&c, &android, &android).0, Class::Equivalent);
 }
 #[test]
@@ -133,4 +133,23 @@ fn unavailable_reference_is_not_executed() {
     );
     assert_eq!(r.class, Class::NotExecuted);
     assert!(r.android.is_none());
+}
+
+#[test]
+fn import_requires_evidence_for_both_mappings() {
+    let main = REPORT.replace("retorno: 42", "retorno: 17");
+    let provider = REPORT
+        .lines()
+        .map(|l| format!("provedor | {l}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let c = case("import_pos");
+    let good = sample(0, &format!("{main}{provider}"));
+    assert_eq!(classify(&c, &good, &good).0, Class::Equivalent);
+    for missing in ["", "provedor | mapeamento: 16384 bytes"] {
+        assert_eq!(
+            classify(&c, &sample(0, &format!("{main}{missing}")), &good).0,
+            Class::Insufficient
+        );
+    }
 }

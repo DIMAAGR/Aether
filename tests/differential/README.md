@@ -58,3 +58,7 @@ tests/differential/reference.sh check --hashes
 ```
 
 O `check --hashes` confere a revisão da imagem e o SHA-256 do kernel, do ramdisk e das imagens de sistema e de vendor contra o [reference.lock](reference.lock), além de ABI, versão, API, fingerprint e tamanho de página do dispositivo em execução. O AVD usa 2 GiB de RAM, partição de dados de 2 GiB e boot frio, sem snapshots. São necessários cerca de 4 GiB para a imagem e mais 4 GiB livres para iniciar o emulador.
+
+## Importações entre bibliotecas
+
+A coluna opcional 13 do manifesto identifica o provedor irmão ou pede sua ausência. Cada caso de importação tem um diretório próprio nos dois ambientes. O driver confere o SHA-256 do provedor no dispositivo e no buffer lido pelo Aether. No Android, o runner confirma por `dladdr` e `dl_iterate_phdr` que a definição carregada pertence ao arquivo esperado. O JSON v3 guarda o hash, as regiões e a liberação do provedor separadamente. No caso de símbolo ausente, o Aether também precisa confirmar o rollback das duas reservas. [Fixture](../fixtures/elf-import/README.md)

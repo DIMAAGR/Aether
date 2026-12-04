@@ -2,6 +2,7 @@
 # id, origem, artefato (relativo a tests/fixtures), transformação, modo,
 # símbolo, argumentos, baseline, diferença conhecida, oráculo Android, escopo suportado e política de segurança.
 #
+# A coluna opcional 13 indica o provedor irmão preparado, ou ausente.
 # Transformações aplicadas a uma cópia, iguais nos dois ambientes:
 #   truncar (100 bytes), abi-x86-64 (e_machine 62), wx (PF_X no PT_LOAD RW),
 #   sem-leitura (sem PF_R no PT_LOAD R E), pilha-exec (PF_X no PT_GNU_STACK),
@@ -45,5 +46,9 @@ reloc_target_text	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x3d0=0x4470	ca
 reloc_type_unknown	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x3d8=0x7fff	call	aether_reloc_data	-	equivalente	-	rejeitado	nao	nao
 reloc_relaent	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x5c0=0x10	call	aether_reloc_data	-	equivalente	-	rejeitado	nao	nao
 relro_in_text	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x1a0=0x4468	call	aether_reloc_data	-	conhecida	rejeitado~sinal:SIGSEGV@AET-007	sinal:SIGSEGV	nao	sim
-reloc_abs	AET-007	elf-reloc/build/libaether_reloc_abs.so	-	call	aether_abs_call	4	conhecida	rejeitado~retorno:7@AET-008	retorno:7	nao	nao
+reloc_abs	AET-007	elf-reloc/build/libaether_reloc_abs.so	-	call	aether_abs_call	4	equivalente	-	retorno:7	sim	nao
 stack_nx_fault	consolidacao	elf-minimal/build/libaether_stack_nx.so	-	call	aether_stack_nx	-	equivalente	-	sinal:SIGSEGV	sim	sim
+import_pos	AET-008	elf-import/build/libaether_import.so	-	call	aether_import	5	equivalente	-	retorno:17	sim	nao	libaether_provider.so
+import_neg	AET-008	elf-import/build/libaether_import.so	-	call	aether_import	-4	equivalente	-	retorno:-10	sim	nao	libaether_provider.so
+import_missing_symbol	AET-008	elf-import/build/libaether_import.so	u64@0x291=0x735f726568746578	call	aether_import	5	equivalente	-	rejeitado	nao	nao	libaether_provider.so
+import_missing_library	AET-008	elf-import/build/libaether_import.so	-	call	aether_import	5	equivalente	-	rejeitado	nao	nao	ausente

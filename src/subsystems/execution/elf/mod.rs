@@ -2,11 +2,8 @@
 //!
 //! Todo o arquivo é validado aqui, em Rust seguro, antes de qualquer
 //! mapeamento. O recorte admite somente bibliotecas ELF64 AArch64 `ET_DYN`
-//! com `PT_LOAD` compatível com páginas de 16 KiB, sem dependências,
-//! inicializadores nem TLS. Relocações são admitidas apenas quando
-//! relativas (`R_AARCH64_RELATIVE` em `DT_RELA`), com `PT_GNU_RELRO`
-//! opcional (AET-007). O resto é rejeitado com um erro que identifica a
-//! categoria do problema.
+//! com páginas de 16 KiB, RELRO, RELATIVE e ABS64 para funções globais.
+//! A primeira importação admite um provedor folha ao lado do consumidor.
 //!
 //! Os tipos validados ([`LoadSegment`], [`Relocation`], [`Relro`] e
 //! [`Symbol`]) só são construídos aqui e não têm campos públicos: quem os
@@ -25,7 +22,7 @@ mod symbols;
 
 pub use error::{ElfError, ErrorKind};
 use error::{format_err, unsupported};
-pub use relocations::{AddressPlace, Relocation, Relro};
+pub use relocations::{AddressPlace, Relocation, RelocationSource, Relro};
 pub use symbols::Symbol;
 
 /// Granularidade de página do contrato Android adotado (ADR 006).
@@ -131,6 +128,8 @@ pub struct ElfImage<'a> {
     segments: Vec<LoadSegment>,
     tables: DynamicTables,
     soname: Option<String>,
+    needed: Option<String>,
+    versioned_symbols: bool,
     relocations: Vec<Relocation>,
     relro: Option<Relro>,
     executable_stack_requested: bool,
@@ -155,6 +154,8 @@ impl<'a> ElfImage<'a> {
                 gnu_hash: 0,
             },
             soname: None,
+            needed: None,
+            versioned_symbols: false,
             relocations: Vec::new(),
             relro,
             executable_stack_requested: headers.executable_stack_requested,
@@ -186,6 +187,14 @@ impl<'a> ElfImage<'a> {
 
     pub fn soname(&self) -> Option<&str> {
         self.soname.as_deref()
+    }
+
+    pub fn needed(&self) -> Option<&str> {
+        self.needed.as_deref()
+    }
+
+    pub fn versioned_symbols(&self) -> bool {
+        self.versioned_symbols
     }
 
     /// Segmentos com os bytes do arquivo que pertencem a cada um.

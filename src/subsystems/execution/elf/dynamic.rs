@@ -78,6 +78,9 @@ impl ElfImage<'_> {
         let mut syment = None;
         let mut gnu_hash = None;
         let mut soname = None;
+        let mut needed = None;
+        let mut runpath = None;
+        let mut rpath = false;
         let mut rela = None;
         let mut rela_size = None;
         let mut rela_entry = None;
@@ -103,9 +106,17 @@ impl ElfImage<'_> {
                 DT_FLAGS if value & DF_STATIC_TLS != 0 => {
                     return Err(unsupported("DT_FLAGS com DF_STATIC_TLS"));
                 }
-                DT_FLAGS | DT_FLAGS_1 | DT_BIND_NOW | DT_DEBUG | DT_HASH | DT_RPATH
-                | DT_RUNPATH | DT_PLTGOT | DT_VERSYM | DT_VERDEF | DT_VERDEFNUM => {}
-                DT_NEEDED => return Err(unsupported("dependência DT_NEEDED")),
+                DT_FLAGS | DT_FLAGS_1 | DT_BIND_NOW | DT_DEBUG | DT_HASH | DT_PLTGOT => {}
+                DT_VERSYM | DT_VERDEF | DT_VERDEFNUM => self.versioned_symbols = true,
+                DT_RPATH => rpath = true,
+                DT_RUNPATH if runpath.is_some() => {
+                    return Err(format_err("DT_RUNPATH duplicado"));
+                }
+                DT_RUNPATH => runpath = Some(value),
+                DT_NEEDED if needed.is_some() => {
+                    return Err(unsupported("mais de um DT_NEEDED"));
+                }
+                DT_NEEDED => needed = Some(value),
                 DT_VERNEED | DT_VERNEEDNUM => {
                     return Err(unsupported("versões de símbolos importados (DT_VERNEED)"));
                 }
@@ -159,6 +170,18 @@ impl ElfImage<'_> {
             gnu_hash,
         };
         self.soname = soname.map(|offset| self.read_string(offset)).transpose()?;
+        if let Some(offset) = needed {
+            let name = self.read_string(offset)?;
+            if name != "libaether_provider.so" {
+                return Err(unsupported(format!("DT_NEEDED fora da prova: {name}")));
+            }
+            if rpath
+                || runpath.map(|v| self.read_string(v)).transpose()?.as_deref() != Some("$ORIGIN")
+            {
+                return Err(unsupported("DT_NEEDED requer DT_RUNPATH=$ORIGIN"));
+            }
+            self.needed = Some(name);
+        }
         self.relocations = match (rela, rela_size) {
             (Some(table), Some(size)) => self.parse_rela(table, size, rela_entry)?,
             (None, None) if rela_entry.is_none() => Vec::new(),

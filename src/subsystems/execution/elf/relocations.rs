@@ -1,24 +1,11 @@
-//! Relocações relativas (`R_AARCH64_RELATIVE` em `DT_RELA`) e `PT_GNU_RELRO`.
-//!
-//! O recorte da AET-007 admite apenas relocações que não dependem de
-//! símbolos. O valor escrito é a base de carga mais o addend, como no linker
-//! do Android (`load_bias + r_addend`). `r_addend` é um `Elf64_Sxword`, com
-//! sinal, e a soma é feita módulo 2^64, como na conversão para `ElfW(Addr)`
-//! do Bionic.
-//!
-//! Tudo é validado aqui, antes do mapeamento. O destino, onde o loader
-//! escreve, precisa caber num `PT_LOAD` gravável e estar alinhado a 8 bytes.
-//! O Android não confere o destino, e o Aether recusa por segurança. O valor
-//! escrito é um dado que só o código convidado usa: o loader nunca o acessa.
-//! Por isso o addend é aceito com qualquer valor, como no Android, e
-//! [`AddressPlace`] registra onde ele cai na imagem. Um ponteiro para o fim
-//! de um objeto, uma lacuna entre segmentos ou um endereço fora da imagem são
-//! valores válidos para o ELF.
+//! Relocações RELA de 64 bits. O destino deve estar em um segmento
+//! gravável. RELATIVE usa a base de carga, ABS64 o endereço do símbolo.
+//! A soma do addend é módulo 2^64 nos dois casos.
 
 use crate::shared::codecs::binary::little_endian::u64_at;
 
 use super::error::{format_err, unsupported};
-use super::{ElfError, ElfImage, LoadSegment, align_down, align_up};
+use super::{ElfError, ElfImage, LoadSegment, Symbol, align_down, align_up};
 
 const RELA_SIZE: u64 = 24;
 const WORD: u64 = 8;
@@ -36,13 +23,19 @@ const R_AARCH64_TLS_TPREL: u32 = 1030;
 const R_AARCH64_TLSDESC: u32 = 1031;
 const R_AARCH64_IRELATIVE: u32 = 1032;
 
-/// Uma relocação relativa admitida: grava `base de carga + addend` em
-/// `offset`. O destino está alinhado e cabe num `PT_LOAD` gravável.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RelocationSource {
+    Relative(AddressPlace),
+    Defined(Symbol),
+    Imported(String),
+}
+
+/// O destino está alinhado e cabe num PT_LOAD gravável.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Relocation {
     offset: u64,
     addend: i64,
-    place: AddressPlace,
+    source: RelocationSource,
 }
 
 impl Relocation {
@@ -57,9 +50,8 @@ impl Relocation {
         self.addend
     }
 
-    /// Onde o endereço virtual do addend cai na imagem.
-    pub fn place(&self) -> AddressPlace {
-        self.place
+    pub fn source(&self) -> &RelocationSource {
+        &self.source
     }
 }
 
@@ -162,22 +154,35 @@ impl ElfImage<'_> {
                 let addend = u64_at(entry, 16) as i64;
                 let kind = info as u32;
                 let symbol = info >> 32;
-                if kind != R_AARCH64_RELATIVE {
-                    return Err(unsupported(format!(
-                        "relocação {} (tipo {kind}) em {offset:#x}",
-                        relocation_name(kind)
-                    )));
-                }
-                if symbol != 0 {
-                    return Err(unsupported(format!(
-                        "R_AARCH64_RELATIVE em {offset:#x} referencia o símbolo {symbol}"
-                    )));
-                }
+                let source = match kind {
+                    R_AARCH64_RELATIVE if symbol == 0 => {
+                        RelocationSource::Relative(self.place_of(addend, first_page, last_page))
+                    }
+                    R_AARCH64_RELATIVE => {
+                        return Err(unsupported(format!(
+                            "R_AARCH64_RELATIVE em {offset:#x} referencia o símbolo {symbol}"
+                        )));
+                    }
+                    R_AARCH64_ABS64 if symbol != 0 && !self.versioned_symbols => {
+                        self.absolute_symbol(symbol)?
+                    }
+                    R_AARCH64_ABS64 => {
+                        return Err(unsupported(format!(
+                            "ABS64 requer símbolo não nulo e sem versão em {offset:#x}"
+                        )));
+                    }
+                    _ => {
+                        return Err(unsupported(format!(
+                            "relocação {} (tipo {kind}) em {offset:#x}",
+                            relocation_name(kind)
+                        )));
+                    }
+                };
                 self.validate_target(offset)?;
                 Ok(Relocation {
                     offset,
                     addend,
-                    place: self.place_of(addend, first_page, last_page),
+                    source,
                 })
             })
             .collect()

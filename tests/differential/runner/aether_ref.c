@@ -134,7 +134,7 @@ static int find_image(struct dl_phdr_info *info, size_t size, void *data) {
  * relativas à base e unindo vizinhas com a mesma proteção, como a consulta
  * por mach_vm_region do Aether. Retorna o número de regiões encontradas.
  */
-static int print_regions(int print, int *wx) {
+static int print_regions(uintptr_t base, size_t size, const char *prefix, int *wx) {
     FILE *maps = fopen("/proc/self/maps", "r");
     if (!maps) return -1;
     char line[512];
@@ -146,7 +146,7 @@ static int print_regions(int print, int *wx) {
         uintptr_t start, end;
         char perm[5];
         if (sscanf(line, "%" SCNxPTR "-%" SCNxPTR " %4s", &start, &end, perm) != 3) continue;
-        uintptr_t lo = image_base, hi = image_base + image_size;
+        uintptr_t lo = base, hi = base + size;
         if (end <= lo || start >= hi) continue;
         if (start < lo) start = lo;
         if (end > hi) end = hi;
@@ -156,15 +156,15 @@ static int print_regions(int print, int *wx) {
             run_end = end;
             continue;
         }
-        if (count && print)
-            printf("  +0x%05" PRIxPTR "..+0x%05" PRIxPTR " %s\n", run_start - lo, run_end - lo, run_perm);
+        if (count && prefix)
+            printf("%s  +0x%05" PRIxPTR "..+0x%05" PRIxPTR " %s\n", prefix, run_start - lo, run_end - lo, run_perm);
         run_start = start;
         run_end = end;
         strcpy(run_perm, perm);
         count++;
     }
-    if (count && print)
-        printf("  +0x%05" PRIxPTR "..+0x%05" PRIxPTR " %s\n", run_start - image_base, run_end - image_base, run_perm);
+    if (count && prefix)
+        printf("%s  +0x%05" PRIxPTR "..+0x%05" PRIxPTR " %s\n", prefix, run_start - base, run_end - base, run_perm);
     fclose(maps);
     return count;
 }
@@ -206,11 +206,26 @@ static int child(int probe, const char *path, const char *symbol, int argc, char
     }
     printf("mapeamento: %zu bytes em 0x%" PRIxPTR "\n", image_size, image_base);
     int wx = 0;
-    if (print_regions(1, &wx) < 0) {
+    if (print_regions(image_base, image_size, "", &wx) < 0) {
         printf("erro: host: /proc/self/maps: %s\n", strerror(errno));
         return HOST;
     }
     printf(wx ? "W^X: região gravável e executável\n" : "W^X: nenhuma região gravável e executável\n");
+    struct lookup provider = {0};
+    if (strcmp(symbol, "aether_import") == 0) {
+        Dl_info info;
+        void *scale = dlsym(handle, "aether_scale");
+        if (!scale || !dladdr(scale, &info)) return HOST;
+        provider.path = info.dli_fname;
+        const char *basename = strrchr(provider.path, '/');
+        const char *consumer = strrchr(path, '/');
+        if (!basename || !consumer || strcmp(basename, "/libaether_provider.so") != 0 ||
+            basename - provider.path != consumer - path ||
+            strncmp(path, provider.path, consumer - path) != 0 ||
+            !dl_iterate_phdr(find_image, &provider)) return HOST;
+        printf("provedor | mapeamento: %zu bytes\n", provider.size);
+        if (print_regions(provider.base, provider.size, "provedor | ", &wx) <= 0 || wx) return HOST;
+    }
     print_stack();
 
     int64_t values[2] = {0, 0};
@@ -244,7 +259,11 @@ static int child(int probe, const char *path, const char *symbol, int argc, char
         printf("erro: host: dlclose: %s\n", dlerror());
         return HOST;
     }
-    int remaining = print_regions(0, &wx);
+    if (provider.size) {
+        if (print_regions(provider.base, provider.size, NULL, &wx) != 0) return HOST;
+        printf("provedor | mapeamentos liberados: %zu bytes, nenhuma região restante no intervalo\n", provider.size);
+    }
+    int remaining = print_regions(image_base, image_size, NULL, &wx);
     if (remaining == 0)
         printf("mapeamentos liberados: %zu bytes, nenhuma região restante no intervalo\n", image_size);
     else

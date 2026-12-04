@@ -126,16 +126,14 @@ fn writing_to_relro_faults_in_the_child() {
 }
 
 #[test]
-fn symbolic_relocation_is_outside_the_scope() {
+fn symbolic_relocation_calls_the_existing_target() {
     let abs = artifact("elf-reloc/build/libaether_reloc_abs.so");
     let output = call(&abs, "aether_abs_call", &["4"]);
-    let (out, err) = (stdout(&output), stderr(&output));
-    assert_eq!(output.status.code(), Some(3), "{out}{err}");
+    assert!(output.status.success(), "{}", stderr(&output));
     assert!(
-        err.contains("erro: fora do recorte: relocação R_AARCH64_ABS64 (tipo 257) em 0x8300"),
-        "{err}"
+        stdout(&output).contains("ABS64 em 0x8300: libaether_reloc_abs.so -> aether_abs_target")
     );
-    assert!(!out.contains("mapeamento:"), "{out}");
+    assert!(stdout(&output).contains("retorno: 7"));
 }
 
 // Posições na fixture (SHA-256 fixado em tests/fixtures/elf-reloc).
@@ -208,7 +206,7 @@ fn rejects_malformed_relocations_before_mapping() {
         (
             "tipo-abs64",
             rela(8, 0x403, 0x101),
-            "fora do recorte: relocação R_AARCH64_ABS64 (tipo 257) em 0x8548",
+            "fora do recorte: ABS64 requer símbolo não nulo e sem versão em 0x8548",
         ),
         (
             "tipo-desconhecido",

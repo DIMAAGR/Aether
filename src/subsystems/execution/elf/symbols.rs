@@ -2,7 +2,8 @@
 
 use crate::shared::codecs::binary::little_endian::{u16_at, u32_at, u64_at};
 
-use super::error::format_err;
+use super::RelocationSource;
+use super::error::{format_err, unsupported};
 use super::{ElfError, ElfImage, ErrorKind};
 
 pub(super) const SYM_SIZE: usize = 24;
@@ -91,7 +92,31 @@ impl ElfImage<'_> {
         })
     }
 
+    pub(super) fn absolute_symbol(&self, index: u64) -> Result<RelocationSource, ElfError> {
+        let sym = self.read_symbol(index)?;
+        if sym.info != (STB_GLOBAL << 4 | STT_FUNC) || sym.other != STV_DEFAULT {
+            return Err(unsupported("ABS64 requer função GLOBAL DEFAULT"));
+        }
+        let name = self.string_at(sym.name.into())?;
+        if name.is_empty() || name.len() > 255 {
+            return Err(unsupported(
+                "nome de função ABS64 fora do limite de 1..255 bytes",
+            ));
+        }
+        if sym.shndx == SHN_UNDEF {
+            return Ok(RelocationSource::Imported(name.to_owned()));
+        }
+        if self.gnu_lookup(name)? != Some(index) {
+            return Err(format_err("definição ABS64 inconsistente com DT_GNU_HASH"));
+        }
+        Ok(RelocationSource::Defined(self.find_function(name)?))
+    }
+
     pub(super) fn read_string(&self, offset: u64) -> Result<String, ElfError> {
+        Ok(self.string_at(offset)?.to_owned())
+    }
+
+    fn string_at(&self, offset: u64) -> Result<&str, ElfError> {
         if offset >= self.tables.strsz {
             return Err(format_err("nome fora da tabela de strings"));
         }
@@ -101,7 +126,7 @@ impl ElfImage<'_> {
             .iter()
             .position(|&b| b == 0)
             .ok_or_else(|| format_err("nome sem terminador na tabela de strings"))?;
-        String::from_utf8(rest[..end].to_vec()).map_err(|_| format_err("nome não é UTF-8"))
+        std::str::from_utf8(&rest[..end]).map_err(|_| format_err("nome não é UTF-8"))
     }
 
     fn read_symbol(&self, index: u64) -> Result<RawSymbol, ElfError> {
@@ -157,7 +182,7 @@ impl ElfImage<'_> {
             let chain_hash = u32_at(chain_entry, 0);
             if (chain_hash | 1) == (hash | 1) {
                 let sym = self.read_symbol(index)?;
-                if self.read_string(sym.name as u64)? == name {
+                if self.string_at(sym.name as u64)? == name {
                     return Ok(Some(index));
                 }
             }
