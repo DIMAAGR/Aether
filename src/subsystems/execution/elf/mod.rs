@@ -3,8 +3,10 @@
 //! Todo o arquivo é validado aqui, em Rust seguro, antes de qualquer
 //! mapeamento. O recorte admite somente bibliotecas ELF64 AArch64 `ET_DYN`
 //! com `PT_LOAD` compatível com páginas de 16 KiB, sem dependências,
-//! inicializadores, relocações nem TLS. O resto é rejeitado com um erro
-//! que identifica a categoria do problema.
+//! inicializadores nem TLS. Relocações são admitidas apenas quando
+//! relativas (`R_AARCH64_RELATIVE` em `DT_RELA`), com `PT_GNU_RELRO`
+//! opcional (AET-007). O resto é rejeitado com um erro que identifica a
+//! categoria do problema.
 
 use std::fmt;
 
@@ -13,10 +15,12 @@ use crate::core::constants::units::{KIB, MIB};
 mod dynamic;
 mod error;
 mod headers;
+mod relocations;
 mod symbols;
 
 pub use error::{ElfError, ErrorKind};
 use error::{format_err, unsupported};
+pub use relocations::{Relocation, Relro};
 pub use symbols::Symbol;
 
 /// Granularidade de página do contrato Android adotado (ADR 006).
@@ -84,16 +88,22 @@ pub struct ElfImage<'a> {
     segments: Vec<LoadSegment>,
     tables: DynamicTables,
     soname: Option<String>,
+    relocations: Vec<Relocation>,
+    relro: Option<Relro>,
 }
 
 impl<'a> ElfImage<'a> {
-    /// Valida o arquivo inteiro: cabeçalho, segmentos e seção dinâmica.
+    /// Valida o arquivo inteiro: cabeçalho, segmentos, `PT_GNU_RELRO`,
+    /// seção dinâmica e relocações.
     pub fn parse(bytes: &'a [u8]) -> Result<Self, ElfError> {
-        let (segments, dynamic) = headers::parse(bytes)?;
-        let dynamic = dynamic.ok_or_else(|| unsupported("sem PT_DYNAMIC"))?;
+        let headers = headers::parse(bytes)?;
+        let dynamic = headers
+            .dynamic
+            .ok_or_else(|| unsupported("sem PT_DYNAMIC"))?;
+        let relro = relocations::validate_relro(headers.relro, &headers.segments)?;
         let mut image = ElfImage {
             bytes,
-            segments,
+            segments: headers.segments,
             tables: DynamicTables {
                 symtab: 0,
                 strtab: 0,
@@ -101,6 +111,8 @@ impl<'a> ElfImage<'a> {
                 gnu_hash: 0,
             },
             soname: None,
+            relocations: Vec::new(),
+            relro,
         };
         image.parse_dynamic(dynamic)?;
         Ok(image)
@@ -108,6 +120,16 @@ impl<'a> ElfImage<'a> {
 
     pub fn segments(&self) -> &[LoadSegment] {
         &self.segments
+    }
+
+    /// Relocações relativas validadas, na ordem da tabela.
+    pub fn relocations(&self) -> &[Relocation] {
+        &self.relocations
+    }
+
+    /// Região RELRO validada, se houver.
+    pub fn relro(&self) -> Option<&Relro> {
+        self.relro.as_ref()
     }
 
     pub fn soname(&self) -> Option<&str> {

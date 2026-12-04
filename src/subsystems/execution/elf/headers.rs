@@ -101,12 +101,18 @@ fn parse_header(bytes: &[u8]) -> Result<Header, ElfError> {
     Ok(Header { phoff, phnum })
 }
 
-type ProgramHeaders = (Vec<LoadSegment>, Option<(u64, u64)>);
+/// Segmentos admitidos, `PT_DYNAMIC` e `PT_GNU_RELRO` (endereço e tamanho).
+pub(super) struct ProgramHeaders {
+    pub segments: Vec<LoadSegment>,
+    pub dynamic: Option<(u64, u64)>,
+    pub relro: Option<(u64, u64)>,
+}
 
 pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
     let header = parse_header(bytes)?;
     let mut segments: Vec<LoadSegment> = Vec::new();
     let mut dynamic = None;
+    let mut relro = None;
 
     for i in 0..header.phnum as usize {
         let at = header.phoff as usize + i * PHDR_SIZE;
@@ -147,7 +153,11 @@ pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
             PT_NULL | PT_NOTE | PT_PHDR | PT_GNU_STACK | PT_GNU_EH_FRAME | PT_GNU_PROPERTY => {}
             PT_INTERP => return Err(unsupported("PT_INTERP (executável, não biblioteca)")),
             PT_TLS => return Err(unsupported("TLS (PT_TLS)")),
-            PT_GNU_RELRO => return Err(unsupported("RELRO (PT_GNU_RELRO)")),
+            PT_GNU_RELRO => {
+                if relro.replace((vaddr, memsz)).is_some() {
+                    return Err(unsupported("mais de um PT_GNU_RELRO"));
+                }
+            }
             other => return Err(unsupported(format!("program header {other:#x}"))),
         }
     }
@@ -155,7 +165,11 @@ pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
     if segments.is_empty() {
         return Err(format_err("sem PT_LOAD"));
     }
-    Ok((segments, dynamic))
+    Ok(ProgramHeaders {
+        segments,
+        dynamic,
+        relro,
+    })
 }
 
 fn validate_load(

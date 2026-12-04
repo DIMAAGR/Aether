@@ -4,7 +4,8 @@
 #
 # Transformações aplicadas a uma cópia, iguais nos dois ambientes:
 #   truncar (100 bytes), abi-x86-64 (e_machine 62), wx (PF_X no PT_LOAD RW),
-#   sem-leitura (sem PF_R no PT_LOAD R E), pilha-exec (PF_X no PT_GNU_STACK).
+#   sem-leitura (sem PF_R no PT_LOAD R E), pilha-exec (PF_X no PT_GNU_STACK),
+#   u64@<offset>=<valor> (palavra de 64 bits no offset do arquivo, em hex).
 # Diferença conhecida: <resultado Aether>~<resultado Android>@<referência>,
 #   com resultados retorno:N, sinal:NOME ou rejeitado. Só vale o par exato.
 # Classificações: equivalente, divergente, conhecida, nao-executado.
@@ -32,3 +33,16 @@ data_execute	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_execute
 segment_wx	AET-006	elf-data/build/libaether_data.so	wx	call	aether_data_sum	-	equivalente	-
 segment_no_read	AET-006	elf-data/build/libaether_data.so	sem-leitura	call	aether_data_sum	-	conhecida	rejeitado~retorno:50@AET-006
 stack_exec	AET-006	elf-data/build/libaether_data.so	pilha-exec	call	aether_data_sum	-	divergente	-
+reloc_apply_0	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_apply	0 5	equivalente	-
+reloc_apply_1	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_apply	1 5	equivalente	-
+reloc_offset_0	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_offset	0	equivalente	-
+reloc_offset_1	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_offset	1	equivalente	-
+reloc_string	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_string	-	equivalente	-
+reloc_data	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_data	-	equivalente	-
+reloc_data_write	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_reloc_data_write	7	equivalente	-
+relro_write	AET-007	elf-reloc/build/libaether_reloc.so	-	call	aether_relro_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01
+reloc_target_text	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x3d0=0x4470	call	aether_reloc_data	-	conhecida	rejeitado~sinal:SIGSEGV@AET-007
+reloc_type_unknown	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x3d8=0x7fff	call	aether_reloc_data	-	equivalente	-
+reloc_relaent	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x5b8=0x10	call	aether_reloc_data	-	equivalente	-
+relro_in_text	AET-007	elf-reloc/build/libaether_reloc.so	u64@0x1a0=0x4468	call	aether_reloc_data	-	conhecida	rejeitado~sinal:SIGSEGV@AET-007
+reloc_abs	AET-007	elf-reloc/build/libaether_reloc_abs.so	-	call	aether_abs_call	4	conhecida	rejeitado~retorno:7@AET-008

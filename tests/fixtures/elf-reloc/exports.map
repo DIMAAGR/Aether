@@ -1,0 +1,11 @@
+{
+  global:
+    aether_reloc_apply;
+    aether_reloc_offset;
+    aether_reloc_string;
+    aether_reloc_data;
+    aether_reloc_data_write;
+    aether_relro_write;
+  local:
+    *;
+};

@@ -4,6 +4,8 @@
 # inicializadores, relocações nem syscalls, e exatamente os símbolos pedidos
 # exportados.
 # Uso: verify-elf.sh <biblioteca.so> <símbolo[,símbolo...]> [sha256 esperado]
+# Com ELF_RELOCATIONS=relative, exige relocações e aceita só
+# R_AARCH64_RELATIVE (AET-007).
 set -eu
 
 [ $# -ge 2 ] || { echo "uso: $0 <biblioteca.so> <símbolo[,símbolo...]> [sha256]" >&2; exit 2; }
@@ -56,7 +58,13 @@ check "sem DT_NEEDED"               absent '\(NEEDED\)' "$tmp/d"
 check "sem PT_TLS"                  absent ' TLS ' "$tmp/l"
 check "sem inicializadores/finalizadores" absent '\((INIT|FINI|INIT_ARRAY|FINI_ARRAY|PREINIT_ARRAY)(SZ)?\)' "$tmp/d"
 check "sem PT_INTERP"               absent 'INTERP' "$tmp/l"
-check "sem relocações"              absent 'Relocation section' "$tmp/r"
+if [ "${ELF_RELOCATIONS:-}" = relative ]; then
+    grep -v R_AARCH64_RELATIVE "$tmp/r" > "$tmp/other" || true
+    check "relocações presentes"        grep -q 'R_AARCH64_RELATIVE' "$tmp/r"
+    check "só R_AARCH64_RELATIVE"       absent ' R_AARCH64_' "$tmp/other"
+else
+    check "sem relocações"              absent 'Relocation section' "$tmp/r"
+fi
 check "sem svc/hvc/smc"             absent '[[:space:]](svc|hvc|smc)[[:space:]]' "$tmp/dis"
 check "sem símbolos indefinidos"    absent '[0-9]+: [0-9a-f]+ +[0-9]+ +[A-Z]+ +(GLOBAL|WEAK) +[A-Z]+ +UND ' "$tmp/s"
 count=0

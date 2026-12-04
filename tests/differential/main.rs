@@ -77,7 +77,7 @@ impl Observation {
                 signal = rest.split_whitespace().next().map(str::to_owned);
             } else if let Some(rest) = line.strip_prefix("mapeamento: ") {
                 mapping = rest.split_whitespace().next().and_then(|n| n.parse().ok());
-            } else if line.starts_with("  +0x") {
+            } else if is_region(line) {
                 regions.push(line.trim().to_owned());
             } else if line.starts_with("mapeamentos liberados:") {
                 released = true;
@@ -105,6 +105,26 @@ impl Observation {
             detail,
         }
     }
+}
+
+/// Linha de região no formato comum aos dois lados:
+/// `  +0x00000..+0x04000 r--`.
+fn is_region(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("  +0x") else {
+        return false;
+    };
+    let mut parts = rest.split(' ');
+    let (Some(range), Some(protection), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let hex = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_hexdigit());
+    range
+        .split_once("..+0x")
+        .is_some_and(|(start, end)| hex(start) && hex(end))
+        && protection.len() == 3
+        && protection
+            .chars()
+            .all(|c| matches!(c, 'r' | 'w' | 'x' | '-'))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,7 +224,16 @@ fn transform(bytes: &[u8], kind: &str) -> Vec<u8> {
         "pilha-exec" => set_flags(&|t, _| t == PT_GNU_STACK, |f| f | 1),
         "truncar" => b.truncate(100),
         "abi-x86-64" => b[18..20].copy_from_slice(&62u16.to_le_bytes()),
-        other => panic!("transformação desconhecida: {other}"),
+        other => {
+            // u64@<offset>=<valor>, com offset e valor em hexadecimal.
+            let (at, value) = other
+                .strip_prefix("u64@")
+                .and_then(|spec| spec.split_once('='))
+                .unwrap_or_else(|| panic!("transformação desconhecida: {other}"));
+            let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
+            let at = hex(at) as usize;
+            b[at..at + 8].copy_from_slice(&hex(value).to_le_bytes());
+        }
     }
     b
 }

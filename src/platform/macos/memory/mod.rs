@@ -71,13 +71,18 @@ pub fn page_size() -> usize {
 /// Reserva anônima e privada de endereços, inicialmente `PROT_NONE`.
 ///
 /// A reserva é dona do intervalo `[base, base + len)`. [`Reservation::release`]
-/// libera e confirma a liberação; o `Drop` libera sem relatar o resultado. Cada intervalo de páginas recebe conteúdo uma única
-/// vez, por [`Reservation::load`].
+/// libera e confirma a liberação; o `Drop` libera sem relatar o resultado.
+/// Cada intervalo de páginas recebe conteúdo uma única vez, por
+/// [`Reservation::load`]. Depois disso, só páginas `RW` aceitam escrita
+/// ([`Reservation::write`]), e a única mudança de proteção possível é de
+/// `RW` para somente leitura ([`Reservation::make_read_only`]): nenhuma
+/// operação acrescenta escrita ou execução a uma página carregada.
 #[derive(Debug)]
 pub struct Reservation {
     base: NonNull<u8>,
     len: usize,
-    loaded: Vec<Range<usize>>,
+    /// Intervalos carregados, sem sobreposição, com a proteção atual.
+    loaded: Vec<(Range<usize>, Protection)>,
 }
 
 impl Reservation {
@@ -134,7 +139,6 @@ impl Reservation {
         protection: Protection,
     ) -> io::Result<()> {
         let page = page_size();
-        let invalid = |why: &str| io::Error::new(io::ErrorKind::InvalidInput, why.to_owned());
         if pages.start % page != 0 || pages.end % page != 0 || pages.start >= pages.end {
             return Err(invalid("intervalo não alinhado à página"));
         }
@@ -150,7 +154,7 @@ impl Reservation {
         if self
             .loaded
             .iter()
-            .any(|r| r.start < pages.end && pages.start < r.end)
+            .any(|(r, _)| r.start < pages.end && pages.start < r.end)
         {
             return Err(invalid("intervalo já carregado"));
         }
@@ -174,7 +178,56 @@ impl Reservation {
                 sys_icache_invalidate(self.base.as_ptr().add(pages.start).cast(), pages.len());
             }
         }
-        self.loaded.push(pages);
+        self.loaded.push((pages, protection));
+        Ok(())
+    }
+
+    /// Escreve `data` a partir de `at`. O intervalo inteiro precisa estar
+    /// num único intervalo carregado com proteção `RW`; a proteção não muda.
+    pub fn write(&mut self, at: usize, data: &[u8]) -> io::Result<()> {
+        let end = at
+            .checked_add(data.len())
+            .ok_or_else(|| invalid("escrita fora da reserva"))?;
+        let writable = self.loaded.iter().any(|(r, protection)| {
+            *protection == Protection::ReadWrite && r.start <= at && end <= r.end
+        });
+        if !writable {
+            return Err(invalid("escrita fora de páginas RW carregadas"));
+        }
+        // SAFETY: `at..end` está dentro de um intervalo carregado da reserva
+        // cuja proteção atual é `PROT_READ|PROT_WRITE`, registrada quando a
+        // proteção foi aplicada. A origem é um slice Rust e não se sobrepõe
+        // à reserva anônima. Nenhuma referência Rust aponta para o destino.
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), self.base.as_ptr().add(at), data.len());
+        }
+        Ok(())
+    }
+
+    /// Torna somente leitura as páginas `pages`, que precisam estar
+    /// alinhadas à página do host e dentro de um único intervalo carregado
+    /// com proteção `RW`. É a proteção final dessas páginas.
+    pub fn make_read_only(&mut self, pages: Range<usize>) -> io::Result<()> {
+        let page = page_size();
+        if pages.start % page != 0 || pages.end % page != 0 || pages.start >= pages.end {
+            return Err(invalid("intervalo não alinhado à página"));
+        }
+        let index = self
+            .loaded
+            .iter()
+            .position(|(r, protection)| {
+                *protection == Protection::ReadWrite && r.start <= pages.start && pages.end <= r.end
+            })
+            .ok_or_else(|| invalid("intervalo fora de páginas RW carregadas"))?;
+        self.protect(&pages, Protection::Read)?;
+        let (range, _) = self.loaded.remove(index);
+        let parts = [
+            (range.start..pages.start, Protection::ReadWrite),
+            (pages.clone(), Protection::Read),
+            (pages.end..range.end, Protection::ReadWrite),
+        ];
+        self.loaded
+            .extend(parts.into_iter().filter(|(r, _)| !r.is_empty()));
         Ok(())
     }
 
@@ -234,6 +287,10 @@ impl Drop for Reservation {
         let result = self.unmap();
         debug_assert!(result.is_ok(), "munmap falhou: {result:?}");
     }
+}
+
+fn invalid(why: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, why.to_owned())
 }
 
 unsafe extern "C" {
@@ -300,6 +357,94 @@ mod tests {
             // `Drop` e as verificações aloca memória: a consulta com o
             // resultado vazio não cresce o `Vec`. O intervalo não pode ter
             // sido reaproveitado por outro código.
+            assert_eq!(regions::query(base, len).unwrap(), []);
+            assert!(isolated::range_is_unmapped(base, len));
+        });
+    }
+
+    #[test]
+    fn write_only_reaches_loaded_read_write_pages() {
+        let page = page_size();
+        let mut reservation = Reservation::new(3 * page).unwrap();
+        reservation.load(0..page, 0, &[], Protection::Read).unwrap();
+        reservation
+            .load(page..2 * page, page, &[], Protection::ReadWrite)
+            .unwrap();
+
+        reservation.write(page + 8, &42u64.to_le_bytes()).unwrap();
+        reservation.write(2 * page - 8, &[1; 8]).unwrap();
+        for (at, len) in [
+            (0, 8),              // página somente leitura
+            (2 * page - 4, 8),   // atravessa o fim do intervalo RW
+            (2 * page, 8),       // página não carregada
+            (usize::MAX - 3, 8), // overflow
+        ] {
+            assert!(reservation.write(at, &vec![0; len]).is_err(), "{at:#x}");
+        }
+    }
+
+    #[test]
+    fn make_read_only_only_reduces_read_write_pages() {
+        let page = page_size();
+        let mut reservation = Reservation::new(4 * page).unwrap();
+        reservation
+            .load(0..page, 0, &[0; 4], Protection::ReadExecute)
+            .unwrap();
+        reservation
+            .load(page..4 * page, page, &[], Protection::ReadWrite)
+            .unwrap();
+
+        // Páginas do meio: o intervalo RW é dividido em RW, R e RW.
+        reservation.make_read_only(2 * page..3 * page).unwrap();
+        let protections: Vec<_> = reservation
+            .regions()
+            .unwrap()
+            .iter()
+            .map(|r| (r.range.clone(), r.protection.to_string()))
+            .collect();
+        assert_eq!(
+            protections,
+            [
+                (0..page, "r-x".to_owned()),
+                (page..2 * page, "rw-".to_owned()),
+                (2 * page..3 * page, "r--".to_owned()),
+                (3 * page..4 * page, "rw-".to_owned()),
+            ]
+        );
+        assert!(reservation.write(2 * page, &[0; 8]).is_err());
+        reservation.write(3 * page, &[0; 8]).unwrap();
+
+        for pages in [
+            0..page,            // RX não vira R por este caminho
+            2 * page..3 * page, // já somente leitura
+            page..3 * page,     // atravessa RW e R
+            page + 1..2 * page, // desalinhado
+            3 * page..5 * page, // fora da reserva
+        ] {
+            assert!(
+                reservation.make_read_only(pages.clone()).is_err(),
+                "{pages:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn drop_releases_the_range_after_a_failed_relocation() {
+        isolated::run("drop_releases_the_range_after_a_failed_relocation", || {
+            let page = page_size();
+            let mut reservation = Reservation::new(2 * page).unwrap();
+            reservation.load(0..page, 0, &[], Protection::Read).unwrap();
+            reservation
+                .load(page..2 * page, page, &[], Protection::ReadWrite)
+                .unwrap();
+            reservation.write(page, &7u64.to_le_bytes()).unwrap();
+            // Relocação com destino somente leitura: falha com a imagem
+            // carregada e parcialmente relocada.
+            assert!(reservation.write(0, &7u64.to_le_bytes()).is_err());
+            let (base, len) = (reservation.base(), reservation.len());
+            assert!(!isolated::range_is_unmapped(base, len));
+
+            drop(reservation);
             assert_eq!(regions::query(base, len).unwrap(), []);
             assert!(isolated::range_is_unmapped(base, len));
         });

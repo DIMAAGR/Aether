@@ -14,6 +14,9 @@ use super::loader::{LoadError, LoadedImage};
 use crate::core::foundation::FailureClass;
 use crate::shared::algorithms::digest::sha256_hex;
 
+/// Relocações listadas uma a uma no relatório; as demais são contadas.
+const MAX_LISTED_RELOCATIONS: usize = 16;
+
 #[derive(Debug)]
 pub enum RunnerError {
     Read(io::Error),
@@ -112,6 +115,25 @@ pub fn call_image(
         .ok();
     }
 
+    if let Some(relro) = image.relro() {
+        let (start, end) = relro.page_range();
+        writeln!(
+            out,
+            "PT_GNU_RELRO {:#07x}..{:#07x}, páginas {start:#07x}..{end:#07x}",
+            relro.vaddr,
+            relro.vaddr + relro.memsz
+        )
+        .ok();
+    }
+    if !image.relocations().is_empty() {
+        writeln!(
+            out,
+            "relocações: {} R_AARCH64_RELATIVE",
+            image.relocations().len()
+        )
+        .ok();
+    }
+
     let function = image.find_function(symbol).map_err(RunnerError::Elf)?;
     writeln!(
         out,
@@ -129,6 +151,35 @@ pub fn call_image(
         loaded.base()
     )
     .ok();
+    let (first_page, _) = image.page_span();
+    for relocation in image.relocations().iter().take(MAX_LISTED_RELOCATIONS) {
+        writeln!(
+            out,
+            "  +{:#07x} = base + {:#x} = {:#x}",
+            relocation.offset - first_page,
+            relocation.addend - first_page,
+            loaded.relocated_value(relocation)
+        )
+        .ok();
+    }
+    if let Some(hidden) = image
+        .relocations()
+        .len()
+        .checked_sub(MAX_LISTED_RELOCATIONS)
+        .filter(|&n| n > 0)
+    {
+        writeln!(out, "  … e mais {hidden} relocações").ok();
+    }
+    if let Some(relro) = image.relro() {
+        let (start, end) = relro.page_range();
+        writeln!(
+            out,
+            "RELRO: +{:#07x}..+{:#07x} rw- durante a relocação, r-- depois",
+            start - first_page,
+            end - first_page
+        )
+        .ok();
+    }
     let regions = loaded.regions().map_err(RunnerError::Regions)?;
     for region in &regions {
         writeln!(

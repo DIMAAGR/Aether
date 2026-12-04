@@ -1,4 +1,4 @@
-//! Leitura de PT_DYNAMIC e admissão de suas entradas no primeiro marco.
+//! Leitura de PT_DYNAMIC e admissão de suas entradas.
 
 use crate::shared::codecs::binary::little_endian::u64_at;
 
@@ -78,6 +78,9 @@ impl ElfImage<'_> {
         let mut syment = None;
         let mut gnu_hash = None;
         let mut soname = None;
+        let mut rela = None;
+        let mut rela_size = None;
+        let mut rela_entry = None;
         let mut terminated = false;
 
         for entry in data.chunks_exact(DYN_SIZE) {
@@ -111,11 +114,26 @@ impl ElfImage<'_> {
                     return Err(unsupported("inicializadores ou finalizadores"));
                 }
                 DT_TEXTREL => return Err(unsupported("DT_TEXTREL")),
-                DT_RELA | DT_RELASZ | DT_RELAENT | DT_REL | DT_RELSZ | DT_RELENT | DT_JMPREL
-                | DT_PLTREL | DT_PLTRELSZ | DT_RELR | DT_RELRSZ | DT_RELRENT | DT_RELACOUNT
-                | DT_RELCOUNT | DT_ANDROID_REL | DT_ANDROID_RELSZ | DT_ANDROID_RELA
-                | DT_ANDROID_RELASZ | DT_ANDROID_RELR | DT_ANDROID_RELRSZ | DT_ANDROID_RELRENT => {
-                    return Err(unsupported("relocações"));
+                DT_RELA => rela = Some(value),
+                DT_RELASZ => rela_size = Some(value),
+                DT_RELAENT => rela_entry = Some(value),
+                // Contagem informativa de relocações relativas; o linker do
+                // Android também a ignora.
+                DT_RELACOUNT => {}
+                DT_REL | DT_RELSZ | DT_RELENT | DT_RELCOUNT => {
+                    return Err(unsupported("relocações sem addend (DT_REL)"));
+                }
+                DT_JMPREL | DT_PLTREL | DT_PLTRELSZ => {
+                    return Err(unsupported("relocações de PLT (DT_JMPREL)"));
+                }
+                DT_RELR | DT_RELRSZ | DT_RELRENT | DT_ANDROID_RELR | DT_ANDROID_RELRSZ
+                | DT_ANDROID_RELRENT => {
+                    return Err(unsupported("relocações compactadas (DT_RELR)"));
+                }
+                DT_ANDROID_REL | DT_ANDROID_RELSZ | DT_ANDROID_RELA | DT_ANDROID_RELASZ => {
+                    return Err(unsupported(
+                        "relocações empacotadas do Android (DT_ANDROID_RELA)",
+                    ));
                 }
                 other => return Err(unsupported(format!("entrada dinâmica {other:#x}"))),
             }
@@ -141,6 +159,11 @@ impl ElfImage<'_> {
             gnu_hash,
         };
         self.soname = soname.map(|offset| self.read_string(offset)).transpose()?;
+        self.relocations = match (rela, rela_size) {
+            (Some(table), Some(size)) => self.parse_rela(table, size, rela_entry)?,
+            (None, None) if rela_entry.is_none() => Vec::new(),
+            _ => return Err(format_err("DT_RELA, DT_RELASZ e DT_RELAENT incompletos")),
+        };
         Ok(())
     }
 }

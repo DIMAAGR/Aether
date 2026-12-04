@@ -3,7 +3,7 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-for fixture in elf-minimal elf-data native-probe probe-apk; do
+for fixture in elf-minimal elf-data elf-reloc native-probe probe-apk; do
     echo "## $fixture"
     "$here/$fixture/build.sh"
     "$here/$fixture/verify.sh" > /dev/null

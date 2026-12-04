@@ -1,0 +1,7 @@
+{
+  global:
+    aether_abs_target;
+    aether_abs_call;
+  local:
+    *;
+};

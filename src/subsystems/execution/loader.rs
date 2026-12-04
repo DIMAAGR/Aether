@@ -4,12 +4,19 @@
 //! A plataforma cria, protege e libera a memória. Os bytes vêm do mesmo
 //! buffer que foi validado, então mudanças no arquivo depois da leitura não
 //! afetam o que é executado.
+//!
+//! A ordem segue o linker do Android: cada segmento é carregado com a
+//! proteção pedida pelo ELF, as relocações relativas são escritas em
+//! páginas `RW` e só então as páginas de `PT_GNU_RELRO` passam a somente
+//! leitura. `RW` é a proteção temporária dessas páginas, e `R` a final.
+//! Nenhuma página é gravável e executável em momento algum. Se uma etapa
+//! falhar, o `Drop` da reserva libera tudo o que já foi mapeado.
 
 use std::fmt;
 use std::io;
 
 use super::abi::{ArityError, Invocation};
-use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, Symbol};
+use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, Relocation, Symbol};
 use crate::platform::memory::{self, Protection, Region, Reservation};
 
 #[derive(Debug)]
@@ -77,10 +84,38 @@ impl LoadedImage {
                 })?;
         }
 
+        let base = reservation.base();
+        for relocation in image.relocations() {
+            let value = relocated_value(base, first_page, relocation);
+            let at = (relocation.offset - first_page) as usize;
+            reservation
+                .write(at, &(value as u64).to_le_bytes())
+                .map_err(|source| LoadError::Host {
+                    step: "relocação",
+                    source,
+                })?;
+        }
+
+        if let Some(relro) = image.relro() {
+            let (start, end) = relro.page_range();
+            reservation
+                .make_read_only((start - first_page) as usize..(end - first_page) as usize)
+                .map_err(|source| LoadError::Host {
+                    step: "proteção RELRO",
+                    source,
+                })?;
+        }
+
         Ok(Self {
             reservation,
             first_page,
         })
+    }
+
+    /// Valor que a relocação escreveu nesta imagem: o endereço no host
+    /// correspondente ao addend.
+    pub fn relocated_value(&self, relocation: &Relocation) -> usize {
+        relocated_value(self.base(), self.first_page, relocation)
     }
 
     pub fn base(&self) -> usize {
@@ -136,6 +171,13 @@ impl LoadedImage {
                 source,
             })
     }
+}
+
+/// `base + (addend - primeira página)`: a base de carga mais o addend, como
+/// `load_bias + r_addend` no Android. Sem overflow: o addend foi validado
+/// dentro da imagem, e a reserva cobre a imagem inteira.
+fn relocated_value(base: usize, first_page: u64, relocation: &Relocation) -> usize {
+    base + (relocation.addend - first_page) as usize
 }
 
 fn protection_for(segment: &LoadSegment) -> Protection {

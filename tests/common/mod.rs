@@ -15,6 +15,8 @@ const ARTIFACTS: &[&str] = &[
     "elf-minimal/build/libaether_fault.so",
     "elf-minimal/build/libaether_fixture_4k.so",
     "elf-data/build/libaether_data.so",
+    "elf-reloc/build/libaether_reloc.so",
+    "elf-reloc/build/libaether_reloc_abs.so",
     "native-probe/build/libprobe.so",
     "native-probe/build/libprobe_control.so",
     "probe-apk/build/probe.apk",

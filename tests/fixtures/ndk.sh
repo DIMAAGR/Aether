@@ -13,7 +13,9 @@ fi
 ndk_bin="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin"
 
 # build_elf <dir> <página máxima> <fonte> <biblioteca> [opções extras...]
-# Gera <dir>/build/<biblioteca> sem libc, CRT, TLS, RELRO nem relocações.
+# Gera <dir>/build/<biblioteca> sem libc, CRT nem TLS. RELRO fica desligado,
+# exceto quando as opções extras pedem `-Wl,-z,relro`, que vem depois e
+# prevalece no lld.
 build_elf() {
     dir=$1
     page=$2
@@ -32,10 +34,10 @@ build_elf() {
             -ffile-prefix-map="$dir"=. \
             -nostdlib -shared \
             "-Wl,-soname,$library" \
+            -Wl,-z,norelro \
             "$@" \
             "-Wl,-z,max-page-size=$page" \
             -Wl,-z,defs \
-            -Wl,-z,norelro \
             -Wl,--build-id=sha1 \
             -Wl,--hash-style=gnu \
             -o "build/$library" \
