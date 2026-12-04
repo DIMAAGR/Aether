@@ -91,6 +91,7 @@ Performance advantages over existing Android solutions will only be claimed when
 | Native function invocation | ✅ Working |
 | Native ELF extraction from APK | ✅ Working |
 | APK metadata inspection | ✅ Working |
+| APK compatibility diagnostics | ✅ Verified static profile |
 | ELF segment mapping and BSS | ✅ Working |
 | Memory protection and W^X | ✅ Working |
 | Relative relocations and RELRO | ✅ Working |
@@ -101,7 +102,8 @@ Performance advantages over existing Android solutions will only be claimed when
 | Original Bionic linker bootstrap | ✅ Verified for the pinned 16 KiB dynamic fixture |
 | Linux syscall compatibility | ✅ Verified for the System Probe and the pinned Bionic bootstrap |
 | ShadowCallStack compatibility | ❌ Known limitation |
-| ART and DEX execution | 📋 Planned |
+| Original ART startup | 🟡 Reached heap creation on Apple Silicon |
+| DEX execution | ⛔ Verified on the Android reference. The macOS runner awaits the provisioned low-address proof. |
 | JNI integration | 📋 Planned |
 | Android Framework | 📋 Planned |
 | Graphics and input | 📋 Planned |
@@ -147,6 +149,14 @@ Compatibility reports will include the Aether revision, application version, hos
 [View the technical compatibility matrix →](docs/compatibility/matriz.md)
 
 ---
+
+### Diagnose an APK
+
+```sh
+cargo run -- doctor app.apk
+```
+
+The diagnostic checks package structure, the DEX header, and the ARM64 library layout. Exit status 7 records an indeterminate result when runtime or signature evidence is required. [Diagnostic and exit statuses](tasks/021-diagnostico-doctor.md)
 
 ## Architecture
 
@@ -371,7 +381,9 @@ tests/verify.sh --android
 
 M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](tasks/012-bionic-e-linker.md#resultado-do-m02)
 
-The M02 verification passed 125 conventional tests and all 71 differential classifications, with 60 equivalent outcomes and 11 of 11 security checks. M03 remains planned.
+M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. On macOS ARM64, the original ART reached heap creation and the conventional runner received an address above 4 GiB. The first isolated test with Wine's macOS 27 linker flags verified an 8 GiB `__PAGEZERO` and a dyld cache above it. The 64 MiB low mapping still requires a test with an Apple-authorized provisioning profile. [M03 results](tasks/023-dex-interpretado.md) · [Layout test](tasks/024-alternativas-art.md)
+
+The native regression suite passed 131 conventional tests and all 72 expected differential classifications, including 61 equivalent outcomes and 11 of 11 security checks. [Conventional results](tests/differential/resultados/m03-correctness.json) · [Differential results](tests/differential/resultados/m03-native-android15-16k.json)
 
 
 Aether follows an incremental roadmap, where each milestone establishes new compatibility contracts before expanding application support.
@@ -381,7 +393,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | M00 | Native Execution | ✅ Complete |
 | M01 | Native Compatibility | ✅ Complete |
 | M02 | System Compatibility | ✅ Complete |
-| M03 | Managed Runtime | 📋 Planned |
+| M03 | Managed Runtime | 🟡 In progress |
 | M04 | JNI Integration | 📋 Planned |
 | M05 | Android Application Lifecycle | 🚧 Initial work |
 | M06 | Graphical Application | 📋 Planned |
@@ -501,6 +513,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Testing | [Differential test suite](tests/differential/README.md) |
 | Regression baseline | [M00 baseline](docs/engineering/baseline-m00.md) |
 | Research | [Ecosystem research](docs/research/ecosystem/README.md) |
+| ART on macOS | [Low-address layout and provisioning](docs/research/art-layout-macos.md) |
 | Risks | [Research and risk register](docs/research/registro.md) |
 | Development | [Task board](tasks/README.md) |
 | Engineering | [Repository rules](RULES.md) |

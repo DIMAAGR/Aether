@@ -1,0 +1,40 @@
+ProductName:		macOS
+ProductVersion:		27.0
+BuildVersion:		26A428
+arm64
+27.0.0
+
+Mach-O default
+  segname __PAGEZERO
+   vmaddr 0x0000000000000000
+   vmsize 0x0000000100000000
+codesign --verify --strict: status 0
+Signature=adhoc
+main: entrou
+mach_vm_region: próxima região=0x1022d0000
+mach_vm_allocate(VM_FLAGS_FIXED): kernel_return=1
+mmap(MAP_FIXED): falha errno=12
+mmap(hint): endereço=0x1026f4000 baixo=0 valor=42
+processo: status=0
+
+Mach-O small-pagezero
+  segname __PAGEZERO
+   vmaddr 0x0000000000000000
+   vmsize 0x0000000000004000
+codesign --verify --strict: status 0
+Signature=adhoc
+processo: status=-9
+
+Mach-O small-pagezero-macos12
+  segname __PAGEZERO
+   vmaddr 0x0000000000000000
+   vmsize 0x0000000000004000
+codesign --verify --strict: status 0
+Signature=adhoc
+processo: status=-9
+referência conferida: emulator-5584
+
+ELF Android
+main: entrou
+mmap(MAP_FIXED_NOREPLACE): endereço=0x14000000 baixo=1 valor=42
+mmap(hint): endereço=0x14000000 baixo=1 valor=42

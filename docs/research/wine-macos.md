@@ -11,4 +11,4 @@
 
 **Observação local.** O SDK instalado declara as APIs de modo `x18` customizado em `os/arch/arm64.h` e a opção de spawn de 4 KiB em `spawn.h`. As marcações de disponibilidade do header descrevem a API. O requisito de macOS 27 do Wine descreve o conjunto de que sua distribuição depende.
 
-**Questão aberta.** As adaptações do Wine cobrem contratos Windows. Ainda precisamos demonstrar se um componente Android exige essas capacidades e quais podem ser usadas com as proteções normais do sistema e a configuração de distribuição do Aether. O Wine não fornece evidência de mediação geral de syscalls Linux. [Pesquisa de syscalls](viabilidade.md#mediação-de-syscalls-linux)
+**Prova no Aether.** O ART pediu 64 MiB abaixo de 4 GiB. As flags de layout do Wine 11.23 permitiram emitir `__PAGEZERO` de 8 GiB e deslocar o cache do dyld mantendo páginas de 16 KiB no M3. O controle ad hoc recusou o mapeamento baixo. A prova com entitlement provisionado e a estratégia de distribuição seguem abertas. [Evidência da AET-024](../../tasks/024-alternativas-art.md) · [Provisionamento](art-layout-macos.md)

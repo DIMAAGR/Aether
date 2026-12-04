@@ -1,0 +1,42 @@
+{
+  "tarefa": "AET-013",
+  "configuracao": {
+    "host": "Apple M3, macOS 27.0 (26A428)",
+    "android": "google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys",
+    "paginas": 16384,
+    "ndk": "28.2.13676358",
+    "linker_sha256": "3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790"
+  },
+  "artefatos_sha256": {
+    "linker-namespace": "36ebae527c3236a03c1347257fa52e4cad001a78b4b5cf5df90e48d61df7111a",
+    "left/libcollision.so": "b49b489d32cebfb10038af34dc83fbcfba86319aa75c0532c56362ecc63d6ef6",
+    "right/libcollision.so": "e39eaa11ffae72d9c49d8a450719a819238a1824a1b0e645e982010fabed19a0"
+  },
+  "oraculo_da_fixture": {
+    "soname": "libcollision.so",
+    "valores_por_handle": [7, 35],
+    "simbolo_elf_interno": "undefined symbol: aether_namespace_hidden",
+    "simbolo_fora_do_escopo_do_pie": "undefined symbol: aether_namespace_value",
+    "caminho_absoluto": "libcollision.so do namespace direito inacessível a aether_left",
+    "saida_somente_apos_todas_as_verificacoes": 42
+  },
+  "execucoes": {
+    "macos": {
+      "saida": 42,
+      "socket_log": "-EAFNOSUPPORT",
+      "bytes_writev_stderr": 404,
+      "diagnostico_observado": "is not accessible for the namespace: [name=\"aether_left\""
+    },
+    "android": {
+      "saida": 42,
+      "socket_log": "connect para /dev/socket/logdw concluído",
+      "bytes_writev_logd": 415,
+      "trace": "abriu cada diretório, mapeou cada provedor e abriu novamente o provedor direito antes de rejeitar sua carga no namespace esquerdo"
+    }
+  },
+  "experimento_separado_android": {
+    "intervencao": "strace inject no primeiro socket com EAFNOSUPPORT",
+    "saida": 42,
+    "bytes_writev_stderr": 404
+  }
+}

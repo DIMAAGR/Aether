@@ -23,6 +23,8 @@ O `run.sh` faz o seguinte:
 
 O resultado estruturado fica em `target/differential/resultado.json`, e `--save <arquivo>` guarda uma cópia. A saída é 0 só quando todos os casos coincidem com a classificação esperada em [cases.tsv](cases.tsv).
 
+`art-macos.sh` compara a fronteira do ART original no runner convencional com o DEX interpretado na referência. `art-low4g.sh` compara o pedido isolado de endereço baixo. `art-layout-macos.sh` executa os controles locais do layout de 8 GiB e oferece uma execução separada com provisionamento Apple. Os resultados do ART e do layout são registrados separadamente dos indicadores da suíte de ELF. [AET-023](../../tasks/023-dex-interpretado.md) · [Layout e provisionamento](../../docs/research/art-layout-macos.md)
+
 ## Classificações
 
 | Classificação | Significado |

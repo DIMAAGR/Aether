@@ -4,14 +4,14 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M03 · Managed Runtime** — 0% (0 de 3 tarefas)
+**Marco atual: M03 · Managed Runtime** — 33% (1 de 3 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
 | M01 · Native Compatibility | `████████████████████` 100% | 6 de 6 |
 | M02 · System Compatibility | `████████████████████` 100% | 6 de 6 |
-| **M03 · Managed Runtime** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
+| **M03 · Managed Runtime** ← atual | `███████░░░░░░░░░░░░░` 33% | 1 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% | 1 de 4 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
@@ -51,13 +51,13 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Concluída | — |
 | [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Concluída | — |
 
-## M03 · Managed Runtime · 0%
+## M03 · Managed Runtime · 33%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Planejada | — |
-| [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Planejada | [AET-018](tasks/018-dependencias-de-syscall.md), [AET-022](tasks/022-artefatos-art.md) |
-| [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Condicional | [AET-022](tasks/022-artefatos-art.md) |
+| [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Concluída | — |
+| [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Bloqueada | [AET-024](tasks/024-alternativas-art.md) |
+| [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Bloqueada | — |
 
 ## M04 · JNI Integration · 0%
 
@@ -93,7 +93,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-045](tasks/045-expansao-apks-proprios.md) · Ampliar o conjunto de APKs de referência | Condicional | [AET-033](tasks/033-entrada-e-foco.md), [AET-041](tasks/041-conformance-upstream.md) |
-| [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Condicional | [AET-021](tasks/021-diagnostico-doctor.md), [AET-040](tasks/040-perfis-e-limites.md), [AET-045](tasks/045-expansao-apks-proprios.md), [AET-073](tasks/073-assinatura-apk.md), [AET-083](tasks/083-politica-de-modos.md) |
+| [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Condicional | [AET-040](tasks/040-perfis-e-limites.md), [AET-045](tasks/045-expansao-apks-proprios.md), [AET-073](tasks/073-assinatura-apk.md), [AET-083](tasks/083-politica-de-modos.md) |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 
 ## M09 · Application Management · 0%

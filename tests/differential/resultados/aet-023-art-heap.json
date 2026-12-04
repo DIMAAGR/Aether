@@ -1,0 +1,47 @@
+{
+  "launcher_sha256": "25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47",
+  "libart_sha256": "a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e",
+  "dex_sha256": "6bd5cac9bc006c03436cbe4d7a8ddf89e5415b9233e8fd3fa52a93b6c2e88507",
+  "casos": {
+    "return": {
+      "android": {
+        "status": 0,
+        "stdout": [
+          "dex: 42",
+          "exception: NumberFormatException"
+        ],
+        "coletor": "CMC"
+      },
+      "macos": {
+        "status": 3,
+        "coletor": "CC",
+        "imagem_de_boot": "fallback sem imagem",
+        "pedido_heap": "0x10000000",
+        "tamanho": 67108864,
+        "endereco_efetivo": ">= 4 GiB",
+        "mapeamento_alternativo_liberado": true,
+        "dex_executado": false
+      },
+      "classificacao": "bloqueada pelo limite de endereço do host"
+    },
+    "throw": {
+      "android": {
+        "status": 1,
+        "stdout": [],
+        "coletor": "CMC",
+        "excecao": "Exception in thread \"main\" java.lang.IllegalStateException: aether-dex-probe"
+      },
+      "macos": {
+        "status": 3,
+        "coletor": "CC",
+        "imagem_de_boot": "fallback sem imagem",
+        "pedido_heap": "0x10000000",
+        "tamanho": 67108864,
+        "endereco_efetivo": ">= 4 GiB",
+        "mapeamento_alternativo_liberado": true,
+        "dex_executado": false
+      },
+      "classificacao": "bloqueada pelo limite de endereço do host"
+    }
+  }
+}

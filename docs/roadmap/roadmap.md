@@ -41,6 +41,10 @@ O M02 encerrou no perfil de 16 KiB com retorno 40 da fixture dinâmica nos dois 
 A validação de proteção e execução no linker depende também da entrega de sinais e do gate de x18. Use as provas isoladas para integrar memória antes desse ponto e mantenha visível o critério de execução real da AET-015.
 
 
+### Ordem de entrega do M03
+
+O controle de namespaces usa a AET-012. O diagnóstico reaproveita a AET-020 e avança em paralelo ao levantamento do runtime. Os artefatos fixados pela AET-022 alimentam o trace da AET-018 e a execução da AET-023. A primeira execução Mac chegou ao heap original e revelou o limite de 4 GiB do runner convencional. A AET-024 precisa demonstrar o layout provisionado isoladamente antes de retomar a AET-023 no Mac. [Namespaces](../../tasks/013-namespaces-linker.md) · [Diagnóstico](../../tasks/021-diagnostico-doctor.md) · [AET-023](../../tasks/023-dex-interpretado.md) · [AET-024](../../tasks/024-alternativas-art.md)
+
 M09 e M10 são trilhas paralelas a partir dos marcos de que dependem. Elas não alteram os critérios de M00 a M08 e não interrompem o marco atual. O runtime não depende do container AET, do instalador, do Finder nem do ADB: são interfaces sobre a mesma sessão. [Aplicativos e modos de uso](../architecture/aplicativos.md) · [ADR 009](../decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host) · [ADR 010](../decisions/decisoes.md#adr-010--modos-de-uso-sobre-um-único-runtime)
 
 A [prova separada de JIT](../../tasks/026-jit-memoria-executavel.md) deve verificar publicação, execução em outra thread e invalidação de código conforme o perfil de assinatura e W^X do macOS. M03 pode ser demonstrado com interpretação. A [integração de ferramentas](../research/ferramentas-android.md) segue como etapa posterior ao Flutter Probe em release.

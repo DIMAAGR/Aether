@@ -72,3 +72,7 @@ Os testes de unidade cobrem também sobreposição de entradas, CRC-32 errado, d
 - A análise roda no processo da CLI, em Rust seguro e com limites. Isolar a inspeção em processo filho só será necessário se a análise passar a envolver código nativo ou terceiros.
 
 [Referência de escopo](../docs/research/art.md#ordem-das-provas)
+
+### Revisão para o M03
+
+Os oito testes de integração de `inspect` passaram com o APK e o Native Probe da baseline, incluindo truncamento, entradas duplicadas, caminhos inválidos, limites de extração, manifesto e a identificação do DEX e do ELF. Os nove testes de `probe` também passaram, incluindo a execução do símbolo da fixture empacotada e a rejeição por fase e símbolo. O `doctor` usa o mesmo inventário e recebe os bytes das bibliotecas durante uma única extração, dentro dos limites existentes. [Diagnóstico do M03](021-diagnostico-doctor.md) · [Testes de inventário](../tests/inspect.rs) · [Testes de execução](../tests/probe.rs)

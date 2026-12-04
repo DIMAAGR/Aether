@@ -2,7 +2,7 @@
 
 ## Diagnóstico de compatibilidade
 
-**Proposta.** Usar `aether doctor app.apk` como interface futura para inspeção e diagnóstico. A CLI pode verificar estrutura de APK, entradas, arquitetura ELF, `PT_LOAD`, alinhamento de 16 KiB, formatos DEX e dependências declaradas. Uma referência a JNI, APIs ou serviços detectada estaticamente é um indício de dependência. Resolução de símbolos, classes carregadas dinamicamente, permissões e comportamento precisam de execução controlada.
+`aether doctor app.apk` verifica a página do host, a estrutura do APK e do manifesto, o cabeçalho DEX e a ABI e os segmentos `PT_LOAD` da biblioteca ARM64. A saída identifica a fase e a evidência que sustenta cada resultado. Assinatura, resolução de símbolos e execução permanecem indeterminadas na análise estática. [AET-021](../../tasks/021-diagnostico-doctor.md)
 
 | Estado | Significado |
 | --- | --- |
@@ -15,16 +15,18 @@ O diagnóstico de execução deve localizar ELF, ABI, Bionic/Linux, DEX/ART, JNI
 
 **Critério inicial.** Distinguir em fixtures próprias ELF inválido, ABI incorreta, alinhamento fora do recorte e falha controlada no filho. Quando houver linking dinâmico, indicar o símbolo ausente. Quando houver DEX e serviços, distinguir falha de inicialização gerenciada de contrato ainda indisponível. Cada teste cobre também a condição positiva correspondente.
 
-Exemplo ilustrativo de uma inspeção que termina antes de executar o app.
+A fixture Native Probe, que também tem uma execução nativa própria, reporta o seguinte recorte no `doctor`.
 
 ```text
-$ aether doctor app.apk
-APK                           verificado estaticamente
-ELF arm64-v8a                 verificado estaticamente
-Alinhamento PT_LOAD de 16 KiB verificado estaticamente
-Dependências JNI              indeterminado
-Framework e serviços          indeterminado
+$ aether doctor tests/fixtures/probe-apk/build/probe.apk
+verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes
+verificado [elf] lib/arm64-v8a/libprobe.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB
+indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção
+modo: inspeção estática
+resultado: indeterminado
 ```
+
+O código 7 indica diagnóstico inconclusivo, 3 informa uma incompatibilidade estática e 4 identifica erro de leitura no host.
 
 ## Aether Conformance Suite
 

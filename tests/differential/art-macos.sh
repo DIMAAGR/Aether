@@ -41,7 +41,7 @@ for variant in ("return", "throw"):
     if not (0 < address < (1 << 32) <= actual and size == 64 * 1024 * 1024):
         sys.exit(f"{variant}: intervalo fora do oráculo")
     if (f"sha256: {lock[launcher]}" not in result.stdout.splitlines()
-            or "Using CollectorTypeCMC GC." not in result.stderr
+            or "Using CollectorTypeCC GC." not in result.stderr
             or "Attempting to fall back to imageless running." not in result.stderr
             or any(line.startswith("dex:") for line in result.stdout.splitlines())):
         sys.exit(f"{variant}: identidade do launcher ou evidência de heap inválida")
@@ -49,16 +49,19 @@ for variant in ("return", "throw"):
         "status": int((reference / f"{variant}.status").read_text()),
         "stdout": (reference / f"{variant}.stdout").read_text().splitlines(),
     }
+    android_stderr = (reference / f"{variant}.stderr").read_text().splitlines()
+    if not any("Using CollectorTypeCMC GC." in line for line in android_stderr):
+        sys.exit(f"{variant}: coletor da referência não observado")
+    android["coletor"] = "CMC"
     if variant == "throw":
         android["excecao"] = next(
-            line for line in (reference / f"{variant}.stderr").read_text().splitlines()
-            if "java.lang.IllegalStateException" in line
+            line for line in android_stderr if "java.lang.IllegalStateException" in line
         )
     results[variant] = {
         "android": android,
         "macos": {
             "status": result.returncode,
-            "coletor": "CMC",
+            "coletor": "CC",
             "imagem_de_boot": "fallback sem imagem",
             "pedido_heap": hex(address),
             "tamanho": size,

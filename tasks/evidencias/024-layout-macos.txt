@@ -1,0 +1,34 @@
+ProductName:		macOS
+ProductVersion:		27.0
+BuildVersion:		26A428
+System Integrity Protection status: enabled.
+SDK: 27.0
+Apple clang version 21.0.0 (clang-2100.3.34.2)
+default: __PAGEZERO=4 GiB
+layout: __PAGEZERO=8 GiB
+
+controle de leitura, proteção e liberação
+main: ARM64 nativo, páginas de 16 KiB
+dyld: sem conflito com o heap, cache acima de 8 GiB=não
+heap: 4096 páginas verificadas, RW → R → RW, valor final 43
+heap: liberação confirmada
+processo: status=0
+
+controle ad hoc default
+main: ARM64 nativo, páginas de 16 KiB
+dyld: sem conflito com o heap, cache acima de 8 GiB=não
+mmap(hint): endereço alternativo
+mmap(MAP_FIXED): errno=12
+processo: status=3
+
+controle ad hoc layout
+main: ARM64 nativo, páginas de 16 KiB
+dyld: sem conflito com o heap, cache acima de 8 GiB=sim
+mmap(hint): endereço alternativo
+mmap(MAP_FIXED): errno=12
+processo: status=3
+
+prova provisionada pendente (--provisioned)
+
+     0 valid identities found
+Perfis macOS/iOS nos diretórios locais examinados: 20; autorizam um dos entitlements: 0
