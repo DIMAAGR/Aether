@@ -8,11 +8,10 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
-
 use super::abi::{ArityError, Invocation};
 use super::elf::{ElfError, ElfImage, MAX_IMAGE_SPAN};
 use super::loader::{LoadError, LoadedImage};
+use crate::shared::algorithms::digest::sha256_hex;
 
 /// Códigos de saída do runner, repassados pela CLI.
 pub mod exit {
@@ -156,13 +155,6 @@ pub fn call(
     )
     .ok();
     Ok(result)
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 fn read_limited(path: &Path) -> Result<Vec<u8>, RunnerError> {

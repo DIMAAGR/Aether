@@ -34,8 +34,12 @@ src/
     app/                    # supervisão do processo filho
     constants/              # unidades binárias
   shared/
+    algorithms/             # CRC-32, Adler-32 e SHA-256
     codecs/binary/          # leitura little-endian
+    codecs/zip/             # leitura estrita de ZIP em memória
   subsystems/
+    android/
+      package/              # inventário de APK: XML binário, manifesto e DEX
     execution/
       elf/                  # cabeçalhos, seção dinâmica, símbolos e erros
       loader.rs             # layout, mapeamento e endereço da função

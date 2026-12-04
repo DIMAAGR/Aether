@@ -13,7 +13,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M02 · System Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
 | M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
-| M05 · Android Application Lifecycle | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 4 |
+| M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% | 1 de 4 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
@@ -25,7 +25,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-002](tasks/002-execucao-elf-minima.md) · Carregar e chamar uma função ARM64 pela CLI | Concluída | — |
 | [AET-003](tasks/003-validacao-cli.md) · Validar diagnósticos e contenção de falhas | Concluída | — |
 | [AET-065](tasks/065-native-probe-42.md) · Executar o Native Probe com retorno 42 | Concluída | — |
-| [AET-066](tasks/066-native-probe-apk.md) · Extrair e executar o Native Probe a partir de um APK | Planejada | [AET-020](tasks/020-inventario-apk.md) |
+| [AET-066](tasks/066-native-probe-apk.md) · Extrair e executar o Native Probe a partir de um APK | Planejada | — |
 
 ## M01 · Native Compatibility · 0%
 
@@ -62,12 +62,12 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Planejada | [AET-023](tasks/023-dex-interpretado.md), [AET-009](tasks/009-abi-arm64.md) |
 
-## M05 · Android Application Lifecycle · 0%
+## M05 · Android Application Lifecycle · 25%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-020](tasks/020-inventario-apk.md) · Inspecionar manifesto, DEX e ABIs de um APK | Planejada | — |
-| [AET-027](tasks/027-fixture-activity.md) · Preparar o primeiro APK de Activity | Planejada | [AET-020](tasks/020-inventario-apk.md) |
+| [AET-020](tasks/020-inventario-apk.md) · Inspecionar manifesto, DEX e ABIs de um APK | Concluída | — |
+| [AET-027](tasks/027-fixture-activity.md) · Preparar o primeiro APK de Activity | Planejada | — |
 | [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Planejada | [AET-023](tasks/023-dex-interpretado.md), [AET-028](tasks/028-inventario-framework.md) |
 | [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Planejada | [AET-030](tasks/030-inicializacao-sessao.md) |
 
@@ -90,5 +90,5 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-045](tasks/045-expansao-apks-proprios.md) · Ampliar o conjunto de APKs de referência | Condicional | [AET-033](tasks/033-entrada-e-foco.md), [AET-041](tasks/041-conformance-upstream.md) |
-| [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Condicional | [AET-020](tasks/020-inventario-apk.md), [AET-021](tasks/021-diagnostico-doctor.md), [AET-040](tasks/040-perfis-e-limites.md), [AET-045](tasks/045-expansao-apks-proprios.md) |
+| [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Condicional | [AET-021](tasks/021-diagnostico-doctor.md), [AET-040](tasks/040-perfis-e-limites.md), [AET-045](tasks/045-expansao-apks-proprios.md) |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |

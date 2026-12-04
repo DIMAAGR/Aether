@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 70 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md) e [AET-065](065-native-probe-42.md) estão concluídas. Para fechar o M00 falta a [AET-066](066-native-probe-apk.md), que depende da [AET-020](020-inventario-apk.md).
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 70 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md) e [AET-065](065-native-probe-42.md) estão concluídas. Para fechar o M00 falta a [AET-066](066-native-probe-apk.md).
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
@@ -50,7 +50,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-020 | [Inspecionar manifesto, DEX e ABIs de um APK](020-inventario-apk.md) | Planejada | [AET-003](003-validacao-cli.md) |
+| AET-020 | [Inspecionar manifesto, DEX e ABIs de um APK](020-inventario-apk.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-021 | [Distinguir inspeção estática de execução no diagnóstico](021-diagnostico-doctor.md) | Planejada | [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md) |
 | AET-022 | [Fixar os artefatos coerentes de ART e libcore](022-artefatos-art.md) | Planejada | [AET-004](004-referencia-android-16k.md), [AET-012](012-bionic-e-linker.md) |
 | AET-023 | [Executar uma classe DEX com ART interpretado](023-dex-interpretado.md) | Planejada | [AET-014](014-tls-e-registros.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-018](018-dependencias-de-syscall.md), [AET-022](022-artefatos-art.md) |
@@ -143,6 +143,7 @@ Confira os critérios, registre o resultado e a evidência no arquivo da tarefa 
 
 ## Entregas concluídas
 
+- [AET-020](020-inventario-apk.md#resultado). `aether inspect` relata pacote, Activity inicial, DEX e ABIs do APK de teste e rejeita ZIP truncado, duplicado, com caminho inválido ou acima dos limites.
 - [AET-065](065-native-probe-42.md#resultado). `aether probe` executou `aether_probe` e obteve `42` e, no build de controle, `7`, com o SHA-256 do binário carregado e a liberação dos mapeamentos confirmada no host.
 - [AET-002](002-execucao-elf-minima.md#resultado). A CLI carrega a fixture com W^X, chama a função no processo filho e obtém `2005`, `5002` e `-6958`.
 - [AET-001](001-fixture-elf-arm64.md). Toolchain Rust registrada e build e verificação da fixture reproduzidos no Mac.

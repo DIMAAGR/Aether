@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixture AET-020/AET-066: APK próprio com uma Activity de entrada, um DEX
+     e o Native Probe em lib/arm64-v8a/libprobe.so. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.probe">
+
+    <application
+        android:label="Aether Probe"
+        android:hasCode="true"
+        android:extractNativeLibs="false">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

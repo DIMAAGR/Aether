@@ -16,6 +16,7 @@ const ARTIFACTS: &[&str] = &[
     "elf-minimal/build/libaether_fixture_4k.so",
     "native-probe/build/libprobe.so",
     "native-probe/build/libprobe_control.so",
+    "probe-apk/build/probe.apk",
 ];
 
 /// Caminho de um artefato relativo a `tests/fixtures`, gerando-o se preciso.
@@ -70,6 +71,74 @@ pub fn mutated(source: &Path, name: &str, change: impl FnOnce(&mut Vec<u8>)) -> 
     let mut bytes = std::fs::read(source).unwrap();
     change(&mut bytes);
     let path = std::env::temp_dir().join(format!("aether-{}-{name}.so", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// Monta um ZIP mínimo; `deflate` comprime a entrada. Não valida nada, para
+/// permitir montar arquivos inválidos de propósito.
+pub fn zip(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    fn crc32(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(!0u32, |mut crc, &b| {
+            crc ^= b as u32;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 {
+                    0xEDB8_8320 ^ (crc >> 1)
+                } else {
+                    crc >> 1
+                };
+            }
+            crc
+        })
+    }
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    for &(name, data, deflate) in entries {
+        let offset = out.len() as u32;
+        let (method, payload) = if deflate {
+            (8u16, miniz_oxide::deflate::compress_to_vec(data, 6))
+        } else {
+            (0u16, data.to_vec())
+        };
+        let fields = |h: &mut Vec<u8>| {
+            h.extend_from_slice(&0u16.to_le_bytes()); // flags
+            h.extend_from_slice(&method.to_le_bytes());
+            h.extend_from_slice(&[0; 4]); // hora e data
+            h.extend_from_slice(&crc32(data).to_le_bytes());
+            h.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            h.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            h.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            h.extend_from_slice(&0u16.to_le_bytes()); // extra
+        };
+        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        fields(&mut out);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&payload);
+
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        fields(&mut central);
+        central.extend_from_slice(&[0; 10]); // comentário, disco, atributos
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name.as_bytes());
+    }
+    let cd_offset = out.len() as u32;
+    out.extend_from_slice(&central);
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// Grava `bytes` num arquivo temporário exclusivo.
+pub fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("aether-{}-{name}", std::process::id()));
     std::fs::write(&path, bytes).unwrap();
     path
 }
