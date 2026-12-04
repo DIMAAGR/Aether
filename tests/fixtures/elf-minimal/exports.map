@@ -1,0 +1,6 @@
+{
+  global:
+    aether_fixture_combine;
+  local:
+    *;
+};

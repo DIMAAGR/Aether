@@ -36,7 +36,7 @@ A progressão prevista vai de linking, ABI e TLS à execução de um método DEX
 
 ## Tarefas e progresso
 
-O quadro organiza 64 tarefas em oito frentes. O primeiro marco mantém três tarefas planejadas: preparar a biblioteca ELF de teste, executar a função pela CLI e verificar os diagnósticos e a contenção de falhas. A entrega mais recente documentou as etapas seguintes, de Bionic e ART até segurança, gráficos, ferramentas Android e Windows, com dependências e critérios de conclusão. [Quadro de tarefas](tasks/README.md) · [Primeira tarefa](tasks/001-fixture-elf-arm64.md)
+O quadro organiza 64 tarefas em oito frentes. O primeiro marco mantém três tarefas planejadas: preparar a biblioteca ELF de teste, executar a função pela CLI e verificar os diagnósticos e a contenção de falhas. A [AET-001](tasks/001-fixture-elf-arm64.md) está em andamento. A [fixture ELF](tests/fixtures/elf-minimal/README.md) já tem build reproduzível com o NDK r28c e passa na verificação de formato, alinhamento de 16 KiB e ausência de dependências. Para fechar a tarefa, falta registrar a versão do Rust. [Quadro de tarefas](tasks/README.md)
 
 ## Documentação
 

@@ -10,7 +10,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-001 | [Preparar a fixture ELF e a referência](001-fixture-elf-arm64.md) | Planejada | — |
+| AET-001 | [Preparar a fixture ELF e a referência](001-fixture-elf-arm64.md) | Em andamento | — |
 | AET-002 | [Carregar e chamar uma função ARM64 pela CLI](002-execucao-elf-minima.md) | Planejada | [AET-001](001-fixture-elf-arm64.md) |
 | AET-003 | [Validar diagnósticos e contenção de falhas](003-validacao-cli.md) | Planejada | [AET-002](002-execucao-elf-minima.md) |
 
