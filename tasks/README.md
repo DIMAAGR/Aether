@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**Consolidação antes da AET-008.** 85 testes convencionais aprovados. No Android de referência e no Mac, 38/38 casos executados, 29 equivalentes, oito diferenças conhecidas e uma divergência de diagnóstico. No escopo suportado, 23/27 equivalentes. A AET-008 aguarda avaliação. [Evidências e indicadores](../docs/engineering/consolidacao-pre-aet-008.md)
+**Primeira importação ELF demonstrada.** No macOS ARM64 e no Android de referência, a mesma função importada produziu `17` e `-10`, e a fixture histórica `reloc_abs` retornou `7`. Passaram 91/91 testes convencionais. Dos 42 casos diferenciais executados, 34 foram equivalentes, sete têm diferenças conhecidas e um diverge no diagnóstico. No escopo suportado, 26/30 são equivalentes. [AET-008 e evidências](008-importacao-elf.md)
 
 O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 89 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. A [AET-004](004-referencia-android-16k.md) fixou o Android 15 de 16 KiB do emulador como referência, e a [AET-005](005-suite-diferencial.md) criou a suíte diferencial contra ele. A [AET-007](007-relocacao-e-relro.md) acrescentou relocações relativas e RELRO. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
 
@@ -26,7 +26,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-005 | [Comparar a fixture ELF com Android](005-suite-diferencial.md) | Concluída | [AET-002](002-execucao-elf-minima.md), [AET-004](004-referencia-android-16k.md) |
 | AET-006 | [Validar dados, BSS e proteção de segmentos](006-segmentos-e-protecoes.md) | Concluída | [AET-002](002-execucao-elf-minima.md) |
 | AET-007 | [Validar relocações relativas e RELRO](007-relocacao-e-relro.md) | Concluída | [AET-006](006-segmentos-e-protecoes.md) |
-| AET-008 | [Resolver a primeira importação ELF](008-importacao-elf.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-007](007-relocacao-e-relro.md) |
+| AET-008 | [Resolver a primeira importação ELF](008-importacao-elf.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-007](007-relocacao-e-relro.md) |
 | AET-009 | [Exercitar a fronteira ABI Android e Darwin](009-abi-arm64.md) | Planejada | [AET-008](008-importacao-elf.md) |
 | AET-010 | [Tornar as provas Rust e ELF reproduzíveis](010-toolchain-e-regressao.md) | Planejada | [AET-003](003-validacao-cli.md), [AET-005](005-suite-diferencial.md) |
 

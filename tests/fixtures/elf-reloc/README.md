@@ -37,7 +37,7 @@ As leituras passam por `volatile`, para que o compilador não troque o valor rel
 
 ## `libaether_reloc_abs.so`
 
-Um ponteiro para uma função exportada (`aether_abs_target`). O símbolo pode ser interposto, então o linker emite `R_AARCH64_ABS64` em `0x8300`, uma relocação simbólica. Resolver símbolos pertence à [AET-008](../../../tasks/008-importacao-elf.md), e o Aether recusa esta biblioteca antes do mapeamento.
+Um ponteiro para uma função exportada (`aether_abs_target`). O símbolo pode ser interposto, então o linker emite `R_AARCH64_ABS64` em `0x8300`, uma relocação simbólica. A AET-007 recusava esta biblioteca. Na [AET-008](../../../tasks/008-importacao-elf.md), a mesma fixture resolve a definição local e retorna 7 com argumento 4 nos dois ambientes.
 
 ## Build e verificação
 

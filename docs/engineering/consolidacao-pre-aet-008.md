@@ -52,4 +52,4 @@ Fonte do experimento reproduzível em [execute-only.c](../../tests/differential/
 
 ## Caminho crítico
 
-AET-007 e a baseline M00 foram revalidadas. A consolidação está pronta para avaliação. AET-008 continua planejada, seguida pela prova de ABI da AET-009. A decisão sobre tradução de sinais segue na AET-017.
+AET-007 e a baseline M00 foram revalidadas. A direção da consolidação foi aprovada. O fechamento da [AET-008](../../tasks/008-importacao-elf.md) registra os resultados posteriores e a correção de ownership. A prova de ABI segue na AET-009. A decisão sobre tradução de sinais segue na AET-017.
