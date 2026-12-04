@@ -75,3 +75,6 @@ memory_remap	AET-015	linux-memory/remap.txt	-	linux-memory	-	-	equivalente	-	ret
 thread_set_tid_address	AET-016	linux-memory/tid_address.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
 memory_file_contract	AET-015	linux-memory/file.txt	pagina-arquivo	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
 thread_futex_lifecycle	AET-016	linux-memory/futex.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+resource_entropy	AET-067	linux-memory/entropy.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+scs_control	AET-091	elf-scs/build/libaether_scs_control.so	-	call	aether_scs_chain	5	equivalente	-	retorno:21	sim	nao
+scs_requires_x18	AET-091	elf-scs/build/libaether_scs.so	-	call	aether_scs_chain	5	conhecida	rejeitado~retorno:21@AET-091	retorno:21	nao	nao

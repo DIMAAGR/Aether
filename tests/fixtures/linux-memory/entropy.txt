@@ -1,0 +1,14 @@
+# AET-067. Contrato de acesso e preenchimento, sem registrar bytes aleatórios.
+buffer mmap 0 16384 3 0x22 -1 0
+permitido acessa @buffer 4
+fora acessa_fora @buffer 4
+modo_ruim acessa @buffer 8
+primeira rng @buffer 40 1
+segunda rng @buffer+64 40 0
+amostras entropia @buffer @buffer+64
+flags_ruins rng @buffer 40 8
+endereco_ruim rng 1 40 0
+vazio rng 0 0 0
+scheduler scheduler 0
+sched_erro scheduler -1
+libera munmap @buffer 16384

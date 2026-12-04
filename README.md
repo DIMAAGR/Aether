@@ -369,7 +369,7 @@ tests/verify.sh --android
 
 ## Roadmap
 
-M02 now verifies Linux file descriptor ownership, positioned reads and data mappings against Android. The thread probe verifies separate TIDs, futex wake and timeout, and clear-child-tid on exit. The Bionic worker still stops at `faccessat` (48). Executable file mappings, live linker protection changes, signals and the x18 gate remain open. [M02 delivery order](docs/roadmap/roadmap.md#ordem-de-entrega-do-m02) · [Thread evidence](tasks/016-sincronizacao-e-identidade.md)
+M02 now verifies Linux file descriptor ownership, positioned reads and data mappings against Android. The thread probe verifies separate TIDs, futex wake and timeout, and clear-child-tid on exit. The Bionic worker reaches `sigaltstack` (132) after obtaining entropy and creating the signal-stack guard page. The loader rejects the tested ShadowCallStack sequence. Executable file mappings, live linker protection changes, signal delivery and broader x18 validation remain open. [M02 delivery order](docs/roadmap/roadmap.md#ordem-de-entrega-do-m02) · [Thread evidence](tasks/016-sincronizacao-e-identidade.md)
 
 
 Aether follows an incremental roadmap, where each milestone establishes new compatibility contracts before expanding application support.

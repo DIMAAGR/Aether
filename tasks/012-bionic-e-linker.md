@@ -28,7 +28,9 @@ No Android, o trace completo do filho registrou, imediatamente após `execve`, `
 
 Uma ponte de syscalls Linux leva o bootstrap adiante num filho dedicado (`differential linux-worker`). Cada `svc` do linker auditado desvia para `_aether_linux_svc_bridge`, que preserva o quadro de 688 bytes e entrega x0..x8 a `subsystems::linux`. No M3, o linker executou `getpid` (172) e `gettid` (178), com o pid do filho, e parou na primeira syscall ainda não atendida, um `mmap` (222) anônimo de 16384 bytes. É a mesma sequência do trace Android. O filho encerra com status 3 e não executa a syscall pendente. Com a memória anônima da [AET-015](015-contratos-linux-memoria.md#resultado-parcial), o `mmap` passa e o filho para em `set_tid_address` (96), a syscall seguinte do trace Android.
 
-No estado atual, o prefixo também executa mmap anônimo de 16 KiB, set_tid_address e o gettid seguinte. O worker encerra ao alcançar faccessat (48). O diferencial exige tanto a observação LLDB do TLS quanto a execução separada do worker. [AET-015](015-contratos-linux-memoria.md) · [AET-016](016-sincronizacao-e-identidade.md)
+Na revisão 4d405a0, o prefixo executava mmap anônimo de 16 KiB, set_tid_address e o gettid seguinte. O worker encerrava ao alcançar faccessat (48). O diferencial exige tanto a observação LLDB do TLS quanto a execução separada do worker. [AET-015](015-contratos-linux-memoria.md) · [AET-016](016-sincronizacao-e-identidade.md)
+
+O prefixo atual também verifica o acesso à fonte de entropia, recebe 40 bytes de getrandom, consulta a classe de escalonamento e instala a guarda da pilha de sinal. A próxima syscall é sigaltstack (132), o mesmo limite da sequência Android após a guarda. O diferencial valida a sequência do worker e conserva a prova LLDB do TLS. [Recursos](067-system-probe-recursos.md) · [Sinais](017-sinais-e-contexto.md)
 
 ## Componentes da referência
 

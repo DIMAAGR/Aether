@@ -51,3 +51,39 @@ pub(crate) fn arguments() -> (i32, *const *const libc::c_char, *const *const lib
         )
     }
 }
+
+pub(crate) fn entropy(dst: &mut [u8]) -> std::io::Result<()> {
+    // SAFETY: o slice é exclusivo e o tamanho passado é o seu tamanho real.
+    if unsafe { libc::getentropy(dst.as_mut_ptr().cast(), dst.len()) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// Classe POSIX da thread corrente, sem expor os números do Darwin.
+pub(crate) fn scheduling() -> std::io::Result<Scheduling> {
+    let mut policy = 0;
+    let mut param = std::mem::MaybeUninit::<libc::sched_param>::uninit();
+    // SAFETY: pthread_self é válido nesta thread e as duas saídas estão vivas.
+    let rc = unsafe {
+        libc::pthread_getschedparam(libc::pthread_self(), &mut policy, param.as_mut_ptr())
+    };
+    if rc != 0 {
+        return Err(std::io::Error::from_raw_os_error(rc));
+    }
+    match policy {
+        libc::SCHED_OTHER => Ok(Scheduling::Other),
+        libc::SCHED_FIFO => Ok(Scheduling::Fifo),
+        libc::SCHED_RR => Ok(Scheduling::RoundRobin),
+        _ => Err(std::io::Error::other(
+            "classe de escalonamento desconhecida",
+        )),
+    }
+}
+
+pub(crate) enum Scheduling {
+    Other,
+    Fifo,
+    RoundRobin,
+}

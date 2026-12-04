@@ -88,6 +88,7 @@ pub(crate) struct ImagePage {
 pub(crate) enum ImagePurpose {
     ReadOnly,
     Code,
+    Stack,
     Data,
     Relro { sealed: bool },
 }
@@ -165,7 +166,7 @@ impl AddressSpace {
             _ => return Ok(-EACCES),
         };
         let allowed = self.image[pages.clone()].iter().all(|p| match p.purpose {
-            ImagePurpose::Code => false,
+            ImagePurpose::Code | ImagePurpose::Stack => false,
             ImagePurpose::ReadOnly | ImagePurpose::Relro { sealed: true } => {
                 protection == Protection::Read
             }

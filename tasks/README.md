@@ -45,7 +45,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-017 | [Validar sinais e retomada de contexto](017-sinais-e-contexto.md) | Planejada | [AET-014](014-tls-e-registros.md) |
 | AET-018 | [Inventariar syscalls exigidas pela primeira carga real](018-dependencias-de-syscall.md) | Planejada | [AET-012](012-bionic-e-linker.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md) |
 | AET-019 | [Provar o contrato de uma syscall direta necessária](019-syscall-direta.md) | Condicional | [AET-018](018-dependencias-de-syscall.md) |
-| AET-091 | [Preservar x18 e ShadowCallStack do convidado](091-x18-e-shadow-call-stack.md) | Planejada | [AET-014](014-tls-e-registros.md) |
+| AET-091 | [Preservar x18 e ShadowCallStack do convidado](091-x18-e-shadow-call-stack.md) | Em andamento | [AET-014](014-tls-e-registros.md) |
 
 ## APK, ART, JNI e JIT
 

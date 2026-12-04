@@ -111,6 +111,33 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                     format!("abre {}", outcome(result))
                 }
             }
+            ("acessa" | "acessa_fora", [buffer, mode]) => {
+                let path: &[u8] = if *op == "acessa" {
+                    b"/dev/urandom\0"
+                } else {
+                    b"/fora-do-perfil\0"
+                };
+                // SAFETY: o roteiro fornece um buffer anônimo RW, exclusivo.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(path.as_ptr(), *buffer as *mut u8, path.len());
+                }
+                let result = linux::syscall(48, [(-100i64) as u64, *buffer, *mode, 0, 0, 0])?;
+                last = result.min(0);
+                format!("acesso {}", outcome(result))
+            }
+            ("rng", [_, _, _]) | ("scheduler", [_]) => {
+                let result = linux::syscall(if *op == "rng" { 278 } else { 120 }, regs)?;
+                last = result.min(0);
+                format!("{op} {}", outcome(result))
+            }
+            ("entropia", [left, right]) => {
+                // SAFETY: a fixture aloca e preenche ambas as faixas antes da leitura.
+                let distinct = unsafe {
+                    std::slice::from_raw_parts(*left as *const u8, 40)
+                        != std::slice::from_raw_parts(*right as *const u8, 40)
+                };
+                format!("amostras distintas {distinct}")
+            }
             ("flags", [_, _]) => {
                 let result = linux::syscall(25, regs)?;
                 last = result.min(0);

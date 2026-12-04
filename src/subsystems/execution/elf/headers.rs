@@ -269,6 +269,25 @@ fn validate_load(
         return Err(unsupported(at("segmento gravável e executável viola W^X")));
     }
 
+    if flags.execute {
+        let start = segment.offset as usize;
+        let padding = ((4 - segment.vaddr % 4) % 4) as usize;
+        let segment_bytes = &bytes[start..start + segment.filesz as usize];
+        let code = segment_bytes.get(padding..).unwrap_or_default();
+        for (i, word) in code.chunks_exact(4).enumerate() {
+            // Par gerado pelo NDK para guardar/restaurar LR na pilha x18.
+            // A busca identifica esta forma. Outros usos do registrador
+            // ainda dependem de auditoria da imagem e prova de execução.
+            let opcode = u32::from_le_bytes(word.try_into().expect("palavra de 4 bytes"));
+            if matches!(opcode, 0xf800_865e | 0xf85f_8e5e) {
+                return Err(unsupported(at(&format!(
+                    "ShadowCallStack em {:#x} requer gate x18",
+                    segment.vaddr + (padding + i * 4) as u64
+                ))));
+            }
+        }
+    }
+
     if let Some(previous) = previous {
         if segment.vaddr < previous.vaddr {
             return Err(format_err(at("PT_LOAD fora de ordem crescente")));

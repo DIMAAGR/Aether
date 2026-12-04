@@ -49,6 +49,10 @@ impl Descriptors {
         Ok(())
     }
 
+    pub(super) fn has_path(&self, path: &[u8]) -> bool {
+        self.exports.contains_key(path)
+    }
+
     pub(super) fn open(&mut self, path: &[u8], flags: u32) -> Result<i64, super::Pending> {
         const SUPPORTED: u32 = O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW; // CLOEXEC, NOFOLLOW, LARGEFILE
         if flags & 3 == 1 || flags & 3 == 2 {

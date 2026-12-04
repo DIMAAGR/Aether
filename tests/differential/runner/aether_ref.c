@@ -388,6 +388,20 @@ static int memory_script(const char *path) {
                 values[count] = (uint64_t)r;
                 snprintf(out, LINE, "abre descritor");
             }
+        } else if ((strcmp(op, "acessa") == 0 || strcmp(op, "acessa_fora") == 0) && args == 2) {
+            const char *name = strcmp(op, "acessa") == 0 ? "/dev/urandom" : "/data/local/tmp/aether-diff/m02-nao-publicado";
+            r = syscall(__NR_faccessat, AT_FDCWD, name, a[1]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "acesso erro %d", errno);
+            else snprintf(out, LINE, "acesso %ld", r);
+        } else if ((strcmp(op, "rng") == 0 && args == 3) || (strcmp(op, "scheduler") == 0 && args == 1)) {
+            r = syscall(strcmp(op, "rng") == 0 ? __NR_getrandom : __NR_sched_getscheduler, a[0], a[1], a[2]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
+            else snprintf(out, LINE, "%s %ld", op, r);
+        } else if (strcmp(op, "entropia") == 0 && args == 2) {
+            int distinct = memcmp((const void *)(uintptr_t)a[0], (const void *)(uintptr_t)a[1], 40) != 0;
+            snprintf(out, LINE, "amostras distintas %s", distinct ? "true" : "false");
         } else if (strcmp(op, "flags") == 0 && args == 2) {
             r = syscall(__NR_fcntl, a[0], a[1], 0);
             last = r == -1 ? -errno : 0;

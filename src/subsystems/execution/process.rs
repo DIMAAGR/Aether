@@ -229,39 +229,50 @@ unsafe fn probe_impl(
     let entry = ld.base() + interp.entry;
     if profile == Profile::LinuxWorker {
         use crate::subsystems::linux::{ImagePage, ImagePurpose};
-        let relro = interp.relro.map(|r| r.page_range());
         let mut pages = Vec::new();
-        for segment in &interp.segments {
-            let (start, end) = segment.page_range();
-            let flags = segment.flags();
-            for offset in (start..end).step_by(PAGE_SIZE as usize) {
-                let purpose = if flags.execute {
-                    ImagePurpose::Code
-                } else if relro.is_some_and(|(lo, hi)| (lo..hi).contains(&offset)) {
-                    ImagePurpose::Relro { sealed: false }
-                } else if flags.write {
-                    ImagePurpose::Data
-                } else {
-                    ImagePurpose::ReadOnly
-                };
-                pages.push(ImagePage {
-                    address: ld.base() + offset as usize,
-                    purpose,
-                    bss: flags.write && offset >= segment.vaddr() + segment.filesz(),
-                });
+        for (image, base) in [(&main, app.base()), (&interp, ld.base())] {
+            let relro = image.relro.map(|r| r.page_range());
+            for segment in &image.segments {
+                let (start, end) = segment.page_range();
+                let flags = segment.flags();
+                for offset in (start..end).step_by(PAGE_SIZE as usize) {
+                    let purpose = if flags.execute {
+                        ImagePurpose::Code
+                    } else if relro.is_some_and(|(lo, hi)| (lo..hi).contains(&offset)) {
+                        ImagePurpose::Relro { sealed: false }
+                    } else if flags.write {
+                        ImagePurpose::Data
+                    } else {
+                        ImagePurpose::ReadOnly
+                    };
+                    pages.push(ImagePage {
+                        address: base + offset as usize,
+                        purpose,
+                        bss: flags.write && offset >= segment.vaddr() + segment.filesz(),
+                    });
+                }
             }
         }
-        // SAFETY: derivadas dos PT_LOAD publicados. O filho não retorna após
-        // entregar o controle e mantém a reserva do linker pelo resto da sessão.
-        unsafe { crate::subsystems::linux::publish_image(pages)? };
+        let page = PAGE_SIZE as usize;
+        pages.extend((1..5).map(|index| ImagePage {
+            address: stack.base() + index * page,
+            purpose: ImagePurpose::Stack,
+            bss: false,
+        }));
+        pages.sort_unstable_by_key(|p| p.address);
         out.flush()?;
-        return crate::subsystems::linux::run_thread(|| crate::platform::thread_pointer::in_session(|| {
-            // SAFETY: ELF aprovado, SVC fechados, SP convidado e reservas vivas.
-            // _start do linker não retorna pelo ABI de chamada Darwin.
-            unsafe {
-                std::arch::asm!("mov sp,{s}", "br {e}", s=in(reg)sp,e=in(reg)entry,options(noreturn))
-            }
-        })).map_err(Into::into);
+        return crate::subsystems::linux::run_thread(|| {
+            crate::platform::thread_pointer::in_session(|| {
+                // SAFETY: PT_LOAD e pilha publicados, fora guardas e stubs.
+                // Não há saída que libere as reservas depois da publicação.
+                unsafe { crate::subsystems::linux::publish_image(pages)? };
+                // SAFETY: ELF aprovado, SVC fechados, SP convidado e reservas vivas.
+                // _start do linker não retorna pelo ABI de chamada Darwin.
+                unsafe {
+                    std::arch::asm!("mov sp,{s}", "br {e}", s=in(reg)sp,e=in(reg)entry,options(noreturn))
+                }
+            })
+        })?;
     }
     let result = if cooperative {
         // SAFETY: contrato documentado acima; as três reservas ficam vivas.

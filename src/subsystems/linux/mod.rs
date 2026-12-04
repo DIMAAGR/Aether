@@ -53,9 +53,12 @@ pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Resul
         .publish(path, file)
 }
 
-fn openat(args: [u64; 6]) -> Result<i64, Pending> {
+fn with_path(
+    at: usize,
+    dir: i32,
+    use_path: impl FnOnce(&[u8]) -> Result<i64, Pending>,
+) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    let at = args[1] as usize;
     let mut name = Vec::new();
     // PATH_MAX do Linux. Cada bloco fica em uma única página e a leitura
     // termina no primeiro NUL, inclusive no último byte de uma página.
@@ -71,19 +74,86 @@ fn openat(args: [u64; 6]) -> Result<i64, Pending> {
         }
         if let Some(n) = block.iter().position(|&b| b == 0) {
             name.extend_from_slice(&block[..n]);
-            if name.first() != Some(&b'/') && args[0] as i32 != -100 {
+            if name.first() != Some(&b'/') && dir != -100 {
                 return Err(Pending(
-                    "openat relativo a descritor de diretório fora do perfil",
+                    "caminho relativo a descritor de diretório fora do perfil",
                 ));
             }
-            return FILES
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .open(&name, args[2] as u32);
+            return use_path(&name);
         }
         name.extend_from_slice(block);
     }
     Ok(-36)
+}
+
+fn openat(args: [u64; 6]) -> Result<i64, Pending> {
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open(name, args[2] as u32)
+    })
+}
+
+fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
+    let mode = args[2] as u32;
+    if mode & !7 != 0 {
+        return Ok(-22);
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        // O dispositivo virtual corresponde ao gerador que atende getrandom.
+        let exists = name == b"/dev/urandom"
+            || FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .has_path(name);
+        if !exists {
+            return Ok(-2);
+        }
+        Ok(if mode & 3 == 0 { 0 } else { -13 })
+    })
+}
+
+fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
+    let [at, len, flags, ..] = args;
+    if flags & !7 != 0 || flags & 6 == 6 {
+        return Ok(-22);
+    }
+    if flags & !1 != 0 || len > 256 {
+        return Err(Pending("getrandom fora do perfil"));
+    }
+    if len == 0 {
+        return Ok(0);
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let at = at as usize;
+    let mut bytes = [0u8; 256];
+    let bytes = &mut bytes[..len as usize];
+    if !space.accessible(at, bytes.len(), true)? {
+        return Ok(-14);
+    }
+    process::entropy(bytes).map_err(|_| Pending("entropia do host indisponível"))?;
+    // SAFETY: faixa RW do convidado, mantida pelo lock durante a cópia.
+    if !unsafe { copy::write(at, bytes) } {
+        return Ok(-14);
+    }
+    Ok(len as i64)
+}
+
+fn scheduler(tid: i32) -> Result<i64, Pending> {
+    if tid < 0 {
+        return Ok(-22);
+    }
+    if tid != 0 && i64::from(tid) != threads::tid()? {
+        return Err(Pending("sched_getscheduler para outra thread"));
+    }
+    Ok(
+        match process::scheduling().map_err(|_| Pending("classe de escalonamento indisponível"))? {
+            process::Scheduling::Other => 0,
+            process::Scheduling::Fifo => 1,
+            process::Scheduling::RoundRobin => 2,
+        },
+    )
 }
 
 fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
@@ -177,10 +247,13 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         GETPID => Ok(i64::from(process::pid())),
         GETTID => threads::tid(),
         98 => threads::futex(args),
+        120 => scheduler(args[0] as i32),
+        278 => getrandom(args),
         25 => FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .fcntl(args[0] as i32, args[1] as u32),
+        48 => faccessat(args),
         56 => openat(args),
         57 => Ok(FILES
             .lock()

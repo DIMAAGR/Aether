@@ -651,6 +651,7 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
         if aether.outcome == Outcome::Rejected {
             let reason = match case.id.as_str() {
                 "segment_no_read" => "segmento sem leitura",
+                "scs_requires_x18" => "requer gate x18",
                 "relro_in_text" => "fora de um PT_LOAD gravável",
                 "reloc_target_text" => "sem escrita",
                 _ => {

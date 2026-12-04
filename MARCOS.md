@@ -48,7 +48,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Em andamento | — |
 | [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Concluída | — |
 | [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | — |
-| [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Planejada | — |
+| [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Em andamento | — |
 | [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Em andamento | — |
 
 ## M03 · Managed Runtime · 0%

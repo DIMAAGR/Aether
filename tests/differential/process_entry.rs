@@ -152,8 +152,7 @@ pub(super) fn observe_bootstrap(pie: &Path, observation: &mut Observation) {
     }
 }
 
-const LINUX_PREFIX: &str =
-    "BOOTSTRAP_LINUX getpid=gettid=set_tid_address=gettid mmap_16k=ok pendente=48";
+const LINUX_PREFIX: &str = "BOOTSTRAP_LINUX getpid=gettid=set_tid_address=gettid mmap_16k=ok getrandom=40 guarda=ok pendente=132";
 
 pub(super) fn observe_linux_worker(pie: &Path, observation: &mut Observation) {
     let Ok(driver) = std::env::current_exe() else {
@@ -183,7 +182,22 @@ pub(super) fn observe_linux_worker(pie: &Path, observation: &mut Observation) {
 }
 
 fn observed_linux_prefix(records: &[&str]) -> bool {
-    let [pid, tid, map, registered, tid_after, pending] = records else {
+    let [
+        pid,
+        tid,
+        map,
+        registered,
+        tid_after,
+        access,
+        entropy,
+        pool,
+        name,
+        scheduler,
+        stack,
+        guard,
+        pending,
+    ] = records
+    else {
         return false;
     };
     let number = |line: &str, prefix: &str| {
@@ -202,7 +216,14 @@ fn observed_linux_prefix(records: &[&str]) -> bool {
         && map.is_some_and(|addr| {
             addr > 0 && addr <= i64::MAX as u64 && addr % aether::linux::PAGE_SIZE as u64 == 0
         })
-        && pending.starts_with("linux: syscall pendente nr=48 args=")
+        && *access == "linux: nr=48 retorno=0x0"
+        && *entropy == "linux: nr=278 retorno=0x28"
+        && number(pool, "linux: nr=222 retorno=0x").is_some_and(|v| v > 0 && v <= i64::MAX as u64)
+        && *name == "linux: nr=167 retorno=0x0"
+        && *scheduler == "linux: nr=120 retorno=0x0"
+        && number(stack, "linux: nr=222 retorno=0x").is_some_and(|v| v > 0 && v <= i64::MAX as u64)
+        && *guard == "linux: nr=226 retorno=0x0"
+        && pending.starts_with("linux: syscall pendente nr=132 args=")
 }
 
 pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) -> (Class, String) {
@@ -283,7 +304,7 @@ pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) ->
         {
             return (
                 Class::Known,
-                "AET-016: bootstrap pendente em faccessat (48)".into(),
+                "AET-017: bootstrap pendente em sigaltstack (132)".into(),
             );
         }
     } else if mac.outcome == android.outcome {

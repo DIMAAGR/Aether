@@ -1,6 +1,6 @@
 # AET-091 — Preservar x18 e ShadowCallStack do convidado
 
-**Estado** — Planejada. Possível bloqueio do bootstrap Bionic para código instrumentado com ShadowCallStack. Ver o [gate](#gate-do-bootstrap-bionic).  
+**Estado** — Em andamento. O gate já recusa o par SCS emitido pelo NDK na fixture. Possível bloqueio do bootstrap Bionic para código instrumentado com ShadowCallStack. Ver o [gate](#gate-do-bootstrap-bionic).  
 **Dependências** — [AET-014](014-tls-e-registros.md). Coordena com [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-037](037-perfil-runner-macos.md) e a ponte de syscalls em desenvolvimento.
 
 **Risco** — [R12](../docs/research/registro.md#riscos). **Decisão relacionada** — [ADR 011](../docs/decisions/decisoes.md#adr-011--ponteiro-de-thread-android-no-backend-macos).
@@ -128,3 +128,7 @@ Pelo princípio de mínimo privilégio, o entitlement pertence apenas ao process
 - Se o modo for adotado: a política de sinais está testada, o custo por ponte foi medido e o entitlement está restrito ao runner. O comportamento em versões sem suporte está demonstrado.
 - O perfil de assinatura distribuído foi testado ou está registrado como pendente no R12 e na Q04.
 - A matriz, o grafo, o R12, a ADR 011 e o README estão atualizados, e a baseline do M00 foi verificada.
+
+## Resultado parcial do gate
+
+O NDK r28c emite dois pares de gravação e recuperação de LR via x18 na cadeia aninhada. A admissão detecta as palavras ARM64 auditadas em PT_LOAD executáveis e rejeita a imagem antes do mapeamento. O Android retorna 21 com o ELF instrumentado. O controle sem SCS retorna 21 em ambos. Os hashes dos dois ELF são conferidos no build e na suíte. A recusa é uma diferença conhecida e não entra no escopo suportado. Preservação de x18 nas pontes, sinais, concorrência e demais casos SCS seguem em aberto. [Fixture](../tests/fixtures/elf-scs)
