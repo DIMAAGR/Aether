@@ -32,3 +32,5 @@ Medianas de sete amostras em release. A carga inclui a conferência do perfil, p
 | Leitura isolada | 0.32 ns | 14.27 ns |
 | Par leitura e escrita | 0.32 ns | 28.14 ns |
 | Janela com callback | 2.90 ns | 132.60 ns |
+
+A otimização desse custo é a tarefa técnica [AET-090](090-otimizacao-tls.md). A ponte atual continua sendo a baseline funcional até lá.
