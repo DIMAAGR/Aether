@@ -41,4 +41,6 @@ BIN/LNX · TLS inicial observado em duas threads. No linker real, o observador c
 
 BIN/LNX · Na AET-090, o stub da convenção TLV passou a ser a estratégia de produção. A janela de duas threads e o prefixo real do linker repetiram as observações da AET-014, e o custo por leitura caiu de 11.9 ns para 1.95 ns. [AET-090](../../tasks/090-otimizacao-tls.md#resultados)
 
+BIN · `DT_INIT_ARRAY` e `DT_FINI_ARRAY` com uma dependência folha. Ordem dos inicializadores, argumentos do processo, finalizadores em ordem inversa e liberação equivalentes ao Android 15. A dependência ausente é recusada sem inicialização. `DT_INIT`, `DT_FINI` e `DT_PREINIT_ARRAY` continuam recusados. [AET-068](../../tasks/068-ciclo-de-bibliotecas-elf.md)
+
 BIN/LNX · x18 do convidado não preservado. Código com ShadowCallStack diverge: `SIGSEGV` no Aether contra `42` no Android, numa comparação exploratória. A imagem de referência não contém código SCS. [AET-091](../../tasks/091-x18-e-shadow-call-stack.md)

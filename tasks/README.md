@@ -168,7 +168,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | AET-065 | [Executar o Native Probe com retorno 42](065-native-probe-42.md) | Concluída | [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md) |
 | AET-066 | [Extrair e executar o Native Probe a partir de um APK](066-native-probe-apk.md) | Concluída | [AET-065](065-native-probe-42.md), [AET-020](020-inventario-apk.md) |
 | AET-067 | [Comparar recursos e ambiente com o System Probe](067-system-probe-recursos.md) | Planejada | [AET-012](012-bionic-e-linker.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md) |
-| AET-068 | [Validar inicialização e finalização de bibliotecas ELF](068-ciclo-de-bibliotecas-elf.md) | Condicional | [AET-008](008-importacao-elf.md) |
+| AET-068 | [Validar inicialização e finalização de bibliotecas ELF](068-ciclo-de-bibliotecas-elf.md) | Concluída | [AET-008](008-importacao-elf.md) |
 | AET-069 | [Preparar o Visual Probe em Kotlin](069-fixture-visual-probe.md) | Planejada | [AET-031](031-activity-headless.md) |
 | AET-070 | [Validar fluxos de aplicativos Android reais](070-compatibilidade-apps-reais.md) | Condicional | [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md), [AET-062](062-admissao-apks-terceiros.md) |
 

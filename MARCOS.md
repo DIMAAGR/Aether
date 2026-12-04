@@ -4,13 +4,13 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M01 · Native Compatibility** — 83% (5 de 6 tarefas)
+**Marco atual: M02 · System Compatibility** — 0% (0 de 6 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
-| **M01 · Native Compatibility** ← atual | `█████████████████░░░` 83% | 5 de 6 |
-| M02 · System Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
+| M01 · Native Compatibility | `████████████████████` 100% | 6 de 6 |
+| **M02 · System Compatibility** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
 | M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% | 1 de 4 |
@@ -29,7 +29,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-065](tasks/065-native-probe-42.md) · Executar o Native Probe com retorno 42 | Concluída | — |
 | [AET-066](tasks/066-native-probe-apk.md) · Extrair e executar o Native Probe a partir de um APK | Concluída | — |
 
-## M01 · Native Compatibility · 83%
+## M01 · Native Compatibility · 100%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-008](tasks/008-importacao-elf.md) · Resolver a primeira importação ELF | Concluída | — |
 | [AET-009](tasks/009-abi-arm64.md) · Exercitar a fronteira ABI Android e Darwin | Concluída | — |
 | [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Concluída | — |
-| [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · Validar inicialização e finalização de bibliotecas ELF | Condicional | — |
+| [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · Validar inicialização e finalização de bibliotecas ELF | Concluída | — |
 
 ## M02 · System Compatibility · 0%
 
