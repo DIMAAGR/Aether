@@ -17,6 +17,19 @@
 | JDWP e depuração nativa | Provar separadamente um breakpoint Java/Kotlin em app depurável e um breakpoint C/C++ com símbolos da fixture. Medir efeito do backend e da assinatura do runner. JDWP e Dart VM Service são serviços distintos. |
 | Ferramentas e automação | Validar profiling CPU/GPU/memória, Network Inspector, perfis de resolução/densidade e testes headless/reset conforme o app e a ferramenta exigirem. Tratar cada integração como novo contrato de compatibilidade. |
 
+## Reaproveitamento do ADB upstream
+
+**Confirmado em fonte.** O ADB tem três partes: o cliente, o servidor que roda no host e o daemon `adbd` no dispositivo. O servidor encontra emuladores varrendo as portas ímpares de 5555 a 5585 e aceita dispositivos por TCP com `adb connect` e, na depuração sem fio, por mDNS. O código do cliente, do servidor e do `adbd` está no AOSP em `packages/modules/adb`. [ADB](https://developer.android.com/tools/adb) · [Código-fonte](https://android.googlesource.com/platform/packages/modules/adb/)
+
+**Hipóteses, a confirmar na [AET-084](../../tasks/084-inventario-adb-flutter.md).**
+
+- O cliente e o servidor ADB do SDK são usados sem modificação. O Aether só atende ao lado do dispositivo.
+- O lado do dispositivo pode ser o `adbd` upstream dentro da sessão ou um endpoint próprio restrito ao subconjunto inventariado. A primeira opção preserva o protocolo e a autorização por chave. A segunda só se justifica se o `adbd` exigir contratos que a sessão ainda não oferece. A escolha é a questão Q10 de [Aplicativos](../architecture/aplicativos.md#9-questões-abertas).
+- A descoberta por porta de emulador, por `adb connect` ou por mDNS muda o identificador que aparece em `adb devices` e `flutter devices`. O inventário registra qual delas o Flutter Tools aceita sem configuração.
+- `pm`, `am` e `cmd` dependem de serviços do framework. O subconjunto exigido entra na [AET-085](../../tasks/085-comandos-de-shell.md), depois da Activity headless.
+
+A instalação por ADB usa a mesma validação e o mesmo caminho de instalação da CLI, num ambiente descartável, reutilizável ou persistente ([AET-082](../../tasks/082-ambientes-de-execucao.md)). A autorização do modo Developer é a da [AET-083](../../tasks/083-politica-de-modos.md). [Aplicativos e modos de uso](../architecture/aplicativos.md) · [ADR 010](../decisions/decisoes.md#adr-010--modos-de-uso-sobre-um-único-runtime)
+
 **Fronteira de segurança.** Depuração entra por opção explícita, com sessão autorizada e escopo de app. Transporte, logs, encaminhamento e comandos precisam respeitar a identidade do cliente e as restrições de filesystem e rede do host. Testar negação entre sessões e limpeza de portas e recursos ao sair. Preferir uma interface de diagnóstico estreita antes de qualquer shell genérico. [Modelo de segurança e recursos](../engineering/engenharia.md#segurança-e-recursos)
 
 **Questões abertas.** Qual subconjunto de ADB sustenta instalação e depuração com operações restritas? Quais requisitos de JIT, assinatura, gráficos e JNI do Flutter debug são representáveis no Mac? Quais ferramentas exigem APIs de sistema, suporte a profiling ou SDKs Android adicionais? O teste de um fluxo estabelece compatibilidade com aquele perfil e aquela versão da ferramenta. [Roadmap](../roadmap/roadmap.md)

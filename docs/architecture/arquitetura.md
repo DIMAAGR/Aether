@@ -62,7 +62,7 @@ tests/
 | Subsistemas | `execution`, `linux`, `android`, `graphics`, `devices` e `environment` aparecem conforme o roadmap demanda comportamento. Cada subsistema é dono de suas regras, tipos, contratos, erros e constantes. |
 | Plataforma | Operações do hospedeiro por capacidade. Detalhes Darwin e, no futuro, Windows ficam em seus backends. Criar uma interface onde houver uma fronteira real de teste ou de implementação. |
 | Código compartilhado | Ferramentas genéricas reutilizáveis, independentes de núcleo, subsistemas e plataforma. |
-| Pontos de entrada | CLI e runner compõem módulos. Daemon e launcher são possibilidades futuras. Uma divisão em `apps/` ou crates precisa justificar build, distribuição ou independência de consumidores. |
+| Pontos de entrada | CLI e runner compõem módulos. O Aether.app, o endpoint para ferramentas (ADB) e os launchers `.app` são interfaces planejadas sobre a mesma composição ([Aplicativos](aplicativos.md)). Daemon e launcher Flutter são possibilidades futuras. Uma divisão em `apps/` ou crates precisa justificar build, distribuição ou independência de consumidores. |
 
 O executável chama a biblioteca. O supervisor em `core/app` gerencia o processo filho e o runner em `execution` coordena a carga e a chamada nesse processo. Quando o ELF vem de um APK, `core/app/probe` compõe a extração em `android::package` com o runner, e `execution` continua sem depender de `android`. O loader usa `platform::memory`, que seleciona o backend macOS em tempo de compilação. Quando houver importações, sua resolução usará uma fronteira fornecida na composição. Os subsistemas Android e Linux usarão as interfaces de execução, gráficos ou plataforma conforme os contratos exigirem. Dependências devem ser explícitas e acíclicas. Um contrato comum fica com seu consumidor ou com uma fronteira de responsabilidade definida. [Regras de organização](../../RULES.md) · [Revisão da execução nativa](../engineering/revisao-execucao.md)
 
@@ -93,6 +93,8 @@ Depois de medir a primeira sessão, avaliar inicialização no primeiro uso, map
 ### Integração com outras ferramentas
 
 **Proposta.** Manter a CLI como primeiro ponto de composição e automação. Extrair uma interface estável de ciclo de vida e eventos quando ferramentas externas tiverem um fluxo real a integrar. Uma API ou um transporte ADB futuro deve usar o mesmo caminho de autorização, execução e limpeza da CLI. [Ferramentas Android](../research/ferramentas-android.md)
+
+**Decisão aprovada.** Os modos Consumer, Developer e Automation são interfaces sobre um único runtime. O container `.aet`, o instalador, a integração com o Finder e o ADB não são dependências da sessão. A integração com o host fica em `platform`, e a instalação e a execução ficam em `subsystems` e `core/app`. [Aplicativos e modos de uso](aplicativos.md) · [ADR 009](../decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host) · [ADR 010](../decisions/decisoes.md#adr-010--modos-de-uso-sobre-um-único-runtime)
 
 Ao ganhar janela, o app continua sendo aberto pela CLI. Um backend no host apresenta a saída gráfica e envia eventos de entrada de volta à sessão. A execução headless continua sendo necessária para testes e para cargas sem exibição. O isolamento obtido com processo filho é de falhas. A restrição de acesso a arquivos e outros recursos depende de um mecanismo imposto pelo host e validado separadamente. [ADR 003](../decisions/decisoes.md#adr-003--cli-supervisora-e-runner-em-processo-filho) · [Modelo de segurança](../engineering/engenharia.md#segurança-e-recursos)
 

@@ -108,3 +108,55 @@ A [viabilidade](../research/viabilidade.md) reúne evidências externas e hipót
 **Consequências.** Novas capacidades começam como tipos e funções concretas com dono claro. Registro, roteamento, ciclo de vida compartilhado e política entram somente quando cumprem os oito critérios. A diferença entre capacidades globais, por processo, por sessão e adquiridas sob demanda passa a orientar o modelo de posse, conforme essas capacidades surgirem.
 
 **Revisão.** Revisar quando a primeira sessão ou o primeiro serviço com ciclo de vida próprio existir, ou se uma medição mostrar que resolução repetida ou despacho estático limita o desempenho. Mudar os critérios exige um novo registro neste documento.
+
+## ADR 009 — Container de aplicativo AET e integração com o host
+
+**Estado** — Decisão aprovada quanto aos elementos e responsabilidades, em 4 de dezembro de 2026. Layout, schema e detalhes de integração em proposta. Questões abertas em [Aplicativos](../architecture/aplicativos.md#9-questões-abertas).
+
+**Decisão e motivo.** O Aether guarda apps instalados em um container próprio, `.aet`, separado de quatro outros elementos:
+
+- o APK original, preservado sem alterações;
+- o ambiente de dados;
+- o launcher nativo `.app`, opcional e só de integração;
+- o runtime compartilhado, que não é duplicado por app.
+
+O formato lógico do container é independente de plataforma. No macOS, o `.aet` é um diretório apresentado como pacote pelo Finder. O Aether.app declara os tipos `.aet` (exportado) e `.apk` (importado) e recebe os eventos de abertura. Duplo clique em `.apk` abre a confirmação de instalação, e duplo clique em `.aet` executa o app sem depender de launcher. A integração com o host fica em `platform`, e a instalação e a execução ficam com `core/app` e os subsistemas. O motivo é oferecer uma experiência nativa sem recompilar apps, sem duplicar o runtime e sem acoplar o formato a um sistema operacional.
+
+**Alternativas.**
+
+- **Executar o APK a cada abertura, sem instalação:** não guarda dados, identidade nem validação reaproveitável. Continua disponível como ambiente descartável.
+- **Um `.app` por aplicativo com o runtime embutido:** duplica o runtime e prende o formato ao macOS.
+- **Container em arquivo único:** facilita mover e exportar, mas dificulta a atualização atômica e o acesso aos dados. É candidato para a exportação e para o Windows.
+- **Árvore compartilhada no estilo `/data/app` e `/data/data`:** fica mais próxima do Android, mas não é portátil por app.
+
+**Consequências.** Surge uma camada de ambiente com container, índice, transações e migrações, e o app ganha identidade estável (`instance_id`) além do pacote e do signatário. A execução de APKs de terceiros continua condicionada à admissão ([AET-062](../../tasks/062-admissao-apks-terceiros.md)). Nada disso entra antes de M05 ter um app executando, salvo especificação, assinatura e política, que não dependem do runtime.
+
+**Revisão.** Revisar o layout quando a primeira instalação real ([AET-074](../../tasks/074-instalacao-aet.md)) ou o perfil Windows mostrarem limitações. Uma mudança do schema maior exige migração ([AET-081](../../tasks/081-migracao-aet.md)).
+
+## ADR 010 — Modos de uso sobre um único runtime
+
+**Estado** — Decisão aprovada em 4 de dezembro de 2026. Integração com ADB e Flutter em hipótese, dependente das provas do M10.
+
+**Decisão e motivo.** O Aether atende três modos de uso:
+
+- **Consumer:** instalador, Finder, `.aet` e `.app`;
+- **Developer:** ADB, Flutter Tools, IDEs, hot reload e DevTools, como alternativa potencial ao emulador Android;
+- **Automation:** CLI, execução headless, ambientes descartáveis, resultados estruturados e CI/CD.
+
+Os três consomem as mesmas capacidades: um gerenciamento de aplicativos em `core/app` sobre um único runtime. O runtime não depende de interface gráfica, Finder, Launch Services, launchers nem container persistente. Uma sessão precisa de pacotes, de um ambiente (descartável, reutilizável ou persistente) e de uma decisão de autorização.
+
+Ferramentas Android existentes são atendidas sem modificar o Flutter SDK nem os projetos. Componentes upstream do ADB são reaproveitados antes de implementar protocolos próprios. Os modos Developer e Automation têm políticas próprias de autorização de deployment, sem desligar a verificação de assinatura nem o isolamento do host. Afirmações de desempenho exigem benchmarks reproduzíveis contra o Android Emulator e um dispositivo.
+
+**Alternativas.**
+
+- **Um runtime por modo:** triplica manutenção e diverge em comportamento.
+- **Modo Developer como plugin do Flutter SDK:** exige modificar as ferramentas e não atende Android Studio nem ADB.
+- **ADB reimplementado do zero:** custa mais e diverge do protocolo real. Fica como alternativa caso o upstream não seja hospedável.
+
+**Consequências.**
+
+- Pontos de entrada e políticas variam por modo; o runtime não.
+- O primeiro app roda em ambiente descartável, e a instalação persistente é uma camada adicional.
+- O planejamento ganha os marcos M09 · Application Management e M10 · Developer Workflow, que reúnem tarefas existentes e novas.
+
+**Revisão.** Revisar após o inventário das operações ADB e Flutter ([AET-084](../../tasks/084-inventario-adb-flutter.md)) e a primeira medição do ciclo de desenvolvimento ([AET-088](../../tasks/088-bench-ciclo-dev.md)).

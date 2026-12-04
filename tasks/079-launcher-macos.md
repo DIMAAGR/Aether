@@ -1,0 +1,51 @@
+# AET-079 — Gerar um launcher .app opcional para um app instalado
+
+**Estado** — Planejada.  
+**Dependências** — [AET-078](078-abertura-aet.md), [AET-033](033-entrada-e-foco.md).  
+**Marco** — [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais)
+
+## Objetivo
+
+Gerar, sob pedido, um `.app` que inicia o app instalado com nome, ícone e identidade próprios no Finder, Dock, Spotlight e Launchpad.
+
+## Contexto
+
+O launcher é integração, não execução ([ADR 009](../docs/decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host)). As hipóteses de identificador, assinatura e Dock estão em [Aplicativos §5](../docs/architecture/aplicativos.md#5-integração-com-o-macos).
+
+## Escopo
+
+- **Info.plist:** identificador derivado do pacote, nome, versão e `instance_id`.
+- **Stub:** localiza o Aether pelo identificador de bundle e o container pelo índice, com o caminho só como dica.
+- **Ícone:** convertido do app.
+- **Assinatura ad-hoc local.**
+- **Ciclo de vida:** regenerado na atualização e removido na desinstalação.
+- **Opção no instalador.**
+- **Decisão do processo dono da janela (Q7).**
+
+## Fora de escopo
+
+Distribuição do launcher, notarização e catálogo.
+
+## Critérios de aceitação
+
+- [ ] O duplo clique no launcher abre a janela do app, e o Dock mostra o nome e o ícone do app, não os do Aether.
+- [ ] Apagar o launcher não afeta o container nem a execução por `.aet`.
+- [ ] Um launcher com container ausente mostra o erro e a ação de reinstalar.
+- [ ] O launcher continua funcionando depois que o Aether.app é movido de pasta (localização por identificador).
+- [ ] `codesign --verify` passa no launcher gerado, e `mdfind` o encontra depois da indexação.
+
+## Estratégia de testes
+
+Geração em diretório temporário, `codesign` e `plutil` automatizados. Dock e Spotlight por roteiro manual com evidência.
+
+## Riscos
+
+Identidade de processo e Dock. Selo de assinatura. Ícones adaptativos e vetoriais (Q8).
+
+## Limitações
+
+Ícone com fallback quando o recurso não for convertível.
+
+## Referências
+
+[Aplicativos e modos de uso](../docs/architecture/aplicativos.md) · [AET-032](032-superficie-2d-macos.md)

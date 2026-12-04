@@ -1,0 +1,50 @@
+# AET-074 — Instalar, listar e remover um APK próprio em container AET
+
+**Estado** — Planejada.  
+**Dependências** — [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md).  
+**Marco** — [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais)
+
+## Objetivo
+
+Criar `aether install`, `aether list` e `aether uninstall` sobre containers AET, com instalação transacional e recuperação.
+
+## Contexto
+
+O mesmo fluxo atende o instalador gráfico ([AET-077](077-tipos-e-instalador-macos.md)), a CLI e, depois, o `adb install` ([AET-048](048-instalacao-adb.md)). A instalação não executa código do app.
+
+## Escopo
+
+- **Confirmação na CLI:** identidade, versão, signatário, ABIs e compatibilidade conhecida. `--yes` serve para automação autorizada.
+- **Transação:** preparação dentro da área do Aether, verificação e confirmação atômica.
+- **Índice de instalados:** um índice do domínio, consultado por `list`.
+- **Remoção:** apaga o container, o launcher, se houver, e a entrada do índice. Recusa enquanto houver sessão com a trava.
+- **Local padrão dos containers:** decidir e registrar (questão Q1). Os testes usam uma raiz configurável.
+- **APK de terceiro:** é instalado com a execução marcada como bloqueada até a [AET-062](062-admissao-apks-terceiros.md).
+
+## Fora de escopo
+
+Atualização ([AET-075](075-atualizacao-aet.md)), execução ([AET-076](076-execucao-instalada.md)), interface gráfica e splits além de um APK base, salvo se a fixture os exigir.
+
+## Critérios de aceitação
+
+- [ ] Instalar, listar e remover a fixture assinada deixa o índice e o disco no estado esperado.
+- [ ] Interromper a instalação em cada etapa (injeção de falha e `SIGKILL`) não deixa container visível, e a próxima operação limpa a preparação.
+- [ ] Disco cheio ou falta de permissão terminam sem container parcial e com diagnóstico.
+- [ ] Instalar um pacote já instalado é recusado e indica a atualização. Remover com a trava ocupada é recusado.
+- [ ] Nenhum processo de app é iniciado durante a instalação.
+
+## Estratégia de testes
+
+Integração da CLI com raiz temporária. Um ponto de injeção de falha por etapa, disponível só em testes. Comparação do container com a especificação da [AET-072](072-especificacao-aet.md).
+
+## Riscos
+
+Atomicidade depende do sistema de arquivos. Concorrência entre dois instaladores.
+
+## Limitações
+
+Política de confiança mínima até a [AET-083](083-politica-de-modos.md).
+
+## Referências
+
+[Aplicativos e modos de uso](../docs/architecture/aplicativos.md)

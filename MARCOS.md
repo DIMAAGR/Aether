@@ -17,6 +17,8 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
+| M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 11 |
+| M10 · Developer Workflow | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 12 |
 
 ## M00 · Native Execution · 100%
 
@@ -90,5 +92,38 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-045](tasks/045-expansao-apks-proprios.md) · Ampliar o conjunto de APKs de referência | Condicional | [AET-033](tasks/033-entrada-e-foco.md), [AET-041](tasks/041-conformance-upstream.md) |
-| [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Condicional | [AET-021](tasks/021-diagnostico-doctor.md), [AET-040](tasks/040-perfis-e-limites.md), [AET-045](tasks/045-expansao-apks-proprios.md) |
+| [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Condicional | [AET-021](tasks/021-diagnostico-doctor.md), [AET-040](tasks/040-perfis-e-limites.md), [AET-045](tasks/045-expansao-apks-proprios.md), [AET-073](tasks/073-assinatura-apk.md), [AET-083](tasks/083-politica-de-modos.md) |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
+
+## M09 · Application Management · 0%
+
+| Tarefa | Estado | Dependências ainda abertas |
+| --- | --- | --- |
+| [AET-072](tasks/072-especificacao-aet.md) · Especificar o container AET v1 | Planejada | — |
+| [AET-073](tasks/073-assinatura-apk.md) · Verificar a assinatura de um APK e extrair a identidade do signatário | Planejada | — |
+| [AET-074](tasks/074-instalacao-aet.md) · Instalar, listar e remover um APK próprio em container AET | Planejada | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md) |
+| [AET-075](tasks/075-atualizacao-aet.md) · Atualizar um app instalado de forma atômica | Planejada | [AET-074](tasks/074-instalacao-aet.md) |
+| [AET-082](tasks/082-ambientes-de-execucao.md) · Compor ambientes descartáveis, reutilizáveis e persistentes | Planejada | [AET-030](tasks/030-inicializacao-sessao.md) |
+| [AET-083](tasks/083-politica-de-modos.md) · Definir a política de autorização por modo de uso | Planejada | [AET-073](tasks/073-assinatura-apk.md) |
+| [AET-076](tasks/076-execucao-instalada.md) · Executar um app instalado a partir do container | Planejada | [AET-074](tasks/074-instalacao-aet.md), [AET-082](tasks/082-ambientes-de-execucao.md), [AET-083](tasks/083-politica-de-modos.md), [AET-031](tasks/031-activity-headless.md) |
+| [AET-077](tasks/077-tipos-e-instalador-macos.md) · Associar .apk e .aet ao Aether no macOS e confirmar instalações | Planejada | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md), [AET-074](tasks/074-instalacao-aet.md) |
+| [AET-078](tasks/078-abertura-aet.md) · Executar um .aet por duplo clique | Planejada | [AET-076](tasks/076-execucao-instalada.md), [AET-077](tasks/077-tipos-e-instalador-macos.md) |
+| [AET-079](tasks/079-launcher-macos.md) · Gerar um launcher .app opcional para um app instalado | Planejada | [AET-078](tasks/078-abertura-aet.md), [AET-033](tasks/033-entrada-e-foco.md) |
+| [AET-080](tasks/080-exportacao-importacao-aet.md) · Exportar e importar um container AET | Planejada | [AET-074](tasks/074-instalacao-aet.md) |
+
+## M10 · Developer Workflow · 0%
+
+| Tarefa | Estado | Dependências ainda abertas |
+| --- | --- | --- |
+| [AET-084](tasks/084-inventario-adb-flutter.md) · Inventariar o protocolo ADB e os comandos usados pelo flutter run | Planejada | [AET-004](tasks/004-referencia-android-16k.md) |
+| [AET-046](tasks/046-logs-reset-e-estados.md) · Expor logs, reset e estado da sessão pela CLI | Planejada | [AET-030](tasks/030-inicializacao-sessao.md), [AET-037](tasks/037-perfil-runner-macos.md) |
+| [AET-047](tasks/047-descoberta-adb.md) · Provar descoberta ADB e autorização | Condicional | [AET-039](tasks/039-identidade-e-isolamento-ipc.md), [AET-046](tasks/046-logs-reset-e-estados.md), [AET-083](tasks/083-politica-de-modos.md), [AET-084](tasks/084-inventario-adb-flutter.md) |
+| [AET-085](tasks/085-comandos-de-shell.md) · Atender aos comandos de shell exigidos pelas ferramentas | Condicional | [AET-084](tasks/084-inventario-adb-flutter.md), [AET-047](tasks/047-descoberta-adb.md), [AET-031](tasks/031-activity-headless.md) |
+| [AET-048](tasks/048-instalacao-adb.md) · Instalar e iniciar a fixture por ADB | Condicional | [AET-033](tasks/033-entrada-e-foco.md), [AET-047](tasks/047-descoberta-adb.md), [AET-082](tasks/082-ambientes-de-execucao.md), [AET-085](tasks/085-comandos-de-shell.md) |
+| [AET-049](tasks/049-logcat-e-portas.md) · Provar Logcat e encaminhamento com autorização | Condicional | [AET-048](tasks/048-instalacao-adb.md), [AET-039](tasks/039-identidade-e-isolamento-ipc.md) |
+| [AET-086](tasks/086-deploy-incremental.md) · Reaproveitar validação e extração em implantações repetidas | Condicional | [AET-048](tasks/048-instalacao-adb.md), [AET-075](tasks/075-atualizacao-aet.md), [AET-071](tasks/071-reuso-analise-apk.md) |
+| [AET-051](tasks/051-flutter-debug.md) · Provar Flutter Tools, hot reload e DevTools | Condicional | [AET-049](tasks/049-logcat-e-portas.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-026](tasks/026-jit-memoria-executavel.md) |
+| [AET-087](tasks/087-ides.md) · Validar o fluxo Flutter no VS Code e no Android Studio | Condicional | [AET-051](tasks/051-flutter-debug.md) |
+| [AET-054](tasks/054-perfis-e-automacao.md) · Provar perfis de dispositivo e automação headless | Condicional | [AET-031](tasks/031-activity-headless.md), [AET-046](tasks/046-logs-reset-e-estados.md) |
+| [AET-089](tasks/089-testes-flutter-e-ci.md) · Executar testes Flutter e o Aether em CI | Condicional | [AET-051](tasks/051-flutter-debug.md), [AET-054](tasks/054-perfis-e-automacao.md), [AET-010](tasks/010-toolchain-e-regressao.md) |
+| [AET-088](tasks/088-bench-ciclo-dev.md) · Medir o ciclo de desenvolvimento contra o Android Emulator | Condicional | [AET-051](tasks/051-flutter-debug.md), [AET-043](tasks/043-bench-sessao.md) |

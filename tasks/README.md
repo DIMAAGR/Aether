@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 71 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 89 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
@@ -99,15 +99,47 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-046 | [Expor logs, reset e estado da sessão pela CLI](046-logs-reset-e-estados.md) | Planejada | [AET-030](030-inicializacao-sessao.md), [AET-037](037-perfil-runner-macos.md) |
-| AET-047 | [Provar descoberta ADB e autorização](047-descoberta-adb.md) | Condicional | [AET-039](039-identidade-e-isolamento-ipc.md), [AET-046](046-logs-reset-e-estados.md) |
-| AET-048 | [Instalar e iniciar a fixture por ADB](048-instalacao-adb.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-047](047-descoberta-adb.md) |
+| AET-047 | [Provar descoberta ADB e autorização](047-descoberta-adb.md) | Condicional | [AET-039](039-identidade-e-isolamento-ipc.md), [AET-046](046-logs-reset-e-estados.md), [AET-083](083-politica-de-modos.md), [AET-084](084-inventario-adb-flutter.md) |
+| AET-048 | [Instalar e iniciar a fixture por ADB](048-instalacao-adb.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-047](047-descoberta-adb.md), [AET-082](082-ambientes-de-execucao.md), [AET-085](085-comandos-de-shell.md) |
 | AET-049 | [Provar Logcat e encaminhamento com autorização](049-logcat-e-portas.md) | Condicional | [AET-048](048-instalacao-adb.md), [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-050 | [Executar o primeiro APK Flutter próprio em release](050-flutter-apk-release.md) | Condicional | [AET-025](025-jni-minimo.md), [AET-033](033-entrada-e-foco.md) |
-| AET-051 | [Provar Flutter Tools, hot reload e DevTools](051-flutter-debug.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-050](050-flutter-apk-release.md) |
+| AET-051 | [Provar Flutter Tools, hot reload e DevTools](051-flutter-debug.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-050](050-flutter-apk-release.md), [AET-026](026-jit-memoria-executavel.md) |
 | AET-052 | [Provar depuração JDWP e nativa](052-jdwp-e-debug-nativo.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-025](025-jni-minimo.md) |
 | AET-053 | [Avaliar profiling e Network Inspector](053-profiling-e-inspecao.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-043](043-bench-sessao.md) |
 | AET-054 | [Provar perfis de dispositivo e automação headless](054-perfis-e-automacao.md) | Condicional | [AET-031](031-activity-headless.md), [AET-046](046-logs-reset-e-estados.md) |
 | AET-055 | [Provar a integração de uma ferramenta externa](055-integracao-externa.md) | Condicional | [AET-046](046-logs-reset-e-estados.md) |
+
+## Instalação, containers AET e integração com o host
+
+Trilha do [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais). Não interrompe o marco atual. [Referência de escopo](../docs/architecture/aplicativos.md) · [ADR 009](../docs/decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-072 | [Especificar o container AET v1](072-especificacao-aet.md) | Planejada | [AET-020](020-inventario-apk.md) |
+| AET-073 | [Verificar a assinatura de um APK e extrair a identidade do signatário](073-assinatura-apk.md) | Planejada | [AET-020](020-inventario-apk.md) |
+| AET-074 | [Instalar, listar e remover um APK próprio em container AET](074-instalacao-aet.md) | Planejada | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md) |
+| AET-075 | [Atualizar um app instalado de forma atômica](075-atualizacao-aet.md) | Planejada | [AET-074](074-instalacao-aet.md) |
+| AET-076 | [Executar um app instalado a partir do container](076-execucao-instalada.md) | Planejada | [AET-074](074-instalacao-aet.md), [AET-082](082-ambientes-de-execucao.md), [AET-083](083-politica-de-modos.md), [AET-031](031-activity-headless.md) |
+| AET-077 | [Associar .apk e .aet ao Aether no macOS e confirmar instalações](077-tipos-e-instalador-macos.md) | Planejada | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md), [AET-074](074-instalacao-aet.md) |
+| AET-078 | [Executar um .aet por duplo clique](078-abertura-aet.md) | Planejada | [AET-076](076-execucao-instalada.md), [AET-077](077-tipos-e-instalador-macos.md) |
+| AET-079 | [Gerar um launcher .app opcional para um app instalado](079-launcher-macos.md) | Planejada | [AET-078](078-abertura-aet.md), [AET-033](033-entrada-e-foco.md) |
+| AET-080 | [Exportar e importar um container AET](080-exportacao-importacao-aet.md) | Planejada | [AET-074](074-instalacao-aet.md) |
+| AET-081 | [Migrar containers entre versões do schema](081-migracao-aet.md) | Condicional | [AET-072](072-especificacao-aet.md), [AET-074](074-instalacao-aet.md) |
+| AET-082 | [Compor ambientes descartáveis, reutilizáveis e persistentes](082-ambientes-de-execucao.md) | Planejada | [AET-030](030-inicializacao-sessao.md) |
+| AET-083 | [Definir a política de autorização por modo de uso](083-politica-de-modos.md) | Planejada | [AET-073](073-assinatura-apk.md) |
+
+## Modos de desenvolvimento e automação
+
+Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incrementais), junto com as tarefas de ADB e Flutter acima. [Referência de escopo](../docs/architecture/aplicativos.md#6-desenvolvimento-e-automação) · [ADR 010](../docs/decisions/decisoes.md#adr-010--modos-de-uso-sobre-um-único-runtime)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-084 | [Inventariar o protocolo ADB e os comandos usados pelo flutter run](084-inventario-adb-flutter.md) | Planejada | [AET-004](004-referencia-android-16k.md) |
+| AET-085 | [Atender aos comandos de shell exigidos pelas ferramentas](085-comandos-de-shell.md) | Condicional | [AET-084](084-inventario-adb-flutter.md), [AET-047](047-descoberta-adb.md), [AET-031](031-activity-headless.md) |
+| AET-086 | [Reaproveitar validação e extração em implantações repetidas](086-deploy-incremental.md) | Condicional | [AET-048](048-instalacao-adb.md), [AET-075](075-atualizacao-aet.md), [AET-071](071-reuso-analise-apk.md) |
+| AET-087 | [Validar o fluxo Flutter no VS Code e no Android Studio](087-ides.md) | Condicional | [AET-051](051-flutter-debug.md) |
+| AET-088 | [Medir o ciclo de desenvolvimento contra o Android Emulator](088-bench-ciclo-dev.md) | Condicional | [AET-051](051-flutter-debug.md), [AET-043](043-bench-sessao.md) |
+| AET-089 | [Executar testes Flutter e o Aether em CI](089-testes-flutter-e-ci.md) | Condicional | [AET-051](051-flutter-debug.md), [AET-054](054-perfis-e-automacao.md), [AET-010](010-toolchain-e-regressao.md) |
 
 ## Expansão de plataforma e experiência desktop
 
@@ -121,7 +153,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-059 | [Avaliar o launcher Flutter desktop](059-launcher-flutter-desktop.md) | Adiada | [AET-033](033-entrada-e-foco.md), [AET-055](055-integracao-externa.md) |
 | AET-060 | [Avaliar um daemon para consumidores reais](060-processo-de-servicos.md) | Condicional | [AET-030](030-inicializacao-sessao.md), [AET-055](055-integracao-externa.md) |
 | AET-061 | [Investigar um caso real de ELF exclusivo de 4 KiB](061-compatibilidade-4k.md) | Condicional | [AET-006](006-segmentos-e-protecoes.md), [AET-045](045-expansao-apks-proprios.md) |
-| AET-062 | [Validar a admissão de APKs de terceiros](062-admissao-apks-terceiros.md) | Condicional | [AET-020](020-inventario-apk.md), [AET-021](021-diagnostico-doctor.md), [AET-040](040-perfis-e-limites.md), [AET-045](045-expansao-apks-proprios.md) |
+| AET-062 | [Validar a admissão de APKs de terceiros](062-admissao-apks-terceiros.md) | Condicional | [AET-020](020-inventario-apk.md), [AET-021](021-diagnostico-doctor.md), [AET-040](040-perfis-e-limites.md), [AET-045](045-expansao-apks-proprios.md), [AET-073](073-assinatura-apk.md), [AET-083](083-politica-de-modos.md) |
 | AET-063 | [Registrar proveniência dos componentes integrados](063-proveniencia-upstream.md) | Planejada | [AET-004](004-referencia-android-16k.md) |
 | AET-064 | [Comparar cenários equivalentes entre runtimes](064-bench-comparativo.md) | Condicional | [AET-042](042-bench-arm64.md), [AET-043](043-bench-sessao.md) |
 
@@ -136,7 +168,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-069 | [Preparar o Visual Probe em Kotlin](069-fixture-visual-probe.md) | Planejada | [AET-031](031-activity-headless.md) |
 | AET-070 | [Validar fluxos de aplicativos Android reais](070-compatibilidade-apps-reais.md) | Condicional | [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md), [AET-062](062-admissao-apks-terceiros.md) |
 
-[Definição dos Probes](../docs/engineering/aether-probe.md) · [Marcos M00–M08](../docs/roadmap/roadmap.md#provas-incrementais)
+[Definição dos Probes](../docs/engineering/aether-probe.md) · [Marcos M00–M10](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Como fechar uma tarefa
 

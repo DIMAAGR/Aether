@@ -10,6 +10,7 @@ Medir se um serviço ocioso ou artefato repetido justifica ativação tardia ou 
 ## Critérios de conclusão
 
 - [ ] Comparar startup, memória retida e custo do primeiro uso em duas sessões.
+- [ ] Avaliar sessões aquecidas reutilizáveis para o ciclo de desenvolvimento ([AET-082](082-ambientes-de-execucao.md), [AET-088](088-bench-ciclo-dev.md)), sem compartilhar dados entre ambientes.
 - [ ] Validar invalidação, concorrência, limpeza e separação dos dados antes de decidir a adoção.
 
 [Referência de escopo](../docs/engineering/validacao.md)
