@@ -1,78 +1,554 @@
+<!-- Aether Project -->
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
+  <img alt="Aether" src="assets/banner-dark.svg" width="720">
+</picture>
+
 # Aether
 
-**O TLS do linker Bionic passou na prova de duas threads no M3.** O bootstrap chegou à primeira syscall Linux com o ponteiro correto. A inicialização integral do Bionic segue em aberto. [TLS e custos](tasks/014-tls-e-registros.md) · [Bootstrap](tasks/012-bionic-e-linker.md)
+**Between worlds. Beyond platforms.**
 
-**Compatibilidade Android para desktop. Primeiro no macOS com Apple Silicon.**
+A native Android compatibility layer for desktop operating systems.
 
-O Aether é um projeto de infraestrutura para executar APKs originais no desktop, integrar os apps ao sistema hospedeiro e testar seu comportamento pela linha de comando. A inspiração é o Wine. O Aether fornece em espaço de usuário as interfaces que o aplicativo espera encontrar, incluindo ABI, APIs e serviços Android.
+![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-macOS-black?style=flat-square&logo=apple)
+![Architecture](https://img.shields.io/badge/architecture-ARM64-blue?style=flat-square)
+![Rust](https://img.shields.io/badge/Rust-orange?style=flat-square&logo=rust)
+![Assembly](https://img.shields.io/badge/Assembly-ARM64-6366f1?style=flat-square)
 
-O primeiro alvo é uma **CLI em Rust para macOS ARM64**. As três prioridades são fidelidade ao comportamento do Android, isolamento verificável no hospedeiro e integração com ferramentas de desenvolvimento.
+[Overview](#overview) • [Compatibility](#compatibility) • [Getting Started](#getting-started) • [Architecture](#architecture) • [Roadmap](#roadmap) • [Contributing](#contributing)
 
-> **Estado do projeto** — primeira prova de execução. A CLI carrega uma biblioteca ELF Android ARM64 de 16 KiB própria, com W^X, no Apple Silicon. Ela distingue entradas inválidas de uma falha por sinal no processo filho. O Native Probe devolveu `42` a partir do ELF carregado, com um build de controle que devolve `7`. O mesmo ELF, extraído de um APK de teste, devolveu `42` pelo mesmo runner. Com isso, o marco M00 · Native Execution está concluído. No M01 · Native Compatibility, dados inicializados, BSS e a proteção de cada segmento foram verificados. As mesmas bibliotecas também foram executadas num Android 15 de referência, com páginas de 16 KiB, por uma suíte diferencial. Os resultados, a memória e a liberação coincidem; as diferenças ficaram registradas. Relocações relativas e RELRO também funcionam, com as mesmas proteções finais do Android. [Matriz de compatibilidade](docs/compatibility/matriz.md)
+</div>
 
-## O que queremos viabilizar
+---
 
-- **Para quem usa apps Android**, abrir um APK em uma janela do desktop, com entrada, foco e ciclo de vida integrados ao macOS.
-- **Para quem desenvolve**, reproduzir falhas pelo terminal, comparar o comportamento com um Android de referência e rodar testes headless. ADB, Logcat, `flutter run` e hot reload sem modificar o Flutter SDK são objetivos futuros, com provas próprias. Ser uma alternativa mais rápida ao Android Emulator é uma hipótese, que só será afirmada com benchmarks comparativos.
-- **Para quem instala apps**, abrir um `.apk` com confirmação, instalar num container `.aet` e executá-lo por duplo clique, com launcher `.app` opcional. São interfaces sobre o mesmo runtime, planejadas para depois da primeira Activity. [Aplicativos e modos de uso](docs/architecture/aplicativos.md)
-- **Para outras ferramentas**, iniciar, observar e encerrar sessões pela CLI. Uma interface estável de integração pode surgir quando houver consumidores concretos.
+## Overview
 
-## Como o Aether pretende funcionar
+**What if Android applications could run directly on your desktop?**
 
-A unidade de trabalho é o **contrato que o app exige**. Uma chamada nativa, uma transação Binder e o ciclo de vida de uma Activity precisam de evidências diferentes. A arquitetura pode reaproveitar componentes do AOSP, adaptar uma implementação existente ou fornecer comportamento equivalente com recursos do host.
+Aether is an open-source compatibility layer designed to execute original Android applications on desktop operating systems without booting a guest Android kernel or running a full virtual machine.
 
-| Fronteira | Responsabilidade |
-| --- | --- |
-| **Execução** | Carregar ELF Android, adaptar chamadas entre ABIs e executar diretamente as instruções ARM64 compatíveis. |
-| **Contratos Linux e Android** | Fornecer o comportamento exigido por bibliotecas, runtime, framework e serviços. O ART Android original em ELF é a primeira rota a investigar para DEX. |
-| **Integração com o host** | Aplicar as proteções reais de memória e acesso a recursos, apresentar janelas e encaminhar eventos de entrada. |
+Inspired by Wine, Aether aims to provide the operating system contracts that Android applications expect while executing compatible machine instructions directly on the host processor.
 
-Rust sustenta a CLI, a supervisão de processos e a infraestrutura de compatibilidade. Componentes upstream entram conforme a necessidade de cada contrato. Uma sessão inicia os componentes exigidos pelo seu fluxo, sem boot de uma imagem Android ou de um kernel Linux convidado.
+The project starts with **macOS on Apple Silicon**, with Windows as a long-term target.
 
-A CLI interpreta a solicitação e o supervisor em `core/app` controla o processo filho. No filho, `subsystems/execution` coordena a validação ELF, o mapeamento e a chamada ARM64. O loader usa a interface de memória da plataforma, que seleciona o macOS e delega a ele a aplicação e a consulta das proteções reais. [Estrutura da prova](docs/architecture/arquitetura.md#módulos-e-dependências) · [Regras de organização](RULES.md) · [Revisão da execução nativa](docs/engineering/revisao-execucao.md)
+> [!IMPORTANT]
+> Aether is currently an experimental, early-stage engineering project. Native Android ARM64 code execution has been demonstrated, but complete Android applications and games are not yet supported.
 
-A CLI supervisiona a execução em um processo filho para conter falhas. O isolamento de arquivos, rede e IPC depende de controles impostos pelo hospedeiro e precisa passar por testes de acesso permitido e negado antes da execução de APKs de terceiros. [Arquitetura](docs/architecture/arquitetura.md) · [Modelo de segurança](docs/engineering/engenharia.md#segurança-e-recursos)
+## The vision
 
-## Primeiro marco
+- **Native execution.** Run compatible ARM64 instructions directly on the CPU.
+- **Original applications.** Execute Android APKs without requiring developers to port their applications.
+- **No guest kernel.** Provide Android and Linux compatibility through host-managed infrastructure.
+- **Desktop integration.** Native windows, keyboard, mouse, focus and application lifecycle.
+- **Developer experience.** ADB, Flutter, Android Studio, VS Code and hot reload.
+- **Application environments.** Lightweight, persistent or disposable execution sessions.
+- **Upstream first.** Reuse original Android components whenever technically possible.
 
-Carregar pelo terminal uma **biblioteca ELF Android ARM64 compatível com páginas de 16 KiB**, chamar uma função exportada e conferir seu retorno no Apple Silicon. A prova também deve diagnosticar entradas inválidas e reportar falhas do processo filho. O suporte do AOSP a páginas de 16 KiB a partir do Android 15 serve de referência para esse contrato.
+## What makes Aether different?
 
-O [Aether Probe](docs/engineering/aether-probe.md) organiza as fixtures permanentes. O Native Probe inclui a biblioteca com argumentos e a prova que retorna `42`, executada também a partir de um APK. A sequência avança por Bionic, DEX, JNI, Activity e gráficos até o Flutter Counter App. Diagnóstico e testes diferenciais acompanham os marcos. Windows e o launcher Flutter entram depois que o caminho pela CLI estiver validado. [Roadmap técnico](docs/roadmap/roadmap.md) · [Provas do ART](docs/research/art.md#ordem-das-provas)
+Aether is not designed to reproduce an entire Android device. Instead, it aims to provide the contracts an application needs to execute.
 
-## Tarefas e progresso
+| Feature | Traditional Android Emulator | Aether |
+| :--- | :--- | :--- |
+| Guest Android kernel | Required | Not required |
+| Full virtual machine | Typically required | Not required |
+| ARM64 execution | Virtualized or translated | Direct where compatible |
+| Android runtime | Inside the guest OS | Hosted runtime |
+| Application environments | Virtual devices | Application sessions |
+| Desktop integration | Emulator window | Host-integrated windows |
+| Developer tooling | ADB | ADB-compatible tooling planned |
 
-O quadro organiza 91 tarefas em onze frentes. As AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação (marcos M09 e M10), sem interromper o M01. A [AET-090](tasks/090-otimizacao-tls.md) registra a otimização do hot path de TLS como tarefa técnica fora do caminho crítico do bootstrap Bionic. A [AET-091](tasks/091-x18-e-shadow-call-stack.md) trata a preservação de x18 e da ShadowCallStack como fidelidade e segurança da execução. Ela é um possível bloqueio do bootstrap: uma biblioteca SCS própria devolve `42` no Android e termina com `SIGSEGV` no Aether ([R12](docs/research/registro.md#riscos)). A AET-001 verificou o build reproduzível da fixture com o NDK r28c. A AET-002 verificou os retornos `2005`, `5002` e `-6958` e as proteções efetivas `r--`, `r-x` e `rw-`. A AET-003 verificou rejeições antes do mapeamento e o relato de `SIGTRAP` no filho, com saída 5 na CLI. A AET-065 executou o Native Probe com `aether probe`: `42` no build principal e `7` no de controle, com o SHA-256 do binário carregado e a liberação dos mapeamentos confirmada no host. A AET-020 inspecionou o APK de teste com `aether inspect`, que relata pacote, Activity inicial, DEX e ABIs e rejeita ZIP truncado, duplicado, com caminho inválido ou acima dos limites. A AET-066 executou o Native Probe a partir do APK com `aether probe app.apk`, conferindo que o ELF extraído tem o hash do artefato isolado e registrando a etapa atingida quando o ZIP, a biblioteca ou o ELF são rejeitados. Isso fecha o M00, cujo comportamento passou a ser uma [baseline permanente de regressão](docs/engineering/baseline-m00.md). A AET-006 abriu o M01: na fixture `elf-data`, `.data` traz os valores do arquivo, o BSS de 64 KiB começa zerado e é gravável, e as proteções `r--`, `r-x` e `rw-` foram confirmadas pelo kernel e por faltas do código convidado. Layouts com permissões incompatíveis são rejeitados antes do mapeamento. A AET-004 fixou o Android de referência: Android 15 (API 35) no Android Emulator, num AVD dedicado, com páginas de 16 384 bytes medidas e imagem e fingerprint conferidos. A AET-005 executou 24 casos do M00 e da AET-006 no Aether e nesse Android, com o mesmo SHA-256. Foram 18 equivalentes, 4 diferenças conhecidas (`SIGBUS` no macOS contra `SIGSEGV` no Linux, e o segmento sem leitura que o Aether recusa), 1 divergência aberta (`PT_GNU_STACK` executável, aceito pelo Android) e 1 caso não executado (carga a partir do APK). A AET-007 acrescentou relocações relativas e RELRO. Na fixture `elf-reloc`, o ponteiro relocado menos a base de carga é o addend da relocação, e as páginas do RELRO ficam `rw-` durante a relocação e `r--` depois. Isso foi conferido pelo kernel e por falta de escrita. Relocações fora do recorte, destinos inválidos e RELRO fora de um segmento gravável são rejeitados antes do mapeamento. Na entrega da AET-007, a suíte convencional passou 71 testes sem emulador e a diferencial executou uma bateria de 37 casos: 27 equivalentes, 8 diferenças conhecidas, 1 divergência e 1 não executado. [AET-004](tasks/004-referencia-android-16k.md) · [AET-005](tasks/005-suite-diferencial.md) · [AET-007](tasks/007-relocacao-e-relro.md) · [Suíte diferencial](tests/differential/README.md) · [AET-001](tasks/001-fixture-elf-arm64.md) · [AET-002](tasks/002-execucao-elf-minima.md) · [AET-003](tasks/003-validacao-cli.md) · [AET-065](tasks/065-native-probe-42.md) · [AET-020](tasks/020-inventario-apk.md) · [AET-066](tasks/066-native-probe-apk.md) · [AET-006](tasks/006-segmentos-e-protecoes.md) · [Quadro de tarefas](tasks/README.md) · [Progresso por marco](MARCOS.md)
+The Aether column describes the target architecture, not a claim that all these capabilities are implemented today.
 
-## Uso
+### Designed for performance
 
-Para reproduzir a verificação convencional no macOS ARM64, rode `tests/verify.sh`. Para incluir as comparações com o Android de referência e a conferência dos hashes da imagem, rode `tests/verify.sh --android`. A AET-010 registra as versões de Rust, Command Line Tools, NDK, build-tools, plataforma Android, JDK e Python usadas na validação. [Ambiente e preparação](tasks/010-toolchain-e-regressao.md)
+Aether's execution model aims to keep compatibility overhead away from ordinary application instructions.
+
+- Native ARM64 execution.
+- Specialized assembly bridges.
+- Ahead-of-execution compatibility resolution.
+- Minimal recurring dispatch.
+- Explicit memory and thread ownership.
+- Host-enforced memory protections.
+- Reproducible performance benchmarks.
+
+Performance advantages over existing Android solutions will only be claimed when supported by comparative measurements.
+
+---
+
+## Compatibility
+
+### What works today
+
+| Capability | Status |
+| :--- | :--- |
+| Android ARM64 ELF execution | ✅ Working |
+| Native function invocation | ✅ Working |
+| Native ELF extraction from APK | ✅ Working |
+| APK metadata inspection | ✅ Working |
+| ELF segment mapping and BSS | ✅ Working |
+| Memory protection and W^X | ✅ Working |
+| Relative relocations and RELRO | ✅ Working |
+| ELF symbol resolution | 🟡 Initial support |
+| Android–Darwin ABI adaptation | 🟡 Initial support |
+| Android thread-local storage | 🟡 Initial support |
+| Original Bionic linker bootstrap | 🚧 In development |
+| Linux syscall compatibility | 🚧 In development |
+| ShadowCallStack compatibility | ❌ Known limitation |
+| ART and DEX execution | 📋 Planned |
+| JNI integration | 📋 Planned |
+| Android Framework | 📋 Planned |
+| Graphics and input | 📋 Planned |
+| Flutter compatibility | 📋 Planned |
+| Application installation | 📋 Planned |
+| ADB and developer tooling | 📋 Planned |
+
+Implemented capabilities are currently limited to controlled, audited artifacts and the documented compatibility profile.
+
+### Application compatibility
+
+| Application | Technology | Compatibility |
+| :--- | :--- | :--- |
+| Aether Native Probe | C / ARM64 | ✅ Working |
+| Aether Probe APK | Android / Native C | ✅ Native ELF only |
+| ShadowCallStack Probe | ARM64 / SCS | ❌ Known failure |
+| Kotlin Visual Probe | Kotlin / Android SDK | 📋 Planned |
+| Flutter Counter App | Flutter / Dart | 📋 Planned |
+| Minecraft | Android game | ⚪ Untested |
+| Genshin Impact | Android game | ⚪ Untested |
+| WhatsApp | Android application | ⚪ Untested |
+| Instagram | Android application | ⚪ Untested |
+| YouTube | Android application | ⚪ Untested |
+
+> [!NOTE]
+> No complete third-party Android application has been validated yet. Executing a native library extracted from an APK is not equivalent to launching the complete application.
+
+### Compatibility ratings
+
+As application support expands, Aether will classify applications using the following ratings:
+
+| Rating | Description |
+| :--- | :--- |
+| 🟢 Perfect | All tested functionality works as expected. |
+| 🔵 Usable / Playable | Main functionality works with minor limitations. |
+| 🟡 Partial | Some functionality works, with significant limitations. |
+| 🟠 Boots | Starts but is not usable. |
+| 🔴 Broken | A reproducible incompatibility prevents execution. |
+| ⚪ Untested | No compatibility assessment has been performed. |
+
+Compatibility reports will include the Aether revision, application version, host environment, reproduction steps and known issues.
+
+[View the technical compatibility matrix →](docs/compatibility/matriz.md)
+
+---
+
+## Architecture
+
+Aether is built around independent subsystems, explicit compatibility contracts and native execution.
+
+```text
+                 ANDROID APPLICATION
+                         │
+                Android Framework
+                         │
+                    ART / JNI
+                         │
+                  Bionic / Linux
+                         │
+        ┌────────────────────────────────┐
+        │        AETHER RUNTIME          │
+        │                                │
+        │   ELF Loading                  │
+        │   ABI Adaptation               │
+        │   Syscall Mediation            │
+        │   Thread & Memory Context      │
+        │   Compatibility Services       │
+        │                                │
+        └────────────────────────────────┘
+                         │
+              Host Platform Abstraction
+                         │
+                macOS / Apple Silicon
+```
+
+This diagram illustrates the intended architecture. ART, framework and application services are not yet implemented.
+
+### Core principles
+
+#### Native execution first
+
+Compatible guest instructions should execute directly on the host processor. Adaptation is introduced only where operating system or ABI differences require it.
+
+#### Upstream first
+
+Aether prioritizes original Android components and existing upstream implementations over unnecessary reimplementations.
+
+#### Resolve once, execute directly
+
+Compatibility strategies should be resolved before entering performance-critical execution paths.
+
+#### Explicit ownership
+
+Memory, threads, sessions and host resources must have clearly defined ownership and lifecycles.
+
+#### Evidence over assumptions
+
+Compatibility is established through reproducible tests against a reference Android environment.
+
+### QGK architecture
+
+Aether applies architectural principles derived from the QuickGate Kernel (QGK) model.
+
+```text
+      Gate In
+         │
+         ▼
+       Couple
+         │
+         ▼
+      Execute
+         │
+         ▼
+      Gate Out
+```
+
+| Stage | Responsibility |
+| :--- | :--- |
+| Gate In | Validate the request and identify required capabilities. |
+| Couple | Resolve dependencies and establish execution context. |
+| Execute | Perform the operation with minimal recurring overhead. |
+| Gate Out | Restore context and release owned resources. |
+
+The objective is to keep resolution, validation and setup outside performance-critical execution paths whenever possible.
+
+QGK is an architectural model, not a guest operating system or kernel.
+
+[Learn more about QGK →](docs/architecture/qgk.md)
+
+### Technology stack
+
+| Technology | Responsibility |
+| :--- | :--- |
+| Rust | Runtime infrastructure, ownership, composition and lifecycle |
+| ARM64 Assembly | Native execution boundaries and critical adaptation paths |
+| C / C++ | Native fixtures, interoperability and upstream components |
+| AOSP | Original Android components and reference behavior |
+| Darwin | Host operating system integration |
+| Flutter | Planned desktop launcher and developer-facing interfaces |
+
+[Explore the architecture →](docs/architecture/arquitetura.md)
+
+---
+
+## Performance
+
+Aether aims to execute applications with as little compatibility overhead as possible.
+
+Instead of treating every guest instruction as an operation that requires translation, Aether focuses on adapting specific incompatibilities between Android and the host.
+
+### Current measurements
+
+The initial TLS adaptation was measured on Apple M3 using the audited AET-014 benchmark.
+
+| Operation | Native control | Aether adaptation |
+| :--- | ---: | ---: |
+| TLS read | 0.32 ns | 14.27 ns |
+| TLS read/write pair | 0.32 ns | 28.14 ns |
+| Callback window | 2.90 ns | 132.60 ns |
+| Linker loading | 0.21 ms | 1.45 ms |
+
+These measurements represent synthetic benchmark workloads, not complete application performance.
+
+[Read the benchmark methodology →](tasks/014-tls-e-registros.md)
+
+### Native execution performance
+
+Aether's TLS adaptation has been optimized from 14.27 ns to 1.95 ns per read on Apple M3, reducing the measured cost by approximately 86%. The read/write pair went from 28.14 ns to 3.54 ns. Measured in the same session, the previous bridge costs 11.90 ns per dependent access and the optimized path 1.92 ns.
+
+The optimized implementation uses specialized ARM64 assembly stubs and the Mach-O TLV calling convention, reducing temporary stack usage from 736 bytes to 32–48 bytes.
+
+An isolated experimental implementation, which reads Darwin's private thread storage, achieved 0.81 ns per access. It is never used in production and serves only as a lower-bound reference for future research.
+
+These results represent synthetic TLS microbenchmarks, not complete Android application performance. ShadowCallStack compatibility remains under investigation. With the macOS custom x18 ABI enabled, each TLS access currently costs about 12.5 ns.
+
+[Read the optimization results →](tasks/090-otimizacao-tls.md#resultados)
+
+### Future comparative benchmarks
+
+Aether intends to measure:
+
+- Application startup time.
+- CPU and memory consumption.
+- Native execution overhead.
+- Graphics performance.
+- Energy consumption.
+- Flutter deployment and hot reload.
+- Performance against Android Emulator and other compatibility layers.
+
+No comparative application performance advantage has been established yet.
+
+---
+
+## Getting started
+
+### Requirements
+
+- Mac with Apple Silicon.
+- Rust toolchain.
+- Xcode Command Line Tools.
+- Android NDK r28c for building test fixtures.
+
+The differential test suite additionally requires the documented Android SDK and Android 15 ARM64 reference environment.
+
+[Reference toolchain and environment](tasks/010-toolchain-e-regressao.md)
+
+### Build Aether
+
+```sh
+git clone https://github.com/DIMAAGR/Aether.git
+cd Aether
+
+cargo build
+```
+
+### Inspect an Android APK
+
+```sh
+cargo run -- inspect path/to/application.apk
+```
+
+Inspect the application's package metadata, entry point, DEX files and native libraries without executing the application.
+
+### Run the Native Probe
+
+Build the controlled test fixtures:
 
 ```sh
 tests/fixtures/build-all.sh
-cargo build
-./target/debug/aether call tests/fixtures/elf-minimal/build/libaether_fixture.so aether_fixture_combine 2 5
-./target/debug/aether call tests/fixtures/elf-data/build/libaether_data.so aether_bss_fill 3
-./target/debug/aether call tests/fixtures/elf-reloc/build/libaether_reloc.so aether_reloc_offset 0
-./target/debug/aether call tests/fixtures/elf-import/build/libaether_import.so aether_import 5
-./target/debug/aether probe tests/fixtures/native-probe/build/libprobe.so
-./target/debug/aether inspect tests/fixtures/probe-apk/build/probe.apk
-./target/debug/aether probe tests/fixtures/probe-apk/build/probe.apk
-cargo test
-tests/differential/run.sh abi_  # prova da assinatura mista e do callback
-tests/differential/run.sh   # opcional: suíte diferencial no Android de referência
 ```
 
-`aether call` chama a função como `int64_t f(int64_t...)`, com até dois argumentos. `aether probe` executa o Native Probe, `int32_t aether_probe(void)`, de uma biblioteca ou de `lib/arm64-v8a/libprobe.so` dentro de um APK. Os dois aceitam apenas bibliotecas no recorte do primeiro marco e mostram o SHA-256 do arquivo, os segmentos com a parte zerada (BSS), as relocações aplicadas e o RELRO, as proteções observadas, o retorno e a liberação dos mapeamentos. `aether inspect` lista pacote, Activity inicial, DEX e bibliotecas nativas de um APK sem executar nada. `aether --help` lista os códigos de saída. A suíte diferencial exige o Android SDK com o emulador e a imagem de 16 KiB do Android 15. O [README da suíte](tests/differential/README.md) descreve como preparar o ambiente.
+Execute the native ARM64 probe:
 
-## Documentação
+```sh
+cargo run -- probe \
+  tests/fixtures/native-probe/build/libprobe.so
+```
 
-| Para entender | Comece aqui |
-| --- | --- |
-| Visão, prioridades e evolução do projeto | [Estratégia técnica](docs/foundation/estrategia.md) · [Identidade e versionamento](docs/foundation/identidade.md) |
-| O que um app espera do Android | [Pilha Android](docs/foundation/android.md) · [Catálogo de contratos](docs/compatibility/contratos.md) · [Grafo de dependências](docs/compatibility/componentes.md) |
-| Como as decisões foram tomadas | [Arquitetura](docs/architecture/arquitetura.md) · [QGK no Aether](docs/architecture/qgk.md) · [ADRs](docs/decisions/decisoes.md) · [Riscos e questões abertas](docs/research/registro.md) |
-| O que aprendemos com projetos existentes | [Pesquisa comparativa](docs/research/ecosystem/README.md) · [Viabilidade técnica](docs/research/viabilidade.md) |
-| Como vamos medir compatibilidade e desempenho | [Matriz de compatibilidade](docs/compatibility/matriz.md) · [Baseline de regressão do M00](docs/engineering/baseline-m00.md) · [Suíte diferencial](tests/differential/README.md) · [Diagnóstico, testes e benchmarks](docs/engineering/validacao.md) |
-| Como o Aether pode se integrar a um fluxo mobile | [Aplicativos e modos de uso](docs/architecture/aplicativos.md) · [Ferramentas Android e Flutter](docs/research/ferramentas-android.md) |
+The expected result is `42`, returned by native ARM64 code loaded and executed on the host.
 
-Para propor uma mudança ou investigar uma incompatibilidade, indique o contrato, a revisão e o ambiente de referência. Uma reprodução mínima com o comportamento esperado e o observado ajuda a transformar o relato num caso de teste. [Diretrizes de engenharia](docs/engineering/engenharia.md) · [Orientações do repositório](AGENTS.md)
+### Execute native code from an APK
+
+```sh
+cargo run -- probe \
+  tests/fixtures/probe-apk/build/probe.apk
+```
+
+This executes the controlled native probe extracted from the APK. It does not start an Android Activity.
+
+### Run the tests
+
+```sh
+tests/verify.sh
+```
+
+Run the differential suite against the Android reference environment:
+
+```sh
+tests/verify.sh --android
+```
+
+[Testing and environment setup →](tests/differential/README.md)
+
+---
+
+## Roadmap
+
+Aether follows an incremental roadmap, where each milestone establishes new compatibility contracts before expanding application support.
+
+| Milestone | Goal | Status |
+| :--- | :--- | :--- |
+| M00 | Native Execution | ✅ Complete |
+| M01 | Native Compatibility | 🚧 In progress |
+| M02 | System Compatibility | 🚧 In progress |
+| M03 | Managed Runtime | 📋 Planned |
+| M04 | JNI Integration | 📋 Planned |
+| M05 | Android Application Lifecycle | 🚧 Initial work |
+| M06 | Graphical Application | 📋 Planned |
+| M07 | Flutter Compatibility | 📋 Planned |
+| M08 | Real Application Compatibility | 📋 Planned |
+| M09 | Application Management | 📋 Planned |
+| M10 | Developer Workflow | 📋 Planned |
+
+The complete milestone progress is maintained separately from this README.
+
+[Live milestone progress](MARCOS.md) · [Technical roadmap](docs/roadmap/roadmap.md) · [Development board](tasks/README.md)
+
+---
+
+## More than running Android applications
+
+Aether also aims to become a native development environment for Android and Flutter applications.
+
+### For desktop users
+
+The planned application management experience includes:
+
+- Opening and installing original APKs.
+- Native desktop windows.
+- Application launchers integrated with macOS.
+- Persistent application data.
+- Isolated application environments.
+- Portable application containers.
+
+### For developers
+
+The long-term goal is to integrate with existing development tools without requiring modifications to the Flutter SDK.
+
+```text
+        Android Studio / VS Code
+                  │
+          Android / Flutter SDK
+                  │
+         ADB-compatible tooling
+                  │
+              Aether CLI
+                  │
+            Aether Runtime
+                  │
+          Android Application
+```
+
+Planned capabilities:
+
+- `flutter run`
+- Hot reload and hot restart
+- Flutter DevTools
+- ADB discovery and installation
+- Logcat
+- Debugging and port forwarding
+- Headless execution
+- Automated application testing
+- CI integration
+
+### Aether application containers
+
+The planned `.aet` format will represent an installed Android application and its associated execution environment.
+
+```text
+Application.aet/
+├── Original APK and splits
+├── Application metadata
+├── Private application data
+└── Execution configuration
+```
+
+The final container structure will be defined by its own specification.
+
+Aether aims to support portable, persistent and disposable environments, with optional native macOS launchers.
+
+[Application management and execution modes →](docs/architecture/aplicativos.md)
+
+---
+
+## Security
+
+Native execution introduces important security responsibilities.
+
+Aether currently uses:
+
+- Audited test artifacts.
+- Host-enforced memory protections.
+- W^X enforcement.
+- Explicit memory ownership.
+- Supervised child processes.
+- ELF and APK input validation.
+- Differential security regression tests.
+
+Process isolation alone is not a complete security sandbox.
+
+Filesystem, network, IPC, application permissions and third-party APK admission require further implementation and validation.
+
+> [!CAUTION]
+> Do not use the current experimental runtime to execute untrusted third-party APKs or native libraries.
+
+[Security and engineering guidelines →](docs/engineering/engenharia.md)
+
+---
+
+## Documentation
+
+| Topic | Documentation |
+| :--- | :--- |
+| Project vision | [Technical strategy](docs/foundation/estrategia.md) |
+| Architecture | [System architecture](docs/architecture/arquitetura.md) |
+| QGK | [Architectural principles](docs/architecture/qgk.md) |
+| Roadmap | [Technical roadmap](docs/roadmap/roadmap.md) |
+| Progress | [Milestones](MARCOS.md) |
+| Compatibility | [Compatibility matrix](docs/compatibility/matriz.md) |
+| Android contracts | [Contract catalog](docs/compatibility/contratos.md) |
+| Decisions | [Architecture Decision Records](docs/decisions/decisoes.md) |
+| Testing | [Differential test suite](tests/differential/README.md) |
+| Regression baseline | [M00 baseline](docs/engineering/baseline-m00.md) |
+| Research | [Ecosystem research](docs/research/ecosystem/README.md) |
+| Risks | [Research and risk register](docs/research/registro.md) |
+| Development | [Task board](tasks/README.md) |
+| Engineering | [Repository rules](RULES.md) |
+
+---
+
+## Contributing
+
+Aether welcomes contributions from developers interested in:
+
+- ARM64 and low-level systems programming.
+- Rust and Assembly.
+- Android internals and AOSP.
+- ELF loading and ABI compatibility.
+- Bionic and ART.
+- Operating system interfaces.
+- Graphics and rendering.
+- Flutter and Android development tooling.
+- Security and performance engineering.
+
+Before submitting architectural changes, please review the existing decisions, compatibility contracts and engineering guidelines.
+
+Bug reports and compatibility investigations should include reproducible evidence whenever possible.
+
+[Open an issue](https://github.com/DIMAAGR/Aether/issues) · [Development tasks](tasks/README.md) · [Contributor guidelines](AGENTS.md)
+
+---
+
+## Why Aether?
+
+The name Aether was inspired by **The Aether**, the Minecraft mod that introduced a new dimension beyond the familiar world.
+
+For this project, the name represents a similar idea: opening a gateway between two different environments.
+
+Android applications should not have to remain confined to the operating system they were originally built for.
+
+Aether is an attempt to create that bridge.
+
+A different world. The same application.
+
+This project is independent and is not affiliated with Minecraft, Mojang, Microsoft or The Aether mod.
+
+---
+
+<div align="center">
+
+**AETHER**
+
+Between worlds. Beyond platforms.
+
+Built for the curious. Engineered for native execution.
+
+If you find this project interesting, consider giving it a ⭐.
+
+[GitHub](https://github.com/DIMAAGR/Aether) · [Roadmap](docs/roadmap/roadmap.md) · [Issues](https://github.com/DIMAAGR/Aether/issues)
+
+</div>
