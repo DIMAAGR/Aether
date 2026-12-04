@@ -96,31 +96,38 @@ def observe_adapted(debugger):
                 sites.append((first+i, old, new))
         assert len(sites) == 664
         tail = 0x188000  # fim do último PT_LOAD da revisão fixada, arredondado a 16 KiB
-        size = 40 * len(sites)
-        stubs = read(base + tail, size)
-        normalized = bytearray(stubs)
-        inventory = bytearray()
+        area = lldb.SBMemoryRegionInfo()
+        assert process.GetMemoryRegionInfo(base + tail, area).Success()
+        assert area.IsReadable() and area.IsExecutable() and not area.IsWritable()
+        stubs = read(base + tail, area.GetRegionEnd() - base - tail)
+        word = lambda at: int.from_bytes(stubs[at-tail:at-tail+4], "little")
         def destination(pc, word):
             assert word >> 26 == 5
             delta = word & 0x03ffffff
             if delta & 0x02000000:
                 delta -= 0x04000000
             return pc + 4 * delta
-        for j,(pc, old, new) in enumerate(sites):
-            slot = 40*j
-            assert destination(pc,new) == tail+slot
-            back = int.from_bytes(stubs[slot+24:slot+28], "little")
-            assert destination(tail+slot+24,back) == pc+4
-            address = int.from_bytes(stubs[slot+32:slot+40], "little")
-            sym = target.ResolveLoadAddress(address).GetSymbol()
-            assert sym.IsValid() and sym.GetName().strip("_") == "aether_tls_slot_bridge"
-            normalized[slot+32:slot+40] = bytes(8)
-            inventory.extend(struct.pack("<II",pc,old))
-        for page in range(0, size, 16384):
-            region = lldb.SBMemoryRegionInfo()
-            assert process.GetMemoryRegionInfo(base+tail+page,region).Success()
-            assert region.IsReadable() and region.IsExecutable() and not region.IsWritable()
-            assert region.GetRegionEnd() >= base+tail+page+16384
+        # Pool da estratégia de produção (ADR 011): descritor e thunk TLV.
+        pool = 16
+        names = [target.ResolveLoadAddress(int.from_bytes(stubs[i:i+8], "little")).GetSymbol().GetName()
+                 for i in (0, 8)]
+        assert names[0].strip("_") == "aether_guest_tp" and "tlv_get_addr" in names[1], names
+        starts = [destination(pc, new) for pc, _, new in sites]
+        assert starts[0] == tail + pool and starts == sorted(starts)
+        inventory = bytearray()
+        for j, (pc, old, new) in enumerate(sites):
+            limit = starts[j+1] if j+1 < len(starts) else area.GetRegionEnd() - base
+            at = starts[j]
+            while word(at) >> 26 != 5 or destination(at, word(at)) != pc + 4:
+                at += 4
+                assert at < limit, f"stub de {pc:#x} sem retorno"
+            assert j+1 == len(starts) or at + 4 == starts[j+1]
+            inventory.extend(struct.pack("<II", pc, old))
+        size = at + 4 - tail
+        stubs = stubs[:size]
+        assert all(int.from_bytes(stubs[i:i+4], "little") & ~31 != 0xd53bd060
+                   for i in range(pool, size, 4)), "stub de produção lê TPIDRRO_EL0"
+        normalized = bytes(pool) + stubs[pool:]
         sha = lambda data: hashlib.sha256(data).hexdigest()
         assert sha(inventory) == "cb086e7ba6ae6070343fbbe01d56644fef2c5a656539b0e54a53fa8cd2eab2ad"
         for offset in (0xaa6ac, 0xb9f24):
