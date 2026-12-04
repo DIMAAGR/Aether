@@ -36,6 +36,8 @@ A AET-012 integra os contratos provados abaixo. Cada tarefa conserva sua própri
 | 4 | AET-091 · x18 | Fixture SCS e controle, execução diferencial e gate por preservação comprovada ou recusa. Se houver modo customizado, validar sinais, custo da fronteira e perfil do runner. |
 | 5 | AET-012 · Bootstrap | A mesma fixture usa o linker e a libc originais e retorna 40 no Mac e na referência. Contar sítios TLS e medir carga e execução em TLV e na ponte de referência durante o bootstrap inteiro. |
 
+O M02 encerrou no perfil de 16 KiB com retorno 40 da fixture dinâmica nos dois ambientes e com os contratos do System Probe verificados. As contagens de TLS, os limites de sinais e o gate SCS estão registrados no relatório de fechamento. [AET-012](../../tasks/012-bionic-e-linker.md#resultado-do-m02) · [Diferencial](../../tests/differential/resultados/m02-bootstrap-android15-16k.json)
+
 A validação de proteção e execução no linker depende também da entrega de sinais e do gate de x18. Use as provas isoladas para integrar memória antes desse ponto e mantenha visível o critério de execução real da AET-015.
 
 

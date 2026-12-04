@@ -1,6 +1,6 @@
 # AET-012 — Validar Bionic e linker na primeira fixture dinâmica
 
-**Estado** — Em andamento. Os critérios de diagnóstico foram cumpridos. A tarefa conclui no M02, com o bootstrap completo e a contagem dos sítios TLS transferida da AET-090. A AET-014 verificou a instalação do TLS e observou a entrada de getpid. O bootstrap completo também depende do gate de x18 da [AET-091](091-x18-e-shadow-call-stack.md#gate-do-bootstrap-bionic): o x18 do convidado é preservado, ou o código com ShadowCallStack é recusado com diagnóstico.
+**Estado** — Concluída. A fixture dinâmica terminou com 40 no M3 e no Android 15 de referência.
 
 **Dependências para concluir** — [AET-011](011-entrada-processo-elf.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-067](067-system-probe-recursos.md) e [AET-091](091-x18-e-shadow-call-stack.md).
 
@@ -14,7 +14,7 @@ Inicializar os componentes originais selecionados para o primeiro processo dinâ
 
 - [x] Registrar revisões e dependências de Bionic e do linker e comparar a saída da mesma fixture nos dois ambientes.
 - [x] Separar a carga das bibliotecas da execução e registrar o primeiro contrato ausente se houver bloqueio.
-- [ ] Quando o bootstrap completo estiver disponível, contar as execuções de cada sítio TLS (`mrs` e o `msr`) do linker auditado durante todo o bootstrap, com a estratégia `tlv` e a ponte de referência, e registrar a carga e o custo no caminho real. Esta medição é obrigatória e veio da [AET-090](090-otimizacao-tls.md#resultados). Até a primeira syscall, só o `msr` de 0xaa6ac executa, uma vez. Use `tests/differential/host/bionic-prefix.sh --contagem` como ponto de partida.
+- [x] Contar as execuções de cada sítio TLS (`mrs` e o `msr`) do linker auditado durante todo o bootstrap, com a estratégia `tlv` e a ponte de referência, e registrar a carga e o custo no caminho real. Esta medição é obrigatória e veio da [AET-090](090-otimizacao-tls.md#resultados). Até a primeira syscall, só o `msr` de 0xaa6ac executa, uma vez. Use `tests/differential/host/bionic-prefix.sh --contagem` como ponto de partida.
 
 [Referência de escopo](../docs/research/art.md)
 
@@ -30,7 +30,7 @@ Uma ponte de syscalls Linux leva o bootstrap adiante num filho dedicado (`differ
 
 Na revisão 4d405a0, o prefixo executava mmap anônimo de 16 KiB, set_tid_address e o gettid seguinte. O worker encerrava ao alcançar faccessat (48). O diferencial exige tanto a observação LLDB do TLS quanto a execução separada do worker. [AET-015](015-contratos-linux-memoria.md) · [AET-016](016-sincronizacao-e-identidade.md)
 
-O prefixo atual também verifica o acesso à fonte de entropia, recebe 40 bytes de getrandom, consulta a classe de escalonamento e instala a guarda da pilha de sinal. A próxima syscall é sigaltstack (132), o mesmo limite da sequência Android após a guarda. O diferencial valida a sequência do worker e conserva a prova LLDB do TLS. [Recursos](067-system-probe-recursos.md) · [Sinais](017-sinais-e-contexto.md)
+Na consolidação anterior, o prefixo verificou o acesso à fonte de entropia, recebeu 40 bytes de getrandom, consultou a classe de escalonamento e instalou a guarda da pilha de sinal. O worker parava em sigaltstack (132), o mesmo ponto observado na sequência Android após a guarda. [Recursos](067-system-probe-recursos.md) · [Sinais](017-sinais-e-contexto.md)
 
 ## Componentes da referência
 
@@ -42,7 +42,7 @@ Imagem `google_apis_ps16k/arm64-v8a`, API 35, revisão 5, build 12960925. A imag
 | libc.so | `1b9fecf834d610f77e641f026ca7269b` | Requer `ld-android.so` e `libdl.so`, declara PT_TLS e STATIC_TLS. Aberta no Android. Inventariada no Mac. |
 | libdl.so | `bb1360f0eae574e04d1e293e6681cea3` | Requer `ld-android.so`. Aberta no Android. Inventariada no Mac. |
 
-O primeiro contrato a provar é a instalação e a preservação do ponteiro de thread do convidado. A medição identifica a necessidade de `TPIDR_EL0`. O uso de x18, a preservação do TLS Darwin nos callbacks e a identidade de duas threads têm critérios próprios na AET-014. Os syscalls observados são dependências posteriores. Reabrir o bootstrap ao demonstrar o contrato de TLS com retorno seguro ao host. A AET-013 continua condicional a um caso de visibilidade de símbolos ou caminhos. [TLS e registradores](014-tls-e-registros.md) · [Namespaces](013-namespaces-linker.md)
+O primeiro contrato a provar é a instalação e a preservação do ponteiro de thread do convidado. A medição identifica a necessidade de `TPIDR_EL0`. O uso de x18, a preservação do TLS Darwin nos callbacks e a identidade de duas threads têm critérios próprios na AET-014. As syscalls observadas são dependências posteriores à instalação de TLS. A AET-013 continua condicional a um caso de visibilidade de símbolos ou caminhos. [TLS e registradores](014-tls-e-registros.md) · [Namespaces](013-namespaces-linker.md)
 
 ## Regressão e indicadores
 
@@ -65,3 +65,31 @@ adb -s "$(tests/differential/reference.sh serial)" shell \
 ```
 
 [Relatório diferencial do M02](../tests/differential/resultados/m02-contratos-android15-16k.json)
+
+## Resultado do M02
+
+O M3 entrou no `linker64` da referência, que carregou e relocou as bibliotecas da mesma build, selou o RELRO, transferiu o controle para `AT_ENTRY` e resolveu as chamadas a `getpagesize` e `_exit` da libc original. O driver conferiu o SHA-256 do PIE nos dois ambientes, manteve o controle LLDB de TLS e validou `exit_group(40)` pelo status real do filho. O caso conserva o ELF original em disco e adapta em memória apenas os sítios auditados de TLS, syscalls e x18. [Diferencial M02](../tests/differential/resultados/m02-bootstrap-android15-16k.json)
+
+O diferencial verificou 71/71 classificações, com 60 equivalências e 11/11 políticas de segurança. Os 66 casos da baseline anterior que não incluem `entry_bionic` conservaram hashes, estados, liberações e classificações. O próprio `entry_bionic` conservou os hashes e mudou de rejeição observada para retorno 40. A suíte convencional aprovou 125/125. [Convencional](../tests/differential/resultados/m02-bootstrap-correctness.json)
+
+### Medição de TLS no bootstrap completo
+
+Em build debug, os 664 pontos identificados no linker receberam contadores LLDB até a saída 40. A execução TLV contabilizou 912 leituras e 2 escritas. A execução de referência pela ponte contabilizou 913 leituras e 2 escritas. Cada contagem vem de um processo independente. As medições incluem os pontos com contagem zero e cobrem o linker. [Contagens por PC](evidencias/012-tls-contagem.tsv)
+
+Sem LLDB e com o trace desligado, 10 rodadas release após o aquecimento deram estas medianas.
+
+| Estratégia | Carga do intérprete | Execução até exit_group | Leitura isolada |
+| --- | ---: | ---: | ---: |
+| TLV | 2,47 ms | 5,00 ms | 2,10 ns |
+| Ponte | 2,50 ms | 5,04 ms | 12,49 ns |
+
+A equivalência do retorno é específica da fixture. O perfil recusa a ativação de tagged addresses com `EINVAL`. O Android de referência aceita TBI nessa execução, e o Bionic usa seu fallback no Mac. O relógio de baixa resolução deriva do monotônico do host e a máscara de afinidade descreve as CPUs disponíveis no Mac. [Linux ARM64](https://github.com/torvalds/linux/blob/v6.6/arch/arm64/kernel/process.c) · [Inicialização de memória no Bionic](https://android.googlesource.com/platform/bionic/+/8880cab65/libc/bionic/libc_init_static.cpp)
+
+A carga inclui preparação e publicação do intérprete. A execução inclui o restante da inicialização e a mediação de syscalls. A diferença de tempo total observada ficou abaixo da variação das rodadas. [Amostras](evidencias/012-tls-bootstrap.tsv) · [Janela isolada](../tests/differential/resultados/m02-bootstrap-thread-pointer.json)
+
+```sh
+tests/differential/run.sh --hashes entry_bionic
+tests/differential/host/bionic-prefix.sh --completo-tlv
+tests/differential/host/bionic-prefix.sh --completo-bridge
+python3 tests/differential/host/bionic-bootstrap.py 11
+```

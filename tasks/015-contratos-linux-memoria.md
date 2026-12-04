@@ -1,6 +1,6 @@
 # AET-015 — Comparar contratos Linux de memória
 
-**Estado** — Em andamento. A memória anônima do convidado está comparada com a referência; a política de proteção da imagem está implementada e falta medi-la no bootstrap. MAP_PRIVATE|MAP_FIXED e MAP_SHARED de dados passaram no diferencial. O mapeamento de código de biblioteca segue em aberto.
+**Estado** — Concluída no recorte Bionic ARM64 de 16 KiB da referência.
 
 **Dependências** — [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md).
 
@@ -12,8 +12,8 @@ Validar o subconjunto de operações de memória exigido pela fixture dinâmica.
 
 - [x] Comparar tamanho de página, mapeamento, alteração de proteção e liberação com a referência. Feito para a memória anônima criada pelo convidado ([resultado](#resultado-parcial)).
 - [x] Comparar também erro para alinhamento ou proteção fora do recorte e a proteção efetiva no Mac.
-- [ ] Verificar mprotect e PR_SET_VMA na imagem durante o bootstrap. A política e os testes locais estão implementados. [ADR 012](../docs/decisions/decisoes.md#adr-012--proteções-de-dados-e-relro-no-espaço-convidado)
-- [ ] Atender o `mmap` de arquivo (`MAP_PRIVATE|MAP_FIXED` das bibliotecas, `MAP_SHARED` das propriedades). Depende do contrato de descritores da [AET-067](067-system-probe-recursos.md).
+- [x] Verificar mprotect e PR_SET_VMA na imagem durante o bootstrap. A política e os testes locais estão implementados. [ADR 012](../docs/decisions/decisoes.md#adr-012--proteções-de-dados-e-relro-no-espaço-convidado)
+- [x] Atender o `mmap` de arquivo (`MAP_PRIVATE|MAP_FIXED` das bibliotecas, `MAP_SHARED` das propriedades). Depende do contrato de descritores da [AET-067](067-system-probe-recursos.md).
 
 [Referência de escopo](../docs/research/art.md)
 
@@ -48,7 +48,7 @@ Validar o subconjunto de operações de memória exigido pela fixture dinâmica.
 
 Os quatro primeiros são equivalentes. Os dois últimos são diferenças registradas de segurança: a política W^X do Aether nega o que o domínio shell da referência permite ([evidência](../tests/differential/resultados/aet-015-android15-16k.json)).
 
-**Bootstrap.** No worker (`differential linux-worker`), o linker auditado recebe o `mmap` anônimo de 16 KiB e para na syscall seguinte do trace Android, `set_tid_address` (96), que pertence à [AET-016](016-sincronizacao-e-identidade.md).
+**Primeiro prefixo do bootstrap.** No worker (`differential linux-worker`), o linker auditado recebeu o `mmap` anônimo de 16 KiB e parou na syscall seguinte do trace Android, `set_tid_address` (96), que pertence à [AET-016](016-sincronizacao-e-identidade.md).
 
 **Testes sem emulador.**
 - `platform::memory::anonymous`: substituição com páginas zeradas, recusa de execução, movimento com conteúdo e proteção, validação de alinhamento.
@@ -67,7 +67,7 @@ Os quatro primeiros são equivalentes. Os dois últimos são diferenças registr
 8. Revisar quando a imagem do intérprete e o `mmap` de arquivo entrarem no espaço do convidado.
 
 **Limites conhecidos.**
-- O nome de `PR_SET_VMA_ANON_NAME` não é lido nem validado: o Darwin não nomeia regiões anônimas.
+- Os nomes de `PR_SET_VMA_ANON_NAME` pertencem à visão Linux do convidado. O Darwin mantém seu próprio mapa sem esses nomes.
 - Um `mremap` cuja origem abrange intervalos com proteções diferentes é aceito como um só. O Linux exige uma única VMA e devolveria `EFAULT`.
 - `mremap` que muda o tamanho, sem `MREMAP_FIXED` ou com `MREMAP_DONTUNMAP` fica pendente.
 - `MAP_SHARED` anônimo e os bits `PROT_SEM`, `PROT_BTI` e `PROT_MTE` também ficam pendentes.
@@ -76,12 +76,12 @@ Os quatro primeiros são equivalentes. Os dois últimos são diferenças registr
 
 ## Proteções da imagem do intérprete
 
-Offsets da revisão em bionic.lock, conferidos no trace Android e nos program headers. A base foi obtida por clear_child_tid em +0x17cd30. O worker ainda para antes dessas chamadas no linker real. O teste local consulta as permissões efetivas com Mach VM.
+Offsets da revisão em bionic.lock, conferidos no trace Android e nos program headers. A base foi obtida por clear_child_tid em +0x17cd30. O worker executou essas chamadas no linker real. A suíte valida a ordem e as permissões efetivas com Mach VM.
 
 | Faixa relativa | Android | Política Aether |
 | --- | --- | --- |
 | 0x160000 a 0x16c000 | RELRO próprio, mprotect para R | A primeira proteção R sela as páginas |
-| 0x170000 a 0x188000 | BSS, nomeação de 96 KiB | Nomeação admitida em páginas integralmente BSS. O nome não é armazenado no macOS |
+| 0x170000 a 0x188000 | BSS, nomeação de 96 KiB | Nomeação admitida em páginas integralmente BSS. O nome fica no espaço Linux da sessão |
 | 0x178000 a 0x17c000 | mprotect para R, depois RW, depois R | Alternância admitida em dados originalmente graváveis fora do RELRO |
 
 A AET-067 resolve o descritor. A AET-015 possui a validação e o mapeamento. A AET-012 integra o resultado quando o linker alcançar openat e o primeiro mmap de arquivo.
@@ -90,6 +90,10 @@ A AET-067 resolve o descritor. A AET-015 possui a validação e o mapeamento. A 
 
 ## Arquivo no espaço de endereços
 
-O novo roteiro confere offset de 16 KiB, substituição de apenas uma página da reserva, permissões efetivas, cópia na escrita, conteúdo preservado após close, EBADF do descritor fechado, EINVAL por offset desalinhado, EACCES em escrita de mapeamento compartilhado somente leitura e remoção do intervalo. A política retém a modalidade do mapeamento quando um intervalo é dividido. O backend mapeia o arquivo já resolvido. O pedido RX de arquivo requer admissão de ELF e adaptação das instruções auditadas antes da execução no host. A linha de conclusão da AET-015 continua aberta até essa prova e até a observação de mprotect e PR_SET_VMA durante o bootstrap.
+O novo roteiro confere offset de 16 KiB, substituição de apenas uma página da reserva, permissões efetivas, cópia na escrita, conteúdo preservado após close, EBADF do descritor fechado, EINVAL por offset desalinhado, EACCES em escrita de mapeamento compartilhado somente leitura e remoção do intervalo. A política retém a modalidade do mapeamento quando um intervalo é dividido. O backend mapeia o arquivo já resolvido. O pedido RX de arquivo requer admissão de ELF e adaptação das instruções auditadas antes da execução no host. A prova `memory_file_rx` confirma endereço fixo, guarda preservada, página RX após `close`, retorno ARM64 42 e remoção do intervalo nos dois sistemas.
 
 [Relatório diferencial do M02](../tests/differential/resultados/m02-contratos-android15-16k.json)
+
+## Validação de encerramento
+
+O linker original aplicou a primeira transição R a `+0x160000..+0x16c000` e selou seu RELRO, nomeou 96 KiB de BSS como `.bss` e alternou `+0x178000..+0x17c000` entre R, RW e R. A comparação exige a sequência e as proteções efetivas observadas. A carga efetuou ainda as cinco transições RELRO das dependências auditadas, todas confirmadas em R. A implementação mantém a propriedade dos mapeamentos e dos stubs até o último intervalo associado ser liberado. A baseline conserva as recusas W^X e a diferença execute-only. [Diferencial M02](../tests/differential/resultados/m02-bootstrap-android15-16k.json)

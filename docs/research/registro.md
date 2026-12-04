@@ -45,3 +45,7 @@ R01 · O controle Darwin perde TPIDR_EL0 após a suspensão. A célula do backen
 R01 · Com o stub da convenção TLV, as cinco estratégias da AET-090 reproduziram o Android na janela de duas threads, sem divergência na adaptada. As divergências do controle nativo são contadas à parte. A correção depende agora da convenção do thunk TLV. A entrega de sinal dentro de um stub segue sem teste. R12 · Com o modo `custom-x18-abi`, cada acesso de TLS volta ao custo da ponte (12.5 ns). [AET-090](../../tasks/090-otimizacao-tls.md#resultados)
 
 R12 · O Aether atual não preserva x18: a biblioteca SCS própria falha na primeira gravação da pilha sombra, e o controle sem SCS passa. O resultado é uma comparação exploratória, ainda fora da suíte diferencial. [AET-091](../../tasks/091-x18-e-shadow-call-stack.md)
+
+R01 · O M02 confirmou entrega e retomada de SIGSEGV a partir de código RX admitido, com máscara e pilha alternativa. As diferenças históricas SIGBUS/SIGSEGV e sinais durante uma ponte permanecem em aberto para os respectivos recortes. [AET-017](../../tasks/017-sinais-e-contexto.md)
+
+R12 e Q04 · O bootstrap Bionic fixado usa x18 lógico nas oito operações auditadas. O gate mantém a recusa demonstrada da sequência SCS, e o runner do M02 dispensa a troca de ABI exclusiva do macOS 26.4+. A assinatura distribuída, a cobertura de instruções de x18 em outras builds e a execução SCS permanecem abertas. [AET-091](../../tasks/091-x18-e-shadow-call-stack.md) · [ADR 013](../decisions/decisoes.md#adr-013--x18-auditado-e-sinais-no-processo-de-prova)

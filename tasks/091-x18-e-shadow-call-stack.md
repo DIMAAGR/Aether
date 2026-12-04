@@ -1,6 +1,6 @@
 # AET-091 — Preservar x18 e ShadowCallStack do convidado
 
-**Estado** — Em andamento. O gate já recusa o par SCS emitido pelo NDK na fixture. Possível bloqueio do bootstrap Bionic para código instrumentado com ShadowCallStack. Ver o [gate](#gate-do-bootstrap-bionic).
+**Estado** — Concluída pelo gate de recusa SCS do M02. Os acessos explícitos do Bionic fixado usam x18 lógico por thread.
 **Dependências** — [AET-014](014-tls-e-registros.md). Coordena com [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-037](037-perfil-runner-macos.md) e a ponte de syscalls em desenvolvimento.
 
 **Risco** — [R12](../docs/research/registro.md#riscos). **Decisão relacionada** — [ADR 011](../docs/decisions/decisoes.md#adr-011--ponteiro-de-thread-android-no-backend-macos).
@@ -134,3 +134,9 @@ Pelo princípio de mínimo privilégio, o entitlement pertence apenas ao process
 O NDK r28c emite dois pares de gravação e recuperação de LR via x18 na cadeia aninhada. A admissão detecta as palavras ARM64 auditadas em PT_LOAD executáveis e rejeita a imagem antes do mapeamento. O Android retorna 21 com o ELF instrumentado. O controle sem SCS retorna 21 em ambos. Os hashes dos dois ELF são conferidos no build e na suíte. A recusa é uma diferença conhecida e não entra no escopo suportado. Preservação de x18 nas pontes, sinais, concorrência e demais casos SCS seguem em aberto. [Fixture](../tests/fixtures/elf-scs)
 
 [Relatório diferencial do M02](../tests/differential/resultados/m02-contratos-android15-16k.json)
+
+## Resultado do M02
+
+O linker e a libc pinados usam oito operações explícitas de x18 adaptadas durante a carga. Os stubs preservam o x18 físico Darwin e operam sobre a célula convidada. O teste local executa as instruções adaptadas em duas threads simultâneas e verifica o valor restaurado, acesso à célula de cada thread, zeragem e RX efetivo. O bootstrap executa com a estratégia TLV selecionada e sem modo `custom-x18-abi`. O entitlement continua reservado à alternativa experimental documentada. [Diferencial M02](../tests/differential/resultados/m02-bootstrap-android15-16k.json)
+
+O gate adota a segunda condição, com rejeição prévia da sequência SCS da fixture. O diferencial mediu retorno 21 no controle nos dois ambientes e a recusa com diagnóstico no Aether para o ELF instrumentado, que devolve 21 no Android. Casos que exigem executar a pilha sombra continuam fora do escopo suportado. A distribuição e a cobertura da heurística seguem no R12 e na Q04. [ADR 013](../docs/decisions/decisoes.md#adr-013--x18-auditado-e-sinais-no-processo-de-prova)

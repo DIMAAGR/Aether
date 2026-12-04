@@ -98,8 +98,8 @@ Performance advantages over existing Android solutions will only be claimed when
 | Library initializers and finalizers | 🟡 Initial support |
 | Android–Darwin ABI adaptation | 🟡 Initial support |
 | Android thread-local storage | 🟡 Initial support |
-| Original Bionic linker bootstrap | 🚧 In development |
-| Linux syscall compatibility | 🚧 In development |
+| Original Bionic linker bootstrap | ✅ Verified for the pinned 16 KiB dynamic fixture |
+| Linux syscall compatibility | ✅ Verified for the System Probe and the pinned Bionic bootstrap |
 | ShadowCallStack compatibility | ❌ Known limitation |
 | ART and DEX execution | 📋 Planned |
 | JNI integration | 📋 Planned |
@@ -369,7 +369,9 @@ tests/verify.sh --android
 
 ## Roadmap
 
-M02 now verifies Linux file descriptor ownership, positioned reads and data mappings against Android. The thread probe verifies separate TIDs, futex wake and timeout, and clear-child-tid on exit. The Bionic worker reaches `sigaltstack` (132) after obtaining entropy and creating the signal-stack guard page. The loader rejects the tested ShadowCallStack sequence. Executable file mappings, live linker protection changes, signal delivery and broader x18 validation remain open. [M02 delivery order](docs/roadmap/roadmap.md#ordem-de-entrega-do-m02) · [Thread evidence](tasks/016-sincronizacao-e-identidade.md)
+M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](tasks/012-bionic-e-linker.md#resultado-do-m02)
+
+The M02 verification passed 125 conventional tests and all 71 differential classifications, with 60 equivalent outcomes and 11 of 11 security checks. M03 remains planned.
 
 
 Aether follows an incremental roadmap, where each milestone establishes new compatibility contracts before expanding application support.
@@ -378,7 +380,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | :--- | :--- | :--- |
 | M00 | Native Execution | ✅ Complete |
 | M01 | Native Compatibility | ✅ Complete |
-| M02 | System Compatibility | 🚧 In progress |
+| M02 | System Compatibility | ✅ Complete |
 | M03 | Managed Runtime | 📋 Planned |
 | M04 | JNI Integration | 📋 Planned |
 | M05 | Android Application Lifecycle | 🚧 Initial work |

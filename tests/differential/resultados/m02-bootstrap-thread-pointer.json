@@ -1,0 +1,1901 @@
+{
+  "macos_build": "26A428",
+  "android_fingerprint": "google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys",
+  "window_sha256": "3f454d526e6b96bd4b84e4fc19695042e16d73fa0d442b8d5f302964ff302b06",
+  "android_elf_sha256": "9f9c2c1c3cfeea3eb2fde193f535196ea893e6fbf2c5db9f92a484900dc990c4",
+  "macos": [
+    {
+      "thread": 0,
+      "value": 41,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 0,
+      "initial_value": 41,
+      "resumed_value": 0,
+      "destructor": 1
+    },
+    {
+      "thread": 1,
+      "value": 73,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 0,
+      "initial_value": 73,
+      "resumed_value": 0,
+      "destructor": 1
+    }
+  ],
+  "android": [
+    {
+      "thread": 0,
+      "value": 41,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 1,
+      "initial_value": 41,
+      "resumed_value": 41,
+      "destructor": 1
+    },
+    {
+      "thread": 1,
+      "value": 73,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 1,
+      "initial_value": 73,
+      "resumed_value": 73,
+      "destructor": 1
+    }
+  ],
+  "tls_equivalente": false,
+  "aether": {
+    "ponte": [
+      {
+        "thread": 0,
+        "value": 41,
+        "immediate": 1,
+        "callback": 1,
+        "resumed": 1,
+        "initial_value": 41,
+        "resumed_value": 41,
+        "destructor": 1
+      },
+      {
+        "thread": 1,
+        "value": 73,
+        "immediate": 1,
+        "callback": 1,
+        "resumed": 1,
+        "initial_value": 73,
+        "resumed_value": 73,
+        "destructor": 1
+      }
+    ],
+    "tlv": [
+      {
+        "thread": 0,
+        "value": 41,
+        "immediate": 1,
+        "callback": 1,
+        "resumed": 1,
+        "initial_value": 41,
+        "resumed_value": 41,
+        "destructor": 1
+      },
+      {
+        "thread": 1,
+        "value": 73,
+        "immediate": 1,
+        "callback": 1,
+        "resumed": 1,
+        "initial_value": 73,
+        "resumed_value": 73,
+        "destructor": 1
+      }
+    ]
+  },
+  "tls_adaptado_equivalente": true,
+  "bench": {
+    "perfil": "release",
+    "rodadas": 8,
+    "unidade": "ns por acesso",
+    "estrategia_producao": "tlv",
+    "amostras": [
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 350000,
+        "adaptado_ns": 2698000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 53667,
+        "adaptado_ns": 57750
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 39584,
+        "adaptado_ns": 2948834
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 497209,
+        "adaptado_ns": 6148708
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 37375,
+        "adaptado_ns": 3080084
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 63375,
+        "adaptado_ns": 2756875
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 64125,
+        "adaptado_ns": 2668792
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 64291,
+        "adaptado_ns": 2677875
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 63875,
+        "adaptado_ns": 2749667
+      },
+      {
+        "rodada": 0,
+        "estrategia": "ponte",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 429958,
+        "adaptado_ns": 2954875,
+        "sitios": 664,
+        "bytes_auxiliares": 26560
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 38000,
+        "adaptado_ns": 270000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 53292,
+        "adaptado_ns": 58500
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 53333,
+        "adaptado_ns": 378375
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 53334,
+        "adaptado_ns": 693292
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 53375,
+        "adaptado_ns": 371917
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 53167,
+        "adaptado_ns": 383917
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 55291,
+        "adaptado_ns": 376208
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 54000,
+        "adaptado_ns": 371666
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 53167,
+        "adaptado_ns": 371916
+      },
+      {
+        "rodada": 0,
+        "estrategia": "tlv",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 449917,
+        "adaptado_ns": 2287333,
+        "sitios": 664,
+        "bytes_auxiliares": 29272
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 33000,
+        "adaptado_ns": 237000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 46208,
+        "adaptado_ns": 52291
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 46250,
+        "adaptado_ns": 338458
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 46167,
+        "adaptado_ns": 607583
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 46125,
+        "adaptado_ns": 322625
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 46209,
+        "adaptado_ns": 332334
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 46875,
+        "adaptado_ns": 322417
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 46875,
+        "adaptado_ns": 322416
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 46834,
+        "adaptado_ns": 322500
+      },
+      {
+        "rodada": 1,
+        "estrategia": "tlv",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 359792,
+        "adaptado_ns": 2145583,
+        "sitios": 664,
+        "bytes_auxiliares": 29272
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 29000,
+        "adaptado_ns": 1532000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 41375,
+        "adaptado_ns": 46000
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 41333,
+        "adaptado_ns": 1820958
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 38333,
+        "adaptado_ns": 3450458
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 38375,
+        "adaptado_ns": 1709166
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 38375,
+        "adaptado_ns": 1768250
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 38958,
+        "adaptado_ns": 1686167
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 38959,
+        "adaptado_ns": 1699584
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 38958,
+        "adaptado_ns": 1677084
+      },
+      {
+        "rodada": 1,
+        "estrategia": "ponte",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 259292,
+        "adaptado_ns": 1730042,
+        "sitios": 664,
+        "bytes_auxiliares": 26560
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 25000,
+        "adaptado_ns": 1319000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 35792,
+        "adaptado_ns": 39875
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 35917,
+        "adaptado_ns": 1575042
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 35917,
+        "adaptado_ns": 2989084
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 38166,
+        "adaptado_ns": 1467167
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 33500,
+        "adaptado_ns": 1479583
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 34083,
+        "adaptado_ns": 1410542
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 34000,
+        "adaptado_ns": 1475083
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 34000,
+        "adaptado_ns": 1416000
+      },
+      {
+        "rodada": 2,
+        "estrategia": "ponte",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 261625,
+        "adaptado_ns": 1506125,
+        "sitios": 664,
+        "bytes_auxiliares": 26560
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 23000,
+        "adaptado_ns": 161000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 32000,
+        "adaptado_ns": 35792
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 32042,
+        "adaptado_ns": 225584
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 32042,
+        "adaptado_ns": 413792
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 32083,
+        "adaptado_ns": 222750
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 31917,
+        "adaptado_ns": 229000
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 32417,
+        "adaptado_ns": 222667
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 32333,
+        "adaptado_ns": 222708
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 32334,
+        "adaptado_ns": 222833
+      },
+      {
+        "rodada": 2,
+        "estrategia": "tlv",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 252500,
+        "adaptado_ns": 1488583,
+        "sitios": 664,
+        "bytes_auxiliares": 29272
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 22000,
+        "adaptado_ns": 162000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 31833,
+        "adaptado_ns": 34916
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 32083,
+        "adaptado_ns": 234333
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 30500,
+        "adaptado_ns": 405542
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 30417,
+        "adaptado_ns": 214750
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 30792,
+        "adaptado_ns": 218750
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 30958,
+        "adaptado_ns": 212959
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 30958,
+        "adaptado_ns": 212959
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 30958,
+        "adaptado_ns": 213000
+      },
+      {
+        "rodada": 3,
+        "estrategia": "tlv",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 266792,
+        "adaptado_ns": 1478583,
+        "sitios": 664,
+        "bytes_auxiliares": 29272
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 21000,
+        "adaptado_ns": 1127000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 30458,
+        "adaptado_ns": 34041
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 30500,
+        "adaptado_ns": 1340375
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 29334,
+        "adaptado_ns": 2611333
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 29375,
+        "adaptado_ns": 1278917
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 29292,
+        "adaptado_ns": 1240125
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 29750,
+        "adaptado_ns": 1257875
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 29708,
+        "adaptado_ns": 1232208
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 29750,
+        "adaptado_ns": 1287458
+      },
+      {
+        "rodada": 3,
+        "estrategia": "ponte",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 245375,
+        "adaptado_ns": 1426334,
+        "sitios": 664,
+        "bytes_auxiliares": 26560
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 20000,
+        "adaptado_ns": 1052000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 28333,
+        "adaptado_ns": 31291
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 28500,
+        "adaptado_ns": 1248834
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 28625,
+        "adaptado_ns": 2541708
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 29209,
+        "adaptado_ns": 1215583
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 27625,
+        "adaptado_ns": 1164625
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 27916,
+        "adaptado_ns": 1167959
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 27959,
+        "adaptado_ns": 1166916
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 27917,
+        "adaptado_ns": 1203000
+      },
+      {
+        "rodada": 4,
+        "estrategia": "ponte",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 258708,
+        "adaptado_ns": 1376500,
+        "sitios": 664,
+        "bytes_auxiliares": 26560
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 19000,
+        "adaptado_ns": 137000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 26958,
+        "adaptado_ns": 30041
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 27125,
+        "adaptado_ns": 190583
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 27083,
+        "adaptado_ns": 353542
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 27125,
+        "adaptado_ns": 188166
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 29459,
+        "adaptado_ns": 198709
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 29083,
+        "adaptado_ns": 194125
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 28583,
+        "adaptado_ns": 192583
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 28166,
+        "adaptado_ns": 192584
+      },
+      {
+        "rodada": 4,
+        "estrategia": "tlv",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 297709,
+        "adaptado_ns": 1328250,
+        "sitios": 664,
+        "bytes_auxiliares": 29272
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 19000,
+        "adaptado_ns": 138000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 26917,
+        "adaptado_ns": 30042
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 26833,
+        "adaptado_ns": 191125
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 26500,
+        "adaptado_ns": 349084
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 26584,
+        "adaptado_ns": 190416
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 30208,
+        "adaptado_ns": 199917
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 29750,
+        "adaptado_ns": 194667
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 29083,
+        "adaptado_ns": 192542
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 28875,
+        "adaptado_ns": 192584
+      },
+      {
+        "rodada": 5,
+        "estrategia": "tlv",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 242167,
+        "adaptado_ns": 1306709,
+        "sitios": 664,
+        "bytes_auxiliares": 29272
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 19000,
+        "adaptado_ns": 986000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 31750,
+        "adaptado_ns": 32917
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 26541,
+        "adaptado_ns": 1190125
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 29000,
+        "adaptado_ns": 2370292
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 26458,
+        "adaptado_ns": 1177000
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 30959,
+        "adaptado_ns": 1175791
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 30542,
+        "adaptado_ns": 1161292
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 30292,
+        "adaptado_ns": 1159042
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 30042,
+        "adaptado_ns": 1214542
+      },
+      {
+        "rodada": 5,
+        "estrategia": "ponte",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 229917,
+        "adaptado_ns": 1334708,
+        "sitios": 664,
+        "bytes_auxiliares": 26560
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 22000,
+        "adaptado_ns": 1003000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 29750,
+        "adaptado_ns": 29750
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 31417,
+        "adaptado_ns": 1168875
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 31417,
+        "adaptado_ns": 2343166
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 31333,
+        "adaptado_ns": 1167208
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 30709,
+        "adaptado_ns": 1165791
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 30333,
+        "adaptado_ns": 1159042
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 29458,
+        "adaptado_ns": 1159125
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 29250,
+        "adaptado_ns": 1212084
+      },
+      {
+        "rodada": 6,
+        "estrategia": "ponte",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 240500,
+        "adaptado_ns": 1295875,
+        "sitios": 664,
+        "bytes_auxiliares": 26560
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 22000,
+        "adaptado_ns": 135000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 29792,
+        "adaptado_ns": 30917
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 31375,
+        "adaptado_ns": 187958
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 35458,
+        "adaptado_ns": 364167
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 31334,
+        "adaptado_ns": 185584
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 29917,
+        "adaptado_ns": 198208
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 29459,
+        "adaptado_ns": 194084
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 28958,
+        "adaptado_ns": 192542
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 28792,
+        "adaptado_ns": 192583
+      },
+      {
+        "rodada": 6,
+        "estrategia": "tlv",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 239333,
+        "adaptado_ns": 1308458,
+        "sitios": 664,
+        "bytes_auxiliares": 29272
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 19000,
+        "adaptado_ns": 137000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 26500,
+        "adaptado_ns": 32417
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 28458,
+        "adaptado_ns": 210041
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 26500,
+        "adaptado_ns": 362208
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 26500,
+        "adaptado_ns": 190291
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 29750,
+        "adaptado_ns": 199084
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 29250,
+        "adaptado_ns": 194167
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 28667,
+        "adaptado_ns": 192541
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 28458,
+        "adaptado_ns": 192583
+      },
+      {
+        "rodada": 7,
+        "estrategia": "tlv",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 256667,
+        "adaptado_ns": 1316791,
+        "sitios": 664,
+        "bytes_auxiliares": 29272
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "janela",
+        "iteracoes": 10000,
+        "original_ns": 18000,
+        "adaptado_ns": 974000,
+        "divergencias_original": 0,
+        "divergencias_adaptado": 0
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "controle",
+        "iteracoes": 100000,
+        "original_ns": 26541,
+        "adaptado_ns": 30833
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "independente",
+        "iteracoes": 100000,
+        "original_ns": 26458,
+        "adaptado_ns": 1172500
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "leitura_escrita",
+        "iteracoes": 100000,
+        "original_ns": 26625,
+        "adaptado_ns": 2352625
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "dependente",
+        "iteracoes": 100000,
+        "original_ns": 26500,
+        "adaptado_ns": 1201375
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 0,
+        "iteracoes": 100000,
+        "original_ns": 30583,
+        "adaptado_ns": 1180792
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 1,
+        "iteracoes": 100000,
+        "original_ns": 30208,
+        "adaptado_ns": 1167583
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 2,
+        "iteracoes": 100000,
+        "original_ns": 29458,
+        "adaptado_ns": 1159000
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "concorrente",
+        "thread": 3,
+        "iteracoes": 100000,
+        "original_ns": 29375,
+        "adaptado_ns": 1219333
+      },
+      {
+        "rodada": 7,
+        "estrategia": "ponte",
+        "cenario": "carga",
+        "iteracoes": 1,
+        "original_ns": 235250,
+        "adaptado_ns": 1316125,
+        "sitios": 664,
+        "bytes_auxiliares": 26560
+      }
+    ],
+    "resumo": {
+      "ponte": {
+        "carga": {
+          "adaptado": {
+            "mediana": 1376500.0,
+            "min": 1295875.0,
+            "max": 1730042.0,
+            "iqr": 190000.0,
+            "n": 7
+          },
+          "sitios": 664,
+          "bytes_auxiliares": 26560,
+          "original": {
+            "mediana": 245375.0,
+            "min": 229917.0,
+            "max": 261625.0,
+            "iqr": 24042.0,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 1117792.0,
+            "min": 1055375.0,
+            "max": 1470750.0,
+            "iqr": 163625.0,
+            "n": 7
+          }
+        },
+        "concorrente": {
+          "adaptado": {
+            "mediana": 12.13313,
+            "min": 11.59,
+            "max": 17.6825,
+            "iqr": 2.485632500000003,
+            "n": 28
+          },
+          "original": {
+            "mediana": 0.3025,
+            "min": 0.27625,
+            "max": 0.38959,
+            "iqr": 0.04479249999999996,
+            "n": 28
+          },
+          "sobrecusto": {
+            "mediana": 11.836669999999998,
+            "min": 11.28709,
+            "max": 17.298750000000002,
+            "iqr": 2.4352099999999997,
+            "n": 28
+          }
+        },
+        "controle": {
+          "adaptado": {
+            "mediana": 0.32917,
+            "min": 0.2975,
+            "max": 0.46,
+            "iqr": 0.09042,
+            "n": 7
+          },
+          "original": {
+            "mediana": 0.30458,
+            "min": 0.26541,
+            "max": 0.41375,
+            "iqr": 0.07458999999999999,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 0.03582999999999997,
+            "min": 0.0,
+            "max": 0.04625000000000001,
+            "iqr": 0.03125,
+            "n": 7
+          }
+        },
+        "dependente": {
+          "adaptado": {
+            "mediana": 12.15583,
+            "min": 11.67208,
+            "max": 17.09166,
+            "iqr": 2.901670000000001,
+            "n": 7
+          },
+          "original": {
+            "mediana": 0.29375,
+            "min": 0.26458,
+            "max": 0.38375,
+            "iqr": 0.11665999999999999,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 11.86374,
+            "min": 11.358749999999999,
+            "max": 16.707910000000002,
+            "iqr": 2.7845900000000015,
+            "n": 7
+          }
+        },
+        "independente": {
+          "adaptado": {
+            "mediana": 12.48834,
+            "min": 11.68875,
+            "max": 18.20958,
+            "iqr": 4.02542,
+            "n": 7
+          },
+          "original": {
+            "mediana": 0.305,
+            "min": 0.26458,
+            "max": 0.41333,
+            "iqr": 0.09376000000000001,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 12.20334,
+            "min": 11.37458,
+            "max": 17.79625,
+            "iqr": 3.9308300000000003,
+            "n": 7
+          },
+          "ganho_sobre_aet014_pct": 12.485353889278194
+        },
+        "janela": {
+          "adaptado": {
+            "mediana": 105.2,
+            "min": 97.4,
+            "max": 153.2,
+            "iqr": 33.30000000000001,
+            "n": 7
+          },
+          "divergencias_original": 0,
+          "divergencias_adaptado": 0,
+          "original": {
+            "mediana": 2.1,
+            "min": 1.8,
+            "max": 2.9,
+            "iqr": 0.6000000000000001,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 103.2,
+            "min": 95.60000000000001,
+            "max": 150.29999999999998,
+            "iqr": 32.70000000000002,
+            "n": 7
+          }
+        },
+        "leitura_escrita": {
+          "adaptado": {
+            "mediana": 25.41708,
+            "min": 23.43166,
+            "max": 34.50458,
+            "iqr": 6.36459,
+            "n": 7
+          },
+          "original": {
+            "mediana": 0.29334,
+            "min": 0.26625,
+            "max": 0.38333,
+            "iqr": 0.07291999999999998,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 25.13083,
+            "min": 23.11749,
+            "max": 34.121249999999996,
+            "iqr": 6.27167,
+            "n": 7
+          },
+          "ganho_sobre_aet014_pct": 9.676332622601292
+        }
+      },
+      "tlv": {
+        "carga": {
+          "adaptado": {
+            "mediana": 1328250.0,
+            "min": 1306709.0,
+            "max": 2145583.0,
+            "iqr": 180125.0,
+            "n": 7
+          },
+          "sitios": 664,
+          "bytes_auxiliares": 29272,
+          "original": {
+            "mediana": 256667.0,
+            "min": 239333.0,
+            "max": 359792.0,
+            "iqr": 55542.0,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 1069125.0,
+            "min": 1030541.0,
+            "max": 1785791.0,
+            "iqr": 175959.0,
+            "n": 7
+          },
+          "ganho_sobre_ponte_pct": 3.505266981474753
+        },
+        "concorrente": {
+          "adaptado": {
+            "mediana": 1.9889649999999999,
+            "min": 1.92541,
+            "max": 3.32334,
+            "iqr": 0.30113749999999984,
+            "n": 28
+          },
+          "original": {
+            "mediana": 0.298335,
+            "min": 0.28166,
+            "max": 0.46875,
+            "iqr": 0.032397500000000024,
+            "n": 28
+          },
+          "sobrecusto": {
+            "mediana": 1.69292,
+            "min": 1.63459,
+            "max": 2.86125,
+            "iqr": 0.26145499999999977,
+            "n": 28
+          },
+          "ganho_sobre_ponte_pct": 83.60715660344857
+        },
+        "controle": {
+          "adaptado": {
+            "mediana": 0.32417,
+            "min": 0.30041,
+            "max": 0.52291,
+            "iqr": 0.057499999999999996,
+            "n": 7
+          },
+          "original": {
+            "mediana": 0.29792,
+            "min": 0.265,
+            "max": 0.46208,
+            "iqr": 0.050829999999999986,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 0.03125,
+            "min": 0.011249999999999982,
+            "max": 0.060829999999999995,
+            "iqr": 0.028339999999999976,
+            "n": 7
+          },
+          "ganho_sobre_ponte_pct": 1.5189719597776263
+        },
+        "dependente": {
+          "adaptado": {
+            "mediana": 1.90416,
+            "min": 1.85584,
+            "max": 3.22625,
+            "iqr": 0.3458399999999999,
+            "n": 7
+          },
+          "original": {
+            "mediana": 0.30417,
+            "min": 0.265,
+            "max": 0.46125,
+            "iqr": 0.05498999999999998,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 1.63832,
+            "min": 1.5425,
+            "max": 2.7649999999999997,
+            "iqr": 0.29625999999999997,
+            "n": 7
+          },
+          "ganho_sobre_ponte_pct": 84.33541765556116
+        },
+        "independente": {
+          "adaptado": {
+            "mediana": 2.10041,
+            "min": 1.87958,
+            "max": 3.38458,
+            "iqr": 0.4375,
+            "n": 7
+          },
+          "original": {
+            "mediana": 0.31375,
+            "min": 0.26833,
+            "max": 0.4625,
+            "iqr": 0.04958000000000001,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 1.81583,
+            "min": 1.56583,
+            "max": 2.9220800000000002,
+            "iqr": 0.38792000000000004,
+            "n": 7
+          },
+          "ganho_sobre_ponte_pct": 83.18103126596489,
+          "ganho_sobre_aet014_pct": 85.28093903293623
+        },
+        "janela": {
+          "adaptado": {
+            "mediana": 13.8,
+            "min": 13.5,
+            "max": 23.7,
+            "iqr": 2.5,
+            "n": 7
+          },
+          "divergencias_original": 0,
+          "divergencias_adaptado": 0,
+          "original": {
+            "mediana": 2.2,
+            "min": 1.9,
+            "max": 3.3,
+            "iqr": 0.3999999999999999,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 11.9,
+            "min": 11.3,
+            "max": 20.4,
+            "iqr": 2.200000000000001,
+            "n": 7
+          },
+          "ganho_sobre_ponte_pct": 86.88212927756653
+        },
+        "leitura_escrita": {
+          "adaptado": {
+            "mediana": 3.64167,
+            "min": 3.49084,
+            "max": 6.07583,
+            "iqr": 0.6025000000000005,
+            "n": 7
+          },
+          "original": {
+            "mediana": 0.305,
+            "min": 0.265,
+            "max": 0.46167,
+            "iqr": 0.08957999999999999,
+            "n": 7
+          },
+          "sobrecusto": {
+            "mediana": 3.35708,
+            "min": 3.22584,
+            "max": 5.61416,
+            "iqr": 0.5529100000000007,
+            "n": 7
+          },
+          "ganho_sobre_ponte_pct": 85.67235103324221,
+          "ganho_sobre_aet014_pct": 87.05874200426439
+        }
+      }
+    },
+    "carga_linker_processo": {
+      "colunas": [
+        "original",
+        "adaptado"
+      ],
+      "amostras": [
+        [
+          201084,
+          1391041
+        ],
+        [
+          218000,
+          1386333
+        ],
+        [
+          190167,
+          1451958
+        ],
+        [
+          208375,
+          1376459
+        ],
+        [
+          234667,
+          1422125
+        ],
+        [
+          222583,
+          1389458
+        ],
+        [
+          207500,
+          1403334
+        ]
+      ],
+      "medianas": [
+        208375,
+        1391041
+      ]
+    }
+  }
+}

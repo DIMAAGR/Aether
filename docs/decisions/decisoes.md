@@ -207,3 +207,23 @@ O loader possui e libera a reserva. O espaço Linux recebe autorização sobre a
 **Contrato de arquivo.** A AET-067 resolve o descritor convidado para um arquivo aberto com identidade, acesso e vida útil explícitos. A AET-015 valida offset, tamanho, destino, modalidade privada ou compartilhada e proteção. Ela possui o mapeamento até sua liberação. Um close no convidado não invalida um mapeamento existente. O número do descritor convidado nunca é usado como descritor Darwin.
 
 **Revisão.** Reavaliar após a primeira carga de biblioteca pelo mapeamento de arquivo, ao introduzir múltiplas threads no processo ou diante de um pedido para alterar uma página selada. Preservar a observação das proteções efetivas e a prova de exclusão das regiões do host.
+
+**Validação no M02.** Os cinco ELF de biblioteca aceitos usam janelas PT_LOAD RX identificadas pelo hash do arquivo inteiro. O backend prepara os bytes em páginas privadas, publica como RX e substitui o destino de `MAP_FIXED` pelo objeto RX via Mach VM. O espaço Linux retém os stubs enquanto qualquer página correspondente permanece mapeada. O perfil publica também os offsets de RELRO auditados. O linker sela as cinco regiões com `mprotect`, e a política impede a reabertura para escrita. Sessões com builds diferentes exigem novo inventário e diferencial. [Evidência de memória](../../tasks/015-contratos-linux-memoria.md)
+
+## ADR 013 — x18 auditado e sinais no processo de prova
+
+**Decisão adotada para o M02.** Os acessos explícitos a x18 no linker e na libc fixados são adaptados na carga para uma célula por thread, com o conjunto fechado de opcodes e offsets conferido pelo SHA-256. A ponte preserva o contexto Darwin. A estratégia TLV de TPIDR_EL0 continua independente. O gate recusa o padrão SCS auditado antes de mapear. O processo de prova usa assinatura ad-hoc e os binários Android permanecem intactos em disco. [AET-091](../../tasks/091-x18-e-shadow-call-stack.md)
+
+O backend instala uma pilha de sinal Darwin sobre dados graváveis do convidado e a mantém reservada até a restauração. O subsistema Linux traduz a máscara e a disposição, projeta o contexto AArch64 no formato Linux e usa a retomada do Darwin para aplicar o contexto após o handler. A prova de `SIGSEGV` usa código RX admitido, pilha alternativa e retomada dentro da mesma janela RX, com SP preservado. O contexto do convidado leva o x18 lógico. O Darwin retém seu x18 físico. Sinais sem equivalente Darwin têm disposição consultável no espaço Linux, com entrega ainda fora do perfil. [AET-017](../../tasks/017-sinais-e-contexto.md)
+
+**Alternativas.** O modo público `custom-x18-abi` protege o x18 físico e exige entitlement e transições em todas as chamadas ao Darwin. Ele recolocaria o quadro completo no caminho do TLS e requer testes adicionais de assinatura e entrega de sinais. Recompilar Bionic com outra ABI mudaria o artefato de referência. Adaptar somente os sítios conhecidos tem custo localizado e mantém as instruções restantes na execução ARM64 direta.
+
+**Consequências e revisão.** A admissão atual é específica da build e a recusa SCS é heurística. Revisar ao aceitar um ELF com outros usos de x18, ao suportar ShadowCallStack, ao entregar sinais dentro das pontes ou ao habilitar o perfil distribuído. O gate segue limitado a artefatos próprios. [R12 e Q04](../research/registro.md)
+
+## ADR 014 — Mediação localizada de syscalls Linux
+
+**Decisão aprovada para o M02.** Os `svc` auditados no ELF original mudam para desvios diretos em uma cópia da imagem. A ponte preserva os registradores e o estado SIMD, NZCV, FPCR e FPSR. x0 recebe o resultado Linux, inclusive `-errno` quando aplicável. O subsistema Linux interpreta o número da syscall, valida a posse dos argumentos e aplica a política convidada. O backend executa apenas operações Darwin selecionadas para atender aos contratos. A syscall fora do perfil termina o worker com o número e o motivo registrados. [Prova de bootstrap](../../tasks/012-bionic-e-linker.md)
+
+**Alternativas.** Encaminhar números Linux ao Darwin usaria outra tabela e poderia efetuar operações diferentes. Recompilar todos os consumidores reduziria a cobertura dos binários originais. Instrumentação contínua acrescentaria despacho às instruções fora das fronteiras.
+
+**Consequências e revisão.** O perfil combina ELF upstream com recursos explícitos e uma tabela de contratos exigidos pelas provas. Toda nova syscall exige um consumidor e validação do resultado. Revisar se um novo artefato exigir outro layout de contexto, caminhos além das exportações ou outra política de execução do host.

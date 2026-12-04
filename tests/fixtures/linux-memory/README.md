@@ -27,3 +27,8 @@ O roteiro da AET-016 usa set_tid_address e compara o retorno ao gettid real da t
 `file.txt` usa uma cópia do próprio roteiro como arquivo publicado. A transformação `pagina-arquivo` preserva o roteiro e cria um marcador de dados no offset 16384. O Aether publica o arquivo sob um nome convidado explícito, e o runner Android abre a cópia conferida por SHA-256. O caso compara F_GETFD, F_GETFL, fstat, cursores, offsets, acesso depois de close e proteções efetivas.
 
 `futex.txt` anexa duas threads ao mesmo dispatcher. A referência usa clone e o kernel Android para comparar identidades, espera relativa, wake e clear_child_tid. `entropy.txt` compara o comprimento e os efeitos de getrandom sem gravar as amostras no relatório.
+
+- `file_lookup.txt` cobre `O_PATH`, `newfstatat`, `AT_EMPTY_PATH`, `readlinkat` de `/proc/self/fd`, truncamento e resultado após fechar o descritor.
+- `file_rx.txt` mapeia uma página RX do Native Probe por offset, fecha o descritor, confirma a guarda e a proteção efetiva, executa a função e desmapeia a página. A suíte valida separadamente o SHA-256 da biblioteca.
+- `file_concurrent.txt` usa dois descritores independentes do mesmo arquivo em threads concorrentes e valida a ordenação de duas leituras do relógio monotônico de baixa resolução.
+- `signal_context.txt` executa `ldr x0, [x0]` com endereço nulo. O handler observa a pilha alternativa, a máscara e o PC, avança o contexto uma instrução e faz o retorno carregar 42. A prova verifica a restauração da máscara e o relato do sinal por `waitpid` em um filho sem handler.

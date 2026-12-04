@@ -4,14 +4,14 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M02 · System Compatibility** — 17% (1 de 6 tarefas)
+**Marco atual: M03 · Managed Runtime** — 0% (0 de 3 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
 | M01 · Native Compatibility | `████████████████████` 100% | 6 de 6 |
-| **M02 · System Compatibility** ← atual | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
-| M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
+| M02 · System Compatibility | `████████████████████` 100% | 6 de 6 |
+| **M03 · Managed Runtime** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% | 1 de 4 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
@@ -40,23 +40,23 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Concluída | — |
 | [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · Validar inicialização e finalização de bibliotecas ELF | Concluída | — |
 
-## M02 · System Compatibility · 17%
+## M02 · System Compatibility · 100%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-012](tasks/012-bionic-e-linker.md) · Validar Bionic e linker na primeira fixture dinâmica | Em andamento | [AET-015](tasks/015-contratos-linux-memoria.md), [AET-017](tasks/017-sinais-e-contexto.md), [AET-067](tasks/067-system-probe-recursos.md), [AET-091](tasks/091-x18-e-shadow-call-stack.md) |
-| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Em andamento | — |
+| [AET-012](tasks/012-bionic-e-linker.md) · Validar Bionic e linker na primeira fixture dinâmica | Concluída | — |
+| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Concluída | — |
 | [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Concluída | — |
-| [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | — |
-| [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Em andamento | — |
-| [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Em andamento | — |
+| [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Concluída | — |
+| [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Concluída | — |
+| [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Concluída | — |
 
 ## M03 · Managed Runtime · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Planejada | [AET-012](tasks/012-bionic-e-linker.md) |
-| [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Planejada | [AET-015](tasks/015-contratos-linux-memoria.md), [AET-017](tasks/017-sinais-e-contexto.md), [AET-018](tasks/018-dependencias-de-syscall.md), [AET-022](tasks/022-artefatos-art.md) |
+| [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Planejada | — |
+| [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Planejada | [AET-018](tasks/018-dependencias-de-syscall.md), [AET-022](tasks/022-artefatos-art.md) |
 | [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Condicional | [AET-022](tasks/022-artefatos-art.md) |
 
 ## M04 · JNI Integration · 0%
