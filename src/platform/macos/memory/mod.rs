@@ -96,7 +96,7 @@ pub struct Reservation {
     len: usize,
     /// Intervalos carregados, sem sobreposição, com a proteção atual.
     loaded: Vec<(Range<usize>, Protection)>,
-    /// `true` até a primeira tentativa de `munmap`, bem-sucedida ou não.
+    /// `true` até o kernel confirmar o sucesso de `munmap`.
     mapped: bool,
 }
 
@@ -271,10 +271,8 @@ impl Reservation {
     /// Libera a reserva e confirma com o kernel que nenhuma região
     /// permanece no intervalo. Retorna o número de bytes liberados.
     ///
-    /// Os metadados são destruídos ao sair, com ou sem erro. Se `munmap`
-    /// falhar, o intervalo fica sem dono e não é liberado de novo pelo
-    /// `Drop`: repetir a chamada poderia atingir um mapeamento criado por
-    /// outro código depois de uma liberação parcial.
+    /// Em caso de erro de munmap, Drop ainda possui a reserva. Uma falha
+    /// na consulta posterior ao sucesso nunca autoriza nova liberação.
     pub fn release(mut self) -> io::Result<usize> {
         let (base, len) = (self.base(), self.len);
         self.unmap()?;
@@ -288,28 +286,33 @@ impl Reservation {
         Ok(len)
     }
 
-    /// Devolve o intervalo ao kernel. Só a primeira chamada chega a
-    /// `munmap`; as seguintes não fazem nada.
+    /// Devolve o intervalo ao kernel. Uma liberação confirmada é definitiva.
     fn unmap(&mut self) -> io::Result<()> {
-        if !std::mem::replace(&mut self.mapped, false) {
+        if !self.mapped {
             return Ok(());
         }
         // SAFETY: a reserva é dona exclusiva do intervalo, e `mapped` garante
-        // uma única tentativa de liberação. Nenhum ponteiro derivado dela
+        // uma única liberação bem-sucedida. Nenhum ponteiro derivado dela
         // sobrevive: quem chama código convidado mantém a reserva viva
         // durante a chamada.
         let rc = unsafe { libc::munmap(self.base.as_ptr().cast(), self.len) };
         if rc != 0 {
             return Err(io::Error::last_os_error());
         }
+        self.mapped = false;
         Ok(())
     }
 }
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        let result = self.unmap();
-        debug_assert!(result.is_ok(), "munmap falhou: {result:?}");
+        if let Err(error) = self.unmap() {
+            // Não há chamador a quem devolver a propriedade no destrutor.
+            // O término do runner devolve a reserva ao kernel.
+            drop(std::mem::take(&mut self.loaded));
+            eprintln!("erro fatal: munmap da reserva falhou no Drop: {error}");
+            std::process::abort();
+        }
     }
 }
 
@@ -537,6 +540,24 @@ mod tests {
                 );
             },
         );
+    }
+
+    #[test]
+    fn failed_unmap_keeps_ownership_until_drop() {
+        isolated::run("failed_unmap_keeps_ownership_until_drop", || {
+            let mut reservation = Reservation::new(page_size()).unwrap();
+            let (base, len) = (reservation.base, reservation.len);
+            // Um endereço desalinhado é rejeitado pelo kernel antes de tocar
+            // o intervalo. Restaure o endereço real antes de executar Drop.
+            reservation.base = NonNull::new(base.as_ptr().wrapping_add(1)).unwrap();
+            let result = reservation.unmap();
+            reservation.base = base;
+            assert!(result.is_err());
+            assert!(reservation.mapped);
+            assert!(!isolated::range_is_unmapped(base.as_ptr() as usize, len));
+            drop(reservation);
+            assert!(isolated::range_is_unmapped(base.as_ptr() as usize, len));
+        });
     }
 
     #[test]
