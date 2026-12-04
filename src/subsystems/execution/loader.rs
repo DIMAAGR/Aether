@@ -93,19 +93,27 @@ impl LoadedImage {
     }
 
     fn map(image: &ElfImage<'_>) -> Result<Self, LoadError> {
+        Self::map_segments(image.segments(), image.bytes())
+    }
+
+    // Os dois chamadores fornecem os PT_LOAD já validados para estes bytes.
+    pub(super) fn map_segments(segments: &[LoadSegment], bytes: &[u8]) -> Result<Self, LoadError> {
         let host_page = memory::page_size();
         if PAGE_SIZE as usize % host_page != 0 {
             return Err(LoadError::HostPage(host_page));
         }
 
-        let (first_page, last_page) = image.page_span();
+        let first_page = segments[0].page_range().0;
+        let last_page = segments.last().expect("PT_LOAD admitido").page_range().1;
         let span = (last_page - first_page) as usize;
         let mut reservation = Reservation::new(span).map_err(|source| LoadError::Host {
             step: "reserva de endereços",
             source,
         })?;
 
-        for (segment, data) in image.segments_with_data() {
+        for segment in segments {
+            let file = segment.offset() as usize;
+            let data = &bytes[file..file + segment.filesz() as usize];
             let (start, end) = segment.page_range();
             let pages = (start - first_page) as usize..(end - first_page) as usize;
             let data_at = (segment.vaddr() - first_page) as usize;

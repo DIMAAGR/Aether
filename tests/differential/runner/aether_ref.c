@@ -300,10 +300,11 @@ static int child(enum call_mode mode, const char *path, const char *symbol, int 
 }
 
 int main(int argc, char **argv) {
+    int process = argc == 5 && strcmp(argv[1], "process") == 0;
     int probe = argc == 3 && strcmp(argv[1], "probe") == 0;
     int call = argc >= 4 && argc <= 6 && strcmp(argv[1], "call") == 0;
     int abi = argc == 13 && strcmp(argv[1], "abi-probe") == 0;
-    if (!probe && !call && !abi) {
+    if (!process && !probe && !call && !abi) {
         fprintf(stderr, "uso: aether-ref call <biblioteca> <símbolo> [a [b]] | probe <biblioteca> | abi-probe <biblioteca> <símbolo> <nove inteiros>\n");
         return USAGE;
     }
@@ -316,6 +317,15 @@ int main(int argc, char **argv) {
         return HOST;
     }
     if (pid == 0) {
+        if (process) {
+            char *const args[] = {"aether-entry", argv[3], NULL};
+            char *const env[] = {argv[4], NULL};
+            execve(argv[2], args, env);
+            int error = errno;
+            dprintf(STDERR_FILENO, "erro: execve errno=%d\n", error);
+            // 253 é reservado ao execve; as fixtures retornam 0..208.
+            _exit(error == ENOENT ? 253 : 254);
+        }
         int code = probe ? child(NATIVE_PROBE, argv[2], "aether_probe", 0, NULL)
                          : child(abi ? ABI_PROBE : CALL_INTEGERS, argv[2], argv[3], argc - 4, argv + 4);
         fflush(stdout);
@@ -332,6 +342,14 @@ int main(int argc, char **argv) {
         int sig = WTERMSIG(status);
         printf("filho %d: encerrado por %s (%d)\n", pid, signal_name(sig), sig);
         return CHILD_SIGNALED;
+    }
+    if (process) {
+        int value = WEXITSTATUS(status);
+        puts("processo: término confirmado por waitpid");
+        if (value == 253) return 3;
+        if (value == 254) return HOST;
+        printf("retorno: %d\n", value);
+        return OK;
     }
     printf("filho %d: saída %d\n", pid, WEXITSTATUS(status));
     return WEXITSTATUS(status);

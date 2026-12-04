@@ -59,3 +59,8 @@ abi_stack_unsigned	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi
 abi_mixed	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_mix	127 32768 -3 4 -5 6 -7 127 32769	equivalente	-	retorno:4961	sim	nao	-	4295821743
 abi_return_positive	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_low16	0 0 0 0 0 0 0 0 32767	equivalente	-	retorno:32767	sim	nao
 abi_return_negative	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_low16	0 0 0 0 0 0 0 0 32768	equivalente	-	retorno:-32768	sim	nao
+entry_arg1	AET-011	process-entry/build/entry	-	process	-	1 AETHER_PROBE=5	equivalente	-	retorno:40	sim	nao
+entry_arg2	AET-011	process-entry/build/entry	-	process	-	2 AETHER_PROBE=5	equivalente	-	retorno:45	sim	nao
+entry_env7	AET-011	process-entry/build/entry	-	process	-	1 AETHER_PROBE=7	equivalente	-	retorno:42	sim	nao
+entry_missing	AET-011	process-entry/build/missing	-	process	-	1 AETHER_PROBE=5	equivalente	-	rejeitado	nao	nao
+entry_bionic	AET-012	process-entry/build/bionic-entry	-	process	-	1 AETHER_PROBE=5	conhecida	rejeitado~retorno:40@AET-012	retorno:40	nao	nao

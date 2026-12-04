@@ -110,12 +110,17 @@ pub(super) struct ProgramHeaders {
     pub dynamic: Option<(u64, u64)>,
     pub relro: Option<(u64, u64)>,
     pub executable_stack_requested: bool,
+    pub interpreter: Option<std::ops::Range<usize>>,
+    pub entry: u64,
+    pub phoff: u64,
+    pub phnum: u16,
 }
 
-pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
+pub(super) fn parse(bytes: &[u8], process: bool) -> Result<ProgramHeaders, ElfError> {
     let header = parse_header(bytes)?;
     let mut segments: Vec<LoadSegment> = Vec::new();
     let mut dynamic = None;
+    let mut interpreter = None;
     let mut relro = None;
     let mut executable_stack_requested = false;
 
@@ -156,6 +161,19 @@ pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
             // Aether registra o pedido e também mantém a pilha sem execução.
             PT_GNU_STACK => executable_stack_requested = flags & PF_X != 0,
             PT_NULL | PT_NOTE | PT_PHDR | PT_GNU_EH_FRAME | PT_GNU_PROPERTY => {}
+            PT_INTERP if process => {
+                let end = offset
+                    .checked_add(filesz)
+                    .filter(|&n| n <= bytes.len() as u64)
+                    .ok_or_else(|| format_err("PT_INTERP fora do arquivo"))?;
+                if !(2..=256).contains(&filesz)
+                    || interpreter.replace(offset as usize..end as usize).is_some()
+                {
+                    return Err(format_err(
+                        "tamanho ou multiplicidade de PT_INTERP inválidos",
+                    ));
+                }
+            }
             PT_INTERP => return Err(unsupported("PT_INTERP (executável, não biblioteca)")),
             PT_TLS => return Err(unsupported("TLS (PT_TLS)")),
             PT_GNU_RELRO => {
@@ -184,6 +202,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
         dynamic,
         relro,
         executable_stack_requested,
+        interpreter,
+        entry: u64_at(bytes, 24),
+        phoff: header.phoff,
+        phnum: header.phnum,
     })
 }
 
@@ -320,6 +342,48 @@ mod tests {
             ElfImage::parse(&header(2, EM_AARCH64, 2)).unwrap_err().kind,
             ErrorKind::Abi
         );
+    }
+
+    // PIE mínimo em memória com um PT_LOAD e um PT_INTERP.
+    #[test]
+    fn process_admission_validates_entry_and_interpreter_before_mapping() {
+        let mut pie = header(2, EM_AARCH64, ET_DYN);
+        pie.resize(256, 0);
+        pie[24..32].copy_from_slice(&192u64.to_le_bytes());
+        pie[32..40].copy_from_slice(&64u64.to_le_bytes());
+        pie[56..58].copy_from_slice(&2u16.to_le_bytes());
+        pie[64..68].copy_from_slice(&PT_LOAD.to_le_bytes());
+        pie[68..72].copy_from_slice(&(PF_R | PF_X).to_le_bytes());
+        pie[96..104].copy_from_slice(&256u64.to_le_bytes());
+        pie[104..112].copy_from_slice(&256u64.to_le_bytes());
+        pie[112..120].copy_from_slice(&PAGE_SIZE.to_le_bytes());
+        pie[120..124].copy_from_slice(&PT_INTERP.to_le_bytes());
+        pie[128..136].copy_from_slice(&200u64.to_le_bytes());
+        pie[152..160].copy_from_slice(&4u64.to_le_bytes());
+        pie[200..204].copy_from_slice(b"/ld\0");
+        use super::super::ProcessImage;
+        let image = ProcessImage::parse(&pie).unwrap();
+        assert_eq!(
+            (image.interpreter, image.entry, image.phdr),
+            (Some("/ld"), 192, 64)
+        );
+        assert!(
+            ElfImage::parse(&pie)
+                .unwrap_err()
+                .message
+                .contains("PT_INTERP")
+        );
+        for entry in [193u64, 256] {
+            let mut broken = pie.clone();
+            broken[24..32].copy_from_slice(&entry.to_le_bytes());
+            assert!(ProcessImage::parse(&broken).is_err());
+        }
+        for name in [b"rel\0", b"/abc", b"/\0d\0"] {
+            pie[200..204].copy_from_slice(name);
+            assert!(ProcessImage::parse(&pie).is_err());
+        }
+        pie[128..136].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(ProcessImage::parse(&pie).is_err());
     }
 
     fn load(vaddr: u64, offset: u64, align: u64, flags: SegmentFlags) -> LoadSegment {

@@ -120,6 +120,61 @@ struct DynamicTables {
     gnu_hash: u64,
 }
 
+/// Layout inicial de um PIE da prova, antes da atuação do linker convidado.
+pub(crate) struct ProcessImage<'a> {
+    pub bytes: &'a [u8],
+    pub segments: Vec<LoadSegment>,
+    pub interpreter: Option<&'a str>,
+    pub entry: usize,
+    pub phdr: usize,
+    pub phnum: u16,
+}
+
+impl<'a> ProcessImage<'a> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, ElfError> {
+        let h = headers::parse(bytes, true)?;
+        if h.segments[0].vaddr != 0
+            || h.segments[0].offset != 0
+            || !h.segments[0].contains_file_range(0, 64)
+        {
+            return Err(unsupported("PIE requer cabeçalho na base de carga"));
+        }
+        if h.entry % 4 != 0
+            || !h
+                .segments
+                .iter()
+                .any(|s| s.flags.execute && s.contains_file_range(h.entry, 4))
+        {
+            return Err(format_err("e_entry fora de código ARM64 alinhado"));
+        }
+        let end = h.phoff + u64::from(h.phnum) * 56;
+        let segment = h
+            .segments
+            .iter()
+            .find(|s| s.flags.read && s.offset <= h.phoff && end <= s.offset + s.filesz)
+            .ok_or_else(|| format_err("tabela de program headers fora dos segmentos carregados"))?;
+        let phdr = (segment.vaddr + (h.phoff - segment.offset)) as usize;
+        let interpreter = h
+            .interpreter
+            .map(|r| {
+                std::ffi::CStr::from_bytes_with_nul(&bytes[r])
+                    .ok()
+                    .and_then(|c| c.to_str().ok())
+                    .filter(|s| s.starts_with('/'))
+                    .ok_or_else(|| format_err("caminho PT_INTERP inválido"))
+            })
+            .transpose()?;
+        Ok(Self {
+            bytes,
+            segments: h.segments,
+            interpreter,
+            entry: h.entry as usize,
+            phdr,
+            phnum: h.phnum,
+        })
+    }
+}
+
 /// ELF admitido no recorte. Os segmentos estão em ordem crescente de
 /// endereço e não compartilham páginas de 16 KiB.
 #[derive(Debug)]
@@ -139,7 +194,7 @@ impl<'a> ElfImage<'a> {
     /// Valida o arquivo inteiro: cabeçalho, segmentos, `PT_GNU_RELRO`,
     /// seção dinâmica e relocações.
     pub fn parse(bytes: &'a [u8]) -> Result<Self, ElfError> {
-        let headers = headers::parse(bytes)?;
+        let headers = headers::parse(bytes, false)?;
         let dynamic = headers
             .dynamic
             .ok_or_else(|| unsupported("sem PT_DYNAMIC"))?;
@@ -197,13 +252,8 @@ impl<'a> ElfImage<'a> {
         self.versioned_symbols
     }
 
-    /// Segmentos com os bytes do arquivo que pertencem a cada um.
-    pub fn segments_with_data(&self) -> impl Iterator<Item = (&LoadSegment, &'a [u8])> {
-        self.segments.iter().map(|segment| {
-            // Limites conferidos em `validate_load`, para estes bytes.
-            let start = segment.offset as usize;
-            (segment, &self.bytes[start..start + segment.filesz as usize])
-        })
+    pub(super) fn bytes(&self) -> &[u8] {
+        self.bytes
     }
 
     /// Primeira e última página ocupadas pela imagem.

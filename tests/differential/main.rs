@@ -19,6 +19,7 @@ use std::process::{Command, ExitCode, Output};
 use sha2::{Digest, Sha256};
 
 mod abi_probe;
+mod process_entry;
 
 const DEVICE_DIR: &str = "/data/local/tmp/aether-diff";
 
@@ -105,7 +106,8 @@ impl Observation {
             {
                 release_size = size.parse::<u64>().ok();
             }
-            if line.starts_with("sha256:")
+            if line.starts_with("processo:")
+                || line.starts_with("sha256:")
                 || line.starts_with("sha256 do APK:")
                 || line.starts_with("erro:")
                 || line.starts_with("falta:")
@@ -137,7 +139,10 @@ impl Observation {
                 contiguous
             })
             && Some(cursor) == mapping;
-        let released = release_size.is_some() && release_size == mapping;
+        let released = (release_size.is_some() && release_size == mapping)
+            || detail
+                .iter()
+                .any(|l| l == "processo: três reservas liberadas e conferidas");
         let release_state = if text
             .lines()
             .any(|l| l.starts_with("liberação:") || l.starts_with("erro: host: liberação"))
@@ -147,6 +152,11 @@ impl Observation {
             l.starts_with("erro: vinculação:") && l.contains("rollback confirmado pelo kernel")
         }) {
             "rollback-kernel"
+        } else if detail
+            .iter()
+            .any(|l| l == "processo: término confirmado por waitpid")
+        {
+            "fim-do-processo"
         } else if released {
             "kernel"
         } else {
@@ -482,6 +492,9 @@ impl Result_ {
 }
 
 fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class, String) {
+    if case.mode == "process" {
+        return process_entry::classify(case, aether, android);
+    }
     let memory_differs = aether.mapping.is_some()
         && android.mapping.is_some()
         && (aether.regions != android.regions || aether.mapping != android.mapping);
@@ -745,6 +758,11 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
     } else {
         Some(hash.clone())
     };
+    if case.mode == "process" {
+        if let Err(e) = process_entry::prepare(device, &case, &remote_path) {
+            return not_executed(case, Some(hash), e);
+        }
+    }
     let (mut aether_args, mut android_args) = (
         vec![case.mode.clone(), local_path.to_owned()],
         vec![case.mode.clone(), remote_path],
@@ -752,10 +770,12 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
     if matches!(case.mode.as_str(), "call" | "abi-probe") {
         aether_args.push(case.symbol.clone());
         android_args.push(case.symbol.clone());
+    }
+    if matches!(case.mode.as_str(), "call" | "abi-probe" | "process") {
         aether_args.extend(case.args.iter().cloned());
         android_args.extend(case.args.iter().cloned());
     }
-    let host = if case.mode == "abi-probe" {
+    let host = if matches!(case.mode.as_str(), "abi-probe" | "process") {
         std::env::current_exe().expect("localiza o driver da prova de ABI")
     } else {
         PathBuf::from(env!("CARGO_BIN_EXE_aether"))
@@ -918,6 +938,9 @@ fn metadata(device: &Result<Device, String>) -> BTreeMap<&'static str, String> {
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("abi-probe") {
         return abi_probe::child(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
+    if std::env::args().nth(1).as_deref() == Some("process") {
+        return process_entry::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let strict = std::env::args().any(|a| a == "--strict");
     let filter: Vec<String> = std::env::args()

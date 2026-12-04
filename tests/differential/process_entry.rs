@@ -1,0 +1,194 @@
+//! Identidade e execução das fixtures de entrada. O modo vive no driver de testes.
+use super::{Case, Class, DEVICE_DIR, Device, Observation, Outcome, root, sha256};
+use aether::execution::process;
+use std::{fs, path::Path, process::ExitCode};
+
+const FIXTURES: &str = include_str!("../fixtures/process-entry/sha256.lock");
+const BIONIC: &str = include_str!("bionic.lock");
+const BUILD: &str = "tests/fixtures/process-entry/build";
+
+fn locked(table: &'static str, name: &str) -> &'static str {
+    // As tabelas são entradas versionadas do build de testes.
+    table
+        .lines()
+        .filter_map(|l| l.split_once("  "))
+        .find(|(_, path)| Path::new(path).file_name().is_some_and(|f| f == name))
+        .unwrap()
+        .0
+}
+
+pub(super) fn prepare(device: &Device, case: &Case, remote: &str) -> Result<(), String> {
+    device.shell(&format!("chmod 755 {remote}"))?;
+    if case.id == "entry_missing" {
+        device.shell(&format!("test ! -e {DEVICE_DIR}/absent-interp"))?;
+    } else if case.id == "entry_bionic" {
+        let directory = root().join("target/differential/bionic");
+        fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+        let alias = device.shell("readlink -f /system/bin/linker64")?;
+        if String::from_utf8_lossy(&alias.stdout).trim() != "/apex/com.android.runtime/bin/linker64"
+        {
+            return Err("destino inesperado de /system/bin/linker64".into());
+        }
+        for (hash, path) in BIONIC.lines().map(|l| l.split_once("  ").unwrap()) {
+            let out = device.shell(&format!("sha256sum {path}"))?;
+            if String::from_utf8_lossy(&out.stdout)
+                .split_whitespace()
+                .next()
+                != Some(hash)
+            {
+                return Err(format!("SHA-256 da referência diferente: {path}"));
+            }
+            let dest = directory.join(Path::new(path).file_name().unwrap());
+            let out = device
+                .adb(&["pull", path, dest.to_str().unwrap()])
+                .map_err(|e| e.to_string())?;
+            if !out.status.success() || sha256(&fs::read(dest).map_err(|e| e.to_string())?) != hash
+            {
+                return Err(format!("falha ao conferir a cópia de {path}"));
+            }
+        }
+    } else {
+        let name = "aether-interp";
+        device.push(&root().join(BUILD).join(name), name)?;
+        if device.sha256(name).as_deref() != Some(locked(FIXTURES, name)) {
+            return Err("SHA-256 do intérprete da fixture diferente".into());
+        }
+        device.shell(&format!("chmod 755 {DEVICE_DIR}/{name}"))?;
+    }
+    Ok(())
+}
+
+pub(super) fn child(args: &[String]) -> ExitCode {
+    let [path, arg, env] = args else {
+        return ExitCode::from(2);
+    };
+    let run = || -> Result<i64, Box<dyn std::error::Error>> {
+        let bytes = fs::read(path)?;
+        let hash = sha256(&bytes);
+        println!("sha256: {hash}");
+        if !["entry", "missing", "bionic-entry"]
+            .iter()
+            .any(|name| locked(FIXTURES, name) == hash)
+        {
+            return Err("PIE fora da prova".into());
+        }
+        let resolve = |name: &str| -> std::io::Result<Option<Vec<u8>>> {
+            let (path, expected) = match name {
+                process::PROBE_INTERP => (
+                    root().join(BUILD).join("aether-interp"),
+                    locked(FIXTURES, "aether-interp"),
+                ),
+                process::BIONIC_INTERP => (
+                    root().join("target/differential/bionic/linker64"),
+                    locked(BIONIC, "linker64"),
+                ),
+                _ => return Ok(None),
+            };
+            let interpreter = fs::read(path)?;
+            let hash = sha256(&interpreter);
+            if hash != expected {
+                return Err(std::io::Error::other(
+                    "intérprete diferente da revisão fixada",
+                ));
+            }
+            println!("processo: intérprete sha256 {hash}");
+            Ok(Some(interpreter))
+        };
+        // SAFETY: os buffers imutáveis são os artefatos identificados acima.
+        unsafe { process::probe(&bytes, resolve, arg, env, &mut std::io::stdout().lock()) }
+    };
+    match run() {
+        Ok(value) => {
+            println!("retorno: {value}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            let message = e.to_string();
+            let rejected = message.starts_with("intérprete ausente:")
+                || message.starts_with("bootstrap Bionic pendente:");
+            eprintln!("erro: {e}");
+            ExitCode::from(if rejected { 3 } else { 4 })
+        }
+    }
+}
+
+pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) -> (Class, String) {
+    let has = |o: &Observation, text: &str| o.detail.iter().any(|l| l == text);
+    if !has(android, "processo: término confirmado por waitpid") {
+        return (
+            Class::Insufficient,
+            "sem término confirmado no Android".into(),
+        );
+    }
+    if android.outcome.token() != case.oracle {
+        return (
+            Class::Divergent,
+            "saída Android fora do oráculo da entrada".into(),
+        );
+    }
+    if case.id == "entry_missing" {
+        if mac.outcome == Outcome::Rejected
+            && has(
+                mac,
+                "erro: intérprete ausente: /data/local/tmp/aether-diff/absent-interp",
+            )
+            && has(android, "erro: execve errno=2")
+        {
+            return (
+                Class::Equivalent,
+                "PT_INTERP ausente antes da entrada".into(),
+            );
+        }
+        return (
+            Class::Divergent,
+            "causa de falha de PT_INTERP diferente".into(),
+        );
+    }
+    let expected = if case.id == "entry_bionic" {
+        locked(BIONIC, "linker64")
+    } else {
+        locked(FIXTURES, "aether-interp")
+    };
+    if !has(mac, &format!("processo: intérprete sha256 {expected}")) {
+        return (
+            Class::Insufficient,
+            "identidade do intérprete ausente".into(),
+        );
+    }
+    if !["PIE", "intérprete", "pilha"]
+        .iter()
+        .all(|name| has(mac, &format!("processo: {name} mapeado, W^X verificado")))
+        || !has(mac, "processo: três reservas liberadas e conferidas")
+    {
+        return (
+            Class::Insufficient,
+            "faltam proteções ou liberação das reservas".into(),
+        );
+    }
+    if case.id == "entry_bionic" {
+        if mac.outcome == Outcome::Rejected
+            && mac
+                .detail
+                .iter()
+                .any(|l| l.starts_with("erro: bootstrap Bionic pendente: TLS inicial (TPIDR_EL0)"))
+            && case
+                .known
+                .as_ref()
+                .is_some_and(|(l, r, _)| l == &mac.outcome.token() && r == &android.outcome.token())
+        {
+            return (
+                Class::Known,
+                "AET-012: interrupção antes do TLS do convidado".into(),
+            );
+        }
+    } else if mac.outcome == android.outcome {
+        return (
+            Class::Equivalent,
+            "pilha inicial validada e resultado observado".into(),
+        );
+    }
+    (
+        Class::Divergent,
+        "entradas de processo com resultados diferentes".into(),
+    )
+}

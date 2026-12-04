@@ -172,3 +172,68 @@ fn abi_requires_exact_callback_even_when_final_result_matches() {
         assert_ne!(classify(&c, &good, &bad).0, Class::Equivalent);
     }
 }
+
+#[test]
+fn process_entry_requires_identity_cleanup_and_android_exit() {
+    let case = case("entry_arg1");
+    let lock = include_str!("../fixtures/process-entry/sha256.lock");
+    let hash = lock
+        .lines()
+        .find(|l| l.ends_with("  aether-interp"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let report = format!(
+        "processo: intérprete sha256 {hash}\nprocesso: PIE mapeado, W^X verificado\nprocesso: intérprete mapeado, W^X verificado\nprocesso: pilha mapeado, W^X verificado\nprocesso: três reservas liberadas e conferidas\nretorno: 40\n"
+    );
+    let android = sample(0, "processo: término confirmado por waitpid\nretorno: 40");
+    assert_eq!(
+        classify(&case, &sample(0, &report), &android).0,
+        Class::Equivalent
+    );
+    for missing in [
+        "sha256",
+        "PIE mapeado",
+        "intérprete mapeado",
+        "pilha mapeado",
+        "três reservas",
+    ] {
+        assert_eq!(
+            classify(
+                &case,
+                &sample(0, &report.replace(missing, "ausente")),
+                &android
+            )
+            .0,
+            Class::Insufficient
+        );
+    }
+    assert_eq!(
+        classify(&case, &sample(0, &report), &sample(0, "retorno: 40")).0,
+        Class::Insufficient
+    );
+}
+
+#[test]
+fn missing_interpreter_requires_errno_and_path() {
+    let case = case("entry_missing");
+    let mac = sample(
+        3,
+        "erro: intérprete ausente: /data/local/tmp/aether-diff/absent-interp",
+    );
+    for errno in [2, 13] {
+        let android = sample(
+            3,
+            &format!("processo: término confirmado por waitpid\nerro: execve errno={errno}"),
+        );
+        assert_eq!(
+            classify(&case, &mac, &android).0,
+            if errno == 2 {
+                Class::Equivalent
+            } else {
+                Class::Divergent
+            }
+        );
+    }
+}
