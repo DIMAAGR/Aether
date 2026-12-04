@@ -94,7 +94,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-033](033-entrada-e-foco.md) |
 | AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | [AET-030](030-inicializacao-sessao.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md) |
 | AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |
-| AET-090 | [Otimizar o hot path de TLS do convidado](090-otimizacao-tls.md) | Planejada | [AET-014](014-tls-e-registros.md) |
+| AET-090 | [Otimizar o hot path de TLS do convidado](090-otimizacao-tls.md) | Bloqueada | [AET-014](014-tls-e-registros.md), [AET-012](012-bionic-e-linker.md) |
 
 ## CLI de desenvolvimento, ADB e Flutter
 

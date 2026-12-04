@@ -69,7 +69,7 @@ O modo só preserva o x18 do convidado entre as trocas. Ele não substitui a ADR
 4. religar o modo;
 5. restaurar o x18 do convidado.
 
-A ponte atual de TLS chama `aether_current_tls_cell`, que passa por `_tlv_get_addr`. Essa função pertence ao dyld e seria proibida com o modo ativo. A variante A da AET-090, com `pthread_getspecific`, também é uma chamada de biblioteca. Com o modo ativo, toda ponte que chama o Darwin soma um par de trocas, cerca de 4,7 ns no M3.
+A estratégia de TLS em produção, a `tlv` da AET-090, chama `_tlv_get_addr` direto do stub. Essa função pertence ao dyld e seria proibida com o modo ativo. A variante A da AET-090, com `pthread_getspecific`, também é uma chamada de biblioteca. Com o modo ativo, toda ponte que chama o Darwin soma um par de trocas, cerca de 4,7 ns no M3.
 
 ### Estrutura no QGK
 
@@ -83,7 +83,7 @@ A ponte atual de TLS chama `aether_current_tls_cell`, que passa por `_tlv_get_ad
 
 A amortização vem de concentrar as trocas em acoplamento, desacoplamento e nas pontes que realmente chamam o Darwin. A estratégia é escolhida antes da publicação dos stubs RX, sem verificação do modo no caminho quente.
 
-**Questão aberta.** O acesso por thread ao TLS do Aether com o modo ativo, sem chamar o Darwin e sem ABI privada, não tem mecanismo identificado. Sem ele, cada acesso de TLS custa um par de trocas. Isso liga o resultado desta tarefa às medições da AET-090.
+**Questão aberta.** O acesso por thread ao TLS do Aether com o modo ativo, sem chamar o Darwin e sem ABI privada, não tem mecanismo identificado. Sem ele, cada acesso de TLS custa o quadro completo e um par de trocas: 12.5 ns, contra 1.65 ns da `tlv` em modo normal ([medição da AET-090](090-otimizacao-tls.md#troca-de-abi-x18-coordenação-com-a-aet-091)). O Gate In confere o entitlement com `SecTask` antes da primeira troca: sem ele, a troca parece funcionar e, com os sinais bloqueados, a seguinte fica presa num `brk`.
 
 ### Sinais
 

@@ -33,4 +33,4 @@ Medianas de sete amostras em release. A carga inclui a conferência do perfil, p
 | Par leitura e escrita | 0.32 ns | 28.14 ns |
 | Janela com callback | 2.90 ns | 132.60 ns |
 
-A otimização desse custo é a tarefa técnica [AET-090](090-otimizacao-tls.md). A ponte atual continua sendo a baseline funcional até lá. A preservação de x18 e da ShadowCallStack é tratada separadamente, como fidelidade e segurança, na [AET-091](091-x18-e-shadow-call-stack.md).
+A [AET-090](090-otimizacao-tls.md#resultados) adotou o stub da convenção TLV, que custa 1.95 ns por leitura e 3.54 ns por par, e manteve a ponte desta tarefa como referência selecionável no harness. A preservação de x18 e da ShadowCallStack é tratada separadamente, como fidelidade e segurança, na [AET-091](091-x18-e-shadow-call-stack.md).

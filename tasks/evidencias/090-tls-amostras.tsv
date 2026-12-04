@@ -1,0 +1,496 @@
+# AET-090 — amostras brutas. Apple M3, macOS 27.0 (26A428), build release com a feature tls-variants.
+# Android: google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys. Rodada 0 = aquecimento, fora das medianas. Tempos em ns por lote de `iteracoes`.
+# Gerado por tests/differential/host/thread_pointer.py --variantes --rodadas 9 e tests/fixtures/thread-pointer/x18/build.sh.
+rodada	estrategia	cenario	thread	iteracoes	original_ns	adaptado_ns	extra
+0	ponte	janela	-	10000	19000	1020000	divergencias_original=0 divergencias_adaptado=0
+0	ponte	controle	-	100000	27541	31292	-
+0	ponte	independente	-	100000	27541	1206417	-
+0	ponte	leitura_escrita	-	100000	27625	2407625	-
+0	ponte	dependente	-	100000	27584	1202792	-
+0	ponte	concorrente	0	100000	27541	1337625	-
+0	ponte	concorrente	1	100000	27541	1376833	-
+0	ponte	concorrente	2	100000	28125	1642667	-
+0	ponte	concorrente	3	100000	59292	2025333	-
+0	ponte	carga	-	1	372416	1530375	sitios=664 bytes_auxiliares=26560
+0	tlv	janela	-	10000	20000	152000	divergencias_original=0 divergencias_adaptado=0
+0	tlv	controle	-	100000	27541	30250	-
+0	tlv	independente	-	100000	27667	199416	-
+0	tlv	leitura_escrita	-	100000	27583	357458	-
+0	tlv	dependente	-	100000	29625	198417	-
+0	tlv	concorrente	0	100000	27583	198209	-
+0	tlv	concorrente	1	100000	28000	192583	-
+0	tlv	concorrente	2	100000	28000	192750	-
+0	tlv	concorrente	3	100000	36458	230208	-
+0	tlv	carga	-	1	206292	1278083	sitios=664 bytes_auxiliares=29268
+0	pthread-completa	janela	-	10000	19000	1013000	divergencias_original=0 divergencias_adaptado=0
+0	pthread-completa	controle	-	100000	27583	30625	-
+0	pthread-completa	independente	-	100000	27583	1214042	-
+0	pthread-completa	leitura_escrita	-	100000	27541	2411625	-
+0	pthread-completa	dependente	-	100000	29625	1219583	-
+0	pthread-completa	concorrente	0	100000	27625	1219292	-
+0	pthread-completa	concorrente	1	100000	47000	1515209	-
+0	pthread-completa	concorrente	2	100000	51042	1872834	-
+0	pthread-completa	concorrente	3	100000	28000	1212166	-
+0	pthread-completa	carga	-	1	224500	1319416	sitios=664 bytes_auxiliares=26560
+0	pthread-verificada	janela	-	10000	21000	133000	divergencias_original=0 divergencias_adaptado=0
+0	pthread-verificada	controle	-	100000	29875	30209	-
+0	pthread-verificada	independente	-	100000	31625	190417	-
+0	pthread-verificada	leitura_escrita	-	100000	31625	349541	-
+0	pthread-verificada	dependente	-	100000	31625	183458	-
+0	pthread-verificada	concorrente	0	100000	29375	200792	-
+0	pthread-verificada	concorrente	1	100000	28959	195792	-
+0	pthread-verificada	concorrente	2	100000	28042	192584	-
+0	pthread-verificada	concorrente	3	100000	36500	214916	-
+0	pthread-verificada	carga	-	1	212125	1272750	sitios=664 bytes_auxiliares=40084
+0	tsd-direto	janela	-	10000	21000	62000	divergencias_original=0 divergencias_adaptado=0
+0	tsd-direto	controle	-	100000	29709	30000	-
+0	tsd-direto	independente	-	100000	31667	83375	-
+0	tsd-direto	leitura_escrita	-	100000	29583	155791	-
+0	tsd-direto	dependente	-	100000	27625	119958	-
+0	tsd-direto	concorrente	0	100000	27541	88959	-
+0	tsd-direto	concorrente	1	100000	37334	110375	-
+0	tsd-direto	concorrente	2	100000	37291	116459	-
+0	tsd-direto	concorrente	3	100000	28000	103125	-
+0	tsd-direto	carga	-	1	204625	1290958	sitios=664 bytes_auxiliares=31896
+0	componente	quadro	-	100000	-	1141625	-
+0	componente	acessor	-	100000	-	139167	-
+0	componente	thunk	-	100000	-	85250	-
+1	tlv	janela	-	10000	19000	140000	divergencias_original=0 divergencias_adaptado=0
+1	tlv	controle	-	100000	27000	32917	-
+1	tlv	independente	-	100000	26959	195333	-
+1	tlv	leitura_escrita	-	100000	26959	354167	-
+1	tlv	dependente	-	100000	26917	202625	-
+1	tlv	concorrente	0	100000	29333	202333	-
+1	tlv	concorrente	1	100000	29042	197041	-
+1	tlv	concorrente	2	100000	28125	192791	-
+1	tlv	concorrente	3	100000	66667	224916	-
+1	tlv	carga	-	1	239333	1279416	sitios=664 bytes_auxiliares=29268
+1	pthread-completa	janela	-	10000	19000	996000	divergencias_original=0 divergencias_adaptado=0
+1	pthread-completa	controle	-	100000	26958	32708	-
+1	pthread-completa	independente	-	100000	26959	1201916	-
+1	pthread-completa	leitura_escrita	-	100000	27000	2390625	-
+1	pthread-completa	dependente	-	100000	26958	1195458	-
+1	pthread-completa	concorrente	0	100000	29166	1168167	-
+1	pthread-completa	concorrente	1	100000	28834	1157250	-
+1	pthread-completa	concorrente	2	100000	28000	1209542	-
+1	pthread-completa	concorrente	3	100000	52000	1767625	-
+1	pthread-completa	carga	-	1	206292	1401916	sitios=664 bytes_auxiliares=26560
+1	pthread-verificada	janela	-	10000	19000	129000	divergencias_original=0 divergencias_adaptado=0
+1	pthread-verificada	controle	-	100000	26875	33334	-
+1	pthread-verificada	independente	-	100000	26875	198416	-
+1	pthread-verificada	leitura_escrita	-	100000	27833	356458	-
+1	pthread-verificada	dependente	-	100000	26917	188541	-
+1	pthread-verificada	concorrente	0	100000	29167	202916	-
+1	pthread-verificada	concorrente	1	100000	28667	199541	-
+1	pthread-verificada	concorrente	2	100000	53541	220292	-
+1	pthread-verificada	concorrente	3	100000	28042	192625	-
+1	pthread-verificada	carga	-	1	223500	1268667	sitios=664 bytes_auxiliares=40084
+1	tsd-direto	janela	-	10000	19000	64000	divergencias_original=0 divergencias_adaptado=0
+1	tsd-direto	controle	-	100000	26958	33209	-
+1	tsd-direto	independente	-	100000	26917	87291	-
+1	tsd-direto	leitura_escrita	-	100000	27625	142667	-
+1	tsd-direto	dependente	-	100000	26959	81958	-
+1	tsd-direto	concorrente	0	100000	29542	87792	-
+1	tsd-direto	concorrente	1	100000	29334	82584	-
+1	tsd-direto	concorrente	2	100000	37375	113833	-
+1	tsd-direto	concorrente	3	100000	28542	82625	-
+1	tsd-direto	carga	-	1	204834	1243125	sitios=664 bytes_auxiliares=31896
+1	ponte	janela	-	10000	19000	1005000	divergencias_original=0 divergencias_adaptado=0
+1	ponte	controle	-	100000	26958	32875	-
+1	ponte	independente	-	100000	26958	1209125	-
+1	ponte	leitura_escrita	-	100000	26916	2408375	-
+1	ponte	dependente	-	100000	26958	1190291	-
+1	ponte	concorrente	0	100000	29208	1196291	-
+1	ponte	concorrente	1	100000	28958	1171541	-
+1	ponte	concorrente	2	100000	28291	1209042	-
+1	ponte	concorrente	3	100000	54417	1803625	-
+1	ponte	carga	-	1	210250	1296542	sitios=664 bytes_auxiliares=26560
+1	componente	quadro	-	100000	-	1152875	-
+1	componente	acessor	-	100000	-	140875	-
+1	componente	thunk	-	100000	-	86209	-
+2	pthread-completa	janela	-	10000	21000	997000	divergencias_original=0 divergencias_adaptado=0
+2	pthread-completa	controle	-	100000	29958	35792	-
+2	pthread-completa	independente	-	100000	56250	1451583	-
+2	pthread-completa	leitura_escrita	-	100000	31291	2451459	-
+2	pthread-completa	dependente	-	100000	31459	1190583	-
+2	pthread-completa	concorrente	0	100000	28416	1180500	-
+2	pthread-completa	concorrente	1	100000	27750	1162125	-
+2	pthread-completa	concorrente	2	100000	37666	1815500	-
+2	pthread-completa	concorrente	3	100000	27959	1208208	-
+2	pthread-completa	carga	-	1	226500	1328458	sitios=664 bytes_auxiliares=26560
+2	pthread-verificada	janela	-	10000	19000	132000	divergencias_original=0 divergencias_adaptado=0
+2	pthread-verificada	controle	-	100000	27542	30542	-
+2	pthread-verificada	independente	-	100000	27583	192958	-
+2	pthread-verificada	leitura_escrita	-	100000	27542	357708	-
+2	pthread-verificada	dependente	-	100000	27625	189042	-
+2	pthread-verificada	concorrente	0	100000	31625	220583	-
+2	pthread-verificada	concorrente	1	100000	39333	249083	-
+2	pthread-verificada	concorrente	2	100000	27750	205291	-
+2	pthread-verificada	concorrente	3	100000	39417	221917	-
+2	pthread-verificada	carga	-	1	208959	1306459	sitios=664 bytes_auxiliares=40084
+2	tsd-direto	janela	-	10000	19000	65000	divergencias_original=0 divergencias_adaptado=0
+2	tsd-direto	controle	-	100000	27625	31250	-
+2	tsd-direto	independente	-	100000	27541	85667	-
+2	tsd-direto	leitura_escrita	-	100000	31542	135041	-
+2	tsd-direto	dependente	-	100000	31666	80750	-
+2	tsd-direto	concorrente	0	100000	29042	89416	-
+2	tsd-direto	concorrente	1	100000	28083	82583	-
+2	tsd-direto	concorrente	2	100000	56125	95333	-
+2	tsd-direto	concorrente	3	100000	28083	82875	-
+2	tsd-direto	carga	-	1	202334	1283709	sitios=664 bytes_auxiliares=31896
+2	ponte	janela	-	10000	22000	969000	divergencias_original=0 divergencias_adaptado=0
+2	ponte	controle	-	100000	29959	29791	-
+2	ponte	independente	-	100000	31583	1148167	-
+2	ponte	leitura_escrita	-	100000	31666	2491375	-
+2	ponte	dependente	-	100000	27583	1204833	-
+2	ponte	concorrente	0	100000	27542	1167750	-
+2	ponte	concorrente	1	100000	37167	1883875	-
+2	ponte	concorrente	2	100000	38375	1884833	-
+2	ponte	concorrente	3	100000	28041	1217333	-
+2	ponte	carga	-	1	215750	1336000	sitios=664 bytes_auxiliares=26560
+2	tlv	janela	-	10000	19000	140000	divergencias_original=0 divergencias_adaptado=0
+2	tlv	controle	-	100000	27583	30333	-
+2	tlv	independente	-	100000	27542	200625	-
+2	tlv	leitura_escrita	-	100000	27542	359042	-
+2	tlv	dependente	-	100000	27583	192542	-
+2	tlv	concorrente	0	100000	27500	206250	-
+2	tlv	concorrente	1	100000	54958	227500	-
+2	tlv	concorrente	2	100000	56375	227166	-
+2	tlv	concorrente	3	100000	28000	192542	-
+2	tlv	carga	-	1	212000	1285000	sitios=664 bytes_auxiliares=29268
+2	componente	quadro	-	100000	-	1159708	-
+2	componente	acessor	-	100000	-	136833	-
+2	componente	thunk	-	100000	-	85333	-
+3	pthread-verificada	janela	-	10000	22000	132000	divergencias_original=0 divergencias_adaptado=0
+3	pthread-verificada	controle	-	100000	26958	33334	-
+3	pthread-verificada	independente	-	100000	26958	195292	-
+3	pthread-verificada	leitura_escrita	-	100000	26916	357458	-
+3	pthread-verificada	dependente	-	100000	26917	192666	-
+3	pthread-verificada	concorrente	0	100000	29250	207000	-
+3	pthread-verificada	concorrente	1	100000	28917	203625	-
+3	pthread-verificada	concorrente	2	100000	49291	221958	-
+3	pthread-verificada	concorrente	3	100000	27792	195375	-
+3	pthread-verificada	carga	-	1	205875	1327125	sitios=664 bytes_auxiliares=40084
+3	tsd-direto	janela	-	10000	19000	63000	divergencias_original=0 divergencias_adaptado=0
+3	tsd-direto	controle	-	100000	26959	32834	-
+3	tsd-direto	independente	-	100000	29500	85791	-
+3	tsd-direto	leitura_escrita	-	100000	26916	135375	-
+3	tsd-direto	dependente	-	100000	27000	85459	-
+3	tsd-direto	concorrente	0	100000	29416	91792	-
+3	tsd-direto	concorrente	1	100000	28917	86667	-
+3	tsd-direto	concorrente	2	100000	56375	97833	-
+3	tsd-direto	concorrente	3	100000	27958	82667	-
+3	tsd-direto	carga	-	1	309000	1285292	sitios=664 bytes_auxiliares=31896
+3	ponte	janela	-	10000	19000	999000	divergencias_original=0 divergencias_adaptado=0
+3	ponte	controle	-	100000	26917	33792	-
+3	ponte	independente	-	100000	26958	1205541	-
+3	ponte	leitura_escrita	-	100000	26917	2404000	-
+3	ponte	dependente	-	100000	26917	1189667	-
+3	ponte	concorrente	0	100000	29333	1220917	-
+3	ponte	concorrente	1	100000	29041	1219125	-
+3	ponte	concorrente	2	100000	28375	1216333	-
+3	ponte	concorrente	3	100000	56042	1823292	-
+3	ponte	carga	-	1	239250	1332334	sitios=664 bytes_auxiliares=26560
+3	tlv	janela	-	10000	19000	139000	divergencias_original=0 divergencias_adaptado=0
+3	tlv	controle	-	100000	26916	32542	-
+3	tlv	independente	-	100000	26958	195333	-
+3	tlv	leitura_escrita	-	100000	27000	353375	-
+3	tlv	dependente	-	100000	27000	193000	-
+3	tlv	concorrente	0	100000	29375	202708	-
+3	tlv	concorrente	1	100000	28875	200167	-
+3	tlv	concorrente	2	100000	52334	236167	-
+3	tlv	concorrente	3	100000	28416	195250	-
+3	tlv	carga	-	1	199000	1256208	sitios=664 bytes_auxiliares=29268
+3	pthread-completa	janela	-	10000	18000	995000	divergencias_original=0 divergencias_adaptado=0
+3	pthread-completa	controle	-	100000	26916	32792	-
+3	pthread-completa	independente	-	100000	26958	1194250	-
+3	pthread-completa	leitura_escrita	-	100000	26917	2475708	-
+3	pthread-completa	dependente	-	100000	26958	1200291	-
+3	pthread-completa	concorrente	0	100000	29209	1778250	-
+3	pthread-completa	concorrente	1	100000	28875	1167375	-
+3	pthread-completa	concorrente	2	100000	54541	1249750	-
+3	pthread-completa	concorrente	3	100000	27959	1211416	-
+3	pthread-completa	carga	-	1	237667	1338292	sitios=664 bytes_auxiliares=26560
+3	componente	quadro	-	100000	-	1141583	-
+3	componente	acessor	-	100000	-	139042	-
+3	componente	thunk	-	100000	-	87000	-
+4	tsd-direto	janela	-	10000	19000	64000	divergencias_original=0 divergencias_adaptado=0
+4	tsd-direto	controle	-	100000	29709	29916	-
+4	tsd-direto	independente	-	100000	31625	84584	-
+4	tsd-direto	leitura_escrita	-	100000	28125	138917	-
+4	tsd-direto	dependente	-	100000	31583	80792	-
+4	tsd-direto	concorrente	0	100000	29250	90000	-
+4	tsd-direto	concorrente	1	100000	29000	85834	-
+4	tsd-direto	concorrente	2	100000	27667	82708	-
+4	tsd-direto	concorrente	3	100000	45125	98291	-
+4	tsd-direto	carga	-	1	208666	1291375	sitios=664 bytes_auxiliares=31896
+4	ponte	janela	-	10000	22000	970000	divergencias_original=0 divergencias_adaptado=0
+4	ponte	controle	-	100000	29709	30083	-
+4	ponte	independente	-	100000	31625	1161333	-
+4	ponte	leitura_escrita	-	100000	31708	2400958	-
+4	ponte	dependente	-	100000	31708	1187083	-
+4	ponte	concorrente	0	100000	29250	1261750	-
+4	ponte	concorrente	1	100000	28791	1314209	-
+4	ponte	concorrente	2	100000	47208	1886833	-
+4	ponte	concorrente	3	100000	28084	1386541	-
+4	ponte	carga	-	1	218500	1300167	sitios=664 bytes_auxiliares=26560
+4	tlv	janela	-	10000	21000	137000	divergencias_original=0 divergencias_adaptado=0
+4	tlv	controle	-	100000	29750	29791	-
+4	tlv	independente	-	100000	31583	190500	-
+4	tlv	leitura_escrita	-	100000	31625	349667	-
+4	tlv	dependente	-	100000	31625	191958	-
+4	tlv	concorrente	0	100000	29417	199541	-
+4	tlv	concorrente	1	100000	28959	194125	-
+4	tlv	concorrente	2	100000	49084	227667	-
+4	tlv	concorrente	3	100000	27917	192583	-
+4	tlv	carga	-	1	193875	1261042	sitios=664 bytes_auxiliares=29268
+4	pthread-completa	janela	-	10000	21000	994000	divergencias_original=0 divergencias_adaptado=0
+4	pthread-completa	controle	-	100000	30166	29542	-
+4	pthread-completa	independente	-	100000	32584	1202750	-
+4	pthread-completa	leitura_escrita	-	100000	31709	2398041	-
+4	pthread-completa	dependente	-	100000	31708	1191667	-
+4	pthread-completa	concorrente	0	100000	29417	1201208	-
+4	pthread-completa	concorrente	1	100000	28917	1202125	-
+4	pthread-completa	concorrente	2	100000	53334	1819584	-
+4	pthread-completa	concorrente	3	100000	27917	1212792	-
+4	pthread-completa	carga	-	1	247417	1304167	sitios=664 bytes_auxiliares=26560
+4	pthread-verificada	janela	-	10000	21000	126000	divergencias_original=0 divergencias_adaptado=0
+4	pthread-verificada	controle	-	100000	30334	29709	-
+4	pthread-verificada	independente	-	100000	31625	190833	-
+4	pthread-verificada	leitura_escrita	-	100000	31625	355583	-
+4	pthread-verificada	dependente	-	100000	31666	202333	-
+4	pthread-verificada	concorrente	0	100000	29458	198625	-
+4	pthread-verificada	concorrente	1	100000	29250	196917	-
+4	pthread-verificada	concorrente	2	100000	50542	216917	-
+4	pthread-verificada	concorrente	3	100000	27959	193000	-
+4	pthread-verificada	carga	-	1	189459	1304333	sitios=664 bytes_auxiliares=40084
+4	componente	quadro	-	100000	-	1145541	-
+4	componente	acessor	-	100000	-	139083	-
+4	componente	thunk	-	100000	-	85291	-
+5	ponte	janela	-	10000	18000	973000	divergencias_original=0 divergencias_adaptado=0
+5	ponte	controle	-	100000	26958	34458	-
+5	ponte	independente	-	100000	26916	1201542	-
+5	ponte	leitura_escrita	-	100000	27041	2399084	-
+5	ponte	dependente	-	100000	26916	1199584	-
+5	ponte	concorrente	0	100000	29292	1195541	-
+5	ponte	concorrente	1	100000	28791	1167375	-
+5	ponte	concorrente	2	100000	64166	1814750	-
+5	ponte	concorrente	3	100000	28042	1215125	-
+5	ponte	carga	-	1	230125	1319584	sitios=664 bytes_auxiliares=26560
+5	tlv	janela	-	10000	19000	140000	divergencias_original=0 divergencias_adaptado=0
+5	tlv	controle	-	100000	26958	32792	-
+5	tlv	independente	-	100000	26959	195333	-
+5	tlv	leitura_escrita	-	100000	26958	354167	-
+5	tlv	dependente	-	100000	26916	192125	-
+5	tlv	concorrente	0	100000	28875	199542	-
+5	tlv	concorrente	1	100000	28334	194583	-
+5	tlv	concorrente	2	100000	49333	224167	-
+5	tlv	concorrente	3	100000	28000	192875	-
+5	tlv	carga	-	1	219250	1282208	sitios=664 bytes_auxiliares=29268
+5	pthread-completa	janela	-	10000	19000	996000	divergencias_original=0 divergencias_adaptado=0
+5	pthread-completa	controle	-	100000	26916	32750	-
+5	pthread-completa	independente	-	100000	26917	1272500	-
+5	pthread-completa	leitura_escrita	-	100000	26959	2402792	-
+5	pthread-completa	dependente	-	100000	26916	1194709	-
+5	pthread-completa	concorrente	0	100000	29292	1194208	-
+5	pthread-completa	concorrente	1	100000	29084	1166041	-
+5	pthread-completa	concorrente	2	100000	54125	1805208	-
+5	pthread-completa	concorrente	3	100000	27917	1210291	-
+5	pthread-completa	carga	-	1	209667	1304833	sitios=664 bytes_auxiliares=26560
+5	pthread-verificada	janela	-	10000	18000	136000	divergencias_original=0 divergencias_adaptado=0
+5	pthread-verificada	controle	-	100000	26959	32667	-
+5	pthread-verificada	independente	-	100000	26958	195542	-
+5	pthread-verificada	leitura_escrita	-	100000	26959	354250	-
+5	pthread-verificada	dependente	-	100000	26958	196583	-
+5	pthread-verificada	concorrente	0	100000	29542	202334	-
+5	pthread-verificada	concorrente	1	100000	29125	198542	-
+5	pthread-verificada	concorrente	2	100000	57458	219334	-
+5	pthread-verificada	concorrente	3	100000	28167	192583	-
+5	pthread-verificada	carga	-	1	230209	1298292	sitios=664 bytes_auxiliares=40084
+5	tsd-direto	janela	-	10000	19000	64000	divergencias_original=0 divergencias_adaptado=0
+5	tsd-direto	controle	-	100000	27042	34125	-
+5	tsd-direto	independente	-	100000	26959	88041	-
+5	tsd-direto	leitura_escrita	-	100000	27834	142917	-
+5	tsd-direto	dependente	-	100000	26916	86292	-
+5	tsd-direto	concorrente	0	100000	29458	89500	-
+5	tsd-direto	concorrente	1	100000	29083	85000	-
+5	tsd-direto	concorrente	2	100000	37875	97125	-
+5	tsd-direto	concorrente	3	100000	28083	83042	-
+5	tsd-direto	carga	-	1	235000	1287834	sitios=664 bytes_auxiliares=31896
+5	componente	quadro	-	100000	-	1097666	-
+5	componente	acessor	-	100000	-	139250	-
+5	componente	thunk	-	100000	-	83708	-
+6	tlv	janela	-	10000	21000	138000	divergencias_original=0 divergencias_adaptado=0
+6	tlv	controle	-	100000	29834	29709	-
+6	tlv	independente	-	100000	31625	193375	-
+6	tlv	leitura_escrita	-	100000	27583	349958	-
+6	tlv	dependente	-	100000	31625	189125	-
+6	tlv	concorrente	0	100000	29500	201708	-
+6	tlv	concorrente	1	100000	29125	195458	-
+6	tlv	concorrente	2	100000	28417	192958	-
+6	tlv	concorrente	3	100000	65333	223042	-
+6	tlv	carga	-	1	203875	1338375	sitios=664 bytes_auxiliares=29268
+6	pthread-completa	janela	-	10000	21000	997000	divergencias_original=0 divergencias_adaptado=0
+6	pthread-completa	controle	-	100000	29041	30458	-
+6	pthread-completa	independente	-	100000	31708	1199041	-
+6	pthread-completa	leitura_escrita	-	100000	31708	2394833	-
+6	pthread-completa	dependente	-	100000	27500	1192834	-
+6	pthread-completa	concorrente	0	100000	28542	1201750	-
+6	pthread-completa	concorrente	1	100000	27875	1332875	-
+6	pthread-completa	concorrente	2	100000	27959	1348416	-
+6	pthread-completa	concorrente	3	100000	65708	1905458	-
+6	pthread-completa	carga	-	1	202000	1351250	sitios=664 bytes_auxiliares=26560
+6	pthread-verificada	janela	-	10000	20000	130000	divergencias_original=0 divergencias_adaptado=0
+6	pthread-verificada	controle	-	100000	30000	38667	-
+6	pthread-verificada	independente	-	100000	31625	215625	-
+6	pthread-verificada	leitura_escrita	-	100000	31666	380208	-
+6	pthread-verificada	dependente	-	100000	31625	188375	-
+6	pthread-verificada	concorrente	0	100000	28916	206625	-
+6	pthread-verificada	concorrente	1	100000	28167	201666	-
+6	pthread-verificada	concorrente	2	100000	49625	226541	-
+6	pthread-verificada	concorrente	3	100000	27959	192834	-
+6	pthread-verificada	carga	-	1	214000	1279041	sitios=664 bytes_auxiliares=40084
+6	tsd-direto	janela	-	10000	20000	62000	divergencias_original=0 divergencias_adaptado=0
+6	tsd-direto	controle	-	100000	30000	29792	-
+6	tsd-direto	independente	-	100000	31625	83125	-
+6	tsd-direto	leitura_escrita	-	100000	31542	134584	-
+6	tsd-direto	dependente	-	100000	31666	80750	-
+6	tsd-direto	concorrente	0	100000	29125	90625	-
+6	tsd-direto	concorrente	1	100000	29125	90500	-
+6	tsd-direto	concorrente	2	100000	28333	82791	-
+6	tsd-direto	concorrente	3	100000	57917	97958	-
+6	tsd-direto	carga	-	1	215667	1282375	sitios=664 bytes_auxiliares=31896
+6	ponte	janela	-	10000	20000	1041000	divergencias_original=0 divergencias_adaptado=0
+6	ponte	controle	-	100000	27583	30208	-
+6	ponte	independente	-	100000	27584	1154333	-
+6	ponte	leitura_escrita	-	100000	31583	2385417	-
+6	ponte	dependente	-	100000	31666	1182125	-
+6	ponte	concorrente	0	100000	28833	1221166	-
+6	ponte	concorrente	1	100000	28083	1181542	-
+6	ponte	concorrente	2	100000	61916	1825792	-
+6	ponte	concorrente	3	100000	27917	1220000	-
+6	ponte	carga	-	1	252709	1328625	sitios=664 bytes_auxiliares=26560
+6	componente	quadro	-	100000	-	1141917	-
+6	componente	acessor	-	100000	-	139125	-
+6	componente	thunk	-	100000	-	88375	-
+7	pthread-completa	janela	-	10000	19000	995000	divergencias_original=0 divergencias_adaptado=0
+7	pthread-completa	controle	-	100000	26959	33166	-
+7	pthread-completa	independente	-	100000	27000	1192000	-
+7	pthread-completa	leitura_escrita	-	100000	27666	2374209	-
+7	pthread-completa	dependente	-	100000	26917	1197375	-
+7	pthread-completa	concorrente	0	100000	29458	1639708	-
+7	pthread-completa	concorrente	1	100000	28875	1686833	-
+7	pthread-completa	concorrente	2	100000	52292	1683792	-
+7	pthread-completa	concorrente	3	100000	27958	1491917	-
+7	pthread-completa	carga	-	1	243791	1331750	sitios=664 bytes_auxiliares=26560
+7	pthread-verificada	janela	-	10000	19000	129000	divergencias_original=0 divergencias_adaptado=0
+7	pthread-verificada	controle	-	100000	26958	33083	-
+7	pthread-verificada	independente	-	100000	26958	195167	-
+7	pthread-verificada	leitura_escrita	-	100000	26917	357417	-
+7	pthread-verificada	dependente	-	100000	26917	192625	-
+7	pthread-verificada	concorrente	0	100000	29000	207625	-
+7	pthread-verificada	concorrente	1	100000	28334	203500	-
+7	pthread-verificada	concorrente	2	100000	27583	192583	-
+7	pthread-verificada	concorrente	3	100000	56375	218375	-
+7	pthread-verificada	carga	-	1	239167	1303166	sitios=664 bytes_auxiliares=40084
+7	tsd-direto	janela	-	10000	19000	65000	divergencias_original=0 divergencias_adaptado=0
+7	tsd-direto	controle	-	100000	26958	33041	-
+7	tsd-direto	independente	-	100000	27542	91875	-
+7	tsd-direto	leitura_escrita	-	100000	26916	135292	-
+7	tsd-direto	dependente	-	100000	27708	85167	-
+7	tsd-direto	concorrente	0	100000	32500	90333	-
+7	tsd-direto	concorrente	1	100000	29708	90333	-
+7	tsd-direto	concorrente	2	100000	57000	101500	-
+7	tsd-direto	concorrente	3	100000	27958	82833	-
+7	tsd-direto	carga	-	1	233500	1303625	sitios=664 bytes_auxiliares=31896
+7	ponte	janela	-	10000	19000	1005000	divergencias_original=0 divergencias_adaptado=0
+7	ponte	controle	-	100000	27041	33375	-
+7	ponte	independente	-	100000	26958	1204167	-
+7	ponte	leitura_escrita	-	100000	26958	2396208	-
+7	ponte	dependente	-	100000	26958	1184291	-
+7	ponte	concorrente	0	100000	29333	1213834	-
+7	ponte	concorrente	1	100000	29084	1171834	-
+7	ponte	concorrente	2	100000	28500	1208958	-
+7	ponte	concorrente	3	100000	53875	1782042	-
+7	ponte	carga	-	1	205375	1357917	sitios=664 bytes_auxiliares=26560
+7	tlv	janela	-	10000	19000	140000	divergencias_original=0 divergencias_adaptado=0
+7	tlv	controle	-	100000	26917	32916	-
+7	tlv	independente	-	100000	26917	196125	-
+7	tlv	leitura_escrita	-	100000	26917	363750	-
+7	tlv	dependente	-	100000	27000	192875	-
+7	tlv	concorrente	0	100000	29250	197666	-
+7	tlv	concorrente	1	100000	29167	193750	-
+7	tlv	concorrente	2	100000	37292	234209	-
+7	tlv	concorrente	3	100000	28208	192583	-
+7	tlv	carga	-	1	224625	1279458	sitios=664 bytes_auxiliares=29268
+7	componente	quadro	-	100000	-	1141917	-
+7	componente	acessor	-	100000	-	139084	-
+7	componente	thunk	-	100000	-	85292	-
+8	pthread-verificada	janela	-	10000	21000	127000	divergencias_original=0 divergencias_adaptado=0
+8	pthread-verificada	controle	-	100000	28209	30500	-
+8	pthread-verificada	independente	-	100000	27542	192916	-
+8	pthread-verificada	leitura_escrita	-	100000	31584	349542	-
+8	pthread-verificada	dependente	-	100000	31625	188208	-
+8	pthread-verificada	concorrente	0	100000	29541	200750	-
+8	pthread-verificada	concorrente	1	100000	29084	196958	-
+8	pthread-verificada	concorrente	2	100000	28708	193084	-
+8	pthread-verificada	concorrente	3	100000	67500	213416	-
+8	pthread-verificada	carga	-	1	219542	1294625	sitios=664 bytes_auxiliares=40084
+8	tsd-direto	janela	-	10000	22000	62000	divergencias_original=0 divergencias_adaptado=0
+8	tsd-direto	controle	-	100000	29916	30000	-
+8	tsd-direto	independente	-	100000	31584	83125	-
+8	tsd-direto	leitura_escrita	-	100000	31709	134500	-
+8	tsd-direto	dependente	-	100000	31541	80750	-
+8	tsd-direto	concorrente	0	100000	29458	89750	-
+8	tsd-direto	concorrente	1	100000	29084	85250	-
+8	tsd-direto	concorrente	2	100000	57542	97625	-
+8	tsd-direto	concorrente	3	100000	28000	82750	-
+8	tsd-direto	carga	-	1	193625	1282833	sitios=664 bytes_auxiliares=31896
+8	ponte	janela	-	10000	22000	1003000	divergencias_original=0 divergencias_adaptado=0
+8	ponte	controle	-	100000	29959	29666	-
+8	ponte	independente	-	100000	31625	1185875	-
+8	ponte	leitura_escrita	-	100000	31584	2388416	-
+8	ponte	dependente	-	100000	31583	1235792	-
+8	ponte	concorrente	0	100000	27583	1877375	-
+8	ponte	concorrente	1	100000	42208	1214708	-
+8	ponte	concorrente	2	100000	37417	1178291	-
+8	ponte	concorrente	3	100000	27958	1160542	-
+8	ponte	carga	-	1	195917	1278750	sitios=664 bytes_auxiliares=26560
+8	tlv	janela	-	10000	21000	136000	divergencias_original=0 divergencias_adaptado=0
+8	tlv	controle	-	100000	29667	30291	-
+8	tlv	independente	-	100000	31583	193916	-
+8	tlv	leitura_escrita	-	100000	27584	350000	-
+8	tlv	dependente	-	100000	31584	188416	-
+8	tlv	concorrente	0	100000	29458	202500	-
+8	tlv	concorrente	1	100000	28916	196792	-
+8	tlv	concorrente	2	100000	58958	224125	-
+8	tlv	concorrente	3	100000	28125	192875	-
+8	tlv	carga	-	1	195916	1241042	sitios=664 bytes_auxiliares=29268
+8	pthread-completa	janela	-	10000	21000	1003000	divergencias_original=0 divergencias_adaptado=0
+8	pthread-completa	controle	-	100000	29750	29958	-
+8	pthread-completa	independente	-	100000	31625	1190167	-
+8	pthread-completa	leitura_escrita	-	100000	31625	2389584	-
+8	pthread-completa	dependente	-	100000	31625	1190584	-
+8	pthread-completa	concorrente	0	100000	29250	1544458	-
+8	pthread-completa	concorrente	1	100000	29125	1404875	-
+8	pthread-completa	concorrente	2	100000	55875	1609125	-
+8	pthread-completa	concorrente	3	100000	28000	1209042	-
+8	pthread-completa	carga	-	1	204417	1324208	sitios=664 bytes_auxiliares=26560
+8	componente	quadro	-	100000	-	1193042	-
+8	componente	acessor	-	100000	-	141542	-
+8	componente	thunk	-	100000	-	85375	-
+1	tlv	carga_processo	-	1	236333	1412417	modo=process
+2	tlv	carga_processo	-	1	200666	1434375	modo=process
+3	tlv	carga_processo	-	1	229708	1408917	modo=process
+4	tlv	carga_processo	-	1	217709	1629666	modo=process
+5	tlv	carga_processo	-	1	236792	1441500	modo=process
+6	tlv	carga_processo	-	1	249542	1396375	modo=process
+7	tlv	carga_processo	-	1	231208	1436625	modo=process
+# Troca de ABI x18 (build/transition, entitlement custom-x18-abi-toggle). ns por acesso.
+# custom_x18_disponivel=1 iteracoes=1000000 rodadas=11 falhas=0
+# cenario=vazio amostras_ns=0.275,0.266,0.269,0.288,0.265,0.265,0.276,0.265,0.265,0.270,0.283 mediana_ns=0.269 min_ns=0.265 max_ns=0.288
+# cenario=tlv amostras_ns=1.622,1.639,1.683,1.764,1.649,1.642,1.652,1.638,1.643,1.677,1.668 mediana_ns=1.649 min_ns=1.622 max_ns=1.764
+# cenario=troca amostras_ns=4.594,4.579,4.685,4.574,4.684,4.628,4.595,4.560,4.573,4.555,4.569 mediana_ns=4.579 min_ns=4.555 max_ns=4.685
+# cenario=quadro_troca amostras_ns=12.527,12.474,12.314,12.287,12.299,12.292,12.364,12.367,12.348,12.274,12.508 mediana_ns=12.348 min_ns=12.274 max_ns=12.527
+# cenario=tlv_troca amostras_ns=12.568,12.580,12.399,12.501,12.604,12.377,12.406,12.585,12.390,12.456,12.550 mediana_ns=12.501 min_ns=12.377 max_ns=12.604
+# cenario=tsd_custom amostras_ns=0.271,0.273,0.265,0.265,0.265,0.271,0.274,0.279,0.265,0.265,0.269 mediana_ns=0.269 min_ns=0.265 max_ns=0.279

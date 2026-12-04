@@ -42,4 +42,6 @@ Ao obter nova evidência, atualizar a [matriz](../compatibility/matriz.md), a ar
 
 R01 · O controle Darwin perde TPIDR_EL0 após a suspensão. A célula do backend preservou os dois valores. A retomada assíncrona dentro da ponte segue aberta. A ShadowCallStack passou ao R12. [AET-014](../../tasks/014-tls-e-registros.md)
 
+R01 · Com o stub da convenção TLV, as cinco estratégias da AET-090 reproduziram o Android na janela de duas threads, sem divergência na adaptada. As divergências do controle nativo são contadas à parte. A correção depende agora da convenção do thunk TLV. A entrega de sinal dentro de um stub segue sem teste. R12 · Com o modo `custom-x18-abi`, cada acesso de TLS volta ao custo da ponte (12.5 ns). [AET-090](../../tasks/090-otimizacao-tls.md#resultados)
+
 R12 · O Aether atual não preserva x18: a biblioteca SCS própria falha na primeira gravação da pilha sombra, e o controle sem SCS passa. O resultado é uma comparação exploratória, ainda fora da suíte diferencial. [AET-091](../../tasks/091-x18-e-shadow-call-stack.md)
