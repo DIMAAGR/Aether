@@ -195,3 +195,15 @@ O perfil admite um único linker e as janelas próprias de teste. Cada acesso pr
 | C: TSD direto por `TPIDRRO_EL0` | Experimento | Limite inferior (0.86 ns), só no build `tls-variants`. |
 
 Consequências: a correção passa a depender da convenção do thunk TLV e do primeiro campo do descritor, o mesmo que o código gerado pelo clang lê. Os stubs ocupam 29 272 bytes no linker auditado, contra 26 560 da ponte. Com o modo `custom-x18-abi` ativo, o thunk vira chamada ao Darwin e cada acesso volta ao custo da ponte (12.6 ns medidos). Revisar se a convenção do thunk mudar, se o thunk do descritor não for o `_tlv_get_addr` esperado, se a AET-091 adotar o modo custom ou se surgir contrato público para estado por thread sem chamada. [Resultados da AET-090](../../tasks/090-otimizacao-tls.md#resultados) [Prova e benchmarks](../../tasks/014-tls-e-registros.md) · [Otimização do hot path (AET-090)](../../tasks/090-otimizacao-tls.md) · [x18 e ShadowCallStack (AET-091)](../../tasks/091-x18-e-shadow-call-stack.md)
+
+## ADR 012 — Proteções de dados e RELRO no espaço convidado
+
+**Decisão aprovada.** A AET-006 publica segmentos com sua proteção final e a AET-007 sela o RELRO das bibliotecas após a relocação. O linker upstream sela seu próprio RELRO após a autorrelocação e alterna a proteção de outros dados ao longo da sessão. Na revisão fixada, o trace mostra a proteção R em +0x160000..+0x16c000 para o RELRO e a sequência R → RW → R em +0x178000..+0x17c000, dentro da BSS. [AET-015](../../tasks/015-contratos-linux-memoria.md) · [AOSP](https://github.com/aosp-mirror/platform_bionic/blob/android-15.0.0_r1/linker/linker.cpp)
+
+O loader possui e libera a reserva. O espaço Linux recebe autorização sobre as páginas de PT_LOAD, com finalidade definida pelo ELF validado. O backend aplica a proteção efetiva. A primeira transição para R sela cada página de RELRO após sucesso do host. Dados originalmente graváveis fora do RELRO podem alternar entre R e RW. Código RX, dados de leitura estática, guardas, stubs e memória do host ficam protegidos pela finalidade ou pela ausência de autorização. MAP_FIXED, munmap e mremap ficam limitados aos mapeamentos administrados pelo espaço Linux.
+
+**Alternativas.** Autorizar toda a reserva para mprotect permitiria atravessar guardas e reabrir RELRO. Tornar todas as reduções de proteção definitivas interromperia a alternância observada no linker. A autorização por página mantém explícitos o dono e o ciclo de vida da região.
+
+**Contrato de arquivo.** A AET-067 resolve o descritor convidado para um arquivo aberto com identidade, acesso e vida útil explícitos. A AET-015 valida offset, tamanho, destino, modalidade privada ou compartilhada e proteção. Ela possui o mapeamento até sua liberação. Um close no convidado não invalida um mapeamento existente. O número do descritor convidado nunca é usado como descritor Darwin.
+
+**Revisão.** Reavaliar após a primeira carga de biblioteca pelo mapeamento de arquivo, ao introduzir múltiplas threads no processo ou diante de um pedido para alterar uma página selada. Preservar a observação das proteções efetivas e a prova de exclusão das regiões do host.

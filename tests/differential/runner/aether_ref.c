@@ -313,6 +313,14 @@ static int memory_script(const char *path) {
             last = r == -1 ? -errno : 0;
             if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
             else snprintf(out, LINE, "%s %ld", op, r);
+        } else if (strcmp(op, "set_tid_address") == 0 && args == 1) {
+            r = syscall(__NR_set_tid_address, a[0]);
+            if (r <= 0 || r != syscall(__NR_gettid) || r != getpid()) {
+                printf("erro: set_tid_address não devolveu o tid inicial\n");
+                return HOST;
+            }
+            last = 0;
+            snprintf(out, LINE, "set_tid_address tid inicial");
         } else if (strcmp(op, "mremap") == 0 && args == 5) {
             r = syscall(__NR_mremap, a[0], a[1], a[2], a[3], a[4]);
             last = r == -1 ? -errno : 0;

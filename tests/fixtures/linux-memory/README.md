@@ -21,3 +21,5 @@ Uma linha por passo, `rótulo operação argumentos...`, e `#` inicia comentári
 
 Valores: decimal, `0x…`, `-1` ou `@rótulo[+deslocamento]`. O `retorno` do caso
 é o `-errno` da última syscall do roteiro, ou 0 em sucesso.
+
+O roteiro da AET-016 usa set_tid_address e compara o retorno ao gettid real da thread inicial, normalizado para independer do PID da execução.

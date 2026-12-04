@@ -1,0 +1,9 @@
+# AET-016. A syscall registra o endereço sem ler nem escrever a célula.
+celula mmap 0 16384 3 0x22 -1 0
+marca escreve @celula
+registra set_tid_address @celula
+inalterada le @celula
+substitui set_tid_address @celula+4
+invalido set_tid_address 1
+cancela set_tid_address 0
+libera munmap @celula 16384

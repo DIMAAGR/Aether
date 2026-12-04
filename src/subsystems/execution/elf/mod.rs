@@ -128,6 +128,7 @@ pub(crate) struct ProcessImage<'a> {
     pub entry: usize,
     pub phdr: usize,
     pub phnum: u16,
+    pub relro: Option<Relro>,
 }
 
 impl<'a> ProcessImage<'a> {
@@ -164,7 +165,9 @@ impl<'a> ProcessImage<'a> {
                     .ok_or_else(|| format_err("caminho PT_INTERP inválido"))
             })
             .transpose()?;
+        let relro = relocations::validate_relro(h.relro, &h.segments)?;
         Ok(Self {
+            relro,
             bytes,
             segments: h.segments,
             interpreter,

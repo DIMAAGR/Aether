@@ -1,6 +1,7 @@
 //! Operações de memória Linux AArch64 do bootstrap Bionic (AET-015).
 //!
-//! O convidado só enxerga os intervalos que criou por `mmap`. O resto do
+//! O convidado enxerga os intervalos que criou por `mmap` e as páginas
+//! publicadas pelo loader para operações de proteção. O resto do
 //! processo, inclusive o próprio Aether, aparece como não mapeado quando o host
 //! também não o mapeia. Quando o host mapeia, a operação fica fora do recorte:
 //! o worker para sem executá-la, em vez de devolver um erro inventado.
@@ -25,6 +26,7 @@ pub(super) const PRCTL: u64 = 167;
 const ENOMEM: i64 = 12;
 const EFAULT: i64 = 14;
 const EACCES: i64 = 13;
+const EBADF: i64 = 9;
 const EINVAL: i64 = 22;
 
 const PROT_READ: u64 = 0x1;
@@ -50,11 +52,29 @@ const MREMAP_DONTUNMAP: u64 = 0x4;
 const PR_SET_VMA: u64 = 0x5356_4d41;
 const PR_SET_VMA_ANON_NAME: u64 = 0;
 
-/// Intervalos anônimos criados pelo convidado: ordenados, disjuntos e
-/// alinhados à página. Só eles aceitam `mprotect`, `munmap` e `MAP_FIXED`.
+/// Mapeamentos anônimos administrados pelo convidado e páginas de imagem
+/// autorizadas pelo loader. Só os primeiros aceitam `munmap` e `MAP_FIXED`.
 #[derive(Debug, Default)]
 pub(super) struct AddressSpace {
     owned: Vec<Range<usize>>,
+    image: Vec<ImagePage>,
+}
+
+/// O loader mantém a posse. O convidado só recebe autorização sobre
+/// páginas publicadas, com finalidade inicial e estado de selamento explícitos.
+#[derive(Debug)]
+pub(crate) struct ImagePage {
+    pub(crate) address: usize,
+    pub(crate) purpose: ImagePurpose,
+    pub(crate) bss: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ImagePurpose {
+    ReadOnly,
+    Code,
+    Data,
+    Relro { sealed: bool },
 }
 
 /// Parte de `range` fora do espaço do convidado.
@@ -92,7 +112,65 @@ fn host(error: std::io::Error) -> Pending {
 
 impl AddressSpace {
     pub(super) const fn new() -> Self {
-        Self { owned: Vec::new() }
+        Self {
+            owned: Vec::new(),
+            image: Vec::new(),
+        }
+    }
+
+    pub(super) fn publish_image(&mut self, pages: Vec<ImagePage>) -> Result<(), Pending> {
+        if !self.image.is_empty()
+            || pages.is_empty()
+            || pages.windows(2).any(|w| w[0].address >= w[1].address)
+        {
+            return Err(Pending("páginas da imagem duplicadas ou fora de ordem"));
+        }
+        self.image = pages;
+        Ok(())
+    }
+
+    fn image_pages(&self, range: &Range<usize>) -> Range<usize> {
+        self.image.partition_point(|p| p.address < range.start)
+            ..self.image.partition_point(|p| p.address < range.end)
+    }
+
+    fn protect_image(
+        &mut self,
+        range: Range<usize>,
+        pages: Range<usize>,
+        prot: u64,
+    ) -> Result<i64, Pending> {
+        let covered = pages.len() == range.len() / PAGE_SIZE;
+        if !covered {
+            return Err(Pending("mprotect cruza a fronteira da imagem"));
+        }
+        let protection = match prot {
+            PROT_READ => Protection::Read,
+            prot if prot == PROT_READ | PROT_WRITE => Protection::ReadWrite,
+            _ => return Ok(-EACCES),
+        };
+        let allowed = self.image[pages.clone()].iter().all(|p| match p.purpose {
+            ImagePurpose::Code => false,
+            ImagePurpose::ReadOnly | ImagePurpose::Relro { sealed: true } => {
+                protection == Protection::Read
+            }
+            ImagePurpose::Data | ImagePurpose::Relro { sealed: false } => true,
+        });
+        if !allowed {
+            return Ok(-EACCES);
+        }
+
+        // SAFETY: as páginas estão publicadas pelo dono da reserva. A
+        // política exclui código, lacunas, escrita em rodata e RELRO selado.
+        unsafe { anonymous::protect(range.start, range.len(), protection) }.map_err(host)?;
+        if protection == Protection::Read {
+            for page in &mut self.image[pages] {
+                if let ImagePurpose::Relro { sealed } = &mut page.purpose {
+                    *sealed = true;
+                }
+            }
+        }
+        Ok(0)
     }
 
     fn outside(&self, range: &Range<usize>) -> Result<Outside, Pending> {
@@ -215,6 +293,10 @@ impl AddressSpace {
         if prot & (PROT_ARM64 | PROT_GROWSDOWN | PROT_GROWSUP) != 0 {
             return Err(Pending("proteção arm64 fora do recorte"));
         }
+        let pages = self.image_pages(&range);
+        if !pages.is_empty() {
+            return self.protect_image(range, pages, prot);
+        }
         let (applied, result) = match self.outside(&range)? {
             Outside::Nothing => (range.end, 0),
             // Como no Linux, as páginas anteriores ao primeiro buraco mudam
@@ -335,6 +417,18 @@ impl AddressSpace {
         };
         if range.is_empty() {
             return Ok(0);
+        }
+        let pages = self.image_pages(&range);
+        if !pages.is_empty() {
+            if pages.len() != range.len() / PAGE_SIZE {
+                return Err(Pending("nome cruza a fronteira da imagem"));
+            }
+            // PT_LOAD de arquivo só permite nomear as páginas inteiramente BSS.
+            return Ok(if self.image[pages].iter().all(|p| p.bss) {
+                0
+            } else {
+                -EBADF
+            });
         }
         match self.outside(&range)? {
             Outside::Nothing => Ok(0),
@@ -510,5 +604,92 @@ mod tests {
         assert!(s.mmap([at, p, RW, ANON | MAP_FIXED, u64::MAX, 0]).is_err());
         assert!(s.mmap([0, p, RW, MAP_PRIVATE, 3, 0]).is_err());
         assert_eq!(host[PAGE_SIZE], 0);
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    use crate::platform::memory::{Reservation, protection_at};
+
+    #[test]
+    fn protects_guest_image_by_purpose_and_seal() {
+        let p = PAGE_SIZE;
+        let mut image = Reservation::new(5 * p).unwrap();
+        for (i, protection) in [
+            Protection::ReadWrite,
+            Protection::ReadWrite,
+            Protection::ReadExecute,
+            Protection::Read,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            image
+                .load(i * p..(i + 1) * p, i * p, &[], protection)
+                .unwrap();
+        }
+        let base = image.base();
+        let mut space = AddressSpace::new();
+        space
+            .publish_image(vec![
+                ImagePage {
+                    address: base,
+                    purpose: ImagePurpose::Data,
+                    bss: true,
+                },
+                ImagePage {
+                    address: base + p,
+                    purpose: ImagePurpose::Relro { sealed: false },
+                    bss: false,
+                },
+                ImagePage {
+                    address: base + 2 * p,
+                    purpose: ImagePurpose::Code,
+                    bss: false,
+                },
+                ImagePage {
+                    address: base + 3 * p,
+                    purpose: ImagePurpose::ReadOnly,
+                    bss: false,
+                },
+            ])
+            .unwrap();
+        let args =
+            |offset: usize, len: usize, prot| [(base + offset) as u64, len as u64, prot, 0, 0, 0];
+        let observed = |offset| protection_at(base + offset).unwrap().unwrap().to_string();
+        assert_eq!(space.mprotect(args(0, 2 * p, PROT_READ)).unwrap(), 0);
+        assert_eq!(observed(0), "r--");
+        assert_eq!(observed(p), "r--");
+        assert_eq!(space.mprotect(args(0, 2 * p, 3)).unwrap(), -EACCES);
+        assert_eq!(observed(0), "r--");
+        assert_eq!(space.mprotect(args(0, p, 3)).unwrap(), 0);
+        assert_eq!(observed(0), "rw-");
+        assert_eq!(space.mprotect(args(0, p, 7)).unwrap(), -EACCES);
+        assert_eq!(space.mprotect(args(2 * p, p, 3)).unwrap(), -EACCES);
+        assert_eq!(observed(2 * p), "r-x");
+        assert_eq!(space.mprotect(args(3 * p, p, 3)).unwrap(), -EACCES);
+        assert_eq!(observed(3 * p), "r--");
+        assert!(space.mprotect(args(3 * p, 2 * p, PROT_READ)).is_err());
+        assert!(space.munmap(args(0, p, 0)).is_err());
+        assert!(
+            space
+                .mmap([base as u64, p as u64, 3, 0x32, u64::MAX, 0])
+                .is_err()
+        );
+        assert_eq!(
+            space
+                .name([PR_SET_VMA, 0, base as u64, p as u64, 0, 0])
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            space
+                .name([PR_SET_VMA, 0, (base + p) as u64, p as u64, 0, 0])
+                .unwrap(),
+            -9
+        );
+        assert_eq!(observed(4 * p), "---");
+        image.release().unwrap();
     }
 }

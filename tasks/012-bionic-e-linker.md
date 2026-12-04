@@ -4,6 +4,8 @@
 
 **Dependências** — [AET-011](011-entrada-processo-elf.md).
 
+Os contratos avançam a partir do prefixo reproduzido. O fechamento integra memória (AET-015), identidade e sincronização (AET-016), sinais (AET-017), descritores (AET-067) e o gate de x18 (AET-091), na medida das exigências observadas.
+
 ## Entrega
 
 Inicializar os componentes originais selecionados para o primeiro processo dinâmico.
@@ -25,6 +27,8 @@ Uma segunda execução, em filho dedicado sob LLDB no M3, entregou ao linker o m
 No Android, o trace completo do filho registrou, imediatamente após `execve`, `getpid`, `gettid`, `mmap` anônimo RW de 16384 bytes, `set_tid_address` e outro `gettid`. Mais tarde abriu as bibliotecas de sistema e chamou `exit_group(40)`. O trace mede syscalls. O uso anterior de TLS foi localizado no executável, no caminho de `__linker_init` para `__libc_init_main_thread_early`, e observado até a instrução de escrita no Mac. [Entrada AOSP](https://github.com/aosp-mirror/platform_bionic/blob/android-15.0.0_r1/linker/arch/arm64/begin.S) · [Inicialização do linker](https://github.com/aosp-mirror/platform_bionic/blob/android-15.0.0_r1/linker/linker_main.cpp) · [Thread principal](https://github.com/aosp-mirror/platform_bionic/blob/android-15.0.0_r1/libc/bionic/__libc_init_main_thread.cpp)
 
 Uma ponte de syscalls Linux leva o bootstrap adiante num filho dedicado (`differential linux-worker`). Cada `svc` do linker auditado desvia para `_aether_linux_svc_bridge`, que preserva o quadro de 688 bytes e entrega x0..x8 a `subsystems::linux`. No M3, o linker executou `getpid` (172) e `gettid` (178), com o pid do filho, e parou na primeira syscall ainda não atendida, um `mmap` (222) anônimo de 16384 bytes. É a mesma sequência do trace Android. O filho encerra com status 3 e não executa a syscall pendente. Com a memória anônima da [AET-015](015-contratos-linux-memoria.md#resultado-parcial), o `mmap` passa e o filho para em `set_tid_address` (96), a syscall seguinte do trace Android.
+
+No estado atual, o prefixo também executa mmap anônimo de 16 KiB, set_tid_address e o gettid seguinte. O worker encerra ao alcançar faccessat (48). O diferencial exige tanto a observação LLDB do TLS quanto a execução separada do worker. [AET-015](015-contratos-linux-memoria.md) · [AET-016](016-sincronizacao-e-identidade.md)
 
 ## Componentes da referência
 

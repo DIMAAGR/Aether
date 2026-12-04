@@ -369,6 +369,9 @@ tests/verify.sh --android
 
 ## Roadmap
 
+The M02 bootstrap reaches Linux faccessat (48) after anonymous mmap, set_tid_address and gettid on the initial thread. Guest image permissions now follow each region’s purpose and RELRO state. The live linker test of those protection transitions and file-backed mmap are pending. [Bootstrap](tasks/012-bionic-e-linker.md) · [Memory policy](docs/decisions/decisoes.md#adr-012--proteções-de-dados-e-relro-no-espaço-convidado)
+
+
 Aether follows an incremental roadmap, where each milestone establishes new compatibility contracts before expanding application support.
 
 | Milestone | Goal | Status |

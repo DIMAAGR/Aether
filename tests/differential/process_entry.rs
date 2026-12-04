@@ -152,6 +152,59 @@ pub(super) fn observe_bootstrap(pie: &Path, observation: &mut Observation) {
     }
 }
 
+const LINUX_PREFIX: &str =
+    "BOOTSTRAP_LINUX getpid=gettid=set_tid_address=gettid mmap_16k=ok pendente=48";
+
+pub(super) fn observe_linux_worker(pie: &Path, observation: &mut Observation) {
+    let Ok(driver) = std::env::current_exe() else {
+        return;
+    };
+    let Ok(output) = super::bounded(&driver)
+        .arg("linux-worker")
+        .arg(pie)
+        .args(["1", "AETHER_PROBE=5"])
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&output.stderr);
+    let records: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("linux: "))
+        .collect();
+    if output.status.code() == Some(3) && observed_linux_prefix(&records) {
+        observation.detail.push(LINUX_PREFIX.into());
+    } else {
+        observation.detail.push(format!(
+            "worker Linux: sequência inesperada ({})",
+            output.status
+        ));
+    }
+}
+
+fn observed_linux_prefix(records: &[&str]) -> bool {
+    let [pid, tid, map, registered, tid_after, pending] = records else {
+        return false;
+    };
+    let number = |line: &str, prefix: &str| {
+        line.strip_prefix(prefix)
+            .and_then(|s| u64::from_str_radix(s, 16).ok())
+    };
+    let pid = number(pid, "linux: nr=172 retorno=0x");
+    let tid = number(tid, "linux: nr=178 retorno=0x");
+    let map = number(map, "linux: nr=222 retorno=0x");
+    let registered = number(registered, "linux: nr=96 retorno=0x");
+    let tid_after = number(tid_after, "linux: nr=178 retorno=0x");
+    pid.is_some_and(|v| v > 0 && v <= i32::MAX as u64)
+        && pid == tid
+        && tid == registered
+        && registered == tid_after
+        && map.is_some_and(|addr| {
+            addr > 0 && addr <= i64::MAX as u64 && addr % aether::linux::PAGE_SIZE as u64 == 0
+        })
+        && pending.starts_with("linux: syscall pendente nr=48 args=")
+}
+
 pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) -> (Class, String) {
     let has = |o: &Observation, text: &str| o.detail.iter().any(|l| l == text);
     if !has(android, "processo: término confirmado por waitpid") {
@@ -212,6 +265,12 @@ pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) ->
                 "TLS e PC sem observação nesta execução".into(),
             );
         }
+        if !has(mac, LINUX_PREFIX) {
+            return (
+                Class::Insufficient,
+                "prefixo Linux sem observação nesta execução".into(),
+            );
+        }
         if mac.outcome == Outcome::Rejected
             && has(mac, "processo: 664 acessos TLS adaptados na carga")
             && mac.detail.iter().any(|l| {
@@ -224,7 +283,7 @@ pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) ->
         {
             return (
                 Class::Known,
-                "AET-014: bootstrap pendente na fronteira de syscalls Linux".into(),
+                "AET-016: bootstrap pendente em faccessat (48)".into(),
             );
         }
     } else if mac.outcome == android.outcome {

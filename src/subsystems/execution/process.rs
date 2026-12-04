@@ -228,6 +228,32 @@ unsafe fn probe_impl(
     }
     let entry = ld.base() + interp.entry;
     if profile == Profile::LinuxWorker {
+        use crate::subsystems::linux::{ImagePage, ImagePurpose};
+        let relro = interp.relro.map(|r| r.page_range());
+        let mut pages = Vec::new();
+        for segment in &interp.segments {
+            let (start, end) = segment.page_range();
+            let flags = segment.flags();
+            for offset in (start..end).step_by(PAGE_SIZE as usize) {
+                let purpose = if flags.execute {
+                    ImagePurpose::Code
+                } else if relro.is_some_and(|(lo, hi)| (lo..hi).contains(&offset)) {
+                    ImagePurpose::Relro { sealed: false }
+                } else if flags.write {
+                    ImagePurpose::Data
+                } else {
+                    ImagePurpose::ReadOnly
+                };
+                pages.push(ImagePage {
+                    address: ld.base() + offset as usize,
+                    purpose,
+                    bss: flags.write && offset >= segment.vaddr() + segment.filesz(),
+                });
+            }
+        }
+        // SAFETY: derivadas dos PT_LOAD publicados. O filho não retorna após
+        // entregar o controle e mantém a reserva do linker pelo resto da sessão.
+        unsafe { crate::subsystems::linux::publish_image(pages)? };
         out.flush()?;
         crate::platform::thread_pointer::in_session(|| {
             // SAFETY: ELF aprovado, SVC fechados, SP convidado e reservas vivas.

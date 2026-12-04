@@ -86,6 +86,15 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                     }
                 }
             }
+            ("set_tid_address", [_]) => {
+                let result = linux::syscall(96, regs)?;
+                let tid = linux::syscall(178, [0; 6])?;
+                if result <= 0 || result != tid || tid != i64::from(std::process::id()) {
+                    return Err("set_tid_address não devolveu o tid inicial".into());
+                }
+                last = 0;
+                "set_tid_address tid inicial".into()
+            }
             ("mremap", [_, _, _, flags, new]) => {
                 let result = linux::syscall(MREMAP, regs)?;
                 last = result.min(0);

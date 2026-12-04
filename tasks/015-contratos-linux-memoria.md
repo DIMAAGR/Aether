@@ -1,7 +1,8 @@
 # AET-015 — Comparar contratos Linux de memória
 
-**Estado** — Em andamento. A memória anônima do convidado está comparada com a referência; faltam as operações sobre a imagem do intérprete e o `mmap` de arquivo.  
-**Dependências** — [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md), [AET-012](012-bionic-e-linker.md).
+**Estado** — Em andamento. A memória anônima do convidado está comparada com a referência; a política de proteção da imagem está implementada e falta medi-la no bootstrap. O mmap de arquivo segue em aberto.
+
+**Dependências** — [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md).
 
 ## Entrega
 
@@ -11,7 +12,7 @@ Validar o subconjunto de operações de memória exigido pela fixture dinâmica.
 
 - [x] Comparar tamanho de página, mapeamento, alteração de proteção e liberação com a referência. Feito para a memória anônima criada pelo convidado ([resultado](#resultado-parcial)).
 - [x] Comparar também erro para alinhamento ou proteção fora do recorte e a proteção efetiva no Mac.
-- [ ] Atender `mprotect` e `prctl(PR_SET_VMA)` sobre a imagem do intérprete: RELRO próprio e alternância R/RW das variáveis protegidas do linker. Exige integrar as reservas do loader ao espaço do convidado e rever a invariante da `Reservation` da [AET-006](006-segmentos-e-protecoes.md), que hoje proíbe acrescentar escrita a uma página carregada.
+- [ ] Verificar mprotect e PR_SET_VMA na imagem durante o bootstrap. A política e os testes locais estão implementados. [ADR 012](../docs/decisions/decisoes.md#adr-012--proteções-de-dados-e-relro-no-espaço-convidado)
 - [ ] Atender o `mmap` de arquivo (`MAP_PRIVATE|MAP_FIXED` das bibliotecas, `MAP_SHARED` das propriedades). Depende do contrato de descritores da [AET-067](067-system-probe-recursos.md).
 
 [Referência de escopo](../docs/research/art.md)
@@ -72,3 +73,15 @@ Os quatro primeiros são equivalentes. Os dois últimos são diferenças registr
 - `MAP_SHARED` anônimo e os bits `PROT_SEM`, `PROT_BTI` e `PROT_MTE` também ficam pendentes.
 
 [mm/mmap.c](https://github.com/torvalds/linux/blob/v6.6/mm/mmap.c) · [mm/mprotect.c](https://github.com/torvalds/linux/blob/v6.6/mm/mprotect.c) · [mm/mremap.c](https://github.com/torvalds/linux/blob/v6.6/mm/mremap.c) · [Sombra CFI do linker](https://github.com/aosp-mirror/platform_bionic/blob/android-15.0.0_r1/linker/linker_cfi.cpp)
+
+## Proteções da imagem do intérprete
+
+Offsets da revisão em bionic.lock, conferidos no trace Android e nos program headers. A base foi obtida por clear_child_tid em +0x17cd30. O worker ainda para antes dessas chamadas no linker real. O teste local consulta as permissões efetivas com Mach VM.
+
+| Faixa relativa | Android | Política Aether |
+| --- | --- | --- |
+| 0x160000 a 0x16c000 | RELRO próprio, mprotect para R | A primeira proteção R sela as páginas |
+| 0x170000 a 0x188000 | BSS, nomeação de 96 KiB | Nomeação admitida em páginas integralmente BSS. O nome não é armazenado no macOS |
+| 0x178000 a 0x17c000 | mprotect para R, depois RW, depois R | Alternância admitida em dados originalmente graváveis fora do RELRO |
+
+A AET-067 resolve o descritor. A AET-015 possui a validação e o mapeamento. A AET-012 integra o resultado quando o linker alcançar openat e o primeiro mmap de arquivo.

@@ -45,11 +45,11 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-012](tasks/012-bionic-e-linker.md) · Validar Bionic e linker na primeira fixture dinâmica | Em andamento | — |
-| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Em andamento | [AET-012](tasks/012-bionic-e-linker.md) |
-| [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Planejada | — |
+| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Em andamento | — |
+| [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Em andamento | — |
 | [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | — |
-| [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Planejada | [AET-012](tasks/012-bionic-e-linker.md) |
-| [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Planejada | [AET-012](tasks/012-bionic-e-linker.md), [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md) |
+| [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Planejada | — |
+| [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Planejada | — |
 
 ## M03 · Managed Runtime · 0%
 

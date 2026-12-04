@@ -72,3 +72,4 @@ memory_errors	AET-015	linux-memory/errors.txt	-	linux-memory	-	-	equivalente	-	r
 memory_wx_mmap	AET-015	linux-memory/wx_mmap.txt	-	linux-memory	-	-	conhecida	retorno:-13~retorno:0@AET-015	retorno:0	nao	sim
 memory_exec_mprotect	AET-015	linux-memory/exec_mprotect.txt	-	linux-memory	-	-	conhecida	retorno:-13~retorno:0@AET-015	retorno:0	nao	sim
 memory_remap	AET-015	linux-memory/remap.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+thread_set_tid_address	AET-016	linux-memory/tid_address.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao

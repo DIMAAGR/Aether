@@ -819,6 +819,7 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
     };
     if hash_matches && case.id == "entry_bionic" {
         process_entry::observe_bootstrap(&local, &mut aether);
+        process_entry::observe_linux_worker(&local, &mut aether);
     }
     let (class, reason) = if hash_matches {
         classify(&case, &aether, &android)

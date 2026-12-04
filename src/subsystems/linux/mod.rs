@@ -7,6 +7,31 @@ mod memory;
 
 pub use memory::PAGE_SIZE;
 use memory::{AddressSpace, MMAP, MPROTECT, MREMAP, MUNMAP, PRCTL};
+pub(crate) use memory::{ImagePage, ImagePurpose};
+use std::cell::Cell;
+
+const SET_TID_ADDRESS: u64 = 96;
+thread_local! { static CLEAR_CHILD_TID: Cell<u64> = const { Cell::new(0) }; }
+
+fn set_tid_address(address: u64) -> Result<i64, Pending> {
+    if !process::is_initial_thread() {
+        return Err(Pending("set_tid_address fora da thread inicial"));
+    }
+    // Linux registra o endereço sem acessá-lo. O worker tem um único usuário
+    // do mm e a saída do processo libera o estado, sem clear/wake de outra thread.
+    CLEAR_CHILD_TID.set(address);
+    Ok(i64::from(process::pid()))
+}
+
+/// # Safety
+/// O dono mantém cada página válida e exclusiva pelo restante da sessão
+/// descartável. O controle de proteção dessas páginas passa a AddressSpace.
+pub(crate) unsafe fn publish_image(pages: Vec<ImagePage>) -> Result<(), Pending> {
+    SPACE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_image(pages)
+}
 
 const GETPID: u64 = 172;
 const GETTID: u64 = 178;
@@ -34,6 +59,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         op(&mut space, args)
     };
     match number {
+        SET_TID_ADDRESS => set_tid_address(args[0]),
         GETPID => Ok(i64::from(process::pid())),
         GETTID if process::is_initial_thread() => Ok(i64::from(process::pid())),
         GETTID => Err(Pending("gettid fora da thread inicial")),

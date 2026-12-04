@@ -111,3 +111,5 @@ O macOS entrega `SIGBUS` para acessos contra a proteção. O Linux, que é o ker
 - O tratamento de faltas é apenas a contenção no processo filho. O código convidado não pode tratar o sinal.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+A AET-015 ampliou a política para dados da imagem do convidado. As permissões dependem de posse, finalidade e estado do RELRO. [ADR 012](../docs/decisions/decisoes.md#adr-012--proteções-de-dados-e-relro-no-espaço-convidado)
