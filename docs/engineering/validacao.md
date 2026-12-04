@@ -1,0 +1,59 @@
+# Diagnóstico, conformidade e benchmarks
+
+## Diagnóstico de compatibilidade
+
+**Proposta.** Usar `aether doctor app.apk` como interface futura para inspeção e diagnóstico. A CLI pode verificar estrutura de APK, entradas, arquitetura ELF, `PT_LOAD`, alinhamento de 16 KiB, formatos DEX e dependências declaradas. Uma referência a JNI, APIs ou serviços detectada estaticamente é um indício de dependência. Resolução de símbolos, classes carregadas dinamicamente, permissões e comportamento precisam de execução controlada.
+
+| Estado | Significado |
+| --- | --- |
+| Verificado estaticamente | Uma condição verificável no artefato foi satisfeita, como arquitetura e alinhamento. |
+| Observado em execução | O caminho identificado produziu um resultado concreto no perfil e na revisão registrados. |
+| Incompatível ou ausente | Uma condição falhou ou um contrato identificado está fora do perfil. Informar o artefato, a etapa e a causa. |
+| Indeterminado | O requisito ou o resultado depende de caminho dinâmico ainda não observado. |
+
+O diagnóstico de execução deve localizar ELF, ABI, Bionic/Linux, DEX/ART, JNI, framework, Binder, permissões ou gráficos. A evidência mínima é revisão, perfil, fase, erro, contrato ou símbolo relevante e reprodução. Registrar o contexto necessário sem expor caminhos do usuário, tokens ou conteúdo privado. Começar com saída legível e status de saída da CLI. Introduzir saída estruturada e versão do formato quando um consumidor externo ou a suíte precisar dela.
+
+**Critério inicial.** Distinguir em fixtures próprias ELF inválido, ABI incorreta, alinhamento fora do recorte e falha controlada no filho. Quando houver linking dinâmico, indicar o símbolo ausente. Quando houver DEX e serviços, distinguir falha de inicialização gerenciada de contrato ainda indisponível. Cada teste cobre também a condição positiva correspondente.
+
+Exemplo ilustrativo de uma inspeção que termina antes de executar o app.
+
+```text
+$ aether doctor app.apk
+APK                           verificado estaticamente
+ELF arm64-v8a                 verificado estaticamente
+Alinhamento PT_LOAD de 16 KiB verificado estaticamente
+Dependências JNI              indeterminado
+Framework e serviços          indeterminado
+```
+
+## Aether Conformance Suite
+
+**Proposta.** Nome provisório para uma coleção de fixtures e comparações. Iniciar com uma prova headless por contrato e automatizar a comparação quando a repetição justificar. Usar o mesmo APK ou programa em um Android real de referência sempre que o caso puder ser reproduzido com a ABI, nível de API e condições necessários. Registrar diferenças permitidas, como PID e timestamps, e comparar invariantes como ordem, identidade relativa, erros e efeitos no armazenamento.
+
+| Área | Evidência comparada |
+| --- | --- |
+| ELF, ABI, syscalls e memória | Retorno e erro, invariantes de layout e proteção, TLS por thread, concorrência e efeitos observáveis. |
+| ART, JNI e APIs Java | Resultado ou exceção, carregamento de classes, travessia de referências e callbacks. |
+| Binder, framework e ciclo de vida | Ordem de eventos, identidade do chamador, morte de serviço, abertura, background e fechamento. |
+| Gráficos e entrada | Conteúdo de referência com tolerância explícita, coordenadas, frame e sincronização quando fizerem parte do fluxo. |
+| Permissões e segurança | Comparar permissões Android e medir no próprio Mac acessos permitidos e negados, isolamento entre sessões, limpeza após falha e limites de recursos. |
+
+Selecionar casos do CTS de acordo com os contratos implementados. Priorizar run-tests do ART que exercitem DEX/JNI isolados e testes da Bionic que meçam o comportamento da operação fornecida pelo Aether. Verificar revisão, licença, dependências do harness e o que o teste assume sobre boot, permissões e dispositivo. Publicar aprovação por caso e versão. Certificação Android exige um processo e uma cobertura distintos da suíte do Aether. [CTS](https://source.android.com/docs/compatibility/cts) · [Testes do ART](https://android.googlesource.com/platform/art/+/1be0dba41d334d3f5c0355922ca1bc60ecdb39d5/test/README.md) · [Testes da Bionic](https://android.googlesource.com/platform/bionic/+/dcbeb9470/README.md)
+
+Para cada execução, preservar hash da fixture, revisão do Aether e upstream, backend, modo e referência, condições iniciais, resultado esperado e observado e diferenças toleradas. Testar reset de estado entre execuções. Registrar separadamente comportamento equivalente, falha observada, contrato não coberto e teste não executado. Alimentar a [matriz](../compatibility/matriz.md) com o recorte e a evidência correspondentes.
+
+## Metas experimentais
+
+Os números são pontos de partida, a revisar após a primeira linha de base. Root obrigatório e VM Android no caminho de execução do produto ficam fora do escopo.
+
+| Métrica | Meta experimental | Como medir |
+| --- | --- | --- |
+| Memória ociosa do runtime | **PSS ≤ 100 MB** onde houver medição proporcional | Após estabilização, identificar runner e serviços atribuíveis à sessão. No Android de referência, usar PSS com `dumpsys meminfo`. No Mac, registrar footprint, memória residente e privada conforme disponíveis, com compartilhamento documentado. Fixar um orçamento macOS após definir métrica e coleta. |
+| Cold start de APK simples | **p50 ≤ 2 s** | Medir do pedido de abertura ao primeiro frame utilizável da mesma fixture em processo novo. Anotar estado do cache e do pacote e publicar p95 e falhas. |
+| CPU ociosa | **≤ 1% de um núcleo** em média | Somar tempo de CPU atribuível ao runner e seus auxiliares numa janela estável. Distinguir sessão vazia de um app com janela ociosa. |
+| ARM64 puro | **≥ 95% da vazão nativa equivalente** | Comparar o mesmo corpo de instruções em ELF Android e Mach-O no mesmo Apple Silicon, com entradas e otimização equivalentes e sem chamadas a serviços no trecho medido. Medir transições em separado. |
+| IPC e renderização | **Linha de base antes de fixar orçamento** | Medir latência e vazão IPC por tamanho e concorrência. Medir primeiro frame, p95 de frame time e quadros perdidos na mesma janela e resolução, com entrada e aceleração registradas. |
+
+PSS reparte páginas compartilhadas. RSS, footprint do processo no Mac e memória privada medem propriedades diferentes. Evitar somar RSS como se fosse memória exclusiva ou comparar diretamente PSS com footprint. Para cache compartilhado ou GPU, registrar a parcela observável e o método de atribuição. [PSS no Android](https://developer.android.com/tools/dumpsys) · [Medição de desempenho na Apple](https://developer.apple.com/documentation/xcode/performance-and-metrics)
+
+Para comparações no mesmo Mac, usar o mesmo APK, ABI, modo de build, workload e sequência de ações. Incluir processos auxiliares, distinguir cold/warm e condições térmicas, repetir e publicar quantidade de amostras, p50, p95 e falhas. Se outro projeto exigir Linux ou Windows para aquele cenário, registrar teste e configuração como referência separada. [Limites dos benchmarks upstream](../research/ecosystem/matriz.md#como-interpretar-as-medições)

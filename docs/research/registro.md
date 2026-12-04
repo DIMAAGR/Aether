@@ -1,0 +1,34 @@
+# Registro de riscos e questões abertas
+
+Os riscos abaixo descrevem hipóteses de falha ou incerteza. A prioridade reflete a ordem em que podem bloquear os marcos, sem estimar probabilidade antes de executar provas. Os estados descrevem a evidência disponível nesta fase documental.
+
+## Riscos
+
+| ID | Contrato | Risco e impacto | Como reduzir ou medir | Estado |
+| --- | --- | --- | --- | --- |
+| R01 | BIN, LNX | ABI, TLS ou sinais corrompem contexto do host ou do app, mesmo quando um ELF simples roda. | Casos de pilha, identidade em duas threads, callback e retomada após sinal. | Diferenças confirmadas em fonte, execução pendente. |
+| R02 | LNX, BIN | Syscalls diretas ou permissões incompatíveis de memória impedem binários upstream de rodar com fidelidade. | Medir chamadas por símbolo e diretas em casos próprios, validar proteções efetivas e falhar de forma explícita fora do recorte. | Caminho geral em aberto. |
+| R03 | RUN, LNX | JIT, GC ou mapeamento em endereço baixo exigem mecanismos indisponíveis na configuração distribuída. | Rodar uma classe interpretada primeiro. Separar os testes de sinais, GC e publicação de código. Testar assinatura e entitlements com proteções normais. | Dependente de prova. |
+| R04 | RUN, FWK, ENV | Mistura de revisões ou dependências tardias rompe ABI, classes, imagem de boot ou inicialização. | Fixar artefatos coerentes, registrar hashes e inventariar os caminhos efetivamente acessados. | Grafo estático inicial. |
+| R05 | FWK, SVC, ENV | Uma Activity traz dependências transitivas que crescem além do serviço escolhido. | Rastrear o caso mínimo e adicionar uma fronteira por vez. | Dependente da fixture. |
+| R06 | SVC, SEC | Identidade reportada ao Android diverge da autorização efetiva, ou uma sessão acessa recursos de outra. | Validar IPC com dois processos, negações do host, descritores herdados e limpeza após falha. | Sem garantia para APKs de terceiros. |
+| R07 | HW | Compatibilidade GLES ou Vulkan isolada deixa lacunas de buffers, sincronização, foco ou entrada. | Provar janela 2D antes de GPU e medir upload, apresentação e posse de buffers em separado. | Dependente da prova gráfica. |
+| R08 | ENV, SEC | Compartilhamento, cache ou serviços ociosos podem reter dados, crescer sem limite ou conflitar com o isolamento entre sessões. | Começar com composição explícita. Medir duas sessões, inicialização concorrente e regressões de startup, memória e limpeza. | Otimizações em hipótese. |
+| R09 | ENV, SEC | Transporte de desenvolvimento e encaminhamento podem dar a uma sessão acesso a outra ou prolongar permissões após a saída. | Validar autorização opt-in, escopo por app, negações e revogação após término e crash. | Dependente da prova ADB. |
+| R10 | BIN, RUN, FWK | Uma heurística de inspeção ou um caso bem-sucedido pode superestimar a cobertura de compatibilidade. | Distinguir evidência estática, comportamento observado e caminhos indeterminados no diagnóstico e na matriz. | Critérios documentados. |
+
+## Questões abertas
+
+| ID | Questão | Evidência que permite decidir |
+| --- | --- | --- |
+| Q01 | Quais assinaturas, relocações e regras de namespace aparecem na primeira dependência do ELF mínimo? | Inventário de ELF e comparação da resolução e dos erros com a referência. |
+| Q02 | Qual fronteira consegue mediar syscalls e preservar TLS de Bionic no macOS com as proteções normais? | Provas comparáveis de importação, instrução direta, threads, interrupção e retorno. |
+| Q03 | O caminho de ART interpretado consegue inicializar com quais classes, imagem, GC e funções de APEX? | Execução da mesma classe e inventário de dependências e acessos observados. |
+| Q04 | Que assinatura, entitlement e versão do macOS seriam necessários para o runner real? | Provas distintas de mapeamento ELF, sandbox, `x18` se necessário e JIT se exigido. |
+| Q05 | Quais APIs de framework e contratos de serviços o primeiro APK exige, e qual política de `SDK_INT` e recursos representa esse recorte? | Traço de ciclo de vida, matriz de APIs chamadas e casos de divergência por target SDK. |
+| Q06 | Quais casos de layouts exclusivos de 4 KiB justificariam suporte futuro? | APK-alvo que precise do suporte e evidência de que proteções e memória são representáveis no host escolhido. |
+| Q07 | A primeira janela precisa de um compositor Android reaproveitado, ou basta um contrato estreito de superfícies? | Prova de conteúdo, sincronização de buffer e entrada com uma Activity controlada. |
+| Q08 | Qual subconjunto permite usar ADB e Flutter Tools com um APK em debug e sem ampliar as permissões do runner? | Prova de descoberta, lançamento, logs, hot reload e encerramento com autorizações e versão das ferramentas registradas. |
+| Q09 | Quais serviços realmente pesam em startup e memória, e qual métrica é adequada no Mac? | Linha de base por sessão, intervalo ocioso e caminhos com ou sem serviços extras, com método de atribuição publicado. |
+
+Ao obter nova evidência, atualizar a [matriz](../compatibility/matriz.md), a aresta do [grafo](../compatibility/componentes.md) e o ADR correspondente quando a decisão mudar.

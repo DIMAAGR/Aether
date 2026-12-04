@@ -1,0 +1,52 @@
+# Aether
+
+**Compatibilidade Android para desktop. Primeiro no macOS com Apple Silicon.**
+
+O Aether é um projeto de infraestrutura para executar APKs originais no desktop, integrar os apps ao sistema hospedeiro e testar seu comportamento pela linha de comando. A inspiração é o Wine. O Aether fornece em espaço de usuário as interfaces que o aplicativo espera encontrar, incluindo ABI, APIs e serviços Android.
+
+O primeiro alvo é uma **CLI em Rust para macOS ARM64**. As três prioridades são fidelidade ao comportamento do Android, isolamento verificável no hospedeiro e integração com ferramentas de desenvolvimento.
+
+> **Estado do projeto** — pesquisa e documentação. A primeira prova de execução está planejada. A [matriz de compatibilidade](docs/compatibility/matriz.md) registra o escopo e a evidência de cada capacidade.
+
+## O que queremos viabilizar
+
+- **Para quem usa apps Android**, abrir um APK em uma janela do desktop, com entrada, foco e ciclo de vida integrados ao macOS.
+- **Para quem desenvolve**, reproduzir falhas pelo terminal, comparar o comportamento com um Android de referência e rodar testes headless. ADB, Logcat e depuração Flutter são objetivos futuros, com provas próprias.
+- **Para outras ferramentas**, iniciar, observar e encerrar sessões pela CLI. Uma interface estável de integração pode surgir quando houver consumidores concretos.
+
+## Como o Aether pretende funcionar
+
+A unidade de trabalho é o **contrato que o app exige**. Uma chamada nativa, uma transação Binder e o ciclo de vida de uma Activity precisam de evidências diferentes. A arquitetura pode reaproveitar componentes do AOSP, adaptar uma implementação existente ou fornecer comportamento equivalente com recursos do host.
+
+| Fronteira | Responsabilidade |
+| --- | --- |
+| **Execução** | Carregar ELF Android, adaptar chamadas entre ABIs e executar diretamente as instruções ARM64 compatíveis. |
+| **Contratos Linux e Android** | Fornecer o comportamento exigido por bibliotecas, runtime, framework e serviços. O ART Android original em ELF é a primeira rota a investigar para DEX. |
+| **Integração com o host** | Aplicar as proteções reais de memória e acesso a recursos, apresentar janelas e encaminhar eventos de entrada. |
+
+Rust sustenta a CLI, a supervisão de processos e a infraestrutura de compatibilidade. Componentes upstream entram conforme a necessidade de cada contrato. Uma sessão inicia os componentes exigidos pelo seu fluxo, sem boot de uma imagem Android ou de um kernel Linux convidado.
+
+A CLI supervisiona a execução em um processo filho para conter falhas. O isolamento de arquivos, rede e IPC depende de controles impostos pelo hospedeiro e precisa passar por testes de acesso permitido e negado antes da execução de APKs de terceiros. [Arquitetura](docs/architecture/arquitetura.md) · [Modelo de segurança](docs/engineering/engenharia.md#segurança-e-recursos)
+
+## Primeiro marco
+
+Carregar pelo terminal uma **biblioteca ELF Android ARM64 compatível com páginas de 16 KiB**, chamar uma função exportada e conferir seu retorno no Apple Silicon. A prova também deve diagnosticar entradas inválidas e reportar falhas do processo filho. O suporte do AOSP a páginas de 16 KiB a partir do Android 15 serve de referência para esse contrato.
+
+A progressão prevista vai de linking, ABI e TLS à execução de um método DEX e à primeira Activity aberta em uma janela do Mac. Diagnóstico e testes diferenciais acompanham os marcos. Windows e o launcher Flutter entram depois que o caminho pela CLI estiver validado. [Roadmap técnico](docs/roadmap/roadmap.md) · [Provas do ART](docs/research/art.md#ordem-das-provas)
+
+## Tarefas e progresso
+
+O quadro organiza 64 tarefas em oito frentes. O primeiro marco mantém três tarefas planejadas: preparar a biblioteca ELF de teste, executar a função pela CLI e verificar os diagnósticos e a contenção de falhas. A entrega mais recente documentou as etapas seguintes, de Bionic e ART até segurança, gráficos, ferramentas Android e Windows, com dependências e critérios de conclusão. [Quadro de tarefas](tasks/README.md) · [Primeira tarefa](tasks/001-fixture-elf-arm64.md)
+
+## Documentação
+
+| Para entender | Comece aqui |
+| --- | --- |
+| Visão, prioridades e evolução do projeto | [Estratégia técnica](docs/foundation/estrategia.md) · [Identidade e versionamento](docs/foundation/identidade.md) |
+| O que um app espera do Android | [Pilha Android](docs/foundation/android.md) · [Catálogo de contratos](docs/compatibility/contratos.md) · [Grafo de dependências](docs/compatibility/componentes.md) |
+| Como as decisões foram tomadas | [Arquitetura](docs/architecture/arquitetura.md) · [ADRs](docs/decisions/decisoes.md) · [Riscos e questões abertas](docs/research/registro.md) |
+| O que aprendemos com projetos existentes | [Pesquisa comparativa](docs/research/ecosystem/README.md) · [Viabilidade técnica](docs/research/viabilidade.md) |
+| Como vamos medir compatibilidade e desempenho | [Matriz de compatibilidade](docs/compatibility/matriz.md) · [Diagnóstico, testes e benchmarks](docs/engineering/validacao.md) |
+| Como o Aether pode se integrar a um fluxo mobile | [Ferramentas Android e Flutter](docs/research/ferramentas-android.md) |
+
+Para propor uma mudança ou investigar uma incompatibilidade, indique o contrato, a revisão e o ambiente de referência. Uma reprodução mínima com o comportamento esperado e o observado ajuda a transformar o relato num caso de teste. [Diretrizes de engenharia](docs/engineering/engenharia.md) · [Orientações do repositório](AGENTS.md)

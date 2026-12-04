@@ -1,0 +1,134 @@
+# Tarefas do Aether
+
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 64 tarefas com entregas, dependências e critérios de conclusão. O primeiro passo é [AET-001](001-fixture-elf-arm64.md).
+
+**Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
+
+## Primeiro marco · ELF ARM64 no Apple Silicon
+
+[Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-001 | [Preparar a fixture ELF e a referência](001-fixture-elf-arm64.md) | Planejada | — |
+| AET-002 | [Carregar e chamar uma função ARM64 pela CLI](002-execucao-elf-minima.md) | Planejada | [AET-001](001-fixture-elf-arm64.md) |
+| AET-003 | [Validar diagnósticos e contenção de falhas](003-validacao-cli.md) | Planejada | [AET-002](002-execucao-elf-minima.md) |
+
+## Ambiente de referência e linking ELF
+
+[Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-004 | [Fixar o Android de referência de 16 KiB](004-referencia-android-16k.md) | Planejada | — |
+| AET-005 | [Comparar a fixture ELF com Android](005-suite-diferencial.md) | Planejada | [AET-002](002-execucao-elf-minima.md), [AET-004](004-referencia-android-16k.md) |
+| AET-006 | [Validar dados, BSS e proteção de segmentos](006-segmentos-e-protecoes.md) | Planejada | [AET-002](002-execucao-elf-minima.md) |
+| AET-007 | [Validar relocações relativas e RELRO](007-relocacao-e-relro.md) | Planejada | [AET-006](006-segmentos-e-protecoes.md) |
+| AET-008 | [Resolver a primeira importação ELF](008-importacao-elf.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-007](007-relocacao-e-relro.md) |
+| AET-009 | [Exercitar a fronteira ABI Android e Darwin](009-abi-arm64.md) | Planejada | [AET-008](008-importacao-elf.md) |
+| AET-010 | [Tornar as provas Rust e ELF reproduzíveis](010-toolchain-e-regressao.md) | Planejada | [AET-003](003-validacao-cli.md), [AET-005](005-suite-diferencial.md) |
+
+## Processo Android, Bionic e Linux
+
+[Referência de escopo](../docs/research/art.md)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-011 | [Provar a entrada de um processo ELF dinâmico](011-entrada-processo-elf.md) | Planejada | [AET-004](004-referencia-android-16k.md), [AET-008](008-importacao-elf.md), [AET-009](009-abi-arm64.md) |
+| AET-012 | [Validar Bionic e linker na primeira fixture dinâmica](012-bionic-e-linker.md) | Planejada | [AET-011](011-entrada-processo-elf.md) |
+| AET-013 | [Testar namespaces e visibilidade do linker](013-namespaces-linker.md) | Condicional | [AET-012](012-bionic-e-linker.md) |
+| AET-014 | [Validar TLS e registradores do convidado](014-tls-e-registros.md) | Planejada | [AET-009](009-abi-arm64.md), [AET-012](012-bionic-e-linker.md) |
+| AET-015 | [Comparar contratos Linux de memória](015-contratos-linux-memoria.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md), [AET-012](012-bionic-e-linker.md) |
+| AET-016 | [Comparar identidade de thread e sincronização](016-sincronizacao-e-identidade.md) | Planejada | [AET-014](014-tls-e-registros.md) |
+| AET-017 | [Validar sinais e retomada de contexto](017-sinais-e-contexto.md) | Planejada | [AET-014](014-tls-e-registros.md) |
+| AET-018 | [Inventariar syscalls exigidas pela primeira carga real](018-dependencias-de-syscall.md) | Planejada | [AET-012](012-bionic-e-linker.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md) |
+| AET-019 | [Provar o contrato de uma syscall direta necessária](019-syscall-direta.md) | Condicional | [AET-018](018-dependencias-de-syscall.md) |
+
+## APK, ART, JNI e JIT
+
+[Referência de escopo](../docs/research/art.md#ordem-das-provas)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-020 | [Inspecionar manifesto, DEX e ABIs de um APK](020-inventario-apk.md) | Planejada | [AET-003](003-validacao-cli.md) |
+| AET-021 | [Distinguir inspeção estática de execução no diagnóstico](021-diagnostico-doctor.md) | Planejada | [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md) |
+| AET-022 | [Fixar os artefatos coerentes de ART e libcore](022-artefatos-art.md) | Planejada | [AET-004](004-referencia-android-16k.md), [AET-012](012-bionic-e-linker.md) |
+| AET-023 | [Executar uma classe DEX com ART interpretado](023-dex-interpretado.md) | Planejada | [AET-014](014-tls-e-registros.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-018](018-dependencias-de-syscall.md), [AET-022](022-artefatos-art.md) |
+| AET-024 | [Comparar uma rota alternativa para ART ou DEX](024-alternativas-art.md) | Condicional | [AET-022](022-artefatos-art.md) |
+| AET-025 | [Provar a primeira chamada JNI](025-jni-minimo.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-009](009-abi-arm64.md) |
+| AET-026 | [Provar publicação de código com JIT e W^X](026-jit-memoria-executavel.md) | Condicional | [AET-023](023-dex-interpretado.md) |
+
+## Framework, Binder, janela e entrada
+
+[Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Planejada | [AET-020](020-inventario-apk.md) |
+| AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
+| AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
+| AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Planejada | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md) |
+| AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Planejada | [AET-030](030-inicializacao-sessao.md) |
+| AET-032 | [Apresentar uma superfície 2D em janela no Mac](032-superficie-2d-macos.md) | Planejada | [AET-031](031-activity-headless.md) |
+| AET-033 | [Entregar clique, foco e fechamento à Activity](033-entrada-e-foco.md) | Planejada | [AET-032](032-superficie-2d-macos.md) |
+| AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
+| AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
+| AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Condicional | [AET-032](032-superficie-2d-macos.md) |
+
+## Segurança, testes e desempenho
+
+[Referência de escopo](../docs/engineering/validacao.md)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Planejada | [AET-003](003-validacao-cli.md) |
+| AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Planejada | [AET-037](037-perfil-runner-macos.md) |
+| AET-039 | [Validar identidade e isolamento entre duas sessões](039-identidade-e-isolamento-ipc.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-038](038-isolamento-arquivos-e-rede.md) |
+| AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
+| AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
+| AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
+| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-033](033-entrada-e-foco.md) |
+| AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | [AET-030](030-inicializacao-sessao.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md) |
+| AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |
+
+## CLI de desenvolvimento, ADB e Flutter
+
+[Referência de escopo](../docs/research/ferramentas-android.md)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-046 | [Expor logs, reset e estado da sessão pela CLI](046-logs-reset-e-estados.md) | Planejada | [AET-030](030-inicializacao-sessao.md), [AET-037](037-perfil-runner-macos.md) |
+| AET-047 | [Provar descoberta ADB e autorização](047-descoberta-adb.md) | Condicional | [AET-039](039-identidade-e-isolamento-ipc.md), [AET-046](046-logs-reset-e-estados.md) |
+| AET-048 | [Instalar e iniciar a fixture por ADB](048-instalacao-adb.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-047](047-descoberta-adb.md) |
+| AET-049 | [Provar Logcat e encaminhamento com autorização](049-logcat-e-portas.md) | Condicional | [AET-048](048-instalacao-adb.md), [AET-039](039-identidade-e-isolamento-ipc.md) |
+| AET-050 | [Executar o primeiro APK Flutter próprio em release](050-flutter-apk-release.md) | Condicional | [AET-025](025-jni-minimo.md), [AET-033](033-entrada-e-foco.md) |
+| AET-051 | [Provar Flutter Tools, hot reload e DevTools](051-flutter-debug.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-050](050-flutter-apk-release.md) |
+| AET-052 | [Provar depuração JDWP e nativa](052-jdwp-e-debug-nativo.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-025](025-jni-minimo.md) |
+| AET-053 | [Avaliar profiling e Network Inspector](053-profiling-e-inspecao.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-043](043-bench-sessao.md) |
+| AET-054 | [Provar perfis de dispositivo e automação headless](054-perfis-e-automacao.md) | Condicional | [AET-031](031-activity-headless.md), [AET-046](046-logs-reset-e-estados.md) |
+| AET-055 | [Provar a integração de uma ferramenta externa](055-integracao-externa.md) | Condicional | [AET-046](046-logs-reset-e-estados.md) |
+
+## Expansão de plataforma e experiência desktop
+
+[Referência de escopo](../docs/foundation/estrategia.md#sequência-de-investimento)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-056 | [Avaliar áudio e acesso a dispositivos por demanda](056-audio-dispositivos.md) | Condicional | [AET-039](039-identidade-e-isolamento-ipc.md), [AET-045](045-expansao-apks-proprios.md) |
+| AET-057 | [Delimitar o primeiro perfil do Aether no Windows](057-windows-arquitetura.md) | Adiada | [AET-033](033-entrada-e-foco.md), [AET-043](043-bench-sessao.md) |
+| AET-058 | [Executar a primeira prova headless no Windows](058-windows-primeira-prova.md) | Adiada | [AET-057](057-windows-arquitetura.md) |
+| AET-059 | [Avaliar o launcher Flutter desktop](059-launcher-flutter-desktop.md) | Adiada | [AET-033](033-entrada-e-foco.md), [AET-055](055-integracao-externa.md) |
+| AET-060 | [Avaliar um daemon para consumidores reais](060-processo-de-servicos.md) | Condicional | [AET-030](030-inicializacao-sessao.md), [AET-055](055-integracao-externa.md) |
+| AET-061 | [Investigar um caso real de ELF exclusivo de 4 KiB](061-compatibilidade-4k.md) | Condicional | [AET-006](006-segmentos-e-protecoes.md), [AET-045](045-expansao-apks-proprios.md) |
+| AET-062 | [Validar a admissão de APKs de terceiros](062-admissao-apks-terceiros.md) | Condicional | [AET-020](020-inventario-apk.md), [AET-021](021-diagnostico-doctor.md), [AET-040](040-perfis-e-limites.md), [AET-045](045-expansao-apks-proprios.md) |
+| AET-063 | [Registrar proveniência dos componentes integrados](063-proveniencia-upstream.md) | Planejada | [AET-004](004-referencia-android-16k.md) |
+| AET-064 | [Comparar cenários equivalentes entre runtimes](064-bench-comparativo.md) | Condicional | [AET-042](042-bench-arm64.md), [AET-043](043-bench-sessao.md) |
+
+## Como fechar uma tarefa
+
+Confira os critérios, registre o resultado e a evidência no arquivo da tarefa e atualize o quadro e o [README do projeto](../README.md) na mesma entrega. Quando houver uma capacidade nova demonstrada, atualize também a [matriz de compatibilidade](../docs/compatibility/matriz.md). [Orientações do repositório](../AGENTS.md)
+
+## Entregas concluídas
+
+- [Backlog do roadmap](../README.md#tarefas-e-progresso). O quadro abrange os primeiros testes ELF, o runtime Android, segurança, gráficos, ferramentas de desenvolvimento e os marcos futuros.
+- [Quadro inicial de tarefas e regra de atualização do README](../AGENTS.md). A entrega de documentação detalhou o marco ELF em três tarefas planejadas.

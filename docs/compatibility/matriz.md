@@ -1,0 +1,25 @@
+# Matriz de compatibilidade
+
+A matriz registra capacidades por revisão do Aether, backend e fixture. Os estados abaixo são de planejamento. Até aqui, a evidência é de documentação ou código-fonte upstream. Nenhum nível integral de API é declarado como suportado. [Identidade e versionamento](../foundation/identidade.md) · [Critérios das provas](../roadmap/roadmap.md)
+
+| Contrato e capacidade | Backend e recorte | Compatibilidade binária a medir | Compatibilidade comportamental a medir | Estado |
+| --- | --- | --- | --- | --- |
+| BIN · ELF mínimo | macOS ARM64, ELF Android `arm64-v8a` compatível com 16 KiB | Carga da biblioteca própria e chamada do símbolo | Retorno esperado e rejeição controlada de arquivos inválidos | Planejado |
+| BIN, LNX · ELF exclusivo de 4 KiB | macOS ARM64 de 16 KiB | Admissão fora do recorte | Diagnóstico antes da execução | Fora do recorte inicial |
+| BIN, LNX · Linking, ABI, Bionic e TLS | macOS ARM64, bibliotecas Android selecionadas | Símbolos, relocações, namespaces e entrada dinâmica | Isolamento de TLS, sinais, sincronização e erros | Planejado |
+| RUN · DEX interpretado | macOS ARM64, ART ELF original e bibliotecas coerentes | Carga de ART e artefatos de classes da prova | Saída, exceções e status comparados à referência | Dependente de prova |
+| RUN · JNI e JIT | macOS ARM64, perfis próprios por capacidade | ABI JNI e mapeamentos executáveis | Resultado JNI e publicação segura de código | Dependente de provas separadas |
+| FWK, SVC, HW · APK próprio | macOS ARM64, fixture de Activity | APK, DEX, recursos e bibliotecas exigidas | Serviço mínimo, ordem dos callbacks, janela e entrada | Planejado |
+| BIN, RUN, ENV · Diagnóstico | macOS ARM64, inspeção e execução controlada | Formato, ABI, alinhamento e dependências declaradas | Falha localizada por etapa, símbolo ou contrato | Planejado |
+| ENV, SEC · Fluxo de desenvolvimento | macOS ARM64, sessão ADB autorizada e APK Flutter de debug | ABI do app e conjunto de comandos da versão testada do SDK | Descoberta, instalação, logs, hot reload, reset e revogação | Dependente de provas futuras |
+| SEC · APKs de terceiros | macOS ARM64, runner distribuído a validar | Admissão de artefatos sujeita ao perfil | Identidade e negação efetiva de acesso a recursos | Fora do recorte inicial |
+| BIN, LNX, HW · Porte Windows | Arquitetura e ABI por definir | A definir | A definir | Adiado |
+
+Para cada resultado novo, registrar separadamente:
+
+- Revisão do Aether, backend, versão do host e configuração de assinatura quando relevante.
+- Contrato, fixture e suas características, como ABI, alinhamento, APIs chamadas, nível de API de referência e `minSdkVersion`/`targetSdkVersion` quando aplicáveis.
+- Revisões upstream, variante de build, hashes dos componentes e dependências relevantes.
+- Capacidade efetivamente implementada e seu recorte, evidências binárias, evidências comportamentais, limitações, passos de reprodução e resultado observado.
+
+A aprovação de uma dimensão não implica aprovação das demais. Um símbolo visível é evidência binária. A equivalência de retorno, erro e efeitos exige outra evidência.

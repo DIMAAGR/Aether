@@ -1,0 +1,32 @@
+# Grafo de dependências e reaproveitamento
+
+A seta vai do consumidor à sua dependência. As camadas abaixo são cortes de investigação, com evidência estática nas arestas observadas e decisões de integração ainda em aberto. Uma aresta confirmada no Android descreve um contrato a entender. Ela só entra na composição do Aether quando o caso-alvo mostrar a necessidade de fornecê-la.
+
+| Corte | Arestas e estado da evidência | O que fechar na próxima prova |
+| --- | --- | --- |
+| G1 · ELF mínimo | Fixture → segmentos ELF e ABI ARM64 → memória e execução do host. **Proposta.** A gABI e as duas ABIs são referências documentais. | Um símbolo, retorno conhecido e rejeição de alinhamento incompatível. |
+| G2 · Processo nativo | Executável dinâmico → linker Bionic → pilha inicial, vetor auxiliar, bibliotecas e TLS. Bionic → contratos Linux de memória, threads e arquivos. **Confirmado em fonte.** | Distinguir dependências iniciais de símbolos e operações usadas só depois. Exercitar símbolos no namespace correto e sinais no processo filho. |
+| G3 · DEX isolado | `dalvikvm64` → JNI Invocation → `libart` → boot class path, `libsigchain`, `libnativeloader`, Palette e Bionic. ART → memória, sincronização, sinais e TLS Linux/Android. **Confirmado em fonte**, com caminho exato dependente da build. | Inventariar classes, imagens e bibliotecas abertas. Comparar execução interpretada com a referência. |
+| G4 · Serviço e Activity | Activity/framework → gestão de pacote, atividade e janela → interfaces Binder/AIDL → serviços e bibliotecas nativas. **Confirmado em fonte para o Android.** O recorte necessário à fixture é **hipótese**. | Rastrear primeiro serviço, permissões, recursos e callbacks. Identificar quais dependências do System Server podem ser atendidas por composição mais estreita. |
+| G5 · Janela e entrada | Superfície Android → buffers, sincronização e composição → apresentação e entrada no Mac. **Confirmado** até a infraestrutura Android. Backend macOS é **proposta**. | Exercitar pixel, clique, foco e vida útil do buffer. Separar API de renderização de compositor. |
+| Transversal | Artefatos e serviços → caminhos, propriedades e configuração. Chamadas IPC → identidade e permissões. Processo efetivo → isolamento imposto pelo host. **Confirmado como fronteiras**, estratégia a provar. | Testar negação, dependência ausente, inicialização incremental e limpeza de sessão. |
+
+Referências dos cortes. [ELF e ABI](../research/viabilidade.md) · [ART, dependências e fontes pinadas](../research/art.md) · [Pilha Android](../foundation/android.md) · [SurfaceFlinger e WindowManager](https://source.android.com/docs/core/graphics/surfaceflinger-windowmanager)
+
+## Estratégia por componente
+
+As classificações abaixo são preferências ou candidatos. A origem de cada componente escolhido deve registrar revisão, opção de build e a fronteira que ele satisfaz.
+
+| Componente | Estratégia | Condição |
+| --- | --- | --- |
+| ART Android ARM64 e bibliotecas de classes da mesma build | **Reutilização direta** como preferência, disponibilizando o ambiente que os ELF e classes esperam | Validar DEX interpretado, TLS, sinais, linker e dependências do boot class path. |
+| Linker e bibliotecas necessárias da Bionic | **Reutilização direta** se o contrato Linux exigido puder ser oferecido. **Reutilização com adaptação** como alternativa por componente. | Validar cadeia de dependências e resolução de símbolos. Registrar patches individualmente se necessários. |
+| ART Darwin/Mach-O | **Portabilidade para o host**, candidata de comparação | Considerar quando a prova da variante Android localizar um bloqueio concreto de custo elevado. |
+| Loader ELF mínimo, operações Linux necessárias, propriedades e identidade do app | **Implementação de contrato equivalente** | Preservar semântica observável, incluindo erros, isolamento de identidade e granularidade de memória. |
+| Classes, recursos e serviços AOSP | **Reutilização direta ou com adaptação**, decisão por classe, serviço e dependência | Confirmar a cadeia efetiva da fixture, inclusive JNI, AIDL, Binder e entradas de configuração. Uma interface de serviço pequena também pode receber implementação equivalente. |
+| ANGLE, MoltenVK ou recursos de janela e apresentação do hospedeiro | **Substituição por componente existente**, candidata por API | Medir extensões, formato de buffers e sincronização. ANGLE atende a uma superfície GLES/EGL e MoltenVK a Vulkan sobre Metal. |
+| Boot de aparelho, ROM, imagem Android e virtualização como execução do app | **Funcionalidade fora do escopo** | Artefatos extraídos de uma build e ambientes externos de comparação podem fundamentar os testes. |
+
+Antes de combinar revisões, verificar SONAME e ABI de bibliotecas, símbolos versionados, dependências tardias, compatibilidade entre ART, libcore e imagens compiladas, e versões de AIDL onde aplicável. Começar com artefatos coerentes da mesma build para o primeiro DEX. Compatibilidade entre revisões exige um teste próprio. Selecionar por componente e registrar origem, licença e revisão sem trazer a árvore inteira para o projeto.
+
+Em cada prova, acrescentar ao grafo o consumidor, o fornecedor, a condição de uso e a evidência. Marcar arestas como confirmadas em fonte, observadas em execução ou hipóteses a verificar. Dependências encontradas apenas em configurações alternativas ficam descritas como condicionais.
