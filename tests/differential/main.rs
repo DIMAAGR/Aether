@@ -948,7 +948,7 @@ fn main() -> ExitCode {
     }
     if matches!(
         std::env::args().nth(1).as_deref(),
-        Some("process" | "original-prefix")
+        Some("process" | "original-prefix" | "linux-worker")
     ) {
         return process_entry::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }

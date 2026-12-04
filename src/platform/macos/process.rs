@@ -22,3 +22,18 @@ pub fn signal_name(signal: i32) -> &'static str {
         _ => "sinal",
     }
 }
+
+pub(crate) fn pid() -> i32 {
+    // SAFETY: getpid apenas consulta a identidade do próprio processo.
+    unsafe { libc::getpid() }
+}
+
+pub(crate) fn is_initial_thread() -> bool {
+    // SAFETY: pthread_main_np consulta a thread chamadora.
+    unsafe { libc::pthread_main_np() != 0 }
+}
+
+pub(crate) fn exit_worker(status: i32) -> ! {
+    // SAFETY: modo explícito de execução em um processo filho dedicado.
+    unsafe { libc::_exit(status) }
+}

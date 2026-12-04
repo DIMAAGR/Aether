@@ -2,8 +2,9 @@
 // A continuação e o x16 originais já estão salvos pelo stub do sítio.
 .text
 .p2align 2
-.private_extern _aether_tls_slot_bridge
-_aether_tls_slot_bridge:
+.macro aether_bridge name, linux
+.private_extern \name
+\name:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     sub sp, sp, #688
@@ -37,8 +38,14 @@ _aether_tls_slot_bridge:
     stp q26, q27, [sp, #592]
     stp q28, q29, [sp, #624]
     stp q30, q31, [sp, #656]
+.if \linux
+    mov x0, sp
+    bl _aether_linux_svc
+    str x0, [sp]
+.else
     bl _aether_current_tls_cell
     mov x16, x0
+.endif
     ldp q0, q1, [sp, #176]
     ldp q2, q3, [sp, #208]
     ldp q4, q5, [sp, #240]
@@ -72,3 +79,6 @@ _aether_tls_slot_bridge:
     add sp, sp, #688
     ldp x29, x30, [sp], #16
     ret
+.endm
+aether_bridge _aether_tls_slot_bridge, 0
+aether_bridge _aether_linux_svc_bridge, 1

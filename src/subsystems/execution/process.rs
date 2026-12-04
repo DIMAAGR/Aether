@@ -102,7 +102,7 @@ pub unsafe fn probe(
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     // SAFETY: encaminha as mesmas imagens e o contrato da função pública.
-    unsafe { probe_impl(bytes, true, resolve, arg, env, out) }
+    unsafe { probe_impl(bytes, Profile::Tls, resolve, arg, env, out) }
 }
 
 /// Controle sem adaptação da AET-012. Serve para comparar a mesma carga.
@@ -117,17 +117,47 @@ pub unsafe fn measure_original_prefix(
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     // SAFETY: o driver valida os mesmos bytes e a ABI cooperativa.
-    unsafe { probe_impl(bytes, false, resolve, arg, env, out) }
+    unsafe { probe_impl(bytes, Profile::Original, resolve, arg, env, out) }
 }
 
-unsafe fn probe_impl(
+#[derive(PartialEq)]
+enum Profile {
+    Original,
+    Tls,
+    LinuxWorker,
+}
+
+/// Executa o bootstrap no filho dedicado. Uma syscall desconhecida encerra o filho.
+///
+/// # Safety
+/// Exige um processo descartável com uma única thread, o PIE e o linker de
+/// referência verificados pelo driver. A função pode encerrar o processo.
+pub unsafe fn bootstrap_worker(
     bytes: &[u8],
-    adapt_tls: bool,
     resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
     arg: &str,
     env: &str,
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
+    // SAFETY: a entrada está limitada à fixture de bootstrap identificada por hash.
+    unsafe { probe_impl(bytes, Profile::LinuxWorker, resolve, arg, env, out) }
+}
+
+unsafe fn probe_impl(
+    bytes: &[u8],
+    profile: Profile,
+    resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
+    arg: &str,
+    env: &str,
+    out: &mut impl Write,
+) -> Result<i64, Box<dyn std::error::Error>> {
+    let adapt_tls = profile != Profile::Original;
+    if profile == Profile::LinuxWorker
+        && crate::shared::algorithms::digest::sha256_hex(bytes)
+            != "22d67ff7c67a72af068551afb5f4e3cc0dc80488766b674019406beebb98ff4e"
+    {
+        return Err("PIE fora da prova de bootstrap".into());
+    }
     let main = ProcessImage::parse(bytes)?;
     let name = main.interpreter.ok_or("PT_INTERP ausente")?;
     let interpreter = resolve(name)?.ok_or_else(|| format!("intérprete ausente: {name}"))?;
@@ -147,7 +177,10 @@ unsafe fn probe_impl(
             .expect("PT_LOAD admitido")
             .page_range()
             .1 as usize;
-        let code = crate::platform::thread_pointer::prepare(interp.bytes, tail)?;
+        let mut code = crate::platform::thread_pointer::prepare(interp.bytes, tail)?;
+        if profile == Profile::LinuxWorker {
+            crate::platform::thread_pointer::add_linux_gates(interp.bytes, &mut code, tail)?;
+        }
         writeln!(
             out,
             "processo: {} acessos TLS adaptados na carga",
@@ -194,6 +227,16 @@ unsafe fn probe_impl(
         writeln!(out, "processo: {label} mapeado, W^X verificado")?;
     }
     let entry = ld.base() + interp.entry;
+    if profile == Profile::LinuxWorker {
+        out.flush()?;
+        crate::platform::thread_pointer::in_session(|| {
+            // SAFETY: ELF aprovado, SVC fechados, SP convidado e reservas vivas.
+            // _start do linker não retorna pelo ABI de chamada Darwin.
+            unsafe {
+                std::arch::asm!("mov sp,{s}", "br {e}", s=in(reg)sp,e=in(reg)entry,options(noreturn))
+            }
+        })
+    }
     let result = if cooperative {
         // SAFETY: contrato documentado acima; as três reservas ficam vivas.
         Ok(unsafe { aether_enter_fixture(entry, sp) })

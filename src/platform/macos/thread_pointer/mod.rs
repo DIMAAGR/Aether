@@ -6,6 +6,7 @@ use std::{cell::Cell, io, ops::Range};
 std::arch::global_asm!(include_str!("slot.S"));
 unsafe extern "C" {
     fn aether_tls_slot_bridge();
+    fn aether_linux_svc_bridge();
 }
 
 thread_local! { static GUEST_TP: Cell<usize> = const { Cell::new(0) }; }
@@ -173,6 +174,38 @@ impl Drop for Restore {
 pub(crate) fn in_session<T>(f: impl FnOnce() -> T) -> T {
     let _restore = Restore(GUEST_TP.replace(0));
     f()
+}
+
+// Mesmo formato de trecho auxiliar. A ponte Linux restaura todos os
+// registradores e grava o retorno cru em x0 em vez de devolver uma célula.
+pub(crate) fn add_linux_gates(original: &[u8], code: &mut Adapted, tail: usize) -> io::Result<()> {
+    if sha256_hex(original) != LINKER {
+        return Err(io::Error::other("linker Linux desconhecido"));
+    }
+    let mut inventory = Vec::new();
+    for pc in (0x4c000..0x15f9e0).step_by(4) {
+        let word = u32::from_le_bytes(original[pc..pc + 4].try_into().unwrap());
+        if word & 0xffe0001f != 0xd4000001 {
+            continue;
+        }
+        if word != 0xd4000001 {
+            return Err(io::Error::other("imediato SVC inesperado"));
+        }
+        inventory.extend((pc as u32).to_le_bytes());
+        inventory.extend(word.to_le_bytes());
+        let slot = tail + code.stubs.len();
+        let mut gate = stub(MRS, slot, pc + 4)?;
+        gate[12..16].copy_from_slice(&NOP.to_le_bytes());
+        gate[32..40]
+            .copy_from_slice(&(aether_linux_svc_bridge as *const () as usize).to_le_bytes());
+        code.file[pc..pc + 4].copy_from_slice(&branch(pc, slot)?.to_le_bytes());
+        code.stubs.extend(gate);
+    }
+    if sha256_hex(&inventory) != "eff0cd9e03e10a8305247bebd7b53f1cd96c945ade479c6b2f1e58d5f2e89ca9"
+    {
+        return Err(io::Error::other("inventário SVC divergente"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

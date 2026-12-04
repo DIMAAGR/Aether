@@ -96,6 +96,8 @@ pub(super) fn child(args: &[String]) -> ExitCode {
         };
         let probe = if std::env::args().nth(1).as_deref() == Some("original-prefix") {
             process::measure_original_prefix
+        } else if std::env::args().nth(1).as_deref() == Some("linux-worker") {
+            process::bootstrap_worker
         } else {
             process::probe
         };
