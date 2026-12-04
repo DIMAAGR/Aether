@@ -10,9 +10,10 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
+use crate::core::foundation::FailureClass;
 use crate::subsystems::android::package::{self, ApkError};
 use crate::subsystems::execution::abi::Invocation;
-use crate::subsystems::execution::runner::{self, RunnerError, exit};
+use crate::subsystems::execution::runner::{self, RunnerError};
 
 /// Símbolo exportado pelas fixtures do Native Probe.
 pub const PROBE_SYMBOL: &str = "aether_probe";
@@ -31,10 +32,10 @@ pub enum ProbeError {
 }
 
 impl ProbeError {
-    pub fn exit_code(&self) -> i32 {
+    pub fn class(&self) -> FailureClass {
         match self {
-            Self::Read(_) | Self::UnknownFormat | Self::Apk(_) => exit::REJECTED,
-            Self::Runner(e) => e.exit_code(),
+            Self::Read(_) | Self::UnknownFormat | Self::Apk(_) => FailureClass::Rejected,
+            Self::Runner(e) => e.class(),
         }
     }
 }

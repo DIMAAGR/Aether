@@ -11,9 +11,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::core::constants::units::MIB;
-use crate::platform::macos::process::signal_exit;
+use crate::platform::process::signal_exit;
 
-pub use crate::platform::macos::process::signal_name;
+pub use crate::platform::process::signal_name;
 
 /// Limite de bytes capturados de cada fluxo do filho.
 pub const OUTPUT_LIMIT: u64 = MIB;

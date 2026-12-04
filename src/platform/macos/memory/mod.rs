@@ -95,7 +95,7 @@ impl Reservation {
             libc::mmap(
                 std::ptr::null_mut(),
                 len,
-                libc::PROT_NONE,
+                Protection::None.to_native(),
                 libc::MAP_PRIVATE | libc::MAP_ANON,
                 -1,
                 0,
@@ -118,10 +118,6 @@ impl Reservation {
 
     pub fn len(&self) -> usize {
         self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
     }
 
     /// Preenche as páginas `pages` com `data` a partir de `data_at` e aplica

@@ -2,10 +2,9 @@
 
 use std::process::ExitCode;
 
-use aether::runner::exit;
-
 mod args;
 mod call;
+mod exit;
 mod inspect;
 
 /// Argumento que coloca o executável no papel de runner (processo filho).

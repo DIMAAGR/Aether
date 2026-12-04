@@ -11,17 +11,8 @@ use std::path::Path;
 use super::abi::{ArityError, Invocation};
 use super::elf::{ElfError, ElfImage, MAX_IMAGE_SPAN};
 use super::loader::{LoadError, LoadedImage};
+use crate::core::foundation::FailureClass;
 use crate::shared::algorithms::digest::sha256_hex;
-
-/// Códigos de saída do runner, repassados pela CLI.
-pub mod exit {
-    pub const OK: i32 = 0;
-    pub const USAGE: i32 = 2;
-    pub const REJECTED: i32 = 3;
-    pub const HOST: i32 = 4;
-    pub const CHILD_FAILED: i32 = 5;
-    pub const TIMEOUT: i32 = 6;
-}
 
 #[derive(Debug)]
 pub enum RunnerError {
@@ -35,10 +26,12 @@ pub enum RunnerError {
 }
 
 impl RunnerError {
-    pub fn exit_code(&self) -> i32 {
+    pub fn class(&self) -> FailureClass {
         match self {
-            Self::Read(_) | Self::TooLarge(_) | Self::Elf(_) | Self::Arity(_) => exit::REJECTED,
-            Self::Load(_) | Self::Regions(_) | Self::WriteExecute => exit::HOST,
+            Self::Read(_) | Self::TooLarge(_) | Self::Elf(_) | Self::Arity(_) => {
+                FailureClass::Rejected
+            }
+            Self::Load(_) | Self::Regions(_) | Self::WriteExecute => FailureClass::Host,
         }
     }
 }

@@ -28,11 +28,12 @@ Estrutura da primeira prova:
 Cargo.toml
 src/
   main.rs                   # entrada do executável
-  cli/                      # argumentos, comandos, apresentação e modo interno
+  cli/                      # argumentos, comandos, códigos de saída, apresentação e modo interno
   lib.rs                    # superfície da biblioteca
   core/
     app/                    # supervisão do filho e composição do Native Probe (ELF ou APK)
     constants/              # unidades binárias
+    foundation/             # classe de falha: entrada rejeitada ou host
   shared/
     algorithms/             # CRC-32, Adler-32 e SHA-256
     codecs/binary/          # leitura little-endian

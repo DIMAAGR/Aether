@@ -8,10 +8,9 @@
 use std::fmt;
 use std::io;
 
+use super::abi::{ArityError, Invocation};
 use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, Symbol};
 use crate::platform::memory::{self, Protection, Region, Reservation};
-
-pub use super::abi::{ArityError, Invocation, MAX_ARGS};
 
 #[derive(Debug)]
 pub enum LoadError {
@@ -90,10 +89,6 @@ impl LoadedImage {
 
     pub fn len(&self) -> usize {
         self.reservation.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.reservation.is_empty()
     }
 
     /// Endereço no host de um símbolo da imagem.

@@ -7,11 +7,12 @@
 compile_error!("o primeiro marco do Aether suporta apenas macOS ARM64");
 
 mod core;
-pub mod platform;
+mod platform;
 mod shared;
 mod subsystems;
 
 pub use core::app::{probe, supervisor};
+pub use core::foundation::FailureClass;
 pub use subsystems::android;
 pub use subsystems::execution;
 pub use subsystems::execution::runner;

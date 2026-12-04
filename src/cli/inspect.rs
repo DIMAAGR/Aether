@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use aether::android::package::{self, Inventory, LIBRARY_ALIGNMENT};
-use aether::runner::exit;
+
+use super::exit;
 
 pub(super) fn run(path: &Path) -> i32 {
     match package::inspect_file(path) {

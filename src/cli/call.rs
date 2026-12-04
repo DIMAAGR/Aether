@@ -4,11 +4,12 @@ use std::path::Path;
 
 use aether::execution::abi::Invocation;
 use aether::probe;
-use aether::runner::{self, exit};
+use aether::runner;
 use aether::supervisor::{self, Termination};
 
 use super::RUNNER_MODE;
 use super::args::{Request, Target};
+use super::exit;
 
 /// Pai: inicia o runner como filho, repassa o relatório e traduz o término.
 pub(super) fn supervise(request: &Request) -> i32 {
@@ -85,7 +86,7 @@ pub(super) fn run_as_runner(args: &[String]) -> i32 {
                 Ok(_) => exit::OK,
                 Err(e) => {
                     eprintln!("erro: {e}");
-                    e.exit_code()
+                    exit::for_failure(e.class())
                 }
             };
         }
@@ -114,7 +115,7 @@ pub(super) fn run_as_runner(args: &[String]) -> i32 {
         Ok(_) => exit::OK,
         Err(e) => {
             eprintln!("erro: {e}");
-            e.exit_code()
+            exit::for_failure(e.class())
         }
     }
 }
