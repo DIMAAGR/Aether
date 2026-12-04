@@ -20,10 +20,10 @@ A CLI em Rust carrega a fixture controlada no macOS ARM64, resolve seu símbolo 
 
 | Etapa | Implementação |
 | --- | --- |
-| Validação | [`execution::elf`](../src/execution/elf.rs), em Rust seguro, sobre o buffer lido uma única vez. Confere cabeçalho ELF64 AArch64 `ET_DYN`, cada `PT_LOAD` (limites no arquivo, `p_align ≥ 16 KiB`, congruência de offset e endereço, ordem, páginas não compartilhadas, sem W+X) e a seção dinâmica. Rejeita `DT_NEEDED`, inicializadores, relocações, TLS, RELRO, `PT_INTERP`, pilha executável e entradas desconhecidas. O símbolo é resolvido por `DT_GNU_HASH` e precisa ser `STT_FUNC` global, definido e contido em um segmento executável. |
-| Mapeamento | [`execution::loader`](../src/execution/loader.rs) decide layout e permissões. [`platform::macos::memory`](../src/platform/macos/memory.rs) reserva a extensão com `PROT_NONE`, copia cada segmento com a página em `RW`, aplica a proteção final e invalida o cache de instruções nas páginas `RX`. O tipo `Protection` não tem variante gravável e executável. |
+| Validação | [`execution::elf`](../src/subsystems/execution/elf/mod.rs), em Rust seguro, sobre o buffer lido uma única vez. Confere cabeçalho ELF64 AArch64 `ET_DYN`, cada `PT_LOAD` (limites no arquivo, `p_align ≥ 16 KiB`, congruência de offset e endereço, ordem, páginas não compartilhadas, sem W+X) e a seção dinâmica. Rejeita `DT_NEEDED`, inicializadores, relocações, TLS, RELRO, `PT_INTERP`, pilha executável e entradas desconhecidas. O símbolo é resolvido por `DT_GNU_HASH` e precisa ser `STT_FUNC` global, definido e contido em um segmento executável. |
+| Mapeamento | [`execution::loader`](../src/subsystems/execution/loader.rs) decide layout e permissões. [O backend macOS](../src/platform/macos/memory/mod.rs) reserva a extensão com `PROT_NONE`, copia cada segmento com a página em `RW`, aplica a proteção final e invalida o cache de instruções nas páginas `RX`. O tipo `Protection` não tem variante gravável e executável. |
 | Verificação | As proteções efetivas são lidas do kernel com `mach_vm_region`. O runner falha se encontrar uma região `W+X`. |
-| Supervisão | [`supervisor`](../src/supervisor.rs): filho com ambiente vazio, stdin nulo, saída limitada a 1 MiB por fluxo e timeout padrão de 10 s. Os códigos de saída distinguem entrada rejeitada (3), falha do host (4), término anormal (5) e timeout (6). |
+| Supervisão | [`supervisor`](../src/core/app/supervisor.rs): filho com ambiente vazio, stdin nulo, saída limitada a 1 MiB por fluxo e timeout padrão de 10 s. Os códigos de saída distinguem entrada rejeitada (3), falha do host (4), término anormal (5) e timeout (6). |
 
 ### Comando e resultados observados
 

@@ -22,29 +22,44 @@ Uma função ARM64 pode executar diretamente enquanto cruza uma bridge de ABI pa
 
 **Proposta.** Começar com um pacote Cargo, usando módulos para cada responsabilidade à medida que o código existir. Um monólito modular de código é compatível com vários processos em execução. A inspiração no QuickGate Kernel está no núcleo pequeno e nas responsabilidades explícitas. O Aether opera em espaço de usuário, com composição estática e chamadas tipadas. [ADR 002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo)
 
-Estrutura para a primeira prova, quando houver implementação autorizada:
+Estrutura da primeira prova:
 
 ```text
 Cargo.toml
 src/
-  main.rs              # argumentação, composição e modo interno de execução
-  lib.rs               # fronteira local entre executável e lógica de compatibilidade
-  execution/           # leitura de ELF, carregamento e chamada
+  main.rs                   # entrada do executável
+  cli/                      # argumentos, comandos, apresentação e modo interno
+  lib.rs                    # superfície da biblioteca
+  core/
+    app/                    # supervisão do processo filho
+    constants/              # unidades binárias
+  shared/
+    codecs/binary/          # leitura little-endian
+  subsystems/
+    execution/
+      elf/                  # cabeçalhos, seção dinâmica, símbolos e erros
+      loader.rs             # layout, mapeamento e endereço da função
+      abi.rs                # invocação ARM64 no recorte atual
+      runner.rs             # leitura, validação e execução no filho
   platform/
-    macos/             # memória e outras primitivas do host que a prova exigir
+    macos/
+      memory/
+        mod.rs              # reserva, proteção, cache e liberação
+        regions.rs          # consulta de proteções reais via Mach VM
+      process.rs            # sinais e status nativo
 tests/
-  fixtures/           # fonte e instruções de build dos binários de teste
+  fixtures/                 # fontes e instruções de build dos binários de teste
 ```
 
 | Área conforme a necessidade | Limite |
 | --- | --- |
-| Núcleo | Contratos de ciclo de vida, coordenação e recursos compartilhados cuja propriedade precise ser centralizada. APK, ART, Bionic e APIs gráficas pertencem aos responsáveis por essas capacidades. |
-| Subsistemas | `execution`, `linux`, `android`, `graphics` e `devices` surgem conforme o roadmap demanda comportamento. Configuração de ambiente e diretórios fica inicialmente com o dono da sessão. Uma fronteira `environment` passa a fazer sentido quando houver contratos independentes de propriedades, caminhos e configuração. |
+| Núcleo | `app` coordena a execução, `constants` guarda invariantes globais, `foundation` reúne fundamentos do Aether, `services` fornece serviços da infraestrutura e `contracts` abriga contratos fundamentais compartilhados. Cada grupo ganha código conforme aparecerem responsabilidades concretas. |
+| Subsistemas | `execution`, `linux`, `android`, `graphics`, `devices` e `environment` aparecem conforme o roadmap demanda comportamento. Cada subsistema é dono de suas regras, tipos, contratos, erros e constantes. |
 | Plataforma | Operações do hospedeiro por capacidade. Detalhes Darwin e, no futuro, Windows ficam em seus backends. Criar uma interface onde houver uma fronteira real de teste ou de implementação. |
-| Código compartilhado | Mover para um módulo comum somente quando houver reúso e nenhum proprietário natural. |
+| Código compartilhado | Ferramentas genéricas reutilizáveis, independentes de núcleo, subsistemas e plataforma. |
 | Pontos de entrada | CLI e runner compõem módulos. Daemon e launcher são possibilidades futuras. Uma divisão em `apps/` ou crates precisa justificar build, distribuição ou independência de consumidores. |
 
-O executável depende da biblioteca e compõe o backend. A camada Android usa as interfaces públicas de execução, Linux e gráficos conforme o caso. A camada Linux usa primitivas de plataforma para cumprir os contratos do convidado. Execution usa memória da plataforma e resolve importações pela fronteira fornecida na composição, preservando a independência em relação à Android e às implementações de Bionic. O backend conhece os contratos de que participa, sem depender de APKs ou framework. Dependências entre módulos devem ser explícitas e acíclicas. Caso haja dois módulos que precisem de um contrato comum, atribuir o contrato ao lado que o consome ou a um módulo de fronteira com responsabilidade definida.
+O executável chama a biblioteca. O supervisor em `core/app` gerencia o processo filho e o runner em `execution` coordena a carga e a chamada nesse processo. O loader usa `platform::memory`, que seleciona o backend macOS em tempo de compilação. Quando houver importações, sua resolução usará uma fronteira fornecida na composição. Os subsistemas Android e Linux usarão as interfaces de execução, gráficos ou plataforma conforme os contratos exigirem. Dependências devem ser explícitas e acíclicas. Um contrato comum fica com seu consumidor ou com uma fronteira de responsabilidade definida. [Regras de organização](../../RULES.md) · [Revisão da execução nativa](../engineering/revisao-execucao.md)
 
 ## Fronteira de memória
 

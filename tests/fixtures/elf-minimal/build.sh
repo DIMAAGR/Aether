@@ -20,22 +20,29 @@ out="$here/build"
 mkdir -p "$out"
 
 cd "$here"
-"$clang" \
-    --target=aarch64-linux-android$API_LEVEL \
-    -O2 -fPIC -ffreestanding \
-    -fvisibility=hidden \
-    -fno-stack-protector \
-    -fno-asynchronous-unwind-tables -fno-unwind-tables \
-    -ffile-prefix-map="$here"=. \
-    -nostdlib -shared \
-    -Wl,-soname,libaether_fixture.so \
-    -Wl,--version-script=exports.map \
-    -Wl,-z,max-page-size=16384 \
-    -Wl,-z,defs \
-    -Wl,-z,norelro \
-    -Wl,--build-id=sha1 \
-    -Wl,--hash-style=gnu \
-    -o "$out/libaether_fixture.so" \
-    fixture.c
+build() {
+    source=$1
+    library=$2
+    shift 2
+    "$clang" \
+        --target=aarch64-linux-android$API_LEVEL \
+        -O2 -fPIC -ffreestanding \
+        -fvisibility=hidden \
+        -fno-stack-protector \
+        -fno-asynchronous-unwind-tables -fno-unwind-tables \
+        -ffile-prefix-map="$here"=. \
+        -nostdlib -shared \
+        "-Wl,-soname,$library" \
+        "$@" \
+        -Wl,-z,max-page-size=16384 \
+        -Wl,-z,defs \
+        -Wl,-z,norelro \
+        -Wl,--build-id=sha1 \
+        -Wl,--hash-style=gnu \
+        -o "$out/$library" \
+        "$source"
+}
 
-shasum -a 256 "$out/libaether_fixture.so"
+build fixture.c libaether_fixture.so -Wl,--version-script=exports.map
+build fault.c libaether_fault.so
+shasum -a 256 "$out/libaether_fixture.so" "$out/libaether_fault.so"

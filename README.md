@@ -6,7 +6,7 @@ O Aether é um projeto de infraestrutura para executar APKs originais no desktop
 
 O primeiro alvo é uma **CLI em Rust para macOS ARM64**. As três prioridades são fidelidade ao comportamento do Android, isolamento verificável no hospedeiro e integração com ferramentas de desenvolvimento.
 
-> **Estado do projeto** — primeira prova de execução. A CLI carrega uma biblioteca ELF Android ARM64 de 16 KiB própria, com W^X, e chama sua função em um processo filho no Apple Silicon. Diagnósticos sistemáticos e contenção de falhas são o próximo passo. A [matriz de compatibilidade](docs/compatibility/matriz.md) registra o escopo e a evidência de cada capacidade.
+> **Estado do projeto** — primeira prova de execução. A CLI carrega uma biblioteca ELF Android ARM64 de 16 KiB própria, com W^X, no Apple Silicon. Ela distingue entradas inválidas de uma falha por sinal no processo filho. A próxima prova é executar o Native Probe com retorno `42`. [Matriz de compatibilidade](docs/compatibility/matriz.md)
 
 ## O que queremos viabilizar
 
@@ -26,6 +26,8 @@ A unidade de trabalho é o **contrato que o app exige**. Uma chamada nativa, uma
 
 Rust sustenta a CLI, a supervisão de processos e a infraestrutura de compatibilidade. Componentes upstream entram conforme a necessidade de cada contrato. Uma sessão inicia os componentes exigidos pelo seu fluxo, sem boot de uma imagem Android ou de um kernel Linux convidado.
 
+A CLI interpreta a solicitação e o supervisor em `core/app` controla o processo filho. No filho, `subsystems/execution` coordena a validação ELF, o mapeamento e a chamada ARM64. O loader usa a interface de memória da plataforma, que seleciona o macOS e delega a ele a aplicação e a consulta das proteções reais. [Estrutura da prova](docs/architecture/arquitetura.md#módulos-e-dependências) · [Regras de organização](RULES.md) · [Revisão da execução nativa](docs/engineering/revisao-execucao.md)
+
 A CLI supervisiona a execução em um processo filho para conter falhas. O isolamento de arquivos, rede e IPC depende de controles impostos pelo hospedeiro e precisa passar por testes de acesso permitido e negado antes da execução de APKs de terceiros. [Arquitetura](docs/architecture/arquitetura.md) · [Modelo de segurança](docs/engineering/engenharia.md#segurança-e-recursos)
 
 ## Primeiro marco
@@ -36,7 +38,7 @@ O [Aether Probe](docs/engineering/aether-probe.md) organiza as fixtures permanen
 
 ## Tarefas e progresso
 
-O quadro organiza 70 tarefas em nove frentes. A [AET-001](tasks/001-fixture-elf-arm64.md) foi concluída com Rust e Cargo 1.100.1 no Mac e build reproduzido da [fixture ELF](tests/fixtures/elf-minimal/README.md) com o NDK r28c. A [AET-002](tasks/002-execucao-elf-minima.md) foi concluída: `aether call` validou a fixture, mapeou seus segmentos com proteções efetivas `r--`, `r-x` e `rw-` e devolveu `2005`, `5002` e `-6958` pelo processo filho. A [AET-003](tasks/003-validacao-cli.md) segue com os diagnósticos de entradas inválidas e a falha controlada no filho. [Quadro de tarefas](tasks/README.md)
+O quadro organiza 70 tarefas em nove frentes. A AET-001 verificou o build reproduzível da fixture com o NDK r28c. A AET-002 verificou os retornos `2005`, `5002` e `-6958` e as proteções efetivas `r--`, `r-x` e `rw-`. A AET-003 verificou rejeições antes do mapeamento e o relato de `SIGTRAP` no filho, com saída 5 na CLI. A suíte passa 14 testes no macOS ARM64. [AET-001](tasks/001-fixture-elf-arm64.md) · [AET-002](tasks/002-execucao-elf-minima.md) · [AET-003](tasks/003-validacao-cli.md) · [Quadro de tarefas](tasks/README.md)
 
 ## Uso
 

@@ -8,8 +8,9 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-use crate::execution::elf::{ElfError, ElfImage, MAX_IMAGE_SPAN};
-use crate::execution::loader::{ArityError, LoadError, LoadedImage};
+use super::abi::{ArityError, MAX_ARGS};
+use super::elf::{ElfError, ElfImage, MAX_IMAGE_SPAN};
+use super::loader::{LoadError, LoadedImage};
 
 /// Códigos de saída do runner, repassados pela CLI.
 pub mod exit {
@@ -97,7 +98,7 @@ pub fn call(
         function.name, function.value, function.size
     )
     .ok();
-    if args.len() > crate::execution::loader::MAX_ARGS {
+    if args.len() > MAX_ARGS {
         return Err(RunnerError::Arity(ArityError(args.len())));
     }
 
@@ -118,10 +119,7 @@ pub fn call(
         )
         .ok();
     }
-    if regions
-        .iter()
-        .any(|r| r.protection.write && r.protection.execute)
-    {
+    if regions.iter().any(|r| r.protection.violates_wx()) {
         return Err(RunnerError::WriteExecute);
     }
     writeln!(out, "W^X: nenhuma região gravável e executável").ok();
@@ -132,8 +130,8 @@ pub fn call(
     // SAFETY: a CLI documenta que `call` executa a função como
     // `int64_t f(int64_t...)` com o número de argumentos informado; quem
     // escolhe o símbolo assume esse contrato. As fixtures do primeiro marco
-    // o cumprem e não usam TLS, syscalls nem `x18`. Uma violação afeta
-    // apenas este processo filho.
+    // o cumprem e não usam TLS, syscalls nem `x18`. O processo filho
+    // contém falhas como sinais fatais. Seu código mantém os acessos do host.
     let result = unsafe { loaded.call_i64(&function, args) }.map_err(RunnerError::Arity)?;
     writeln!(out, "retorno: {result}").ok();
 

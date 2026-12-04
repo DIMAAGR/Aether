@@ -6,7 +6,11 @@
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 compile_error!("o primeiro marco do Aether suporta apenas macOS ARM64");
 
-pub mod execution;
+mod core;
 pub mod platform;
-pub mod runner;
-pub mod supervisor;
+mod shared;
+mod subsystems;
+
+pub use core::app::supervisor;
+pub use subsystems::execution;
+pub use subsystems::execution::runner;

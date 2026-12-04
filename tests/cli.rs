@@ -1,4 +1,4 @@
-//! Integração da CLI com a fixture `elf-minimal` (AET-002).
+//! Integração da CLI com as fixtures ELF da AET-002 e da AET-003.
 //!
 //! A fixture é gerada por `tests/fixtures/elf-minimal/build.sh`, que exige o
 //! Android NDK r28c. Se o artefato não existir, os testes tentam gerá-lo e
@@ -10,21 +10,30 @@ use std::sync::OnceLock;
 
 const SYMBOL: &str = "aether_fixture_combine";
 
-fn fixture() -> &'static Path {
-    static PATH: OnceLock<PathBuf> = OnceLock::new();
-    PATH.get_or_init(|| {
+fn fixture_dir() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/elf-minimal");
-        let lib = dir.join("build/libaether_fixture.so");
-        if !lib.exists() {
+        let build = dir.join("build");
+        let ready = || {
+            ["libaether_fixture.so", "libaether_fault.so"]
+                .iter()
+                .all(|name| build.join(name).is_file())
+        };
+        if !ready() {
             let status = Command::new(dir.join("build.sh")).status();
             assert!(
-                status.is_ok_and(|s| s.success()) && lib.exists(),
-                "fixture ausente: rode tests/fixtures/elf-minimal/build.sh com o NDK r28c \
+                status.is_ok_and(|s| s.success()) && ready(),
+                "fixtures ausentes: rode tests/fixtures/elf-minimal/build.sh com o NDK r28c \
                  (ANDROID_NDK_HOME)"
             );
         }
-        lib
+        build
     })
+}
+
+fn fixture() -> PathBuf {
+    fixture_dir().join("libaether_fixture.so")
 }
 
 fn aether(args: &[&str]) -> Output {
@@ -64,7 +73,7 @@ fn returns_the_values_defined_by_the_fixture() {
         (["5", "2"], 5002),
         (["-7", "42"], -6958),
     ] {
-        let output = call(fixture(), &args);
+        let output = call(&fixture(), &args);
         let out = stdout(&output);
         assert_eq!(output.status.code(), Some(0), "{out}{}", stderr(&output));
         assert!(out.contains(&format!("retorno: {expected}\n")), "{out}");
@@ -74,7 +83,7 @@ fn returns_the_values_defined_by_the_fixture() {
 
 #[test]
 fn reports_observed_protections_with_wx() {
-    let output = call(fixture(), &["1", "1"]);
+    let output = call(&fixture(), &["1", "1"]);
     let out = stdout(&output);
     assert_eq!(output.status.code(), Some(0), "{out}");
     for region in [
@@ -92,7 +101,7 @@ fn reports_observed_protections_with_wx() {
 
 #[test]
 fn runs_the_call_in_a_child_process() {
-    let output = call(fixture(), &["2", "5"]);
+    let output = call(&fixture(), &["2", "5"]);
     let out = stdout(&output);
     let child_pid: u32 = out
         .lines()
@@ -148,6 +157,26 @@ fn rejects_missing_symbol() {
 #[test]
 fn rejects_bad_usage() {
     assert_eq!(aether(&[]).status.code(), Some(2));
-    assert_eq!(call(fixture(), &["1", "2", "3"]).status.code(), Some(2));
-    assert_eq!(call(fixture(), &["um"]).status.code(), Some(2));
+    assert_eq!(call(&fixture(), &["1", "2", "3"]).status.code(), Some(2));
+    assert_eq!(call(&fixture(), &["um"]).status.code(), Some(2));
+}
+
+#[test]
+fn reports_a_controlled_trap_in_the_child() {
+    let library = fixture_dir().join("libaether_fault.so");
+    let output = aether(&["call", library.to_str().unwrap(), "aether_fixture_trap"]);
+    let (out, err) = (stdout(&output), stderr(&output));
+
+    assert_eq!(output.status.code(), Some(5), "{out}{err}");
+    assert!(out.contains("chamada: aether_fixture_trap()"), "{out}");
+    assert!(
+        out.lines()
+            .any(|line| line.starts_with("filho ") && line.contains("encerrado por SIGTRAP")),
+        "{out}"
+    );
+    assert!(
+        err.contains("o processo filho foi encerrado por SIGTRAP"),
+        "{err}"
+    );
+    assert!(!out.contains("retorno:"), "{out}");
 }

@@ -9,10 +9,9 @@ use std::fmt;
 use std::io;
 
 use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, Symbol};
-use crate::platform::macos::memory::{self, Protection, Region, Reservation};
+use crate::platform::memory::{self, Protection, Region, Reservation};
 
-/// Número máximo de argumentos inteiros aceitos por [`LoadedImage::call_i64`].
-pub const MAX_ARGS: usize = 2;
+pub use super::abi::{ArityError, MAX_ARGS};
 
 #[derive(Debug)]
 pub enum LoadError {
@@ -124,47 +123,12 @@ impl LoadedImage {
     /// função (sem arm64e).
     pub unsafe fn call_i64(&self, symbol: &Symbol, args: &[i64]) -> Result<i64, ArityError> {
         let address = self.address_of(symbol);
-        // SAFETY: nas conversões abaixo, `find_function` garantiu que o
-        // símbolo cai nos bytes de arquivo de um segmento executável, que
-        // `load` mapeou como `RX` e que permanece mapeado enquanto `self`
-        // estiver vivo, isto é, durante toda a chamada. A assinatura e o
-        // comportamento do código são responsabilidade do chamador.
-        // `extern "C"` (sem unwind) aborta se algo tentar desenrolar a pilha.
-        let result = unsafe {
-            match *args {
-                [] => {
-                    let f: extern "C" fn() -> i64 = std::mem::transmute(address);
-                    f()
-                }
-                [a] => {
-                    let f: extern "C" fn(i64) -> i64 = std::mem::transmute(address);
-                    f(a)
-                }
-                [a, b] => {
-                    let f: extern "C" fn(i64, i64) -> i64 = std::mem::transmute(address);
-                    f(a, b)
-                }
-                _ => return Err(ArityError(args.len())),
-            }
-        };
-        Ok(result)
+        // SAFETY: pelo contrato deste método, o símbolo vem desta imagem e
+        // aponta para código mapeado como RX que permanece vivo durante a chamada.
+        // O chamador garante a assinatura e o comportamento do código.
+        unsafe { super::abi::call_i64(address, args) }
     }
 }
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct ArityError(pub usize);
-
-impl fmt::Display for ArityError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} argumentos; o recorte aceita de 0 a {MAX_ARGS}",
-            self.0
-        )
-    }
-}
-
-impl std::error::Error for ArityError {}
 
 fn protection_for(segment: &LoadSegment) -> Protection {
     // `validate_load` já rejeitou W+X e segmentos sem leitura.

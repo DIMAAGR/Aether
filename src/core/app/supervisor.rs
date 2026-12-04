@@ -5,14 +5,18 @@
 //! terminou. Uma falha do código convidado encerra somente o filho.
 
 use std::io::{self, Read};
-use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::core::constants::units::MIB;
+use crate::platform::macos::process::signal_exit;
+
+pub use crate::platform::macos::process::signal_name;
+
 /// Limite de bytes capturados de cada fluxo do filho.
-pub const OUTPUT_LIMIT: u64 = 1024 * 1024;
+pub const OUTPUT_LIMIT: u64 = MIB;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
@@ -69,11 +73,11 @@ fn wait(child: &mut Child, timeout: Duration) -> io::Result<Termination> {
     let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(match (status.code(), status.signal()) {
+            return Ok(match (status.code(), signal_exit(&status)) {
                 (Some(code), _) => Termination::Exited(code),
-                (None, Some(signal)) => Termination::Signaled {
+                (None, Some((signal, core_dumped))) => Termination::Signaled {
                     signal,
-                    core_dumped: status.core_dumped(),
+                    core_dumped,
                 },
                 (None, None) => unreachable!("status sem código nem sinal"),
             });
@@ -84,21 +88,5 @@ fn wait(child: &mut Child, timeout: Duration) -> io::Result<Termination> {
             return Ok(Termination::TimedOut(timeout));
         }
         thread::sleep(POLL_INTERVAL);
-    }
-}
-
-/// Nome do sinal para o diagnóstico.
-pub fn signal_name(signal: i32) -> &'static str {
-    match signal {
-        libc::SIGILL => "SIGILL",
-        libc::SIGTRAP => "SIGTRAP",
-        libc::SIGABRT => "SIGABRT",
-        libc::SIGBUS => "SIGBUS",
-        libc::SIGFPE => "SIGFPE",
-        libc::SIGKILL => "SIGKILL",
-        libc::SIGSEGV => "SIGSEGV",
-        libc::SIGSYS => "SIGSYS",
-        libc::SIGTERM => "SIGTERM",
-        _ => "sinal",
     }
 }

@@ -76,3 +76,7 @@ NOTE      0x0001c8 0x0001c8  0x000024 0x000024 R    0x4
 - O segmento RW contém apenas `.dynamic`, com `FileSiz` igual a `MemSiz` (sem BSS).
 
 Para o carregador da AET-002: os offsets dos segmentos não são múltiplos de 16 KiB. O lld empacota o arquivo e mantém apenas a congruência, então o mapeamento começa no offset arredondado para baixo, e páginas vizinhas do arquivo aparecem em mais de um segmento.
+
+## Fixture de falha controlada
+
+O mesmo `build.sh` gera `build/libaether_fault.so` a partir de `fault.c`. A função exportada `aether_fixture_trap(void)` dispara um trap ARM64 no processo filho. A CLI reporta `SIGTRAP` e sai com código 5. [AET-003](../../../tasks/003-validacao-cli.md)

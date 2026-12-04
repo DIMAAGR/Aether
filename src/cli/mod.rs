@@ -1,0 +1,52 @@
+//! Despacho, ajuda e resultados da interface de linha de comando.
+
+use std::process::ExitCode;
+
+use aether::runner::exit;
+
+mod args;
+mod call;
+
+/// Argumento que coloca o executável no papel de runner (processo filho).
+const RUNNER_MODE: &str = "__runner";
+const USAGE: &str = "\
+uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
+
+Valida a biblioteca ELF Android ARM64, mapeia seus segmentos com W^X e chama
+<símbolo> em um processo filho como `int64_t f(int64_t...)`, com 0 a 2
+argumentos.
+
+Códigos de saída:
+  0  retorno obtido
+  2  uso incorreto
+  3  entrada rejeitada antes da execução
+  4  falha do host ao mapear ou verificar a memória
+  5  processo filho encerrado de forma anormal
+  6  processo filho encerrado por timeout";
+
+pub(super) fn run() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match args.first().map(String::as_str) {
+        Some(RUNNER_MODE) => call::run_as_runner(&args[1..]),
+        Some("call") => match args::parse_call(&args[1..]) {
+            Ok(request) => call::supervise(&request),
+            Err(message) => usage_error(&message),
+        },
+        Some("-h" | "--help" | "help") => {
+            println!("{USAGE}");
+            exit::OK
+        }
+        Some("-V" | "--version") => {
+            println!("aether {}", env!("CARGO_PKG_VERSION"));
+            exit::OK
+        }
+        Some(other) => usage_error(&format!("comando desconhecido `{other}`")),
+        None => usage_error("nenhum comando informado"),
+    };
+    ExitCode::from(code as u8)
+}
+
+fn usage_error(message: &str) -> i32 {
+    eprintln!("erro: {message}\n\n{USAGE}");
+    exit::USAGE
+}

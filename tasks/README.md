@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 70 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md) e [AET-002](002-execucao-elf-minima.md) estão concluídas. A próxima é a [AET-003](003-validacao-cli.md).
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 70 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md) e [AET-003](003-validacao-cli.md) estão concluídas. O próximo passo do M00 é a [AET-065](065-native-probe-42.md).
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
@@ -12,7 +12,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | --- | --- | --- | --- |
 | AET-001 | [Preparar a fixture ELF e a referência](001-fixture-elf-arm64.md) | Concluída | — |
 | AET-002 | [Carregar e chamar uma função ARM64 pela CLI](002-execucao-elf-minima.md) | Concluída | [AET-001](001-fixture-elf-arm64.md) |
-| AET-003 | [Validar diagnósticos e contenção de falhas](003-validacao-cli.md) | Planejada | [AET-002](002-execucao-elf-minima.md) |
+| AET-003 | [Validar diagnósticos e contenção de falhas](003-validacao-cli.md) | Concluída | [AET-002](002-execucao-elf-minima.md) |
 
 ## Ambiente de referência e linking ELF
 

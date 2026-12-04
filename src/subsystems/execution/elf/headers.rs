@@ -1,0 +1,351 @@
+//! Validação do cabeçalho ELF64 e admissão dos segmentos do primeiro marco.
+
+use crate::core::constants::units::{KIB, MIB};
+use crate::shared::codecs::binary::little_endian::{u16_at, u32_at, u64_at};
+
+use super::error::{format_err, unsupported};
+use super::{ElfError, ErrorKind, LoadSegment, MAX_IMAGE_SPAN, PAGE_SIZE, SegmentFlags};
+
+const EHDR_SIZE: usize = 64;
+const PHDR_SIZE: usize = 56;
+const MAX_PHDRS: u16 = 64;
+
+const EM_AARCH64: u16 = 183;
+const ET_DYN: u16 = 3;
+const ELFOSABI_SYSV: u8 = 0;
+const ELFOSABI_LINUX: u8 = 3;
+
+const PT_NULL: u32 = 0;
+const PT_LOAD: u32 = 1;
+const PT_DYNAMIC: u32 = 2;
+const PT_INTERP: u32 = 3;
+const PT_NOTE: u32 = 4;
+const PT_PHDR: u32 = 6;
+const PT_TLS: u32 = 7;
+const PT_GNU_EH_FRAME: u32 = 0x6474_e550;
+const PT_GNU_STACK: u32 = 0x6474_e551;
+const PT_GNU_RELRO: u32 = 0x6474_e552;
+const PT_GNU_PROPERTY: u32 = 0x6474_e553;
+
+const PF_X: u32 = 1;
+const PF_W: u32 = 2;
+const PF_R: u32 = 4;
+
+struct Header {
+    phoff: u64,
+    phnum: u16,
+}
+
+fn parse_header(bytes: &[u8]) -> Result<Header, ElfError> {
+    if bytes.len() < 4 || &bytes[..4] != b"\x7fELF" {
+        return Err(format_err("assinatura ELF ausente"));
+    }
+    if bytes.len() < EHDR_SIZE {
+        return Err(format_err(format!(
+            "arquivo truncado: {} bytes, cabeçalho ELF64 exige {EHDR_SIZE}",
+            bytes.len()
+        )));
+    }
+    let abi = |message: String| ElfError::new(ErrorKind::Abi, message);
+    match bytes[4] {
+        2 => {}
+        1 => return Err(abi("ELF32; o recorte exige ELF64".into())),
+        other => return Err(format_err(format!("classe ELF inválida {other}"))),
+    }
+    match bytes[5] {
+        1 => {}
+        2 => return Err(abi("big endian; o recorte exige little endian".into())),
+        other => return Err(format_err(format!("codificação de dados inválida {other}"))),
+    }
+    if bytes[6] != 1 || u32_at(bytes, 20) != 1 {
+        return Err(format_err("versão ELF diferente de 1"));
+    }
+    if !matches!(bytes[7], ELFOSABI_SYSV | ELFOSABI_LINUX) {
+        return Err(abi(format!("OS/ABI {} fora do recorte", bytes[7])));
+    }
+    let machine = u16_at(bytes, 18);
+    if machine != EM_AARCH64 {
+        return Err(abi(format!(
+            "e_machine {machine} ({}); o recorte exige AArch64",
+            machine_name(machine)
+        )));
+    }
+    let kind = u16_at(bytes, 16);
+    if kind != ET_DYN {
+        return Err(abi(format!(
+            "e_type {kind}; o recorte exige ET_DYN (biblioteca compartilhada)"
+        )));
+    }
+    if u16_at(bytes, 52) as usize != EHDR_SIZE || u16_at(bytes, 54) as usize != PHDR_SIZE {
+        return Err(format_err("tamanho de cabeçalho ELF64 inesperado"));
+    }
+    let phoff = u64_at(bytes, 32);
+    let phnum = u16_at(bytes, 56);
+    if phnum == 0 {
+        return Err(format_err("sem program headers"));
+    }
+    if phnum > MAX_PHDRS {
+        return Err(unsupported(format!(
+            "{phnum} program headers; máximo {MAX_PHDRS}"
+        )));
+    }
+    let end = phoff
+        .checked_add(phnum as u64 * PHDR_SIZE as u64)
+        .filter(|&end| end <= bytes.len() as u64);
+    if end.is_none() {
+        return Err(format_err(format!(
+            "arquivo truncado: program headers terminam após os {} bytes do arquivo",
+            bytes.len()
+        )));
+    }
+    Ok(Header { phoff, phnum })
+}
+
+type ProgramHeaders = (Vec<LoadSegment>, Option<(u64, u64)>);
+
+pub(super) fn parse(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
+    let header = parse_header(bytes)?;
+    let mut segments: Vec<LoadSegment> = Vec::new();
+    let mut dynamic = None;
+
+    for i in 0..header.phnum as usize {
+        let at = header.phoff as usize + i * PHDR_SIZE;
+        let ph = &bytes[at..at + PHDR_SIZE];
+        let kind = u32_at(ph, 0);
+        let flags = u32_at(ph, 4);
+        let offset = u64_at(ph, 8);
+        let vaddr = u64_at(ph, 16);
+        let filesz = u64_at(ph, 32);
+        let memsz = u64_at(ph, 40);
+        let align = u64_at(ph, 48);
+
+        match kind {
+            PT_LOAD => {
+                let segment = LoadSegment {
+                    vaddr,
+                    memsz,
+                    offset,
+                    filesz,
+                    align,
+                    flags: SegmentFlags {
+                        read: flags & PF_R != 0,
+                        write: flags & PF_W != 0,
+                        execute: flags & PF_X != 0,
+                    },
+                };
+                validate_load(bytes, &segment, segments.last())?;
+                segments.push(segment);
+            }
+            PT_DYNAMIC => {
+                if dynamic.replace((vaddr, filesz)).is_some() {
+                    return Err(format_err("mais de um PT_DYNAMIC"));
+                }
+            }
+            PT_GNU_STACK if flags & PF_X != 0 => {
+                return Err(unsupported("pilha executável (PT_GNU_STACK com PF_X)"));
+            }
+            PT_NULL | PT_NOTE | PT_PHDR | PT_GNU_STACK | PT_GNU_EH_FRAME | PT_GNU_PROPERTY => {}
+            PT_INTERP => return Err(unsupported("PT_INTERP (executável, não biblioteca)")),
+            PT_TLS => return Err(unsupported("TLS (PT_TLS)")),
+            PT_GNU_RELRO => return Err(unsupported("RELRO (PT_GNU_RELRO)")),
+            other => return Err(unsupported(format!("program header {other:#x}"))),
+        }
+    }
+
+    if segments.is_empty() {
+        return Err(format_err("sem PT_LOAD"));
+    }
+    Ok((segments, dynamic))
+}
+
+fn validate_load(
+    bytes: &[u8],
+    segment: &LoadSegment,
+    previous: Option<&LoadSegment>,
+) -> Result<(), ElfError> {
+    let at = |what: &str| format!("PT_LOAD em {:#x}: {what}", segment.vaddr);
+
+    let file_end = segment.offset.checked_add(segment.filesz);
+    if file_end.is_none_or(|end| end > bytes.len() as u64) {
+        return Err(format_err(at(&format!(
+            "arquivo truncado: o segmento termina após os {} bytes do arquivo",
+            bytes.len()
+        ))));
+    }
+    if segment.filesz > segment.memsz {
+        return Err(format_err(at("p_filesz maior que p_memsz")));
+    }
+    if segment.memsz == 0 {
+        return Err(unsupported(at("segmento vazio")));
+    }
+    if segment
+        .vaddr
+        .checked_add(segment.memsz)
+        .is_none_or(|end| end > MAX_IMAGE_SPAN)
+    {
+        return Err(unsupported(at(&format!(
+            "imagem ultrapassa {} MiB",
+            MAX_IMAGE_SPAN / MIB
+        ))));
+    }
+
+    let alignment = |what: String| ElfError::new(ErrorKind::Alignment, at(&what));
+    if !segment.align.is_power_of_two() {
+        return Err(format_err(at(&format!(
+            "p_align {:#x} não é potência de 2",
+            segment.align
+        ))));
+    }
+    if segment.align < PAGE_SIZE {
+        return Err(alignment(format!(
+            "p_align {:#x} menor que 16 KiB; ELF exclusivo de páginas de {} KiB está fora do recorte",
+            segment.align,
+            segment.align / KIB
+        )));
+    }
+    if segment.offset % PAGE_SIZE != segment.vaddr % PAGE_SIZE {
+        return Err(alignment(format!(
+            "p_offset {:#x} e p_vaddr {:#x} não são congruentes módulo 16 KiB",
+            segment.offset, segment.vaddr
+        )));
+    }
+
+    let flags = segment.flags;
+    if !flags.read {
+        return Err(unsupported(at("segmento sem leitura")));
+    }
+    if flags.write && flags.execute {
+        return Err(unsupported(at("segmento gravável e executável viola W^X")));
+    }
+
+    if let Some(previous) = previous {
+        if segment.vaddr < previous.vaddr {
+            return Err(format_err(at("PT_LOAD fora de ordem crescente")));
+        }
+        if segment.page_range().0 < previous.page_range().1 {
+            return Err(alignment(format!(
+                "compartilha uma página de 16 KiB com o segmento em {:#x}",
+                previous.vaddr
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn machine_name(machine: u16) -> &'static str {
+    match machine {
+        3 => "x86",
+        40 => "ARM 32 bits",
+        62 => "x86-64",
+        183 => "AArch64",
+        243 => "RISC-V",
+        _ => "outra",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ElfImage;
+    use super::*;
+
+    #[test]
+    fn rejects_non_elf_and_truncated_header() {
+        assert_eq!(ElfImage::parse(b"").unwrap_err().kind, ErrorKind::Format);
+        assert_eq!(
+            ElfImage::parse(b"MZ\x90\x00").unwrap_err().kind,
+            ErrorKind::Format
+        );
+        let err = ElfImage::parse(b"\x7fELF\x02\x01\x01").unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Format);
+        assert!(err.message.contains("truncado"), "{err}");
+    }
+
+    fn header(class: u8, machine: u16, kind: u16) -> Vec<u8> {
+        let mut h = vec![0u8; EHDR_SIZE];
+        h[..4].copy_from_slice(b"\x7fELF");
+        h[4] = class;
+        h[5] = 1;
+        h[6] = 1;
+        h[16..18].copy_from_slice(&kind.to_le_bytes());
+        h[18..20].copy_from_slice(&machine.to_le_bytes());
+        h[20..24].copy_from_slice(&1u32.to_le_bytes());
+        h[52..54].copy_from_slice(&(EHDR_SIZE as u16).to_le_bytes());
+        h[54..56].copy_from_slice(&(PHDR_SIZE as u16).to_le_bytes());
+        h
+    }
+
+    #[test]
+    fn rejects_wrong_abi_before_reading_segments() {
+        let x86_64 = header(2, 62, ET_DYN);
+        let err = ElfImage::parse(&x86_64).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Abi);
+        assert!(err.message.contains("x86-64"), "{err}");
+
+        assert_eq!(
+            ElfImage::parse(&header(1, EM_AARCH64, ET_DYN))
+                .unwrap_err()
+                .kind,
+            ErrorKind::Abi
+        );
+        assert_eq!(
+            ElfImage::parse(&header(2, EM_AARCH64, 2)).unwrap_err().kind,
+            ErrorKind::Abi
+        );
+    }
+
+    fn load(vaddr: u64, offset: u64, align: u64, flags: SegmentFlags) -> LoadSegment {
+        LoadSegment {
+            vaddr,
+            memsz: 0x100,
+            offset,
+            filesz: 0x100,
+            align,
+            flags,
+        }
+    }
+
+    const R: SegmentFlags = SegmentFlags {
+        read: true,
+        write: false,
+        execute: false,
+    };
+    const RX: SegmentFlags = SegmentFlags {
+        read: true,
+        write: false,
+        execute: true,
+    };
+    const RWX: SegmentFlags = SegmentFlags {
+        read: true,
+        write: true,
+        execute: true,
+    };
+
+    #[test]
+    fn load_admission_follows_16k_contract() {
+        let file = vec![0u8; 0x1000];
+        assert!(validate_load(&file, &load(0x4270, 0x270, 0x4000, RX), None).is_ok());
+
+        let err = validate_load(&file, &load(0x1270, 0x270, 0x1000, RX), None).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Alignment);
+        assert!(err.message.contains("4 KiB"), "{err}");
+
+        let err = validate_load(&file, &load(0x4100, 0x200, 0x4000, RX), None).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Alignment);
+
+        let err = validate_load(&file, &load(0x4000, 0, 0x4000, RWX), None).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Unsupported);
+
+        let err = validate_load(&file, &load(0x4000, 0xf80, 0x4000, R), None).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Format);
+        assert!(err.message.contains("truncado"), "{err}");
+    }
+
+    #[test]
+    fn segments_must_not_share_a_host_page() {
+        let file = vec![0u8; 0x1000];
+        let first = load(0x0, 0x0, 0x4000, R);
+        let second = load(0x200, 0x200, 0x4000, RX);
+        let err = validate_load(&file, &second, Some(&first)).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Alignment);
+    }
+}
