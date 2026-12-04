@@ -85,3 +85,5 @@ Offsets da revisão em bionic.lock, conferidos no trace Android e nos program he
 | 0x178000 a 0x17c000 | mprotect para R, depois RW, depois R | Alternância admitida em dados originalmente graváveis fora do RELRO |
 
 A AET-067 resolve o descritor. A AET-015 possui a validação e o mapeamento. A AET-012 integra o resultado quando o linker alcançar openat e o primeiro mmap de arquivo.
+
+[Evidência do bootstrap](../tests/differential/resultados/aet-016-bootstrap.json) · [Resultado diferencial](../tests/differential/resultados/aet-016-android15-16k.json)

@@ -1,0 +1,37 @@
+{
+  "referencia": "google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys",
+  "sha256_linker": "3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790",
+  "sha256_pie": "22d67ff7c67a72af068551afb5f4e3cc0dc80488766b674019406beebb98ff4e",
+  "primeiras_chamadas_android": [
+    "getpid",
+    "gettid",
+    "mmap",
+    "set_tid_address",
+    "gettid",
+    "faccessat"
+  ],
+  "primeiro_faccessat_android": "/dev/urandom (R_OK)",
+  "mprotect_imagem_android": [
+    {
+      "offset": "0x160000",
+      "length": 49152,
+      "protection": "PROT_READ"
+    },
+    {
+      "offset": "0x178000",
+      "length": 16384,
+      "protection": "PROT_READ"
+    },
+    {
+      "offset": "0x178000",
+      "length": 16384,
+      "protection": "PROT_READ|PROT_WRITE"
+    },
+    {
+      "offset": "0x178000",
+      "length": 16384,
+      "protection": "PROT_READ"
+    }
+  ],
+  "worker_macos": "BOOTSTRAP_LINUX getpid=gettid=set_tid_address=gettid mmap_16k=ok pendente=48"
+}

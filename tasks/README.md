@@ -37,9 +37,9 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-011 | [Provar a entrada de um processo ELF dinâmico](011-entrada-processo-elf.md) | Concluída | [AET-004](004-referencia-android-16k.md), [AET-008](008-importacao-elf.md), [AET-009](009-abi-arm64.md) |
-| AET-012 | [Validar Bionic e linker na primeira fixture dinâmica](012-bionic-e-linker.md) | Em andamento | [AET-011](011-entrada-processo-elf.md) |
+| AET-012 | [Validar Bionic e linker na primeira fixture dinâmica](012-bionic-e-linker.md) | Em andamento | [AET-011](011-entrada-processo-elf.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-067](067-system-probe-recursos.md), [AET-091](091-x18-e-shadow-call-stack.md) |
 | AET-013 | [Testar namespaces e visibilidade do linker](013-namespaces-linker.md) | Condicional | [AET-012](012-bionic-e-linker.md) |
-| AET-014 | [Validar TLS e registradores do convidado](014-tls-e-registros.md) | Concluída | [AET-009](009-abi-arm64.md), [AET-012](012-bionic-e-linker.md) |
+| AET-014 | [Validar TLS e registradores do convidado](014-tls-e-registros.md) | Concluída | [AET-009](009-abi-arm64.md), [AET-011](011-entrada-processo-elf.md) |
 | AET-015 | [Comparar contratos Linux de memória](015-contratos-linux-memoria.md) | Em andamento | [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md) |
 | AET-016 | [Comparar identidade de thread e sincronização](016-sincronizacao-e-identidade.md) | Em andamento | [AET-014](014-tls-e-registros.md) |
 | AET-017 | [Validar sinais e retomada de contexto](017-sinais-e-contexto.md) | Planejada | [AET-014](014-tls-e-registros.md) |

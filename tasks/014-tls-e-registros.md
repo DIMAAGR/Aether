@@ -2,7 +2,7 @@
 
 **Estado** — Concluída para o ponteiro de thread no perfil ARM64 de 16 KiB.
 
-**Dependências** — [AET-009](009-abi-arm64.md), [AET-012](012-bionic-e-linker.md).
+**Dependências** — [AET-009](009-abi-arm64.md), [AET-011](011-entrada-processo-elf.md). O prefixo já observado na [AET-012](012-bionic-e-linker.md) fornece o caso do linker.
 
 ## Entrega
 

@@ -2,7 +2,7 @@
 
 **Estado** — Em andamento. Os critérios de diagnóstico foram cumpridos. A tarefa conclui no M02, com o bootstrap completo e a contagem dos sítios TLS transferida da AET-090. A AET-014 verificou a instalação do TLS e observou a entrada de getpid. O bootstrap completo também depende do gate de x18 da [AET-091](091-x18-e-shadow-call-stack.md#gate-do-bootstrap-bionic): o x18 do convidado é preservado, ou o código com ShadowCallStack é recusado com diagnóstico.
 
-**Dependências** — [AET-011](011-entrada-processo-elf.md).
+**Dependências para concluir** — [AET-011](011-entrada-processo-elf.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-067](067-system-probe-recursos.md) e [AET-091](091-x18-e-shadow-call-stack.md).
 
 Os contratos avançam a partir do prefixo reproduzido. O fechamento integra memória (AET-015), identidade e sincronização (AET-016), sinais (AET-017), descritores (AET-067) e o gate de x18 (AET-091), na medida das exigências observadas.
 

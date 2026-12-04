@@ -18,6 +18,8 @@ A seta vai do consumidor à sua dependência. As camadas abaixo são cortes de i
 
 Referências dos cortes. [ELF e ABI](../research/viabilidade.md) · [ART, dependências e fontes pinadas](../research/art.md) · [Pilha Android](../foundation/android.md) · [SurfaceFlinger e WindowManager](https://source.android.com/docs/core/graphics/surfaceflinger-windowmanager)
 
+O prefixo observado avança do TLS à identidade da thread e à primeira consulta de caminho. A AET-012 consome memória, identidade, sinais, descritores e o gate de x18 no fechamento. A AET-015 possui o mapeamento de arquivo, com o descritor resolvido pela AET-067. [Contratos de memória](../../tasks/015-contratos-linux-memoria.md) · [Bootstrap](../../tasks/012-bionic-e-linker.md)
+
 ## Estratégia por componente
 
 As classificações abaixo são preferências ou candidatos. A origem de cada componente escolhido deve registrar revisão, opção de build e a fronteira que ele satisfaz.
