@@ -63,3 +63,5 @@ Para repetir o trace Android após preparar o caso, execute no dispositivo de re
 adb -s "$(tests/differential/reference.sh serial)" shell \
   'cd /data/local/tmp/aether-diff && strace -f -o bionic.trace ./aether-ref process ./entry_bionic.so 1 AETHER_PROBE=5 && cat bionic.trace'
 ```
+
+[Relatório diferencial do M02](../tests/differential/resultados/m02-contratos-android15-16k.json)

@@ -132,3 +132,5 @@ Pelo princípio de mínimo privilégio, o entitlement pertence apenas ao process
 ## Resultado parcial do gate
 
 O NDK r28c emite dois pares de gravação e recuperação de LR via x18 na cadeia aninhada. A admissão detecta as palavras ARM64 auditadas em PT_LOAD executáveis e rejeita a imagem antes do mapeamento. O Android retorna 21 com o ELF instrumentado. O controle sem SCS retorna 21 em ambos. Os hashes dos dois ELF são conferidos no build e na suíte. A recusa é uma diferença conhecida e não entra no escopo suportado. Preservação de x18 nas pontes, sinais, concorrência e demais casos SCS seguem em aberto. [Fixture](../tests/fixtures/elf-scs)
+
+[Relatório diferencial do M02](../tests/differential/resultados/m02-contratos-android15-16k.json)

@@ -91,3 +91,5 @@ A AET-067 resolve o descritor. A AET-015 possui a validação e o mapeamento. A 
 ## Arquivo no espaço de endereços
 
 O novo roteiro confere offset de 16 KiB, substituição de apenas uma página da reserva, permissões efetivas, cópia na escrita, conteúdo preservado após close, EBADF do descritor fechado, EINVAL por offset desalinhado, EACCES em escrita de mapeamento compartilhado somente leitura e remoção do intervalo. A política retém a modalidade do mapeamento quando um intervalo é dividido. O backend mapeia o arquivo já resolvido. O pedido RX de arquivo requer admissão de ELF e adaptação das instruções auditadas antes da execução no host. A linha de conclusão da AET-015 continua aberta até essa prova e até a observação de mprotect e PR_SET_VMA durante o bootstrap.
+
+[Relatório diferencial do M02](../tests/differential/resultados/m02-contratos-android15-16k.json)

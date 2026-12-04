@@ -27,3 +27,5 @@ O compositor publica um arquivo regular já aberto com um nome explícito na ses
 Continuam pendentes os caminhos e descritores efetivamente usados pelo linker, a concorrência no contrato de arquivos e as propriedades do ambiente. Os testes atuais usam uma publicação explícita no processo de prova.
 
 A prova de entropia compara a consulta R_OK a /dev/urandom, caminho ausente, modo inválido, duas leituras de 40 bytes, tamanho zero e falhas de flags e destino. A verificação compara efeitos e comprimentos, sem publicar os bytes gerados. O macOS obtém entropia do próprio sistema. A consulta fica no namespace da sessão, com o recurso virtual dedicado a esse contrato. [Roteiro](../tests/fixtures/linux-memory/entropy.txt) · [Semântica Linux](https://github.com/torvalds/linux/blob/v6.6/drivers/char/random.c)
+
+[Relatório diferencial do M02](../tests/differential/resultados/m02-contratos-android15-16k.json)
