@@ -277,25 +277,121 @@ mod tests {
 
     #[test]
     fn drop_releases_the_range_after_a_failed_load() {
-        let page = page_size();
-        let mut reservation = Reservation::new(4 * page).unwrap();
-        reservation
-            .load(0..2 * page, 0, b"dados", Protection::ReadWrite)
-            .unwrap();
-        // Segunda carga sobre páginas já carregadas: o erro ocorre com a
-        // reserva parcialmente preenchida, como numa falha no meio do load.
-        assert!(
+        isolated::run("drop_releases_the_range_after_a_failed_load", || {
+            let page = page_size();
+            let mut reservation = Reservation::new(4 * page).unwrap();
             reservation
-                .load(page..3 * page, page, &[], Protection::Read)
-                .is_err()
-        );
-        let (base, len) = (reservation.base(), reservation.len());
-        assert!(!regions::query(base, len).unwrap().is_empty());
+                .load(0..2 * page, 0, b"dados", Protection::ReadWrite)
+                .unwrap();
+            // Segunda carga sobre páginas já carregadas: o erro ocorre com a
+            // reserva parcialmente preenchida, como numa falha no meio do load.
+            assert!(
+                reservation
+                    .load(page..3 * page, page, &[], Protection::Read)
+                    .is_err()
+            );
+            let (base, len) = (reservation.base(), reservation.len());
+            assert!(!regions::query(base, len).unwrap().is_empty());
+            // Controle: com a reserva viva, a verificação detecta o uso.
+            assert!(!isolated::range_is_unmapped(base, len));
 
-        drop(reservation);
-        // Outra thread de teste pode reaproveitar o intervalo depois disso;
-        // a consulta vem logo após o `Drop` para reduzir essa janela.
-        assert_eq!(regions::query(base, len).unwrap(), []);
+            drop(reservation);
+            // Neste processo só a thread do teste executa, e nada entre o
+            // `Drop` e as verificações aloca memória: a consulta com o
+            // resultado vazio não cresce o `Vec`. O intervalo não pode ter
+            // sido reaproveitado por outro código.
+            assert_eq!(regions::query(base, len).unwrap(), []);
+            assert!(isolated::range_is_unmapped(base, len));
+        });
+    }
+
+    /// Execução de um teste em um processo de teste próprio.
+    ///
+    /// Verificações sobre um intervalo de endereços já liberado só são
+    /// confiáveis se nenhuma outra thread puder mapear memória nesse
+    /// intervalo. Os testes da biblioteca rodam em paralelo no mesmo
+    /// processo, então o teste se reexecuta com `--exact` e
+    /// `--test-threads=1`, e o corpo roda apenas no processo filho.
+    mod isolated {
+        use std::process::Command;
+
+        const CHILD: &str = "AETHER_ISOLATED_TEST";
+
+        pub(super) fn run(name: &str, body: impl FnOnce()) {
+            if std::env::var_os(CHILD).is_some_and(|test| test == name) {
+                body();
+                return;
+            }
+            // O libtest nomeia os testes sem o nome do crate.
+            let path = module_path!()
+                .split_once("::")
+                .map(|(_, path)| path)
+                .and_then(|path| path.strip_suffix("::isolated"))
+                .expect("caminho do módulo de testes");
+            let test = format!("{path}::{name}");
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([test.as_str(), "--exact", "--test-threads=1"])
+                .env(CHILD, name)
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                output.status.success(),
+                "{test} falhou no processo isolado:\n{stdout}\n{stderr}"
+            );
+            // Um filtro que não encontra o teste também termina com sucesso.
+            assert!(
+                stdout.contains("test result: ok. 1 passed"),
+                "{test} não executou no processo isolado:\n{stdout}"
+            );
+        }
+
+        /// Confirma pelo kernel que nenhuma página de `[base, base + len)`
+        /// está mapeada. Uma alocação Mach em endereço fixo, sem
+        /// `VM_FLAGS_OVERWRITE`, falha com `KERN_NO_SPACE` se qualquer parte
+        /// do intervalo estiver em uso. Se ela funcionar, o intervalo é
+        /// devolvido logo em seguida.
+        pub(super) fn range_is_unmapped(base: usize, len: usize) -> bool {
+            let mut address = base as u64;
+            // SAFETY: a alocação fixa não sobrescreve mapeamentos existentes
+            // e só cria um intervalo novo, que é desalocado abaixo, antes de
+            // qualquer acesso. `mach_task_self_` é a porta da própria
+            // tarefa, inicializada pela libSystem antes de `main`.
+            unsafe {
+                let task = mach_task_self_;
+                let kr = mach_vm_allocate(task, &mut address, len as u64, VM_FLAGS_FIXED);
+                if kr != KERN_SUCCESS {
+                    assert_eq!(kr, KERN_NO_SPACE, "mach_vm_allocate falhou: {kr}");
+                    return false;
+                }
+                assert_eq!(address, base as u64);
+                assert_eq!(mach_vm_deallocate(task, address, len as u64), KERN_SUCCESS);
+            }
+            true
+        }
+
+        // <mach/kern_return.h> e <mach/vm_statistics.h>
+        const KERN_SUCCESS: libc::c_int = 0;
+        const KERN_NO_SPACE: libc::c_int = 3;
+        const VM_FLAGS_FIXED: libc::c_int = 0;
+
+        unsafe extern "C" {
+            // <mach/mach_init.h>
+            static mach_task_self_: libc::mach_port_t;
+            // <mach/mach_vm.h>
+            fn mach_vm_allocate(
+                target: libc::mach_port_t,
+                address: *mut u64,
+                size: u64,
+                flags: libc::c_int,
+            ) -> libc::c_int;
+            fn mach_vm_deallocate(
+                target: libc::mach_port_t,
+                address: u64,
+                size: u64,
+            ) -> libc::c_int;
+        }
     }
 
     #[test]

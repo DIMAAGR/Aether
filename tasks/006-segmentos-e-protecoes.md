@@ -63,7 +63,7 @@ As proteções consultadas ao kernel com `mach_vm_region` coincidem com as pedid
 | Falha do host no meio da carga | O `Drop` de `Reservation` desmapeia a reserva parcialmente carregada. | Teste unitário `drop_releases_the_range_after_a_failed_load` |
 | Falta do código convidado | O processo filho termina por sinal antes de qualquer `Drop`, e o kernel desfaz o espaço de endereços do processo. O Aether não executa limpeza nesse caso. | Saída 5 nos casos de falta. Limites registrados em [QGK no Aether](../docs/architecture/qgk.md#15-evidências-encontradas-no-código). |
 
-O teste unitário de `Drop` consulta o intervalo logo depois de liberá-lo. Outra thread de teste pode reaproveitar o intervalo nessa janela, mas a chance é pequena.
+O teste unitário de `Drop` roda em um processo de teste próprio, com uma única thread de teste, porque os demais testes da biblioteca rodam em paralelo e poderiam mapear memória no intervalo liberado. Depois do `Drop`, duas verificações independentes do kernel precisam passar: a consulta por `mach_vm_region` não encontra regiões, e uma alocação Mach em endereço fixo, que falha se qualquer página estiver em uso, ocupa o intervalo inteiro. Com a reserva viva, a mesma alocação falha, o que serve de controle. O teste pai confere que o filho executou exatamente um teste e passou.
 
 ### Permissões incompatíveis
 
@@ -75,9 +75,9 @@ Cópias da fixture com `p_flags` alterados são rejeitadas antes do mapeamento, 
 | Sem `PF_R` no `PT_LOAD` `R E` | `segmento sem leitura` |
 | `PF_X` no `PT_GNU_STACK` | `pilha executável (PT_GNU_STACK com PF_X)` |
 
-### Comparação com o Android
+### Comparação com o código-fonte do Android
 
-A comparação foi feita com o código-fonte do linker. A execução no Android de referência depende da [AET-004](004-referencia-android-16k.md) e da [AET-005](005-suite-diferencial.md). Fonte: `ElfReader::LoadSegments` em [linker_phdr.cpp, android-15.0.0_r1](https://android.googlesource.com/platform/bionic/+/refs/tags/android-15.0.0_r1/linker/linker_phdr.cpp).
+Esta comparação vem da leitura do código-fonte do linker e não equivale a um teste diferencial. A execução da mesma fixture num Android de referência depende da [AET-004](004-referencia-android-16k.md) e da [AET-005](005-suite-diferencial.md). Fonte: `ElfReader::LoadSegments` em [linker_phdr.cpp, android-15.0.0_r1](https://android.googlesource.com/platform/bionic/+/refs/tags/android-15.0.0_r1/linker/linker_phdr.cpp).
 
 | Aspecto | Android 15 | Aether |
 | --- | --- | --- |
