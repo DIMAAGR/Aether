@@ -40,7 +40,7 @@ Integração da CLI headless com a fixture de Activity. Adulteração do contain
 
 ## Riscos
 
-Caminhos esperados pelo Android para dados do app. Dependência da questão Q3.
+Caminhos esperados pelo Android para dados do app. Dependência da questão QA3.
 
 ## Limitações
 

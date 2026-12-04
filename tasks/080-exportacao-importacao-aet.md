@@ -15,7 +15,7 @@ Containers podem vir de outra máquina ou ter sido alterados por fora. Isso exig
 ## Escopo
 
 - Exportação sem `runtime/` nem `native/`, com `data/` só com `--with-data`.
-- Formato da exportação: diretório ou arquivo único (Q2).
+- Formato da exportação: diretório ou arquivo único (QA2).
 - Importação com validação completa ([AET-072](072-especificacao-aet.md)), nova verificação de assinatura ([AET-073](073-assinatura-apk.md)), hashes recalculados e novo `instance_id`.
 - Conflito com um pacote instalado: recusar ou aplicar as regras da [AET-075](075-atualizacao-aet.md).
 

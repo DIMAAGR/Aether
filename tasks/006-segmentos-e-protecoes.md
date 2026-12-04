@@ -89,7 +89,9 @@ Esta comparação vem da leitura do código-fonte do linker e não equivale a um
 | Segmento sem `PF_R` | Nenhuma verificação em `LoadSegments` | Rejeitado |
 | `p_filesz > p_memsz` e sobreposição | Nenhuma verificação em `LoadSegments` nem em `ReserveAddressSpace` | Rejeitados |
 
-Os conteúdos de dados e BSS acessados por um programa coincidem. A diferença está nos bytes fora dos limites do segmento dentro da mesma página, que um programa só observa lendo além do próprio segmento. A admissão do Aether é mais estrita por escolha do recorte.
+A [AET-005](005-suite-diferencial.md) executou depois as mesmas fixtures no Android 15 de referência. Os valores de `.data`, BSS e `.rodata`, as regiões `r--`, `r-x` e `rw-` e a liberação coincidiram. As faltas foram `SIGSEGV` com `SEGV_ACCERR`. O segmento sem `PF_R` foi mapeado como `--x` e executou, e o `PT_GNU_STACK` com `PF_X` foi aceito com a pilha mantida em `rw-`. A primeira diferença é uma escolha do recorte. A segunda ficou registrada como divergência ([Q10](../docs/research/registro.md#questões-abertas)).
+
+Pela leitura do código-fonte, os conteúdos de dados e BSS acessados por um programa coincidem. A diferença está nos bytes fora dos limites do segmento dentro da mesma página, que um programa só observa lendo além do próprio segmento. A admissão do Aether é mais estrita por escolha do recorte.
 
 O macOS entrega `SIGBUS` para acessos contra a proteção. O Linux, que é o kernel do Android, entrega `SIGSEGV` com `SEGV_ACCERR`. Quando houver tratamento de sinais do convidado (M02), essa tradução será necessária ([R01](../docs/research/registro.md)).
 

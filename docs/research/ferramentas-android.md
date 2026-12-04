@@ -24,7 +24,7 @@
 **Hipóteses, a confirmar na [AET-084](../../tasks/084-inventario-adb-flutter.md).**
 
 - O cliente e o servidor ADB do SDK são usados sem modificação. O Aether só atende ao lado do dispositivo.
-- O lado do dispositivo pode ser o `adbd` upstream dentro da sessão ou um endpoint próprio restrito ao subconjunto inventariado. A primeira opção preserva o protocolo e a autorização por chave. A segunda só se justifica se o `adbd` exigir contratos que a sessão ainda não oferece. A escolha é a questão Q10 de [Aplicativos](../architecture/aplicativos.md#9-questões-abertas).
+- O lado do dispositivo pode ser o `adbd` upstream dentro da sessão ou um endpoint próprio restrito ao subconjunto inventariado. A primeira opção preserva o protocolo e a autorização por chave. A segunda só se justifica se o `adbd` exigir contratos que a sessão ainda não oferece. A escolha é a questão QA10 de [Aplicativos](../architecture/aplicativos.md#9-questões-abertas).
 - A descoberta por porta de emulador, por `adb connect` ou por mDNS muda o identificador que aparece em `adb devices` e `flutter devices`. O inventário registra qual delas o Flutter Tools aceita sem configuração.
 - `pm`, `am` e `cmd` dependem de serviços do framework. O subconjunto exigido entra na [AET-085](../../tasks/085-comandos-de-shell.md), depois da Activity headless.
 

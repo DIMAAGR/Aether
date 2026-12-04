@@ -33,7 +33,7 @@ Implementar qualquer parte do protocolo.
   - atendida por `adbd` ou ferramenta upstream;
   - depende de serviço do framework (`pm`, `am`, `cmd`);
   - pode ser restrita.
-- [ ] A questão Q10 de [Aplicativos](../docs/architecture/aplicativos.md#9-questões-abertas) recebe uma proposta com evidência.
+- [ ] A questão QA10 de [Aplicativos](../docs/architecture/aplicativos.md#9-questões-abertas) recebe uma proposta com evidência.
 
 ## Estratégia de testes
 

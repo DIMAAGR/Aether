@@ -44,7 +44,7 @@ Ponte Rust com AppKit. Gatekeeper e notarização na distribuição. Comportamen
 
 ## Limitações
 
-O identificador UTI e o MIME do APK ainda não têm fonte oficial (Q6).
+O identificador UTI e o MIME do APK ainda não têm fonte oficial (QA6).
 
 ## Referências
 

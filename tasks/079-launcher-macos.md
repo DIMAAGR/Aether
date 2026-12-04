@@ -20,7 +20,7 @@ O launcher é integração, não execução ([ADR 009](../docs/decisions/decisoe
 - **Assinatura ad-hoc local.**
 - **Ciclo de vida:** regenerado na atualização e removido na desinstalação.
 - **Opção no instalador.**
-- **Decisão do processo dono da janela (Q7).**
+- **Decisão do processo dono da janela (QA7).**
 
 ## Fora de escopo
 
@@ -40,7 +40,7 @@ Geração em diretório temporário, `codesign` e `plutil` automatizados. Dock e
 
 ## Riscos
 
-Identidade de processo e Dock. Selo de assinatura. Ícones adaptativos e vetoriais (Q8).
+Identidade de processo e Dock. Selo de assinatura. Ícones adaptativos e vetoriais (QA8).
 
 ## Limitações
 

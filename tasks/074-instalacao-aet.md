@@ -18,7 +18,7 @@ O mesmo fluxo atende o instalador gráfico ([AET-077](077-tipos-e-instalador-mac
 - **Transação:** preparação dentro da área do Aether, verificação e confirmação atômica.
 - **Índice de instalados:** um índice do domínio, consultado por `list`.
 - **Remoção:** apaga o container, o launcher, se houver, e a entrada do índice. Recusa enquanto houver sessão com a trava.
-- **Local padrão dos containers:** decidir e registrar (questão Q1). Os testes usam uma raiz configurável.
+- **Local padrão dos containers:** decidir e registrar (questão QA1). Os testes usam uma raiz configurável.
 - **APK de terceiro:** é instalado com a execução marcada como bloqueada até a [AET-062](062-admissao-apks-terceiros.md).
 
 ## Fora de escopo

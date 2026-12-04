@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 89 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 89 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. A [AET-004](004-referencia-android-16k.md) fixou o Android 15 de 16 KiB do emulador como referência, e a [AET-005](005-suite-diferencial.md) criou a suíte diferencial contra ele. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
@@ -20,8 +20,8 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-004 | [Fixar o Android de referência de 16 KiB](004-referencia-android-16k.md) | Planejada | — |
-| AET-005 | [Comparar a fixture ELF com Android](005-suite-diferencial.md) | Planejada | [AET-002](002-execucao-elf-minima.md), [AET-004](004-referencia-android-16k.md) |
+| AET-004 | [Fixar o Android de referência de 16 KiB](004-referencia-android-16k.md) | Concluída | — |
+| AET-005 | [Comparar a fixture ELF com Android](005-suite-diferencial.md) | Concluída | [AET-002](002-execucao-elf-minima.md), [AET-004](004-referencia-android-16k.md) |
 | AET-006 | [Validar dados, BSS e proteção de segmentos](006-segmentos-e-protecoes.md) | Concluída | [AET-002](002-execucao-elf-minima.md) |
 | AET-007 | [Validar relocações relativas e RELRO](007-relocacao-e-relro.md) | Planejada | [AET-006](006-segmentos-e-protecoes.md) |
 | AET-008 | [Resolver a primeira importação ELF](008-importacao-elf.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-007](007-relocacao-e-relro.md) |
@@ -176,6 +176,8 @@ Confira os critérios, registre o resultado e a evidência no arquivo da tarefa 
 
 ## Entregas concluídas
 
+- [AET-005](005-suite-diferencial.md#resultado). A suíte diferencial executou 24 casos do M00 e da AET-006 no Aether e no Android de referência, com o mesmo SHA-256 nos dois lados: 18 equivalentes, 4 diferenças conhecidas (`SIGBUS` contra `SIGSEGV` e segmento sem leitura), 1 divergência (`PT_GNU_STACK` executável aceito pelo Android) e 1 caso não executado (carga a partir do APK).
+- [AET-004](004-referencia-android-16k.md#resultado). O Android 15 (API 35) do emulador, com páginas de 16 384 bytes medidas, ficou fixado num AVD dedicado, com imagem, hashes e fingerprint conferidos por `reference.sh check`.
 - [AET-006](006-segmentos-e-protecoes.md#resultado). A fixture `elf-data` mostrou `.data` com os valores do arquivo, BSS de 64 KiB zerado e gravável até a última página e proteções `r--`, `r-x` e `rw-` confirmadas pelo kernel e por faltas do código convidado. Layouts com W+X, sem leitura ou com pilha executável são rejeitados antes do mapeamento.
 - [AET-066](066-native-probe-apk.md#resultado). `aether probe` extraiu `libprobe.so` do APK de teste, com o mesmo hash do artefato isolado, e obteve `42` pelo runner ELF. Com isso, o M00 está concluído.
 - [AET-020](020-inventario-apk.md#resultado). `aether inspect` relata pacote, Activity inicial, DEX e ABIs do APK de teste e rejeita ZIP truncado, duplicado, com caminho inválido ou acima dos limites.

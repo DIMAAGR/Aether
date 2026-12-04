@@ -78,7 +78,7 @@ Segue o [QGK no Aether](qgk.md) e o [ADR 008](../decisions/decisoes.md#adr-008--
 - **Escopos.** Container, ambiente e trava de execução são recursos **por sessão** e liberados ao fim dela. Recursos como câmera, GPU e áudio são adquiridos **sob demanda**.
 - **Posse explícita.** Transações de instalação e atualização são tipos donos da área de preparação. O descarte desfaz a transação, mas a recuperação na próxima abertura é obrigatória, porque um `Drop` não roda após um crash.
 - **Disponibilidade não é autorização.** Um app instalado não está automaticamente autorizado a executar (seção 8).
-- **Upstream First.** A visão do pacote para o código Android (PackageManager, caminhos de dados) vem do comportamento upstream. O manifest do container é estado do host e não substitui o PackageManagerService (questão aberta Q3).
+- **Upstream First.** A visão do pacote para o código Android (PackageManager, caminhos de dados) vem do comportamento upstream. O manifest do container é estado do host e não substitui o PackageManagerService (questão aberta QA3).
 
 ## 4. Container AET
 
@@ -162,7 +162,7 @@ Instalação e execução concorrentes são coordenadas por uma trava por contai
 **Proposta para o Info.plist do Aether.app:**
 
 - **`.aet`:** tipo exportado, por exemplo `<prefixo>.aet-container`, conforme a `com.apple.package` e `public.composite-content`, extensão `aet`. Papel `Viewer`, prioridade `Owner`. O Finder o mostra como um item, com "Mostrar Conteúdo do Pacote".
-- **`.apk`:** tipo importado, pois o formato não é da Apple nem do Aether. Extensão `apk`, MIME `application/vnd.android.package-archive` e conformidade com `com.pkware.zip-archive`. Papel `Viewer`, prioridade `Alternate` ou `Default`. O identificador e o MIME ainda precisam de fonte (Q6).
+- **`.apk`:** tipo importado, pois o formato não é da Apple nem do Aether. Extensão `apk`, MIME `application/vnd.android.package-archive` e conformidade com `com.pkware.zip-archive`. Papel `Viewer`, prioridade `Alternate` ou `Default`. O identificador e o MIME ainda precisam de fonte (QA6).
 - **Handler padrão:** só por ação do usuário, com o consentimento que o sistema exigir.
 
 O Aether.app recebe os eventos de abertura e encaminha cada URL para `core/app`. O instalador mostra:
@@ -178,7 +178,7 @@ O Aether.app recebe os eventos de abertura e encaminha cada URL para `core/app`.
 
 - **Identificador de bundle:** derivado do pacote Android, trocando `_` por `-`. A troca é injetiva, porque nomes de pacote Android não admitem `-`. O identificador do container (`instance_id`) fica no Info.plist do launcher, e não um caminho absoluto.
 - **Executável:** um stub pequeno que localiza o Aether pelo identificador de bundle e o container pelo índice (bookmark no macOS), com o caminho apenas como dica.
-- **Ícone:** convertido dos recursos Android. Ícones adaptativos e vetoriais exigem renderização (Q8).
+- **Ícone:** convertido dos recursos Android. Ícones adaptativos e vetoriais exigem renderização (QA8).
 - **Identidade no Dock (hipótese):** o Dock mostra o processo dono da janela. Para o app aparecer com nome e ícone próprios, a janela precisa pertencer a um processo do bundle do launcher. Sem launcher, a execução direta de `.aet` aparece como Aether.
 - **Assinatura (hipótese a confirmar):** código nativo arm64 precisa de assinatura, ao menos ad-hoc, para executar no Apple Silicon. Alterar o Info.plist depois de assinar invalida o selo do bundle. O launcher gerado precisa ser assinado localmente na geração.
 - **Ciclo de vida:** opcional, regenerado em atualizações e removido na desinstalação. Apagá-lo não afeta o container.
@@ -187,7 +187,7 @@ Spotlight e Dock indexam e exibem launchers em `~/Applications` (a verificar com
 
 ### Windows
 
-**Hipótese.** As associações equivalentes usam ProgIDs no registro. O Windows não apresenta diretórios como arquivos, então o container no Windows exige outra representação: arquivo único, atalho para o diretório ou extensão do shell (Q2). O formato lógico do container, isto é, o layout, o manifest e as regras de validação, permanece o mesmo. A decisão fica para o perfil Windows ([AET-057](../../tasks/057-windows-arquitetura.md)).
+**Hipótese.** As associações equivalentes usam ProgIDs no registro. O Windows não apresenta diretórios como arquivos, então o container no Windows exige outra representação: arquivo único, atalho para o diretório ou extensão do shell (QA2). O formato lógico do container, isto é, o layout, o manifest e as regras de validação, permanece o mesmo. A decisão fica para o perfil Windows ([AET-057](../../tasks/057-windows-arquitetura.md)).
 
 ## 6. Desenvolvimento e automação
 
@@ -235,7 +235,7 @@ O objetivo é que `adb devices`, `adb install`, `adb shell`, `adb logcat`, `flut
 - **Caminhos:** apenas relativos, sem `..`, sem links simbólicos para fora do container e sem nomes reservados. Valem para container, importação e extração.
 - **Descompressão:** limites por entrada e totais, como no inventário ([AET-020](../../tasks/020-inventario-apk.md)).
 - **Container manipulado por fora:** hashes conferidos na instalação, na importação e quando os metadados do arquivo mudam. A assinatura APK é verificada de novo.
-  - Uma pessoa com escrita no diretório também pode reescrever o manifest. Proteger o manifest com uma chave do usuário no Keychain é a questão aberta Q4.
+  - Uma pessoa com escrita no diretório também pode reescrever o manifest. Proteger o manifest com uma chave do usuário no Keychain é a questão aberta QA4.
 - **Cópia de container:** um `instance_id` duplicado é detectado na abertura e tratado como importação.
 - **Dados sensíveis:**
   - `data/` com permissões restritas ao usuário;
@@ -250,16 +250,16 @@ O objetivo é que `adb devices`, `adb install`, `adb shell`, `adb logcat`, `flut
 
 | ID | Questão |
 | --- | --- |
-| Q1 | Onde ficam os containers por padrão: diretório gerenciado, como `~/Library/Application Support/Aether`, ou visível ao usuário, como `~/Applications/Aether`? Containers podem ser movidos livremente? |
-| Q2 | Representação do container no Windows (diretório, arquivo único ou extensão do shell) e formato de exportação (diretório ou arquivo único). |
-| Q3 | Como o código Android vê os pacotes instalados: PackageManagerService upstream na sessão, serviço mínimo compatível ou dados gerados a partir do APK? |
-| Q4 | Autenticidade do manifest contra modificação local (MAC com chave no Keychain) versus apenas detecção de corrupção. |
-| Q5 | Verificação de assinatura em Rust, comparada ao `apksigner` como referência, ou reaproveitamento de código upstream (`apksig`, em Java). Política para APKs só v1 e para a v3.1. |
-| Q6 | Identificador UTI e MIME do APK. Nenhuma fonte oficial confirmada. |
-| Q7 | Processo dono da janela: launcher, sessão filha ou Aether.app. Efeito no Dock, no foco e no encerramento. |
-| Q8 | Pipeline de ícones a partir de recursos Android (PNG por densidade, ícone adaptativo, vetor). |
-| Q9 | Instalações por ADB criam container AET ou ambiente reutilizável, e como promovê-las. |
-| Q10 | Lado do dispositivo do ADB: `adbd` upstream dentro da sessão ou endpoint próprio, e como servir `pm`, `am` e `cmd`, que no Android dependem de serviços do framework. |
+| QA1 | Onde ficam os containers por padrão: diretório gerenciado, como `~/Library/Application Support/Aether`, ou visível ao usuário, como `~/Applications/Aether`? Containers podem ser movidos livremente? |
+| QA2 | Representação do container no Windows (diretório, arquivo único ou extensão do shell) e formato de exportação (diretório ou arquivo único). |
+| QA3 | Como o código Android vê os pacotes instalados: PackageManagerService upstream na sessão, serviço mínimo compatível ou dados gerados a partir do APK? |
+| QA4 | Autenticidade do manifest contra modificação local (MAC com chave no Keychain) versus apenas detecção de corrupção. |
+| QA5 | Verificação de assinatura em Rust, comparada ao `apksigner` como referência, ou reaproveitamento de código upstream (`apksig`, em Java). Política para APKs só v1 e para a v3.1. |
+| QA6 | Identificador UTI e MIME do APK. Nenhuma fonte oficial confirmada. |
+| QA7 | Processo dono da janela: launcher, sessão filha ou Aether.app. Efeito no Dock, no foco e no encerramento. |
+| QA8 | Pipeline de ícones a partir de recursos Android (PNG por densidade, ícone adaptativo, vetor). |
+| QA9 | Instalações por ADB criam container AET ou ambiente reutilizável, e como promovê-las. |
+| QA10 | Lado do dispositivo do ADB: `adbd` upstream dentro da sessão ou endpoint próprio, e como servir `pm`, `am` e `cmd`, que no Android dependem de serviços do framework. |
 
 ## 10. Caminhos críticos
 

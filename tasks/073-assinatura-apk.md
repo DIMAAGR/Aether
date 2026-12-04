@@ -19,7 +19,7 @@ Fato com fonte: o bloco de assinatura fica imediatamente antes do diretório cen
 - Localizar e validar o APK Signing Block com limites.
 - Conferir os digests das seções do ZIP e as assinaturas v2 e v3.
 - Extrair certificados e linhagem v3.
-- Relatar APK não assinado e APK só v1, com a política da questão Q5.
+- Relatar APK não assinado e APK só v1, com a política da questão QA5.
 - Escolher dependências criptográficas com critério registrado: manutenção, auditoria e licença.
 - Expor o resultado em `aether inspect`.
 

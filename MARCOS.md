@@ -35,7 +35,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-006](tasks/006-segmentos-e-protecoes.md) · Validar dados, BSS e proteção de segmentos | Concluída | — |
 | [AET-007](tasks/007-relocacao-e-relro.md) · Validar relocações relativas e RELRO | Planejada | — |
-| [AET-008](tasks/008-importacao-elf.md) · Resolver a primeira importação ELF | Planejada | [AET-005](tasks/005-suite-diferencial.md), [AET-007](tasks/007-relocacao-e-relro.md) |
+| [AET-008](tasks/008-importacao-elf.md) · Resolver a primeira importação ELF | Planejada | [AET-007](tasks/007-relocacao-e-relro.md) |
 | [AET-009](tasks/009-abi-arm64.md) · Exercitar a fronteira ABI Android e Darwin | Planejada | [AET-008](tasks/008-importacao-elf.md) |
 | [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Planejada | [AET-009](tasks/009-abi-arm64.md), [AET-012](tasks/012-bionic-e-linker.md) |
 | [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · Validar inicialização e finalização de bibliotecas ELF | Condicional | [AET-008](tasks/008-importacao-elf.md) |
@@ -45,7 +45,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-012](tasks/012-bionic-e-linker.md) · Validar Bionic e linker na primeira fixture dinâmica | Planejada | [AET-011](tasks/011-entrada-processo-elf.md) |
-| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Planejada | [AET-005](tasks/005-suite-diferencial.md), [AET-012](tasks/012-bionic-e-linker.md) |
+| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Planejada | [AET-012](tasks/012-bionic-e-linker.md) |
 | [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Planejada | [AET-014](tasks/014-tls-e-registros.md) |
 | [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | [AET-014](tasks/014-tls-e-registros.md) |
 | [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Planejada | [AET-012](tasks/012-bionic-e-linker.md), [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md) |
@@ -54,7 +54,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Planejada | [AET-004](tasks/004-referencia-android-16k.md), [AET-012](tasks/012-bionic-e-linker.md) |
+| [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Planejada | [AET-012](tasks/012-bionic-e-linker.md) |
 | [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Planejada | [AET-014](tasks/014-tls-e-registros.md), [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md), [AET-018](tasks/018-dependencias-de-syscall.md), [AET-022](tasks/022-artefatos-art.md) |
 | [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Condicional | [AET-022](tasks/022-artefatos-art.md) |
 
@@ -115,7 +115,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-084](tasks/084-inventario-adb-flutter.md) · Inventariar o protocolo ADB e os comandos usados pelo flutter run | Planejada | [AET-004](tasks/004-referencia-android-16k.md) |
+| [AET-084](tasks/084-inventario-adb-flutter.md) · Inventariar o protocolo ADB e os comandos usados pelo flutter run | Planejada | — |
 | [AET-046](tasks/046-logs-reset-e-estados.md) · Expor logs, reset e estado da sessão pela CLI | Planejada | [AET-030](tasks/030-inicializacao-sessao.md), [AET-037](tasks/037-perfil-runner-macos.md) |
 | [AET-047](tasks/047-descoberta-adb.md) · Provar descoberta ADB e autorização | Condicional | [AET-039](tasks/039-identidade-e-isolamento-ipc.md), [AET-046](tasks/046-logs-reset-e-estados.md), [AET-083](tasks/083-politica-de-modos.md), [AET-084](tasks/084-inventario-adb-flutter.md) |
 | [AET-085](tasks/085-comandos-de-shell.md) · Atender aos comandos de shell exigidos pelas ferramentas | Condicional | [AET-084](tasks/084-inventario-adb-flutter.md), [AET-047](tasks/047-descoberta-adb.md), [AET-031](tasks/031-activity-headless.md) |

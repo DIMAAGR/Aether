@@ -50,7 +50,7 @@ Congelar o formato cedo demais. Mitigação: versionamento e a [AET-081](081-mig
 
 ## Limitações
 
-A validação de integridade detecta corrupção, mas não protege contra quem pode reescrever o manifest (questão Q4).
+A validação de integridade detecta corrupção, mas não protege contra quem pode reescrever o manifest (questão QA4).
 
 ## Referências
 

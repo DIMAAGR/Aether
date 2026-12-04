@@ -36,7 +36,7 @@ Launcher ([AET-079](079-launcher-macos.md)) e identidade no Dock.
 
 ## Riscos
 
-Sessão iniciada pelo Aether.app aparece como Aether no Dock (Q7).
+Sessão iniciada pelo Aether.app aparece como Aether no Dock (QA7).
 
 ## Limitações
 
