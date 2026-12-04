@@ -2,16 +2,29 @@
 # Requer a cópia já conferida por tests/differential/run.sh entry_bionic.
 set -eu
 cd "$(dirname "$0")/../../.."
-driver=$(cargo test --locked --test differential --no-run --message-format=json |
+driver=${AETHER_DIFF_DRIVER:-}
+if [ -z "$driver" ]; then
+    driver=$(cargo test --locked --test differential --no-run --message-format=json |
     python3 -c 'import json, sys
 records = list(map(json.loads, sys.stdin))
 if not records or not records[-1].get("success"):
     sys.exit("Cargo não concluiu o build do driver")
 print(next(r["executable"] for r in records if r.get("executable") and r["target"]["name"] == "differential"))')
-log=target/differential/bionic-prefix.log
+fi
+mode=original-prefix
+case "$#:${1:-}" in
+    0:) observer="observe(lldb.debugger, False)"; marker=TLS_BOUNDARY; log=target/differential/bionic-prefix.log ;;
+    1:--through-tls) observer="observe(lldb.debugger, True)"; marker=SYSCALL_BOUNDARY; log=target/differential/bionic-tls.log ;;
+    1:--adapted) mode=process; observer="observe_adapted(lldb.debugger)"; marker=ADAPTED_BOUNDARY; log=target/differential/bionic-adapted.log ;;
+    *) echo "uso: $0 [--through-tls|--adapted]" >&2; exit 2 ;;
+esac
+local_log=$(mktemp "${log}.XXXXXX")
+trap 'rm -f "$local_log"' EXIT
 python3 -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[1:],timeout=90).returncode)' \
     xcrun lldb -b -o 'breakpoint set -r "process::bionic_boundary"' -o run \
     -o 'command script import tests/differential/host/bionic_prefix.py' \
-    -o 'script bionic_prefix.observe(lldb.debugger)' -- "$driver" process \
-    tests/fixtures/process-entry/build/bionic-entry 1 AETHER_PROBE=5 > "$log" 2>&1
-grep '^TLS_BOUNDARY ' "$log"
+    -o "script bionic_prefix.$observer" -- "$driver" "$mode" \
+    "${AETHER_OBSERVED_PIE:-tests/fixtures/process-entry/build/bionic-entry}" 1 AETHER_PROBE=5 > "$local_log" 2>&1
+cp "$local_log" "$log"
+if [ "$marker" = ADAPTED_BOUNDARY ]; then grep "^TLS_HASHES " "$local_log"; fi
+grep "^$marker " "$local_log"

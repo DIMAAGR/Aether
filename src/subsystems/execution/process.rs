@@ -101,6 +101,33 @@ pub unsafe fn probe(
     env: &str,
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
+    // SAFETY: encaminha as mesmas imagens e o contrato da função pública.
+    unsafe { probe_impl(bytes, true, resolve, arg, env, out) }
+}
+
+/// Controle sem adaptação da AET-012. Serve para comparar a mesma carga.
+///
+/// # Safety
+/// Os artefatos e o callback seguem as mesmas invariantes de [`probe`].
+pub unsafe fn measure_original_prefix(
+    bytes: &[u8],
+    resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
+    arg: &str,
+    env: &str,
+    out: &mut impl Write,
+) -> Result<i64, Box<dyn std::error::Error>> {
+    // SAFETY: o driver valida os mesmos bytes e a ABI cooperativa.
+    unsafe { probe_impl(bytes, false, resolve, arg, env, out) }
+}
+
+unsafe fn probe_impl(
+    bytes: &[u8],
+    adapt_tls: bool,
+    resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
+    arg: &str,
+    env: &str,
+    out: &mut impl Write,
+) -> Result<i64, Box<dyn std::error::Error>> {
     let main = ProcessImage::parse(bytes)?;
     let name = main.interpreter.ok_or("PT_INTERP ausente")?;
     let interpreter = resolve(name)?.ok_or_else(|| format!("intérprete ausente: {name}"))?;
@@ -109,8 +136,32 @@ pub unsafe fn probe(
         return Err("intérprete fora da prova".into());
     }
     let app = LoadedImage::map_segments(&main.segments, main.bytes)?;
-    let ld = LoadedImage::map_segments(&interp.segments, interp.bytes)?;
     let cooperative = name == PROBE_INTERP;
+    let load_start = std::time::Instant::now();
+    let ld = if cooperative || !adapt_tls {
+        LoadedImage::map_segments(&interp.segments, interp.bytes)?
+    } else {
+        let tail = interp
+            .segments
+            .last()
+            .expect("PT_LOAD admitido")
+            .page_range()
+            .1 as usize;
+        let code = crate::platform::thread_pointer::prepare(interp.bytes, tail)?;
+        writeln!(
+            out,
+            "processo: {} acessos TLS adaptados na carga",
+            code.sites
+        )?;
+        LoadedImage::map_segments_with_code(&interp.segments, &code.file, &code.stubs)?
+    };
+    if !cooperative {
+        writeln!(
+            out,
+            "medição: carga do intérprete ns {}",
+            load_start.elapsed().as_nanos()
+        )?;
+    }
     let (stack, sp) = initial_stack(&main, app.base(), ld.base(), arg, env, cooperative)?;
     for (label, regions) in [
         ("PIE", app.regions()?),
@@ -147,7 +198,14 @@ pub unsafe fn probe(
         // SAFETY: contrato documentado acima; as três reservas ficam vivas.
         Ok(unsafe { aether_enter_fixture(entry, sp) })
     } else {
-        Err(bionic_boundary(entry, sp))
+        Err(crate::platform::thread_pointer::in_session(|| {
+            bionic_boundary(
+                entry,
+                sp,
+                crate::platform::thread_pointer::current_cell(),
+                adapt_tls,
+            )
+        }))
     };
     app.release()?;
     ld.release()?;
@@ -159,6 +217,16 @@ pub unsafe fn probe(
 // Ponto de observação para a prova em depurador, antes da transferência.
 // O caminho normal mantém o TLS da thread Darwin sob controle do host.
 #[inline(never)]
-fn bionic_boundary(entry: usize, sp: usize) -> String {
+fn bionic_boundary(entry: usize, sp: usize, cell: usize, adapted: bool) -> String {
+    std::hint::black_box(cell);
+    if adapted {
+        return "bootstrap Bionic pendente: entrada preparada para observação".into();
+    }
     format!("bootstrap Bionic pendente: TLS inicial (TPIDR_EL0), entrada {entry:#x}, SP {sp:#x}")
+}
+
+/// Driver de conformidade da janela ARM64 fixada pelo backend. O endereço
+/// emprestado só é executável durante o callback e exige a assinatura da fixture.
+pub fn measure_thread_pointer<T>(bytes: &[u8], run: impl FnOnce(*const u8) -> T) -> io::Result<T> {
+    crate::platform::thread_pointer::measure_window(bytes, run)
 }

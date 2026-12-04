@@ -94,8 +94,13 @@ pub(super) fn child(args: &[String]) -> ExitCode {
             println!("processo: intérprete sha256 {hash}");
             Ok(Some(interpreter))
         };
+        let probe = if std::env::args().nth(1).as_deref() == Some("original-prefix") {
+            process::measure_original_prefix
+        } else {
+            process::probe
+        };
         // SAFETY: os buffers imutáveis são os artefatos identificados acima.
-        unsafe { process::probe(&bytes, resolve, arg, env, &mut std::io::stdout().lock()) }
+        unsafe { probe(&bytes, resolve, arg, env, &mut std::io::stdout().lock()) }
     };
     match run() {
         Ok(value) => {
@@ -109,6 +114,39 @@ pub(super) fn child(args: &[String]) -> ExitCode {
             eprintln!("erro: {e}");
             ExitCode::from(if rejected { 3 } else { 4 })
         }
+    }
+}
+
+const TLS_BOUNDARY: &str = "ADAPTED_BOUNDARY sites=664 tls_matches_x0=yes pc=0xb9f24 syscall=getpid x8=172 executed_svc=no";
+
+pub(super) fn observe_bootstrap(pie: &Path, observation: &mut Observation) {
+    let output =
+        std::process::Command::new(root().join("tests/differential/host/bionic-prefix.sh"))
+            .arg("--adapted")
+            .env("AETHER_DIFF_DRIVER", std::env::current_exe().unwrap())
+            .env("AETHER_OBSERVED_PIE", pie)
+            .output();
+    if let Ok(o) = output {
+        let stdout = String::from_utf8_lossy(&o.stdout);
+        let lines: Vec<_> = stdout.lines().collect();
+        match lines.as_slice() {
+            [hashes, boundary]
+                if o.status.success()
+                    && hashes.starts_with("TLS_HASHES elf=")
+                    && *boundary == TLS_BOUNDARY =>
+            {
+                observation
+                    .detail
+                    .extend([hashes.to_string(), boundary.to_string()]);
+                return;
+            }
+            _ => {}
+        }
+        observation.detail.push(format!(
+            "observador: falhou ({}) {}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
     }
 }
 
@@ -166,11 +204,17 @@ pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) ->
         );
     }
     if case.id == "entry_bionic" {
+        if !has(mac, TLS_BOUNDARY) {
+            return (
+                Class::Insufficient,
+                "TLS e PC sem observação nesta execução".into(),
+            );
+        }
         if mac.outcome == Outcome::Rejected
-            && mac
-                .detail
-                .iter()
-                .any(|l| l.starts_with("erro: bootstrap Bionic pendente: TLS inicial (TPIDR_EL0)"))
+            && has(mac, "processo: 664 acessos TLS adaptados na carga")
+            && mac.detail.iter().any(|l| {
+                l.starts_with("erro: bootstrap Bionic pendente: entrada preparada para observação")
+            })
             && case
                 .known
                 .as_ref()
@@ -178,7 +222,7 @@ pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) ->
         {
             return (
                 Class::Known,
-                "AET-012: interrupção antes do TLS do convidado".into(),
+                "AET-014: bootstrap pendente na fronteira de syscalls Linux".into(),
             );
         }
     } else if mac.outcome == android.outcome {

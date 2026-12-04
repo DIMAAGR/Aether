@@ -237,3 +237,19 @@ fn missing_interpreter_requires_errno_and_path() {
         );
     }
 }
+
+#[test]
+fn prepared_bionic_images_are_insufficient_without_live_observation() {
+    let case = case("entry_bionic");
+    let mac = sample(
+        3,
+        concat!(
+            "processo: intérprete sha256 3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790\n",
+            "processo: 664 acessos TLS adaptados na carga\nprocesso: PIE mapeado, W^X verificado\n",
+            "processo: intérprete mapeado, W^X verificado\nprocesso: pilha mapeado, W^X verificado\n",
+            "processo: três reservas liberadas e conferidas\nerro: bootstrap Bionic pendente: entrada preparada para observação"
+        ),
+    );
+    let android = sample(0, "processo: término confirmado por waitpid\nretorno: 40");
+    assert_eq!(classify(&case, &mac, &android).0, Class::Insufficient);
+}

@@ -98,6 +98,14 @@ impl LoadedImage {
 
     // Os dois chamadores fornecem os PT_LOAD já validados para estes bytes.
     pub(super) fn map_segments(segments: &[LoadSegment], bytes: &[u8]) -> Result<Self, LoadError> {
+        Self::map_segments_with_code(segments, bytes, &[])
+    }
+
+    pub(super) fn map_segments_with_code(
+        segments: &[LoadSegment],
+        bytes: &[u8],
+        extra: &[u8],
+    ) -> Result<Self, LoadError> {
         let host_page = memory::page_size();
         if PAGE_SIZE as usize % host_page != 0 {
             return Err(LoadError::HostPage(host_page));
@@ -106,7 +114,8 @@ impl LoadedImage {
         let first_page = segments[0].page_range().0;
         let last_page = segments.last().expect("PT_LOAD admitido").page_range().1;
         let span = (last_page - first_page) as usize;
-        let mut reservation = Reservation::new(span).map_err(|source| LoadError::Host {
+        let len = span + extra.len().next_multiple_of(PAGE_SIZE as usize);
+        let mut reservation = Reservation::new(len).map_err(|source| LoadError::Host {
             step: "reserva de endereços",
             source,
         })?;
@@ -125,6 +134,14 @@ impl LoadedImage {
                 })?;
         }
 
+        if !extra.is_empty() {
+            reservation
+                .load(span..len, span, extra, Protection::ReadExecute)
+                .map_err(|source| LoadError::Host {
+                    step: "carga do código do backend",
+                    source,
+                })?;
+        }
         Ok(Self {
             reservation,
             first_page,

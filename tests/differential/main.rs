@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 
 mod abi_probe;
 mod process_entry;
+mod tls_window;
 
 const DEVICE_DIR: &str = "/data/local/tmp/aether-diff";
 
@@ -784,7 +785,7 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         .args(&aether_args)
         .output()
         .expect("executa a CLI do Aether");
-    let aether = Observation::parse(&aether_output);
+    let mut aether = Observation::parse(&aether_output);
     let report = String::from_utf8_lossy(&aether_output.stdout);
     let provider_matches = provider_hash.as_ref().is_none_or(|hash| {
         report
@@ -797,6 +798,9 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         Ok(output) => Observation::parse(&output),
         Err(e) => return not_executed(case, Some(hash), format!("runner Android: {e}")),
     };
+    if hash_matches && case.id == "entry_bionic" {
+        process_entry::observe_bootstrap(&local, &mut aether);
+    }
     let (class, reason) = if hash_matches {
         classify(&case, &aether, &android)
     } else {
@@ -939,7 +943,13 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("abi-probe") {
         return abi_probe::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }
-    if std::env::args().nth(1).as_deref() == Some("process") {
+    if std::env::args().nth(1).as_deref() == Some("tls-window") {
+        return tls_window::run();
+    }
+    if matches!(
+        std::env::args().nth(1).as_deref(),
+        Some("process" | "original-prefix")
+    ) {
         return process_entry::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let strict = std::env::args().any(|a| a == "--strict");
