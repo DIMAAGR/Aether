@@ -1,17 +1,17 @@
 # Marcos do Aether
 
-**Primeira importação ELF demonstrada.** No macOS ARM64 e no Android de referência, a mesma função importada produziu `17` e `-10`, e a fixture histórica `reloc_abs` retornou `7`. Passaram 91/91 testes convencionais. Dos 42 casos diferenciais executados, 34 foram equivalentes, sete têm diferenças conhecidas e um diverge no diagnóstico. No escopo suportado, 26/30 são equivalentes. [AET-008 e evidências](tasks/008-importacao-elf.md)
+**Fronteira ARM64 da AET-009 verificada.** No macOS e no Android de referência, seis casos produziram os mesmos argumentos e retornos para uma assinatura fixa com registradores, pilha e callback. Passaram 94/94 testes convencionais. A suíte diferencial executou 48/48 casos, com 40 equivalentes e 32/36 equivalentes no escopo suportado. [AET-009 e evidências](tasks/009-abi-arm64.md)
 
 <!-- Gerado por tasks/marcos.sh a partir do roadmap e do quadro de tarefas. Não edite à mão. -->
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M01 · Native Compatibility** — 50% (3 de 6 tarefas)
+**Marco atual: M01 · Native Compatibility** — 67% (4 de 6 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
-| **M01 · Native Compatibility** ← atual | `██████████░░░░░░░░░░` 50% | 3 de 6 |
+| **M01 · Native Compatibility** ← atual | `█████████████░░░░░░░` 67% | 4 de 6 |
 | M02 · System Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
 | M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
@@ -31,15 +31,15 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-065](tasks/065-native-probe-42.md) · Executar o Native Probe com retorno 42 | Concluída | — |
 | [AET-066](tasks/066-native-probe-apk.md) · Extrair e executar o Native Probe a partir de um APK | Concluída | — |
 
-## M01 · Native Compatibility · 50%
+## M01 · Native Compatibility · 67%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-006](tasks/006-segmentos-e-protecoes.md) · Validar dados, BSS e proteção de segmentos | Concluída | — |
 | [AET-007](tasks/007-relocacao-e-relro.md) · Validar relocações relativas e RELRO | Concluída | — |
 | [AET-008](tasks/008-importacao-elf.md) · Resolver a primeira importação ELF | Concluída | — |
-| [AET-009](tasks/009-abi-arm64.md) · Exercitar a fronteira ABI Android e Darwin | Planejada | — |
-| [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Planejada | [AET-009](tasks/009-abi-arm64.md), [AET-012](tasks/012-bionic-e-linker.md) |
+| [AET-009](tasks/009-abi-arm64.md) · Exercitar a fronteira ABI Android e Darwin | Concluída | — |
+| [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Planejada | [AET-012](tasks/012-bionic-e-linker.md) |
 | [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · Validar inicialização e finalização de bibliotecas ELF | Condicional | — |
 
 ## M02 · System Compatibility · 0%
@@ -64,7 +64,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Planejada | [AET-023](tasks/023-dex-interpretado.md), [AET-009](tasks/009-abi-arm64.md) |
+| [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Planejada | [AET-023](tasks/023-dex-interpretado.md) |
 
 ## M05 · Android Application Lifecycle · 25%
 

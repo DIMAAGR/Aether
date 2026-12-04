@@ -1,6 +1,6 @@
 # Aether
 
-**Primeira importação ELF demonstrada.** No macOS ARM64 e no Android de referência, a mesma função importada produziu `17` e `-10`, e a fixture histórica `reloc_abs` retornou `7`. Passaram 91/91 testes convencionais. Dos 42 casos diferenciais executados, 34 foram equivalentes, sete têm diferenças conhecidas e um diverge no diagnóstico. No escopo suportado, 26/30 são equivalentes. [AET-008 e evidências](tasks/008-importacao-elf.md)
+**Fronteira ARM64 da AET-009 verificada.** No macOS e no Android de referência, seis casos produziram os mesmos argumentos e retornos para uma assinatura fixa com registradores, pilha e callback. Passaram 94/94 testes convencionais. A suíte diferencial executou 48/48 casos, com 40 equivalentes e 32/36 equivalentes no escopo suportado. [AET-009 e evidências](tasks/009-abi-arm64.md)
 
 **Compatibilidade Android para desktop. Primeiro no macOS com Apple Silicon.**
 
@@ -58,6 +58,7 @@ cargo build
 ./target/debug/aether inspect tests/fixtures/probe-apk/build/probe.apk
 ./target/debug/aether probe tests/fixtures/probe-apk/build/probe.apk
 cargo test
+tests/differential/run.sh abi_  # prova da assinatura mista e do callback
 tests/differential/run.sh   # opcional: suíte diferencial no Android de referência
 ```
 

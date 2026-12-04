@@ -18,7 +18,7 @@ Os riscos abaixo descrevem hipóteses de falha ou incerteza. A prioridade reflet
 | R10 | BIN, RUN, FWK | Uma heurística de inspeção ou um caso bem-sucedido pode superestimar a cobertura de compatibilidade. | Distinguir evidência estática, comportamento observado e caminhos indeterminados no diagnóstico e na matriz. | Critérios documentados. |
 | R11 | BIN, RUN, FWK | Retorno fixo, stub ou saída de interface pode parecer execução sem provar o contrato do artefato. | Variar o retorno do Native Probe em um build de controle, conferir o hash carregado e comparar eventos e estado do app nos Probes seguintes. | Mitigado para o ELF isolado: o build de controle devolve `7` pelo mesmo caminho e o runner relata o hash dos bytes executados ([AET-065](../../tasks/065-native-probe-42.md)). Probes seguintes planejados. [Aether Probe](../engineering/aether-probe.md) |
 
-A AET-008 reduziu o risco R11 para a primeira importação com dois argumentos de controle, hashes das duas bibliotecas e uma mutação do nome importado. O recorte de ABI e os sinais em R01 continuam vinculados às AET-009 e AET-017. [Resultados](../../tasks/008-importacao-elf.md)
+A AET-008 reduziu o risco R11 para a primeira importação com dois argumentos de controle, hashes das duas bibliotecas e uma mutação do nome importado. A [AET-009](../../tasks/009-abi-arm64.md) mediu os slots estreitos da pilha, o retorno e x19 na volta de um callback síncrono. Permanecem abertos em R01 os contratos de TLS, x18 e contexto de sinais nas AET-014 e AET-017. [Resultados](../../tasks/008-importacao-elf.md)
 
 ## Questões abertas
 
