@@ -294,3 +294,32 @@ fn lifecycle_requires_the_android_finalizer_order() {
         Class::Divergent
     );
 }
+
+#[test]
+fn memory_scripts_compare_every_step_and_only_the_last_may_be_known() {
+    let c = case("memory_fixed");
+    let steps = "memoria: r mmap endereco\nmemoria: x mprotect erro 12\nmemoria: p1 protecao r--\n";
+    let good = sample(0, &format!("{steps}retorno: 0\n"));
+    assert_eq!(classify(&c, &good, &good).0, Class::Equivalent);
+    let other = sample(0, &format!("{}retorno: 0\n", steps.replace("r--", "rw-")));
+    assert_eq!(classify(&c, &other, &good).0, Class::Divergent);
+    let short = sample(0, "memoria: r mmap endereco\nretorno: 0\n");
+    assert_eq!(classify(&c, &short, &good).0, Class::Insufficient);
+
+    let wx = case("memory_exec_mprotect");
+    let prefix = "memoria: a mmap endereco\nmemoria: pa protecao rw-\n";
+    let android = sample(0, &format!("{prefix}memoria: x mprotect 0\nretorno: 0\n"));
+    let aether = sample(
+        0,
+        &format!("{prefix}memoria: x mprotect erro 13\nretorno: -13\n"),
+    );
+    assert_eq!(classify(&wx, &aether, &android).0, Class::Known);
+    let earlier = sample(
+        0,
+        &format!(
+            "{}memoria: x mprotect erro 13\nretorno: -13\n",
+            prefix.replace("rw-", "r--")
+        ),
+    );
+    assert_eq!(classify(&wx, &earlier, &android).0, Class::Divergent);
+}

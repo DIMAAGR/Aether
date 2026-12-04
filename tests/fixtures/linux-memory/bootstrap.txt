@@ -1,0 +1,27 @@
+# Padrões anônimos do bootstrap Bionic no trace do Android 15 (AET-015).
+pg pagina
+a mmap 0 16384 3 0x22 -1 0             # rw, primeiro mmap do linker
+pa protecao @a
+wa escreve @a
+ra le @a
+b mmap 0 1104 3 0x22 -1 0              # tamanho fora da página
+nb nomeia @b 1104
+pb protecao @b
+c mmap 0 49152 3 0x22 -1 0             # pilha de sinal com guarda
+gc mprotect @c 16384 0
+pc0 protecao @c
+pc1 protecao @c+16384
+r mmap 0 16777216 0 0x22 -1 0          # reserva PROT_NONE de 16 MiB
+rr mprotect @r+0x71c000 16384 3
+pr0 protecao @r+0x71c000
+pr1 protecao @r+0x720000
+t mprotect @a 16384 1                  # alternância R/RW das variáveis protegidas
+pt protecao @a
+rt le @a
+u mprotect @a 16384 3
+pu protecao @a
+ua munmap @a 16384
+pua protecao @a
+ub munmap @b 1104
+uc munmap @c 49152
+ur munmap @r 16777216

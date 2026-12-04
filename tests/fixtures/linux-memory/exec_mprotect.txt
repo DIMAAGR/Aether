@@ -1,0 +1,4 @@
+# Execução acrescentada a memória anônima. O Aether nega por W^X (AET-015).
+a mmap 0 16384 3 0x22 -1 0
+pa protecao @a
+x mprotect @a 16384 5

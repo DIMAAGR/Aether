@@ -40,7 +40,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-012 | [Validar Bionic e linker na primeira fixture dinâmica](012-bionic-e-linker.md) | Em andamento | [AET-011](011-entrada-processo-elf.md) |
 | AET-013 | [Testar namespaces e visibilidade do linker](013-namespaces-linker.md) | Condicional | [AET-012](012-bionic-e-linker.md) |
 | AET-014 | [Validar TLS e registradores do convidado](014-tls-e-registros.md) | Concluída | [AET-009](009-abi-arm64.md), [AET-012](012-bionic-e-linker.md) |
-| AET-015 | [Comparar contratos Linux de memória](015-contratos-linux-memoria.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md), [AET-012](012-bionic-e-linker.md) |
+| AET-015 | [Comparar contratos Linux de memória](015-contratos-linux-memoria.md) | Em andamento | [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md), [AET-012](012-bionic-e-linker.md) |
 | AET-016 | [Comparar identidade de thread e sincronização](016-sincronizacao-e-identidade.md) | Planejada | [AET-014](014-tls-e-registros.md) |
 | AET-017 | [Validar sinais e retomada de contexto](017-sinais-e-contexto.md) | Planejada | [AET-014](014-tls-e-registros.md) |
 | AET-018 | [Inventariar syscalls exigidas pela primeira carga real](018-dependencias-de-syscall.md) | Planejada | [AET-012](012-bionic-e-linker.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md) |

@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 
 mod abi_probe;
 mod lifecycle;
+mod linux_memory;
 mod process_entry;
 mod tls_window;
 
@@ -117,6 +118,7 @@ impl Observation {
                 || line.starts_with("abi: callback")
                 || line.starts_with("ciclo:")
                 || line.starts_with("inicializadores:")
+                || line.starts_with("memoria:")
                 || line.starts_with("pilha:")
             {
                 detail.push(line.to_owned());
@@ -499,6 +501,9 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
     if case.mode == "process" {
         return process_entry::classify(case, aether, android);
     }
+    if case.mode == "linux-memory" {
+        return memory_verdict(case, aether, android);
+    }
     let memory_differs = aether.mapping.is_some()
         && android.mapping.is_some()
         && (aether.regions != android.regions || aether.mapping != android.mapping);
@@ -696,7 +701,12 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
     let name = if case.provider.is_some() {
         format!("{}/consumer.so", case.id)
     } else {
-        format!("{}.{}", case.id, if apk { "apk" } else { "so" })
+        let extension = match () {
+            _ if apk => "apk",
+            _ if case.mode == "linux-memory" => "txt",
+            _ => "so",
+        };
+        format!("{}.{extension}", case.id)
     };
     let local = scratch.join(&name);
     std::fs::create_dir_all(local.parent().unwrap()).expect("cria diretório do caso");
@@ -782,7 +792,10 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         aether_args.extend(case.args.iter().cloned());
         android_args.extend(case.args.iter().cloned());
     }
-    let host = if matches!(case.mode.as_str(), "abi-probe" | "lifecycle" | "process") {
+    let host = if matches!(
+        case.mode.as_str(),
+        "abi-probe" | "lifecycle" | "process" | "linux-memory"
+    ) {
         std::env::current_exe().expect("localiza o driver da prova de ABI")
     } else {
         PathBuf::from(env!("CARGO_BIN_EXE_aether"))
@@ -952,6 +965,9 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("lifecycle") {
         return lifecycle::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref() == Some("linux-memory") {
+        return linux_memory::child(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     if std::env::args().nth(1).as_deref() == Some("tls-window") {
         return tls_window::run();
     }
@@ -1056,6 +1072,13 @@ fn main() -> ExitCode {
     let equivalent = |r: &Result_| r.class == Class::Equivalent;
     let security_ok = |r: &Result_| {
         let Some(a) = &r.aether else { return false };
+        if r.case.mode == "linux-memory" {
+            // A última syscall pede execução e o Aether a nega com EACCES.
+            return a.outcome.token() == "retorno:-13"
+                && a.detail
+                    .last()
+                    .is_some_and(|l| l.starts_with("memoria:") && l.ends_with(" erro 13"));
+        }
         let expected = match r.case.id.as_str() {
             "segment_wx" | "reloc_target_text" | "relro_in_text" => "rejeitado",
             "stack_exec" => "retorno:50",
@@ -1164,6 +1187,58 @@ fn lifecycle_verdict(
             "ordem dos finalizadores diferente do oráculo".into(),
         )
     })
+}
+
+/// Roteiros de memória Linux (AET-015): todas as linhas `memoria:` coincidem.
+/// Numa diferença registrada, só a última syscall do roteiro pode divergir.
+fn memory_verdict(case: &Case, aether: &Observation, android: &Observation) -> (Class, String) {
+    if android.outcome.token() != case.oracle {
+        return (
+            Class::Divergent,
+            "resultado fora do oráculo funcional".into(),
+        );
+    }
+    if matches!(aether.outcome, Outcome::Error(_)) {
+        return (
+            Class::Divergent,
+            "execução sem resultado reconhecido".into(),
+        );
+    }
+    let lines = |side: &Observation| -> Vec<String> {
+        side.detail
+            .iter()
+            .filter(|l| l.starts_with("memoria:"))
+            .cloned()
+            .collect()
+    };
+    let (left, right) = (lines(aether), lines(android));
+    if right.is_empty() || left.len() != right.len() {
+        return (
+            Class::Insufficient,
+            "roteiro de memória incompleto em um dos lados".into(),
+        );
+    }
+    if left == right && aether.outcome == android.outcome {
+        return (Class::Equivalent, String::new());
+    }
+    if let Some((a, b, reference)) = &case.known {
+        let n = left.len() - 1;
+        if left[..n] == right[..n] && *a == aether.outcome.token() && *b == android.outcome.token()
+        {
+            return (Class::Known, format!("diferença registrada em {reference}"));
+        }
+    }
+    let first = left
+        .iter()
+        .zip(&right)
+        .find(|(l, r)| l != r)
+        .map_or_else(String::new, |(l, r)| {
+            format!(": {l} no Aether, {r} no Android")
+        });
+    (
+        Class::Divergent,
+        format!("operações de memória diferentes do oráculo{first}"),
+    )
 }
 
 #[cfg(test)]

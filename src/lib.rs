@@ -16,3 +16,4 @@ pub use core::foundation::FailureClass;
 pub use subsystems::android;
 pub use subsystems::execution;
 pub use subsystems::execution::runner;
+pub use subsystems::linux;

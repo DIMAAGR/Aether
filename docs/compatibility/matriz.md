@@ -43,4 +43,6 @@ BIN/LNX · Na AET-090, o stub da convenção TLV passou a ser a estratégia de p
 
 BIN · `DT_INIT_ARRAY` e `DT_FINI_ARRAY` com uma dependência folha. Ordem dos inicializadores, argumentos do processo, finalizadores em ordem inversa e liberação equivalentes ao Android 15. A dependência ausente é recusada sem inicialização. `DT_INIT`, `DT_FINI` e `DT_PREINIT_ARRAY` continuam recusados. [AET-068](../../tasks/068-ciclo-de-bibliotecas-elf.md)
 
+LNX · Memória anônima do convidado por syscalls Linux: `mmap` privado com e sem `MAP_FIXED`, `mprotect`, `munmap`, `mremap` para destino fixo e `prctl(PR_SET_VMA)`, com página de 16 KiB. Retorno, `errno` e proteção efetiva equivalentes ao Android 15 em quatro roteiros. RWX e execução acrescentada são negados com `EACCES`, como diferença registrada. Faltam a imagem do intérprete e o `mmap` de arquivo. [AET-015](../../tasks/015-contratos-linux-memoria.md#resultado-parcial)
+
 BIN/LNX · x18 do convidado não preservado. Código com ShadowCallStack diverge: `SIGSEGV` no Aether contra `42` no Android, numa comparação exploratória. A imagem de referência não contém código SCS. [AET-091](../../tasks/091-x18-e-shadow-call-stack.md)

@@ -1,0 +1,2 @@
+# Memória anônima gravável e executável. O Aether nega por W^X (AET-015).
+a mmap 0 16384 7 0x22 -1 0

@@ -66,3 +66,9 @@ entry_missing	AET-011	process-entry/build/missing	-	process	-	1 AETHER_PROBE=5	e
 entry_bionic	AET-012	process-entry/build/bionic-entry	-	process	-	1 AETHER_PROBE=5	conhecida	rejeitado~retorno:40@AET-012	retorno:40	nao	nao
 lifecycle_order	AET-068	elf-lifecycle/build/libaether_lifecycle.so	-	lifecycle	aether_lifecycle	-	equivalente	-	retorno:123	sim	nao	libaether_provider.so
 lifecycle_missing_library	AET-068	elf-lifecycle/build/libaether_lifecycle.so	-	lifecycle	aether_lifecycle	-	equivalente	-	rejeitado	nao	nao	ausente
+memory_bootstrap	AET-015	linux-memory/bootstrap.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+memory_fixed	AET-015	linux-memory/fixed.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+memory_errors	AET-015	linux-memory/errors.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+memory_wx_mmap	AET-015	linux-memory/wx_mmap.txt	-	linux-memory	-	-	conhecida	retorno:-13~retorno:0@AET-015	retorno:0	nao	sim
+memory_exec_mprotect	AET-015	linux-memory/exec_mprotect.txt	-	linux-memory	-	-	conhecida	retorno:-13~retorno:0@AET-015	retorno:0	nao	sim
+memory_remap	AET-015	linux-memory/remap.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao

@@ -1,0 +1,18 @@
+# Reserva e MAP_FIXED anônimo dentro dela, como na carga de bibliotecas.
+r mmap 0 65536 0 0x22 -1 0
+f mmap @r+16384 32768 3 0x32 -1 0      # MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS
+w escreve @r+16384
+v1 le @r+16384
+g mmap @r+16384 16384 3 0x32 -1 0      # substitui por páginas zeradas
+v2 le @r+16384
+h munmap @r+32768 16384                # buraco no meio
+p2 protecao @r+32768
+p3 protecao @r+49152
+x mprotect @r+16384 49152 1            # muda até o buraco e devolve ENOMEM
+p1 protecao @r+16384
+p3b protecao @r+49152
+y mprotect @r+32768 32768 1            # início não mapeado: nada muda
+p3c protecao @r+49152
+n nomeia @r 65536
+z munmap @r 65536
+pz protecao @r

@@ -1,0 +1,514 @@
+//! Operações de memória Linux AArch64 do bootstrap Bionic (AET-015).
+//!
+//! O convidado só enxerga os intervalos que criou por `mmap`. O resto do
+//! processo, inclusive o próprio Aether, aparece como não mapeado quando o host
+//! também não o mapeia. Quando o host mapeia, a operação fica fora do recorte:
+//! o worker para sem executá-la, em vez de devolver um erro inventado.
+//!
+//! Erros de argumento seguem a ordem das validações do Linux
+//! (`arch/arm64/kernel/sys.c`, `mm/mmap.c`, `mm/mprotect.c`, `mm/madvise.c`).
+//! `PROT_EXEC` em memória anônima é negado com `EACCES` para preservar W^X:
+//! é diferença registrada, porque o Android de referência aceita.
+use super::Pending;
+use crate::platform::memory::{Protection, anonymous};
+use std::ops::Range;
+
+/// Página que o Bionic recebe em `AT_PAGESZ` e que estas operações aplicam.
+pub const PAGE_SIZE: usize = 16384;
+
+pub(super) const MUNMAP: u64 = 215;
+pub(super) const MREMAP: u64 = 216;
+pub(super) const MMAP: u64 = 222;
+pub(super) const MPROTECT: u64 = 226;
+pub(super) const PRCTL: u64 = 167;
+
+const ENOMEM: i64 = 12;
+const EFAULT: i64 = 14;
+const EACCES: i64 = 13;
+const EINVAL: i64 = 22;
+
+const PROT_READ: u64 = 0x1;
+const PROT_WRITE: u64 = 0x2;
+const PROT_EXEC: u64 = 0x4;
+// PROT_SEM, PROT_BTI e PROT_MTE: válidos no arm64, fora do recorte.
+const PROT_ARM64: u64 = 0x8 | 0x10 | 0x20;
+const PROT_GROWSDOWN: u64 = 0x0100_0000;
+const PROT_GROWSUP: u64 = 0x0200_0000;
+
+const MAP_TYPE: u64 = 0x0f;
+const MAP_SHARED: u64 = 0x01;
+const MAP_PRIVATE: u64 = 0x02;
+const MAP_SHARED_VALIDATE: u64 = 0x03;
+const MAP_FIXED: u64 = 0x10;
+const MAP_ANONYMOUS: u64 = 0x20;
+const MAP_NORESERVE: u64 = 0x4000;
+
+const MREMAP_MAYMOVE: u64 = 0x1;
+const MREMAP_FIXED: u64 = 0x2;
+const MREMAP_DONTUNMAP: u64 = 0x4;
+
+const PR_SET_VMA: u64 = 0x5356_4d41;
+const PR_SET_VMA_ANON_NAME: u64 = 0;
+
+/// Intervalos anônimos criados pelo convidado: ordenados, disjuntos e
+/// alinhados à página. Só eles aceitam `mprotect`, `munmap` e `MAP_FIXED`.
+#[derive(Debug, Default)]
+pub(super) struct AddressSpace {
+    owned: Vec<Range<usize>>,
+}
+
+/// Parte de `range` fora do espaço do convidado.
+enum Outside {
+    /// Tudo pertence ao convidado.
+    Nothing,
+    /// Nenhum mapeamento do host toca a parte restante.
+    Unmapped,
+    /// O host mapeia parte do intervalo.
+    Host,
+}
+
+fn page_align(len: u64) -> Option<usize> {
+    usize::try_from(len)
+        .ok()?
+        .checked_next_multiple_of(PAGE_SIZE)
+}
+
+fn protection(prot: u64) -> Result<Protection, i64> {
+    if prot & PROT_EXEC != 0 {
+        return Err(-EACCES);
+    }
+    Ok(match prot & (PROT_READ | PROT_WRITE) {
+        0 => Protection::None,
+        PROT_READ => Protection::Read,
+        // Como no arm64, escrita implica leitura.
+        _ => Protection::ReadWrite,
+    })
+}
+
+fn host(error: std::io::Error) -> Pending {
+    eprintln!("linux: falha do host: {error}");
+    Pending("operação de memória recusada pelo host")
+}
+
+impl AddressSpace {
+    pub(super) const fn new() -> Self {
+        Self { owned: Vec::new() }
+    }
+
+    fn outside(&self, range: &Range<usize>) -> Result<Outside, Pending> {
+        let mut cursor = range.start;
+        let mut gaps = Vec::new();
+        for owned in &self.owned {
+            if owned.end <= cursor || owned.start >= range.end {
+                continue;
+            }
+            if owned.start > cursor {
+                gaps.push(cursor..owned.start);
+            }
+            cursor = cursor.max(owned.end);
+        }
+        if cursor < range.end {
+            gaps.push(cursor..range.end);
+        }
+        if gaps.is_empty() {
+            return Ok(Outside::Nothing);
+        }
+        for gap in gaps {
+            if !anonymous::is_free(gap.start, gap.len()).map_err(host)? {
+                return Ok(Outside::Host);
+            }
+        }
+        Ok(Outside::Unmapped)
+    }
+
+    fn remove(&mut self, range: &Range<usize>) {
+        let mut kept = Vec::with_capacity(self.owned.len() + 1);
+        for owned in self.owned.drain(..) {
+            if owned.end <= range.start || owned.start >= range.end {
+                kept.push(owned);
+                continue;
+            }
+            if owned.start < range.start {
+                kept.push(owned.start..range.start);
+            }
+            if owned.end > range.end {
+                kept.push(range.end..owned.end);
+            }
+        }
+        self.owned = kept;
+    }
+
+    fn insert(&mut self, range: Range<usize>) {
+        self.remove(&range);
+        let at = self.owned.partition_point(|r| r.start < range.start);
+        self.owned.insert(at, range);
+    }
+
+    pub(super) fn mmap(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
+        let [addr, len, prot, flags, _fd, offset] = args;
+        if offset % PAGE_SIZE as u64 != 0 || len == 0 {
+            return Ok(-EINVAL);
+        }
+        let Some(len) = page_align(len) else {
+            return Ok(-ENOMEM);
+        };
+        let fixed = flags & MAP_FIXED != 0;
+        if fixed && addr % PAGE_SIZE as u64 != 0 {
+            return Ok(-EINVAL);
+        }
+        if !matches!(
+            flags & MAP_TYPE,
+            MAP_SHARED | MAP_PRIVATE | MAP_SHARED_VALIDATE
+        ) {
+            return Ok(-EINVAL);
+        }
+        if flags & MAP_ANONYMOUS == 0 {
+            return Err(Pending("mmap de arquivo depende dos descritores"));
+        }
+        if flags & MAP_TYPE != MAP_PRIVATE
+            || flags & !(MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE) != 0
+            || prot & !(PROT_READ | PROT_WRITE | PROT_EXEC) != 0
+        {
+            return Err(Pending("mmap anônimo fora do recorte"));
+        }
+        let protection = match protection(prot) {
+            Ok(p) => p,
+            Err(errno) => return Ok(errno),
+        };
+        let at = if fixed {
+            let start = addr as usize;
+            let Some(end) = start.checked_add(len) else {
+                return Ok(-ENOMEM);
+            };
+            if !matches!(self.outside(&(start..end))?, Outside::Nothing) {
+                return Err(Pending("MAP_FIXED fora do espaço do convidado"));
+            }
+            Some(start)
+        } else {
+            None
+        };
+        // SAFETY: sem `at`, o mapeamento é novo; com `at`, o intervalo inteiro
+        // foi criado pelo convidado e só ele o usa.
+        let start = unsafe { anonymous::map(at, len, protection) }.map_err(host)?;
+        self.insert(start..start + len);
+        Ok(start as i64)
+    }
+
+    pub(super) fn mprotect(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
+        let [start, len, prot, ..] = args;
+        if prot & PROT_GROWSDOWN != 0 && prot & PROT_GROWSUP != 0 || start % PAGE_SIZE as u64 != 0 {
+            return Ok(-EINVAL);
+        }
+        if len == 0 {
+            return Ok(0);
+        }
+        let Some(range) = page_align(len).and_then(|len| {
+            let start = start as usize;
+            Some(start..start.checked_add(len)?)
+        }) else {
+            return Ok(-ENOMEM);
+        };
+        let valid = PROT_READ | PROT_WRITE | PROT_EXEC | PROT_ARM64;
+        if prot & !(valid | PROT_GROWSDOWN | PROT_GROWSUP) != 0 {
+            return Ok(-EINVAL);
+        }
+        if prot & (PROT_ARM64 | PROT_GROWSDOWN | PROT_GROWSUP) != 0 {
+            return Err(Pending("proteção arm64 fora do recorte"));
+        }
+        let (applied, result) = match self.outside(&range)? {
+            Outside::Nothing => (range.end, 0),
+            // Como no Linux, as páginas anteriores ao primeiro buraco mudam
+            // antes do ENOMEM; com o início não mapeado, nada muda.
+            Outside::Unmapped => (self.mapped_prefix(&range), -ENOMEM),
+            Outside::Host => return Err(Pending("mprotect fora do espaço do convidado")),
+        };
+        let protection = match protection(prot) {
+            Ok(p) => p,
+            Err(errno) => return Ok(errno),
+        };
+        if applied > range.start {
+            // SAFETY: o trecho foi criado pelo convidado e só ele o usa.
+            unsafe { anonymous::protect(range.start, applied - range.start, protection) }
+                .map_err(host)?;
+        }
+        Ok(result)
+    }
+
+    /// Fim do trecho contínuo do convidado que começa em `range.start`.
+    fn mapped_prefix(&self, range: &Range<usize>) -> usize {
+        let mut end = range.start;
+        for owned in &self.owned {
+            if owned.start <= end && owned.end > end {
+                end = owned.end.min(range.end);
+            }
+        }
+        end
+    }
+
+    pub(super) fn munmap(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
+        let [start, len, ..] = args;
+        if start % PAGE_SIZE as u64 != 0 {
+            return Ok(-EINVAL);
+        }
+        let Some(range) = page_align(len).filter(|&len| len != 0).and_then(|len| {
+            let start = start as usize;
+            Some(start..start.checked_add(len)?)
+        }) else {
+            return Ok(-EINVAL);
+        };
+        if matches!(self.outside(&range)?, Outside::Host) {
+            return Err(Pending("munmap fora do espaço do convidado"));
+        }
+        let owned: Vec<_> = self
+            .owned
+            .iter()
+            .filter(|r| r.start < range.end && r.end > range.start)
+            .map(|r| r.start.max(range.start)..r.end.min(range.end))
+            .collect();
+        for piece in owned {
+            // SAFETY: trecho criado pelo convidado; deixa de ser dele abaixo.
+            unsafe { anonymous::unmap(piece.start, piece.len()) }.map_err(host)?;
+            self.remove(&piece);
+        }
+        Ok(0)
+    }
+
+    /// Recorte do linker: mover páginas sem mudar o tamanho, com
+    /// `MREMAP_MAYMOVE | MREMAP_FIXED`, entre intervalos do convidado. O kernel
+    /// de referência (6.6) confere a origem antes de desfazer o destino.
+    pub(super) fn mremap(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
+        let [old, old_len, new_len, flags, new, _] = args;
+        if flags & !(MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP) != 0
+            || flags & MREMAP_FIXED != 0 && flags & MREMAP_MAYMOVE == 0
+            || flags & MREMAP_DONTUNMAP != 0 && (flags & MREMAP_MAYMOVE == 0 || old_len != new_len)
+            || old % PAGE_SIZE as u64 != 0
+        {
+            return Ok(-EINVAL);
+        }
+        let (Some(old_len), Some(len)) = (page_align(old_len), page_align(new_len)) else {
+            return Ok(-EINVAL);
+        };
+        if len == 0 {
+            return Ok(-EINVAL);
+        }
+        if flags != MREMAP_MAYMOVE | MREMAP_FIXED || old_len != len {
+            return Err(Pending("mremap fora do recorte"));
+        }
+        let range = |start: u64| Some(start as usize..(start as usize).checked_add(len)?);
+        let (Some(from), Some(to)) = (range(old), range(new)) else {
+            return Ok(-EINVAL);
+        };
+        if new % PAGE_SIZE as u64 != 0 || from.start < to.end && to.start < from.end {
+            return Ok(-EINVAL);
+        }
+        match self.outside(&from)? {
+            Outside::Nothing => {}
+            Outside::Unmapped => return Ok(-EFAULT),
+            Outside::Host => return Err(Pending("mremap fora do espaço do convidado")),
+        }
+        if !matches!(self.outside(&to)?, Outside::Nothing) {
+            return Err(Pending("destino de mremap fora do espaço do convidado"));
+        }
+        // SAFETY: origem e destino foram criados pelo convidado e não se
+        // sobrepõem; só ele os usa.
+        unsafe { anonymous::move_pages(from.start, to.start, len) }.map_err(host)?;
+        self.remove(&from);
+        self.insert(to);
+        Ok(new as i64)
+    }
+
+    /// `prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, …)`. O Darwin não nomeia
+    /// regiões anônimas: o nome não é lido nem guardado.
+    pub(super) fn name(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
+        let [option, kind, start, len, ..] = args;
+        if option != PR_SET_VMA || kind != PR_SET_VMA_ANON_NAME {
+            return Err(Pending("prctl fora do recorte"));
+        }
+        if start % PAGE_SIZE as u64 != 0 {
+            return Ok(-EINVAL);
+        }
+        let Some(range) = page_align(len).and_then(|len| {
+            let start = start as usize;
+            Some(start..start.checked_add(len)?)
+        }) else {
+            return Ok(-EINVAL);
+        };
+        if range.is_empty() {
+            return Ok(0);
+        }
+        match self.outside(&range)? {
+            Outside::Nothing => Ok(0),
+            Outside::Unmapped => Ok(-ENOMEM),
+            // O Linux responde EBADF a regiões de arquivo, que o convidado ainda
+            // não cria; mapeamentos do host ficam fora do recorte.
+            Outside::Host => Err(Pending("prctl fora do espaço do convidado")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RW: u64 = PROT_READ | PROT_WRITE;
+    const ANON: u64 = MAP_PRIVATE | MAP_ANONYMOUS;
+
+    fn call(
+        op: fn(&mut AddressSpace, [u64; 6]) -> Result<i64, Pending>,
+        s: &mut AddressSpace,
+        a: &[u64],
+    ) -> i64 {
+        let mut args = [0; 6];
+        args[..a.len()].copy_from_slice(a);
+        op(s, args).unwrap()
+    }
+
+    #[test]
+    fn guest_ranges_track_mapping_protection_and_release() {
+        let mut s = AddressSpace::new();
+        let p = PAGE_SIZE as u64;
+        let a = call(
+            AddressSpace::mmap,
+            &mut s,
+            &[0, 3 * p, 0, ANON, u64::MAX, 0],
+        );
+        assert!(a > 0 && a as u64 % p == 0);
+        let a = a as u64;
+        assert_eq!(call(AddressSpace::mprotect, &mut s, &[a + p, p, RW]), 0);
+        assert_eq!(
+            call(
+                AddressSpace::mmap,
+                &mut s,
+                &[a + p, 1, PROT_READ, ANON | MAP_FIXED, u64::MAX, 0]
+            ),
+            (a + p) as i64
+        );
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[a + p, p]), 0);
+        assert_eq!(
+            s.owned,
+            [
+                a as usize..(a + p) as usize,
+                (a + 2 * p) as usize..(a + 3 * p) as usize
+            ]
+        );
+        assert_eq!(
+            call(AddressSpace::mprotect, &mut s, &[a, 2 * p, PROT_READ]),
+            -ENOMEM
+        );
+        let observed = |at: u64| {
+            crate::platform::memory::protection_at(at as usize)
+                .unwrap()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(observed(a), "r--");
+        assert_eq!(
+            call(AddressSpace::mprotect, &mut s, &[a + p, 2 * p, 0]),
+            -ENOMEM
+        );
+        assert_eq!(observed(a + 2 * p), "---");
+        assert_eq!(call(AddressSpace::name, &mut s, &[PR_SET_VMA, 0, a, 1]), 0);
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[a, 3 * p]), 0);
+        assert!(s.owned.is_empty());
+    }
+
+    #[test]
+    fn linux_argument_errors_come_before_the_profile() {
+        let mut s = AddressSpace::new();
+        let p = PAGE_SIZE as u64;
+        assert_eq!(
+            call(AddressSpace::mmap, &mut s, &[0, 0, RW, ANON, u64::MAX, 0]),
+            -EINVAL
+        );
+        assert_eq!(
+            call(
+                AddressSpace::mmap,
+                &mut s,
+                &[0, p, RW, MAP_ANONYMOUS, u64::MAX, 0]
+            ),
+            -EINVAL
+        );
+        assert_eq!(
+            call(AddressSpace::mmap, &mut s, &[0, p, RW, ANON, u64::MAX, 1]),
+            -EINVAL
+        );
+        assert_eq!(
+            call(
+                AddressSpace::mmap,
+                &mut s,
+                &[1, p, RW, ANON | MAP_FIXED, u64::MAX, 0]
+            ),
+            -EINVAL
+        );
+        assert_eq!(call(AddressSpace::mprotect, &mut s, &[1, p, RW]), -EINVAL);
+        assert_eq!(call(AddressSpace::mprotect, &mut s, &[p, 0, 0x40]), 0);
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[1, p]), -EINVAL);
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[p, 0]), -EINVAL);
+        assert_eq!(
+            call(
+                AddressSpace::mmap,
+                &mut s,
+                &[0, p, RW | PROT_EXEC, ANON, u64::MAX, 0]
+            ),
+            -EACCES
+        );
+        assert!(s.owned.is_empty());
+    }
+
+    #[test]
+    fn mremap_moves_guest_pages_and_checks_the_source_first() {
+        let mut s = AddressSpace::new();
+        let p = PAGE_SIZE as u64;
+        let fixed = MREMAP_MAYMOVE | MREMAP_FIXED;
+        let r = call(
+            AddressSpace::mmap,
+            &mut s,
+            &[0, 4 * p, 0, ANON, u64::MAX, 0],
+        ) as u64;
+        let a = call(AddressSpace::mmap, &mut s, &[0, p, RW, ANON, u64::MAX, 0]) as u64;
+        assert_eq!(
+            call(AddressSpace::mremap, &mut s, &[a, p, p, fixed, r + p]),
+            (r + p) as i64
+        );
+        assert_eq!(
+            call(AddressSpace::mremap, &mut s, &[a, p, p, fixed, r]),
+            -EFAULT
+        );
+        assert_eq!(
+            call(
+                AddressSpace::mremap,
+                &mut s,
+                &[r, p, p, MREMAP_FIXED, r + p]
+            ),
+            -EINVAL
+        );
+        assert_eq!(
+            call(
+                AddressSpace::mremap,
+                &mut s,
+                &[r, 2 * p, 2 * p, fixed, r + p]
+            ),
+            -EINVAL
+        );
+        assert!(s.mremap([r, p, 2 * p, fixed, r + 2 * p, 0]).is_err());
+        assert_eq!(
+            s.owned.iter().map(|r| r.len()).sum::<usize>(),
+            4 * PAGE_SIZE
+        );
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[r, 4 * p]), 0);
+        assert!(s.owned.is_empty());
+    }
+
+    #[test]
+    fn host_memory_is_outside_the_guest() {
+        let mut s = AddressSpace::new();
+        let host = vec![0u8; 4 * PAGE_SIZE];
+        let at = (host.as_ptr() as u64).next_multiple_of(PAGE_SIZE as u64);
+        let p = PAGE_SIZE as u64;
+        assert!(s.munmap([at, p, 0, 0, 0, 0]).is_err());
+        assert!(s.mprotect([at, p, PROT_READ, 0, 0, 0]).is_err());
+        assert!(s.mmap([at, p, RW, ANON | MAP_FIXED, u64::MAX, 0]).is_err());
+        assert!(s.mmap([0, p, RW, MAP_PRIVATE, 3, 0]).is_err());
+        assert_eq!(host[PAGE_SIZE], 0);
+    }
+}

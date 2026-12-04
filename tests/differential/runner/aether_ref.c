@@ -10,6 +10,7 @@
  *   aether-ref abi-probe <biblioteca> <símbolo> <nove inteiros>
  *   aether-ref probe <biblioteca>                    int32_t aether_probe(void)
  *   aether-ref lifecycle <biblioteca> <símbolo>      int64_t f(int64_t (*)(int64_t))
+ *   aether-ref linux-memory <roteiro>                syscalls de memória (AET-015)
  *
  * Como no Aether, a carga e a chamada acontecem num processo filho, e o pai
  * relata a saída ou o sinal. Códigos de saída: 0 sucesso, 2 uso, 3 entrada
@@ -24,6 +25,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -205,6 +209,143 @@ static int64_t finalizer(int64_t step) {
     return step;
 }
 
+/*
+ * Roteiro de memória (AET-015): as mesmas syscalls cruas que o convidado faz,
+ * no formato de tests/fixtures/linux-memory/README.md. Todos os passos rodam
+ * antes da primeira linha impressa, como no lado Mac.
+ */
+enum { MAX_STEPS = 64, LINE = 96 };
+
+static int memory_value(const char *token, char labels[][16], const uint64_t *values, int count,
+                        uint64_t *out) {
+    char *end;
+    if (token[0] == '@') {
+        char name[16];
+        const char *plus = strchr(token, '+');
+        size_t len = plus ? (size_t)(plus - token - 1) : strlen(token + 1);
+        if (len >= sizeof(name)) return -1;
+        memcpy(name, token + 1, len);
+        name[len] = '\0';
+        for (int i = 0; i < count; i++) {
+            if (strcmp(labels[i], name) == 0) {
+                uint64_t offset = plus ? strtoull(plus + 1, &end, 0) : 0;
+                if (plus && *end) return -1;
+                *out = values[i] + offset;
+                return 0;
+            }
+        }
+        return -1;
+    }
+    *out = token[0] == '-' ? (uint64_t)strtoll(token, &end, 0) : strtoull(token, &end, 0);
+    return *end ? -1 : 0;
+}
+
+static void memory_protection(uint64_t address, char *out, size_t size) {
+    snprintf(out, size, "protecao ausente");
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps) return;
+    char line[512];
+    while (fgets(line, sizeof(line), maps)) {
+        unsigned long start, end;
+        char perms[5];
+        if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) == 3 && address >= start &&
+            address < end) {
+            snprintf(out, size, "protecao %.3s", perms);
+            break;
+        }
+    }
+    fclose(maps);
+}
+
+static int memory_script(const char *path) {
+    static char labels[MAX_STEPS][16];
+    static uint64_t values[MAX_STEPS];
+    static char lines[MAX_STEPS][LINE];
+    char text[256];
+    int count = 0;
+    long last = 0;
+    FILE *script = fopen(path, "r");
+    if (!script) {
+        printf("erro: roteiro: %s\n", strerror(errno));
+        return HOST;
+    }
+    while (fgets(text, sizeof(text), script)) {
+        char *comment = strchr(text, '#');
+        if (comment) *comment = '\0';
+        char *tokens[9];
+        int n = 0;
+        for (char *t = strtok(text, " \t\n"); t && n < 9; t = strtok(NULL, " \t\n")) tokens[n++] = t;
+        if (n == 0) continue;
+        if (n < 2 || count == MAX_STEPS || strlen(tokens[0]) >= sizeof(labels[0])) {
+            printf("erro: passo inválido\n");
+            return HOST;
+        }
+        uint64_t a[6] = {0};
+        for (int i = 2; i < n; i++) {
+            if (i - 2 >= 6 || memory_value(tokens[i], labels, values, count, &a[i - 2]) != 0) {
+                printf("erro: valor inválido: %s\n", tokens[i]);
+                return HOST;
+            }
+        }
+        const char *op = tokens[1];
+        int args = n - 2;
+        char *out = lines[count];
+        long r;
+        snprintf(labels[count], sizeof(labels[0]), "%s", tokens[0]);
+        values[count] = 0;
+        if (strcmp(op, "pagina") == 0 && args == 0) {
+            snprintf(out, LINE, "pagina %ld", sysconf(_SC_PAGESIZE));
+        } else if (strcmp(op, "mmap") == 0 && args == 6) {
+            r = syscall(__NR_mmap, a[0], a[1], a[2], a[3], a[4], a[5]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) {
+                snprintf(out, LINE, "mmap erro %d", errno);
+            } else {
+                values[count] = (uint64_t)r;
+                int fixed = (a[3] & MAP_FIXED) != 0;
+                if ((uint64_t)r % (uint64_t)sysconf(_SC_PAGESIZE) != 0 || (fixed && (uint64_t)r != a[0]))
+                    snprintf(out, LINE, "mmap endereco inesperado %#lx", r);
+                else
+                    snprintf(out, LINE, fixed ? "mmap endereco fixo" : "mmap endereco");
+            }
+        } else if ((strcmp(op, "mprotect") == 0 && args == 3) || (strcmp(op, "munmap") == 0 && args == 2)) {
+            r = op[1] == 'u' ? syscall(__NR_munmap, a[0], a[1]) : syscall(__NR_mprotect, a[0], a[1], a[2]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
+            else snprintf(out, LINE, "%s %ld", op, r);
+        } else if (strcmp(op, "mremap") == 0 && args == 5) {
+            r = syscall(__NR_mremap, a[0], a[1], a[2], a[3], a[4]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "mremap erro %d", errno);
+            else {
+                values[count] = (uint64_t)r;
+                snprintf(out, LINE, (a[3] & MREMAP_FIXED) && (uint64_t)r == a[4] ? "mremap endereco fixo"
+                                                                                : "mremap endereco");
+            }
+        } else if (strcmp(op, "nomeia") == 0 && args == 2) {
+            r = syscall(__NR_prctl, PR_SET_VMA, PR_SET_VMA_ANON_NAME, a[0], a[1], "aether");
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "nomeia erro %d", errno);
+            else snprintf(out, LINE, "nomeia %ld", r);
+        } else if (strcmp(op, "protecao") == 0 && args == 1) {
+            memory_protection(a[0], out, LINE);
+        } else if (strcmp(op, "escreve") == 0 && args == 1) {
+            *(volatile uint8_t *)(uintptr_t)a[0] = 0x5a;
+            snprintf(out, LINE, "escreve ok");
+        } else if (strcmp(op, "le") == 0 && args == 1) {
+            snprintf(out, LINE, "le %u", *(volatile uint8_t *)(uintptr_t)a[0]);
+        } else {
+            printf("erro: passo inválido: %s\n", op);
+            return HOST;
+        }
+        count++;
+    }
+    fclose(script);
+    for (int i = 0; i < count; i++) printf("memoria: %s %s\n", labels[i], lines[i]);
+    printf("retorno: %ld\n", last);
+    return OK;
+}
+
 static int child(enum call_mode mode, const char *path, const char *symbol, int argc, char **args) {
     void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
@@ -317,8 +458,9 @@ int main(int argc, char **argv) {
     int call = argc >= 4 && argc <= 6 && strcmp(argv[1], "call") == 0;
     int abi = argc == 13 && strcmp(argv[1], "abi-probe") == 0;
     int lifecycle = argc == 4 && strcmp(argv[1], "lifecycle") == 0;
-    if (!process && !probe && !call && !abi && !lifecycle) {
-        fprintf(stderr, "uso: aether-ref call <biblioteca> <símbolo> [a [b]] | probe <biblioteca> | abi-probe <biblioteca> <símbolo> <nove inteiros> | lifecycle <biblioteca> <símbolo>\n");
+    int memory = argc == 3 && strcmp(argv[1], "linux-memory") == 0;
+    if (!process && !probe && !call && !abi && !lifecycle && !memory) {
+        fprintf(stderr, "uso: aether-ref call <biblioteca> <símbolo> [a [b]] | probe <biblioteca> | abi-probe <biblioteca> <símbolo> <nove inteiros> | lifecycle <biblioteca> <símbolo> | linux-memory <roteiro>\n");
         return USAGE;
     }
     printf("página: %ld\n", sysconf(_SC_PAGESIZE));
@@ -339,7 +481,8 @@ int main(int argc, char **argv) {
             // 253 é reservado ao execve; as fixtures retornam 0..208.
             _exit(error == ENOENT ? 253 : 254);
         }
-        int code = probe ? child(NATIVE_PROBE, argv[2], "aether_probe", 0, NULL)
+        int code = memory ? memory_script(argv[2])
+                 : probe ? child(NATIVE_PROBE, argv[2], "aether_probe", 0, NULL)
                          : lifecycle ? child(LIFECYCLE, argv[2], argv[3], 0, NULL)
                          : child(abi ? ABI_PROBE : CALL_INTEGERS, argv[2], argv[3], argc - 4, argv + 4);
         fflush(stdout);

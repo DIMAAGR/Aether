@@ -1,0 +1,17 @@
+# Erros de argumento: alinhamento, tamanho, tipo e proteção (AET-015).
+e1 mmap 0 0 3 0x22 -1 0                # tamanho zero
+e2 mmap 0 16384 3 0x20 -1 0            # sem MAP_PRIVATE nem MAP_SHARED
+e3 mmap 0 16384 3 0x22 -1 4096         # offset fora da página de 16 KiB
+e4 mmap 0x10001 16384 3 0x32 -1 0      # MAP_FIXED desalinhado
+a mmap 0 32768 3 0x22 -1 0
+e5 mprotect @a+1 16384 1               # endereço desalinhado
+e6 mprotect @a 0 0x40                  # tamanho zero vence a proteção inválida
+e7 mprotect @a 16384 0x40              # bit de proteção desconhecido
+e8 munmap @a+1 16384
+e9 munmap @a 0
+u munmap @a+16384 16384
+e10 mprotect @a+16384 16384 1          # página não mapeada
+e11 munmap @a+16384 16384              # liberar de novo não é erro
+e12 nomeia @a+1 16384
+pa protecao @a
+z munmap @a 16384

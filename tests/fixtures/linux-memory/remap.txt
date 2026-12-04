@@ -1,0 +1,19 @@
+# Movimento de páginas para a reserva da sombra CFI do linker (AET-015).
+r mmap 0 2147483647 0 0x4022 -1 0      # PROT_NONE|MAP_NORESERVE de 2 GiB
+s mmap 0 16384 3 0x22 -1 0
+w escreve @s
+t mprotect @s 16384 1
+m mremap @s 16384 16384 3 @r+0x40000000    # MREMAP_MAYMOVE|MREMAP_FIXED
+pm protecao @r+0x40000000
+vm le @r+0x40000000
+ps protecao @s
+pv protecao @r+0x40004000
+e1 mremap @r+1 16384 16384 3 @r        # origem desalinhada
+e2 mremap @m 16384 16384 2 @r          # MREMAP_FIXED sem MREMAP_MAYMOVE
+e3 mremap @m 16384 16384 3 @r+0x40002000   # sobreposição
+e4 mremap @m 16384 16384 3 @r+1        # destino desalinhado
+pm2 protecao @r+0x40000000
+d mmap @r 16384 3 0x32 -1 0            # destino que o erro da origem expõe
+e5 mremap @s 16384 16384 3 @d          # origem já movida
+pd protecao @d
+z munmap @r 2147483648

@@ -1,0 +1,221 @@
+//! Mapeamentos anônimos de dados para o espaço de endereços que o convidado
+//! administra por syscalls Linux (AET-015). Nenhum deles executa: a fronteira
+//! recusa `ReadExecute`, e o tipo [`Protection`] não tem variante RWX.
+//!
+//! O chamador é dono dos intervalos. Esta fronteira só aplica a operação e
+//! devolve o erro do kernel.
+
+use super::{Protection, page_size, regions};
+use std::io;
+
+fn native(protection: Protection) -> io::Result<libc::c_int> {
+    match protection {
+        Protection::ReadExecute => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "memória anônima do convidado não executa",
+        )),
+        p => Ok(p.to_native()),
+    }
+}
+
+fn check(at: usize, len: usize) -> io::Result<()> {
+    let page = page_size();
+    if len == 0 || at % page != 0 || len % page != 0 || at.checked_add(len).is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "intervalo anônimo não alinhado à página",
+        ));
+    }
+    Ok(())
+}
+
+/// Mapeia `len` bytes anônimos, privados e zerados. Sem `at`, o kernel escolhe
+/// o endereço.
+///
+/// # Safety
+/// Com `at`, o intervalo `[at, at + len)` pertence ao chamador e não guarda
+/// dados de mais ninguém: `MAP_FIXED` substitui o que estiver ali.
+pub(crate) unsafe fn map(
+    at: Option<usize>,
+    len: usize,
+    protection: Protection,
+) -> io::Result<usize> {
+    check(at.unwrap_or(0), len)?;
+    let fixed = if at.is_some() { libc::MAP_FIXED } else { 0 };
+    // SAFETY: sem `at`, cria um mapeamento novo; com `at`, o contrato acima
+    // garante que o intervalo substituído é do chamador.
+    let ptr = unsafe {
+        libc::mmap(
+            at.unwrap_or(0) as *mut libc::c_void,
+            len,
+            native(protection)?,
+            libc::MAP_PRIVATE | libc::MAP_ANON | fixed,
+            -1,
+            0,
+        )
+    };
+    if ptr == libc::MAP_FAILED {
+        return Err(io::Error::last_os_error());
+    }
+    let address = ptr as usize;
+    if at.is_some_and(|at| at != address) || address % page_size() != 0 {
+        return Err(io::Error::other("mmap devolveu um endereço fora do pedido"));
+    }
+    Ok(address)
+}
+
+/// Aplica `protection` às páginas `[at, at + len)`.
+///
+/// # Safety
+/// O intervalo pertence ao chamador. Nenhuma referência Rust aponta para ele.
+pub(crate) unsafe fn protect(at: usize, len: usize, protection: Protection) -> io::Result<()> {
+    check(at, len)?;
+    // SAFETY: intervalo alinhado e do chamador, pelo contrato acima.
+    if unsafe { libc::mprotect(at as *mut libc::c_void, len, native(protection)?) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Devolve as páginas `[at, at + len)` ao kernel.
+///
+/// # Safety
+/// O intervalo pertence ao chamador e ninguém o usa depois da chamada.
+pub(crate) unsafe fn unmap(at: usize, len: usize) -> io::Result<()> {
+    check(at, len)?;
+    // SAFETY: intervalo alinhado e do chamador, pelo contrato acima.
+    if unsafe { libc::munmap(at as *mut libc::c_void, len) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Move as páginas `[from, from + len)` para `[to, to + len)`, com conteúdo e
+/// proteção, e deixa a origem sem mapeamento, como `mremap` no Linux.
+///
+/// # Safety
+/// Os dois intervalos pertencem ao chamador e não se sobrepõem. Nenhuma
+/// referência Rust aponta para eles; o destino é substituído.
+pub(crate) unsafe fn move_pages(from: usize, to: usize, len: usize) -> io::Result<()> {
+    check(from, len)?;
+    check(to, len)?;
+    if from < to + len && to < from + len {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "origem e destino sobrepostos",
+        ));
+    }
+    let mut target = to as u64;
+    let (mut current, mut maximum) = (0, 0);
+    // SAFETY: os ponteiros de saída são locais válidos. Sem cópia, o destino
+    // passa a referenciar os objetos de memória da origem; `VM_FLAGS_OVERWRITE`
+    // substitui apenas o intervalo do chamador, pelo contrato acima.
+    let kr = unsafe {
+        mach_vm_remap(
+            mach_task_self_,
+            &mut target,
+            len as u64,
+            0,
+            VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
+            mach_task_self_,
+            from as u64,
+            0,
+            &mut current,
+            &mut maximum,
+            VM_INHERIT_COPY,
+        )
+    };
+    if kr != 0 {
+        return Err(io::Error::other(format!("mach_vm_remap falhou: {kr}")));
+    }
+    if target != to as u64 || current & libc::PROT_EXEC != 0 {
+        return Err(io::Error::other(
+            "mach_vm_remap fora do destino ou executável",
+        ));
+    }
+    // SAFETY: a origem é do chamador; o destino já guarda as páginas.
+    unsafe { unmap(from, len) }
+}
+
+/// Indica se nenhum mapeamento do host toca `[at, at + len)`.
+pub(crate) fn is_free(at: usize, len: usize) -> io::Result<bool> {
+    check(at, len)?;
+    Ok(regions::query(at, len)?.is_empty())
+}
+
+// <mach/vm_statistics.h> e <mach/vm_inherit.h>.
+const VM_FLAGS_FIXED: libc::c_int = 0x0000;
+const VM_FLAGS_OVERWRITE: libc::c_int = 0x4000;
+const VM_INHERIT_COPY: libc::c_uint = 1;
+
+unsafe extern "C" {
+    // <mach/mach_init.h>: `mach_task_self()` é um macro que lê esta porta.
+    static mach_task_self_: libc::mach_port_t;
+
+    // <mach/mach_vm.h>
+    fn mach_vm_remap(
+        target_task: libc::mach_port_t,
+        target_address: *mut u64,
+        size: u64,
+        mask: u64,
+        flags: libc::c_int,
+        src_task: libc::mach_port_t,
+        src_address: u64,
+        copy: libc::c_int,
+        cur_protection: *mut libc::c_int,
+        max_protection: *mut libc::c_int,
+        inheritance: libc::c_uint,
+    ) -> libc::c_int;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_map_replaces_with_zeroed_pages_and_never_executes() {
+        let page = page_size();
+        // SAFETY: mapeamentos novos deste teste, liberados no fim.
+        unsafe {
+            let at = map(None, 2 * page, Protection::ReadWrite).unwrap();
+            (at as *mut u8).write(0x5a);
+            assert_eq!(map(Some(at), page, Protection::Read).unwrap(), at);
+            assert_eq!((at as *const u8).read(), 0);
+            let error = protect(at, page, Protection::ReadExecute).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+            assert!(!super::super::protection_at(at).unwrap().unwrap().execute);
+            unmap(at, 2 * page).unwrap();
+            assert!(is_free(at, 2 * page).unwrap());
+        }
+    }
+
+    #[test]
+    fn moved_pages_keep_content_and_protection() {
+        let page = page_size();
+        // SAFETY: mapeamentos novos deste teste, liberados no fim.
+        unsafe {
+            let from = map(None, page, Protection::ReadWrite).unwrap();
+            let to = map(None, 2 * page, Protection::None).unwrap();
+            (from as *mut u8).write(0x5a);
+            protect(from, page, Protection::Read).unwrap();
+            move_pages(from, to + page, page).unwrap();
+            assert!(is_free(from, page).unwrap());
+            assert_eq!(((to + page) as *const u8).read(), 0x5a);
+            let moved = super::super::protection_at(to + page).unwrap().unwrap();
+            assert_eq!(moved.to_string(), "r--");
+            assert!(move_pages(to, to, page).is_err());
+            unmap(to, 2 * page).unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_unaligned_ranges_before_the_kernel() {
+        let page = page_size();
+        // SAFETY: as chamadas falham na validação, sem tocar memória.
+        unsafe {
+            assert!(map(Some(1), page, Protection::Read).is_err());
+            assert!(protect(page, 1, Protection::Read).is_err());
+            assert!(unmap(page + 1, page).is_err());
+        }
+    }
+}
