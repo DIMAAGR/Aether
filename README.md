@@ -95,6 +95,7 @@ Performance advantages over existing Android solutions will only be claimed when
 | Memory protection and W^X | ✅ Working |
 | Relative relocations and RELRO | ✅ Working |
 | ELF symbol resolution | 🟡 Initial support |
+| Library initializers and finalizers | 🟡 Initial support |
 | Android–Darwin ABI adaptation | 🟡 Initial support |
 | Android thread-local storage | 🟡 Initial support |
 | Original Bionic linker bootstrap | 🚧 In development |
@@ -373,7 +374,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | Milestone | Goal | Status |
 | :--- | :--- | :--- |
 | M00 | Native Execution | ✅ Complete |
-| M01 | Native Compatibility | 🚧 In progress |
+| M01 | Native Compatibility | ✅ Complete |
 | M02 | System Compatibility | 🚧 In progress |
 | M03 | Managed Runtime | 📋 Planned |
 | M04 | JNI Integration | 📋 Planned |

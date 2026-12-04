@@ -64,3 +64,5 @@ entry_arg2	AET-011	process-entry/build/entry	-	process	-	2 AETHER_PROBE=5	equiva
 entry_env7	AET-011	process-entry/build/entry	-	process	-	1 AETHER_PROBE=7	equivalente	-	retorno:42	sim	nao
 entry_missing	AET-011	process-entry/build/missing	-	process	-	1 AETHER_PROBE=5	equivalente	-	rejeitado	nao	nao
 entry_bionic	AET-012	process-entry/build/bionic-entry	-	process	-	1 AETHER_PROBE=5	conhecida	rejeitado~retorno:40@AET-012	retorno:40	nao	nao
+lifecycle_order	AET-068	elf-lifecycle/build/libaether_lifecycle.so	-	lifecycle	aether_lifecycle	-	equivalente	-	retorno:123	sim	nao	libaether_provider.so
+lifecycle_missing_library	AET-068	elf-lifecycle/build/libaether_lifecycle.so	-	lifecycle	aether_lifecycle	-	equivalente	-	rejeitado	nao	nao	ausente

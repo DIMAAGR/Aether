@@ -9,6 +9,7 @@
  *   aether-ref call <biblioteca> <símbolo> [a [b]]   int64_t f(int64_t...)
  *   aether-ref abi-probe <biblioteca> <símbolo> <nove inteiros>
  *   aether-ref probe <biblioteca>                    int32_t aether_probe(void)
+ *   aether-ref lifecycle <biblioteca> <símbolo>      int64_t f(int64_t (*)(int64_t))
  *
  * Como no Aether, a carga e a chamada acontecem num processo filho, e o pai
  * relata a saída ou o sinal. Códigos de saída: 0 sucesso, 2 uso, 3 entrada
@@ -186,7 +187,7 @@ static void print_stack(void) {
     fclose(maps);
 }
 
-enum call_mode { CALL_INTEGERS, NATIVE_PROBE, ABI_PROBE };
+enum call_mode { CALL_INTEGERS, NATIVE_PROBE, ABI_PROBE, LIFECYCLE };
 
 typedef int64_t (*abi_callback)(int64_t);
 typedef int16_t (*mixed_function)(int8_t, uint16_t, int64_t, int64_t, int64_t,
@@ -196,6 +197,12 @@ static int64_t measured_callback(int64_t value) {
     int64_t result = (int64_t)(2 * (uint64_t)value + 3);
     printf("abi: callback(%" PRId64 ") = %" PRId64 "\n", value, result);
     return result;
+}
+
+/* Chamado pelos finalizadores do convidado durante o dlclose. */
+static int64_t finalizer(int64_t step) {
+    printf("ciclo: finalizador %" PRId64 "\n", step);
+    return step;
 }
 
 static int child(enum call_mode mode, const char *path, const char *symbol, int argc, char **args) {
@@ -225,9 +232,12 @@ static int child(enum call_mode mode, const char *path, const char *symbol, int 
     }
     printf(wx ? "W^X: região gravável e executável\n" : "W^X: nenhuma região gravável e executável\n");
     struct lookup provider = {0};
-    if (strcmp(symbol, "aether_import") == 0) {
+    /* Símbolo do provedor irmão, quando o caso declara um. */
+    const char *provided = strcmp(symbol, "aether_import") == 0 ? "aether_scale"
+                         : mode == LIFECYCLE ? "aether_lifecycle_record" : NULL;
+    if (provided) {
         Dl_info info;
-        void *scale = dlsym(handle, "aether_scale");
+        void *scale = dlsym(handle, provided);
         if (!scale || !dladdr(scale, &info)) return HOST;
         provider.path = info.dli_fname;
         const char *basename = strrchr(provider.path, '/');
@@ -272,6 +282,8 @@ static int child(enum call_mode mode, const char *path, const char *symbol, int 
             values[8] < 0 || values[8] > UINT16_MAX) return USAGE;
         result = ((mixed_function)function)(values[0], values[1], values[2], values[3],
                 values[4], values[5], values[6], measured_callback, values[7], values[8]);
+    } else if (mode == LIFECYCLE) {
+        result = ((int64_t(*)(abi_callback))function)(finalizer);
     } else if (mode == NATIVE_PROBE) {
         result = ((int32_t(*)(void))function)();
     } else if (argc == 0) {
@@ -304,8 +316,9 @@ int main(int argc, char **argv) {
     int probe = argc == 3 && strcmp(argv[1], "probe") == 0;
     int call = argc >= 4 && argc <= 6 && strcmp(argv[1], "call") == 0;
     int abi = argc == 13 && strcmp(argv[1], "abi-probe") == 0;
-    if (!process && !probe && !call && !abi) {
-        fprintf(stderr, "uso: aether-ref call <biblioteca> <símbolo> [a [b]] | probe <biblioteca> | abi-probe <biblioteca> <símbolo> <nove inteiros>\n");
+    int lifecycle = argc == 4 && strcmp(argv[1], "lifecycle") == 0;
+    if (!process && !probe && !call && !abi && !lifecycle) {
+        fprintf(stderr, "uso: aether-ref call <biblioteca> <símbolo> [a [b]] | probe <biblioteca> | abi-probe <biblioteca> <símbolo> <nove inteiros> | lifecycle <biblioteca> <símbolo>\n");
         return USAGE;
     }
     printf("página: %ld\n", sysconf(_SC_PAGESIZE));
@@ -327,6 +340,7 @@ int main(int argc, char **argv) {
             _exit(error == ENOENT ? 253 : 254);
         }
         int code = probe ? child(NATIVE_PROBE, argv[2], "aether_probe", 0, NULL)
+                         : lifecycle ? child(LIFECYCLE, argv[2], argv[3], 0, NULL)
                          : child(abi ? ABI_PROBE : CALL_INTEGERS, argv[2], argv[3], argc - 4, argv + 4);
         fflush(stdout);
         _exit(code);

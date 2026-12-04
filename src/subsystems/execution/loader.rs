@@ -20,7 +20,7 @@
 use std::fmt;
 use std::io;
 
-use super::abi::{ArityError, Invocation};
+use super::abi::{ArityError, Invocation, ProcessArguments};
 use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, RelocationSource, Symbol};
 use crate::platform::memory::{self, Protection, Region, Reservation};
 
@@ -58,6 +58,9 @@ pub struct LoadedImage {
     /// Endereço virtual ELF que corresponde ao início da reserva.
     first_page: u64,
     dependency: Option<Box<LoadedImage>>,
+    /// Endereços no host de `DT_INIT_ARRAY` e `DT_FINI_ARRAY`, validados no parse.
+    initializers: Vec<usize>,
+    finalizers: Vec<usize>,
 }
 
 impl LoadedImage {
@@ -79,6 +82,10 @@ impl LoadedImage {
         };
         let mut loaded = Self::map(image)?;
         loaded.dependency = dependency;
+        let (base, first_page) = (loaded.base(), loaded.first_page);
+        let resolve = |vaddr: &u64| relocated_value(base, first_page, *vaddr as i64);
+        loaded.initializers = image.initializers().iter().map(resolve).collect();
+        loaded.finalizers = image.finalizers().iter().map(resolve).collect();
         if let Err(error) = loaded.bind(image, provider) {
             let (main, dependency) = loaded.release()?;
             return Err(match error {
@@ -146,6 +153,8 @@ impl LoadedImage {
             reservation,
             first_page,
             dependency: None,
+            initializers: Vec::new(),
+            finalizers: Vec::new(),
         })
     }
 
@@ -204,6 +213,46 @@ impl LoadedImage {
         }
 
         Ok(())
+    }
+
+    /// Executa os inicializadores como o linker do Android depois de
+    /// relocar e selar RELRO: os da dependência antes, cada array na ordem.
+    /// Retorna quantos rodaram nesta imagem e na dependência.
+    ///
+    /// # Safety
+    ///
+    /// Os mesmos requisitos de [`Self::call`]: o código convidado segue a
+    /// AAPCS64 e o recorte da prova. Chamar uma única vez por carga.
+    pub unsafe fn initialize(&self, arguments: ProcessArguments) -> (usize, usize) {
+        // SAFETY: repassa o contrato deste método à dependência.
+        let dependency = self
+            .dependency
+            .as_ref()
+            .map_or(0, |d| unsafe { d.initialize(arguments).0 });
+        for &address in &self.initializers {
+            // SAFETY: endereço validado num PT_LOAD executável desta reserva viva.
+            unsafe { super::abi::call_lifecycle(address, Some(arguments)) };
+        }
+        (self.initializers.len(), dependency)
+    }
+
+    /// Executa os finalizadores antes da liberação: os desta imagem em ordem
+    /// inversa, depois os da dependência.
+    ///
+    /// # Safety
+    ///
+    /// Os de [`Self::initialize`], que precisa ter rodado antes.
+    pub unsafe fn finalize(&self) -> (usize, usize) {
+        for &address in self.finalizers.iter().rev() {
+            // SAFETY: endereço validado num PT_LOAD executável desta reserva viva.
+            unsafe { super::abi::call_lifecycle(address, None) };
+        }
+        // SAFETY: repassa o contrato deste método à dependência.
+        let dependency = self
+            .dependency
+            .as_ref()
+            .map_or(0, |d| unsafe { d.finalize().0 });
+        (self.finalizers.len(), dependency)
     }
 
     pub fn dependency(&self) -> Option<&Self> {

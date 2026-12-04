@@ -188,6 +188,8 @@ pub struct ElfImage<'a> {
     relocations: Vec<Relocation>,
     relro: Option<Relro>,
     executable_stack_requested: bool,
+    initializers: Vec<u64>,
+    finalizers: Vec<u64>,
 }
 
 impl<'a> ElfImage<'a> {
@@ -214,6 +216,8 @@ impl<'a> ElfImage<'a> {
             relocations: Vec::new(),
             relro,
             executable_stack_requested: headers.executable_stack_requested,
+            initializers: Vec::new(),
+            finalizers: Vec::new(),
         };
         image.parse_dynamic(dynamic)?;
         Ok(image)
@@ -246,6 +250,17 @@ impl<'a> ElfImage<'a> {
 
     pub fn needed(&self) -> Option<&str> {
         self.needed.as_deref()
+    }
+
+    /// Endereços ELF das funções de `DT_INIT_ARRAY`, na ordem do array.
+    pub fn initializers(&self) -> &[u64] {
+        &self.initializers
+    }
+
+    /// Endereços ELF das funções de `DT_FINI_ARRAY`, na ordem do array. O
+    /// encerramento as chama na ordem inversa.
+    pub fn finalizers(&self) -> &[u64] {
+        &self.finalizers
     }
 
     pub fn versioned_symbols(&self) -> bool {

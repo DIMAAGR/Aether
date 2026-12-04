@@ -253,3 +253,44 @@ fn prepared_bionic_images_are_insufficient_without_live_observation() {
     let android = sample(0, "processo: término confirmado por waitpid\nretorno: 40");
     assert_eq!(classify(&case, &mac, &android).0, Class::Insufficient);
 }
+
+#[test]
+fn lifecycle_requires_the_android_finalizer_order() {
+    let c = case("lifecycle_order");
+    let provider: String = REPORT
+        .lines()
+        .map(|l| format!("provedor | {l}\n"))
+        .collect();
+    let base = format!(
+        "{}{provider}",
+        REPORT.replace("retorno: 42", "retorno: 123")
+    );
+    let trace = "ciclo: finalizador 4\nciclo: finalizador 5\nciclo: finalizador 6\n";
+    let good = sample(0, &format!("{base}{trace}"));
+    assert_eq!(classify(&c, &good, &good).0, Class::Equivalent);
+    for altered in [
+        String::new(),
+        trace.replace("4\nciclo: finalizador 5", "5\nciclo: finalizador 4"),
+    ] {
+        let bad = sample(0, &format!("{base}{altered}"));
+        assert_ne!(classify(&c, &bad, &good).0, Class::Equivalent);
+    }
+    let rejected = case("lifecycle_missing_library");
+    let android = sample(
+        3,
+        "erro: dlopen: library \"libaether_provider.so\" not found\n",
+    );
+    let aether = sample(
+        3,
+        "erro: dependência: DT_NEEDED libaether_provider.so: No such file\n",
+    );
+    assert_eq!(classify(&rejected, &aether, &android).0, Class::Equivalent);
+    let initialized = sample(
+        3,
+        "inicializadores: 2\nerro: dependência: DT_NEEDED libaether_provider.so: No such file\n",
+    );
+    assert_eq!(
+        classify(&rejected, &initialized, &android).0,
+        Class::Divergent
+    );
+}
