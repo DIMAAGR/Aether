@@ -23,3 +23,7 @@ Valores: decimal, `0x…`, `-1` ou `@rótulo[+deslocamento]`. O `retorno` do cas
 é o `-errno` da última syscall do roteiro, ou 0 em sucesso.
 
 O roteiro da AET-016 usa set_tid_address e compara o retorno ao gettid real da thread inicial, normalizado para independer do PID da execução.
+
+`file.txt` usa uma cópia do próprio roteiro como arquivo publicado. A transformação `pagina-arquivo` preserva o roteiro e cria um marcador de dados no offset 16384. O Aether publica o arquivo sob um nome convidado explícito, e o runner Android abre a cópia conferida por SHA-256. O caso compara F_GETFD, F_GETFL, fstat, cursores, offsets, acesso depois de close e proteções efetivas.
+
+`futex.txt` anexa duas threads ao mesmo dispatcher. A referência usa clone e o kernel Android para comparar identidades, espera relativa, wake e clear_child_tid. `entropy.txt` compara o comprimento e os efeitos de getrandom sem gravar as amostras no relatório.

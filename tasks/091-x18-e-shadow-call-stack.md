@@ -1,6 +1,6 @@
 # AET-091 — Preservar x18 e ShadowCallStack do convidado
 
-**Estado** — Em andamento. O gate já recusa o par SCS emitido pelo NDK na fixture. Possível bloqueio do bootstrap Bionic para código instrumentado com ShadowCallStack. Ver o [gate](#gate-do-bootstrap-bionic).  
+**Estado** — Em andamento. O gate já recusa o par SCS emitido pelo NDK na fixture. Possível bloqueio do bootstrap Bionic para código instrumentado com ShadowCallStack. Ver o [gate](#gate-do-bootstrap-bionic).
 **Dependências** — [AET-014](014-tls-e-registros.md). Coordena com [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-037](037-perfil-runner-macos.md) e a ponte de syscalls em desenvolvimento.
 
 **Risco** — [R12](../docs/research/registro.md#riscos). **Decisão relacionada** — [ADR 011](../docs/decisions/decisoes.md#adr-011--ponteiro-de-thread-android-no-backend-macos).
