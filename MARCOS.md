@@ -10,7 +10,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
 | **M01 · Native Compatibility** ← atual | `█████████████████░░░` 83% | 5 de 6 |
-| M02 · System Compatibility | `████░░░░░░░░░░░░░░░░` 20% | 1 de 5 |
+| M02 · System Compatibility | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
 | M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% | 1 de 4 |
@@ -40,7 +40,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Concluída | — |
 | [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · Validar inicialização e finalização de bibliotecas ELF | Condicional | — |
 
-## M02 · System Compatibility · 20%
+## M02 · System Compatibility · 17%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
@@ -48,6 +48,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Planejada | — |
 | [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Planejada | — |
 | [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | — |
+| [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Planejada | — |
 | [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Planejada | [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md) |
 
 ## M03 · Managed Runtime · 0%

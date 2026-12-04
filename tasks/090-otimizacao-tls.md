@@ -3,7 +3,7 @@
 **Estado** — Planejada.  
 **Dependências** — [AET-014](014-tls-e-registros.md).
 
-Tarefa técnica de desempenho. Nenhuma tarefa depende dela e ela não entra no caminho crítico do bootstrap Bionic ([AET-012](012-bionic-e-linker.md)), que continua sobre a ponte atual. Por enquanto a tarefa só reúne pesquisa e critérios de avaliação. Execute-a em paralelo, sem refatorar o resto do backend.
+Tarefa técnica de desempenho. Nenhuma tarefa depende dela e ela não entra no caminho crítico do bootstrap Bionic ([AET-012](012-bionic-e-linker.md)), que continua sobre a ponte atual. A pesquisa está fechada e os experimentos seguem a [ordem abaixo](#ordem-dos-experimentos). Execute-a em paralelo, sem refatorar o resto do backend. A preservação de x18 e da ShadowCallStack é fidelidade e segurança, não desempenho, e fica na [AET-091](091-x18-e-shadow-call-stack.md).
 
 ## Entrega
 
@@ -45,6 +45,19 @@ Siga o QGK: resolver uma vez e invocar diretamente. Para cada alternativa, regis
 4. **Menos salvamentos.** Remover apenas os salvamentos de registradores que a ponte comprovadamente não modifica. A prova vem da desassemblagem e de um teste que preenche todos os registradores com padrões e confere cada um depois do acesso. Pela AAPCS64, um callee pode alterar a metade superior de v8–v15. Ela continua salva enquanto houver chamada a código não controlado.
 5. **Stubs especializados.** Gerar stubs distintos para leitura e escrita e para os destinos que exigem tratamento próprio (x16, LR, XZR). O objetivo é eliminar idas à pilha que o caso não precisa.
 
+## Ordem dos experimentos
+
+| Prioridade | Experimento | Estado |
+| --- | --- | --- |
+| 1 | Desassemblar o acessor Rust atual | Feito. Veja o resultado abaixo. |
+| 2 | Ponte em Assembly com API pública (variante A) | A executar |
+| 3 | Reduzir a preservação comprovadamente desnecessária (variante B) | A executar |
+| 4 | Especializar MRS, MSR e XZR | A executar |
+| Referência | TSD direto (variante C) | Experimento isolado. Não é solução de produção. |
+| Depois | SHA-256 e geração dos buffers na carga do linker | Fora do caminho recorrente |
+
+**Resultado da prioridade 1.** Medido no build release do HEAD `ea5ff80`. `aether_current_tls_cell` é `stp x29, x30` → `adrp`/`add` do descritor TLV → `ldr x8, [x0]` → `blr x8` → `ldp` → `ret`. Não há ramo de inicialização preguiçosa: a célula tem inicializador constante, e o custo do acessor é o do caminho rápido de `_tlv_get_addr`. Por isso a hipótese de trabalho é que os 14.27 ns por leitura vêm sobretudo do quadro de 688 bytes da ponte, com Q0–Q31, e não do acessor. A medição separada do quadro e do acessor confirma ou descarta essa hipótese.
+
 ## Estrutura QGK
 
 A estratégia é escolhida uma vez, antes de os stubs serem publicados em RX, e fica gravada nos próprios bytes dos stubs. O hot path não tem dispatcher: nenhum desvio no acesso depende de estado que escolha a estratégia em tempo de execução.
@@ -55,6 +68,8 @@ A estratégia é escolhida uma vez, antes de os stubs serem publicados em RX, e 
 | Resolução por thread | No acoplamento da thread à sessão | Estabelecer a célula ou o slot da thread, por exemplo com `pthread_key_create` uma vez por sessão e `pthread_setspecific` por thread. |
 | Execução direta | Em cada acesso | O stub especializado faz a operação e volta, sem consulta de estratégia. |
 | Desacoplamento com limpeza | Na saída da thread e no fim da sessão | Limpar o slot da thread, liberar a chave e desfazer os modos ligados. Conferir que nenhum valor resolvido sobrevive e que cada destrutor roda uma vez. |
+
+A especialização é feita por operação, sem abstração genérica nova. No acoplamento, cada sítio recebe o código da sua operação: `mrs` (leitura), `msr` (escrita) ou o caso `xzr`. Na execução, o ARM64 roda direto, sem resolver a estratégia. No desacoplamento, o estado é invalidado e os recursos são liberados.
 
 Na seleção, os limites também entram nos bytes: o índice do slot vira imediato de `ldr` (até 4095 palavras) e o deslocamento entra no literal do stub. Um valor fora do limite faz a seleção recair na baseline antes da publicação.
 
@@ -82,6 +97,25 @@ Cada variante recebe uma das classificações abaixo.
 | Requer ADR | Depende de comportamento observado, mas não contratado, de uma interface pública, como o corpo de três instruções de `pthread_getspecific`. Só entra em produção com uma decisão registrada, conferência na seleção e recaída na baseline. |
 | Experimento | Usa ABI privada do Darwin: posições do TSD por `TPIDRRO_EL0`, índice da chave igual ao slot, bit 48 de `TPIDR_EL0`. Serve para medir o limite de desempenho possível e nunca entra no runtime de produção. |
 
+| Variante | Mecanismo | Classificação | Hipótese |
+| --- | --- | --- | --- |
+| A | `pthread_getspecific` com preservação completa da ABI | Produção | H2 |
+| B | `pthread_getspecific` com preservação reduzida, condicionada à implementação verificada | Requer ADR | H3 |
+| C | Acesso direto ao TSD em Assembly puro | Experimento | H1 |
+
+### Pontos a conferir antes de implementar
+
+| Ponto | Situação |
+| --- | --- |
+| Caminho de chamada de `pthread_getspecific` | Num binário C do host, a chamada é `b` para o stub `adrp x16; ldr x16, [GOT]; br x16`. O GOT é ligado na carga por chained fixups, sem lazy binding, e só x16 é alterado no trajeto. Conferir o mesmo caminho no binário do Aether, inclusive veneers do linker. |
+| Base do TSD por `TPIDRRO_EL0` | Em 7 threads, a base ficou alinhada em 8 bytes, a `self + 0xe0`, sem bits extras. A leitura pela base coincidiu com `pthread_getspecific`. O dyld aplica `& ~7` por precaução, e a variante C faz o mesmo. |
+| Índice da chave | A primeira chave criada num processo C no macOS 27.0 foi 258. O valor é lido em tempo de execução e entra como imediato só abaixo de 4096. |
+| Preservação dos GPR | Todos ficam intactos, exceto o destino do `mrs`, que recebe o novo valor. |
+| `mrs xzr` | O linker auditado não tem esse sítio. A leitura de `TPIDR_EL0` não tem efeito colateral, então eliminá-la não muda o comportamento observável. A confirmação vem de uma fixture própria. |
+| Sessões | A chave pthread só é liberada depois que todas as threads acopladas se desacoplaram. `pthread_key_delete` não roda destrutores. |
+| Sinais | Testar interrupções em pontos diferentes da ponte: antes do quadro, durante o salvamento, na chamada e na restauração. |
+| Benchmarks | Separar latência, throughput e custo de transição entre ABIs, inclusive o par de trocas de x18 se a AET-091 adotar o modo. |
+
 Os experimentos rodam isolados, num alvo de benchmark próprio que o build de produção não compila. Os stubs publicados e o Assembly do Aether em produção não contêm `mrs TPIDRRO_EL0` nem escrita em `TPIDR_EL0`, o que é conferido por inspeção dos bytes gerados.
 
 ## Referências e evidências
@@ -94,11 +128,10 @@ A pesquisa de 04/12/2026 separou fatos medidos aqui, afirmações de terceiros e
 | --- | --- |
 | Linker auditado (`linker64` do Android de referência, mesmo SHA-256) | 663 `mrs` e 1 `msr` de `TPIDR_EL0`. x18 aparece em duas instruções: `mov x18, x19` em `__init_additional_stacks`, que instala a shadow call stack da thread, e um `stp x18, x19` no unwinder. O Bionic usa x18, e o Aether não pode reservá-lo para si neste artefato. |
 | XNU (`libsyscall/os/tsd.h`) | No arm64, `_os_tsd_get_base` lê `TPIDRRO_EL0`. `TPIDR_EL0` guarda o número da CPU (máscara `0xfff`). Os slots 0–9 do TSD são reservados ao sistema. O cabeçalho não está no SDK público. |
-| libpthread (`pthread_tsd.c`, `tsd_private.h`) | `pthread_getspecific(key)` é `_pthread_getspecific_direct(key)`: a chave é o índice do slot no TSD. As chaves dinâmicas começam em 10. `tsd_private.h` não está no SDK público. |
+| libpthread (`pthread_tsd.c`, `tsd_private.h`) | `pthread_getspecific(key)` é `_pthread_getspecific_direct(key)`: a chave é o índice do slot no TSD. Pelo código-fonte, as chaves dinâmicas começam em 10. No host, a primeira chave de um processo C foi 258. `tsd_private.h` não está no SDK público. |
 | `pthread_getspecific` desassemblado no host | `mrs x8, TPIDRRO_EL0; ldr x0, [x8, x0, lsl #3]; ret`. Altera só x0 e x8. Comportamento observado, não contrato. |
 | `_tlv_get_addr` desassemblado no host (dyld) | O caminho rápido lê o descritor, aplica `TPIDRRO_EL0 & ~7`, carrega o slot e soma o deslocamento, alterando x0, x16 e x17. O caminho lento salva x1–x16 e Q0–Q7 e chama `instantiateVariable`. |
-| SDK público `<os/arch/arm64.h>` | `os_set_custom_x18_abi_enabled(bool)` e `os_custom_x18_abi_enabled()`, disponíveis a partir do macOS 26.4. No modo custom, o kernel salva x18 como qualquer GPR. O código da thread não pode chamar bibliotecas do macOS, nem por callback. Sinais exigem cuidado, alternar o modo destrói o x18 da ABI custom, e repetir o estado atual aborta o processo. |
-| Teste no host | Sem o entitlement `com.apple.security.custom-x18-abi-toggle`, ligar o modo mata o processo (status 133). Com o entitlement e assinatura ad-hoc, x18 sobreviveu a um giro longo, enquanto o controle sem o modo voltou com x18 zerado. Um par liga/desliga custou 4.7 ns. A função só troca o bit 48 de `TPIDR_EL0`, por meio de uma chamada indireta. |
+| Modo custom de x18 | Os fatos do SDK, o teste do entitlement e o custo de 4.7 ns por par de trocas estão na [AET-091](091-x18-e-shadow-call-stack.md#fatos-medidos). Com o modo ativo, toda ponte que chama o Darwin, inclusive as variantes A e B, soma um par de trocas por acesso. |
 | [Dart SDK #64103](https://github.com/dart-lang/sdk/issues/64103) | Mede `_tlv_get_addr` como chamada indireta por descritor no M3 Pro. A leitura inline de `TPIDRRO_EL0` mais um slot de `pthread_key` levou 0.74 ns, contra 1.25 ns de `thread_local` e 1.50 ns de `pthread_getspecific`. Os mantenedores aceitaram a regressão em vez de depender desse layout, salvo necessidade comprovada. |
 
 ### Afirmações de terceiros, não verificadas aqui
@@ -116,7 +149,7 @@ A pesquisa de 04/12/2026 separou fatos medidos aqui, afirmações de terceiros e
 | H2 | Trocar o acessor Rust (`_tlv_get_addr` por descritor) por `pthread_getspecific`, salvando tudo o que a AAPCS64 permite alterar, já reduz o custo de forma mensurável. | Benchmark nos seis cenários. Classificação: produção. |
 | H3 | Salvar só o que `pthread_getspecific` comprovadamente altera, com os bytes da função conferidos na seleção e recaída na baseline, aproxima-se de H1. | Experimento primeiro. Para produção, ADR e prova de detecção quando a função mudar. |
 | H4 | Os stubs especializados (destino como temporário, sem ida à pilha para x16 e LR) reduzem custo em qualquer estratégia. | Medir a especialização separada da troca de estratégia. |
-| H5 | O modo custom de x18 não ajuda a guardar o ponteiro do Aether: x18 pertence ao Bionic. Se for adotado para preservar a shadow call stack do convidado, cada transição convidado→host (pontes de TLS e syscall, callbacks) terá de desligar o modo e salvar o x18 do convidado, porque o host chama bibliotecas do macOS. | Medir o custo dessas transições e registrar a relação com a revisão da ADR 011 sobre o uso efetivo de x18. Adotar o modo está fora do escopo desta tarefa. |
+| H5 | Movida para a [AET-091](091-x18-e-shadow-call-stack.md). x18 nunca guarda o TLS do Aether. | Fora do escopo desta tarefa. |
 | H6 | Um contrato público para TSD direto ou para estado por thread acessível sem chamada pode surgir, e só então H1 vira candidato a produção. | Reavaliar a cada nova versão do macOS e do SDK. |
 
 ## Restrições
@@ -149,7 +182,7 @@ Registre a mediana, a dispersão e as amostras brutas, o piso do laço de contro
 ## Critérios de conclusão
 
 - [ ] Registrar cada alternativa investigada, com mecanismo, fonte da convenção, custo medido, classificação (produção, requer ADR ou experimento) e decisão.
-- [ ] Responder às hipóteses H1 a H6 com evidência ou registrar por que continuam abertas.
+- [ ] Responder às hipóteses H1 a H4 e H6 com evidência ou registrar por que continuam abertas.
 - [ ] Medir a baseline e as alternativas nos seis cenários, com as amostras brutas e o limite experimental ao lado das variantes de produção.
 - [ ] Mostrar que a estratégia é escolhida antes da publicação RX e que o hot path não tem dispatcher.
 - [ ] Mostrar que o build de produção não contém acesso a ABI privada do Darwin nos stubs nem no Assembly do Aether.

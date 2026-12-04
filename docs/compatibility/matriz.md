@@ -38,3 +38,5 @@ Para cada resultado novo, registrar separadamente:
 A aprovação de uma dimensão não implica aprovação das demais. Um símbolo visível é evidência binária. A equivalência de retorno, erro e efeitos exige outra evidência.
 
 BIN/LNX · TLS inicial observado em duas threads. No linker real, o observador confirmou o valor instalado ao alcançar getpid. A conclusão cobre este perfil e a revisão fixada. [AET-014](../../tasks/014-tls-e-registros.md)
+
+BIN/LNX · x18 do convidado não preservado. Código com ShadowCallStack diverge: `SIGSEGV` no Aether contra `42` no Android, numa comparação exploratória. A imagem de referência não contém código SCS. [AET-091](../../tasks/091-x18-e-shadow-call-stack.md)
