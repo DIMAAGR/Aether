@@ -36,3 +36,5 @@ Para cada resultado novo, registrar separadamente:
 - Capacidade efetivamente implementada e seu recorte, evidências binárias, evidências comportamentais, limitações, passos de reprodução e resultado observado.
 
 A aprovação de uma dimensão não implica aprovação das demais. Um símbolo visível é evidência binária. A equivalência de retorno, erro e efeitos exige outra evidência.
+
+BIN/LNX · TLS inicial observado em duas threads. No linker real, o observador confirmou o valor instalado ao alcançar getpid. A conclusão cobre este perfil e a revisão fixada. [AET-014](../../tasks/014-tls-e-registros.md)

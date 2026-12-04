@@ -1,0 +1,255 @@
+{
+  "macos_build": "26A428",
+  "android_fingerprint": "google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys",
+  "window_sha256": "3f454d526e6b96bd4b84e4fc19695042e16d73fa0d442b8d5f302964ff302b06",
+  "android_elf_sha256": "c343a0fda187ab5fc42b6d588ca060d3ca77487d2a6eceb5724b3c56f8bbdadf",
+  "macos": [
+    {
+      "thread": 0,
+      "value": 41,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 0,
+      "initial_value": 41,
+      "resumed_value": 0,
+      "destructor": 1
+    },
+    {
+      "thread": 1,
+      "value": 73,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 0,
+      "initial_value": 73,
+      "resumed_value": 0,
+      "destructor": 1
+    }
+  ],
+  "android": [
+    {
+      "thread": 0,
+      "value": 41,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 1,
+      "initial_value": 41,
+      "resumed_value": 41,
+      "destructor": 1
+    },
+    {
+      "thread": 1,
+      "value": 73,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 1,
+      "initial_value": 73,
+      "resumed_value": 73,
+      "destructor": 1
+    }
+  ],
+  "tls_equivalente": false,
+  "aether": [
+    {
+      "thread": 0,
+      "value": 41,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 1,
+      "initial_value": 41,
+      "resumed_value": 41,
+      "destructor": 1
+    },
+    {
+      "thread": 1,
+      "value": 73,
+      "immediate": 1,
+      "callback": 1,
+      "resumed": 1,
+      "initial_value": 73,
+      "resumed_value": 73,
+      "destructor": 1
+    }
+  ],
+  "tls_adaptado_equivalente": true,
+  "bench_ns": {
+    "colunas": [
+      "original",
+      "adaptado"
+    ],
+    "perfil": "release",
+    "carga_linker": [
+      [
+        220875,
+        1452292
+      ],
+      [
+        213708,
+        1445209
+      ],
+      [
+        219250,
+        1556417
+      ],
+      [
+        208917,
+        1457583
+      ],
+      [
+        205875,
+        1480167
+      ],
+      [
+        248375,
+        1446750
+      ],
+      [
+        206500,
+        1445625
+      ]
+    ],
+    "por_iteracao": {
+      "janela": [
+        [
+          6.2,
+          252.5
+        ],
+        [
+          2.5,
+          131.8
+        ],
+        [
+          2.5,
+          127.3
+        ],
+        [
+          2.4,
+          127.7
+        ],
+        [
+          3.0,
+          132.6
+        ],
+        [
+          3.0,
+          152.2
+        ],
+        [
+          2.9,
+          152.5
+        ]
+      ],
+      "controle": [
+        [
+          0.38375,
+          0.385
+        ],
+        [
+          0.3575,
+          0.3575
+        ],
+        [
+          0.335,
+          0.3375
+        ],
+        [
+          0.32,
+          0.31959
+        ],
+        [
+          0.31791,
+          0.32042
+        ],
+        [
+          0.30625,
+          0.30416
+        ],
+        [
+          0.29292,
+          0.295
+        ]
+      ],
+      "leitura": [
+        [
+          0.385,
+          16.48166
+        ],
+        [
+          0.35875,
+          15.80792
+        ],
+        [
+          0.33709,
+          14.64375
+        ],
+        [
+          0.32,
+          14.26667
+        ],
+        [
+          0.30417,
+          13.3875
+        ],
+        [
+          0.30625,
+          13.39834
+        ],
+        [
+          0.29334,
+          12.85125
+        ]
+      ],
+      "leitura_escrita": [
+        [
+          0.35708,
+          31.57
+        ],
+        [
+          0.35875,
+          30.6125
+        ],
+        [
+          0.3575,
+          29.48417
+        ],
+        [
+          0.32,
+          28.13833
+        ],
+        [
+          0.30541,
+          27.07
+        ],
+        [
+          0.30625,
+          26.57083
+        ],
+        [
+          0.2925,
+          26.01959
+        ]
+      ]
+    },
+    "medianas": {
+      "janela": [
+        2.9,
+        132.6
+      ],
+      "controle": [
+        0.32,
+        0.32042
+      ],
+      "leitura": [
+        0.32,
+        14.26667
+      ],
+      "leitura_escrita": [
+        0.32,
+        28.13833
+      ],
+      "carga_linker": [
+        213708,
+        1452292
+      ]
+    }
+  }
+}

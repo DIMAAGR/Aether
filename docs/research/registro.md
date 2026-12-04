@@ -38,3 +38,5 @@ R01 e Q02 têm agora um ponto de reprodução no linker original. O primeiro con
 | Q10 | Resolvida no host de referência. `PT_GNU_STACK` com PF_X é admitido com pilha efetiva `rw-`. O segmento de texto exclusivamente executável permanece fora do perfil deste backend. | Pedido ELF `--x`, consulta Mach `r-x` após PROT_EXEC e leitura efetiva do byte 42. [Experimentos e critérios de revisão](../engineering/consolidacao-pre-aet-008.md) |
 
 Ao obter nova evidência, atualizar a [matriz](../compatibility/matriz.md), a aresta do [grafo](../compatibility/componentes.md) e o ADR correspondente quando a decisão mudar.
+
+R01 · O controle Darwin perde TPIDR_EL0 após a suspensão. A célula do backend preservou os dois valores. ShadowCallStack e retomada assíncrona dentro da ponte seguem abertos. [AET-014](../../tasks/014-tls-e-registros.md)

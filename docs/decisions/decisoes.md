@@ -170,3 +170,16 @@ No perfil de 16 KiB, o Aether rejeita esta fixture ao validar o alinhamento de P
 ## Recorte da primeira importação ELF
 
 A AET-008 usa ABS64 e um provedor folha identificado por SONAME ao lado do consumidor. O objetivo é testar resolução, ABI e propriedade com os mesmos binários do Android. O loader grava o endereço antes de selar RELRO e a CPU executa a instrução de chamada emitida pelo NDK. Um dispatcher por chamada acrescentaria trabalho após a resolução. Um linker genérico exigiria definir busca, interposição e namespaces antes de validar a inicialização do Bionic. O recorte atual conserva um diagnóstico explícito para dependências além da prova. Reavaliar essa escolha nas provas da entrada ELF e do linker upstream, ou quando uma nova fixture exigir outro contrato. [AET-008](../../tasks/008-importacao-elf.md) · [AET-012](../../tasks/012-bionic-e-linker.md)
+
+## ADR 011 — Ponteiro de thread Android no backend macOS
+
+**Decisão aprovada e medida na AET-014.** Preservar o ELF original em disco. Na carga do linker identificado por SHA-256, adaptar na cópia privada os acessos a `TPIDR_EL0` com endereços e opcodes validados contra o inventário da desassemblagem. Cada acesso desvia diretamente para um trecho ARM64 que lê ou escreve a célula TLS da thread Darwin e retorna à instrução seguinte. A célula pertence à sessão. A adaptação ocorre antes da publicação das páginas RX. Execução ARM64 direta descreve a CPU que executa o código. A identidade integral das instruções só se aplica às posições que conservaram os bytes do ELF.
+
+| Alternativa | Consequência para a prova |
+| --- | --- |
+| Usar o registrador físico | Menor custo de instruções. A suspensão confirmada perdeu o ponteiro nas duas threads do M3. |
+| Reservar x18 ou inferir a thread pela pilha | x18 tem contrato próprio no Darwin e no ShadowCallStack. Uma troca de pilha pode ocorrer dentro da mesma thread. |
+| Adaptar Bionic e recompilar | Exige outra revisão binária e uma auditoria dos acessos inline gerados pela toolchain. |
+| Adaptar somente os acessos auditados, com TLS nativo do host | Mantém o mesmo arquivo upstream. A consulta à célula e a preservação de estado custam tempo por acesso e duas páginas RX para os trechos auxiliares do linker testado. |
+
+O perfil admite um único linker e as janelas próprias de teste. A ponte preserva os GPR da ABI, SP, SIMD, NZCV, FPCR e FPSR. x18 permanece reservado no host. O classificador exige evidência viva do ponteiro, do PC, dos desvios e das permissões. As diferenças de ASLR são normalizadas somente para o literal do endereço da ponte. Revisar com outra build, uso efetivo de x18, entrega de sinal dentro da ponte ou um custo demonstrado na aplicação. [Prova e benchmarks](../../tasks/014-tls-e-registros.md)

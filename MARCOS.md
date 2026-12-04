@@ -4,12 +4,12 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M01 · Native Compatibility** — 67% (4 de 6 tarefas)
+**Marco atual: M01 · Native Compatibility** — 83% (5 de 6 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
-| **M01 · Native Compatibility** ← atual | `█████████████░░░░░░░` 67% | 4 de 6 |
+| **M01 · Native Compatibility** ← atual | `█████████████████░░░` 83% | 5 de 6 |
 | M02 · System Compatibility | `████░░░░░░░░░░░░░░░░` 20% | 1 de 5 |
 | M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
@@ -29,7 +29,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-065](tasks/065-native-probe-42.md) · Executar o Native Probe com retorno 42 | Concluída | — |
 | [AET-066](tasks/066-native-probe-apk.md) · Extrair e executar o Native Probe a partir de um APK | Concluída | — |
 
-## M01 · Native Compatibility · 67%
+## M01 · Native Compatibility · 83%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-007](tasks/007-relocacao-e-relro.md) · Validar relocações relativas e RELRO | Concluída | — |
 | [AET-008](tasks/008-importacao-elf.md) · Resolver a primeira importação ELF | Concluída | — |
 | [AET-009](tasks/009-abi-arm64.md) · Exercitar a fronteira ABI Android e Darwin | Concluída | — |
-| [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Planejada | — |
+| [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Concluída | — |
 | [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · Validar inicialização e finalização de bibliotecas ELF | Condicional | — |
 
 ## M02 · System Compatibility · 20%
@@ -46,8 +46,8 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-012](tasks/012-bionic-e-linker.md) · Validar Bionic e linker na primeira fixture dinâmica | Concluída | — |
 | [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Planejada | — |
-| [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Planejada | [AET-014](tasks/014-tls-e-registros.md) |
-| [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | [AET-014](tasks/014-tls-e-registros.md) |
+| [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Planejada | — |
+| [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | — |
 | [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Planejada | [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md) |
 
 ## M03 · Managed Runtime · 0%
@@ -55,7 +55,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Planejada | — |
-| [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Planejada | [AET-014](tasks/014-tls-e-registros.md), [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md), [AET-018](tasks/018-dependencias-de-syscall.md), [AET-022](tasks/022-artefatos-art.md) |
+| [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Planejada | [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md), [AET-018](tasks/018-dependencias-de-syscall.md), [AET-022](tasks/022-artefatos-art.md) |
 | [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Condicional | [AET-022](tasks/022-artefatos-art.md) |
 
 ## M04 · JNI Integration · 0%

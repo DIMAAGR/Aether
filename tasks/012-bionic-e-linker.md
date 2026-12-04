@@ -1,6 +1,6 @@
 # AET-012 — Validar Bionic e linker na primeira fixture dinâmica
 
-**Estado** — Concluída no critério de diagnóstico. O bootstrap completo aguarda a AET-014.
+**Estado** — Concluída no critério de diagnóstico. O bootstrap completo permanece em andamento. A AET-014 verificou a instalação do TLS e observou a entrada de getpid.
 
 **Dependências** — [AET-011](011-entrada-processo-elf.md).
 
@@ -17,7 +17,7 @@ Inicializar os componentes originais selecionados para o primeiro processo dinâ
 
 ## Resultado da validação
 
-O PIE próprio `bionic-entry` usa `/system/bin/linker64` como intérprete e importa `getpagesize@LIBC` e `_exit@LIBC`. No Android, o PIE verificou a pilha de entrada, obteve 16384 de `getpagesize()` e encerrou com 40. No Mac, o driver mapeou o PIE, o linker original e a pilha e confirmou a liberação das três reservas ao reportar o contrato pendente. A execução integral do PIE com Bionic no Mac continua bloqueada no TLS inicial da thread. [Comparação da mesma fixture](../tests/differential/resultados/aet-012-android15-16k.json)
+O PIE próprio `bionic-entry` usa `/system/bin/linker64` como intérprete e importa `getpagesize@LIBC` e `_exit@LIBC`. No Android, o PIE verificou a pilha de entrada, obteve 16384 de `getpagesize()` e encerrou com 40. No Mac, o driver mapeou o PIE, o linker original e a pilha e confirmou a liberação das três reservas ao reportar o contrato pendente. Na revisão desta prova, o primeiro bloqueio era o TLS inicial. A [AET-014](014-tls-e-registros.md) registrou a retomada posterior. [Comparação da mesma fixture](../tests/differential/resultados/aet-012-android15-16k.json)
 
 Uma segunda execução, em filho dedicado sob LLDB no M3, entregou ao linker o mesmo layout de entrada pelo SP e iniciou o PC no seu `e_entry`, em `+0x4c000`. O processador executou 364 instruções originais. A cada passo o observador conferiu os quatro bytes no PC com o arquivo fixado. A observação terminou em `__dl___set_tls+0`, em `+0xaa6ac`, antes de `msr TPIDR_EL0, x0`. O registrador x0 apontava para a pilha convidada. O depurador encerrou esse filho. A liberação explícita medida no driver pertence à execução normal. [Observador](../tests/differential/host/bionic_prefix.py) · [Evidência normalizada](../tests/differential/resultados/aet-012-bootstrap.json)
 

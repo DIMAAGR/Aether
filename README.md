@@ -1,6 +1,6 @@
 # Aether
 
-**AET-011 comprovou a entrada de um executável Android ARM64 no M3.** A fixture leu argumentos, ambiente e vetor auxiliar e produziu 40, 45 e 42 nos dois sistemas. Na AET-012, o linker Bionic original chegou à escrita de TLS após 364 instruções ARM64 observadas sob LLDB. O bootstrap completo no Mac aguarda a AET-014. [Entrada ELF](tasks/011-entrada-processo-elf.md) · [Validação do linker](tasks/012-bionic-e-linker.md)
+**O TLS do linker Bionic passou na prova de duas threads no M3.** O bootstrap chegou à primeira syscall Linux com o ponteiro correto. A inicialização integral do Bionic segue em aberto. [TLS e custos](tasks/014-tls-e-registros.md) · [Bootstrap](tasks/012-bionic-e-linker.md)
 
 **Compatibilidade Android para desktop. Primeiro no macOS com Apple Silicon.**
 
