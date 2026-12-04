@@ -6,15 +6,7 @@ A baseline vale para o recorte do M00: macOS ARM64, ELF Android ARM64 de 16 KiB,
 
 ## Como verificar
 
-```sh
-rm -rf tests/fixtures/*/build
-tests/fixtures/build-all.sh        # regenera as fixtures e confere os SHA-256 abaixo
-cargo fmt --check
-cargo clippy --all-targets         # sem avisos
-cargo test --all-targets           # inclui os testes listados abaixo
-```
-
-Os testes de integração em [tests/](../../tests) regeneram as fixtures ausentes pelo mesmo script.
+Execute `tests/verify.sh` no macOS ARM64. O comando reconstrói e verifica as fixtures e executa os testes convencionais. Para validar também os casos diferenciais com a imagem de referência conferida, use `tests/verify.sh --android`. A AET-010 registra o procedimento para começar com checkout, cache Cargo e saídas de build limpos. [Toolchain e reprodução](../../tasks/010-toolchain-e-regressao.md)
 
 ## Artefatos de referência
 
@@ -60,3 +52,4 @@ Os testes unitários da biblioteca cobrem as regras internas (ELF, ZIP, XML bin�
 | 4 dez. 2026 | Consolidação pré-AET-008 | macOS 27.0 ARM64, NDK r28c | Fixtures regeneradas e verificadas. 85 testes convencionais, incluindo os casos M00. [Evidências](consolidacao-pre-aet-008.md) |
 | 4 dez. 2026 | `a07084f` · AET-008 | macOS 27.0 ARM64, NDK r28c | Seis hashes M00 reconferidos no build. Todos os casos históricos preservados. Native Probe do APK retornou 42 nos dois ambientes. [Consolidação da entrega](../../tasks/008-importacao-elf.md) |
 | 4 dez. 2026 | `fd02c46` · AET-009 | macOS 27.0 ARM64, NDK r28c | Fixtures reconstruídas e verificadas. Os 42 casos diferenciais anteriores conservaram hashes e classificações, inclusive o Native Probe no APK. [Resultados](../../tasks/009-abi-arm64.md) |
+| 4 dez. 2026 | `8074bf7` · AET-010 | macOS 27.0 (26A428) ARM64 | Build limpo, hashes M00 verificados, 95/95 convencionais e 48/48 casos diferenciais com a classificação esperada. [Evidências](../../tasks/010-toolchain-e-regressao.md) |

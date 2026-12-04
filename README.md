@@ -1,6 +1,6 @@
 # Aether
 
-**Fronteira ARM64 da AET-009 verificada.** No macOS e no Android de referência, seis casos produziram os mesmos argumentos e retornos para uma assinatura fixa com registradores, pilha e callback. Passaram 94/94 testes convencionais. A suíte diferencial executou 48/48 casos, com 40 equivalentes e 32/36 equivalentes no escopo suportado. [AET-009 e evidências](tasks/009-abi-arm64.md)
+**AET-010 concluída.** Em checkout limpo no macOS ARM64, passaram 95/95 testes convencionais. Os 48 casos diferenciais da AET-009 conservaram seus resultados, com 40/48 equivalentes no total e 32/36 no escopo suportado. O próximo passo é a entrada do processo ELF na AET-011. [Toolchain, reprodução e evidências](tasks/010-toolchain-e-regressao.md)
 
 **Compatibilidade Android para desktop. Primeiro no macOS com Apple Silicon.**
 
@@ -45,7 +45,7 @@ O quadro organiza 89 tarefas em onze frentes. As AET-072 a AET-089 planejam a in
 
 ## Uso
 
-Requer macOS com Apple Silicon, Rust e, para gerar as fixtures, o Android NDK r28c e o Android SDK (build-tools 36.1.0 e plataforma `android-35`).
+Para reproduzir a verificação convencional no macOS ARM64, rode `tests/verify.sh`. Para incluir as comparações com o Android de referência e a conferência dos hashes da imagem, rode `tests/verify.sh --android`. A AET-010 registra as versões de Rust, Command Line Tools, NDK, build-tools, plataforma Android, JDK e Python usadas na validação. [Ambiente e preparação](tasks/010-toolchain-e-regressao.md)
 
 ```sh
 tests/fixtures/build-all.sh

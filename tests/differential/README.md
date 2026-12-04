@@ -9,6 +9,7 @@ A suíte não faz parte de `cargo test`. Ela exige um emulador e roda apenas qua
 ```sh
 tests/differential/reference.sh create   # uma vez por máquina
 tests/differential/run.sh                # inicia ou reaproveita o emulador e roda todos os casos
+tests/differential/run.sh --hashes       # confere também os arquivos locais da imagem
 tests/differential/run.sh --no-start bss # sem iniciar o emulador, só casos cujo id contém "bss"
 tests/differential/reference.sh stop     # encerra o emulador quando não for mais usado
 ```
