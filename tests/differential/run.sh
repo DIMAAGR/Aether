@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-for artifact in process-entry/build/entry process-entry/build/aether-interp process-entry/build/missing process-entry/build/bionic-entry elf-abi/build/libaether_abi.so elf-import/build/libaether_import.so elf-import/build/libaether_provider.so elf-minimal/build/libaether_stack_nx.so elf-reloc/build/libaether_reloc.so elf-reloc/build/libaether_reloc_abs.so elf-minimal/build/libaether_fixture.so elf-data/build/libaether_data.so \
+for artifact in process-entry/build/entry process-entry/build/aether-interp process-entry/build/missing process-entry/build/bionic-entry elf-abi/build/libaether_abi.so elf-import/build/libaether_import.so elf-import/build/libaether_provider.so elf-lifecycle/build/libaether_lifecycle.so elf-lifecycle/build/libaether_provider.so elf-minimal/build/libaether_stack_nx.so elf-reloc/build/libaether_reloc.so elf-reloc/build/libaether_reloc_abs.so elf-minimal/build/libaether_fixture.so elf-data/build/libaether_data.so \
     native-probe/build/libprobe.so probe-apk/build/probe.apk; do
     [ -f "$root/tests/fixtures/$artifact" ] || { "$root/tests/fixtures/build-all.sh"; break; }
 done

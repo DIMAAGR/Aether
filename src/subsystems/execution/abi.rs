@@ -66,7 +66,23 @@ pub enum Invocation<'a> {
     /// `int32_t f(void)`.
     Int32NoArgs,
     Mixed(MixedIntegers),
+    /// `int64_t f(int64_t (*)(int64_t))`. O callback continua válido até a
+    /// liberação da imagem, inclusive durante os finalizadores.
+    Callback(HostCallback),
 }
+
+/// Função do host entregue ao convidado como `int64_t (*)(int64_t)`.
+#[derive(Clone, Copy, Debug)]
+pub struct HostCallback(pub extern "C" fn(i64) -> i64);
+
+// Igualdade pelo endereço efetivamente entregue em x0.
+impl PartialEq for HostCallback {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::fn_addr_eq(self.0, other.0)
+    }
+}
+
+impl Eq for HostCallback {}
 
 impl Invocation<'_> {
     /// Confere se a assinatura está no recorte antes de qualquer chamada.
@@ -93,6 +109,7 @@ impl Invocation<'_> {
             Self::Mixed(_) => format!(
                 "int16_t {symbol}(int8_t, uint16_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t (*)(int64_t), int8_t, uint16_t)"
             ),
+            Self::Callback(_) => format!("int64_t {symbol}(int64_t (*)(int64_t))"),
         }
     }
 
@@ -108,6 +125,7 @@ impl Invocation<'_> {
                 let [a, b, c, d, e, f, g, i, j] = args.values();
                 format!("{symbol}({a}, {b}, {c}, {d}, {e}, {f}, {g}, callback, {i}, {j})")
             }
+            Self::Callback(_) => format!("{symbol}(callback)"),
         }
     }
 }
@@ -166,9 +184,50 @@ pub(super) unsafe fn call(address: usize, invocation: Invocation<'_>) -> Result<
                 let f: extern "C" fn() -> i32 = std::mem::transmute(address);
                 i64::from(f())
             }
+            Invocation::Callback(HostCallback(callback)) => {
+                let f: extern "C" fn(extern "C" fn(i64) -> i64) -> i64 =
+                    std::mem::transmute(address);
+                f(callback)
+            }
         }
     };
     Ok(result)
+}
+
+/// Argumentos que o linker do Android entrega a cada inicializador:
+/// `void f(int argc, char **argv, char **envp)`.
+#[derive(Clone, Copy, Debug)]
+pub struct ProcessArguments {
+    pub argc: i32,
+    pub argv: *const *const std::ffi::c_char,
+    pub envp: *const *const std::ffi::c_char,
+}
+
+/// Chama um inicializador ou, sem `arguments`, um finalizador `void f(void)`.
+///
+/// # Safety
+///
+/// `address` precisa ser uma função de um array validado, mapeada como
+/// executável durante a chamada, e os ponteiros de `arguments` precisam valer
+/// até o fim do processo.
+pub(super) unsafe fn call_lifecycle(address: usize, arguments: Option<ProcessArguments>) {
+    // SAFETY: pelo contrato acima. `extern "C"` impede unwind na fronteira.
+    unsafe {
+        match arguments {
+            Some(a) => {
+                let f: extern "C" fn(
+                    i32,
+                    *const *const std::ffi::c_char,
+                    *const *const std::ffi::c_char,
+                ) = std::mem::transmute(address);
+                f(a.argc, a.argv, a.envp)
+            }
+            None => {
+                let f: extern "C" fn() = std::mem::transmute(address);
+                f()
+            }
+        }
+    }
 }
 
 #[cfg(test)]

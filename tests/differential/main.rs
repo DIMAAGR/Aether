@@ -19,6 +19,7 @@ use std::process::{Command, ExitCode, Output};
 use sha2::{Digest, Sha256};
 
 mod abi_probe;
+mod lifecycle;
 mod process_entry;
 mod tls_window;
 
@@ -114,6 +115,8 @@ impl Observation {
                 || line.starts_with("falta:")
                 || line.starts_with("provedor:")
                 || line.starts_with("abi: callback")
+                || line.starts_with("ciclo:")
+                || line.starts_with("inicializadores:")
                 || line.starts_with("pilha:")
             {
                 detail.push(line.to_owned());
@@ -540,6 +543,9 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
             return (Class::Divergent, "proteções diferentes no provedor".into());
         }
     }
+    if let Some(verdict) = lifecycle_verdict(case, aether, android) {
+        return verdict;
+    }
     if case.mode == "abi-probe" {
         let expected = case
             .callback_input
@@ -599,7 +605,7 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
                     "símbolo: `xether_scale` não é exportado",
                     "cannot locate symbol \"xether_scale\"",
                 ),
-                "import_missing_library" => (
+                "import_missing_library" | "lifecycle_missing_library" => (
                     "dependência: DT_NEEDED libaether_provider.so: No such file",
                     "library \"libaether_provider.so\" not found",
                 ),
@@ -768,7 +774,7 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         vec![case.mode.clone(), local_path.to_owned()],
         vec![case.mode.clone(), remote_path],
     );
-    if matches!(case.mode.as_str(), "call" | "abi-probe") {
+    if matches!(case.mode.as_str(), "call" | "abi-probe" | "lifecycle") {
         aether_args.push(case.symbol.clone());
         android_args.push(case.symbol.clone());
     }
@@ -776,7 +782,7 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         aether_args.extend(case.args.iter().cloned());
         android_args.extend(case.args.iter().cloned());
     }
-    let host = if matches!(case.mode.as_str(), "abi-probe" | "process") {
+    let host = if matches!(case.mode.as_str(), "abi-probe" | "lifecycle" | "process") {
         std::env::current_exe().expect("localiza o driver da prova de ABI")
     } else {
         PathBuf::from(env!("CARGO_BIN_EXE_aether"))
@@ -942,6 +948,9 @@ fn metadata(device: &Result<Device, String>) -> BTreeMap<&'static str, String> {
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("abi-probe") {
         return abi_probe::child(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
+    if std::env::args().nth(1).as_deref() == Some("lifecycle") {
+        return lifecycle::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     if std::env::args().nth(1).as_deref() == Some("tls-window") {
         return tls_window::run();
@@ -1113,6 +1122,48 @@ fn main() -> ExitCode {
         println!("todos os casos coincidem com a classificação esperada");
         ExitCode::SUCCESS
     }
+}
+
+/// Ordem dos finalizadores e ausência de inicialização na rejeição (AET-068).
+fn lifecycle_verdict(
+    case: &Case,
+    aether: &Observation,
+    android: &Observation,
+) -> Option<(Class, String)> {
+    if case.mode != "lifecycle" {
+        return None;
+    }
+    let lines = |side: &Observation, prefix: &str| -> Vec<String> {
+        side.detail
+            .iter()
+            .chain(side.provider.iter().flat_map(|p| p.detail.iter()))
+            .filter(|l| l.starts_with(prefix))
+            .cloned()
+            .collect()
+    };
+    if matches!(aether.outcome, Outcome::Rejected) && !lines(aether, "inicializadores:").is_empty()
+    {
+        return Some((
+            Class::Divergent,
+            "inicialização relatada numa carga rejeitada".into(),
+        ));
+    }
+    if !matches!(android.outcome, Outcome::Return(_)) {
+        return None;
+    }
+    let (left, right) = (lines(aether, "ciclo:"), lines(android, "ciclo:"));
+    if right.is_empty() {
+        return Some((
+            Class::Insufficient,
+            "sem observação dos finalizadores no Android".into(),
+        ));
+    }
+    (left != right).then(|| {
+        (
+            Class::Divergent,
+            "ordem dos finalizadores diferente do oráculo".into(),
+        )
+    })
 }
 
 #[cfg(test)]

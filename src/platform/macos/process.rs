@@ -37,3 +37,17 @@ pub(crate) fn exit_worker(status: i32) -> ! {
     // SAFETY: modo explícito de execução em um processo filho dedicado.
     unsafe { libc::_exit(status) }
 }
+
+/// `argc`, `argv` e `envp` do processo, que o linker do Android entrega aos
+/// inicializadores das bibliotecas. Os ponteiros valem até o fim do processo.
+pub(crate) fn arguments() -> (i32, *const *const libc::c_char, *const *const libc::c_char) {
+    // SAFETY: funções do crt do Darwin sem argumentos; devolvem ponteiros
+    // para as variáveis globais do processo, inicializadas antes de `main`.
+    unsafe {
+        (
+            *libc::_NSGetArgc(),
+            (*libc::_NSGetArgv()).cast_const().cast(),
+            (*libc::_NSGetEnviron()).cast_const().cast(),
+        )
+    }
+}

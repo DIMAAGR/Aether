@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use super::abi::{ArityError, Invocation};
+use super::abi::{ArityError, Invocation, ProcessArguments};
 use super::elf::{AddressPlace, ElfError, ElfImage, MAX_FILE_SIZE, RelocationSource};
 use super::loader::{LoadError, LoadedImage};
 use crate::core::foundation::FailureClass;
@@ -294,6 +294,17 @@ fn execute(
         return Err(RunnerError::ExecutableStack);
     }
 
+    let (argc, argv, envp) = crate::platform::process::arguments();
+    // SAFETY: os inicializadores vêm de arrays validados no parse e rodam
+    // sob o mesmo contrato da chamada abaixo, depois da relocação e de RELRO.
+    let (own, dependency) = unsafe { loaded.initialize(ProcessArguments { argc, argv, envp }) };
+    if dependency > 0 {
+        writeln!(out, "provedor | inicializadores: {dependency}").ok();
+    }
+    if own > 0 {
+        writeln!(out, "inicializadores: {own}").ok();
+    }
+
     writeln!(out, "chamada: {}", invocation.render(symbol)).ok();
     out.flush().ok();
     // SAFETY: a CLI documenta a assinatura de cada comando (`call` usa
@@ -306,6 +317,16 @@ fn execute(
     // acessos do host.
     let result = unsafe { loaded.call(&function, invocation) }.map_err(RunnerError::Arity)?;
     writeln!(out, "retorno: {result}").ok();
+    out.flush().ok();
+
+    // SAFETY: mesmo contrato dos inicializadores, que já rodaram.
+    let (own, dependency) = unsafe { loaded.finalize() };
+    if own > 0 {
+        writeln!(out, "finalizadores: {own}").ok();
+    }
+    if dependency > 0 {
+        writeln!(out, "provedor | finalizadores: {dependency}").ok();
+    }
 
     let (released, provider_size) = loaded.release().map_err(RunnerError::Load)?;
     if let Some(size) = provider_size {
