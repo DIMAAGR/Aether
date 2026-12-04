@@ -1,0 +1,18 @@
+# Android de referência fixado pela AET-004. `reference.sh check` compara
+# o ambiente em execução com estes valores. Mudar qualquer linha exige
+# registrar o motivo na AET-004 e repetir a suíte diferencial.
+pacote=system-images;android-35;google_apis_ps16k;arm64-v8a
+revisao_imagem=5
+zip=https://dl.google.com/android/repository/sys-img/google_apis/arm64-v8a-ps16k-35_r05.zip
+zip_sha1=9d834fe640beff22d25025a8028b98ab4366be4d
+sha256_kernel-ranchu=e8ac73e75665e94ae692c782cdde9a5f98f905d47eee4d9fde48892510232a58
+sha256_ramdisk.img=5c5bd7b9577fe26df5f8b531dd8e0c7cbd432b7943e85a2cb84663fdb53a2e24
+sha256_system.img=f540461938c431f81bc00d07d3e8f7154811133193282615984424cca1ed77a5
+sha256_vendor.img=966beabfa21a6ac8a3d3d45c78c062f055a433f6d4222dd05c888ec86f14e90e
+sha256_build.prop=ace08312e534e01c14b533c3e3702d378ff90a9fd5e6518e45510ae03c220721
+abi=arm64-v8a
+versao=15
+api=35
+fingerprint=google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys
+pagina_getconf=16384
+pagina_kernel=16kB

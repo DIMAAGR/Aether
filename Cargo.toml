@@ -16,3 +16,11 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
+
+# Suíte diferencial contra o Android de referência (AET-005). Fica fora de
+# `cargo test`: rode por tests/differential/run.sh.
+[[test]]
+name = "differential"
+path = "tests/differential/main.rs"
+harness = false
+test = false

@@ -33,10 +33,19 @@ A unidade de isolamento proposta é o app com identidade própria e uma sessão 
 
 ## Estratégia de testes
 
-1. **Unidade.** Testar parsers, aritmética de limites e regras puras com entradas válidas e inválidas. Aplicar fuzzing aos parsers quando sua superfície crescer, sem executar os dados gerados.
-2. **Integração no Mac.** Testar o caminho da CLI até o runner com fixtures próprias e reproduzíveis. Verificar retornos, proteção de páginas, invalidação de entradas, isolamento de falhas e ausência de recursos pendentes após o término.
-3. **Comparação com Android de referência.** Rodar a mesma fixture para validar valores, erros, efeitos de arquivos, TLS, IPC e ciclo de vida conforme cada capacidade é adicionada. Um build de referência do Android pode ser utilizado fora do caminho de execução do Aether.
-4. **Regressão e desempenho.** Guardar a menor fixture que reproduza uma falha. Quando houver comportamento estável, medir startup, memória e caminhos de chamadas relevantes com hardware, versão, configuração e método registrados.
+**Decisão aprovada.** O Android de referência ([AET-004](../../tasks/004-referencia-android-16k.md)) é a referência comportamental do Aether. Os testes ficam em cinco categorias separadas, cada uma com seu lugar e seu modo de execução:
+
+| Categoria | Onde fica | Como roda | O que verifica |
+| --- | --- | --- | --- |
+| Unitários | `#[cfg(test)]` junto ao código | `cargo test` | Parsers, aritmética de limites e regras puras, com entradas válidas e inválidas. Fuzzing dos parsers quando a superfície crescer, sem executar os dados gerados. Verificações sobre intervalos de endereço já liberados rodam em processo de teste próprio. |
+| Integração | `tests/*.rs` | `cargo test` | Caminho da CLI até o runner com fixtures próprias e reproduzíveis: retornos, proteção de páginas, rejeições, isolamento de falhas e ausência de recursos pendentes. |
+| Regressão | [Baseline do M00](baseline-m00.md) e a menor fixture que reproduz cada falha corrigida, dentro das duas categorias acima | `cargo test`, ao fim de toda tarefa | Que comportamentos demonstrados continuam iguais. |
+| Diferenciais | [`tests/differential`](../../tests/differential/README.md) | `tests/differential/run.sh`, sob pedido ou quando os critérios da tarefa exigem | O mesmo artefato no Aether e no Android de referência, com SHA-256 conferido: resultado, memória, falhas e encerramento. |
+| Benchmarks | Tarefas de medição ([AET-042](../../tasks/042-bench-arm64.md), [AET-043](../../tasks/043-bench-sessao.md), [AET-064](../../tasks/064-bench-comparativo.md), [AET-088](../../tasks/088-bench-ciclo-dev.md)) | Scripts próprios, fora de `cargo test` | Desempenho com hardware, versões, configuração, amostras e dispersão registrados. |
+
+A suíte convencional (`cargo test --all-targets`) não exige emulador. A suíte diferencial roda explicitamente, e toda tarefa que introduz ou modifica um comportamento de compatibilidade Android acrescenta casos a ela quando for tecnicamente aplicável. Cada caso diferencial é classificado como equivalência observada, divergência, incompatibilidade conhecida ou não executado. Um caso não executado nunca conta como aprovado, e uma divergência não se resolve alterando a fixture.
+
+A leitura do código-fonte do AOSP explica um comportamento, mas não equivale a um teste diferencial. Registre as duas evidências separadamente, como a [AET-006](../../tasks/006-segmentos-e-protecoes.md) faz.
 
 Salvar para cada prova o código-fonte da fixture, revisão do Aether, versões de compilador e NDK, referência Android por contrato, níveis de API quando relevantes, revisões upstream, arquitetura, tamanho de página e assinatura quando relevante e resultados esperados e observados. A [matriz](../compatibility/matriz.md) aponta para a evidência e mantém as limitações explícitas.
 

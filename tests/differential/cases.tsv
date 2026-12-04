@@ -1,0 +1,34 @@
+# Casos da suíte diferencial (AET-005). Colunas separadas por tabulação:
+# id, origem, artefato (relativo a tests/fixtures), transformação, modo,
+# símbolo, argumentos, classificação esperada e diferença conhecida.
+#
+# Transformações aplicadas a uma cópia, iguais nos dois ambientes:
+#   truncar (100 bytes), abi-x86-64 (e_machine 62), wx (PF_X no PT_LOAD RW),
+#   sem-leitura (sem PF_R no PT_LOAD R E), pilha-exec (PF_X no PT_GNU_STACK).
+# Diferença conhecida: <resultado Aether>~<resultado Android>@<referência>,
+#   com resultados retorno:N, sinal:NOME ou rejeitado. Só vale o par exato.
+# Classificações: equivalente, divergente, conhecida, nao-executado.
+combine_2_5	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	2 5	equivalente	-
+combine_5_2	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	5 2	equivalente	-
+combine_neg	M00	elf-minimal/build/libaether_fixture.so	-	call	aether_fixture_combine	-7 42	equivalente	-
+trap	M00	elf-minimal/build/libaether_fault.so	-	call	aether_fixture_trap	-	equivalente	-
+probe_42	M00	native-probe/build/libprobe.so	-	probe	aether_probe	-	equivalente	-
+probe_control_7	M00	native-probe/build/libprobe_control.so	-	probe	aether_probe	-	equivalente	-
+missing_symbol	M00	elf-minimal/build/libaether_fixture.so	-	call	nao_existe	-	equivalente	-
+elf_4k	M00	elf-minimal/build/libaether_fixture_4k.so	-	call	aether_fixture_combine	1 2	equivalente	-
+truncated	M00	elf-minimal/build/libaether_fixture.so	truncar	call	aether_fixture_combine	1 2	equivalente	-
+wrong_abi	M00	elf-minimal/build/libaether_fixture.so	abi-x86-64	call	aether_fixture_combine	1 2	equivalente	-
+probe_apk	M00	probe-apk/build/probe.apk	-	probe	aether_probe	-	nao-executado	-
+data_sum	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_sum	-	equivalente	-
+data_add_2	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_add	2	equivalente	-
+data_add_neg	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_add	-40	equivalente	-
+bss_nonzero	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_nonzero	-	equivalente	-
+bss_fill_3	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_fill	3	equivalente	-
+bss_fill_neg	AET-006	elf-data/build/libaether_data.so	-	call	aether_bss_fill	-1	equivalente	-
+rodata_read	AET-006	elf-data/build/libaether_data.so	-	call	aether_rodata_read	-	equivalente	-
+rodata_write	AET-006	elf-data/build/libaether_data.so	-	call	aether_rodata_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01
+text_write	AET-006	elf-data/build/libaether_data.so	-	call	aether_text_write	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01
+data_execute	AET-006	elf-data/build/libaether_data.so	-	call	aether_data_execute	-	conhecida	sinal:SIGBUS~sinal:SIGSEGV@R01
+segment_wx	AET-006	elf-data/build/libaether_data.so	wx	call	aether_data_sum	-	equivalente	-
+segment_no_read	AET-006	elf-data/build/libaether_data.so	sem-leitura	call	aether_data_sum	-	conhecida	rejeitado~retorno:50@AET-006
+stack_exec	AET-006	elf-data/build/libaether_data.so	pilha-exec	call	aether_data_sum	-	divergente	-

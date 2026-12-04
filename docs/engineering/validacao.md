@@ -28,7 +28,7 @@ Framework e serviços          indeterminado
 
 ## Aether Conformance Suite
 
-**Proposta.** Nome provisório para uma coleção de fixtures e comparações. Usar as fixtures da família [Aether Probe](aether-probe.md) e iniciar com uma prova headless por contrato. Automatizar a comparação quando a repetição justificar. Usar o mesmo APK ou programa em um Android real de referência sempre que o caso puder ser reproduzido com a ABI, nível de API e condições necessários. Registrar diferenças permitidas, como PID e timestamps, e comparar invariantes como ordem, identidade relativa, erros e efeitos no armazenamento.
+**Proposta.** Nome provisório para uma coleção de fixtures e comparações. Usar as fixtures da família [Aether Probe](aether-probe.md) e iniciar com uma prova headless por contrato. Automatizar a comparação quando a repetição justificar. A primeira parte está automatizada na [suíte diferencial](../../tests/differential/README.md) da [AET-005](../../tasks/005-suite-diferencial.md), que compara bibliotecas ELF no Android 15 de 16 KiB do emulador ([AET-004](../../tasks/004-referencia-android-16k.md)). As categorias de teste estão em [Engenharia](engenharia.md#estratégia-de-testes). Usar o mesmo APK ou programa em um Android real de referência sempre que o caso puder ser reproduzido com a ABI, nível de API e condições necessários. Registrar diferenças permitidas, como PID e timestamps, e comparar invariantes como ordem, identidade relativa, erros e efeitos no armazenamento.
 
 | Área | Evidência comparada |
 | --- | --- |

@@ -1,0 +1,290 @@
+/*
+ * Runner de referência da suíte diferencial (AET-005).
+ *
+ * Executa no Android a mesma chamada que `aether call` e `aether probe`
+ * fazem no Mac, mas carregando a biblioteca pelo linker do Android
+ * (`dlopen`). A saída usa as mesmas linhas da CLI do Aether para que as
+ * duas execuções possam ser comparadas campo a campo:
+ *
+ *   aether-ref call <biblioteca> <símbolo> [a [b]]   int64_t f(int64_t...)
+ *   aether-ref probe <biblioteca>                    int32_t aether_probe(void)
+ *
+ * Como no Aether, a carga e a chamada acontecem num processo filho, e o pai
+ * relata a saída ou o sinal. Códigos de saída: 0 sucesso, 2 uso, 3 entrada
+ * rejeitada pelo linker, 4 falha do host, 5 filho encerrado por sinal.
+ */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <inttypes.h>
+#include <link.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+enum { OK = 0, USAGE = 2, REJECTED = 3, HOST = 4, CHILD_SIGNALED = 5 };
+
+static const char *signal_name(int sig) {
+    switch (sig) {
+    case SIGILL: return "SIGILL";
+    case SIGTRAP: return "SIGTRAP";
+    case SIGABRT: return "SIGABRT";
+    case SIGBUS: return "SIGBUS";
+    case SIGFPE: return "SIGFPE";
+    case SIGSEGV: return "SIGSEGV";
+    default: return "outro";
+    }
+}
+
+static const char *fault_code_name(int sig, int code) {
+    if (sig == SIGSEGV && code == SEGV_MAPERR) return "SEGV_MAPERR";
+    if (sig == SIGSEGV && code == SEGV_ACCERR) return "SEGV_ACCERR";
+    if (sig == SIGBUS && code == BUS_ADRALN) return "BUS_ADRALN";
+    if (sig == SIGBUS && code == BUS_ADRERR) return "BUS_ADRERR";
+    if (sig == SIGTRAP && code == TRAP_BRKPT) return "TRAP_BRKPT";
+    if (sig == SIGILL && code == ILL_ILLOPC) return "ILL_ILLOPC";
+    return "outro";
+}
+
+/* Intervalo carregado da biblioteca, para filtrar /proc/self/maps. */
+static uintptr_t image_base;
+static size_t image_size;
+
+/* Escrita segura em handler de sinal: apenas `write` e formatação local. */
+static void put(const char *s) {
+    ssize_t ignored = write(STDOUT_FILENO, s, strlen(s));
+    (void)ignored;
+}
+
+static void put_hex(uintptr_t v) {
+    char buf[2 + 16 + 1];
+    int i = sizeof(buf) - 1;
+    buf[i] = '\0';
+    do {
+        buf[--i] = "0123456789abcdef"[v & 0xf];
+        v >>= 4;
+    } while (v && i > 2);
+    buf[--i] = 'x';
+    buf[--i] = '0';
+    put(buf + i);
+}
+
+static void put_dec(long v) {
+    char buf[24];
+    int i = sizeof(buf) - 1;
+    int negative = v < 0;
+    unsigned long u = negative ? -(unsigned long)v : (unsigned long)v;
+    buf[i] = '\0';
+    do {
+        buf[--i] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u);
+    if (negative) buf[--i] = '-';
+    put(buf + i);
+}
+
+/*
+ * Registra o código da falta e devolve o controle ao kernel. Com
+ * SA_RESETHAND a disposição volta ao padrão, a instrução é reexecutada e o
+ * processo termina pelo mesmo sinal, que o pai observa.
+ */
+static void on_fault(int sig, siginfo_t *info, void *context) {
+    (void)context;
+    uintptr_t address = (uintptr_t)info->si_addr;
+    put("falta: ");
+    put(signal_name(sig));
+    put(" código ");
+    put(fault_code_name(sig, info->si_code));
+    put(" (");
+    put_dec(info->si_code);
+    put(")");
+    if (image_size && address >= image_base && address - image_base < image_size) {
+        put(" em +");
+        put_hex(address - image_base);
+    }
+    put("\n");
+}
+
+struct lookup {
+    const char *path;
+    uintptr_t base;
+    size_t size;
+};
+
+static int find_image(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size;
+    struct lookup *lookup = data;
+    if (!info->dlpi_name || strcmp(info->dlpi_name, lookup->path) != 0) return 0;
+    uintptr_t end = 0;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type == PT_LOAD && ph->p_vaddr + ph->p_memsz > end) end = ph->p_vaddr + ph->p_memsz;
+    }
+    uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+    lookup->base = info->dlpi_addr;
+    lookup->size = (end + page - 1) & ~(page - 1);
+    return 1;
+}
+
+/*
+ * Imprime as regiões de /proc/self/maps dentro do intervalo da imagem,
+ * relativas à base e unindo vizinhas com a mesma proteção, como a consulta
+ * por mach_vm_region do Aether. Retorna o número de regiões encontradas.
+ */
+static int print_regions(int print, int *wx) {
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps) return -1;
+    char line[512];
+    uintptr_t run_start = 0, run_end = 0;
+    char run_perm[4] = "";
+    int count = 0;
+    *wx = 0;
+    while (fgets(line, sizeof(line), maps)) {
+        uintptr_t start, end;
+        char perm[5];
+        if (sscanf(line, "%" SCNxPTR "-%" SCNxPTR " %4s", &start, &end, perm) != 3) continue;
+        uintptr_t lo = image_base, hi = image_base + image_size;
+        if (end <= lo || start >= hi) continue;
+        if (start < lo) start = lo;
+        if (end > hi) end = hi;
+        perm[3] = '\0';
+        if (perm[1] == 'w' && perm[2] == 'x') *wx = 1;
+        if (count && start == run_end && strcmp(perm, run_perm) == 0) {
+            run_end = end;
+            continue;
+        }
+        if (count && print)
+            printf("  +0x%05" PRIxPTR "..+0x%05" PRIxPTR " %s\n", run_start - lo, run_end - lo, run_perm);
+        run_start = start;
+        run_end = end;
+        strcpy(run_perm, perm);
+        count++;
+    }
+    if (count && print)
+        printf("  +0x%05" PRIxPTR "..+0x%05" PRIxPTR " %s\n", run_start - image_base, run_end - image_base, run_perm);
+    fclose(maps);
+    return count;
+}
+
+/* Proteção da pilha principal depois da carga, para os casos com
+ * PT_GNU_STACK. */
+static void print_stack(void) {
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps) return;
+    char line[512];
+    while (fgets(line, sizeof(line), maps)) {
+        char perm[5];
+        if (strstr(line, "[stack]") && sscanf(line, "%*" SCNxPTR "-%*" SCNxPTR " %4s", perm) == 1) {
+            perm[3] = '\0';
+            printf("pilha: %s\n", perm);
+        }
+    }
+    fclose(maps);
+}
+
+static int child(int probe, const char *path, const char *symbol, int argc, char **args) {
+    void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (!handle) {
+        printf("erro: dlopen: %s\n", dlerror());
+        return REJECTED;
+    }
+    struct lookup lookup = {path, 0, 0};
+    if (!dl_iterate_phdr(find_image, &lookup)) {
+        printf("erro: host: imagem carregada não encontrada em dl_iterate_phdr\n");
+        return HOST;
+    }
+    image_base = lookup.base;
+    image_size = lookup.size;
+
+    void *function = dlsym(handle, symbol);
+    if (!function) {
+        printf("erro: símbolo: %s\n", dlerror());
+        return REJECTED;
+    }
+    printf("mapeamento: %zu bytes em 0x%" PRIxPTR "\n", image_size, image_base);
+    int wx = 0;
+    if (print_regions(1, &wx) < 0) {
+        printf("erro: host: /proc/self/maps: %s\n", strerror(errno));
+        return HOST;
+    }
+    printf(wx ? "W^X: região gravável e executável\n" : "W^X: nenhuma região gravável e executável\n");
+    print_stack();
+
+    int64_t values[2] = {0, 0};
+    for (int i = 0; i < argc; i++) values[i] = strtoll(args[i], NULL, 10);
+    printf("chamada: %s(", symbol);
+    for (int i = 0; i < argc; i++) printf(i ? ", %" PRId64 : "%" PRId64, values[i]);
+    printf(")\n");
+    fflush(stdout);
+
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_sigaction = on_fault;
+    action.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigemptyset(&action.sa_mask);
+    int faults[] = {SIGSEGV, SIGBUS, SIGTRAP, SIGILL, SIGFPE};
+    for (size_t i = 0; i < sizeof(faults) / sizeof(faults[0]); i++) sigaction(faults[i], &action, NULL);
+
+    int64_t result;
+    if (probe) {
+        result = ((int32_t(*)(void))function)();
+    } else if (argc == 0) {
+        result = ((int64_t(*)(void))function)();
+    } else if (argc == 1) {
+        result = ((int64_t(*)(int64_t))function)(values[0]);
+    } else {
+        result = ((int64_t(*)(int64_t, int64_t))function)(values[0], values[1]);
+    }
+    printf("retorno: %" PRId64 "\n", result);
+
+    if (dlclose(handle) != 0) {
+        printf("erro: host: dlclose: %s\n", dlerror());
+        return HOST;
+    }
+    int remaining = print_regions(0, &wx);
+    if (remaining == 0)
+        printf("mapeamentos liberados: %zu bytes, nenhuma região restante no intervalo\n", image_size);
+    else
+        printf("liberação: %d região(ões) continuam no intervalo após dlclose\n", remaining);
+    return OK;
+}
+
+int main(int argc, char **argv) {
+    int probe = argc == 3 && strcmp(argv[1], "probe") == 0;
+    int call = argc >= 4 && argc <= 6 && strcmp(argv[1], "call") == 0;
+    if (!probe && !call) {
+        fprintf(stderr, "uso: aether-ref call <biblioteca> <símbolo> [a [b]] | probe <biblioteca>\n");
+        return USAGE;
+    }
+    printf("página: %ld\n", sysconf(_SC_PAGESIZE));
+    fflush(stdout);
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        printf("erro: host: fork: %s\n", strerror(errno));
+        return HOST;
+    }
+    if (pid == 0) {
+        int code = probe ? child(1, argv[2], "aether_probe", 0, NULL)
+                         : child(0, argv[2], argv[3], argc - 4, argv + 4);
+        fflush(stdout);
+        _exit(code);
+    }
+    int status;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) {
+            printf("erro: host: waitpid: %s\n", strerror(errno));
+            return HOST;
+        }
+    }
+    if (WIFSIGNALED(status)) {
+        int sig = WTERMSIG(status);
+        printf("filho %d: encerrado por %s (%d)\n", pid, signal_name(sig), sig);
+        return CHILD_SIGNALED;
+    }
+    printf("filho %d: saída %d\n", pid, WEXITSTATUS(status));
+    return WEXITSTATUS(status);
+}

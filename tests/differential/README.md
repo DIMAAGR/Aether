@@ -1,0 +1,58 @@
+# Suíte diferencial contra o Android de referência
+
+Executa as mesmas bibliotecas ELF no Aether, no Mac, e no Android de referência, e compara resultado, regiões e proteções efetivas, liberação e encerramento. O Android serve de referência comportamental para o Aether. [AET-004](../../tasks/004-referencia-android-16k.md) · [AET-005](../../tasks/005-suite-diferencial.md) · [Estratégia de testes](../../docs/engineering/engenharia.md#estratégia-de-testes)
+
+A suíte não faz parte de `cargo test`. Ela exige um emulador e roda apenas quando chamada ou quando os critérios de uma tarefa a exigem.
+
+## Como rodar
+
+```sh
+tests/differential/reference.sh create   # uma vez por máquina
+tests/differential/run.sh                # inicia ou reaproveita o emulador e roda todos os casos
+tests/differential/run.sh --no-start bss # sem iniciar o emulador, só casos cujo id contém "bss"
+tests/differential/reference.sh stop     # encerra o emulador quando não for mais usado
+```
+
+O `run.sh` faz o seguinte:
+
+- gera as fixtures, se faltarem, e o runner Android;
+- reaproveita o emulador do AVD `Aether_API35_16K` se ele estiver no ar, ou o inicia sem janela e espera o boot;
+- confere o ambiente contra [reference.lock](reference.lock);
+- executa `cargo test --test differential`.
+
+O resultado estruturado fica em `target/differential/resultado.json`, e `--save <arquivo>` guarda uma cópia. A saída é 0 só quando todos os casos coincidem com a classificação esperada em [cases.tsv](cases.tsv).
+
+## Classificações
+
+| Classificação | Significado |
+| --- | --- |
+| `equivalente` | Mesmo resultado nos dois ambientes (retorno, sinal ou rejeição), as mesmas regiões e proteções efetivas relativas à base e a mesma liberação. |
+| `conhecida` | Resultados diferentes que coincidem exatamente com uma diferença registrada, com referência ao risco ou à decisão que a explica. |
+| `divergente` | Qualquer outra diferença. Fica registrada até ser corrigida ou explicada. |
+| `nao-executado` | O caso não rodou: dispositivo ausente, ambiente diferente do lock, SHA-256 diferente ou caminho ainda inexistente. Nunca conta como aprovado. |
+
+As mensagens de erro dos dois lados ficam no resultado, mas não entram na comparação, porque são do host. Uma rejeição pelo Aether e outra pelo linker do Android contam como o mesmo resultado, mesmo quando o motivo difere. O motivo de cada lado fica no resultado.
+
+## Estrutura
+
+| Arquivo | Papel |
+| --- | --- |
+| [reference.sh](reference.sh) | Cria, inicia, reaproveita, confere e encerra o Android de referência |
+| [reference.lock](reference.lock) | Imagem, hashes, fingerprint e tamanho de página esperados |
+| [runner/aether_ref.c](runner/aether_ref.c) | Runner Android: `dlopen` num processo filho, proteções por `/proc/self/maps`, retorno, falta com `si_code`, `dlclose` e liberação, no formato da CLI do Aether |
+| [cases.tsv](cases.tsv) | Casos, transformações aplicadas a cópias, classificação esperada e diferenças conhecidas |
+| [main.rs](main.rs) | Driver: envia o mesmo arquivo aos dois lados, confere o SHA-256, executa, classifica e grava o JSON |
+| [resultados/](resultados/) | Resultados registrados como evidência das tarefas |
+
+## Reproduzir o ambiente em outra máquina
+
+Requer um Mac com Apple Silicon e o Android SDK com `cmdline-tools`, `platform-tools` e `emulator`. A referência foi registrada com o emulador 36.1.9 e o `adb` 36.0.0.
+
+```sh
+sdkmanager --install "system-images;android-35;google_apis_ps16k;arm64-v8a" emulator platform-tools
+tests/differential/reference.sh create
+tests/differential/reference.sh start
+tests/differential/reference.sh check --hashes
+```
+
+O `check --hashes` confere a revisão da imagem e o SHA-256 do kernel, do ramdisk e das imagens de sistema e de vendor contra o [reference.lock](reference.lock), além de ABI, versão, API, fingerprint e tamanho de página do dispositivo em execução. O AVD usa 2 GiB de RAM, partição de dados de 2 GiB e boot frio, sem snapshots. São necessários cerca de 4 GiB para a imagem e mais 4 GiB livres para iniciar o emulador.
