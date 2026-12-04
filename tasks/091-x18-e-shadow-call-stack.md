@@ -94,7 +94,8 @@ Os handlers do Aether verificam `os_custom_x18_abi_enabled()` e envolvem as cham
 A ponte `_aether_linux_svc_bridge`, ainda não commitada no momento desta tarefa, reutiliza o quadro de 688 bytes da ponte de TLS e chama `_aether_linux_svc` em Rust. Ela é uma fronteira para o Darwin, como a ponte de TLS, e as duas precisam do mesmo tratamento:
 
 - O quadro salva x0–x15 e x17, e x16 é salvo pelo stub. O x18 do convidado não é salvo, porque hoje não pode ser preservado.
-- Se o modo for adotado, o salvamento de x18 e o par de trocas devem ficar uma única vez na macro compartilhada `aether_bridge`, e não em cada ponte.
+- A troca de ABI não é obrigatória em todas as pontes. Os caminhos locais, inteiramente controlados pelo Aether e sem chamadas ao Darwin, ficam com o modo ativo e sem troca. Só os caminhos que cruzam de fato a fronteira host/convidado salvam x18 e fazem o par de trocas.
+- Essa variante é escolhida por ponte antes da publicação RX, como parâmetro da macro `aether_bridge`, e não por teste no caminho quente. A sequência de salvamento e troca fica escrita uma única vez na macro.
 - Esta tarefa não altera os arquivos da ponte. A mudança entra depois que o trabalho da ponte de syscalls estiver integrado.
 
 ## Assinatura, distribuição e versões
