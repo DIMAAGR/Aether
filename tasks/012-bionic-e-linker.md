@@ -1,6 +1,6 @@
 # AET-012 — Validar Bionic e linker na primeira fixture dinâmica
 
-**Estado** — Concluída no critério de diagnóstico. O bootstrap completo permanece em andamento. A AET-014 verificou a instalação do TLS e observou a entrada de getpid. O bootstrap completo também depende do gate de x18 da [AET-091](091-x18-e-shadow-call-stack.md#gate-do-bootstrap-bionic): o x18 do convidado é preservado, ou o código com ShadowCallStack é recusado com diagnóstico.
+**Estado** — Em andamento. Os critérios de diagnóstico foram cumpridos. A tarefa conclui no M02, com o bootstrap completo e a contagem dos sítios TLS transferida da AET-090. A AET-014 verificou a instalação do TLS e observou a entrada de getpid. O bootstrap completo também depende do gate de x18 da [AET-091](091-x18-e-shadow-call-stack.md#gate-do-bootstrap-bionic): o x18 do convidado é preservado, ou o código com ShadowCallStack é recusado com diagnóstico.
 
 **Dependências** — [AET-011](011-entrada-processo-elf.md).
 
