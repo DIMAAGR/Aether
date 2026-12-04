@@ -160,3 +160,7 @@ Ferramentas Android existentes são atendidas sem modificar o Flutter SDK nem os
 - O planejamento ganha os marcos M09 · Application Management e M10 · Developer Workflow, que reúnem tarefas existentes e novas.
 
 **Revisão.** Revisar após o inventário das operações ADB e Flutter ([AET-084](../../tasks/084-inventario-adb-flutter.md)) e a primeira medição do ciclo de desenvolvimento ([AET-088](../../tasks/088-bench-ciclo-dev.md)).
+
+## Decisão de admissão da consolidação pré-AET-008
+
+Admitir o pedido PF_X em PT_GNU_STACK mantendo a pilha do host NX, confirmada antes da chamada. Manter a rejeição de segmentos exclusivamente executáveis enquanto a primitiva disponível no Mac permitir leitura. A alternativa de instrumentar cada acesso tem custo de complexidade e desempenho na execução direta. Reavaliar com nova primitiva do host e uma prova de bloqueio efetivo de leitura. Preservar a rejeição antecipada de alvos de relocação sem escrita e RELRO fora dos limites graváveis. [Experimentos](../engineering/consolidacao-pre-aet-008.md)

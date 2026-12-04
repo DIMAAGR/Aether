@@ -1,5 +1,7 @@
 # Marcos do Aether
 
+**Consolidação antes da AET-008.** 85 testes convencionais aprovados. No Android de referência e no Mac, 38/38 casos executados, 29 equivalentes, oito diferenças conhecidas e uma divergência de diagnóstico. No escopo suportado, 23/27 equivalentes. A AET-008 aguarda avaliação. [Evidências e indicadores](docs/engineering/consolidacao-pre-aet-008.md)
+
 <!-- Gerado por tasks/marcos.sh a partir do roadmap e do quadro de tarefas. Não edite à mão. -->
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.

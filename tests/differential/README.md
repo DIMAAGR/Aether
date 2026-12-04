@@ -31,7 +31,9 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 | `divergente` | Qualquer outra diferença. Fica registrada até ser corrigida ou explicada. |
 | `nao-executado` | O caso não rodou: dispositivo ausente, ambiente diferente do lock, SHA-256 diferente ou caminho ainda inexistente. Nunca conta como aprovado. |
 
-As mensagens de erro dos dois lados ficam no resultado, mas não entram na comparação, porque são do host. Uma rejeição pelo Aether e outra pelo linker do Android contam como o mesmo resultado, mesmo quando o motivo difere. O motivo de cada lado fica no resultado.
+O classificador exige a etapa e a causa observadas nas rejeições comparáveis. A divergência de `elf_4k` fica visível no relatório. A classificação `evidencia-insuficiente` identifica observações obrigatórias ausentes. O modo padrão confere a baseline e as políticas de segurança. Use `tests/differential/run.sh --strict` para exigir equivalência em todos os casos selecionados.
+
+O JSON v2 inclui resultados, regiões, identidade dos artefatos, liberação e os cinco indicadores diferenciais. O manifesto fixa as colunas de oráculo Android, escopo suportado e segurança antes de rodar. Para medir separadamente os testes convencionais, execute `python3 tests/differential/correctness.py`. O resultado em `target/differential/correctness.json` registra aprovados, executados e planejados a partir do inventário Cargo. [Escopo e histórico](../../docs/engineering/consolidacao-pre-aet-008.md)
 
 ## Estrutura
 
