@@ -164,3 +164,5 @@ Ferramentas Android existentes são atendidas sem modificar o Flutter SDK nem os
 ## Decisão de admissão da consolidação pré-AET-008
 
 Admitir o pedido PF_X em PT_GNU_STACK mantendo a pilha do host NX, confirmada antes da chamada. Manter a rejeição de segmentos exclusivamente executáveis enquanto a primitiva disponível no Mac permitir leitura. A alternativa de instrumentar cada acesso tem custo de complexidade e desempenho na execução direta. Reavaliar com nova primitiva do host e uma prova de bloqueio efetivo de leitura. Preservar a rejeição antecipada de alvos de relocação sem escrita e RELRO fora dos limites graváveis. [Experimentos](../engineering/consolidacao-pre-aet-008.md)
+
+No perfil de 16 KiB, o Aether rejeita esta fixture ao validar o alinhamento de PT_LOAD, antes de reservar memória. O Android de referência entra em dlopen e reporta tabela de hash dinâmica ausente. Antecipar a rejeição evita mapear uma imagem fora do perfil. A suíte conserva a divergência estrita e verifica os dois diagnósticos na baseline. Reavaliar a admissão se um aplicativo real justificar suporte ao layout de 4 KiB. [AET-061](../../tasks/061-compatibilidade-4k.md)

@@ -29,7 +29,7 @@ O manifesto define previamente o oráculo, o escopo suportado e os casos de segu
 | reloc_target_text | Rejeição / SIGSEGV no linker | Destino da escrita de relocação em texto. AET-007 mantém a verificação de destino gravável antes da carga. Diferença intencional de segurança. |
 | relro_in_text | Rejeição / SIGSEGV | RELRO malformado sobre texto. No Android a proteção final remove execução e a chamada falha. AET-007 exige RELRO contido em segmento gravável. Diferença intencional de segurança. |
 | reloc_abs | Rejeição / 7 | Limitação temporária de resolução simbólica. AET-008 deve obter o retorno real, preservando o caso e o oráculo. |
-| elf_4k | Rejeição por alinhamento / rejeição em dlopen com diagnóstico de tabela de hash ausente | Divergência de etapa ou causa para esta fixture. Investigar na AET-061, que cobre o perfil de 4 KiB. |
+| elf_4k | Rejeição por alinhamento / rejeição em dlopen com diagnóstico de tabela de hash ausente | Divergência aceita para esta fixture. A decisão é rejeitar antes do mapeamento e manter os dois diagnósticos na baseline. AET-061 é condicional à necessidade de um app real. |
 
 Os quatro casos de sinal mantêm as falhas nativas reais e a validação de permissões. Seu custo futuro de tradução depende da fronteira de sinais. A admissão de entradas malformadas tem custo na carga. A extração do APK e a verificação de hash têm custo de I/O e CPU durante preparação. Esta revisão mediu comportamento e permissões. Benchmarks ficam na AET-042.
 

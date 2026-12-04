@@ -85,6 +85,18 @@ fn same_exit_different_rejections() {
         classify(&case("truncated"), &a, &sample(3, "erro: símbolo: ausente")).0,
         Class::Divergent
     );
+    let alignment = sample(3, "erro: alinhamento: p_align 0x1000 menor que 16 KiB");
+    let hash_table = sample(
+        3,
+        "erro: dlopen: dlopen failed: empty/missing DT_HASH/DT_GNU_HASH",
+    );
+    assert!(observed_4k_rejections(&alignment, &hash_table));
+    assert_eq!(
+        classify(&case("elf_4k"), &alignment, &hash_table).0,
+        Class::Divergent
+    );
+    assert!(!observed_4k_rejections(&a, &hash_table));
+    assert!(!observed_4k_rejections(&alignment, &a));
 }
 #[test]
 fn requires_the_identified_bytes() {
@@ -99,6 +111,10 @@ fn requires_the_identified_bytes() {
         Some(&h),
         Some(&h)
     ));
+    let apk = "b".repeat(64);
+    let report = format!("sha256 do APK: {apk}\nsha256: {h}");
+    assert!(report_hash_matches(&report, Some(&h), Some(&apk)));
+    assert!(!report_hash_matches(&report, Some(&apk), Some(&h)));
 }
 #[test]
 fn known_difference_that_changes_needs_review() {

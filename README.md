@@ -1,6 +1,6 @@
 # Aether
 
-**Consolidação antes da AET-008.** 85 testes convencionais aprovados. No Android de referência e no Mac, 38/38 casos executados, 29 equivalentes, oito diferenças conhecidas e uma divergência de diagnóstico. No escopo suportado, 23/27 equivalentes. A AET-008 aguarda avaliação. [Evidências e indicadores](docs/engineering/consolidacao-pre-aet-008.md)
+**Consolidação antes da AET-008.** 85 testes convencionais aprovados. No Android de referência e no Mac, 38/38 casos executados, 29 equivalentes, oito diferenças conhecidas e uma divergência de diagnóstico. No escopo suportado, 23/27 equivalentes. O caso de 4 KiB preserva a rejeição antecipada por alinhamento. O Native Probe retornou `42` nos dois ambientes a partir do mesmo APK, com os hashes do pacote e do ELF extraído conferidos. A AET-008 aguarda avaliação. [Evidências e indicadores](docs/engineering/consolidacao-pre-aet-008.md)
 
 **Compatibilidade Android para desktop. Primeiro no macOS com Apple Silicon.**
 

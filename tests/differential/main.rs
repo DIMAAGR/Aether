@@ -423,6 +423,32 @@ struct Result_ {
     reason: String,
 }
 
+/// A baseline do ELF de 4 KiB registra as duas causas observadas.
+fn observed_4k_rejections(aether: &Observation, android: &Observation) -> bool {
+    aether.outcome == Outcome::Rejected
+        && android.outcome == Outcome::Rejected
+        && aether.mapping.is_none()
+        && aether.detail.iter().any(|line| {
+            line.starts_with("erro: alinhamento:")
+                && line.contains("p_align 0x1000 menor que 16 KiB")
+        })
+        && android.detail.iter().any(|line| {
+            line.starts_with("erro: dlopen:") && line.contains("empty/missing DT_HASH/DT_GNU_HASH")
+        })
+}
+
+impl Result_ {
+    fn matches_baseline(&self) -> bool {
+        self.class == self.case.expected
+            && (self.case.id != "elf_4k"
+                || self
+                    .aether
+                    .as_ref()
+                    .zip(self.android.as_ref())
+                    .is_some_and(|(a, b)| observed_4k_rejections(a, b)))
+    }
+}
+
 fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class, String) {
     let memory_differs = aether.mapping.is_some()
         && android.mapping.is_some()
@@ -468,6 +494,9 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
     }
     if aether.outcome == android.outcome {
         if aether.outcome == Outcome::Rejected {
+            if case.id == "elf_4k" && observed_4k_rejections(aether, android) {
+                return (Class::Divergent,"Aether rejeitou p_align de 4 KiB antes da carga; dlopen no Android reportou DT_HASH/DT_GNU_HASH ausente".into());
+            }
             let (a, b) = match case.id.as_str() {
                 "missing_symbol" => ("erro: símbolo:", "erro: símbolo:"),
                 "wrong_abi" => ("e_machine 62", "instead of EM_AARCH64"),
@@ -788,7 +817,7 @@ fn main() -> ExitCode {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for (i, r) in results.iter().enumerate() {
         *counts.entry(r.class.name()).or_default() += 1;
-        let matches = r.class == r.case.expected;
+        let matches = r.matches_baseline();
         if !matches {
             mismatches += 1;
         }
@@ -867,7 +896,7 @@ fn main() -> ExitCode {
         ratio(&|_| true, &equivalent),
         ratio(&|_| true, &|r| r.aether.is_some() && r.android.is_some()),
         ratio(&|r| r.case.security, &security_ok),
-        ratio(&|_| true, &|r| r.class == r.case.expected)
+        ratio(&|_| true, &Result_::matches_baseline)
     );
     let out = root().join("target/differential/resultado.json");
     std::fs::write(&out, json).expect("grava resultado.json");
