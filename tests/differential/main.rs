@@ -495,7 +495,15 @@ fn metadata(device: &Result<Device, String>) -> BTreeMap<&'static str, String> {
             .unwrap_or_default()
     };
     let mut meta = BTreeMap::new();
-    let dirty = !git(&["status", "--porcelain", "--", "src", "tests"]).is_empty();
+    let dirty = !git(&[
+        "status",
+        "--porcelain",
+        "--",
+        "src",
+        "tests",
+        ":(exclude)tests/differential/resultados",
+    ])
+    .is_empty();
     meta.insert(
         "revisao_aether",
         format!(
