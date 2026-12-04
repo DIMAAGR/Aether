@@ -29,7 +29,13 @@ ANDROID_NDK_HOME=~/Library/Android/sdk/ndk/28.2.13676358 ./build.sh
 ANDROID_NDK_HOME=~/Library/Android/sdk/ndk/28.2.13676358 ./verify.sh
 ```
 
-`build.sh` recusa outra revisão do NDK. `verify.sh` confere cabeçalho, segmentos, seção dinâmica, relocações, símbolos e desmontagem com `llvm-readelf` e `llvm-objdump` do NDK e compara o SHA-256 registrado. Ele aceita outro caminho de `.so` como argumento. Uma build da mesma fonte com `-z max-page-size=4096` falha na verificação de `PT_LOAD`.
+`build.sh` gera as três bibliotecas desta pasta com o build comum de [`../ndk.sh`](../ndk.sh), que recusa outra revisão do NDK. `verify.sh` aplica [`../verify-elf.sh`](../verify-elf.sh) a cada uma. O verificador confere cabeçalho, segmentos, seção dinâmica, relocações, símbolos e desmontagem com `llvm-readelf` e `llvm-objdump` do NDK e compara o SHA-256 registrado. Para outra biblioteca, use `../verify-elf.sh <lib.so> <símbolo> [sha256]`. [`../build-all.sh`](../build-all.sh) gera e confere todas as fixtures.
+
+| Biblioteca | Fonte | SHA-256 | Papel |
+| --- | --- | --- | --- |
+| `libaether_fixture.so` | `fixture.c` | `cc9e37d908297713649098d02bd8c30c5f7086dcc3e709a56f3bb0a3ab235517` | Casos com argumentos ([AET-001](../../../tasks/001-fixture-elf-arm64.md), [AET-002](../../../tasks/002-execucao-elf-minima.md)) |
+| `libaether_fault.so` | `fault.c` | `72c7dca9193a5d6b8510e9b198f7582941a17ad4a5249aa505ea863e22aef149` | Falha controlada no filho ([AET-003](../../../tasks/003-validacao-cli.md)) |
+| `libaether_fixture_4k.so` | `fixture.c` com `-z max-page-size=4096` | `6ff50dd400135a979f1b43f7c17279bfab2d28c52a2f100cc84a570b126b93ba` | ELF exclusivo de 4 KiB. A verificação precisa falhar em `PT_LOAD`, e a CLI o rejeita com diagnóstico de alinhamento |
 
 Opções relevantes do build:
 
@@ -79,4 +85,4 @@ Para o carregador da AET-002: os offsets dos segmentos não são múltiplos de 1
 
 ## Fixture de falha controlada
 
-O mesmo `build.sh` gera `build/libaether_fault.so` a partir de `fault.c`. A função exportada `aether_fixture_trap(void)` dispara um trap ARM64 no processo filho. A CLI reporta `SIGTRAP` e sai com código 5. [AET-003](../../../tasks/003-validacao-cli.md)
+O mesmo `build.sh` gera `build/libaether_fault.so` a partir de `fault.c`, sem script de versão: a visibilidade oculta por padrão deixa só `aether_fixture_trap` exportado. A função `int64_t aether_fixture_trap(void)` dispara um trap ARM64 (`brk`) no processo filho. A CLI reporta `SIGTRAP` e sai com código 5. A biblioteca passa nos mesmos critérios de admissão da fixture principal, com o SHA-256 registrado acima. [AET-003](../../../tasks/003-validacao-cli.md)

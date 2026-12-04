@@ -8,7 +8,9 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-use super::abi::{ArityError, MAX_ARGS};
+use sha2::{Digest, Sha256};
+
+use super::abi::{ArityError, Invocation};
 use super::elf::{ElfError, ElfImage, MAX_IMAGE_SPAN};
 use super::loader::{LoadError, LoadedImage};
 
@@ -61,15 +63,29 @@ impl fmt::Display for RunnerError {
     }
 }
 
-/// Valida `path`, carrega a imagem, chama `symbol` e relata cada etapa.
+/// Símbolo exportado pelas fixtures do Native Probe.
+pub const PROBE_SYMBOL: &str = "aether_probe";
+
+/// Executa o Native Probe: `int32_t aether_probe(void)` em `path`.
+pub fn probe(path: &Path, out: &mut impl Write) -> Result<i64, RunnerError> {
+    call(path, PROBE_SYMBOL, Invocation::Int32NoArgs, out)
+}
+
+/// Valida `path`, carrega a imagem, chama `symbol` com a assinatura de
+/// `invocation`, libera os mapeamentos e relata cada etapa.
+///
+/// O SHA-256 relatado é o dos bytes lidos uma única vez, que são os mesmos
+/// validados e copiados para os mapeamentos.
 pub fn call(
     path: &Path,
     symbol: &str,
-    args: &[i64],
+    invocation: Invocation<'_>,
     out: &mut impl Write,
 ) -> Result<i64, RunnerError> {
+    invocation.check().map_err(RunnerError::Arity)?;
     let bytes = read_limited(path)?;
     writeln!(out, "arquivo: {} ({} bytes)", path.display(), bytes.len()).ok();
+    writeln!(out, "sha256: {}", sha256_hex(&bytes)).ok();
 
     let image = ElfImage::parse(&bytes).map_err(RunnerError::Elf)?;
     writeln!(
@@ -98,9 +114,7 @@ pub fn call(
         function.name, function.value, function.size
     )
     .ok();
-    if args.len() > MAX_ARGS {
-        return Err(RunnerError::Arity(ArityError(args.len())));
-    }
+    writeln!(out, "assinatura: {}", invocation.declaration(symbol)).ok();
 
     let loaded = LoadedImage::load(&image).map_err(RunnerError::Load)?;
     writeln!(
@@ -124,20 +138,31 @@ pub fn call(
     }
     writeln!(out, "W^X: nenhuma região gravável e executável").ok();
 
-    let rendered: Vec<String> = args.iter().map(i64::to_string).collect();
-    writeln!(out, "chamada: {symbol}({})", rendered.join(", ")).ok();
+    writeln!(out, "chamada: {}", invocation.render(symbol)).ok();
     out.flush().ok();
-    // SAFETY: a CLI documenta que `call` executa a função como
-    // `int64_t f(int64_t...)` com o número de argumentos informado; quem
-    // escolhe o símbolo assume esse contrato. As fixtures do primeiro marco
-    // o cumprem e não usam TLS, syscalls nem `x18`. O processo filho
-    // contém falhas como sinais fatais. Seu código mantém os acessos do host.
-    let result = unsafe { loaded.call_i64(&function, args) }.map_err(RunnerError::Arity)?;
+    // SAFETY: a CLI documenta a assinatura de cada comando (`call` usa
+    // `int64_t f(int64_t...)`; `probe` usa `int32_t aether_probe(void)`);
+    // quem escolhe a biblioteca e o símbolo assume esse contrato. As fixtures
+    // do primeiro marco o cumprem e não usam TLS, syscalls nem `x18`. O
+    // processo filho contém falhas como sinais fatais. Seu código mantém os
+    // acessos do host.
+    let result = unsafe { loaded.call(&function, invocation) }.map_err(RunnerError::Arity)?;
     writeln!(out, "retorno: {result}").ok();
 
-    drop(loaded);
-    writeln!(out, "mapeamentos liberados").ok();
+    let released = loaded.release().map_err(RunnerError::Load)?;
+    writeln!(
+        out,
+        "mapeamentos liberados: {released} bytes, nenhuma região restante no intervalo"
+    )
+    .ok();
     Ok(result)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn read_limited(path: &Path) -> Result<Vec<u8>, RunnerError> {

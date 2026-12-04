@@ -1,14 +1,16 @@
-//! Entrada do comando call no pai e no runner.
+//! Entrada dos comandos `call` e `probe` no pai e no runner.
 
 use std::path::Path;
 
+use aether::execution::abi::Invocation;
 use aether::runner::{self, exit};
 use aether::supervisor::{self, Termination};
 
-use super::{RUNNER_MODE, args::CallRequest};
+use super::RUNNER_MODE;
+use super::args::{Request, Target};
 
 /// Pai: inicia o runner como filho, repassa o relatório e traduz o término.
-pub(super) fn supervise(request: &CallRequest) -> i32 {
+pub(super) fn supervise(request: &Request) -> i32 {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => {
@@ -18,13 +20,18 @@ pub(super) fn supervise(request: &CallRequest) -> i32 {
     };
     // O filho herda um caminho absoluto, porque roda com ambiente vazio.
     let library = std::path::absolute(&request.library).unwrap_or_else(|_| request.library.clone());
-    let mut child_args = vec![
-        RUNNER_MODE.to_owned(),
-        "call".to_owned(),
-        library.display().to_string(),
-        request.symbol.clone(),
-    ];
-    child_args.extend(request.args.iter().map(i64::to_string));
+    let library = library.display().to_string();
+    let child_args: Vec<String> = match &request.target {
+        Target::Call { symbol, args } => [RUNNER_MODE, "call", &library, symbol]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(args.iter().map(i64::to_string))
+            .collect(),
+        Target::Probe => [RUNNER_MODE, "probe", &library]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    };
 
     let outcome = match supervisor::run(&exe, &child_args, request.timeout) {
         Ok(outcome) => outcome,
@@ -70,25 +77,31 @@ pub(super) fn supervise(request: &CallRequest) -> i32 {
 
 /// Filho: executa a chamada e relata por stdout/stderr.
 pub(super) fn run_as_runner(args: &[String]) -> i32 {
-    let [command, library, symbol, values @ ..] = args else {
-        eprintln!("erro: runner: argumentos internos inválidos");
-        return exit::USAGE;
-    };
-    if command != "call" {
-        eprintln!("erro: runner: modo interno desconhecido `{command}`");
-        return exit::USAGE;
-    }
-    let Ok(values) = values
-        .iter()
-        .map(|v| v.parse::<i64>())
-        .collect::<Result<Vec<_>, _>>()
-    else {
-        eprintln!("erro: runner: argumento interno inválido");
-        return exit::USAGE;
-    };
-
     let mut stdout = std::io::stdout().lock();
-    match runner::call(Path::new(library), symbol, &values, &mut stdout) {
+    let result = match args {
+        [command, library] if command == "probe" => runner::probe(Path::new(library), &mut stdout),
+        [command, library, symbol, values @ ..] if command == "call" => {
+            let Ok(values) = values
+                .iter()
+                .map(|v| v.parse::<i64>())
+                .collect::<Result<Vec<_>, _>>()
+            else {
+                eprintln!("erro: runner: argumento interno inválido");
+                return exit::USAGE;
+            };
+            runner::call(
+                Path::new(library),
+                symbol,
+                Invocation::Int64(&values),
+                &mut stdout,
+            )
+        }
+        _ => {
+            eprintln!("erro: runner: argumentos internos inválidos");
+            return exit::USAGE;
+        }
+    };
+    match result {
         Ok(_) => exit::OK,
         Err(e) => {
             eprintln!("erro: {e}");

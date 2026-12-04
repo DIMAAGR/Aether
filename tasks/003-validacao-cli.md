@@ -16,7 +16,7 @@ Evidência reproduzível de que a CLI distingue entradas fora do recorte de falh
 
 ## Evidência
 
-No macOS 27.0 (26A428) ARM64, com Rust e Cargo 1.100.1 e Android NDK r28c, `cargo test --all-targets` passou os 14 testes. O teste de entradas inválidas cria cópias da fixture com truncamento, `e_machine` de x86-64 e `p_align` de 4 KiB, e verifica os diagnósticos `formato`, `abi` e `alinhamento`, todos com saída 3 antes do mapeamento.
+No macOS 27.0 (26A428) ARM64, com Rust e Cargo 1.100.1 e Android NDK r28c, `cargo test --all-targets` passou os 14 testes. O teste de entradas inválidas cria cópias da fixture com truncamento, `e_machine` de x86-64 e `p_align` de 4 KiB, e verifica os diagnósticos `formato`, `abi` e `alinhamento`, todos com saída 3 antes do mapeamento. Na [AET-065](065-native-probe-42.md), o caso de 4 KiB passou a usar `libaether_fixture_4k.so`, a mesma fonte linkada pelo NDK com páginas de 4 KiB, que também é rejeitado por alinhamento.
 
 `libaether_fault.so` contém uma função que gera um trap ARM64. O filho terminou por `SIGTRAP` e a CLI reportou a falha com saída 5. A chamada válida seguinte com `2 5` retornou `2005` com saída 0 e regiões `r--`, `r-x` e `rw-`.
 

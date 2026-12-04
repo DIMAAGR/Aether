@@ -1,69 +1,22 @@
-//! Integração da CLI com as fixtures ELF da AET-002 e da AET-003.
-//!
-//! A fixture é gerada por `tests/fixtures/elf-minimal/build.sh`, que exige o
-//! Android NDK r28c. Se o artefato não existir, os testes tentam gerá-lo e
-//! falham com uma instrução explícita quando o NDK não está disponível.
+//! Integração do comando `call` com as fixtures da AET-002 e da AET-003.
+
+mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::process::Output;
+
+use common::{aether, artifact, mutated, stderr, stdout};
 
 const SYMBOL: &str = "aether_fixture_combine";
 
-fn fixture_dir() -> &'static Path {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/elf-minimal");
-        let build = dir.join("build");
-        let ready = || {
-            ["libaether_fixture.so", "libaether_fault.so"]
-                .iter()
-                .all(|name| build.join(name).is_file())
-        };
-        if !ready() {
-            let status = Command::new(dir.join("build.sh")).status();
-            assert!(
-                status.is_ok_and(|s| s.success()) && ready(),
-                "fixtures ausentes: rode tests/fixtures/elf-minimal/build.sh com o NDK r28c \
-                 (ANDROID_NDK_HOME)"
-            );
-        }
-        build
-    })
-}
-
 fn fixture() -> PathBuf {
-    fixture_dir().join("libaether_fixture.so")
-}
-
-fn aether(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_aether"))
-        .args(args)
-        .output()
-        .expect("executa a CLI")
+    artifact("elf-minimal/build/libaether_fixture.so")
 }
 
 fn call(library: &Path, args: &[&str]) -> Output {
     let mut all = vec!["call", library.to_str().unwrap(), SYMBOL];
     all.extend_from_slice(args);
     aether(&all)
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-/// Copia a fixture com uma alteração, num arquivo temporário exclusivo.
-fn mutated(name: &str, change: impl FnOnce(&mut Vec<u8>)) -> PathBuf {
-    let mut bytes = std::fs::read(fixture()).unwrap();
-    change(&mut bytes);
-    let path = std::env::temp_dir().join(format!("aether-{}-{name}.so", std::process::id()));
-    std::fs::write(&path, bytes).unwrap();
-    path
 }
 
 #[test]
@@ -77,7 +30,7 @@ fn returns_the_values_defined_by_the_fixture() {
         let out = stdout(&output);
         assert_eq!(output.status.code(), Some(0), "{out}{}", stderr(&output));
         assert!(out.contains(&format!("retorno: {expected}\n")), "{out}");
-        assert!(out.contains("mapeamentos liberados\n"), "{out}");
+        assert!(out.contains("mapeamentos liberados: "), "{out}");
     }
 }
 
@@ -116,15 +69,12 @@ fn runs_the_call_in_a_child_process() {
 
 #[test]
 fn rejects_invalid_inputs_before_mapping() {
-    let truncated = mutated("truncado", |b| b.truncate(100));
-    let wrong_abi = mutated("x86-64", |b| {
+    let truncated = mutated(&fixture(), "truncado", |b| b.truncate(100));
+    let wrong_abi = mutated(&fixture(), "x86-64", |b| {
         b[18..20].copy_from_slice(&62u16.to_le_bytes())
     });
-    // p_align do primeiro PT_LOAD (segundo program header) para 4 KiB.
-    let only_4k = mutated("4k", |b| {
-        let at = 64 + 56 + 48;
-        b[at..at + 8].copy_from_slice(&0x1000u64.to_le_bytes());
-    });
+    // Mesma fonte linkada pelo NDK com páginas de 4 KiB.
+    let only_4k = artifact("elf-minimal/build/libaether_fixture_4k.so");
 
     for (path, kind) in [
         (&truncated, "formato"),
@@ -139,8 +89,9 @@ fn rejects_invalid_inputs_before_mapping() {
             !out.contains("mapeamento:"),
             "{kind} chegou a mapear:\n{out}"
         );
-        std::fs::remove_file(path).ok();
     }
+    std::fs::remove_file(truncated).ok();
+    std::fs::remove_file(wrong_abi).ok();
 }
 
 #[test]
@@ -163,7 +114,7 @@ fn rejects_bad_usage() {
 
 #[test]
 fn reports_a_controlled_trap_in_the_child() {
-    let library = fixture_dir().join("libaether_fault.so");
+    let library = artifact("elf-minimal/build/libaether_fault.so");
     let output = aether(&["call", library.to_str().unwrap(), "aether_fixture_trap"]);
     let (out, err) = (stdout(&output), stderr(&output));
 

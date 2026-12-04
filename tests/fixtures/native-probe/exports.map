@@ -1,0 +1,6 @@
+{
+  global:
+    aether_probe;
+  local:
+    *;
+};

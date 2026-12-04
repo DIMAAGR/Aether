@@ -70,8 +70,8 @@ pub fn page_size() -> usize {
 
 /// Reserva anônima e privada de endereços, inicialmente `PROT_NONE`.
 ///
-/// A reserva é dona do intervalo `[base, base + len)` e o libera com
-/// `munmap` no `Drop`. Cada intervalo de páginas recebe conteúdo uma única
+/// A reserva é dona do intervalo `[base, base + len)`. [`Reservation::release`]
+/// libera e confirma a liberação; o `Drop` libera sem relatar o resultado. Cada intervalo de páginas recebe conteúdo uma única
 /// vez, por [`Reservation::load`].
 #[derive(Debug)]
 pub struct Reservation {
@@ -202,15 +202,41 @@ impl Reservation {
     pub fn regions(&self) -> io::Result<Vec<Region>> {
         regions::query(self.base(), self.len)
     }
+
+    /// Libera a reserva e confirma com o kernel que nenhuma região
+    /// permanece no intervalo. Retorna o número de bytes liberados.
+    pub fn release(self) -> io::Result<usize> {
+        let (base, len) = (self.base(), self.len);
+        // O intervalo é liberado aqui; o `Drop` não pode liberá-lo de novo.
+        let this = std::mem::ManuallyDrop::new(self);
+        this.unmap()?;
+        let remaining = regions::query(base, len)?;
+        if !remaining.is_empty() {
+            return Err(io::Error::other(format!(
+                "{} região(ões) continuam mapeadas após munmap",
+                remaining.len()
+            )));
+        }
+        Ok(len)
+    }
+
+    fn unmap(&self) -> io::Result<()> {
+        // SAFETY: a reserva é dona exclusiva do intervalo e é liberada uma
+        // única vez (por `release` ou pelo `Drop`). Nenhum ponteiro derivado
+        // dela sobrevive: quem chama código convidado mantém a reserva viva
+        // durante a chamada.
+        let rc = unsafe { libc::munmap(self.base.as_ptr().cast(), self.len) };
+        if rc != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
 }
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        // SAFETY: a reserva é dona exclusiva do intervalo e nenhum ponteiro
-        // derivado dela sobrevive ao `Drop` (o chamador do código convidado
-        // mantém a reserva viva durante a chamada).
-        let rc = unsafe { libc::munmap(self.base.as_ptr().cast(), self.len) };
-        debug_assert_eq!(rc, 0, "munmap falhou: {}", io::Error::last_os_error());
+        let result = self.unmap();
+        debug_assert!(result.is_ok(), "munmap falhou: {result:?}");
     }
 }
 

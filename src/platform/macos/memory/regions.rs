@@ -31,6 +31,10 @@ pub(super) fn query(base: usize, len: usize) -> io::Result<Vec<Region>> {
                 &mut object_name,
             )
         };
+        if kr == KERN_INVALID_ADDRESS {
+            // Nenhuma região no endereço consultado nem depois dele.
+            break;
+        }
         if kr != 0 {
             return Err(io::Error::other(format!("mach_vm_region falhou: {kr}")));
         }
@@ -56,6 +60,8 @@ pub(super) fn query(base: usize, len: usize) -> io::Result<Vec<Region>> {
 // Interfaces Darwin sem binding no crate `libc`.
 // <mach/vm_region.h>: as estruturas usam `#pragma pack(4)`.
 const VM_REGION_BASIC_INFO_64: libc::c_int = 9;
+// <mach/kern_return.h>
+const KERN_INVALID_ADDRESS: libc::c_int = 1;
 const VM_REGION_BASIC_INFO_COUNT_64: u32 =
     (std::mem::size_of::<VmRegionBasicInfo64>() / std::mem::size_of::<u32>()) as u32;
 

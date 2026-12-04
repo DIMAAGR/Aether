@@ -1,0 +1,11 @@
+#!/bin/sh
+# Gera e confere todas as fixtures ELF. Uso: ANDROID_NDK_HOME=... ./build-all.sh
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+for fixture in elf-minimal native-probe; do
+    echo "## $fixture"
+    "$here/$fixture/build.sh"
+    "$here/$fixture/verify.sh" > /dev/null
+done
+echo "fixtures geradas e verificadas"

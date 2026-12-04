@@ -11,7 +11,7 @@ use std::io;
 use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, Symbol};
 use crate::platform::memory::{self, Protection, Region, Reservation};
 
-pub use super::abi::{ArityError, MAX_ARGS};
+pub use super::abi::{ArityError, Invocation, MAX_ARGS};
 
 #[derive(Debug)]
 pub enum LoadError {
@@ -106,27 +106,40 @@ impl LoadedImage {
         self.reservation.regions()
     }
 
-    /// Chama `symbol` com até [`MAX_ARGS`] argumentos `int64_t` e retorna o
-    /// `int64_t` de `x0`.
+    /// Chama `symbol` com a assinatura descrita por `invocation` e retorna o
+    /// valor de `x0` (ou de `w0`, estendido com sinal, para 32 bits).
     ///
     /// # Safety
     ///
-    /// O chamador garante que o código em `symbol` segue a assinatura
-    /// `int64_t f(int64_t, ...)` com exatamente `args.len()` argumentos, pela
-    /// AAPCS64, e que não depende de nada além dos registradores e da pilha:
-    /// sem TLS, syscalls, `x18`, sinais ou unwind. `symbol` precisa ter vindo
-    /// de [`ElfImage::find_function`] para a mesma imagem carregada aqui.
+    /// O chamador garante que o código em `symbol` segue a assinatura de
+    /// `invocation`, pela AAPCS64, e que não depende de nada além dos
+    /// registradores e da pilha: sem TLS, syscalls, `x18`, sinais ou unwind.
+    /// `symbol` precisa ter vindo de [`ElfImage::find_function`] para a mesma
+    /// imagem carregada aqui.
     ///
-    /// Para essa assinatura, a convenção Darwin arm64 coincide com a AAPCS64
-    /// (argumentos em `x0`/`x1`, retorno em `x0`, mesmos registradores
-    /// preservados). O alvo `aarch64-apple-darwin` não assina ponteiros de
-    /// função (sem arm64e).
-    pub unsafe fn call_i64(&self, symbol: &Symbol, args: &[i64]) -> Result<i64, ArityError> {
+    /// O alvo `aarch64-apple-darwin` não assina ponteiros de função (sem
+    /// arm64e). A equivalência de convenção está descrita em [`super::abi`].
+    pub unsafe fn call(
+        &self,
+        symbol: &Symbol,
+        invocation: Invocation<'_>,
+    ) -> Result<i64, ArityError> {
         let address = self.address_of(symbol);
         // SAFETY: pelo contrato deste método, o símbolo vem desta imagem e
         // aponta para código mapeado como RX que permanece vivo durante a chamada.
         // O chamador garante a assinatura e o comportamento do código.
-        unsafe { super::abi::call_i64(address, args) }
+        unsafe { super::abi::call(address, invocation) }
+    }
+
+    /// Libera os mapeamentos e confirma com o host que o intervalo ficou
+    /// vazio. Retorna os bytes liberados.
+    pub fn release(self) -> Result<usize, LoadError> {
+        self.reservation
+            .release()
+            .map_err(|source| LoadError::Host {
+                step: "liberação dos mapeamentos",
+                source,
+            })
     }
 }
 

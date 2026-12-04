@@ -11,10 +11,13 @@ mod call;
 const RUNNER_MODE: &str = "__runner";
 const USAGE: &str = "\
 uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
+     aether probe [--timeout <segundos>] <biblioteca.so>
 
 Valida a biblioteca ELF Android ARM64, mapeia seus segmentos com W^X e chama
-<símbolo> em um processo filho como `int64_t f(int64_t...)`, com 0 a 2
-argumentos.
+uma função exportada em um processo filho.
+
+  call   chama <símbolo> como `int64_t f(int64_t...)`, com 0 a 2 argumentos
+  probe  executa o Native Probe: `int32_t aether_probe(void)`
 
 Códigos de saída:
   0  retorno obtido
@@ -29,6 +32,10 @@ pub(super) fn run() -> ExitCode {
     let code = match args.first().map(String::as_str) {
         Some(RUNNER_MODE) => call::run_as_runner(&args[1..]),
         Some("call") => match args::parse_call(&args[1..]) {
+            Ok(request) => call::supervise(&request),
+            Err(message) => usage_error(&message),
+        },
+        Some("probe") => match args::parse_probe(&args[1..]) {
             Ok(request) => call::supervise(&request),
             Err(message) => usage_error(&message),
         },
