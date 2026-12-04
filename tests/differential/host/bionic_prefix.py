@@ -61,8 +61,9 @@ def observe(debugger, through_tls=False):
         process.Kill()
 
 
-def observe_adapted(debugger):
-    """Dois breakpoints de hardware no filho. Entre eles a CPU executa o linker."""
+def observe_adapted(debugger, count=False):
+    """Dois breakpoints de hardware no filho. Entre eles a CPU executa o linker.
+    Com `count`, cada sítio adaptado recebe um breakpoint de contagem."""
     target = debugger.GetSelectedTarget()
     process = target.GetProcess()
     thread = process.GetSelectedThread()
@@ -137,6 +138,13 @@ def observe_adapted(debugger):
             assert cmd.Succeeded(), cmd.GetError()
             bp = target.GetBreakpointAtIndex(target.GetNumBreakpoints() - 1)
             assert bp.IsHardware() and bp.GetNumLocations() == 1
+        counters = []
+        if count:
+            for pc, old, _ in sites:
+                bp = target.BreakpointCreateByAddress(base + pc)
+                assert bp.IsValid() and bp.GetNumLocations() == 1
+                bp.SetAutoContinue(True)
+                counters.append((pc, old, bp))
         assert frame.FindRegister("sp").SetValueFromCString(hex(sp)) and frame.SetPC(entry)
         assert process.Continue().Success()
         assert thread.GetStopReason() == lldb.eStopReasonBreakpoint
@@ -154,6 +162,13 @@ def observe_adapted(debugger):
         print(f"TLS_HASHES elf={sha(original)} original_rx={sha(original[first:end])} "
               f"adapted_rx={sha(mapped)} inventory={sha(inventory)} "
               f"stubs_aslr={sha(stubs)} stubs_normalized={sha(normalized)}")
+        if count:
+            hits = [(pc, old, bp.GetHitCount()) for pc, old, bp in counters]
+            mrs = sum(h for _, old, h in hits if old & ~31 == 0xd53bd040)
+            msr = sum(h for _, old, h in hits if old & ~31 == 0xd51bd040)
+            hot = sorted((h, pc) for pc, _, h in hits if h)[::-1][:5]
+            print(f"TLS_EXECUCOES mrs={mrs} msr={msr} sitios_executados={sum(1 for *_, h in hits if h)} "
+                  f"mais_executados={','.join(f'{pc:#x}:{h}' for h, pc in hot)}")
         print("ADAPTED_BOUNDARY sites=664 tls_matches_x0=yes pc=0xb9f24 syscall=getpid x8=172 executed_svc=no")
     finally:
         process.Kill()

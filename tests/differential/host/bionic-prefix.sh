@@ -16,7 +16,8 @@ case "$#:${1:-}" in
     0:) observer="observe(lldb.debugger, False)"; marker=TLS_BOUNDARY; log=target/differential/bionic-prefix.log ;;
     1:--through-tls) observer="observe(lldb.debugger, True)"; marker=SYSCALL_BOUNDARY; log=target/differential/bionic-tls.log ;;
     1:--adapted) mode=process; observer="observe_adapted(lldb.debugger)"; marker=ADAPTED_BOUNDARY; log=target/differential/bionic-adapted.log ;;
-    *) echo "uso: $0 [--through-tls|--adapted]" >&2; exit 2 ;;
+    1:--contagem) mode=process; observer="observe_adapted(lldb.debugger, True)"; marker=TLS_EXECUCOES; log=target/differential/bionic-contagem.log ;;
+    *) echo "uso: $0 [--through-tls|--adapted|--contagem]" >&2; exit 2 ;;
 esac
 local_log=$(mktemp "${log}.XXXXXX")
 trap 'rm -f "$local_log"' EXIT
@@ -27,4 +28,5 @@ python3 -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[1:],timeout=
     "${AETHER_OBSERVED_PIE:-tests/fixtures/process-entry/build/bionic-entry}" 1 AETHER_PROBE=5 > "$local_log" 2>&1
 cp "$local_log" "$log"
 if [ "$marker" = ADAPTED_BOUNDARY ]; then grep "^TLS_HASHES " "$local_log"; fi
+if [ "$marker" = TLS_EXECUCOES ]; then grep "^ADAPTED_BOUNDARY " "$local_log"; fi
 grep "^$marker " "$local_log"
