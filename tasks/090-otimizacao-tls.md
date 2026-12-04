@@ -1,7 +1,7 @@
 # AET-090 — Otimizar o hot path de TLS do convidado
 
-**Estado** — Bloqueada. Oito dos nove critérios foram atendidos e a estratégia `tlv` está em produção. Falta contar as execuções dos sítios TLS no bootstrap depois da primeira syscall, o que depende da ponte de syscalls da [AET-012](012-bionic-e-linker.md).  
-**Dependências** — [AET-014](014-tls-e-registros.md), [AET-012](012-bionic-e-linker.md) (só para a contagem pendente).
+**Estado** — Concluída. A estratégia `tlv` está em produção. A contagem dos sítios TLS no bootstrap completo foi transferida, como critério obrigatório, para a [AET-012](012-bionic-e-linker.md#critérios-de-conclusão).  
+**Dependências** — [AET-014](014-tls-e-registros.md).
 
 Tarefa técnica de desempenho. Nenhuma tarefa depende dela e ela não entra no caminho crítico do bootstrap Bionic ([AET-012](012-bionic-e-linker.md)), que continua sobre a ponte atual. A pesquisa está fechada e os experimentos seguem a [ordem abaixo](#ordem-dos-experimentos). Execute-a em paralelo, sem refatorar o resto do backend. A preservação de x18 e da ShadowCallStack é fidelidade e segurança, não desempenho, e fica na [AET-091](091-x18-e-shadow-call-stack.md).
 
@@ -262,7 +262,7 @@ Registre a mediana, a dispersão e as amostras brutas, o piso do laço de contro
 
 - [x] Registrar cada alternativa investigada, com mecanismo, fonte da convenção, custo medido, classificação (produção, requer ADR ou experimento) e decisão.
 - [x] Responder às hipóteses H1 a H4 e H6 com evidência ou registrar por que continuam abertas.
-- [ ] Medir a baseline e as alternativas nos seis cenários, com as amostras brutas e o limite experimental ao lado das variantes de produção. Cinco cenários foram medidos, e a carga do linker também. No caminho real, a contagem cobre o bootstrap só até a primeira syscall. Ela depende da ponte de syscalls da AET-012.
+- [x] Medir a baseline e as alternativas nos seis cenários, com as amostras brutas e o limite experimental ao lado das variantes de produção. No caminho real, a carga foi medida e a contagem cobre o bootstrap executável hoje, até a primeira syscall. A contagem do bootstrap completo passou a ser critério obrigatório da [AET-012](012-bionic-e-linker.md#critérios-de-conclusão).
 - [x] Mostrar que a estratégia é escolhida antes da publicação RX e que o hot path não tem dispatcher. `Plan::resolve` e `Plan::site` só rodam em `prepare_with`, antes de `Reservation::load` publicar RX.
 - [x] Mostrar que o build de produção não contém acesso a ABI privada do Darwin nos stubs nem no Assembly do Aether. Isso é conferido pelo teste `production_code_never_reads_tpidrro`, pelo observador do linker e por inspeção de `cell.S` e `slot.S`.
 - [x] Executar sem regressão os testes diferenciais e de regressão da AET-014 com a alternativa candidata, entre eles:

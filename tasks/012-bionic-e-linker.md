@@ -12,6 +12,7 @@ Inicializar os componentes originais selecionados para o primeiro processo dinâ
 
 - [x] Registrar revisões e dependências de Bionic e do linker e comparar a saída da mesma fixture nos dois ambientes.
 - [x] Separar a carga das bibliotecas da execução e registrar o primeiro contrato ausente se houver bloqueio.
+- [ ] Quando o bootstrap completo estiver disponível, contar as execuções de cada sítio TLS (`mrs` e o `msr`) do linker auditado durante todo o bootstrap, com a estratégia `tlv` e a ponte de referência, e registrar a carga e o custo no caminho real. Esta medição é obrigatória e veio da [AET-090](090-otimizacao-tls.md#resultados). Até a primeira syscall, só o `msr` de 0xaa6ac executa, uma vez. Use `tests/differential/host/bionic-prefix.sh --contagem` como ponto de partida.
 
 [Referência de escopo](../docs/research/art.md)
 
