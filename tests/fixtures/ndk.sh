@@ -4,7 +4,8 @@
 EXPECTED_NDK="28.2.13676358"
 API_LEVEL=35
 
-ndk=${ANDROID_NDK_HOME:-"$HOME/Library/Android/sdk/ndk/$EXPECTED_NDK"}
+sdk_root=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}
+ndk=${ANDROID_NDK_HOME:-"$sdk_root/ndk/$EXPECTED_NDK"}
 revision=$(sed -n 's/^Pkg.Revision = //p' "$ndk/source.properties" 2>/dev/null || true)
 if [ "$revision" != "$EXPECTED_NDK" ]; then
     echo "erro: NDK $EXPECTED_NDK esperado, encontrado '$revision' em $ndk" >&2

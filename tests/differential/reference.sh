@@ -145,9 +145,14 @@ check() {
         fi
     done
     if [ "${2:-}" = --hashes ]; then
-        hashes | while read -r sum file; do
-            [ "$sum" = "$(expected "sha256_$file")" ] || { echo "divergente: SHA-256 de $file"; exit 1; }
-        done || status=1
+        # Capture primeiro: uma falha de shasum não pode ser mascarada pelo
+        # status do consumidor de um pipe que recebeu só parte da lista.
+        observed_hashes=$(hashes) || return 1
+        while read -r sum file; do
+            [ "$sum" = "$(expected "sha256_$file")" ] || { echo "divergente: SHA-256 de $file"; return 1; }
+        done <<EOF
+$observed_hashes
+EOF
     fi
     [ "$status" = 0 ] && echo "referência conferida: $(echo "$observed" | sed -n 's/^serial=//p')"
     return "$status"

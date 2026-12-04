@@ -15,12 +15,13 @@ echo "== libaether_fault.so"
     72c7dca9193a5d6b8510e9b198f7582941a17ad4a5249aa505ea863e22aef149
 
 echo "== libaether_fixture_4k.so (precisa falhar no alinhamento)"
-if out=$("$verify" "$build/libaether_fixture_4k.so" aether_fixture_combine 2>&1); then
+if out=$("$verify" "$build/libaether_fixture_4k.so" aether_fixture_combine \
+    6ff50dd400135a979f1b43f7c17279bfab2d28c52a2f100cc84a570b126b93ba 2>&1); then
     echo "$out"
     echo "erro: o build de 4 KiB passou na verificação" >&2
     exit 1
 fi
-echo "$out" | grep '^FALHA'
+[ "$(echo "$out" | grep -c '^FALHA')" = 1 ] || { echo "$out" >&2; exit 1; }
 echo "$out" | grep -q '^FALHA PT_LOAD' || { echo "erro: falha esperada em PT_LOAD" >&2; exit 1; }
 echo "ok    build de 4 KiB rejeitado"
 

@@ -90,3 +90,30 @@ fn wait(child: &mut Child, timeout: Duration) -> io::Result<Termination> {
         thread::sleep(POLL_INTERVAL);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeout_kills_and_reaps_the_child() {
+        // Filho finito: mesmo uma regressão no deadline termina sozinha.
+        let limit = Duration::from_millis(50);
+        let outcome = run(Path::new("/bin/sleep"), &["5".into()], limit).unwrap();
+        assert_eq!(outcome.termination, Termination::TimedOut(limit));
+        // SAFETY: waitpid consulta apenas o PID do filho criado pelo teste.
+        // WNOHANG não bloqueia e o ponteiro nulo dispensa o status.
+        let result = unsafe {
+            libc::waitpid(
+                outcome.pid as libc::pid_t,
+                std::ptr::null_mut(),
+                libc::WNOHANG,
+            )
+        };
+        assert_eq!(result, -1);
+        assert_eq!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+    }
+}
