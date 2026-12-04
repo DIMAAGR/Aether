@@ -6,7 +6,7 @@ O Aether é um projeto de infraestrutura para executar APKs originais no desktop
 
 O primeiro alvo é uma **CLI em Rust para macOS ARM64**. As três prioridades são fidelidade ao comportamento do Android, isolamento verificável no hospedeiro e integração com ferramentas de desenvolvimento.
 
-> **Estado do projeto** — pesquisa e preparação. A fixture Android ARM64 de 16 KiB foi construída e verificada estaticamente. A primeira execução pelo Aether está planejada. A [matriz de compatibilidade](docs/compatibility/matriz.md) registra o escopo e a evidência de cada capacidade.
+> **Estado do projeto** — primeira prova de execução. A CLI carrega uma biblioteca ELF Android ARM64 de 16 KiB própria, com W^X, e chama sua função em um processo filho no Apple Silicon. Diagnósticos sistemáticos e contenção de falhas são o próximo passo. A [matriz de compatibilidade](docs/compatibility/matriz.md) registra o escopo e a evidência de cada capacidade.
 
 ## O que queremos viabilizar
 
@@ -36,7 +36,20 @@ O [Aether Probe](docs/engineering/aether-probe.md) organiza as fixtures permanen
 
 ## Tarefas e progresso
 
-O quadro organiza 70 tarefas em nove frentes. A [AET-001](tasks/001-fixture-elf-arm64.md) foi concluída com Rust e Cargo 1.100.1 no Mac e build reproduzido da [fixture ELF](tests/fixtures/elf-minimal/README.md) com o NDK r28c. A [AET-002](tasks/002-execucao-elf-minima.md) cobre a primeira chamada pelo Aether. [Quadro de tarefas](tasks/README.md)
+O quadro organiza 70 tarefas em nove frentes. A [AET-001](tasks/001-fixture-elf-arm64.md) foi concluída com Rust e Cargo 1.100.1 no Mac e build reproduzido da [fixture ELF](tests/fixtures/elf-minimal/README.md) com o NDK r28c. A [AET-002](tasks/002-execucao-elf-minima.md) foi concluída: `aether call` validou a fixture, mapeou seus segmentos com proteções efetivas `r--`, `r-x` e `rw-` e devolveu `2005`, `5002` e `-6958` pelo processo filho. A [AET-003](tasks/003-validacao-cli.md) segue com os diagnósticos de entradas inválidas e a falha controlada no filho. [Quadro de tarefas](tasks/README.md)
+
+## Uso
+
+Requer macOS com Apple Silicon, Rust e, para gerar a fixture, o Android NDK r28c.
+
+```sh
+tests/fixtures/elf-minimal/build.sh
+cargo build
+./target/debug/aether call tests/fixtures/elf-minimal/build/libaether_fixture.so aether_fixture_combine 2 5
+cargo test
+```
+
+`aether call` aceita apenas bibliotecas no recorte do primeiro marco e chama a função como `int64_t f(int64_t...)`, com até dois argumentos. O relatório mostra os segmentos, as proteções observadas e o retorno. `aether --help` lista os códigos de saída.
 
 ## Documentação
 

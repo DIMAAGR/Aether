@@ -1,0 +1,16 @@
+[package]
+name = "aether"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Compatibilidade Android para desktop, começando pelo macOS com Apple Silicon"
+publish = false
+
+[dependencies]
+libc = "0.2.191"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"

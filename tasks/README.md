@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 70 tarefas com entregas, dependências e critérios de conclusão. A [AET-001](001-fixture-elf-arm64.md) está concluída. A primeira tarefa de execução é [AET-002](002-execucao-elf-minima.md).
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 70 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md) e [AET-002](002-execucao-elf-minima.md) estão concluídas. A próxima é a [AET-003](003-validacao-cli.md).
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
@@ -11,7 +11,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-001 | [Preparar a fixture ELF e a referência](001-fixture-elf-arm64.md) | Concluída | — |
-| AET-002 | [Carregar e chamar uma função ARM64 pela CLI](002-execucao-elf-minima.md) | Planejada | [AET-001](001-fixture-elf-arm64.md) |
+| AET-002 | [Carregar e chamar uma função ARM64 pela CLI](002-execucao-elf-minima.md) | Concluída | [AET-001](001-fixture-elf-arm64.md) |
 | AET-003 | [Validar diagnósticos e contenção de falhas](003-validacao-cli.md) | Planejada | [AET-002](002-execucao-elf-minima.md) |
 
 ## Ambiente de referência e linking ELF
@@ -143,6 +143,7 @@ Confira os critérios, registre o resultado e a evidência no arquivo da tarefa 
 
 ## Entregas concluídas
 
+- [AET-002](002-execucao-elf-minima.md#resultado). A CLI carrega a fixture com W^X, chama a função no processo filho e obtém `2005`, `5002` e `-6958`.
 - [AET-001](001-fixture-elf-arm64.md). Toolchain Rust registrada e build e verificação da fixture reproduzidos no Mac.
 
 - [Backlog do roadmap](../README.md#tarefas-e-progresso). O quadro abrange os primeiros testes ELF, o runtime Android, segurança, gráficos, ferramentas de desenvolvimento e os marcos futuros.

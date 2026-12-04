@@ -1,0 +1,159 @@
+//! Papel do processo filho: validar, carregar, chamar e relatar.
+//!
+//! O relatório vai para `stdout`, uma linha por etapa, para que o pai
+//! preserve o que aconteceu antes de uma eventual falha do código convidado.
+
+use std::fmt;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+use crate::execution::elf::{ElfError, ElfImage, MAX_IMAGE_SPAN};
+use crate::execution::loader::{ArityError, LoadError, LoadedImage};
+
+/// Códigos de saída do runner, repassados pela CLI.
+pub mod exit {
+    pub const OK: i32 = 0;
+    pub const USAGE: i32 = 2;
+    pub const REJECTED: i32 = 3;
+    pub const HOST: i32 = 4;
+    pub const CHILD_FAILED: i32 = 5;
+    pub const TIMEOUT: i32 = 6;
+}
+
+#[derive(Debug)]
+pub enum RunnerError {
+    Read(io::Error),
+    TooLarge(u64),
+    Elf(ElfError),
+    Arity(ArityError),
+    Load(LoadError),
+    Regions(io::Error),
+    WriteExecute,
+}
+
+impl RunnerError {
+    pub fn exit_code(&self) -> i32 {
+        match self {
+            Self::Read(_) | Self::TooLarge(_) | Self::Elf(_) | Self::Arity(_) => exit::REJECTED,
+            Self::Load(_) | Self::Regions(_) | Self::WriteExecute => exit::HOST,
+        }
+    }
+}
+
+impl fmt::Display for RunnerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(e) => write!(f, "leitura: {e}"),
+            Self::TooLarge(size) => {
+                write!(
+                    f,
+                    "leitura: arquivo de {size} bytes excede {MAX_IMAGE_SPAN} bytes"
+                )
+            }
+            Self::Elf(e) => write!(f, "{e}"),
+            Self::Arity(e) => write!(f, "chamada: {e}"),
+            Self::Load(e) => write!(f, "host: {e}"),
+            Self::Regions(e) => write!(f, "host: consulta de proteções: {e}"),
+            Self::WriteExecute => write!(f, "host: região gravável e executável observada"),
+        }
+    }
+}
+
+/// Valida `path`, carrega a imagem, chama `symbol` e relata cada etapa.
+pub fn call(
+    path: &Path,
+    symbol: &str,
+    args: &[i64],
+    out: &mut impl Write,
+) -> Result<i64, RunnerError> {
+    let bytes = read_limited(path)?;
+    writeln!(out, "arquivo: {} ({} bytes)", path.display(), bytes.len()).ok();
+
+    let image = ElfImage::parse(&bytes).map_err(RunnerError::Elf)?;
+    writeln!(
+        out,
+        "ELF: ELF64 AArch64 ET_DYN, SONAME {}",
+        image.soname().unwrap_or("(ausente)")
+    )
+    .ok();
+    for s in image.segments() {
+        writeln!(
+            out,
+            "PT_LOAD {:#07x}..{:#07x} {} offset {:#x} align {:#x}",
+            s.vaddr,
+            s.vaddr + s.memsz,
+            s.flags,
+            s.offset,
+            s.align
+        )
+        .ok();
+    }
+
+    let function = image.find_function(symbol).map_err(RunnerError::Elf)?;
+    writeln!(
+        out,
+        "símbolo: {} em {:#x} ({} bytes)",
+        function.name, function.value, function.size
+    )
+    .ok();
+    if args.len() > crate::execution::loader::MAX_ARGS {
+        return Err(RunnerError::Arity(ArityError(args.len())));
+    }
+
+    let loaded = LoadedImage::load(&image).map_err(RunnerError::Load)?;
+    writeln!(
+        out,
+        "mapeamento: {} bytes em {:#x}",
+        loaded.len(),
+        loaded.base()
+    )
+    .ok();
+    let regions = loaded.regions().map_err(RunnerError::Regions)?;
+    for region in &regions {
+        writeln!(
+            out,
+            "  +{:#07x}..+{:#07x} {}",
+            region.range.start, region.range.end, region.protection
+        )
+        .ok();
+    }
+    if regions
+        .iter()
+        .any(|r| r.protection.write && r.protection.execute)
+    {
+        return Err(RunnerError::WriteExecute);
+    }
+    writeln!(out, "W^X: nenhuma região gravável e executável").ok();
+
+    let rendered: Vec<String> = args.iter().map(i64::to_string).collect();
+    writeln!(out, "chamada: {symbol}({})", rendered.join(", ")).ok();
+    out.flush().ok();
+    // SAFETY: a CLI documenta que `call` executa a função como
+    // `int64_t f(int64_t...)` com o número de argumentos informado; quem
+    // escolhe o símbolo assume esse contrato. As fixtures do primeiro marco
+    // o cumprem e não usam TLS, syscalls nem `x18`. Uma violação afeta
+    // apenas este processo filho.
+    let result = unsafe { loaded.call_i64(&function, args) }.map_err(RunnerError::Arity)?;
+    writeln!(out, "retorno: {result}").ok();
+
+    drop(loaded);
+    writeln!(out, "mapeamentos liberados").ok();
+    Ok(result)
+}
+
+fn read_limited(path: &Path) -> Result<Vec<u8>, RunnerError> {
+    let file = File::open(path).map_err(RunnerError::Read)?;
+    let size = file.metadata().map_err(RunnerError::Read)?.len();
+    if size > MAX_IMAGE_SPAN {
+        return Err(RunnerError::TooLarge(size));
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(MAX_IMAGE_SPAN + 1)
+        .read_to_end(&mut bytes)
+        .map_err(RunnerError::Read)?;
+    if bytes.len() as u64 > MAX_IMAGE_SPAN {
+        return Err(RunnerError::TooLarge(bytes.len() as u64));
+    }
+    Ok(bytes)
+}
