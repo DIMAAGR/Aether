@@ -54,3 +54,4 @@ Os testes unitários da biblioteca cobrem as regras internas (ELF, ZIP, XML bin�
 | Data | Commit | Host | Resultado |
 | --- | --- | --- | --- |
 | 4 dez. 2026 | `159a00a` | macOS 27.0 (26A428), Apple Silicon, Rust 1.100.1 | Fixtures regeneradas com os seis hashes acima. `fmt` e `clippy` sem avisos. 53 testes (29 unitários, 7 `cli`, 8 `inspect`, 9 `probe`). Casos da tabela conferidos também pela CLI. |
+| 4 dez. 2026 | AET-006 | macOS 27.0 (26A428), Apple Silicon, Rust 1.100.1 | Fixtures regeneradas com os mesmos seis hashes. Todos os testes da tabela passam dentro da suíte de 60. As linhas `PT_LOAD` das fixtures do M00 não mudaram com o relato do BSS. |

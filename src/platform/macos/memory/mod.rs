@@ -276,6 +276,29 @@ mod tests {
     }
 
     #[test]
+    fn drop_releases_the_range_after_a_failed_load() {
+        let page = page_size();
+        let mut reservation = Reservation::new(4 * page).unwrap();
+        reservation
+            .load(0..2 * page, 0, b"dados", Protection::ReadWrite)
+            .unwrap();
+        // Segunda carga sobre páginas já carregadas: o erro ocorre com a
+        // reserva parcialmente preenchida, como numa falha no meio do load.
+        assert!(
+            reservation
+                .load(page..3 * page, page, &[], Protection::Read)
+                .is_err()
+        );
+        let (base, len) = (reservation.base(), reservation.len());
+        assert!(!regions::query(base, len).unwrap().is_empty());
+
+        drop(reservation);
+        // Outra thread de teste pode reaproveitar o intervalo depois disso;
+        // a consulta vem logo após o `Drop` para reduzir essa janela.
+        assert_eq!(regions::query(base, len).unwrap(), []);
+    }
+
+    #[test]
     fn load_rejects_overlap_and_misaligned_ranges() {
         let page = page_size();
         let mut reservation = Reservation::new(2 * page).unwrap();

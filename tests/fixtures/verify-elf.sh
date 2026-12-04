@@ -1,13 +1,14 @@
 #!/bin/sh
 # Confere uma biblioteca ELF contra os critérios de admissão do primeiro marco:
 # ELF64 AArch64 ET_DYN, PT_LOAD de 16 KiB sem W+E, sem dependências, TLS,
-# inicializadores, relocações nem syscalls, e um único símbolo exportado.
-# Uso: verify-elf.sh <biblioteca.so> <símbolo> [sha256 esperado]
+# inicializadores, relocações nem syscalls, e exatamente os símbolos pedidos
+# exportados.
+# Uso: verify-elf.sh <biblioteca.so> <símbolo[,símbolo...]> [sha256 esperado]
 set -eu
 
-[ $# -ge 2 ] || { echo "uso: $0 <biblioteca.so> <símbolo> [sha256]" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "uso: $0 <biblioteca.so> <símbolo[,símbolo...]> [sha256]" >&2; exit 2; }
 lib=$1
-symbol=$2
+symbols=$(echo "$2" | tr ',' ' ')
 expected_sha256=${3:-}
 PAGE=16384
 
@@ -58,9 +59,17 @@ check "sem PT_INTERP"               absent 'INTERP' "$tmp/l"
 check "sem relocações"              absent 'Relocation section' "$tmp/r"
 check "sem svc/hvc/smc"             absent '[[:space:]](svc|hvc|smc)[[:space:]]' "$tmp/dis"
 check "sem símbolos indefinidos"    absent '[0-9]+: [0-9a-f]+ +[0-9]+ +[A-Z]+ +(GLOBAL|WEAK) +[A-Z]+ +UND ' "$tmp/s"
-check "$symbol exportado como FUNC GLOBAL DEFAULT" \
-    grep -Eq "FUNC +GLOBAL +DEFAULT +[0-9]+ $symbol\$" "$tmp/s"
-check "um único símbolo exportado"  test "$(grep -Ec ' (GLOBAL|WEAK) ' "$tmp/s")" -eq 1
+count=0
+for symbol in $symbols; do
+    count=$((count + 1))
+    check "$symbol exportado como FUNC GLOBAL DEFAULT" \
+        grep -Eq "FUNC +GLOBAL +DEFAULT +[0-9]+ $symbol\$" "$tmp/s"
+done
+if [ "$count" -eq 1 ]; then
+    check "um único símbolo exportado" test "$(grep -Ec ' (GLOBAL|WEAK) ' "$tmp/s")" -eq 1
+else
+    check "exatamente $count símbolos exportados" test "$(grep -Ec ' (GLOBAL|WEAK) ' "$tmp/s")" -eq "$count"
+fi
 
 actual=$(shasum -a 256 "$lib" | cut -d' ' -f1)
 if [ -n "$expected_sha256" ]; then

@@ -1,0 +1,13 @@
+{
+  global:
+    aether_data_sum;
+    aether_data_add;
+    aether_bss_nonzero;
+    aether_bss_fill;
+    aether_rodata_read;
+    aether_rodata_write;
+    aether_text_write;
+    aether_data_execute;
+  local:
+    *;
+};

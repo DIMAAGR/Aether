@@ -4,12 +4,12 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M01 · Native Compatibility** — 0% (0 de 6 tarefas)
+**Marco atual: M01 · Native Compatibility** — 17% (1 de 6 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
-| **M01 · Native Compatibility** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
+| **M01 · Native Compatibility** ← atual | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
 | M02 · System Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
 | M03 · Managed Runtime | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
@@ -27,12 +27,12 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-065](tasks/065-native-probe-42.md) · Executar o Native Probe com retorno 42 | Concluída | — |
 | [AET-066](tasks/066-native-probe-apk.md) · Extrair e executar o Native Probe a partir de um APK | Concluída | — |
 
-## M01 · Native Compatibility · 0%
+## M01 · Native Compatibility · 17%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-006](tasks/006-segmentos-e-protecoes.md) · Validar dados, BSS e proteção de segmentos | Planejada | — |
-| [AET-007](tasks/007-relocacao-e-relro.md) · Validar relocações relativas e RELRO | Planejada | [AET-006](tasks/006-segmentos-e-protecoes.md) |
+| [AET-006](tasks/006-segmentos-e-protecoes.md) · Validar dados, BSS e proteção de segmentos | Concluída | — |
+| [AET-007](tasks/007-relocacao-e-relro.md) · Validar relocações relativas e RELRO | Planejada | — |
 | [AET-008](tasks/008-importacao-elf.md) · Resolver a primeira importação ELF | Planejada | [AET-005](tasks/005-suite-diferencial.md), [AET-007](tasks/007-relocacao-e-relro.md) |
 | [AET-009](tasks/009-abi-arm64.md) · Exercitar a fronteira ABI Android e Darwin | Planejada | [AET-008](tasks/008-importacao-elf.md) |
 | [AET-014](tasks/014-tls-e-registros.md) · Validar TLS e registradores do convidado | Planejada | [AET-009](tasks/009-abi-arm64.md), [AET-012](tasks/012-bionic-e-linker.md) |
@@ -43,7 +43,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-012](tasks/012-bionic-e-linker.md) · Validar Bionic e linker na primeira fixture dinâmica | Planejada | [AET-011](tasks/011-entrada-processo-elf.md) |
-| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Planejada | [AET-005](tasks/005-suite-diferencial.md), [AET-006](tasks/006-segmentos-e-protecoes.md), [AET-012](tasks/012-bionic-e-linker.md) |
+| [AET-015](tasks/015-contratos-linux-memoria.md) · Comparar contratos Linux de memória | Planejada | [AET-005](tasks/005-suite-diferencial.md), [AET-012](tasks/012-bionic-e-linker.md) |
 | [AET-016](tasks/016-sincronizacao-e-identidade.md) · Comparar identidade de thread e sincronização | Planejada | [AET-014](tasks/014-tls-e-registros.md) |
 | [AET-017](tasks/017-sinais-e-contexto.md) · Validar sinais e retomada de contexto | Planejada | [AET-014](tasks/014-tls-e-registros.md) |
 | [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Planejada | [AET-012](tasks/012-bionic-e-linker.md), [AET-015](tasks/015-contratos-linux-memoria.md), [AET-016](tasks/016-sincronizacao-e-identidade.md), [AET-017](tasks/017-sinais-e-contexto.md) |

@@ -95,9 +95,14 @@ pub fn call_image(
     )
     .ok();
     for s in image.segments() {
+        // A parte além de `p_filesz` (BSS) é zerada pelo loader.
+        let zeroed = match s.memsz - s.filesz {
+            0 => String::new(),
+            bss => format!(", arquivo {:#x}, zerados {bss:#x}", s.filesz),
+        };
         writeln!(
             out,
-            "PT_LOAD {:#07x}..{:#07x} {} offset {:#x} align {:#x}",
+            "PT_LOAD {:#07x}..{:#07x} {} offset {:#x} align {:#x}{zeroed}",
             s.vaddr,
             s.vaddr + s.memsz,
             s.flags,
