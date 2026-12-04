@@ -59,7 +59,10 @@ _tls_window_end:
 tls_window_end:
 #endif
 
-// x0 = iterações positivas, x1 = modo (0 controle, 1 leitura, 2 leitura/escrita).
+// x0 = iterações positivas, x1 = modo: 0 controle, 1 leituras independentes,
+// 2 leitura e escrita, 3 leituras dependentes. No modo 3, o valor lido entra
+// em sp por um deslocamento sempre nulo (bit 63 de um endereço de usuário ou
+// de zero); um acesso adaptado, que usa a pilha, espera o anterior terminar.
 #ifdef __APPLE__
 .globl _tls_hot
 _tls_hot:
@@ -70,7 +73,10 @@ tls_hot:
 #endif
     cmp x1, #1
     b.eq 2f
-    b.hi 3f
+    cmp x1, #2
+    b.eq 3f
+    cmp x1, #3
+    b.eq 4f
 1:  nop
     nop
     subs x0, x0, #1
@@ -85,6 +91,12 @@ tls_hot:
     msr TPIDR_EL0, x9
     subs x0, x0, #1
     b.ne 3b
+    ret
+4:  mrs x9, TPIDR_EL0
+    lsr x12, x9, #63
+    add sp, sp, x12
+    subs x0, x0, #1
+    b.ne 4b
     ret
 #ifdef __APPLE__
 .globl _tls_hot_end
