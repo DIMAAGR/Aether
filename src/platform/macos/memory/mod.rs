@@ -380,32 +380,36 @@ mod tests {
 
     #[test]
     fn drop_releases_the_range_after_a_failed_load() {
-        isolated::run("drop_releases_the_range_after_a_failed_load", || {
-            let page = page_size();
-            let mut reservation = Reservation::new(4 * page).unwrap();
-            reservation
-                .load(0..2 * page, 0, b"dados", Protection::ReadWrite)
-                .unwrap();
-            // Segunda carga sobre páginas já carregadas: o erro ocorre com a
-            // reserva parcialmente preenchida, como numa falha no meio do load.
-            assert!(
+        crate::shared::testing::isolated(
+            module_path!(),
+            "drop_releases_the_range_after_a_failed_load",
+            || {
+                let page = page_size();
+                let mut reservation = Reservation::new(4 * page).unwrap();
                 reservation
-                    .load(page..3 * page, page, &[], Protection::Read)
-                    .is_err()
-            );
-            let (base, len) = (reservation.base(), reservation.len());
-            assert!(!regions::query(base, len).unwrap().is_empty());
-            // Controle: com a reserva viva, a verificação detecta o uso.
-            assert!(!isolated::range_is_unmapped(base, len));
+                    .load(0..2 * page, 0, b"dados", Protection::ReadWrite)
+                    .unwrap();
+                // Segunda carga sobre páginas já carregadas: o erro ocorre com a
+                // reserva parcialmente preenchida, como numa falha no meio do load.
+                assert!(
+                    reservation
+                        .load(page..3 * page, page, &[], Protection::Read)
+                        .is_err()
+                );
+                let (base, len) = (reservation.base(), reservation.len());
+                assert!(!regions::query(base, len).unwrap().is_empty());
+                // Controle: com a reserva viva, a verificação detecta o uso.
+                assert!(!isolated::range_is_unmapped(base, len));
 
-            drop(reservation);
-            // Neste processo só a thread do teste executa, e nada entre o
-            // `Drop` e as verificações aloca memória: a consulta com o
-            // resultado vazio não cresce o `Vec`. O intervalo não pode ter
-            // sido reaproveitado por outro código.
-            assert_eq!(regions::query(base, len).unwrap(), []);
-            assert!(isolated::range_is_unmapped(base, len));
-        });
+                drop(reservation);
+                // Neste processo só a thread do teste executa, e nada entre o
+                // `Drop` e as verificações aloca memória: a consulta com o
+                // resultado vazio não cresce o `Vec`. O intervalo não pode ter
+                // sido reaproveitado por outro código.
+                assert_eq!(regions::query(base, len).unwrap(), []);
+                assert!(isolated::range_is_unmapped(base, len));
+            },
+        );
     }
 
     #[test]
@@ -476,29 +480,34 @@ mod tests {
 
     #[test]
     fn drop_releases_the_range_after_a_failed_relocation() {
-        isolated::run("drop_releases_the_range_after_a_failed_relocation", || {
-            let page = page_size();
-            let mut reservation = Reservation::new(2 * page).unwrap();
-            reservation.load(0..page, 0, &[], Protection::Read).unwrap();
-            reservation
-                .load(page..2 * page, page, &[], Protection::ReadWrite)
-                .unwrap();
-            reservation.write(page, &7u64.to_le_bytes()).unwrap();
-            // Relocação com destino somente leitura: falha com a imagem
-            // carregada e parcialmente relocada.
-            assert!(reservation.write(0, &7u64.to_le_bytes()).is_err());
-            let (base, len) = (reservation.base(), reservation.len());
-            assert!(!isolated::range_is_unmapped(base, len));
+        crate::shared::testing::isolated(
+            module_path!(),
+            "drop_releases_the_range_after_a_failed_relocation",
+            || {
+                let page = page_size();
+                let mut reservation = Reservation::new(2 * page).unwrap();
+                reservation.load(0..page, 0, &[], Protection::Read).unwrap();
+                reservation
+                    .load(page..2 * page, page, &[], Protection::ReadWrite)
+                    .unwrap();
+                reservation.write(page, &7u64.to_le_bytes()).unwrap();
+                // Relocação com destino somente leitura: falha com a imagem
+                // carregada e parcialmente relocada.
+                assert!(reservation.write(0, &7u64.to_le_bytes()).is_err());
+                let (base, len) = (reservation.base(), reservation.len());
+                assert!(!isolated::range_is_unmapped(base, len));
 
-            drop(reservation);
-            assert_eq!(regions::query(base, len).unwrap(), []);
-            assert!(isolated::range_is_unmapped(base, len));
-        });
+                drop(reservation);
+                assert_eq!(regions::query(base, len).unwrap(), []);
+                assert!(isolated::range_is_unmapped(base, len));
+            },
+        );
     }
 
     #[test]
     fn repeated_load_and_release_free_mappings_and_metadata() {
-        isolated::run(
+        crate::shared::testing::isolated(
+            module_path!(),
             "repeated_load_and_release_free_mappings_and_metadata",
             || {
                 let page = page_size();
@@ -544,45 +553,53 @@ mod tests {
 
     #[test]
     fn failed_unmap_keeps_ownership_until_drop() {
-        isolated::run("failed_unmap_keeps_ownership_until_drop", || {
-            let mut reservation = Reservation::new(page_size()).unwrap();
-            let (base, len) = (reservation.base, reservation.len);
-            // Um endereço desalinhado é rejeitado pelo kernel antes de tocar
-            // o intervalo. Restaure o endereço real antes de executar Drop.
-            reservation.base = NonNull::new(base.as_ptr().wrapping_add(1)).unwrap();
-            let result = reservation.unmap();
-            reservation.base = base;
-            assert!(result.is_err());
-            assert!(reservation.mapped);
-            assert!(!isolated::range_is_unmapped(base.as_ptr() as usize, len));
-            drop(reservation);
-            assert!(isolated::range_is_unmapped(base.as_ptr() as usize, len));
-        });
+        crate::shared::testing::isolated(
+            module_path!(),
+            "failed_unmap_keeps_ownership_until_drop",
+            || {
+                let mut reservation = Reservation::new(page_size()).unwrap();
+                let (base, len) = (reservation.base, reservation.len);
+                // Um endereço desalinhado é rejeitado pelo kernel antes de tocar
+                // o intervalo. Restaure o endereço real antes de executar Drop.
+                reservation.base = NonNull::new(base.as_ptr().wrapping_add(1)).unwrap();
+                let result = reservation.unmap();
+                reservation.base = base;
+                assert!(result.is_err());
+                assert!(reservation.mapped);
+                assert!(!isolated::range_is_unmapped(base.as_ptr() as usize, len));
+                drop(reservation);
+                assert!(isolated::range_is_unmapped(base.as_ptr() as usize, len));
+            },
+        );
     }
 
     #[test]
     fn the_range_is_unmapped_at_most_once() {
-        isolated::run("the_range_is_unmapped_at_most_once", || {
-            let page = page_size();
-            let mut reservation = Reservation::new(2 * page).unwrap();
-            reservation
-                .load(0..page, 0, b"dados", Protection::ReadWrite)
-                .unwrap();
-            let (base, len) = (reservation.base(), reservation.len());
-            // Primeira tentativa, como em `release` antes de um erro na
-            // confirmação.
-            reservation.unmap().unwrap();
-            assert!(isolated::range_is_unmapped(base, len));
+        crate::shared::testing::isolated(
+            module_path!(),
+            "the_range_is_unmapped_at_most_once",
+            || {
+                let page = page_size();
+                let mut reservation = Reservation::new(2 * page).unwrap();
+                reservation
+                    .load(0..page, 0, b"dados", Protection::ReadWrite)
+                    .unwrap();
+                let (base, len) = (reservation.base(), reservation.len());
+                // Primeira tentativa, como em `release` antes de um erro na
+                // confirmação.
+                reservation.unmap().unwrap();
+                assert!(isolated::range_is_unmapped(base, len));
 
-            // Outro código passa a ocupar o mesmo intervalo.
-            assert!(isolated::allocate_at(base, len));
-            reservation.unmap().unwrap();
-            drop(reservation);
-            // Nem a segunda chamada nem o `Drop` liberaram o mapeamento alheio.
-            assert!(!isolated::range_is_unmapped(base, len));
-            isolated::deallocate(base, len);
-            assert!(isolated::range_is_unmapped(base, len));
-        });
+                // Outro código passa a ocupar o mesmo intervalo.
+                assert!(isolated::allocate_at(base, len));
+                reservation.unmap().unwrap();
+                drop(reservation);
+                // Nem a segunda chamada nem o `Drop` liberaram o mapeamento alheio.
+                assert!(!isolated::range_is_unmapped(base, len));
+                isolated::deallocate(base, len);
+                assert!(isolated::range_is_unmapped(base, len));
+            },
+        );
     }
 
     /// Execução de um teste em um processo de teste próprio.
@@ -593,40 +610,6 @@ mod tests {
     /// processo, então o teste se reexecuta com `--exact` e
     /// `--test-threads=1`, e o corpo roda apenas no processo filho.
     mod isolated {
-        use std::process::Command;
-
-        const CHILD: &str = "AETHER_ISOLATED_TEST";
-
-        pub(super) fn run(name: &str, body: impl FnOnce()) {
-            if std::env::var_os(CHILD).is_some_and(|test| test == name) {
-                body();
-                return;
-            }
-            // O libtest nomeia os testes sem o nome do crate.
-            let path = module_path!()
-                .split_once("::")
-                .map(|(_, path)| path)
-                .and_then(|path| path.strip_suffix("::isolated"))
-                .expect("caminho do módulo de testes");
-            let test = format!("{path}::{name}");
-            let output = Command::new(std::env::current_exe().unwrap())
-                .args([test.as_str(), "--exact", "--test-threads=1"])
-                .env(CHILD, name)
-                .output()
-                .unwrap();
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(
-                output.status.success(),
-                "{test} falhou no processo isolado:\n{stdout}\n{stderr}"
-            );
-            // Um filtro que não encontra o teste também termina com sucesso.
-            assert!(
-                stdout.contains("test result: ok. 1 passed"),
-                "{test} não executou no processo isolado:\n{stdout}"
-            );
-        }
-
         /// Confirma pelo kernel que nenhuma página de `[base, base + len)`
         /// está mapeada: se a alocação em endereço fixo funcionar, o
         /// intervalo estava livre e é devolvido logo em seguida.
