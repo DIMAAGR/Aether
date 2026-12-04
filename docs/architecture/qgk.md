@@ -1,0 +1,194 @@
+# QuickGate Kernel e a arquitetura do Aether
+
+**Proposta.** Este documento registra a filosofia do QuickGate Kernel (QGK), compara com o código do Aether e define critérios para adotar seus conceitos. Ele não cria obrigações de implementação. A organização do código continua definida pelas [regras de organização](../../RULES.md), pela [arquitetura](arquitetura.md) e pelos ADRs [002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo) e [007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão).
+
+As referências a arquivos e linhas correspondem ao commit `b77d5ac`, que conclui o M00.
+
+## 1. Contexto e motivação
+
+O QGK é um conceito arquitetural criado para o MagoOS, um projeto de sistema operacional voltado à modularidade e à disponibilização de capacidades sob demanda. O conceito esteve associado ao Wizz Kernel e foi explorado em versões reduzidas, como o QGK Core e o Mini-Mago. A descrição abaixo vem do autor do projeto. Não há especificação publicada no repositório.
+
+O Aether é uma camada de compatibilidade Android em espaço de usuário sobre um sistema existente. Ele não substitui o escalonador nem controla o hardware. A pergunta deste documento é qual parte da filosofia do QGK ajuda o Aether a organizar execução, contratos Linux, componentes Android, integração com o host e isolamento, sem transformar o Aether em um kernel.
+
+## 2. O QGK original
+
+O QGK organiza o sistema em torno de um núcleo mínimo e de unidades especializadas de capacidade, os Gates. Sua característica central é o relacionamento entre núcleo e capacidades: como elas são descobertas, disponibilizadas, acopladas, executadas e liberadas. Ele não se reduz a uma arquitetura de plugins, a um monólito modular ou a uma organização de diretórios.
+
+Objetivos declarados: reduzir a complexidade permanente do núcleo, evitar carregar funcionalidades sem uso, expandir sem alterar componentes existentes, encapsular responsabilidades, reduzir dependências rígidas, gerenciar explicitamente o ciclo de vida dos recursos, resolver capacidades sob demanda, preservar desempenho por políticas de ativação e reutilização, facilitar a troca de implementações e controlar o acesso. O QGK não pretende tornar tudo dinâmico. Cada capacidade recebe o grau de independência e de gerenciamento que justifica.
+
+## 3. QuickCore
+
+O QuickCore é o núcleo mínimo. No sistema operacional, ele reúne inicialização, memória básica, escalonamento essencial, comunicação entre componentes, chamadas fundamentais e a coordenação dos Gates. Ele não implementa as capacidades especializadas e só cresce quando uma responsabilidade é genuinamente fundamental. Ser usado por vários Gates não basta para uma função entrar no núcleo.
+
+## 4. Gates
+
+Um Gate é uma capacidade com identidade, contrato, dependências, recursos próprios e possíveis estados de execução, como MemoryGate, FileGate, NetworkGate ou RenderGate. No projeto original, um Gate podia ser um módulo carregável, um serviço ou um artefato `.gate`.
+
+Atributos possíveis de um Gate: identidade, contrato público, capacidades oferecidas, dependências, requisitos de inicialização, recursos sob sua posse, requisitos de autorização, estratégia de execução, política de permanência, estratégia de encerramento e diagnóstico. São possibilidades, não uma interface obrigatória.
+
+## 5. Gate In, Couple, Execute e Gate Out
+
+| Etapa | Significado no QGK |
+| --- | --- |
+| Gate In | A solicitação entra no mecanismo de resolução. O Gate pode já estar disponível, precisar ser localizado, validado, carregado ou inicializado, estar indisponível ou ter dependências não satisfeitas. |
+| Couple | Estabelece as condições para usar a capacidade: referências, dependências, recursos, contexto de execução, permissões e canais de comunicação. Não exige carregar código. |
+| Execute | O Gate executa a operação dentro de seu contrato, permissões, invariantes e limites, preservando o encapsulamento. Operações frequentes usam a referência já resolvida, sem passar de novo pelo roteamento. |
+| Gate Out | Encerra o acoplamento: libera recursos, atualiza estado e contadores, suspende, encerra ou mantém o Gate. Descarregar depende da política de permanência, da frequência de uso, das dependências ativas e do custo de reinicialização. |
+
+## 6. QMAP
+
+O QMAP indexa Gates, bibliotecas, recursos e rotas: identificador lógico, caminho, localização física, setor, tamanho, SHA-256, uso e rotas associadas. Ele evita que o núcleo procure a capacidade a cada pedido. Difere de um Service Locator por indexar e resolver rotas e recursos, além de entregar instâncias. Localização física e setores pertencem ao contexto de sistema operacional.
+
+## 7. Gate Router
+
+O Router identifica a operação, consulta rotas, encaminha a solicitação, pede resolução quando não há rota e evita buscas e inicializações repetidas. Ele não implementa as capacidades e não é intermediário obrigatório: uma capacidade resolvida pode ser usada diretamente quando os contratos e garantias se mantêm.
+
+## 8. Route Finder
+
+O Route Finder descobre como alcançar uma capacidade sem rota disponível, na inicialização ou sob demanda, e pode atualizar o QMAP. Descobrir uma capacidade, resolver sua rota, disponibilizar a implementação e executar a operação são responsabilidades distintas. Podem ficar no mesmo componente enquanto a complexidade não justificar a divisão.
+
+## 9. Gate Manager
+
+O Gate Manager coordena o ciclo de vida: localização de artefatos, integridade, dependências, carregamento, inicialização, acoplamento, estados, suspensão, reativação, encerramento, descarregamento e recursos associados. Ele não duplica a implementação interna dos Gates.
+
+## 10. GatePolicy
+
+A GatePolicy reúne regras de uso e disponibilização: identidade do solicitante, permissões, capabilities, limites de recursos, condições de inicialização e encerramento, permanência e integridade. Uma capacidade pode existir no sistema sem estar autorizada para um contexto. A política não substitui mecanismos reais de segurança e isolamento.
+
+O exemplo original de `connect()` percorre esses componentes: o Router identifica a rede, consulta a rota, o Route Finder e o QMAP localizam a capacidade, o Gate Manager confere disponibilidade, dependências e integridade, a política autoriza, o Gate é acoplado, executa e devolve o resultado, e o acoplamento é gerenciado pela política. Com a rede já ativa, descoberta e inicialização não se repetem.
+
+## 11. QGK Core e QGK completo
+
+O QGK Core, associado ao Mini-Mago, concentra o necessário para disponibilizar, executar e coordenar capacidades. Uma versão completa acrescenta descoberta avançada, indexação, cache de rotas, carregamento dinâmico, dependências avançadas, ativação e suspensão, otimizações de recursos e extensibilidade em runtime. A distinção permite começar sem materializar a visão inteira.
+
+## 12. Diferenças entre QGK e Aether
+
+| Aspecto | QGK no MagoOS | Aether |
+| --- | --- | --- |
+| Privilégio | Núcleo do sistema, com controle de hardware e escalonamento. | Processo de usuário. Memória, escalonamento, arquivos e isolamento são do host. |
+| Quem fornece capacidades | O próprio sistema, por Gates. | Três fontes: o Aether (execução, adaptação de ABI, contratos Linux, ponte de hardware), componentes Android originais (ART, Bionic, linker, serviços) e o host. A preferência por reaproveitar o upstream está no [ADR 001](../decisions/decisoes.md#adr-001--implementar-a-compatibilidade-da-plataforma-android). |
+| Código carregado dinamicamente | Gates do próprio sistema. | Código **convidado**: ELF, DEX e bibliotecas Android. As capacidades do Aether são compostas estaticamente ([ADR 002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo)). |
+| Mecanismos de registro existentes | QMAP do sistema. | O Android já tem os seus: `servicemanager` para serviços Binder, namespaces e configuração do linker para bibliotecas, PackageManager para componentes de apps. |
+| Fronteira de confiança | O núcleo controla o código dos Gates. | O código nativo convidado roda no mesmo espaço de endereços do runner e pode ignorar qualquer abstração interna. |
+| Hot paths | Syscalls do núcleo. | Syscalls emuladas, JNI, Binder, memória, renderização, áudio e sincronização, que não toleram intermediários genéricos. |
+
+## 13. Adaptações propostas
+
+| QGK | Equivalente no Aether | Forma em Rust | Estado |
+| --- | --- | --- | --- |
+| QuickCore | `core`: `app`, `constants`, `foundation`, `services`, `contracts` | Módulos. Cada grupo recebe código quando houver responsabilidade concreta ([RULES](../../RULES.md#core)). | `app` e `constants` existem. |
+| Gate | Subsistema (`subsystems/<capacidade>`) ou backend de plataforma | Módulo com API pública pequena, erros e constantes próprios. | Existem `execution` e `android`. |
+| Instância acoplada de um Gate | Valor dono de recursos | Tipo com RAII e consumo explícito, como `LoadedImage`. | Demonstrado (seção 15). |
+| Gate In · Couple · Execute · Gate Out | Validação e resolução · carga e verificação · invocação · liberação | Estados como tipos distintos: `ElfImage` → `LoadedImage` → `call` → `release(self)`. | Demonstrado para uma biblioteca isolada. |
+| Gate Router | Despacho estático | `match` sobre comandos, formatos ou números de syscall, resolvido na compilação ou uma única vez. | Despacho estático existente. Roteador em runtime não justificado. |
+| Route Finder | Resolução de importações e dependências | Fronteira de resolução passada pela composição ao loader. | Primeiro consumidor na [AET-008](../../tasks/008-importacao-elf.md). |
+| QMAP | Índices de artefatos e, se necessário, de capacidades da sessão | Estruturas concretas por domínio, como o `Inventory` do APK. | Inventário de APK existente. Registro de capacidades não justificado. |
+| Gate Manager | Composição da sessão em `core/app` | Construção explícita, ordem de inicialização e encerramento testada. | Sessão ainda inexistente ([ADR 007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão)). |
+| GatePolicy | Política da sessão, aplicada pelo host | Perfil do runner no host, como App Sandbox, com testes de acesso permitido e negado ([AET-037](../../tasks/037-perfil-runner-macos.md)). | Não implementado. |
+
+Essas equivalências são hipóteses arquiteturais. Nenhum conceito exige uma struct, trait, serviço ou módulo próprio. A adaptação mais importante é tratar o ciclo Gate In → Couple → Execute → Gate Out como **estados de tipo e posse**, e não como um gerenciador com estados em runtime. Em Rust, o compilador garante que um recurso liberado não seja usado e que a limpeza aconteça em falhas, sem custo de despacho.
+
+## 14. Auditoria da implementação atual
+
+Escala: **demonstrado** (comportamento exercitado por testes ou pela CLI), **parcial**, **conceitual** (apenas convenção ou documentação), **não implementado**, **desnecessário agora**, **incompatível** e **investigação futura**.
+
+| Princípio do QGK | Estado | Evidência |
+| --- | --- | --- |
+| Núcleo mínimo | Parcial | O `core` tem apenas `app` e `constants` ([core/mod.rs](../../src/core/mod.rs)). Ele compõe e supervisiona, sem implementar capacidades. Não há tipo de contexto de execução. |
+| Capacidades encapsuladas | Parcial | `execution` e `android` têm tipos, erros e limites próprios ([elf/error.rs](../../src/subsystems/execution/elf/error.rs), [`ApkError`](../../src/subsystems/android/package/mod.rs#L72)). Elas existem só em tempo de compilação, sem identidade nem estado em runtime. |
+| Independência entre capacidades | Demonstrado | `execution` não importa `android`, e `android` não importa `execution`. O único ponto que liga os dois é [core/app/probe.rs:13-15](../../src/core/app/probe.rs#L13-L15). O `inspect` analisa APKs sem tocar o loader, e o runner executa ELF sem conhecer ZIP. |
+| Composição explícita | Demonstrado | [`probe_apk`](../../src/core/app/probe.rs#L70) passa os bytes extraídos a [`runner::call_image`](../../src/subsystems/execution/runner.rs#L83). As dependências passam por parâmetros, sem estado global. |
+| Gate In | Parcial | Resolve o formato pelo conteúdo ([probe.rs:62-67](../../src/core/app/probe.rs#L62-L67)), valida a imagem ([runner.rs:97](../../src/subsystems/execution/runner.rs#L97)) e resolve o símbolo por GNU hash ([runner.rs:117](../../src/subsystems/execution/runner.rs#L117)). Não há resolução de capacidades nem de dependências. |
+| Couple | Demonstrado | [`LoadedImage::load`](../../src/subsystems/execution/loader.rs#L51) adquire uma `Reservation` e aplica as proteções. O runner confere W^X nas regiões observadas antes de executar ([runner.rs:134-146](../../src/subsystems/execution/runner.rs#L134-L146)). |
+| Execute direto | Demonstrado | [`abi::call`](../../src/subsystems/execution/abi.rs#L84) converte o endereço em ponteiro de função e chama, sem intermediário. |
+| Gate Out | Demonstrado | [`LoadedImage::release`](../../src/subsystems/execution/loader.rs#L136) consome a imagem. [`Reservation::release`](../../src/platform/macos/memory/mod.rs#L208) desmapeia e confirma com o kernel que o intervalo ficou vazio. O [`Drop`](../../src/platform/macos/memory/mod.rs#L236) cobre os caminhos de erro. No timeout, o supervisor mata e recolhe o filho ([supervisor.rs:85-88](../../src/core/app/supervisor.rs#L85-L88)). |
+| Ciclo de vida de bibliotecas (init e fini) | Não implementado | Escopo da [AET-068](../../tasks/068-ciclo-de-bibliotecas-elf.md). |
+| Ativação sob demanda | Parcial | Cada comando executa só o que usa. `probe` com ELF não analisa ZIP, e `inspect` não reserva memória executável. Todo o código está ligado ao binário, e não há sessão. |
+| Seleção de implementação por plataforma | Parcial | [platform/mod.rs:6](../../src/platform/mod.rs#L6) escolhe o backend de memória na compilação. O supervisor contorna essa fachada e importa `platform::macos::process` ([supervisor.rs:14-16](../../src/core/app/supervisor.rs#L14-L16)). |
+| QMAP de capacidades | Desnecessário agora | Há duas capacidades e um fluxo por comando. |
+| Índice de artefatos | Parcial | O [`Inventory`](../../src/subsystems/android/package/mod.rs#L136) registra caminho, tamanho, offset e SHA-256 das bibliotecas, campos do QMAP original. Mas ele é descartado: [`extract_native_library`](../../src/subsystems/android/package/mod.rs#L180) analisa o ZIP de novo e descomprime a biblioteca uma segunda vez. |
+| Gate Router em runtime | Conceitual | O despacho é estático: [cli/mod.rs:38-62](../../src/cli/mod.rs#L38-L62) por comando e [probe.rs:62](../../src/core/app/probe.rs#L62) por formato. Um roteador central nos hot paths seria incompatível com as metas de desempenho. |
+| Route Finder | Investigação futura | A arquitetura prevê uma "fronteira fornecida na composição" para importações. O primeiro consumidor é a AET-008. |
+| Gate Manager | Não implementado | Não há componentes com ciclo de vida próprio além de um processo filho por comando. |
+| GatePolicy | Não implementado | Existem apenas controles do processo: ambiente vazio, stdin nulo, saída limitada a 1 MiB e timeout ([supervisor.rs:39-70](../../src/core/app/supervisor.rs#L39-L70)). `Invocation::check` delimita o recorte da ABI, não autoriza nada. Isolamento de recursos depende da [AET-037](../../tasks/037-perfil-runner-macos.md). |
+| Gates carregáveis (`.gate`) e extensibilidade em runtime | Incompatível | Contraria a composição estática do ADR 002. A ABI Rust não é estável, e a assinatura e o W^X do macOS restringem código carregado. Carga dinâmica no Aether é de código convidado, não de capacidades próprias. |
+| Suspensão, reativação e cache de resolução | Investigação futura | Dependem de sessão e de medição ([R08](../research/registro.md)). |
+
+## 15. Evidências encontradas no código
+
+**O ciclo completo em um único fluxo.** [`runner::call_image`](../../src/subsystems/execution/runner.rs#L83-L166) percorre as quatro etapas, em ordem e com relato:
+
+| Etapa | Código | Garantia |
+| --- | --- | --- |
+| Gate In | `ElfImage::parse`, `find_function` | Os bytes validados são os mesmos que serão copiados. O símbolo é procurado só na imagem validada. |
+| Couple | `LoadedImage::load`, `regions`, conferência de W^X | Nenhuma página é gravável e executável ao mesmo tempo, e o kernel é consultado antes da chamada. |
+| Execute | `unsafe { loaded.call(...) }` | Contrato `unsafe` documentado. A reserva permanece viva durante a chamada. |
+| Gate Out | `loaded.release()` | Consome `LoadedImage`, desmapeia e confirma com o kernel. Em falha antes deste ponto, o `Drop` desmapeia. |
+
+**Posse explícita.** `Reservation` é a única dona do intervalo. `release` usa `ManuallyDrop` para evitar liberação dupla ([memory/mod.rs:208-221](../../src/platform/macos/memory/mod.rs#L208-L221)). O tipo [`Protection`](../../src/platform/macos/memory/mod.rs#L14-L21) não tem variante RWX, então W^X faz parte do contrato da plataforma.
+
+**Fronteiras `unsafe`.** Ficam em `platform/macos/memory` (`mmap`, `mprotect`, cópia, invalidação de cache, `munmap`, `mach_vm_region`) e em `execution/abi` e `loader` (chamada por ponteiro). Cada bloco tem um comentário `SAFETY`, e o clippy exige isso.
+
+**Acoplamentos indevidos encontrados.**
+
+| Ponto | Evidência | Por que é indevido |
+| --- | --- | --- |
+| Códigos de saída do processo no subsistema de execução | Módulo `exit` em [runner.rs:17-24](../../src/subsystems/execution/runner.rs#L17-L24). Usado por [cli/inspect.rs:6](../../src/cli/inspect.rs#L6), [cli/mod.rs:5](../../src/cli/mod.rs#L5) e [probe.rs:15](../../src/core/app/probe.rs#L15). | `USAGE`, `CHILD_FAILED` e `TIMEOUT` são do protocolo entre a CLI e o filho. O `inspect` é só Android, mas importa o runner de execução para saber como sair. |
+| Supervisor ligado ao backend macOS | [supervisor.rs:14-16](../../src/core/app/supervisor.rs#L14-L16) | Contorna a seleção por capacidade de [platform/mod.rs](../../src/platform/mod.rs) e reexporta uma função do backend como API da aplicação. |
+| Relatório textual dentro do fluxo de execução | `writeln!` ao longo de [runner.rs:94-164](../../src/subsystems/execution/runner.rs#L94-L164) | Mistura apresentação e execução. Já registrado em [revisão da execução](../engineering/revisao-execucao.md#riscos-e-defeitos-fora-da-refatoração). Hoje o relatório é o único consumidor. |
+| API pública maior que o consumo | [lib.rs:11-17](../../src/lib.rs#L11-L17) expõe `platform`, `execution::elf` e `execution::loader`, que a CLI não usa. | Contraria "restrinja a visibilidade ao menor conjunto de consumidores" ([RULES](../../RULES.md#rust-e-revisão-de-mudanças)). |
+| Resolução refeita | O ZIP é analisado em [`inspect`](../../src/subsystems/android/package/mod.rs#L214) e de novo em [`extract_native_library`](../../src/subsystems/android/package/mod.rs#L190), e a biblioteca é descomprimida duas vezes. O formato é lido em uma abertura do arquivo, e o conteúdo em outra ([probe.rs:59](../../src/core/app/probe.rs#L59)). | Custo irrelevante com 2 KiB. Com bibliotecas de dezenas de MiB, dobra a descompressão. A segunda abertura não afeta a segurança, porque executa só os bytes validados. |
+
+## 16. Estratégia incremental
+
+As etapas descrevem quando cada ideia pode ganhar código. Não são obrigações. Cada capacidade justifica a própria existência.
+
+**Agora (início do M01).** Manter núcleo pequeno, subsistemas especializados, composição explícita e posse por RAII. Correções pequenas que respeitam os acoplamentos já identificados:
+
+1. **Códigos de saída.** Mover a classificação de falhas para fora de `execution`. Cada erro informa a classe da falha (entrada rejeitada ou falha do host), e a CLI converte a classe em código de saída. Essa classificação tem três consumidores (runner, probe e inspect) e cabe em `core/foundation` como "diagnóstico fundamental" ([RULES](../../RULES.md#core)).
+2. **Processo do host.** Expor `platform::process` pela mesma fachada usada para `platform::memory`.
+3. **Visibilidade.** Restringir a `pub(crate)` os módulos que a CLI não consome, conferindo os tipos que aparecem em assinaturas públicas.
+
+**Durante o M01, com consumidores concretos.**
+
+- [AET-005](../../tasks/005-suite-diferencial.md): a suíte diferencial compara resultados. Quando ela precisar de valores estruturados, separar o resultado da execução do relatório textual.
+- [AET-008](../../tasks/008-importacao-elf.md): a primeira importação é o primeiro Route Finder real. Resolver a importação na carga e gravar o endereço na relocação, para que as chamadas seguintes sejam diretas. A forma da fronteira (função, trait ou tabela) é decidida com o caso real.
+- [AET-068](../../tasks/068-ciclo-de-bibliotecas-elf.md): inicializadores e finalizadores são o Gate In e o Gate Out de bibliotecas convidadas. Modelar a ordem e as falhas parciais com tipos e testar a liberação.
+- [AET-011](../../tasks/011-entrada-processo-elf.md) e [AET-012](../../tasks/012-bionic-e-linker.md): se o linker Android original for hospedado, ele mesmo faz a resolução de bibliotecas (Upstream First), e o Aether não deve duplicá-la.
+
+**Marcos intermediários (M02 a M05).** Avaliar com evidência:
+
+- contexto de execução e sessão em `core/app`;
+- ciclo de vida independente de serviços;
+- inicialização no primeiro uso.
+
+Nos syscalls do M02, despachar por tabela estática pelo número da chamada, sem registro em runtime. Para serviços Binder, partir do `servicemanager` do Android, que já indexa e resolve serviços. O papel do Aether é ligá-los aos recursos do host pela Hardware Bridge. O caso da câmera ilustra isso: o pedido chega pelo framework, o serviço Android resolve o contrato, e o Aether inicializa o backend do host (AVFoundation no macOS, outro no Windows) só quando o serviço é usado. A seção [Inicialização sob demanda](arquitetura.md#inicialização-sob-demanda) traz os critérios de medição. Investigar quais serviços o Android exige antes do primeiro uso.
+
+**Marcos avançados (M06 em diante).** Considerar apenas com necessidade demonstrada:
+
+- índice de capacidades da sessão;
+- cache de resolução vinculado à revisão dos artefatos;
+- suspensão de serviços ociosos;
+- seleção de backends gráficos por host.
+
+## 17. Riscos e limitações
+
+- **Abstração sem consumidor.** Criar Router, Manager ou Registry para espelhar o QGK adiciona indireção, estado e falhas parciais sem ganho, contrariando YAGNI e o ADR 002.
+- **Custo em hot paths.** Despacho dinâmico, contagem de referências ou consulta a um índice em syscalls, JNI, Binder, memória, renderização, áudio ou sincronização pode dominar o custo. A resolução de uma capacidade e seu uso frequente são problemas diferentes: o coordenador participa da primeira operação, não das seguintes.
+- **Falsa fronteira de segurança.** O código nativo convidado roda no espaço de endereços do runner e pode ler e escrever qualquer estado do processo. Um registro, um roteador ou uma política lógica dentro do processo não isola nada. Separar processos contém falhas, mas não restringe arquivos, rede ou IPC. Essas garantias dependem de mecanismos do host validados com testes de acesso permitido e negado ([segurança e recursos](../engineering/engenharia.md#segurança-e-recursos), [R06](../research/registro.md)).
+- **Duplicar o upstream.** O Android já tem linker, namespaces, `servicemanager` e PackageManager. Um QMAP próprio paralelo a eles pode divergir do comportamento de referência.
+- **Ativação sob demanda prematura.** Pode esconder dependências implícitas do Android, que espera certos serviços já ativos, e cria problemas de concorrência e de limpeza ([R08](../research/registro.md)).
+- **Limite desta auditoria.** Ela vale para o código do M00. Repetir quando a primeira sessão ou o primeiro serviço existirem.
+
+## 18. Critérios para introduzir abstrações
+
+Uma nova trait, contrato, gerenciador, índice, roteador ou política entra no código quando todas as condições se aplicam:
+
+1. Existe um consumidor concreto em uma tarefa autorizada, ou uma fronteira real de teste ou de implementação, como um segundo backend.
+2. A alternativa concreta foi considerada (função, `enum` ou parâmetro), e a abstração remove uma duplicação com a mesma semântica ou um acoplamento registrado.
+3. O dono está claro pela [taxonomia](../../RULES.md), e as dependências continuam acíclicas.
+4. Fora de hot paths, ou com medição que mostre custo aceitável. Seleção de implementação em tempo de compilação é a forma preferida.
+5. Posse, inicialização, encerramento e falha parcial estão definidos e testados, de preferência com tipos e RAII.
+6. Não duplica um mecanismo Android que o caminho upstream já fornece.
+7. Não é apresentada como garantia de segurança sem validação no host.
+8. Motivo, alternativas e condição de revisão ficam registrados no ADR ou na tarefa correspondente.

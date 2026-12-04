@@ -20,7 +20,7 @@ Uma função ARM64 pode executar diretamente enquanto cruza uma bridge de ABI pa
 
 ## Módulos e dependências
 
-**Proposta.** Começar com um pacote Cargo, usando módulos para cada responsabilidade à medida que o código existir. Um monólito modular de código é compatível com vários processos em execução. A inspiração no QuickGate Kernel está no núcleo pequeno e nas responsabilidades explícitas. O Aether opera em espaço de usuário, com composição estática e chamadas tipadas. [ADR 002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo)
+**Proposta.** Começar com um pacote Cargo, usando módulos para cada responsabilidade à medida que o código existir. Um monólito modular de código é compatível com vários processos em execução. A inspiração no QuickGate Kernel está no núcleo pequeno e nas responsabilidades explícitas. O Aether opera em espaço de usuário, com composição estática e chamadas tipadas. [QGK no Aether](qgk.md) · [ADR 002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo)
 
 Estrutura da primeira prova:
 

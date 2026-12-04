@@ -29,7 +29,7 @@ A [viabilidade](../research/viabilidade.md) reúne evidências externas e hipót
 
 **Estado** — Proposta.
 
-**Decisão e motivo.** Usar um pacote Cargo com binário e biblioteca, módulos de responsabilidade clara e fronteiras explícitas com o hospedeiro. A estrutura permite validar a execução cedo e concentra o custo de separação onde já houver consumidores. Da inspiração no QGK, usar o núcleo mínimo e a separação de responsabilidades, com dependências diretas e composição estática.
+**Decisão e motivo.** Usar um pacote Cargo com binário e biblioteca, módulos de responsabilidade clara e fronteiras explícitas com o hospedeiro. A estrutura permite validar a execução cedo e concentra o custo de separação onde já houver consumidores. Da inspiração no QGK, usar o núcleo mínimo e a separação de responsabilidades, com dependências diretas e composição estática. [QGK no Aether](../architecture/qgk.md)
 
 **Alternativas.** Um workspace com crates desde o início impõe fronteiras de compilação e facilita distribuição separada, mas congela divisões ainda especulativas. Uma estrutura totalmente plana fica barata para um teste curto, mas mistura rapidamente análise de ELF, memória do host e supervisão.
 

@@ -62,7 +62,7 @@ cargo test --all-targets
 | --- | --- |
 | Visão, prioridades e evolução do projeto | [Estratégia técnica](docs/foundation/estrategia.md) · [Identidade e versionamento](docs/foundation/identidade.md) |
 | O que um app espera do Android | [Pilha Android](docs/foundation/android.md) · [Catálogo de contratos](docs/compatibility/contratos.md) · [Grafo de dependências](docs/compatibility/componentes.md) |
-| Como as decisões foram tomadas | [Arquitetura](docs/architecture/arquitetura.md) · [ADRs](docs/decisions/decisoes.md) · [Riscos e questões abertas](docs/research/registro.md) |
+| Como as decisões foram tomadas | [Arquitetura](docs/architecture/arquitetura.md) · [QGK no Aether](docs/architecture/qgk.md) · [ADRs](docs/decisions/decisoes.md) · [Riscos e questões abertas](docs/research/registro.md) |
 | O que aprendemos com projetos existentes | [Pesquisa comparativa](docs/research/ecosystem/README.md) · [Viabilidade técnica](docs/research/viabilidade.md) |
 | Como vamos medir compatibilidade e desempenho | [Matriz de compatibilidade](docs/compatibility/matriz.md) · [Diagnóstico, testes e benchmarks](docs/engineering/validacao.md) |
 | Como o Aether pode se integrar a um fluxo mobile | [Ferramentas Android e Flutter](docs/research/ferramentas-android.md) |
