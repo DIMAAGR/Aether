@@ -279,3 +279,13 @@ fn production_strategy_rewrites_mrs_xzr_without_a_stub() {
     assert_eq!(&adapted.file[..4], &NOP.to_le_bytes());
     assert_eq!(adapted.stubs, plan.pool());
 }
+
+#[test]
+fn stub_area_ends_aligned_for_appended_literals() {
+    // Um único `mrs x21` gera 16 bytes de pool e 44 de stub, 60 no total.
+    let code = (MRS | 21).to_le_bytes();
+    let plan = Plan::resolve(Strategy::Tlv).unwrap();
+    let adapted = encode(&code, 0..4, 16, None, &plan).unwrap();
+    assert_eq!(adapted.stubs.len(), 64);
+    assert_eq!(&adapted.stubs[60..], &NOP.to_le_bytes());
+}

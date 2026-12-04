@@ -56,7 +56,7 @@ Medido em 04/12/2026 no Apple M3, macOS 27.0, build release com a feature `tls-v
 | Estratégia | Instruções por acesso | Pilha temporária | Stubs no linker |
 | --- | ---: | ---: | ---: |
 | Ponte | 92 | 736 B | 40 B por sítio, 26 560 B |
-| tlv | 20 (comum) ou 23 (x0, x16, x17, x18, LR, `msr`) | 32 ou 48 B | 44 ou 56 B mais 16 B de pool, 29 268 B |
+| tlv | 20 (comum) ou 23 (x0, x16, x17, x18, LR, `msr`) | 32 ou 48 B | 44 ou 56 B mais 16 B de pool, 29 272 B com o alinhamento final |
 | A | cerca de 95 | 736 B | 26 560 B |
 | B | 14 | 32 B | 40 084 B |
 | C | 7 na leitura | 0 B, ou 16 B no `msr` | 31 896 B |
@@ -112,7 +112,7 @@ Com o modo ativo, o thunk TLV é uma chamada ao Darwin. Cada acesso precisa ent�
 - FPSR não faz parte da convenção do thunk. O caminho rápido não o altera, e o teste de preservação o confere em todos os destinos.
 - Uma thread convidada que não passe pelo acoplamento cai no caminho lento do dyld, que chama C++ na pilha do convidado.
 - Sinais entregues dentro de um stub não foram testados, e a condição de revisão da ADR 011 continua aberta ([AET-017](017-sinais-e-contexto.md)).
-- Integração com o trabalho em andamento da ponte de syscalls. `stub()` e a ponte de referência não mudaram. Os testes saíram de `mod.rs` para `tests.rs`, e `add_linux_gates` pode reaproveitar a identidade calculada por `prepare_with` em vez de recalcular o SHA-256.
+- Integração com o trabalho em andamento da ponte de syscalls. `stub()` e a ponte de referência não mudaram, e os testes saíram de `mod.rs` para `tests.rs`. A área de stubs termina alinhada em 8 bytes, para os trechos que `add_linux_gates` acrescenta depois dela. `add_linux_gates` pode reaproveitar a identidade calculada por `prepare_with` em vez de recalcular o SHA-256. Num merge de ensaio fora do repositório principal, os conflitos foram só o bloco `extern` e o módulo de testes, e os testes passaram. O worker Linux, com a `tlv`, executou `getpid` e `gettid` e parou no mesmo `mmap` pendente, com os mesmos argumentos, que a ponte de referência.
 
 ## Investigação
 

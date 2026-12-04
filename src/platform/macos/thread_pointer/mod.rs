@@ -152,6 +152,11 @@ fn encode(
         };
         output[pc..pc + 4].copy_from_slice(&word.to_le_bytes());
     }
+    // A área termina alinhada em 8 bytes: quem acrescentar trechos com
+    // literais de 64 bits depois dela os mantém alinhados.
+    while stubs.len() % 8 != 0 {
+        stubs.extend(NOP.to_le_bytes());
+    }
     if expected_sites.is_some_and(|expected| expected != sha256_hex(&inventory)) {
         return Err(io::Error::other("sítios TLS divergem do inventário LLVM"));
     }
