@@ -62,3 +62,7 @@ O `check --hashes` confere a revisão da imagem e o SHA-256 do kernel, do ramdis
 ## Importações entre bibliotecas
 
 A coluna opcional 13 do manifesto identifica o provedor irmão ou pede sua ausência. Cada caso de importação tem um diretório próprio nos dois ambientes. O driver confere o SHA-256 do provedor no dispositivo e no buffer lido pelo Aether. No Android, o runner confirma por `dladdr` e `dl_iterate_phdr` que a definição carregada pertence ao arquivo esperado. O JSON v3 guarda o hash, as regiões e a liberação do provedor separadamente. No caso de símbolo ausente, o Aether também precisa confirmar o rollback das duas reservas. [Fixture](../fixtures/elf-import/README.md)
+
+## Prova de ABI
+
+`tests/differential/run.sh abi_` seleciona os casos da assinatura mista. No Mac, o próprio executável diferencial inicia um filho de teste que usa o runner e o loader do Aether. O Android usa o runner de referência compilado pelo NDK. Os modos públicos `call` e `probe` continuam cobertos pelos casos anteriores. A coluna 14 opcional de `cases.tsv` fixa o argumento de 64 bits para o callback. O comparador exige exatamente uma observação com o argumento previsto e o retorno `2 × argumento + 3` módulo 2⁶⁴. Para os casos sem callback previsto, qualquer observação de callback diverge. [Fixture e reprodução](../fixtures/elf-abi/README.md)

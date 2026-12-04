@@ -7,6 +7,7 @@
  * duas execuções possam ser comparadas campo a campo:
  *
  *   aether-ref call <biblioteca> <símbolo> [a [b]]   int64_t f(int64_t...)
+ *   aether-ref abi-probe <biblioteca> <símbolo> <nove inteiros>
  *   aether-ref probe <biblioteca>                    int32_t aether_probe(void)
  *
  * Como no Aether, a carga e a chamada acontecem num processo filho, e o pai
@@ -185,7 +186,19 @@ static void print_stack(void) {
     fclose(maps);
 }
 
-static int child(int probe, const char *path, const char *symbol, int argc, char **args) {
+enum call_mode { CALL_INTEGERS, NATIVE_PROBE, ABI_PROBE };
+
+typedef int64_t (*abi_callback)(int64_t);
+typedef int16_t (*mixed_function)(int8_t, uint16_t, int64_t, int64_t, int64_t,
+                                  int64_t, int64_t, abi_callback, int8_t, uint16_t);
+
+static int64_t measured_callback(int64_t value) {
+    int64_t result = (int64_t)(2 * (uint64_t)value + 3);
+    printf("abi: callback(%" PRId64 ") = %" PRId64 "\n", value, result);
+    return result;
+}
+
+static int child(enum call_mode mode, const char *path, const char *symbol, int argc, char **args) {
     void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
         printf("erro: dlopen: %s\n", dlerror());
@@ -228,10 +241,18 @@ static int child(int probe, const char *path, const char *symbol, int argc, char
     }
     print_stack();
 
-    int64_t values[2] = {0, 0};
-    for (int i = 0; i < argc; i++) values[i] = strtoll(args[i], NULL, 10);
+    int64_t values[9] = {0};
+    for (int i = 0; i < argc; i++) {
+        char *end = NULL;
+        errno = 0;
+        values[i] = strtoll(args[i], &end, 10);
+        if (errno || end == args[i] || *end) return USAGE;
+    }
     printf("chamada: %s(", symbol);
-    for (int i = 0; i < argc; i++) printf(i ? ", %" PRId64 : "%" PRId64, values[i]);
+    for (int i = 0; i < argc; i++) {
+        if (mode == ABI_PROBE && i == 7) printf(", callback");
+        printf(i ? ", %" PRId64 : "%" PRId64, values[i]);
+    }
     printf(")\n");
     fflush(stdout);
 
@@ -244,7 +265,14 @@ static int child(int probe, const char *path, const char *symbol, int argc, char
     for (size_t i = 0; i < sizeof(faults) / sizeof(faults[0]); i++) sigaction(faults[i], &action, NULL);
 
     int64_t result;
-    if (probe) {
+    if (mode == ABI_PROBE) {
+        if (values[0] < INT8_MIN || values[0] > INT8_MAX ||
+            values[7] < INT8_MIN || values[7] > INT8_MAX ||
+            values[1] < 0 || values[1] > UINT16_MAX ||
+            values[8] < 0 || values[8] > UINT16_MAX) return USAGE;
+        result = ((mixed_function)function)(values[0], values[1], values[2], values[3],
+                values[4], values[5], values[6], measured_callback, values[7], values[8]);
+    } else if (mode == NATIVE_PROBE) {
         result = ((int32_t(*)(void))function)();
     } else if (argc == 0) {
         result = ((int64_t(*)(void))function)();
@@ -274,8 +302,9 @@ static int child(int probe, const char *path, const char *symbol, int argc, char
 int main(int argc, char **argv) {
     int probe = argc == 3 && strcmp(argv[1], "probe") == 0;
     int call = argc >= 4 && argc <= 6 && strcmp(argv[1], "call") == 0;
-    if (!probe && !call) {
-        fprintf(stderr, "uso: aether-ref call <biblioteca> <símbolo> [a [b]] | probe <biblioteca>\n");
+    int abi = argc == 13 && strcmp(argv[1], "abi-probe") == 0;
+    if (!probe && !call && !abi) {
+        fprintf(stderr, "uso: aether-ref call <biblioteca> <símbolo> [a [b]] | probe <biblioteca> | abi-probe <biblioteca> <símbolo> <nove inteiros>\n");
         return USAGE;
     }
     printf("página: %ld\n", sysconf(_SC_PAGESIZE));
@@ -287,8 +316,8 @@ int main(int argc, char **argv) {
         return HOST;
     }
     if (pid == 0) {
-        int code = probe ? child(1, argv[2], "aether_probe", 0, NULL)
-                         : child(0, argv[2], argv[3], argc - 4, argv + 4);
+        int code = probe ? child(NATIVE_PROBE, argv[2], "aether_probe", 0, NULL)
+                         : child(abi ? ABI_PROBE : CALL_INTEGERS, argv[2], argv[3], argc - 4, argv + 4);
         fflush(stdout);
         _exit(code);
     }

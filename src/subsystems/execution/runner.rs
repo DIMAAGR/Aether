@@ -298,7 +298,9 @@ fn execute(
     out.flush().ok();
     // SAFETY: a CLI documenta a assinatura de cada comando (`call` usa
     // `int64_t f(int64_t...)`; `probe` usa `int32_t aether_probe(void)`);
-    // quem escolhe a biblioteca e o símbolo assume esse contrato. As fixtures
+    // na prova de ABI o chamador fornece a assinatura mista e um callback
+    // inteiro válido durante toda a invocação. Quem escolhe o símbolo e a
+    // biblioteca assume o contrato da assinatura. As fixtures
     // do primeiro marco o cumprem e não usam TLS, syscalls nem `x18`. O
     // processo filho contém falhas como sinais fatais. Seu código mantém os
     // acessos do host.

@@ -3,6 +3,7 @@
 # símbolo, argumentos, baseline, diferença conhecida, oráculo Android, escopo suportado e política de segurança.
 #
 # A coluna opcional 13 indica o provedor irmão preparado, ou ausente.
+# A coluna opcional 14 fixa o argumento observado no único callback da prova de ABI.
 # Transformações aplicadas a uma cópia, iguais nos dois ambientes:
 #   truncar (100 bytes), abi-x86-64 (e_machine 62), wx (PF_X no PT_LOAD RW),
 #   sem-leitura (sem PF_R no PT_LOAD R E), pilha-exec (PF_X no PT_GNU_STACK),
@@ -52,3 +53,9 @@ import_pos	AET-008	elf-import/build/libaether_import.so	-	call	aether_import	5	e
 import_neg	AET-008	elf-import/build/libaether_import.so	-	call	aether_import	-4	equivalente	-	retorno:-10	sim	nao	libaether_provider.so
 import_missing_symbol	AET-008	elf-import/build/libaether_import.so	u64@0x291=0x735f726568746578	call	aether_import	5	equivalente	-	rejeitado	nao	nao	libaether_provider.so
 import_missing_library	AET-008	elf-import/build/libaether_import.so	-	call	aether_import	5	equivalente	-	rejeitado	nao	nao	ausente
+abi_registers	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_mix	-7 65535 4294967299 -4 5 -6 7 0 0	equivalente	-	retorno:151	sim	nao	-	21475033162
+abi_stack_signed	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_mix	0 0 0 0 0 0 0 -128 0	equivalente	-	retorno:-4861	sim	nao	-	-2432
+abi_stack_unsigned	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_mix	0 0 0 0 0 0 0 0 65535	equivalente	-	retorno:-43	sim	nao	-	1507305
+abi_mixed	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_mix	127 32768 -3 4 -5 6 -7 127 32769	equivalente	-	retorno:4961	sim	nao	-	4295821743
+abi_return_positive	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_low16	0 0 0 0 0 0 0 0 32767	equivalente	-	retorno:32767	sim	nao
+abi_return_negative	AET-009	elf-abi/build/libaether_abi.so	-	abi-probe	aether_abi_low16	0 0 0 0 0 0 0 0 32768	equivalente	-	retorno:-32768	sim	nao

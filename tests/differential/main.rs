@@ -18,6 +18,8 @@ use std::process::{Command, ExitCode, Output};
 
 use sha2::{Digest, Sha256};
 
+mod abi_probe;
+
 const DEVICE_DIR: &str = "/data/local/tmp/aether-diff";
 
 fn root() -> &'static Path {
@@ -108,6 +110,7 @@ impl Observation {
                 || line.starts_with("erro:")
                 || line.starts_with("falta:")
                 || line.starts_with("provedor:")
+                || line.starts_with("abi: callback")
                 || line.starts_with("pilha:")
             {
                 detail.push(line.to_owned());
@@ -233,6 +236,7 @@ struct Case {
     args: Vec<String>,
     oracle: String,
     provider: Option<String>,
+    callback_input: Option<i64>,
     supported: bool,
     security: bool,
     expected: Class,
@@ -248,7 +252,7 @@ fn load_cases() -> Vec<Case> {
         .map(|line| {
             let c: Vec<&str> = line.split('\t').collect();
             assert!(
-                matches!(c.len(), 12 | 13),
+                (12..=14).contains(&c.len()),
                 "linha malformada em cases.tsv: {line}"
             );
             let known = optional(c[8]).map(|k| {
@@ -266,7 +270,10 @@ fn load_cases() -> Vec<Case> {
                 args: optional(c[6])
                     .map_or(Vec::new(), |a| a.split(' ').map(str::to_owned).collect()),
                 oracle: c[9].into(),
-                provider: c.get(12).map(|name| name.to_string()),
+                provider: c.get(12).and_then(|name| optional(name)),
+                callback_input: c
+                    .get(13)
+                    .map(|value| value.parse().expect("argumento de callback inválido")),
                 supported: c[10] == "sim",
                 security: c[11] == "sim",
                 expected: Class::parse(c[7]),
@@ -519,6 +526,30 @@ fn classify(case: &Case, aether: &Observation, android: &Observation) -> (Class,
             return (Class::Divergent, "proteções diferentes no provedor".into());
         }
     }
+    if case.mode == "abi-probe" {
+        let expected = case
+            .callback_input
+            .map(|v| format!("abi: callback({v}) = {}", v.wrapping_mul(2).wrapping_add(3)));
+        for side in [aether, android] {
+            let mut callbacks = side
+                .detail
+                .iter()
+                .filter(|line| line.starts_with("abi: callback"))
+                .peekable();
+            if expected.is_some() && callbacks.peek().is_none() {
+                return (
+                    Class::Insufficient,
+                    "sem observação do callback da prova de ABI".into(),
+                );
+            }
+            if !callbacks.eq(expected.iter()) {
+                return (
+                    Class::Divergent,
+                    "chamadas ou valores do callback diferentes do oráculo".into(),
+                );
+            }
+        }
+    }
     if android.outcome.token() != case.oracle {
         return (
             Class::Divergent,
@@ -718,13 +749,18 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
         vec![case.mode.clone(), local_path.to_owned()],
         vec![case.mode.clone(), remote_path],
     );
-    if case.mode == "call" {
+    if matches!(case.mode.as_str(), "call" | "abi-probe") {
         aether_args.push(case.symbol.clone());
         android_args.push(case.symbol.clone());
         aether_args.extend(case.args.iter().cloned());
         android_args.extend(case.args.iter().cloned());
     }
-    let aether_output = bounded(Path::new(env!("CARGO_BIN_EXE_aether")))
+    let host = if case.mode == "abi-probe" {
+        std::env::current_exe().expect("localiza o driver da prova de ABI")
+    } else {
+        PathBuf::from(env!("CARGO_BIN_EXE_aether"))
+    };
+    let aether_output = bounded(&host)
         .args(&aether_args)
         .output()
         .expect("executa a CLI do Aether");
@@ -880,6 +916,9 @@ fn metadata(device: &Result<Device, String>) -> BTreeMap<&'static str, String> {
 }
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("abi-probe") {
+        return abi_probe::child(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     let strict = std::env::args().any(|a| a == "--strict");
     let filter: Vec<String> = std::env::args()
         .skip(1)

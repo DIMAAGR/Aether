@@ -1,12 +1,59 @@
 //! Invocação de funções inteiras no recorte ARM64 Android/Darwin.
 //!
 //! O ELF não descreve tipos, então a assinatura vem de quem pede a chamada.
-//! Para as assinaturas abaixo, a convenção Darwin arm64 coincide com a
+//! Para as assinaturas simples da CLI, a convenção Darwin arm64 coincide com a
 //! AAPCS64: argumentos inteiros em `x0`/`x1`, retorno em `x0` (ou `w0` para
 //! 32 bits) e os mesmos registradores preservados. Valores de 32 bits são
 //! lidos só da metade baixa, porque a AAPCS64 não define os bits altos.
 
 use std::fmt;
+
+std::arch::global_asm!(include_str!("abi_mixed.S"));
+
+unsafe extern "C" {
+    fn aether_call_mixed_integers(
+        address: usize,
+        values: *const i64,
+        callback: extern "C" fn(i64) -> i64,
+    ) -> i64;
+}
+
+/// Assinatura fixa medida na AET-009. O callback é síncrono e inteiro.
+#[derive(Clone, Copy, Debug)]
+pub struct MixedIntegers {
+    pub signed: i8,
+    pub unsigned: u16,
+    pub words: [i64; 5],
+    pub callback: extern "C" fn(i64) -> i64,
+    pub stack_signed: i8,
+    pub stack_unsigned: u16,
+}
+
+impl MixedIntegers {
+    fn values(self) -> [i64; 9] {
+        let [c, d, e, f, g] = self.words;
+        [
+            self.signed.into(),
+            self.unsigned.into(),
+            c,
+            d,
+            e,
+            f,
+            g,
+            self.stack_signed.into(),
+            self.stack_unsigned.into(),
+        ]
+    }
+}
+
+// Igualdade de invocações inclui o endereço efetivamente entregue em x7.
+impl PartialEq for MixedIntegers {
+    fn eq(&self, other: &Self) -> bool {
+        self.values() == other.values() && std::ptr::fn_addr_eq(self.callback, other.callback)
+    }
+}
+
+impl Eq for MixedIntegers {}
 
 /// Número máximo de argumentos inteiros aceitos pelo recorte.
 pub const MAX_ARGS: usize = 2;
@@ -18,6 +65,7 @@ pub enum Invocation<'a> {
     Int64(&'a [i64]),
     /// `int32_t f(void)`.
     Int32NoArgs,
+    Mixed(MixedIntegers),
 }
 
 impl Invocation<'_> {
@@ -42,6 +90,9 @@ impl Invocation<'_> {
                 format!("int64_t {symbol}({params})")
             }
             Self::Int32NoArgs => format!("int32_t {symbol}(void)"),
+            Self::Mixed(_) => format!(
+                "int16_t {symbol}(int8_t, uint16_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t (*)(int64_t), int8_t, uint16_t)"
+            ),
         }
     }
 
@@ -53,6 +104,10 @@ impl Invocation<'_> {
                 format!("{symbol}({})", values.join(", "))
             }
             Self::Int32NoArgs => format!("{symbol}()"),
+            Self::Mixed(args) => {
+                let [a, b, c, d, e, f, g, i, j] = args.values();
+                format!("{symbol}({a}, {b}, {c}, {d}, {e}, {f}, {g}, callback, {i}, {j})")
+            }
         }
     }
 }
@@ -72,8 +127,9 @@ impl fmt::Display for ArityError {
 
 impl std::error::Error for ArityError {}
 
-/// Invoca uma função pela convenção ARM64 compatível entre Android e Darwin.
-/// O retorno de 32 bits é estendido com sinal para `i64`.
+/// Invoca uma função ARM64. As assinaturas da CLI usam a convenção C
+/// comum. A assinatura mista materializa a pilha Android no adaptador.
+/// Os retornos de 16 e 32 bits são estendidos com sinal para i64.
 ///
 /// # Safety
 ///
@@ -101,6 +157,11 @@ pub(super) unsafe fn call(address: usize, invocation: Invocation<'_>) -> Result<
                 f(a, b)
             }
             Invocation::Int64(args) => return Err(ArityError(args.len())),
+            Invocation::Mixed(args) => {
+                // A tabela vive até o retorno. O adaptador lê nove palavras,
+                // cria os dois slots AAPCS64 e restaura o frame Darwin.
+                aether_call_mixed_integers(address, args.values().as_ptr(), args.callback)
+            }
             Invocation::Int32NoArgs => {
                 let f: extern "C" fn() -> i32 = std::mem::transmute(address);
                 i64::from(f())

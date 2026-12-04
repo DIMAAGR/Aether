@@ -215,8 +215,10 @@ impl LoadedImage {
     /// # Safety
     ///
     /// O chamador garante que o código em `symbol` segue a assinatura de
-    /// `invocation`, pela AAPCS64, e que não depende de nada além dos
-    /// registradores e da pilha: sem TLS, syscalls, `x18`, sinais ou unwind.
+    /// `invocation`, pela AAPCS64, e só usa os recursos concedidos pela chamada.
+    /// Na assinatura mista, o callback é síncrono, usa a assinatura inteira
+    /// declarada e retorna antes da liberação da imagem. O convidado
+    /// não usa TLS, syscalls, `x18`, sinais ou unwind.
     /// `symbol` precisa ter vindo de [`ElfImage::find_function`] para a mesma
     /// imagem carregada aqui.
     ///

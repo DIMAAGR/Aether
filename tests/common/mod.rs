@@ -11,6 +11,7 @@ use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 const ARTIFACTS: &[&str] = &[
+    "elf-abi/build/libaether_abi.so",
     "elf-minimal/build/libaether_fixture.so",
     "elf-minimal/build/libaether_fault.so",
     "elf-minimal/build/libaether_fixture_4k.so",

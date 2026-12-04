@@ -153,3 +153,22 @@ fn import_requires_evidence_for_both_mappings() {
         );
     }
 }
+
+#[test]
+fn abi_requires_exact_callback_even_when_final_result_matches() {
+    let c = case("abi_stack_signed");
+    let base = REPORT.replace("retorno: 42", "retorno: -4861");
+    let trace = "abi: callback(-2432) = -4861\n";
+    let good = sample(0, &format!("{trace}{base}"));
+    assert_eq!(classify(&c, &good, &good).0, Class::Equivalent);
+    for altered in [
+        String::new(),
+        trace.repeat(2),
+        trace.replace("-2432", "30336"),
+        trace.replace("-4861", "60675"),
+    ] {
+        let bad = sample(0, &format!("{altered}{base}"));
+        assert_ne!(classify(&c, &bad, &bad).0, Class::Equivalent);
+        assert_ne!(classify(&c, &good, &bad).0, Class::Equivalent);
+    }
+}
