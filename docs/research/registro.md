@@ -22,7 +22,7 @@ Os riscos abaixo descrevem hipóteses de falha ou incerteza. A prioridade reflet
 
 | ID | Questão | Evidência que permite decidir |
 | --- | --- | --- |
-| Q01 | Quais assinaturas, relocações e regras de namespace aparecem na primeira dependência do ELF mínimo? | Inventário de ELF e comparação da resolução e dos erros com a referência. |
+| Q01 | Quais assinaturas, relocações e regras de namespace aparecem na primeira dependência do ELF mínimo? | Inventário de ELF e comparação da resolução e dos erros com a referência. Sem dependência, o NDK r28c para a API 35 emite `R_AARCH64_RELATIVE` em `DT_RELA` com `BIND_NOW`, e o lld põe o RELRO num `PT_LOAD` próprio. Um ponteiro para função exportada já gera `R_AARCH64_ABS64` ([AET-007](../../tasks/007-relocacao-e-relro.md)). |
 | Q02 | Qual fronteira consegue mediar syscalls e preservar TLS de Bionic no macOS com as proteções normais? | Provas comparáveis de importação, instrução direta, threads, interrupção e retorno. |
 | Q03 | O caminho de ART interpretado consegue inicializar com quais classes, imagem, GC e funções de APEX? | Execução da mesma classe e inventário de dependências e acessos observados. |
 | Q04 | Que assinatura, entitlement e versão do macOS seriam necessários para o runner real? | Provas distintas de mapeamento ELF, sandbox, `x18` se necessário e JIT se exigido. Na [AET-002](../../tasks/002-execucao-elf-minima.md), um binário com assinatura ad-hoc do linker, sem hardened runtime, mapeou código ELF com a sequência `RW` → `RX` em memória anônima, sem `MAP_JIT`, no macOS 27.0. Hardened runtime e o perfil distribuído continuam sem prova. |

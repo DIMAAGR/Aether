@@ -70,9 +70,9 @@ O executável chama a biblioteca. O supervisor em `core/app` gerencia o processo
 
 | Dono | Responsabilidade |
 | --- | --- |
-| Execution | Interpretar os segmentos ELF, validar intervalos e alinhamento, decidir o conteúdo e as permissões finais do carregamento. No primeiro marco, admitir apenas layouts ARM64 compatíveis com 16 KiB. |
+| Execution | Interpretar os segmentos ELF, validar intervalos e alinhamento, decidir o conteúdo e as permissões finais do carregamento. No primeiro marco, admitir apenas layouts ARM64 compatíveis com 16 KiB. Validar as relocações antes do mapeamento, calcular os valores relocados e decidir as páginas do RELRO ([AET-007](../../tasks/007-relocacao-e-relro.md)). |
 | Linux Personality | Quando houver chamadas convidadas, implementar a semântica observável de tamanho de página, `mmap`, `mprotect` e `munmap`, incluindo flags, proteção, backing, propriedade de regiões e erros Linux. O perfil inicial apresenta 16 KiB ao ambiente Android. |
-| Plataforma | Consultar tamanho de página e capacidades reais. Criar, proteger e liberar os mapeamentos autorizados pelo host, preservar W^X e comunicar limitações. Detalhes Darwin, assinaturas e publicação de código ficam nesta fronteira. |
+| Plataforma | Consultar tamanho de página e capacidades reais. Criar, proteger e liberar os mapeamentos autorizados pelo host, preservar W^X e comunicar limitações. Depois da carga, escrever apenas em páginas `RW` e só reduzir proteções de `RW` para somente leitura. Detalhes Darwin, assinaturas e publicação de código ficam nesta fronteira. |
 
 O loader e a Linux Personality podem chamar as mesmas primitivas de plataforma quando cumprem o mesmo contrato. Cada camada continua dona de regras diferentes, como o layout do ELF, as flags do convidado e a proteção efetivamente aplicada. Isso mantém responsabilidades coesas e dependências voltadas para contratos pequenos (SOLID e Clean), evita duplicar mapeamento e liberação (DRY) e permite começar com operações concretas de mapear, proteger e liberar (KISS e YAGNI). Adiar um gerenciador genérico de memória, tradução de subpáginas e abstração de JIT até uma prova exigir cada um. [ADR 006](../decisions/decisoes.md#adr-006--contrato-de-16-kib-e-fronteira-de-memória)
 

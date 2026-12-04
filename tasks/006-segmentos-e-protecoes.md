@@ -106,7 +106,7 @@ O macOS entrega `SIGBUS` para acessos contra a proteção. O Linux, que é o ker
 
 ### Limitações
 
-- O RELRO continua rejeitado (`PT_GNU_RELRO`), e as fixtures são linkadas com `-z norelro`. A proteção final após relocação pertence à [AET-007](007-relocacao-e-relro.md).
+- O RELRO continua rejeitado (`PT_GNU_RELRO`), e as fixtures são linkadas com `-z norelro`. A proteção final após relocação pertence à [AET-007](007-relocacao-e-relro.md), concluída depois desta tarefa.
 - Os bytes de preenchimento das páginas diferem do Android, como mostrado acima. Nenhuma fixture depende deles.
 - O tratamento de faltas é apenas a contenção no processo filho. O código convidado não pode tratar o sinal.
 
