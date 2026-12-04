@@ -41,7 +41,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-013 | [Testar namespaces e visibilidade do linker](013-namespaces-linker.md) | Condicional | [AET-012](012-bionic-e-linker.md) |
 | AET-014 | [Validar TLS e registradores do convidado](014-tls-e-registros.md) | Concluída | [AET-009](009-abi-arm64.md), [AET-011](011-entrada-processo-elf.md) |
 | AET-015 | [Comparar contratos Linux de memória](015-contratos-linux-memoria.md) | Em andamento | [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md) |
-| AET-016 | [Comparar identidade de thread e sincronização](016-sincronizacao-e-identidade.md) | Em andamento | [AET-014](014-tls-e-registros.md) |
+| AET-016 | [Comparar identidade de thread e sincronização](016-sincronizacao-e-identidade.md) | Concluída | [AET-014](014-tls-e-registros.md) |
 | AET-017 | [Validar sinais e retomada de contexto](017-sinais-e-contexto.md) | Planejada | [AET-014](014-tls-e-registros.md) |
 | AET-018 | [Inventariar syscalls exigidas pela primeira carga real](018-dependencias-de-syscall.md) | Planejada | [AET-012](012-bionic-e-linker.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md) |
 | AET-019 | [Provar o contrato de uma syscall direta necessária](019-syscall-direta.md) | Condicional | [AET-018](018-dependencias-de-syscall.md) |
@@ -167,7 +167,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | --- | --- | --- | --- |
 | AET-065 | [Executar o Native Probe com retorno 42](065-native-probe-42.md) | Concluída | [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md) |
 | AET-066 | [Extrair e executar o Native Probe a partir de um APK](066-native-probe-apk.md) | Concluída | [AET-065](065-native-probe-42.md), [AET-020](020-inventario-apk.md) |
-| AET-067 | [Comparar recursos e ambiente com o System Probe](067-system-probe-recursos.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-011](011-entrada-processo-elf.md) |
+| AET-067 | [Comparar recursos e ambiente com o System Probe](067-system-probe-recursos.md) | Em andamento | [AET-005](005-suite-diferencial.md), [AET-011](011-entrada-processo-elf.md) |
 | AET-068 | [Validar inicialização e finalização de bibliotecas ELF](068-ciclo-de-bibliotecas-elf.md) | Concluída | [AET-008](008-importacao-elf.md) |
 | AET-069 | [Preparar o Visual Probe em Kotlin](069-fixture-visual-probe.md) | Planejada | [AET-031](031-activity-headless.md) |
 | AET-070 | [Validar fluxos de aplicativos Android reais](070-compatibilidade-apps-reais.md) | Condicional | [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md), [AET-062](062-admissao-apks-terceiros.md) |

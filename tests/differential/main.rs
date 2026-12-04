@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 mod abi_probe;
 mod lifecycle;
 mod linux_memory;
+mod linux_threads;
 mod process_entry;
 mod tls_window;
 
@@ -303,6 +304,13 @@ fn load_cases() -> Vec<Case> {
 /// Mac e ao Android.
 fn transform(bytes: &[u8], kind: &str) -> Vec<u8> {
     let mut b = bytes.to_vec();
+    if kind == "pagina-arquivo" {
+        assert!(b.ends_with(b"\n") && b.len() < 16384);
+        b.resize(16383, b'#');
+        b.push(b'\n');
+        b.extend_from_slice(b"#Z\n");
+        return b;
+    }
     let phoff = u64::from_le_bytes(b[32..40].try_into().unwrap()) as usize;
     let phnum = u16::from_le_bytes(b[56..58].try_into().unwrap()) as usize;
     let mut set_flags = |pick: &dyn Fn(u32, u32) -> bool, change: fn(u32) -> u32| {

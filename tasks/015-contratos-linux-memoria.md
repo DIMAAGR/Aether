@@ -1,6 +1,6 @@
 # AET-015 — Comparar contratos Linux de memória
 
-**Estado** — Em andamento. A memória anônima do convidado está comparada com a referência; a política de proteção da imagem está implementada e falta medi-la no bootstrap. O mmap de arquivo segue em aberto.
+**Estado** — Em andamento. A memória anônima do convidado está comparada com a referência; a política de proteção da imagem está implementada e falta medi-la no bootstrap. MAP_PRIVATE|MAP_FIXED e MAP_SHARED de dados passaram no diferencial. O mapeamento de código de biblioteca segue em aberto.
 
 **Dependências** — [AET-005](005-suite-diferencial.md), [AET-006](006-segmentos-e-protecoes.md).
 
@@ -87,3 +87,7 @@ Offsets da revisão em bionic.lock, conferidos no trace Android e nos program he
 A AET-067 resolve o descritor. A AET-015 possui a validação e o mapeamento. A AET-012 integra o resultado quando o linker alcançar openat e o primeiro mmap de arquivo.
 
 [Evidência do bootstrap](../tests/differential/resultados/aet-016-bootstrap.json) · [Resultado diferencial](../tests/differential/resultados/aet-016-android15-16k.json)
+
+## Arquivo no espaço de endereços
+
+O novo roteiro confere offset de 16 KiB, substituição de apenas uma página da reserva, permissões efetivas, cópia na escrita, conteúdo preservado após close, EBADF do descritor fechado, EINVAL por offset desalinhado, EACCES em escrita de mapeamento compartilhado somente leitura e remoção do intervalo. A política retém a modalidade do mapeamento quando um intervalo é dividido. O backend mapeia o arquivo já resolvido. O pedido RX de arquivo requer admissão de ELF e adaptação das instruções auditadas antes da execução no host. A linha de conclusão da AET-015 continua aberta até essa prova e até a observação de mprotect e PR_SET_VMA durante o bootstrap.

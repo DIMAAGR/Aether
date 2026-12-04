@@ -369,7 +369,7 @@ tests/verify.sh --android
 
 ## Roadmap
 
-The M02 bootstrap reaches Linux faccessat (48) after anonymous mmap, set_tid_address and gettid on the initial thread. Guest image permissions now follow each region’s purpose and RELRO state. The live linker test of those protection transitions and file-backed mmap are pending. [Bootstrap](tasks/012-bionic-e-linker.md) · [Memory policy](docs/decisions/decisoes.md#adr-012--proteções-de-dados-e-relro-no-espaço-convidado)
+M02 now verifies Linux file descriptor ownership, positioned reads and data mappings against Android. The thread probe verifies separate TIDs, futex wake and timeout, and clear-child-tid on exit. The Bionic worker still stops at `faccessat` (48). Executable file mappings, live linker protection changes, signals and the x18 gate remain open. [M02 delivery order](docs/roadmap/roadmap.md#ordem-de-entrega-do-m02) · [Thread evidence](tasks/016-sincronizacao-e-identidade.md)
 
 
 Aether follows an incremental roadmap, where each milestone establishes new compatibility contracts before expanding application support.

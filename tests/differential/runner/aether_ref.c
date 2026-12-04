@@ -19,6 +19,12 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <linux/futex.h>
+#include <sched.h>
+#include <sys/stat.h>
+#include <stdatomic.h>
+#include <time.h>
 #include <inttypes.h>
 #include <link.h>
 #include <signal.h>
@@ -257,6 +263,59 @@ static void memory_protection(uint64_t address, char *out, size_t size) {
     fclose(maps);
 }
 
+struct thread_words {
+    _Atomic unsigned gate, child_tid;
+    int pid;
+    _Atomic int success;
+};
+
+static int linux_thread(void *arg) {
+    struct thread_words *w = arg;
+    long tid = syscall(__NR_gettid);
+    if (tid <= 0 || tid == w->pid || syscall(__NR_getpid) != w->pid ||
+        syscall(__NR_set_tid_address, &w->child_tid) != tid) return 1;
+    atomic_store(&w->child_tid, (unsigned)tid);
+    if (syscall(__NR_futex, &w->gate, FUTEX_WAIT_PRIVATE, 0, NULL) != 0) return 2;
+    if (syscall(__NR_gettid) != tid) return 3;
+    atomic_store(&w->success, 1);
+    return 0;
+}
+
+static int threads_probe(void) {
+    struct thread_words *w = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    void *stack = mmap(NULL, 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (w == MAP_FAILED || stack == MAP_FAILED) return 1;
+    w->pid = getpid();
+    if (syscall(__NR_gettid) != w->pid) return 2;
+    struct timespec timeout = { .tv_nsec = 25000000 };
+    if (syscall(__NR_futex, &w->gate, FUTEX_WAIT_PRIVATE, 1, &timeout) != -1 || errno != EAGAIN ||
+        syscall(__NR_futex, (char *)&w->gate + 1, FUTEX_WAIT_PRIVATE, 0, &timeout) != -1 || errno != EINVAL ||
+        syscall(__NR_futex, &w->gate, FUTEX_WAIT_PRIVATE, 0, (void *)1) != -1 || errno != EFAULT) return 3;
+    struct timespec before, after;
+    if (clock_gettime(CLOCK_MONOTONIC, &before) ||
+        syscall(__NR_futex, &w->gate, FUTEX_WAIT_PRIVATE, 0, &timeout) != -1 || errno != ETIMEDOUT ||
+        clock_gettime(CLOCK_MONOTONIC, &after)) return 4;
+    long elapsed = (after.tv_sec-before.tv_sec)*1000000000 + after.tv_nsec-before.tv_nsec;
+    if (elapsed < timeout.tv_nsec) return 5;
+    printf("memoria: futex_erros EAGAIN EINVAL EFAULT ETIMEDOUT\n");
+
+    int child = clone(linux_thread, (char *)stack + 65536,
+                      CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD, w);
+    if (child < 0) return 6;
+    // O filho usa apenas syscalls e seus atomics. O timeout do runner contém falhas.
+    while (atomic_load(&w->child_tid) == 0) sched_yield();
+    long count;
+    while ((count = syscall(__NR_futex, &w->gate, FUTEX_WAKE_PRIVATE, 1)) == 0) sched_yield();
+    if (count != 1) return 7;
+    struct timespec exit_timeout = { .tv_sec = 2 };
+    long result = syscall(__NR_futex, &w->child_tid, FUTEX_WAIT, child, &exit_timeout);
+    if ((result != 0 && errno != EAGAIN) || atomic_load(&w->child_tid) != 0 ||
+        !atomic_load(&w->success) || syscall(__NR_futex, &w->gate, FUTEX_WAKE_PRIVATE, 1) != 0 ||
+        syscall(__NR_gettid) != w->pid) return 8;
+    printf("memoria: threads tid distinto, wake 1, clear_child_tid zero\n");
+    return munmap(stack, 65536) || munmap(w, 16384);
+}
+
 static int memory_script(const char *path) {
     static char labels[MAX_STEPS][16];
     static uint64_t values[MAX_STEPS];
@@ -293,7 +352,14 @@ static int memory_script(const char *path) {
         long r;
         snprintf(labels[count], sizeof(labels[0]), "%s", tokens[0]);
         values[count] = 0;
-        if (strcmp(op, "pagina") == 0 && args == 0) {
+        if (strcmp(op, "threads") == 0 && args == 0) {
+            int status = threads_probe();
+            if (status) {
+                printf("erro: threads: %d\n",status);
+                return HOST;
+            }
+            snprintf(out, LINE, "threads ok");
+        } else if (strcmp(op, "pagina") == 0 && args == 0) {
             snprintf(out, LINE, "pagina %ld", sysconf(_SC_PAGESIZE));
         } else if (strcmp(op, "mmap") == 0 && args == 6) {
             r = syscall(__NR_mmap, a[0], a[1], a[2], a[3], a[4], a[5]);
@@ -310,6 +376,37 @@ static int memory_script(const char *path) {
             }
         } else if ((strcmp(op, "mprotect") == 0 && args == 3) || (strcmp(op, "munmap") == 0 && args == 2)) {
             r = op[1] == 'u' ? syscall(__NR_munmap, a[0], a[1]) : syscall(__NR_mprotect, a[0], a[1], a[2]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
+            else snprintf(out, LINE, "%s %ld", op, r);
+        } else if ((strcmp(op, "abre") == 0 || strcmp(op, "fora") == 0) && args == 1) {
+            const char *name = strcmp(op, "abre") == 0 ? path : "/data/local/tmp/aether-diff/m02-nao-publicado";
+            r = syscall(__NR_openat, AT_FDCWD, name, O_RDONLY | O_CLOEXEC, 0);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "abre erro %d", errno);
+            else {
+                values[count] = (uint64_t)r;
+                snprintf(out, LINE, "abre descritor");
+            }
+        } else if (strcmp(op, "flags") == 0 && args == 2) {
+            r = syscall(__NR_fcntl, a[0], a[1], 0);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "flags erro %d", errno);
+            else snprintf(out, LINE, "flags %ld", r);
+        } else if (strcmp(op, "stat") == 0 && args == 2) {
+            r = syscall(__NR_fstat, a[0], a[1]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "stat erro %d", errno);
+            else {
+                const struct stat *st = (const struct stat *)(uintptr_t)a[1];
+                snprintf(out, LINE, "stat tipo %o tamanho %lld", st->st_mode & S_IFMT, (long long)st->st_size);
+            }
+        } else if ((strcmp(op, "fecha") == 0 && args == 1) ||
+                   (strcmp(op, "read") == 0 && args == 3) ||
+                   (strcmp(op, "pread") == 0 && args == 4)) {
+            long number = strcmp(op, "fecha") == 0 ? __NR_close :
+                          strcmp(op, "read") == 0 ? __NR_read : __NR_pread64;
+            r = syscall(number, a[0], a[1], a[2], a[3]);
             last = r == -1 ? -errno : 0;
             if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
             else snprintf(out, LINE, "%s %ld", op, r);

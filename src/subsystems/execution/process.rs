@@ -255,13 +255,13 @@ unsafe fn probe_impl(
         // entregar o controle e mantém a reserva do linker pelo resto da sessão.
         unsafe { crate::subsystems::linux::publish_image(pages)? };
         out.flush()?;
-        crate::platform::thread_pointer::in_session(|| {
+        return crate::subsystems::linux::run_thread(|| crate::platform::thread_pointer::in_session(|| {
             // SAFETY: ELF aprovado, SVC fechados, SP convidado e reservas vivas.
             // _start do linker não retorna pelo ABI de chamada Darwin.
             unsafe {
                 std::arch::asm!("mov sp,{s}", "br {e}", s=in(reg)sp,e=in(reg)entry,options(noreturn))
             }
-        })
+        })).map_err(Into::into);
     }
     let result = if cooperative {
         // SAFETY: contrato documentado acima; as três reservas ficam vivas.

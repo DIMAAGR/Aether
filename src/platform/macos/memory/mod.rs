@@ -10,6 +10,8 @@ use std::ops::Range;
 use std::ptr::NonNull;
 
 pub(crate) mod anonymous;
+pub(crate) mod copy;
+pub(crate) mod file;
 mod regions;
 
 /// Proteções que a plataforma aceita aplicar. Não existe `RWX`.

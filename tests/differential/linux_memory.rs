@@ -63,6 +63,11 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
         let mut regs = [0u64; 6];
         regs[..args.len().min(6)].copy_from_slice(&args[..args.len().min(6)]);
         let observed = match (*op, args.as_slice()) {
+            ("threads", []) => {
+                super::linux_threads::probe(&mut lines);
+                last = 0;
+                "threads ok".into()
+            }
             ("pagina", []) => {
                 // SAFETY: sysconf não acessa memória do chamador.
                 let host = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
@@ -85,6 +90,54 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                         _ => format!("mmap endereco inesperado {result:#x}"),
                     }
                 }
+            }
+            ("abre" | "fora", [buffer]) => {
+                let path: &[u8] = if *op == "abre" {
+                    b"/fixture/roteiro\0"
+                } else {
+                    b"/fora-do-perfil\0"
+                };
+                // SAFETY: o roteiro fornece um buffer anônimo RW, exclusivo,
+                // grande o suficiente para os caminhos constantes da fixture.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(path.as_ptr(), *buffer as *mut u8, path.len());
+                }
+                let result = linux::syscall(56, [(-100i64) as u64, *buffer, 0x80000, 0, 0, 0])?;
+                last = result.min(0);
+                if result >= 0 {
+                    labels.insert(label.to_string(), result as u64);
+                    "abre descritor".into()
+                } else {
+                    format!("abre {}", outcome(result))
+                }
+            }
+            ("flags", [_, _]) => {
+                let result = linux::syscall(25, regs)?;
+                last = result.min(0);
+                format!("flags {}", outcome(result))
+            }
+            ("stat", [_, address]) => {
+                let result = linux::syscall(80, regs)?;
+                last = result.min(0);
+                if result == 0 {
+                    // SAFETY: o roteiro fornece uma área RW exclusiva de 128 bytes.
+                    let bytes = unsafe { std::slice::from_raw_parts(*address as *const u8, 128) };
+                    let kind = u32::from_le_bytes(bytes[16..20].try_into().unwrap()) & 0o170000;
+                    let len = u64::from_le_bytes(bytes[48..56].try_into().unwrap());
+                    format!("stat tipo {kind:o} tamanho {len}")
+                } else {
+                    format!("stat {}", outcome(result))
+                }
+            }
+            ("fecha", [_]) | ("read", [_, _, _]) | ("pread", [_, _, _, _]) => {
+                let nr = match *op {
+                    "fecha" => 57,
+                    "read" => 63,
+                    _ => 67,
+                };
+                let result = linux::syscall(nr, regs)?;
+                last = result.min(0);
+                format!("{op} {}", outcome(result))
             }
             ("set_tid_address", [_]) => {
                 let result = linux::syscall(96, regs)?;
@@ -155,7 +208,21 @@ pub(super) fn child(args: &[String]) -> ExitCode {
             return ExitCode::from(4);
         }
     };
-    match run(&script) {
+    if script
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some("abre"))
+    {
+        match std::fs::File::open(path)
+            .and_then(|f| linux::publish_readonly_file(b"/fixture/roteiro", f))
+        {
+            Ok(()) => {}
+            Err(e) => {
+                println!("erro: publica roteiro: {e}");
+                return ExitCode::from(4);
+            }
+        }
+    }
+    match linux::run_thread(|| run(&script)).expect("thread inicial da fixture") {
         Ok((lines, last)) => {
             for line in lines {
                 println!("{line}");

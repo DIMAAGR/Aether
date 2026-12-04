@@ -11,8 +11,10 @@
 //! `PROT_EXEC` em memória anônima é negado com `EACCES` para preservar W^X:
 //! é diferença registrada, porque o Android de referência aceita.
 use super::Pending;
-use crate::platform::memory::{Protection, anonymous};
+use crate::platform::memory::{Protection, anonymous, file, protection_at};
+use std::fs::File;
 use std::ops::Range;
+use std::os::fd::AsFd;
 
 /// Página que o Bionic recebe em `AT_PAGESZ` e que estas operações aplicam.
 pub const PAGE_SIZE: usize = 16384;
@@ -56,8 +58,21 @@ const PR_SET_VMA_ANON_NAME: u64 = 0;
 /// autorizadas pelo loader. Só os primeiros aceitam `munmap` e `MAP_FIXED`.
 #[derive(Debug, Default)]
 pub(super) struct AddressSpace {
-    owned: Vec<Range<usize>>,
+    owned: Vec<Mapping>,
     image: Vec<ImagePage>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Backing {
+    Anonymous,
+    PrivateFile,
+    SharedReadOnlyFile,
+}
+
+#[derive(Debug)]
+struct Mapping {
+    range: Range<usize>,
+    backing: Backing,
 }
 
 /// O loader mantém a posse. O convidado só recebe autorização sobre
@@ -176,7 +191,7 @@ impl AddressSpace {
     fn outside(&self, range: &Range<usize>) -> Result<Outside, Pending> {
         let mut cursor = range.start;
         let mut gaps = Vec::new();
-        for owned in &self.owned {
+        for Mapping { range: owned, .. } in &self.owned {
             if owned.end <= cursor || owned.start >= range.end {
                 continue;
             }
@@ -201,30 +216,66 @@ impl AddressSpace {
 
     fn remove(&mut self, range: &Range<usize>) {
         let mut kept = Vec::with_capacity(self.owned.len() + 1);
-        for owned in self.owned.drain(..) {
+        for Mapping {
+            range: owned,
+            backing,
+        } in self.owned.drain(..)
+        {
             if owned.end <= range.start || owned.start >= range.end {
-                kept.push(owned);
+                kept.push(Mapping {
+                    range: owned,
+                    backing,
+                });
                 continue;
             }
             if owned.start < range.start {
-                kept.push(owned.start..range.start);
+                kept.push(Mapping {
+                    range: owned.start..range.start,
+                    backing,
+                });
             }
             if owned.end > range.end {
-                kept.push(range.end..owned.end);
+                kept.push(Mapping {
+                    range: range.end..owned.end,
+                    backing,
+                });
             }
         }
         self.owned = kept;
     }
 
-    fn insert(&mut self, range: Range<usize>) {
+    fn insert(&mut self, range: Range<usize>, backing: Backing) {
         self.remove(&range);
-        let at = self.owned.partition_point(|r| r.start < range.start);
-        self.owned.insert(at, range);
+        let at = self.owned.partition_point(|r| r.range.start < range.start);
+        self.owned.insert(at, Mapping { range, backing });
     }
 
+    #[cfg(test)]
     pub(super) fn mmap(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
-        let [addr, len, prot, flags, _fd, offset] = args;
-        if offset % PAGE_SIZE as u64 != 0 || len == 0 {
+        self.map(args, |_| None)
+    }
+
+    pub(super) fn map(
+        &mut self,
+        args: [u64; 6],
+        resolve: impl FnOnce(i32) -> Option<std::sync::Arc<File>>,
+    ) -> Result<i64, Pending> {
+        let [addr, len, prot, flags, fd, offset] = args;
+        if offset % PAGE_SIZE as u64 != 0 {
+            return Ok(-EINVAL);
+        }
+        let anonymous = flags & MAP_ANONYMOUS != 0;
+        let kind = flags & MAP_TYPE;
+        let shared = kind == MAP_SHARED || kind == MAP_SHARED_VALIDATE;
+        let file = if anonymous {
+            None
+        } else {
+            let Some(file) = resolve(fd as i32) else {
+                return Ok(-EBADF);
+            };
+            Some(file)
+        };
+        if len == 0 {
             return Ok(-EINVAL);
         }
         let Some(len) = page_align(len) else {
@@ -234,20 +285,20 @@ impl AddressSpace {
         if fixed && addr % PAGE_SIZE as u64 != 0 {
             return Ok(-EINVAL);
         }
-        if !matches!(
-            flags & MAP_TYPE,
-            MAP_SHARED | MAP_PRIVATE | MAP_SHARED_VALIDATE
-        ) {
+        if !shared && kind != MAP_PRIVATE {
             return Ok(-EINVAL);
         }
-        if flags & MAP_ANONYMOUS == 0 {
-            return Err(Pending("mmap de arquivo depende dos descritores"));
-        }
-        if flags & MAP_TYPE != MAP_PRIVATE
-            || flags & !(MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE) != 0
+        if (anonymous && shared)
+            || flags & !(MAP_TYPE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE) != 0
             || prot & !(PROT_READ | PROT_WRITE | PROT_EXEC) != 0
         {
-            return Err(Pending("mmap anônimo fora do recorte"));
+            return Err(Pending("mmap fora do perfil"));
+        }
+        if shared && prot & PROT_WRITE != 0 {
+            return Ok(-EACCES);
+        }
+        if file.is_some() && prot & PROT_EXEC != 0 && prot & PROT_WRITE == 0 {
+            return Err(Pending("mmap executável exige admissão e adaptação do ELF"));
         }
         let protection = match protection(prot) {
             Ok(p) => p,
@@ -267,9 +318,70 @@ impl AddressSpace {
         };
         // SAFETY: sem `at`, o mapeamento é novo; com `at`, o intervalo inteiro
         // foi criado pelo convidado e só ele o usa.
-        let start = unsafe { anonymous::map(at, len, protection) }.map_err(host)?;
-        self.insert(start..start + len);
+        let (start, backing) = if let Some(file) = file {
+            let Ok(offset) = i64::try_from(offset) else {
+                return Ok(-75);
+            };
+            let backing = if shared {
+                Backing::SharedReadOnlyFile
+            } else {
+                Backing::PrivateFile
+            };
+            // SAFETY: o destino fixo só pode substituir páginas do convidado.
+            let start = unsafe { file::map(file.as_fd(), at, len, offset, shared, protection) }
+                .map_err(host)?;
+            (start, backing)
+        } else {
+            // SAFETY: o destino fixo só pode substituir páginas do convidado.
+            (
+                unsafe { anonymous::map(at, len, protection) }.map_err(host)?,
+                Backing::Anonymous,
+            )
+        };
+        self.insert(start..start + len, backing);
         Ok(start as i64)
+    }
+
+    // Valida a origem e a proteção efetiva enquanto SPACE impede alterações
+    // concorrentes no mapa. Imagens publicadas têm vida útil da sessão.
+    pub(super) fn accessible(&self, at: usize, len: usize, write: bool) -> Result<bool, Pending> {
+        let Some(end) = at.checked_add(len) else {
+            return Ok(false);
+        };
+        let Some(stop) = end.checked_next_multiple_of(PAGE_SIZE) else {
+            return Ok(false);
+        };
+        for page in (at / PAGE_SIZE * PAGE_SIZE..stop).step_by(PAGE_SIZE) {
+            let owned = self.owned.iter().any(|m| m.range.contains(&page))
+                || self
+                    .image
+                    .binary_search_by_key(&page, |p| p.address)
+                    .is_ok();
+            if !owned
+                || !protection_at(page)
+                    .map_err(host)?
+                    .is_some_and(|p| if write { p.write } else { p.read })
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    // Futex precisa de uma palavra residente com acesso atômico. Este perfil
+    // usa anon e páginas copiadas pelo loader, sem a possibilidade de SIGBUS
+    // decorrente de truncar um arquivo mapeado.
+    pub(super) fn atomic_word(&self, at: usize, write: bool) -> Result<bool, Pending> {
+        let page = at / PAGE_SIZE * PAGE_SIZE;
+        let anonymous = self
+            .owned
+            .iter()
+            .any(|m| m.range.contains(&page) && m.backing == Backing::Anonymous)
+            || self
+                .image
+                .binary_search_by_key(&page, |p| p.address)
+                .is_ok();
+        Ok(at % 4 == 0 && anonymous && self.accessible(at, 4, write)?)
     }
 
     pub(super) fn mprotect(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
@@ -308,6 +420,20 @@ impl AddressSpace {
             Ok(p) => p,
             Err(errno) => return Ok(errno),
         };
+        if protection == Protection::ReadWrite {
+            if let Some(denied) = self.owned.iter().find(|m| {
+                m.backing == Backing::SharedReadOnlyFile
+                    && m.range.start < applied
+                    && m.range.end > range.start
+            }) {
+                let prefix = denied.range.start.saturating_sub(range.start);
+                if prefix != 0 {
+                    // SAFETY: trecho anterior à VMA que negou escrita, coberto pelo convidado.
+                    unsafe { anonymous::protect(range.start, prefix, protection) }.map_err(host)?;
+                }
+                return Ok(-EACCES);
+            }
+        }
         if applied > range.start {
             // SAFETY: o trecho foi criado pelo convidado e só ele o usa.
             unsafe { anonymous::protect(range.start, applied - range.start, protection) }
@@ -319,7 +445,7 @@ impl AddressSpace {
     /// Fim do trecho contínuo do convidado que começa em `range.start`.
     fn mapped_prefix(&self, range: &Range<usize>) -> usize {
         let mut end = range.start;
-        for owned in &self.owned {
+        for Mapping { range: owned, .. } in &self.owned {
             if owned.start <= end && owned.end > end {
                 end = owned.end.min(range.end);
             }
@@ -344,6 +470,7 @@ impl AddressSpace {
         let owned: Vec<_> = self
             .owned
             .iter()
+            .map(|m| &m.range)
             .filter(|r| r.start < range.end && r.end > range.start)
             .map(|r| r.start.max(range.start)..r.end.min(range.end))
             .collect();
@@ -391,11 +518,16 @@ impl AddressSpace {
         if !matches!(self.outside(&to)?, Outside::Nothing) {
             return Err(Pending("destino de mremap fora do espaço do convidado"));
         }
+        if self.owned.iter().any(|m| {
+            m.range.start < from.end && m.range.end > from.start && m.backing != Backing::Anonymous
+        }) {
+            return Err(Pending("mremap de arquivo fora do perfil"));
+        }
         // SAFETY: origem e destino foram criados pelo convidado e não se
         // sobrepõem; só ele os usa.
         unsafe { anonymous::move_pages(from.start, to.start, len) }.map_err(host)?;
         self.remove(&from);
-        self.insert(to);
+        self.insert(to, Backing::Anonymous);
         Ok(new as i64)
     }
 
@@ -429,6 +561,13 @@ impl AddressSpace {
             } else {
                 -EBADF
             });
+        }
+        if self.owned.iter().any(|m| {
+            m.range.start < range.end
+                && m.range.end > range.start
+                && m.backing != Backing::Anonymous
+        }) {
+            return Ok(-EBADF);
         }
         match self.outside(&range)? {
             Outside::Nothing => Ok(0),
@@ -479,7 +618,7 @@ mod tests {
         );
         assert_eq!(call(AddressSpace::munmap, &mut s, &[a + p, p]), 0);
         assert_eq!(
-            s.owned,
+            s.owned.iter().map(|m| m.range.clone()).collect::<Vec<_>>(),
             [
                 a as usize..(a + p) as usize,
                 (a + 2 * p) as usize..(a + 3 * p) as usize
@@ -586,7 +725,7 @@ mod tests {
         );
         assert!(s.mremap([r, p, 2 * p, fixed, r + 2 * p, 0]).is_err());
         assert_eq!(
-            s.owned.iter().map(|r| r.len()).sum::<usize>(),
+            s.owned.iter().map(|r| r.range.len()).sum::<usize>(),
             4 * PAGE_SIZE
         );
         assert_eq!(call(AddressSpace::munmap, &mut s, &[r, 4 * p]), 0);
@@ -602,7 +741,7 @@ mod tests {
         assert!(s.munmap([at, p, 0, 0, 0, 0]).is_err());
         assert!(s.mprotect([at, p, PROT_READ, 0, 0, 0]).is_err());
         assert!(s.mmap([at, p, RW, ANON | MAP_FIXED, u64::MAX, 0]).is_err());
-        assert!(s.mmap([0, p, RW, MAP_PRIVATE, 3, 0]).is_err());
+        assert_eq!(s.mmap([0, p, RW, MAP_PRIVATE, 3, 0]).unwrap(), -EBADF);
         assert_eq!(host[PAGE_SIZE], 0);
     }
 }

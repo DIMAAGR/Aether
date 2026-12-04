@@ -3,26 +3,18 @@
 use crate::platform::process;
 use std::sync::Mutex;
 
+mod descriptors;
 mod memory;
+mod threads;
+use crate::platform::memory::copy;
+use descriptors::Descriptors;
+pub use threads::run as run_thread;
 
 pub use memory::PAGE_SIZE;
 use memory::{AddressSpace, MMAP, MPROTECT, MREMAP, MUNMAP, PRCTL};
 pub(crate) use memory::{ImagePage, ImagePurpose};
-use std::cell::Cell;
 
 const SET_TID_ADDRESS: u64 = 96;
-thread_local! { static CLEAR_CHILD_TID: Cell<u64> = const { Cell::new(0) }; }
-
-fn set_tid_address(address: u64) -> Result<i64, Pending> {
-    if !process::is_initial_thread() {
-        return Err(Pending("set_tid_address fora da thread inicial"));
-    }
-    // Linux registra o endereço sem acessá-lo. O worker tem um único usuário
-    // do mm e a saída do processo libera o estado, sem clear/wake de outra thread.
-    CLEAR_CHILD_TID.set(address);
-    Ok(i64::from(process::pid()))
-}
-
 /// # Safety
 /// O dono mantém cada página válida e exclusiva pelo restante da sessão
 /// descartável. O controle de proteção dessas páginas passa a AddressSpace.
@@ -50,6 +42,128 @@ impl std::error::Error for Pending {}
 
 // Um espaço de endereços por processo convidado; o worker tem uma thread.
 static SPACE: Mutex<AddressSpace> = Mutex::new(AddressSpace::new());
+static FILES: Mutex<Descriptors> = Mutex::new(Descriptors::new());
+
+/// Publica um arquivo regular já aberto sob um caminho explícito do convidado.
+/// O compositor usa esta interface para fornecer recursos de uma sessão.
+pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish(path, file)
+}
+
+fn openat(args: [u64; 6]) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let at = args[1] as usize;
+    let mut name = Vec::new();
+    // PATH_MAX do Linux. Cada bloco fica em uma única página e a leitura
+    // termina no primeiro NUL, inclusive no último byte de uma página.
+    while name.len() < 4096 {
+        let Some(next) = at.checked_add(name.len()) else {
+            return Ok(-14);
+        };
+        let len = (PAGE_SIZE - next % PAGE_SIZE).min(4096 - name.len());
+        let mut block = [0u8; 4096];
+        let block = &mut block[..len];
+        if !space.accessible(next, len, false)? || !copy::read(next, block) {
+            return Ok(-14);
+        }
+        if let Some(n) = block.iter().position(|&b| b == 0) {
+            name.extend_from_slice(&block[..n]);
+            if name.first() != Some(&b'/') && args[0] as i32 != -100 {
+                return Err(Pending(
+                    "openat relativo a descritor de diretório fora do perfil",
+                ));
+            }
+            return FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .open(&name, args[2] as u32);
+        }
+        name.extend_from_slice(block);
+    }
+    Ok(-36)
+}
+
+fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
+    use std::os::unix::fs::MetadataExt;
+    let file = FILES.lock().unwrap_or_else(|e| e.into_inner()).resolve(fd);
+    let Some(file) = file else { return Ok(-9) };
+    let stat = file
+        .metadata()
+        .map_err(|_| Pending("metadados do arquivo indisponíveis"))?;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut result = [0u8; 128];
+    // ABI asm-generic stat de 64 bits. Campos e padding são serializados
+    // explicitamente. A identidade vem do mesmo arquivo aberto usado em mmap.
+    for (offset, value) in [
+        (0, stat.dev()),
+        (8, stat.ino()),
+        (32, stat.rdev()),
+        (48, stat.size()),
+        (64, stat.blocks()),
+        (72, stat.atime() as u64),
+        (80, stat.atime_nsec() as u64),
+        (88, stat.mtime() as u64),
+        (96, stat.mtime_nsec() as u64),
+        (104, stat.ctime() as u64),
+        (112, stat.ctime_nsec() as u64),
+    ] {
+        result[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    for (offset, value) in [
+        (16, 0o100444u32),
+        (20, stat.nlink() as u32),
+        (24, stat.uid()),
+        (28, stat.gid()),
+        (56, stat.blksize() as u32),
+    ] {
+        result[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    if !space.accessible(address, result.len(), true)? {
+        return Ok(-14);
+    }
+    // SAFETY: o destino é uma faixa RW do convidado e permanece mapeado
+    // sob o lock até a conclusão da cópia Mach.
+    Ok(if unsafe { copy::write(address, &result) } {
+        0
+    } else {
+        -14
+    })
+}
+
+fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
+    let [fd, at, len, offset, ..] = args;
+    if positional && (offset as i64) < 0 {
+        return Ok(-22);
+    }
+    if len > 1024 * 1024 {
+        return Err(Pending("leitura acima do limite do perfil"));
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if files.resolve(fd as i32).is_none() {
+        return Ok(-9);
+    }
+    if len == 0 {
+        return Ok(0);
+    }
+    if !space.accessible(at as usize, len as usize, true)? {
+        return Ok(-14);
+    }
+    let mut bytes = vec![0; len as usize];
+    files.read(
+        fd as i32,
+        &mut bytes,
+        positional.then_some(offset),
+        |bytes| {
+            // SAFETY: somente páginas RW publicadas para dados do convidado.
+            // O lock impede desmapeamento durante a cópia.
+            unsafe { copy::write(at as usize, bytes) }
+        },
+    )
+}
 
 /// Executa a syscall Linux `number` com os argumentos x0..x5 e devolve o valor
 /// de x0 visto pelo convidado: resultado ou `-errno`.
@@ -59,11 +173,27 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         op(&mut space, args)
     };
     match number {
-        SET_TID_ADDRESS => set_tid_address(args[0]),
+        SET_TID_ADDRESS => threads::set_tid_address(args[0] as usize),
         GETPID => Ok(i64::from(process::pid())),
-        GETTID if process::is_initial_thread() => Ok(i64::from(process::pid())),
-        GETTID => Err(Pending("gettid fora da thread inicial")),
-        MMAP => memory(AddressSpace::mmap),
+        GETTID => threads::tid(),
+        98 => threads::futex(args),
+        25 => FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .fcntl(args[0] as i32, args[1] as u32),
+        56 => openat(args),
+        57 => Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .close(args[0] as i32)),
+        63 | 67 => read(args, number == 67),
+        80 => fstat(args[0] as i32, args[1] as usize),
+        MMAP => {
+            let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+            space.map(args, |fd| {
+                FILES.lock().unwrap_or_else(|e| e.into_inner()).resolve(fd)
+            })
+        }
         MPROTECT => memory(AddressSpace::mprotect),
         MUNMAP => memory(AddressSpace::munmap),
         MREMAP => memory(AddressSpace::mremap),

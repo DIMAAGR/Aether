@@ -1,0 +1,45 @@
+# ABC. O runner usa uma cópia alinhada deste mesmo roteiro como arquivo.
+buffer mmap 0 16384 3 0x22 -1 0
+nega fora @buffer
+arquivo abre @buffer
+outro abre @buffer
+stat stat @arquivo @buffer+256
+cloexec flags @arquivo 1
+acesso flags @arquivo 3
+leitura read @arquivo @buffer 3
+inicio le @buffer
+posicional pread @arquivo @buffer+12 2 16384
+pag2 le @buffer+13
+continua read @arquivo @buffer 1
+cursor le @buffer
+independente read @outro @buffer 1
+outro_cursor le @buffer
+e_fault read @outro 1 1
+vazio read @outro 1 0
+reserva mmap 0 32768 0 0x22 -1 0
+privado mmap @reserva+16384 16384 3 0x12 @arquivo 16384
+priv_prot protecao @privado
+compartilhado mmap 0 16384 1 1 @arquivo 16384
+shared_prot protecao @compartilhado
+reservada protecao @reserva
+escrita_shared mprotect @compartilhado 16384 3
+shared_preserva protecao @compartilhado
+rw_shared mmap 0 16384 3 1 @arquivo 0
+offset_ruim mmap 0 16384 1 2 @arquivo 1
+fecha fecha @arquivo
+duplo_close fecha @arquivo
+fd_morto mmap 0 16384 1 2 @arquivo 0
+stat_morto stat @arquivo @buffer+256
+flag_morto flags @arquivo 3
+read_morto read @arquivo @buffer 1
+permanece le @privado+1
+edita escreve @privado+1
+priv_cow le @privado+1
+shared_original le @compartilhado+1
+le_arquivo pread @outro @buffer 1 16385
+sem_efeito le @buffer
+fecha_outro fecha @outro
+solta_reserva munmap @reserva 32768
+solta_shared munmap @compartilhado 16384
+nao_mapeado protecao @compartilhado
+solta_buffer munmap @buffer 16384
