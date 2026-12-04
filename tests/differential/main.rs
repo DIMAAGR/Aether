@@ -23,6 +23,7 @@ mod bionic_resources;
 mod lifecycle;
 mod linux_memory;
 mod linux_threads;
+mod m03;
 mod process_entry;
 mod signal_context;
 mod tls_window;
@@ -1004,6 +1005,9 @@ fn main() -> ExitCode {
         Some("process" | "original-prefix" | "linux-worker")
     ) {
         return process_entry::child(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
+    if std::env::args().nth(1).as_deref() == Some("linux-launch") {
+        return m03::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let strict = std::env::args().any(|a| a == "--strict");
     let filter: Vec<String> = std::env::args()

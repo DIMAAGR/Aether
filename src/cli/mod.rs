@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 mod args;
 mod call;
+mod doctor;
 mod exit;
 mod inspect;
 
@@ -13,6 +14,7 @@ const USAGE: &str = "\
 uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect <app.apk>
+     aether doctor <app.apk>
 
 Valida a biblioteca ELF Android ARM64, mapeia seus segmentos com W^X e chama
 uma função exportada em um processo filho.
@@ -23,14 +25,17 @@ uma função exportada em um processo filho.
 
 `inspect` lista pacote, Activity inicial, DEX e bibliotecas nativas do APK sem
 executar nada.
+`doctor` verifica as condições estáticas do APK e aponta as etapas que
+precisam de evidência de execução.
 
 Códigos de saída:
   0  retorno obtido
   2  uso incorreto
   3  entrada rejeitada antes da execução
-  4  falha do host ao mapear ou verificar a memória
+  4  falha do host
   5  processo filho encerrado de forma anormal
-  6  processo filho encerrado por timeout";
+  6  processo filho encerrado por timeout
+  7  compatibilidade indeterminada (doctor)";
 
 pub(super) fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,6 +47,10 @@ pub(super) fn run() -> ExitCode {
         },
         Some("inspect") => match &args[1..] {
             [apk] => inspect::run(std::path::Path::new(apk)),
+            _ => usage_error("informe somente o APK"),
+        },
+        Some("doctor") => match &args[1..] {
+            [apk] => doctor::run(std::path::Path::new(apk)),
             _ => usage_error("informe somente o APK"),
         },
         Some("probe") => match args::parse_probe(&args[1..]) {

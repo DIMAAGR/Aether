@@ -1,0 +1,4 @@
+dir /data/local/tmp/aether-diff/m03-namespace/left
+dir /data/local/tmp/aether-diff/m03-namespace/right
+file /data/local/tmp/aether-diff/m03-namespace/left/libcollision.so
+file /data/local/tmp/aether-diff/m03-namespace/right/libcollision.so

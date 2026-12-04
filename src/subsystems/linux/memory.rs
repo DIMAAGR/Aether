@@ -63,6 +63,7 @@ pub(super) struct AddressSpace {
     image: Vec<ImagePage>,
     stacks: Vec<Range<usize>>,
     names: Vec<(Range<usize>, Vec<u8>)>,
+    check_art_address_space: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +145,12 @@ impl AddressSpace {
             image: Vec::new(),
             stacks: Vec::new(),
             names: Vec::new(),
+            check_art_address_space: false,
         }
+    }
+
+    pub(super) fn check_art_address_space(&mut self) {
+        self.check_art_address_space = true;
     }
 
     pub(super) fn publish_image(&mut self, pages: Vec<ImagePage>) -> Result<(), Pending> {
@@ -471,16 +477,40 @@ impl AddressSpace {
                 .map_err(host)?;
             (start, backing)
         } else {
-            // SAFETY: o destino fixo só pode substituir páginas do convidado.
-            (
-                unsafe { anonymous::map(at, len, protection) }.map_err(host)?,
-                Backing::Anonymous,
-            )
+            let address = match at {
+                // SAFETY: o destino fixo só pode substituir páginas do convidado.
+                Some(_) => unsafe { anonymous::map(at, len, protection) },
+                None => anonymous::hint(addr as usize / PAGE_SIZE * PAGE_SIZE, len, protection),
+            }
+            .map_err(host)?;
+            if super::trace_enabled() && at.is_none() && (1..1u64 << 32).contains(&addr) {
+                eprintln!("memoria: mmap prefere {addr:#x} tamanho={len:#x} efetivo={address:#x}");
+            }
+            (address, Backing::Anonymous)
         };
         if let Some(at) = at {
             super::signals::remove_code(&(at..at + len));
         }
         self.insert(start..start + len, backing, None);
+        if self.check_art_address_space
+            && at.is_none()
+            && anonymous
+            && protection == Protection::ReadWrite
+            && addr != 0
+            && addr < 1 << 32
+            && start >= 1 << 32
+        {
+            // O ART deste perfil tenta ocupar a faixa baixa antes de criar
+            // os objetos. Reporta a operação real e evita sua busca linear
+            // em endereços que o XNU não pode oferecer ao processo ARM64.
+            self.munmap([start as u64, len as u64, 0, 0, 0, 0])?;
+            eprintln!(
+                "ART_LOW4G pedido={addr:#x} tamanho={len:#x} efetivo={start:#x} liberado=sim"
+            );
+            return Err(Pending(
+                "ART requer heap abaixo de 4 GiB; mmap Darwin devolveu endereço alto",
+            ));
+        }
         Ok(start as i64)
     }
 
@@ -624,6 +654,90 @@ impl AddressSpace {
             }
         }
         Ok(result)
+    }
+
+    pub(super) fn madvise(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
+        let [address, length, advice, ..] = args;
+        if address % PAGE_SIZE as u64 != 0 {
+            return Ok(-EINVAL);
+        }
+        let Some(length) = page_align(length) else {
+            return Ok(-EINVAL);
+        };
+        let start = address as usize;
+        let Some(end) = start.checked_add(length) else {
+            return Ok(-EINVAL);
+        };
+        if length == 0 {
+            return Ok(0);
+        }
+        if advice != 4 {
+            return Err(Pending("madvise fora de MADV_DONTNEED anônimo"));
+        }
+        let range = start..end;
+        self.check_unpinned(&range)?;
+        match self.outside(&range)? {
+            Outside::Unmapped => return Ok(-ENOMEM),
+            Outside::Host => return Err(Pending("madvise fora do espaço do convidado")),
+            Outside::Nothing => {}
+        }
+        if self
+            .owned
+            .iter()
+            .any(|m| m.range.start < end && start < m.range.end && m.backing != Backing::Anonymous)
+        {
+            return Err(Pending("MADV_DONTNEED em arquivo fora do perfil"));
+        }
+        let mut runs: Vec<(Range<usize>, Protection)> = Vec::new();
+        for page in range.step_by(PAGE_SIZE) {
+            let observed = protection_at(page)
+                .map_err(host)?
+                .ok_or(Pending("página ausente durante MADV_DONTNEED"))?;
+            let protection = match (observed.read, observed.write, observed.execute) {
+                (false, false, false) => Protection::None,
+                (true, false, false) => Protection::Read,
+                (true, true, false) => Protection::ReadWrite,
+                _ => return Err(Pending("proteção de página incompatível com MADV_DONTNEED")),
+            };
+            if let Some((run, _)) = runs.last_mut().filter(|(_, p)| *p == protection) {
+                run.end += PAGE_SIZE;
+            } else {
+                runs.push((page..page + PAGE_SIZE, protection));
+            }
+        }
+        for (run, protection) in runs {
+            // SAFETY: MAP_FIXED substitui apenas páginas anônimas do convidado.
+            // O intervalo e as permissões são os mesmos, e os dados ficam zerados.
+            unsafe { anonymous::map(Some(run.start), run.len(), protection) }.map_err(host)?;
+        }
+        Ok(0)
+    }
+
+    pub(super) fn msync_probe(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
+        let [address, size, flags, ..] = args;
+        if address % PAGE_SIZE as u64 != 0 {
+            return Ok(-EINVAL);
+        }
+        if flags != 0 {
+            return Err(Pending("msync com sincronização explícita fora do perfil"));
+        }
+        let start = address as usize;
+        let Some(end) = page_align(size).and_then(|size| start.checked_add(size)) else {
+            return Ok(-ENOMEM);
+        };
+        // Com flags zero, Linux consulta as VMAs e não bloqueia em writeback.
+        // Ausência na visão do convidado inclui regiões reservadas ao host.
+        for page in (start..end).step_by(PAGE_SIZE) {
+            if !self.owned.iter().any(|m| m.range.contains(&page))
+                && self
+                    .image
+                    .binary_search_by_key(&page, |p| p.address)
+                    .is_err()
+            {
+                return Ok(-ENOMEM);
+            }
+        }
+        Ok(0)
     }
 
     /// Fim do trecho contínuo do convidado que começa em `range.start`.

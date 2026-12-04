@@ -34,20 +34,22 @@ unsafe extern "C" {
 // Este marcador nunca é oferecido ao linker Bionic.
 const AT_AETHER_TEST_RETURN: usize = 0x6a11;
 
+struct Invocation<'a> {
+    argv: &'a [&'a str],
+    env: &'a [&'a str],
+    stack_pages: usize,
+}
+
 fn initial_stack(
     main: &ProcessImage<'_>,
     base: usize,
     interp: usize,
-    arg: &str,
-    env: &str,
+    invocation: &Invocation<'_>,
     cooperative: bool,
 ) -> io::Result<(Reservation, usize)> {
     let page = PAGE_SIZE as usize;
-    if arg.len() > page || env.len() > page {
-        return Err(io::Error::other("argumentos excedem uma página"));
-    }
-    let mut stack = Reservation::new(6 * page)?;
-    let strings = ["aether-entry", arg, env].map(CString::new);
+    let stack_end = (invocation.stack_pages + 1) * page;
+    let mut stack = Reservation::new(stack_end + page)?;
     let mut aux = vec![
         (3, base + main.phdr),
         (4, 56),
@@ -59,20 +61,30 @@ fn initial_stack(
     if cooperative {
         aux.push((AT_AETHER_TEST_RETURN, 1));
     } else {
-        // A sessão não executa imagens set-ID nem promove as credenciais do convidado.
+        // A sessão não executa imagens set-ID nem promove credenciais.
         aux.push((23, 0)); // AT_SECURE
         aux.push((25, 0)); // AT_RANDOM
     }
     aux.push((0, 0));
-    // argc, argv[0..2], NULL, envp[0], NULL, auxv, depois as strings.
-    let mut words = vec![2usize, 0, 0, 0, 0, 0];
+    // argc, argv[], NULL, envp[], NULL, auxv e as strings.
+    let argc = invocation.argv.len();
+    let env_start = argc + 2;
+    let mut words = vec![0usize; env_start + invocation.env.len() + 1];
+    words[0] = argc;
+    let aux_start = words.len();
     for (key, value) in aux {
         words.extend([key, value]);
     }
+    let slots = (1..=argc).chain(env_start..env_start + invocation.env.len());
+    let args = invocation.argv.iter().chain(invocation.env);
     let mut data = vec![0; words.len() * 8];
-    for (slot, s) in [1, 2, 4].into_iter().zip(strings) {
+    for (slot, string) in slots.clone().zip(args) {
         words[slot] = data.len();
-        data.extend_from_slice(s.map_err(io::Error::other)?.as_bytes_with_nul());
+        data.extend_from_slice(
+            CString::new(*string)
+                .map_err(io::Error::other)?
+                .as_bytes_with_nul(),
+        );
     }
     let random_offset = data.len();
     if !cooperative {
@@ -83,12 +95,12 @@ fn initial_stack(
     if data.len() > page {
         return Err(io::Error::other("argumentos excedem uma página"));
     }
-    let offset = 5 * page - data.len().next_multiple_of(16);
+    let offset = stack_end - data.len().next_multiple_of(16);
     let sp = stack.base() + offset;
-    for slot in [1, 2, 4] {
+    for slot in slots {
         words[slot] += sp;
     }
-    for entry in words[6..].chunks_exact_mut(2) {
+    for entry in words[aux_start..].chunks_exact_mut(2) {
         if entry[0] == 25 {
             entry[1] = sp + random_offset;
         }
@@ -96,12 +108,18 @@ fn initial_stack(
     for (dst, value) in data.chunks_exact_mut(8).zip(words) {
         dst.copy_from_slice(&value.to_le_bytes());
     }
-    stack.load(page..5 * page, offset, &data, Protection::ReadWrite)?;
+    stack.load(page..stack_end, offset, &data, Protection::ReadWrite)?;
     Ok((stack, sp))
 }
 
 pub const PROBE_INTERP: &str = "/data/local/tmp/aether-diff/aether-interp";
 pub const BIONIC_INTERP: &str = "/system/bin/linker64";
+
+/// Intervalo do RELRO no arquivo da revisão auditada do ART.
+#[doc(hidden)]
+pub fn art_file_relro(sha256: &str) -> Option<std::ops::Range<u64>> {
+    crate::platform::thread_pointer::art_relro(sha256)
+}
 
 /// Mede apenas as imagens próprias da prova e o bootstrap upstream identificado.
 /// O resolvedor recebe o caminho PT_INTERP no ambiente Android.
@@ -118,7 +136,19 @@ pub unsafe fn probe(
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     // SAFETY: encaminha as mesmas imagens e o contrato da função pública.
-    unsafe { probe_impl(bytes, Profile::Tls, resolve, arg, env, out) }
+    unsafe {
+        probe_impl(
+            bytes,
+            Profile::Tls,
+            resolve,
+            Invocation {
+                argv: &["aether-entry", arg],
+                env: &[env],
+                stack_pages: 4,
+            },
+            out,
+        )
+    }
 }
 
 /// Controle sem adaptação da AET-012. Serve para comparar a mesma carga.
@@ -133,7 +163,19 @@ pub unsafe fn measure_original_prefix(
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     // SAFETY: o driver valida os mesmos bytes e a ABI cooperativa.
-    unsafe { probe_impl(bytes, Profile::Original, resolve, arg, env, out) }
+    unsafe {
+        probe_impl(
+            bytes,
+            Profile::Original,
+            resolve,
+            Invocation {
+                argv: &["aether-entry", arg],
+                env: &[env],
+                stack_pages: 4,
+            },
+            out,
+        )
+    }
 }
 
 #[derive(PartialEq)]
@@ -163,8 +205,46 @@ pub unsafe fn bootstrap_worker(
             bytes,
             Profile::LinuxWorker { tls, trace },
             resolve,
-            arg,
-            env,
+            Invocation {
+                argv: &["aether-entry", arg],
+                env: &[env],
+                stack_pages: 4,
+            },
+            out,
+        )
+    }
+}
+
+/// Executa um dos pontos de entrada M03 identificados por SHA-256.
+///
+/// # Safety
+/// O chamador fornece o linker original, um namespace de recursos verificado
+/// e um filho descartável e sem código de terceiros. A função pode encerrar o
+/// processo.
+pub unsafe fn launch_worker(
+    bytes: &[u8],
+    resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
+    argv: &[&str],
+    env: &[&str],
+    out: &mut impl Write,
+) -> Result<i64, Box<dyn std::error::Error>> {
+    if argv.is_empty() {
+        return Err("argv do processo convidado está vazio".into());
+    }
+    // SAFETY: o perfil valida a identidade do PIE e aplica os gates do M02.
+    unsafe {
+        probe_impl(
+            bytes,
+            Profile::LinuxWorker {
+                tls: Strategy::PRODUCTION,
+                trace: true,
+            },
+            resolve,
+            Invocation {
+                argv,
+                env,
+                stack_pages: 64,
+            },
             out,
         )
     }
@@ -174,15 +254,20 @@ unsafe fn probe_impl(
     bytes: &[u8],
     profile: Profile,
     resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
-    arg: &str,
-    env: &str,
+    invocation: Invocation<'_>,
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     let adapt_tls = profile != Profile::Original;
-    if matches!(profile, Profile::LinuxWorker { .. })
-        && crate::shared::algorithms::digest::sha256_hex(bytes)
-            != "22d67ff7c67a72af068551afb5f4e3cc0dc80488766b674019406beebb98ff4e"
-    {
+    let identity = matches!(profile, Profile::LinuxWorker { .. })
+        .then(|| crate::shared::algorithms::digest::sha256_hex(bytes));
+    if identity.as_deref().is_some_and(|hash| {
+        !matches!(
+            hash,
+            "22d67ff7c67a72af068551afb5f4e3cc0dc80488766b674019406beebb98ff4e" // Native bootstrap
+            | "36ebae527c3236a03c1347257fa52e4cad001a78b4b5cf5df90e48d61df7111a" // Namespace Probe
+            | "25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47" // dalvikvm64
+        )
+    }) {
         return Err("PIE fora da prova de bootstrap".into());
     }
     let main = ProcessImage::parse(bytes)?;
@@ -192,7 +277,24 @@ unsafe fn probe_impl(
     if interp.interpreter.is_some() || !matches!(name, PROBE_INTERP | BIONIC_INTERP) {
         return Err("intérprete fora da prova".into());
     }
-    let app = LoadedImage::map_segments(&main.segments, main.bytes)?;
+    let is_art = identity.as_deref() == Some(crate::platform::thread_pointer::DALVIKVM);
+    let app = if is_art {
+        let tail = main
+            .segments
+            .last()
+            .expect("PT_LOAD admitido")
+            .page_range()
+            .1 as usize;
+        let code = crate::platform::thread_pointer::prepare_dalvikvm(bytes, tail)?;
+        writeln!(
+            out,
+            "processo: {} acessos TLS de dalvikvm64 adaptados na carga",
+            code.sites
+        )?;
+        LoadedImage::map_segments_with_code(&main.segments, &code.file, &code.stubs)?
+    } else {
+        LoadedImage::map_segments(&main.segments, main.bytes)?
+    };
     let cooperative = name == PROBE_INTERP;
     let load_start = std::time::Instant::now();
     let ld = if cooperative || !adapt_tls {
@@ -226,7 +328,7 @@ unsafe fn probe_impl(
             load_start.elapsed().as_nanos()
         )?;
     }
-    let (stack, sp) = initial_stack(&main, app.base(), ld.base(), arg, env, cooperative)?;
+    let (stack, sp) = initial_stack(&main, app.base(), ld.base(), &invocation, cooperative)?;
     for (label, regions) in [
         ("PIE", app.regions()?),
         ("intérprete", ld.regions()?),
@@ -241,8 +343,11 @@ unsafe fn probe_impl(
             if layout
                 != [
                     (0..page, "---".into()),
-                    (page..5 * page, "rw-".into()),
-                    (5 * page..6 * page, "---".into()),
+                    (page..(1 + invocation.stack_pages) * page, "rw-".into()),
+                    (
+                        (1 + invocation.stack_pages) * page..(2 + invocation.stack_pages) * page,
+                        "---".into(),
+                    ),
                 ]
             {
                 return Err("pilha ou guardas com proteção inesperada".into());
@@ -285,7 +390,7 @@ unsafe fn probe_impl(
             }
         }
         let page = PAGE_SIZE as usize;
-        pages.extend((1..5).map(|index| ImagePage {
+        pages.extend((1..=invocation.stack_pages).map(|index| ImagePage {
             address: stack.base() + index * page,
             purpose: ImagePurpose::Stack,
             bss: false,
@@ -297,6 +402,10 @@ unsafe fn probe_impl(
         return crate::subsystems::linux::run_thread(|| {
             crate::platform::thread_pointer::in_session(|| {
                 crate::subsystems::linux::prepare_signals();
+                crate::subsystems::linux::set_guest_name(invocation.argv[0]);
+                if is_art {
+                    crate::subsystems::linux::check_art_address_space();
+                }
                 crate::subsystems::linux::set_trace(trace);
                 // SAFETY: PT_LOAD e pilha publicados, fora guardas e stubs.
                 // Não há saída que libere as reservas depois da publicação.

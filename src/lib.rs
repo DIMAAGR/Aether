@@ -11,7 +11,7 @@ mod platform;
 mod shared;
 mod subsystems;
 
-pub use core::app::{probe, supervisor};
+pub use core::app::{doctor, probe, supervisor};
 pub use core::foundation::FailureClass;
 pub use subsystems::android;
 pub use subsystems::execution;

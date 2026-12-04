@@ -72,6 +72,21 @@ impl Descriptors {
             .transpose()
     }
 
+    pub(super) fn filesystem_by_path(
+        &self,
+        path: &[u8],
+    ) -> Result<Option<[u8; 120]>, super::Pending> {
+        let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
+        if !self.exports.contains_key(canonical) {
+            return Ok(None);
+        }
+        self.filesystems
+            .get(canonical)
+            .copied()
+            .map(Some)
+            .ok_or(super::Pending("filesystem sem metadados de referência"))
+    }
+
     pub(super) fn publish(&mut self, path: &[u8], file: File) -> std::io::Result<()> {
         let metadata = file.metadata()?;
         if !absolute(path) || self.has_path(path) || !(metadata.is_file() || metadata.is_dir()) {
@@ -246,6 +261,46 @@ impl Descriptors {
         } else {
             -EBADF
         }
+    }
+
+    pub(super) fn seek(
+        &mut self,
+        number: i32,
+        offset: i64,
+        how: u32,
+    ) -> Result<i64, super::Pending> {
+        let Some(entry) = self
+            .opened
+            .get_mut(&number)
+            .filter(|d| d.status_flags & O_PATH == 0)
+        else {
+            return Ok(-EBADF);
+        };
+        let stat = entry
+            .file
+            .metadata()
+            .map_err(|_| super::Pending("lseek: metadados indisponíveis"))?;
+        if !stat.is_file() {
+            return Ok(-29);
+        }
+        let base = match how {
+            0 => 0,
+            1 => entry.offset,
+            2 => stat.len(),
+            _ => {
+                return Err(super::Pending(
+                    "lseek fora de SEEK_SET, SEEK_CUR e SEEK_END",
+                ));
+            }
+        };
+        let Some(position) = base
+            .checked_add_signed(offset)
+            .filter(|at| *at <= i64::MAX as u64)
+        else {
+            return Ok(-22);
+        };
+        entry.offset = position;
+        Ok(position as i64)
     }
 
     pub(super) fn read(

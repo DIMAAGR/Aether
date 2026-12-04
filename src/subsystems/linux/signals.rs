@@ -156,7 +156,7 @@ static ACTIONS: [ActionSlot; 64] = [const {
     }
 }; 64];
 static SIGNAL_WORKER: AtomicBool = AtomicBool::new(false);
-const MAX_CODE_RANGES: usize = 32;
+const MAX_CODE_RANGES: usize = 128;
 static EXECUTABLE: [(AtomicUsize, AtomicUsize); MAX_CODE_RANGES] =
     [const { (AtomicUsize::new(0), AtomicUsize::new(0)) }; MAX_CODE_RANGES];
 

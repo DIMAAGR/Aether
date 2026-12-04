@@ -6,7 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod descriptors;
 mod memory;
+mod runtime;
 mod signals;
+mod sockets;
+mod streams;
 mod threads;
 use crate::platform::memory::copy;
 use descriptors::Descriptors;
@@ -69,6 +72,17 @@ pub(crate) fn inherit_streams() -> std::io::Result<()> {
 
 pub(crate) fn prepare_signals() {
     signals::worker();
+}
+
+pub(crate) fn set_guest_name(path: &str) {
+    runtime::set_name(path.rsplit('/').next().unwrap_or(path).as_bytes());
+}
+
+pub(crate) fn check_art_address_space() {
+    SPACE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .check_art_address_space();
 }
 
 /// Publica as duas rotinas ARM64 próprias da prova diferencial de sinais.
@@ -255,18 +269,19 @@ fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
 
 fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
     let [clock, address, ..] = args;
-    if clock != 1 && clock != 6 {
-        return Err(Pending(
-            "clock_gettime fora dos relógios monotônicos do perfil",
-        ));
-    }
+    let source = match clock {
+        0 => process::Clock::Realtime,
+        1 | 6 => process::Clock::Monotonic,
+        2 => process::Clock::ProcessCpuTime,
+        _ => return Err(Pending("clock_gettime fora dos relógios do perfil")),
+    };
     let address = address as usize;
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, 16, true)? {
         return Ok(-14);
     }
     let (seconds, nanos) =
-        process::monotonic().map_err(|_| Pending("relógio monotônico Darwin indisponível"))?;
+        process::clock_time(source).map_err(|_| Pending("relógio Darwin indisponível"))?;
     let nanos = if clock == 6 {
         nanos / 1_000_000 * 1_000_000
     } else {
@@ -276,6 +291,32 @@ fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
     data[..8].copy_from_slice(&seconds.to_le_bytes());
     data[8..].copy_from_slice(&nanos.to_le_bytes());
     // SAFETY: o intervalo de saída é válido e gravável sob o lock.
+    Ok(if unsafe { copy::write(address, &data) } {
+        0
+    } else {
+        -14
+    })
+}
+
+fn gettimeofday(args: [u64; 6]) -> Result<i64, Pending> {
+    let [address, timezone, ..] = args;
+    if timezone != 0 {
+        return Err(Pending("gettimeofday com timezone fora do perfil"));
+    }
+    if address == 0 {
+        return Ok(0);
+    }
+    let address = address as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, 16, true)? {
+        return Ok(-14);
+    }
+    let (seconds, nanos) = process::clock_time(process::Clock::Realtime)
+        .map_err(|_| Pending("relógio de tempo real Darwin indisponível"))?;
+    let mut data = [0; 16];
+    data[..8].copy_from_slice(&seconds.to_le_bytes());
+    data[8..].copy_from_slice(&(nanos / 1000).to_le_bytes());
+    // SAFETY: a faixa de saída permanece gravável no espaço convidado sob o lock.
     Ok(if unsafe { copy::write(address, &data) } {
         0
     } else {
@@ -295,12 +336,27 @@ fn fstatfs(fd: i32, address: usize) -> Result<i64, Pending> {
         .unwrap_or_else(|e| e.into_inner())
         .filesystem(fd)?;
     let Some(info) = info else { return Ok(-9) };
+    write_filesystem(address, &info)
+}
+
+fn statfs(path: usize, address: usize) -> Result<i64, Pending> {
+    with_path(path, -100, |name| {
+        let info = FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .filesystem_by_path(name)?;
+        let Some(info) = info else { return Ok(-2) };
+        write_filesystem(address, &info)
+    })
+}
+
+fn write_filesystem(address: usize, info: &[u8; 120]) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, info.len(), true)? {
         return Ok(-14);
     }
     // SAFETY: buffer do convidado validado e mantido pelo lock.
-    Ok(if unsafe { copy::write(address, &info) } {
+    Ok(if unsafe { copy::write(address, info) } {
         0
     } else {
         -14
@@ -460,12 +516,19 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             .unwrap_or_else(|e| e.into_inner())
             .fcntl(args[0] as i32, args[1] as u32),
         44 => fstatfs(args[0] as i32, args[1] as usize),
+        43 => statfs(args[0] as usize, args[1] as usize),
         48 => faccessat(args),
         56 => openat(args),
         57 => Ok(FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .close(args[0] as i32)),
+        64 | 66 => streams::write(args, number == 66),
+        62 => FILES.lock().unwrap_or_else(|e| e.into_inner()).seek(
+            args[0] as i32,
+            args[1] as i64,
+            args[2] as u32,
+        ),
         63 | 67 => read(args, number == 67),
         78 => readlinkat(args),
         79 => fstatat(args),
@@ -482,12 +545,23 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         MPROTECT => memory(AddressSpace::mprotect),
         MUNMAP => memory(AddressSpace::munmap),
         MREMAP => memory(AddressSpace::mremap),
+        233 => memory(AddressSpace::madvise),
+        227 => memory(AddressSpace::msync_probe),
         // PR_GET_DUMPABLE: o perfil de prova não executa imagens set-ID.
         // Esta é a disposição Linux inicial, independente de core dumps Darwin.
         PRCTL if args[0] == 3 => Ok(1),
+        // Nenhum PR_SET_NO_NEW_PRIVS foi aplicado nesta sessão descartável.
+        // O perfil limita a execução pelo Gate In e não implementa execve.
+        PRCTL if args[0] == 39 => Ok(0),
+        PRCTL if matches!(args[0], 15 | 16) => runtime::thread_name(args),
+        PRCTL if args[0] == 56 => Ok(0), // Tagged addresses estão desativados.
+        160 => runtime::uname(args[0] as usize),
+        282 => Ok(-38), // O backend não fornece userfaultfd.
         // O perfil não aceita endereços etiquetados cruzando a fronteira.
         PRCTL if args[0] == 55 => Ok(-22),
+        169 => gettimeofday(args),
         174 => Ok(2000), // Credencial virtual do perfil shell Android de referência.
+        198 => sockets::create(args),
         PRCTL => memory(AddressSpace::name),
         _ => Err(Pending("syscall fora do contrato")),
     }
@@ -520,7 +594,7 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
     }
     match syscall(nr, args) {
         Ok(value) => {
-            if trace_enabled() {
+            if trace_enabled() && nr != 227 {
                 eprintln!("linux: nr={nr} retorno={value:#x}");
             }
             value
@@ -529,5 +603,41 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
             eprintln!("linux: syscall pendente nr={nr} args={args:x?}: {why}");
             process::exit_worker(3)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_clocks_write_arm64_timestamp_and_reject_invalid_destinations() {
+        let address = syscall(MMAP, [0, PAGE_SIZE as u64, 3, 0x22, u64::MAX, 0]).unwrap();
+        assert!(address > 0);
+        let address = address as u64;
+        let read_timestamp = || {
+            let mut data = [0; 16];
+            assert!(copy::read(address as usize, &mut data));
+            (
+                i64::from_le_bytes(data[..8].try_into().unwrap()),
+                i64::from_le_bytes(data[8..].try_into().unwrap()),
+            )
+        };
+
+        assert_eq!(syscall(113, [2, address, 0, 0, 0, 0]), Ok(0));
+        let cpu_time = read_timestamp();
+        assert!(cpu_time.0 >= 0 && (0..1_000_000_000).contains(&cpu_time.1));
+        assert_eq!(syscall(113, [2, address, 0, 0, 0, 0]), Ok(0));
+        assert!(read_timestamp() >= cpu_time);
+        assert_eq!(syscall(113, [2, 1, 0, 0, 0, 0]), Ok(-14));
+
+        assert_eq!(syscall(169, [address, 0, 0, 0, 0, 0]), Ok(0));
+        let wall_time = read_timestamp();
+        assert!(wall_time.0 > 0 && (0..1_000_000).contains(&wall_time.1));
+        assert_eq!(syscall(169, [1, 0, 0, 0, 0, 0]), Ok(-14));
+        assert_eq!(
+            syscall(MUNMAP, [address, PAGE_SIZE as u64, 0, 0, 0, 0]),
+            Ok(0)
+        );
     }
 }

@@ -38,6 +38,7 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <sys/ucontext.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 enum { OK = 0, USAGE = 2, REJECTED = 3, HOST = 4, CHILD_SIGNALED = 5 };
@@ -446,6 +447,27 @@ static int memory_script(const char *path) {
                 return 4;
             }
             snprintf(out, LINE, "sinal SIGSEGV pilha=alt mascara=ok contexto=ok retorno=42 sem_handler=SIGSEGV");
+        } else if (strcmp(op, "runtime") == 0 && args == 1) {
+            struct utsname *uts = (struct utsname *)(uintptr_t)a[0];
+            if (syscall(__NR_uname, uts) != 0 || strcmp(uts->sysname, "Linux") != 0 ||
+                strcmp(uts->machine, "aarch64") != 0) return HOST;
+            struct timespec now;
+            if (syscall(__NR_clock_gettime, CLOCK_REALTIME, &now) != 0 ||
+                now.tv_sec < 1700000000 || now.tv_nsec < 0 || now.tv_nsec >= 1000000000)
+                return HOST;
+            char name[16] = {0};
+            if (syscall(__NR_prctl, PR_SET_NAME, "m03-probe", 0, 0, 0) != 0 ||
+                syscall(__NR_prctl, PR_GET_NAME, name, 0, 0, 0) != 0 ||
+                strcmp(name, "m03-probe") != 0) return HOST;
+            snprintf(out, LINE, "runtime Linux aarch64 realtime nome=ok");
+        } else if ((strcmp(op, "madvise") == 0 || strcmp(op, "msync") == 0 ||
+                    strcmp(op, "seek") == 0) && args == 3) {
+            long nr = strcmp(op, "madvise") == 0 ? __NR_madvise :
+                      strcmp(op, "msync") == 0 ? __NR_msync : __NR_lseek;
+            r = syscall(nr, a[0], a[1], a[2]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
+            else snprintf(out, LINE, "%s %ld", op, r);
         } else if (strcmp(op, "tempo") == 0 && args == 1) {
             struct timespec *after = (struct timespec *)(uintptr_t)a[0];
             struct timespec before;

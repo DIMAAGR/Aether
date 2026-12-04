@@ -11,6 +11,7 @@ pub(super) const REJECTED: i32 = 3;
 pub(super) const HOST: i32 = 4;
 pub(super) const CHILD_FAILED: i32 = 5;
 pub(super) const TIMEOUT: i32 = 6;
+pub(super) const INDETERMINATE: i32 = 7;
 
 pub(super) fn for_failure(class: FailureClass) -> i32 {
     match class {

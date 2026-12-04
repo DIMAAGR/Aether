@@ -123,6 +123,7 @@ pub(super) fn parse(bytes: &[u8], process: bool) -> Result<ProgramHeaders, ElfEr
     let mut interpreter = None;
     let mut relro = None;
     let mut executable_stack_requested = false;
+    let mut empty_tls = false;
 
     for i in 0..header.phnum as usize {
         let at = header.phoff as usize + i * PHDR_SIZE;
@@ -175,6 +176,14 @@ pub(super) fn parse(bytes: &[u8], process: bool) -> Result<ProgramHeaders, ElfEr
                 }
             }
             PT_INTERP => return Err(unsupported("PT_INTERP (executável, não biblioteca)")),
+            // dalvikvm64 tem um cabeçalho TLS vazio que preserva o alinhamento
+            // do PIE. O Bionic lê os program headers originais do AT_PHDR.
+            PT_TLS if process && filesz == 0 && memsz == 0 && align.is_power_of_two() => {
+                if empty_tls || offset > bytes.len() as u64 {
+                    return Err(format_err("PT_TLS vazio duplicado ou fora do arquivo"));
+                }
+                empty_tls = true;
+            }
             PT_TLS => return Err(unsupported("TLS (PT_TLS)")),
             PT_GNU_RELRO => {
                 if relro.replace((vaddr, memsz)).is_some() {

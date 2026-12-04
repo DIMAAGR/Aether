@@ -69,6 +69,47 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                 "sinal SIGSEGV pilha=alt mascara=ok contexto=ok retorno=42 sem_handler=SIGSEGV"
                     .into()
             }
+            ("runtime", [at]) => {
+                assert_eq!(linux::syscall(160, [*at, 0, 0, 0, 0, 0])?, 0);
+                // SAFETY: ambas as strings terminam dentro da estrutura de saída.
+                let fields = unsafe {
+                    (
+                        std::ffi::CStr::from_ptr(*at as *const _),
+                        std::ffi::CStr::from_ptr((*at + 4 * 65) as *const _),
+                    )
+                };
+                assert_eq!(fields, (c"Linux", c"aarch64"));
+                assert_eq!(linux::syscall(113, [0, *at, 0, 0, 0, 0])?, 0);
+                // SAFETY: timespec foi escrito na página RW da fixture.
+                let (seconds, nanos) =
+                    unsafe { ((*at as *const i64).read(), ((*at + 8) as *const i64).read()) };
+                assert!(seconds >= 1_700_000_000 && (0..1_000_000_000).contains(&nanos));
+                // SAFETY: buffer anônimo RW, exclusivo, com o tamanho da string.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        c"m03-probe".to_bytes_with_nul().as_ptr(),
+                        *at as *mut u8,
+                        10,
+                    )
+                };
+                assert_eq!(linux::syscall(167, [15, *at, 0, 0, 0, 0])?, 0);
+                assert_eq!(linux::syscall(167, [16, *at + 16, 0, 0, 0, 0])?, 0);
+                // SAFETY: PR_GET_NAME escreveu a string no buffer de 16 bytes.
+                let name = unsafe { std::ffi::CStr::from_ptr((*at + 16) as *const _) };
+                assert_eq!(name, c"m03-probe");
+                last = 0;
+                "runtime Linux aarch64 realtime nome=ok".into()
+            }
+            ("madvise" | "msync" | "seek", [_, _, _]) => {
+                let nr = match *op {
+                    "madvise" => 233,
+                    "msync" => 227,
+                    _ => 62,
+                };
+                let result = linux::syscall(nr, regs)?;
+                last = result.min(0);
+                format!("{op} {}", outcome(result))
+            }
             ("tempo", [address]) => {
                 let read = || -> Result<(i64, i64), Box<dyn std::error::Error>> {
                     if linux::syscall(113, [6, *address, 0, 0, 0, 0])? != 0 {

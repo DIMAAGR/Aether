@@ -13,7 +13,9 @@ fn relro(hash: &str) -> Option<std::ops::Range<u64>> {
         "9cc799be57e74ba89f62cc264389d88db99f14f2444ff600fb2ea3804f1747c0" => 0x38000..0x3c000,
         "1207b665253e04fb609064eb273f54d779138900a63cb7f6660c66b06a51b322" => 0x8000..0xc000,
         "794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195" => 0xfc000..0x108000,
-        _ => return None,
+        "b49b489d32cebfb10038af34dc83fbcfba86319aa75c0532c56362ecc63d6ef6"
+        | "e39eaa11ffae72d9c49d8a450719a819238a1824a1b0e645e982010fabed19a0" => 0..0x4000,
+        _ => return aether::execution::process::art_file_relro(hash),
     })
 }
 
@@ -104,8 +106,13 @@ pub(super) fn capture(device: &Device) -> Result<(), String> {
 }
 
 pub(super) fn publish(pie: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let exe = format!("{DEVICE_DIR}/entry_bionic.so");
+    publish_snapshot(&directory())?;
+    publish_executable(pie, &exe)
+}
+
+pub(super) fn publish_snapshot(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use aether::linux::{publish_file_alias, publish_readonly_file};
-    let directory = directory();
     for line in fs::read_to_string(directory.join("manifest.txt"))?.lines() {
         let words: Vec<_> = line.split_whitespace().collect();
         match words.as_slice() {
@@ -134,7 +141,11 @@ pub(super) fn publish(pie: &Path) -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err("linha inválida no snapshot Bionic".into()),
         }
     }
-    let exe = format!("{DEVICE_DIR}/entry_bionic.so");
+    Ok(())
+}
+
+pub(super) fn publish_executable(pie: &Path, exe: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use aether::linux::{publish_file_alias, publish_readonly_file};
     publish_readonly_file(exe.as_bytes(), fs::File::open(pie)?)?;
     publish_file_alias(b"/proc/self/exe", exe.as_bytes())?;
     Ok(())

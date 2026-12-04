@@ -44,6 +44,8 @@ pub(crate) struct Adapted {
 
 const LINKER: &str = "3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790";
 const LINKER_SITES: &str = "cb086e7ba6ae6070343fbbe01d56644fef2c5a656539b0e54a53fa8cd2eab2ad";
+pub(crate) const DALVIKVM: &str =
+    "25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47";
 const HOT: &str = "f06030745444e452989bc3f1c8984357ae2fb6715a3d2c1b716322b6e54b6593";
 const WINDOW: &str = "3f454d526e6b96bd4b84e4fc19695042e16d73fa0d442b8d5f302964ff302b06";
 
@@ -94,10 +96,21 @@ pub(crate) fn prepare_with(strategy: Strategy, file: &[u8], tail: usize) -> io::
 fn adapt(identity: &str, strategy: Strategy, file: &[u8], tail: usize) -> io::Result<Adapted> {
     let (text, expected_sites): (Range<usize>, Option<&str>) = match identity {
         LINKER => (0x4c000..0x15f908, Some(LINKER_SITES)),
+        DALVIKVM => (0x4000..0x4ee0, None),
         WINDOW | HOT => (0..file.len(), None), // Assembly próprio, só instruções.
         _ => return Err(io::Error::other("imagem fora do inventário TLS")),
     };
     encode(file, text, tail, expected_sites, &Plan::resolve(strategy)?)
+}
+
+pub(crate) fn prepare_dalvikvm(file: &[u8], tail: usize) -> io::Result<Adapted> {
+    let identity = sha256_hex(file);
+    if identity != DALVIKVM {
+        return Err(io::Error::other("dalvikvm64 fora do inventário"));
+    }
+    let mut code = adapt(&identity, Strategy::PRODUCTION, file, tail)?;
+    add_svc(file, 0x4000..0x4ee0, &mut code, tail, None)?;
+    Ok(code)
 }
 
 fn encode(
@@ -325,5 +338,5 @@ mod tests;
 
 mod library;
 mod x18;
-pub(crate) use library::publish_fixed_code;
+pub(crate) use library::{art_relro, publish_fixed_code};
 pub(crate) use x18::{read as read_x18, reset as reset_x18, write as write_x18};

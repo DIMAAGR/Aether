@@ -104,10 +104,21 @@ pub(crate) fn entropy(dst: &mut [u8]) -> std::io::Result<()> {
     }
 }
 
-pub(crate) fn monotonic() -> std::io::Result<(i64, i64)> {
+pub(crate) enum Clock {
+    Monotonic,
+    Realtime,
+    ProcessCpuTime,
+}
+
+pub(crate) fn clock_time(clock: Clock) -> std::io::Result<(i64, i64)> {
+    let clock_id = match clock {
+        Clock::Monotonic => libc::CLOCK_MONOTONIC,
+        Clock::Realtime => libc::CLOCK_REALTIME,
+        Clock::ProcessCpuTime => libc::CLOCK_PROCESS_CPUTIME_ID,
+    };
     let mut stamp = std::mem::MaybeUninit::<libc::timespec>::uninit();
     // SAFETY: o relógio é um identificador Darwin e a saída é exclusiva.
-    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, stamp.as_mut_ptr()) } != 0 {
+    if unsafe { libc::clock_gettime(clock_id, stamp.as_mut_ptr()) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
     // SAFETY: clock_gettime inicializou a saída.

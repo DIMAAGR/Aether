@@ -40,16 +40,32 @@ pub(crate) unsafe fn map(
     len: usize,
     protection: Protection,
 ) -> io::Result<usize> {
-    check(at.unwrap_or(0), len)?;
-    let fixed = if at.is_some() { libc::MAP_FIXED } else { 0 };
-    // SAFETY: sem `at`, cria um mapeamento novo; com `at`, o contrato acima
-    // garante que o intervalo substituído é do chamador.
+    // SAFETY: o contrato de map inclui a posse exclusiva de qualquer destino fixo.
+    unsafe { map_with_placement(at.unwrap_or(0), at.is_some(), len, protection) }
+}
+
+/// Mapeia memória nova com uma preferência de endereço que o host pode ignorar.
+pub(crate) fn hint(address: usize, len: usize, protection: Protection) -> io::Result<usize> {
+    // SAFETY: sem MAP_FIXED, a preferência nunca substitui mapeamentos existentes.
+    unsafe { map_with_placement(address, false, len, protection) }
+}
+
+unsafe fn map_with_placement(
+    address: usize,
+    fixed: bool,
+    len: usize,
+    protection: Protection,
+) -> io::Result<usize> {
+    check(address, len)?;
+    let fixed_flag = if fixed { libc::MAP_FIXED } else { 0 };
+    // SAFETY: sem MAP_FIXED, cria um mapeamento novo. Com a flag, o
+    // chamador garante a posse exclusiva do intervalo substituído.
     let ptr = unsafe {
         libc::mmap(
-            at.unwrap_or(0) as *mut libc::c_void,
+            address as *mut libc::c_void,
             len,
             native(protection)?,
-            libc::MAP_PRIVATE | libc::MAP_ANON | fixed,
+            libc::MAP_PRIVATE | libc::MAP_ANON | fixed_flag,
             -1,
             0,
         )
@@ -57,11 +73,11 @@ pub(crate) unsafe fn map(
     if ptr == libc::MAP_FAILED {
         return Err(io::Error::last_os_error());
     }
-    let address = ptr as usize;
-    if at.is_some_and(|at| at != address) || address % page_size() != 0 {
+    let effective = ptr as usize;
+    if (fixed && address != effective) || effective % page_size() != 0 {
         return Err(io::Error::other("mmap devolveu um endereço fora do pedido"));
     }
-    Ok(address)
+    Ok(effective)
 }
 
 /// Aplica `protection` às páginas `[at, at + len)`.

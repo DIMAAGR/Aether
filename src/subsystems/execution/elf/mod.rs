@@ -39,6 +39,11 @@ pub const MAX_VADDR_END: u64 = 64 * MIB;
 /// tamanho da reserva de endereços.
 pub const MAX_IMAGE_SPAN: u64 = 64 * MIB;
 
+/// Verifica a ABI e os program headers de uma biblioteca para o perfil de 16 KiB.
+pub(crate) fn check_library_headers(bytes: &[u8]) -> Result<usize, ElfError> {
+    headers::parse(bytes, false).map(|headers| headers.segments.len())
+}
+
 /// Permissões pedidas por um `PT_LOAD`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegmentFlags {

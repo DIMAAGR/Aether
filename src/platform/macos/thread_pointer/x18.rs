@@ -54,6 +54,7 @@ pub(super) fn patch(
             // protegido pelo quadro do stub. Nenhuma operação altera NZCV.
             0xaa1303f2 => [0xf9000213, NOP, NOP], // mov x18,x19
             0xa9094c12 => [0xf940021e, 0xa9094c1e, NOP], // stp x18,x19,[x0,#0x90]
+            0xa9094d12 => [0xf940021e, 0xa9094d1e, NOP], // stp x18,x19,[x8,#0x90]
             0xa9494c12 => [0xa9494c1e, 0xf900021e, NOP], // ldp x18,x19,[x0,#0x90]
             0x92403643 => [0xf940021e, 0x924037c3, NOP], // and x3,x18,#0x3fff
             0x9272c652 => [0xf940021e, 0x9272c7de, 0xf900021e], // and x18,x18,#~0x3fff

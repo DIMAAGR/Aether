@@ -1,0 +1,102 @@
+//! Entradas distintas que exercitam o mesmo runner Bionic do M02.
+use super::{bionic_resources, root, sha256};
+use aether::execution::process;
+use std::{fs, process::ExitCode};
+
+const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
+const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
+const BCP: &str = concat!(
+    "-Xbootclasspath:",
+    "/apex/com.android.art/javalib/core-oj.jar:",
+    "/apex/com.android.art/javalib/core-libart.jar:",
+    "/apex/com.android.art/javalib/okhttp.jar:",
+    "/apex/com.android.art/javalib/bouncycastle.jar:",
+    "/apex/com.android.art/javalib/apache-xml.jar:",
+    "/apex/com.android.i18n/javalib/core-icu4j.jar",
+);
+const ART_ENV: &[&str] = &[
+    "ANDROID_ROOT=/data/local/tmp/aether-diff/art-root",
+    "ANDROID_ART_ROOT=/apex/com.android.art",
+    "ANDROID_I18N_ROOT=/apex/com.android.i18n",
+    "ANDROID_TZDATA_ROOT=/apex/com.android.tzdata",
+    "ANDROID_DATA=/data",
+];
+
+fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Error>> {
+    let root = root();
+    let artifacts = root.join("target/differential");
+    let art = artifacts.join("art/files");
+    let mut art_argv = vec![
+        ART_ENTRY,
+        "-Xint",
+        "-Xusejit:false",
+        "-Xnoimage-dex2oat",
+        "-Ximage:/data/local/tmp/aether-diff/no-boot.art",
+        BCP,
+        "-Xuse-stderr-logger",
+        "-verbose:gc,image,heap",
+        "-cp",
+        "/data/local/tmp/aether-diff/m03-probe.dex",
+        "DexProbe",
+    ];
+    match args {
+        [] => {}
+        [argument] if argument == "throw" => art_argv.push("throw"),
+        _ => return Err("argumento fora da prova".into()),
+    }
+    let (entry, path, argv, env) = match profile {
+        "namespace" if args.is_empty() => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            bionic_resources::publish_snapshot(&artifacts.join("namespace/files"))?;
+            (
+                NAMESPACE_ENTRY,
+                root.join("tests/fixtures/linker-namespace/build/linker-namespace"),
+                &[NAMESPACE_ENTRY][..],
+                &[][..],
+            )
+        }
+        "dex" => {
+            bionic_resources::publish_snapshot(&art)?;
+            (
+                ART_ENTRY,
+                artifacts.join("art/upstream/dalvikvm64"),
+                art_argv.as_slice(),
+                ART_ENV,
+            )
+        }
+        _ => return Err("perfil de prova desconhecido".into()),
+    };
+    let bytes = fs::read(&path)?;
+    println!("sha256: {}", sha256(&bytes));
+    bionic_resources::publish_executable(&path, entry)?;
+    let resolve = |name: &str| {
+        if name == process::BIONIC_INTERP {
+            let file = if profile == "dex" {
+                "art/upstream/linker64"
+            } else {
+                "bionic/linker64"
+            };
+            return fs::read(artifacts.join(file)).map(Some);
+        }
+        Ok(None)
+    };
+    // SAFETY: a sessão usa o filho exclusivo da suíte e os hashes do PIE e
+    // do linker são verificados no Gate In do runner.
+    unsafe { process::launch_worker(&bytes, resolve, argv, env, &mut std::io::stdout().lock()) }
+}
+
+pub(super) fn child(args: &[String]) -> ExitCode {
+    let Some((profile, rest)) = args.split_first() else {
+        return ExitCode::from(2);
+    };
+    match launch(profile, rest) {
+        Ok(result) => {
+            println!("retorno: {result}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("erro: entrada M03: {error}");
+            ExitCode::from(4)
+        }
+    }
+}

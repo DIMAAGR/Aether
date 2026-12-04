@@ -3,6 +3,23 @@ use super::{MRS, MSR, Plan, Strategy, add_svc, encode, sha256_hex};
 use crate::platform::memory::{Protection, Reservation, anonymous, page_size};
 use std::{fs::File, io, os::unix::fs::FileExt};
 
+fn art_image(hash: &str) -> Option<[usize; 4]> {
+    let mut fields = include_str!("art-images.tsv").lines().find_map(|line| {
+        let (id, metadata) = line.split_once(' ')?;
+        (id == hash).then(|| metadata.split_whitespace())
+    })?;
+    let mut layout = [0; 4];
+    for item in &mut layout {
+        *item = usize::from_str_radix(fields.next()?, 16).ok()?;
+    }
+    Some(layout)
+}
+
+pub(crate) fn art_relro(hash: &str) -> Option<std::ops::Range<u64>> {
+    let [_, _, start, end] = art_image(hash)?;
+    (end > start).then_some(start as u64..end as u64)
+}
+
 /// O SHA identifica a biblioteca inteira. Os limites são o PT_LOAD RX
 /// observado em llvm-readelf, antes de arredondar para a página.
 fn executable_segment(hash: &str) -> Option<(usize, usize)> {
@@ -14,7 +31,12 @@ fn executable_segment(hash: &str) -> Option<(usize, usize)> {
         "9cc799be57e74ba89f62cc264389d88db99f14f2444ff600fb2ea3804f1747c0" => (0x14000, 0x23380), // libm
         "1207b665253e04fb609064eb273f54d779138900a63cb7f6660c66b06a51b322" => (0x4000, 0x3c90), // libnetd_client
         "794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195" => (0x84d60, 0x798c8), // libc++
-        _ => return None,
+        "b49b489d32cebfb10038af34dc83fbcfba86319aa75c0532c56362ecc63d6ef6"
+        | "e39eaa11ffae72d9c49d8a450719a819238a1824a1b0e645e982010fabed19a0" => (0x33c, 0x10), // Namespace Probe
+        _ => {
+            let [offset, size, ..] = art_image(hash)?;
+            (offset, size)
+        }
     })
 }
 
@@ -47,13 +69,15 @@ pub(crate) unsafe fn publish_fixed_code(
     let mut payload = vec![0; len];
     let source = &bytes[offset..bytes.len().min(offset + len)];
     payload[..source.len()].copy_from_slice(source);
+    let x18 = x18_sites(&hash);
     let sites = payload[text.clone()]
         .chunks_exact(4)
         .filter(|word| {
             let op = u32::from_le_bytes((*word).try_into().unwrap());
             matches!(op & !31, MRS | MSR) || op & 0xffe0_001f == 0xd400_0001
         })
-        .count();
+        .count()
+        + x18.len();
 
     let aux = if sites == 0 {
         None
@@ -76,9 +100,7 @@ pub(crate) unsafe fn publish_fixed_code(
             &Plan::resolve(Strategy::PRODUCTION)?,
         )?;
         add_svc(&payload, text, &mut code, tail, None)?;
-        if hash == "1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5" {
-            super::x18::patch(&payload, &mut code, tail, offset, super::x18::LIBC_X18)?;
-        }
+        super::x18::patch(&payload, &mut code, tail, offset, x18)?;
         aux.load(0..capacity, 0, &code.stubs, Protection::ReadExecute)?;
         payload = code.file;
         Some(aux)
@@ -88,4 +110,21 @@ pub(crate) unsafe fn publish_fixed_code(
     // SAFETY: o chamador confirmou posse do destino; a origem é imutável e RX.
     unsafe { anonymous::install_rx(&image, address)? };
     Ok(aux)
+}
+
+fn x18_sites(hash: &str) -> &'static [(usize, u32)] {
+    match hash {
+        "1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5" => super::x18::LIBC_X18,
+        "a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e" => {
+            &[(0x810fd4, 0xa9094c12)]
+        }
+        "9117a6d788900dba55f5ad5a87c16da0a11da58e27d20522f7dce248c3c62099"
+        | "c048d3970cf411bd1fb53b3f8032711f766689400052b581e32e841766ad749a" => {
+            &[(0x5fcac, 0xa9094c12)]
+        }
+        "bd235d14db5c78cb930424143b5693117ec349ea1832a28a6a646e66a22c68eb" => {
+            &[(0x85dc, 0xa9094d12)]
+        }
+        _ => &[],
+    }
 }

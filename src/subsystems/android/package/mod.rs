@@ -211,6 +211,15 @@ pub fn extract_native_library<'a>(
 
 /// Inventário estático dos bytes de um APK.
 pub fn inspect(bytes: &[u8]) -> Result<Inventory, ApkError> {
+    inspect_with_native(bytes, |_, _| {})
+}
+
+/// Permite verificar o conteúdo ELF no mesmo passo em que ele é extraído
+/// para o inventário, respeitando o mesmo orçamento de leitura.
+pub(crate) fn inspect_with_native(
+    bytes: &[u8],
+    mut inspect_native: impl FnMut(&NativeLibrary, &[u8]),
+) -> Result<Inventory, ApkError> {
     let archive = ZipArchive::parse(bytes)?;
     let mut budget = Budget(MAX_TOTAL_EXTRACTED);
 
@@ -234,7 +243,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Inventory, ApkError> {
             });
         } else if let Some(abi) = native_abi(&entry.name) {
             let data = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
-            native.push(NativeLibrary {
+            let library = NativeLibrary {
                 abi: abi.to_owned(),
                 known_abi: KNOWN_ABIS.contains(&abi),
                 path: entry.name.clone(),
@@ -242,7 +251,9 @@ pub fn inspect(bytes: &[u8]) -> Result<Inventory, ApkError> {
                 stored: entry.method == Method::Stored,
                 data_offset: entry.data_offset,
                 sha256: sha256_hex(&data),
-            });
+            };
+            inspect_native(&library, &data);
+            native.push(library);
         }
     }
     dex.sort_by_key(|d| dex_order(&d.name));

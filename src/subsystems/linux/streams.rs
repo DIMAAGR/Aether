@@ -1,0 +1,96 @@
+//! Escrita nas streams explicitamente herdadas pelo processo convidado.
+
+use std::io::{IoSlice, Write};
+
+use super::{FILES, Pending, SPACE, copy};
+
+const MAX_IOVECS: u64 = 1024;
+const MAX_WRITE_SIZE: usize = 1024 * 1024;
+const IOVEC_SIZE: usize = 16;
+
+pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
+    let [fd, address, count, ..] = args;
+    if vectored && count > MAX_IOVECS {
+        return Ok(-22);
+    }
+
+    let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
+    let fd = fd as i32;
+    if !matches!(fd, 1 | 2) {
+        return Ok(-9);
+    }
+    let status = files.fcntl(fd, 3)?;
+    if status < 0 || status & 3 == 0 {
+        return Ok(-9);
+    }
+    let Some(stream) = files.resolve_io(fd) else {
+        return Ok(-9);
+    };
+    drop(files);
+
+    let space = SPACE.lock().unwrap_or_else(|p| p.into_inner());
+    let ranges = if vectored {
+        let mut vectors = vec![0; count as usize * IOVEC_SIZE];
+        if !vectors.is_empty()
+            && (!space.accessible(address as usize, vectors.len(), false)?
+                || !copy::read(address as usize, &mut vectors))
+        {
+            return Ok(-14);
+        }
+        vectors
+            .chunks_exact(IOVEC_SIZE)
+            .map(|row| {
+                let address = usize::from_le_bytes(row[..8].try_into().expect("iov_base"));
+                let length = usize::from_le_bytes(row[8..].try_into().expect("iov_len"));
+                (address, length)
+            })
+            .collect::<Vec<_>>()
+    } else {
+        vec![(address as usize, count as usize)]
+    };
+
+    let Some(total) = ranges
+        .iter()
+        .try_fold(0usize, |sum, (_, length)| sum.checked_add(*length))
+    else {
+        return Ok(-22);
+    };
+    if total > MAX_WRITE_SIZE {
+        return Err(Pending("escrita em stream acima do limite do perfil"));
+    }
+
+    let mut bytes = vec![0; total];
+    let mut start = 0;
+    let mut slices = Vec::with_capacity(ranges.len());
+    for (address, length) in ranges {
+        if length != 0
+            && (!space.accessible(address, length, false)?
+                || !copy::read(address, &mut bytes[start..start + length]))
+        {
+            return Ok(-14);
+        }
+        slices.push(start..start + length);
+        start += length;
+    }
+    drop(space);
+
+    let mut stream = &*stream;
+    let written = if vectored {
+        let slices: Vec<_> = slices
+            .into_iter()
+            .map(|r| IoSlice::new(&bytes[r]))
+            .collect();
+        stream.write_vectored(&slices)
+    } else {
+        stream.write(&bytes)
+    };
+    match written {
+        Ok(n) => Ok(n as i64),
+        Err(e) => match e.kind() {
+            std::io::ErrorKind::Interrupted => Ok(-4),
+            std::io::ErrorKind::WouldBlock => Ok(-11),
+            std::io::ErrorKind::BrokenPipe => Ok(-32),
+            _ => Err(Pending("escrita em stream recusada pelo host")),
+        },
+    }
+}

@@ -1,0 +1,19 @@
+# ABI de recursos e memória usada na inicialização do ART.
+buf mmap 0 16384 3 0x22 -1 0
+ident runtime @buf
+fd abre @buf
+avanca seek @fd 1 0
+ouve read @fd @buf 1
+espaco le @buf
+volta seek @fd -1 1
+invalida seek @fd -100 1
+fecha fecha @fd
+marca escreve @buf
+mapeado msync @buf 16384 0
+descarta madvise @buf 16384 4
+zero le @buf
+rw protecao @buf
+solta munmap @buf 16384
+livre msync @buf 16384 0
+somente mmap 0 16384 1 0x22 -1 0
+fim munmap @somente 16384
