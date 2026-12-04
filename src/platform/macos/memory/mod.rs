@@ -103,8 +103,18 @@ pub struct Reservation {
     mapped: bool,
 }
 
+// SAFETY: mover a reserva transfere sua propriedade exclusiva. A
+// escrita, publicação e liberação continuam a exigir acesso exclusivo.
+unsafe impl Send for Reservation {}
+// SAFETY: referências compartilhadas só consultam endereços e proteções.
+unsafe impl Sync for Reservation {}
+
 impl Reservation {
     pub fn new(len: usize) -> io::Result<Self> {
+        Self::with_hint(len, 0)
+    }
+
+    pub(super) fn with_hint(len: usize, hint: usize) -> io::Result<Self> {
         let page = page_size();
         if len == 0 || len % page != 0 {
             return Err(io::Error::new(
@@ -116,7 +126,7 @@ impl Reservation {
         // memória existente. O resultado é conferido abaixo.
         let ptr = unsafe {
             libc::mmap(
-                std::ptr::null_mut(),
+                hint as *mut libc::c_void,
                 len,
                 Protection::None.to_native(),
                 libc::MAP_PRIVATE | libc::MAP_ANON,

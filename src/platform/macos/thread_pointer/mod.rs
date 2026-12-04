@@ -278,8 +278,25 @@ pub(crate) fn add_linux_gates(original: &[u8], code: &mut Adapted, tail: usize) 
     if sha256_hex(original) != LINKER {
         return Err(io::Error::other("linker Linux desconhecido"));
     }
+    add_svc(
+        original,
+        0x4c000..0x15f9e0,
+        code,
+        tail,
+        Some("eff0cd9e03e10a8305247bebd7b53f1cd96c945ade479c6b2f1e58d5f2e89ca9"),
+    )?;
+    x18::patch(original, code, tail, 0, x18::LINKER_X18)
+}
+
+fn add_svc(
+    original: &[u8],
+    text: Range<usize>,
+    code: &mut Adapted,
+    tail: usize,
+    expected: Option<&str>,
+) -> io::Result<()> {
     let mut inventory = Vec::new();
-    for pc in (0x4c000..0x15f9e0).step_by(4) {
+    for pc in text.step_by(4) {
         let word = u32::from_le_bytes(original[pc..pc + 4].try_into().unwrap());
         if word & 0xffe0001f != 0xd4000001 {
             continue;
@@ -297,8 +314,7 @@ pub(crate) fn add_linux_gates(original: &[u8], code: &mut Adapted, tail: usize) 
         code.file[pc..pc + 4].copy_from_slice(&branch(pc, slot)?.to_le_bytes());
         code.stubs.extend(gate);
     }
-    if sha256_hex(&inventory) != "eff0cd9e03e10a8305247bebd7b53f1cd96c945ade479c6b2f1e58d5f2e89ca9"
-    {
+    if expected.is_some_and(|hash| hash != sha256_hex(&inventory)) {
         return Err(io::Error::other("inventário SVC divergente"));
     }
     Ok(())
@@ -306,3 +322,8 @@ pub(crate) fn add_linux_gates(original: &[u8], code: &mut Adapted, tail: usize) 
 
 #[cfg(test)]
 mod tests;
+
+mod library;
+mod x18;
+pub(crate) use library::publish_fixed_code;
+pub(crate) use x18::{read as read_x18, reset as reset_x18, write as write_x18};

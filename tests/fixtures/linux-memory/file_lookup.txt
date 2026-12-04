@@ -1,0 +1,12 @@
+# AET-067. Metadados, O_PATH e links em /proc/self/fd.
+buffer mmap 0 16384 3 0x22 -1 0
+handle abre_path @buffer
+metadados stat_path @buffer+256 @buffer
+alvo link @handle @buffer @buffer+1024 512
+prefixo link @handle @buffer @buffer+1024 3
+apenas_path read @handle @buffer 1
+so_stat stat @handle @buffer+256
+path_map mmap 0 16384 1 2 @handle 0
+path_close fecha @handle
+alvo_fechado link @handle @buffer @buffer+1024 512
+libera munmap @buffer 16384

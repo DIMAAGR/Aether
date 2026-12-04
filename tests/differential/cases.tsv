@@ -63,7 +63,7 @@ entry_arg1	AET-011	process-entry/build/entry	-	process	-	1 AETHER_PROBE=5	equiva
 entry_arg2	AET-011	process-entry/build/entry	-	process	-	2 AETHER_PROBE=5	equivalente	-	retorno:45	sim	nao
 entry_env7	AET-011	process-entry/build/entry	-	process	-	1 AETHER_PROBE=7	equivalente	-	retorno:42	sim	nao
 entry_missing	AET-011	process-entry/build/missing	-	process	-	1 AETHER_PROBE=5	equivalente	-	rejeitado	nao	nao
-entry_bionic	AET-012	process-entry/build/bionic-entry	-	process	-	1 AETHER_PROBE=5	conhecida	rejeitado~retorno:40@AET-012	retorno:40	nao	nao
+entry_bionic	AET-012	process-entry/build/bionic-entry	-	process	-	1 AETHER_PROBE=5	equivalente	-	retorno:40	sim	nao
 lifecycle_order	AET-068	elf-lifecycle/build/libaether_lifecycle.so	-	lifecycle	aether_lifecycle	-	equivalente	-	retorno:123	sim	nao	libaether_provider.so
 lifecycle_missing_library	AET-068	elf-lifecycle/build/libaether_lifecycle.so	-	lifecycle	aether_lifecycle	-	equivalente	-	rejeitado	nao	nao	ausente
 memory_bootstrap	AET-015	linux-memory/bootstrap.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
@@ -78,3 +78,7 @@ thread_futex_lifecycle	AET-016	linux-memory/futex.txt	-	linux-memory	-	-	equival
 resource_entropy	AET-067	linux-memory/entropy.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
 scs_control	AET-091	elf-scs/build/libaether_scs_control.so	-	call	aether_scs_chain	5	equivalente	-	retorno:21	sim	nao
 scs_requires_x18	AET-091	elf-scs/build/libaether_scs.so	-	call	aether_scs_chain	5	conhecida	rejeitado~retorno:21@AET-091	retorno:21	nao	nao
+resource_descriptor_lookup	AET-067	linux-memory/file_lookup.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+memory_file_rx	AET-015	linux-memory/file_rx.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+signal_context	AET-017	linux-memory/signal_context.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+resource_concurrent	AET-067	linux-memory/file_concurrent.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao

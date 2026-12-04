@@ -47,6 +47,7 @@ pub(super) fn prepare(device: &Device, case: &Case, remote: &str) -> Result<(), 
                 return Err(format!("falha ao conferir a cópia de {path}"));
             }
         }
+        super::bionic_resources::capture(device)?;
     } else {
         let name = "aether-interp";
         device.push(&root().join(BUILD).join(name), name)?;
@@ -94,15 +95,33 @@ pub(super) fn child(args: &[String]) -> ExitCode {
             println!("processo: intérprete sha256 {hash}");
             Ok(Some(interpreter))
         };
-        let probe = if std::env::args().nth(1).as_deref() == Some("original-prefix") {
-            process::measure_original_prefix
-        } else if std::env::args().nth(1).as_deref() == Some("linux-worker") {
-            process::bootstrap_worker
-        } else {
-            process::probe
-        };
+        let out = &mut std::io::stdout().lock();
+        let mode = std::env::args().nth(1);
         // SAFETY: os buffers imutáveis são os artefatos identificados acima.
-        unsafe { probe(&bytes, resolve, arg, env, &mut std::io::stdout().lock()) }
+        unsafe {
+            match mode.as_deref() {
+                Some("original-prefix") => {
+                    process::measure_original_prefix(&bytes, resolve, arg, env, out)
+                }
+                Some("linux-worker") => {
+                    super::bionic_resources::publish(Path::new(path))?;
+                    let tls = match std::env::var("AETHER_BIONIC_TLS").as_deref() {
+                        Ok("bridge") => aether::execution::tls::Strategy::Bridge,
+                        _ => aether::execution::tls::Strategy::PRODUCTION,
+                    };
+                    process::bootstrap_worker(
+                        &bytes,
+                        resolve,
+                        arg,
+                        env,
+                        out,
+                        tls,
+                        std::env::var_os("AETHER_BIONIC_NO_TRACE").is_none(),
+                    )
+                }
+                _ => process::probe(&bytes, resolve, arg, env, out),
+            }
+        }
     };
     match run() {
         Ok(value) => {
@@ -152,7 +171,7 @@ pub(super) fn observe_bootstrap(pie: &Path, observation: &mut Observation) {
     }
 }
 
-const LINUX_PREFIX: &str = "BOOTSTRAP_LINUX getpid=gettid=set_tid_address=gettid mmap_16k=ok getrandom=40 guarda=ok pendente=132";
+const LINUX_PREFIX: &str = "BOOTSTRAP_LINUX getpid=gettid=set_tid_address=gettid mmap_16k=ok getrandom=40 guarda=ok sigaltstack=ok";
 
 pub(super) fn observe_linux_worker(pie: &Path, observation: &mut Observation) {
     let Ok(driver) = std::env::current_exe() else {
@@ -171,14 +190,64 @@ pub(super) fn observe_linux_worker(pie: &Path, observation: &mut Observation) {
         .lines()
         .filter(|line| line.starts_with("linux: "))
         .collect();
-    if output.status.code() == Some(3) && observed_linux_prefix(&records) {
-        observation.detail.push(LINUX_PREFIX.into());
-    } else {
-        observation.detail.push(format!(
-            "worker Linux: sequência inesperada ({})",
-            output.status
-        ));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let base = stdout.lines().find_map(|line| {
+        u64::from_str_radix(line.strip_prefix("processo: base do intérprete 0x")?, 16).ok()
+    });
+    if let Some(base) = base {
+        let live_image: Vec<_> = text
+            .lines()
+            .filter_map(|line| {
+                let (kind, record) = line.strip_prefix("imagem: ")?.split_once(' ')?;
+                let (address, rest) = record.strip_prefix("0x")?.split_once(' ')?;
+                let offset = u64::from_str_radix(address, 16).ok()?.checked_sub(base)?;
+                (offset < 0x188000).then(|| format!("IMAGEM_LINKER {kind} +{offset:#x} {rest}"))
+            })
+            .collect();
+        observation.detail.extend(live_image);
     }
+    if observed_linux_prefix(&records) {
+        observation.detail.push(LINUX_PREFIX.into());
+    }
+    let relro: Vec<_> = text
+        .lines()
+        .filter(|l| l.starts_with("biblioteca: RELRO selado "))
+        .collect();
+    if relro.len() == 5 && relro.iter().all(|line| line.ends_with("efetivo=true")) {
+        observation
+            .detail
+            .push("BOOTSTRAP_LINUX relro_bibliotecas=5 efetivo=ok".into());
+    }
+    let actual = output.status.code();
+    if let (Some(code), Some(last)) = (actual, records.last()) {
+        if *last == format!("linux: exit_group={code}") {
+            observation.outcome = Outcome::Return(i64::from(code));
+            observation.exit = actual;
+            observation.released = false;
+            observation.release_state = "fim-do-processo";
+            observation
+                .detail
+                .retain(|line| !line.starts_with("erro: bootstrap Bionic pendente"));
+            observation
+                .detail
+                .push(format!("BOOTSTRAP_LINUX exit_group={code} wait=ok"));
+            observation.detail.extend(
+                stdout
+                    .lines()
+                    .chain(text.lines())
+                    .filter(|line| line.starts_with("medição:"))
+                    .map(str::to_owned),
+            );
+            return;
+        }
+    }
+    let boundary = records
+        .iter()
+        .find(|line| line.starts_with("linux: syscall pendente"));
+    observation.detail.push(format!(
+        "worker Linux: sequência inesperada ({}) {boundary:?}",
+        output.status
+    ));
 }
 
 fn observed_linux_prefix(records: &[&str]) -> bool {
@@ -195,7 +264,8 @@ fn observed_linux_prefix(records: &[&str]) -> bool {
         scheduler,
         stack,
         guard,
-        pending,
+        signal_stack,
+        ..,
     ] = records
     else {
         return false;
@@ -223,7 +293,7 @@ fn observed_linux_prefix(records: &[&str]) -> bool {
         && *scheduler == "linux: nr=120 retorno=0x0"
         && number(stack, "linux: nr=222 retorno=0x").is_some_and(|v| v > 0 && v <= i64::MAX as u64)
         && *guard == "linux: nr=226 retorno=0x0"
-        && pending.starts_with("linux: syscall pendente nr=132 args=")
+        && *signal_stack == "linux: nr=132 retorno=0x0"
 }
 
 pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) -> (Class, String) {
@@ -276,7 +346,7 @@ pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) ->
     {
         return (
             Class::Insufficient,
-            "faltam proteções ou liberação das reservas".into(),
+            "faltam proteções ou liberação das reservas do controle".into(),
         );
     }
     if case.id == "entry_bionic" {
@@ -292,20 +362,39 @@ pub(super) fn classify(case: &Case, mac: &Observation, android: &Observation) ->
                 "prefixo Linux sem observação nesta execução".into(),
             );
         }
-        if mac.outcome == Outcome::Rejected
-            && has(mac, "processo: 664 acessos TLS adaptados na carga")
-            && mac.detail.iter().any(|l| {
-                l.starts_with("erro: bootstrap Bionic pendente: entrada preparada para observação")
-            })
-            && case
-                .known
-                .as_ref()
-                .is_some_and(|(l, r, _)| l == &mac.outcome.token() && r == &android.outcome.token())
+        let image = [
+            "IMAGEM_LINKER protege +0x160000 0xc000 r-- efetivo=true",
+            "IMAGEM_LINKER nome +0x170000 0x18000 .bss",
+            "IMAGEM_LINKER protege +0x178000 0x4000 r-- efetivo=true",
+            "IMAGEM_LINKER protege +0x178000 0x4000 rw- efetivo=true",
+            "IMAGEM_LINKER protege +0x178000 0x4000 r-- efetivo=true",
+        ];
+        let mut records = mac.detail.iter();
+        if !image
+            .iter()
+            .all(|expected| records.any(|line| line == expected))
         {
             return (
-                Class::Known,
-                "AET-017: bootstrap pendente em sigaltstack (132)".into(),
+                Class::Insufficient,
+                "proteções efetivas da imagem incompletas".into(),
             );
+        }
+        if !has(mac, "BOOTSTRAP_LINUX relro_bibliotecas=5 efetivo=ok") {
+            return (
+                Class::Insufficient,
+                "RELRO das dependências sem proteção efetiva confirmada".into(),
+            );
+        }
+        if let Outcome::Return(value) = mac.outcome {
+            if mac.outcome == android.outcome
+                && has(mac, "processo: 664 acessos TLS adaptados na carga")
+                && has(mac, &format!("BOOTSTRAP_LINUX exit_group={value} wait=ok"))
+            {
+                return (
+                    Class::Equivalent,
+                    "linker e libc originais concluíram a fixture".into(),
+                );
+            }
         }
     } else if mac.outcome == android.outcome {
         return (

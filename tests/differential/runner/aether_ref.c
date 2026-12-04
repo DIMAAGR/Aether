@@ -22,7 +22,9 @@
 #include <fcntl.h>
 #include <linux/futex.h>
 #include <sched.h>
+#include <pthread.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <stdatomic.h>
 #include <time.h>
 #include <inttypes.h>
@@ -35,6 +37,7 @@
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <sys/ucontext.h>
 #include <unistd.h>
 
 enum { OK = 0, USAGE = 2, REJECTED = 3, HOST = 4, CHILD_SIGNALED = 5 };
@@ -263,6 +266,90 @@ static void memory_protection(uint64_t address, char *out, size_t size) {
     fclose(maps);
 }
 
+/* Mesma instrução e retomada do lado macOS em signal_context.rs. */
+extern uint64_t aether_signal_fault(uintptr_t address);
+__asm__(".pushsection .text\n"
+        ".balign 4\n"
+        "aether_signal_fault:\n"
+        "ldr x0, [x0]\n"
+        "ret\n"
+        ".popsection\n");
+
+static volatile sig_atomic_t signal_ok;
+static uintptr_t signal_stack;
+static size_t signal_stack_size;
+
+static void signal_handler(int sig, siginfo_t *info, void *opaque) {
+    ucontext_t *context = opaque;
+    const uintptr_t here = (uintptr_t)&context;
+    sigset_t mask;
+    signal_ok = sig == SIGSEGV && info->si_signo == SIGSEGV && !info->si_addr &&
+        context->uc_mcontext.pc == (uintptr_t)aether_signal_fault &&
+        here >= signal_stack && here < signal_stack + signal_stack_size &&
+        sigprocmask(SIG_SETMASK, NULL, &mask) == 0 && sigismember(&mask, SIGUSR1) == 1;
+    context->uc_mcontext.regs[0] = 42;
+    context->uc_mcontext.pc += 4;
+}
+
+static int signal_probe(void) {
+    signal_stack_size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    void *memory = mmap(NULL, signal_stack_size, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (memory == MAP_FAILED) return 1;
+    signal_stack = (uintptr_t)memory;
+    stack_t alt = {.ss_sp = memory, .ss_size = signal_stack_size};
+    if (sigaltstack(&alt, NULL) != 0) return 2;
+    sigset_t mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGUSR2);
+    if (sigprocmask(SIG_SETMASK, &mask, NULL) != 0) return 3;
+    struct sigaction action = {.sa_sigaction = signal_handler, .sa_flags = SA_ONSTACK | SA_SIGINFO};
+    sigemptyset(&action.sa_mask);
+    sigaddset(&action.sa_mask, SIGUSR1);
+    if (sigaction(SIGSEGV, &action, NULL) != 0) return 4;
+    if (aether_signal_fault(0) != 42 || !signal_ok) return 5;
+    if (sigprocmask(SIG_SETMASK, NULL, &mask) != 0 || sigismember(&mask, SIGUSR2) != 1 ||
+        sigismember(&mask, SIGUSR1) != 0 || sigismember(&mask, SIGSEGV) != 0) return 6;
+    pid_t pid = fork();
+    if (pid == 0) {
+        signal(SIGSEGV, SIG_DFL);
+        aether_signal_fault(0);
+        _exit(99);
+    }
+    int status = 0;
+    if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFSIGNALED(status) ||
+        WTERMSIG(status) != SIGSEGV) return 7;
+    alt.ss_flags = SS_DISABLE;
+    return sigaltstack(&alt, NULL) != 0 || munmap(memory, signal_stack_size) != 0 ? 8 : 0;
+}
+
+struct file_reader {
+    pthread_barrier_t *start;
+    int fd;
+    char *byte;
+    int ok;
+};
+
+static void *read_concurrently(void *opaque) {
+    struct file_reader *reader = opaque;
+    pthread_barrier_wait(reader->start);
+    reader->ok = syscall(__NR_read, reader->fd, reader->byte, 1) == 1 && *reader->byte == '#' &&
+        syscall(__NR_read, reader->fd, reader->byte, 1) == 1 && *reader->byte == ' ';
+    return NULL;
+}
+
+static int file_concurrent(int first, int second, char *buffer) {
+    pthread_barrier_t start;
+    if (pthread_barrier_init(&start, NULL, 2) != 0) return 1;
+    struct file_reader readers[] = {{&start, first, buffer, 0}, {&start, second, buffer + 1, 0}};
+    pthread_t threads[2];
+    for (int i = 0; i < 2; ++i)
+        if (pthread_create(&threads[i], NULL, read_concurrently, &readers[i]) != 0) _exit(4);
+    for (int i = 0; i < 2; ++i)
+        if (pthread_join(threads[i], NULL) != 0) return 2;
+    return pthread_barrier_destroy(&start) != 0 || !readers[0].ok || !readers[1].ok;
+}
+
 struct thread_words {
     _Atomic unsigned gate, child_tid;
     int pid;
@@ -352,7 +439,30 @@ static int memory_script(const char *path) {
         long r;
         snprintf(labels[count], sizeof(labels[0]), "%s", tokens[0]);
         values[count] = 0;
-        if (strcmp(op, "threads") == 0 && args == 0) {
+        if (strcmp(op, "sinal") == 0 && args == 0) {
+            int status = signal_probe();
+            if (status != 0) {
+                printf("erro: sinais: %d\n", status);
+                return 4;
+            }
+            snprintf(out, LINE, "sinal SIGSEGV pilha=alt mascara=ok contexto=ok retorno=42 sem_handler=SIGSEGV");
+        } else if (strcmp(op, "tempo") == 0 && args == 1) {
+            struct timespec *after = (struct timespec *)(uintptr_t)a[0];
+            struct timespec before;
+            if (syscall(__NR_clock_gettime, CLOCK_MONOTONIC_COARSE, &before) != 0) return HOST;
+            const struct timespec delay = {.tv_nsec = 30000000};
+            if (nanosleep(&delay, NULL) != 0 ||
+                syscall(__NR_clock_gettime, CLOCK_MONOTONIC_COARSE, after) != 0) return HOST;
+            int64_t elapsed = (after->tv_sec - before.tv_sec) * INT64_C(1000000000) +
+                              (after->tv_nsec - before.tv_nsec);
+            if (elapsed < 10000000 || after->tv_nsec < 0 || after->tv_nsec >= 1000000000)
+                return HOST;
+            snprintf(out, LINE, "tempo intervalo monotônico");
+        } else if (strcmp(op, "concorrencia") == 0 && args == 3) {
+            if (file_concurrent((int)a[0], (int)a[1], (char *)(uintptr_t)a[2]) != 0)
+                return HOST;
+            snprintf(out, LINE, "concorrencia cursores independentes");
+        } else if (strcmp(op, "threads") == 0 && args == 0) {
             int status = threads_probe();
             if (status) {
                 printf("erro: threads: %d\n",status);
@@ -379,9 +489,12 @@ static int memory_script(const char *path) {
             last = r == -1 ? -errno : 0;
             if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
             else snprintf(out, LINE, "%s %ld", op, r);
-        } else if ((strcmp(op, "abre") == 0 || strcmp(op, "fora") == 0) && args == 1) {
-            const char *name = strcmp(op, "abre") == 0 ? path : "/data/local/tmp/aether-diff/m02-nao-publicado";
-            r = syscall(__NR_openat, AT_FDCWD, name, O_RDONLY | O_CLOEXEC, 0);
+        } else if ((strcmp(op, "abre") == 0 || strcmp(op, "abre_path") == 0 || strcmp(op, "abre_rx") == 0 || strcmp(op, "fora") == 0) && args == 1) {
+            const char *name = path;
+            if (strcmp(op, "fora") == 0) name = "/data/local/tmp/aether-diff/m02-nao-publicado";
+            if (strcmp(op, "abre_rx") == 0) name = "/data/local/tmp/aether-diff/m02-native-probe.so";
+            int flags = O_CLOEXEC | (strcmp(op, "abre_path") == 0 ? O_PATH : O_RDONLY);
+            r = syscall(__NR_openat, AT_FDCWD, name, flags, 0);
             last = r == -1 ? -errno : 0;
             if (r == -1) snprintf(out, LINE, "abre erro %d", errno);
             else {
@@ -407,6 +520,23 @@ static int memory_script(const char *path) {
             last = r == -1 ? -errno : 0;
             if (r == -1) snprintf(out, LINE, "flags erro %d", errno);
             else snprintf(out, LINE, "flags %ld", r);
+        } else if (strcmp(op, "link") == 0 && args == 4) {
+            char source[48];
+            snprintf(source, sizeof(source), "/proc/self/fd/%llu", (unsigned long long)a[0]);
+            r = syscall(__NR_readlinkat, AT_FDCWD, source, a[2], a[3]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "link erro %d", errno);
+            else {
+                size_t expected = strlen(path);
+                if (a[3] < expected) expected = a[3];
+                if ((size_t)r != expected || memcmp((void *)(uintptr_t)a[2], path, expected)) return HOST;
+                snprintf(out, LINE, "link alvo da fixture");
+            }
+        } else if (strcmp(op, "stat_path") == 0 && args == 2) {
+            r = syscall(__NR_newfstatat, AT_FDCWD, path, a[0], 0);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "stat_path erro %d", errno);
+            else snprintf(out, LINE, "stat_path %ld",r);
         } else if (strcmp(op, "stat") == 0 && args == 2) {
             r = syscall(__NR_fstat, a[0], a[1]);
             last = r == -1 ? -errno : 0;
@@ -424,6 +554,9 @@ static int memory_script(const char *path) {
             last = r == -1 ? -errno : 0;
             if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
             else snprintf(out, LINE, "%s %ld", op, r);
+        } else if (strcmp(op, "chama") == 0 && args == 1) {
+            uint32_t (*entry)(void) = (uint32_t (*)(void))(uintptr_t)a[0];
+            snprintf(out, LINE, "chama %u",entry());
         } else if (strcmp(op, "set_tid_address") == 0 && args == 1) {
             r = syscall(__NR_set_tid_address, a[0]);
             if (r <= 0 || r != syscall(__NR_gettid) || r != getpid()) {
@@ -572,6 +705,15 @@ static int child(enum call_mode mode, const char *path, const char *symbol, int 
 }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && strcmp(argv[1], "fs-info") == 0) {
+        struct statfs info = {0};
+        _Static_assert(sizeof(info) == 120, "statfs ARM64");
+        if (statfs(argv[2], &info) != 0) return 1;
+        const unsigned char *bytes = (const unsigned char *)&info;
+        for (size_t n = 0; n < sizeof(info); ++n) printf("%02x", bytes[n]);
+        putchar('\n');
+        return 0;
+    }
     int process = argc == 5 && strcmp(argv[1], "process") == 0;
     int probe = argc == 3 && strcmp(argv[1], "probe") == 0;
     int call = argc >= 4 && argc <= 6 && strcmp(argv[1], "call") == 0;

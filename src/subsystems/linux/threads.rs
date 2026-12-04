@@ -55,6 +55,7 @@ struct Attachment;
 
 impl Drop for Attachment {
     fn drop(&mut self) {
+        super::signals::detach();
         let thread = THREAD.take().expect("thread anexada");
         let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
         if threads.attached > 1 && thread.clear_child_tid != 0 {

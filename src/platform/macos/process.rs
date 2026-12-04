@@ -38,6 +38,49 @@ pub(crate) fn exit_worker(status: i32) -> ! {
     unsafe { libc::_exit(status) }
 }
 
+pub(crate) struct Stream {
+    pub number: i32,
+    pub file: std::fs::File,
+    pub readable: bool,
+    pub writable: bool,
+    pub nonblocking: bool,
+    pub append: bool,
+}
+
+pub(crate) fn inherited_streams() -> std::io::Result<Vec<Stream>> {
+    use std::os::fd::FromRawFd;
+
+    let mut streams = Vec::new();
+    for fd in 0..=2 {
+        // SAFETY: consulta apenas os descritores padrão herdados.
+        let status = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if status == -1 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::EBADF) {
+                continue;
+            }
+            return Err(error);
+        }
+        // SAFETY: duplica um descritor padrão e recebe propriedade exclusiva.
+        let duplicate = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+        if duplicate < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: a duplicação teve sucesso. File recebe a propriedade.
+        let file = unsafe { std::fs::File::from_raw_fd(duplicate) };
+        let access = status & libc::O_ACCMODE;
+        streams.push(Stream {
+            number: fd,
+            file,
+            readable: access != libc::O_WRONLY,
+            writable: access != libc::O_RDONLY,
+            nonblocking: status & libc::O_NONBLOCK != 0,
+            append: status & libc::O_APPEND != 0,
+        });
+    }
+    Ok(streams)
+}
+
 /// `argc`, `argv` e `envp` do processo, que o linker do Android entrega aos
 /// inicializadores das bibliotecas. Os ponteiros valem até o fim do processo.
 pub(crate) fn arguments() -> (i32, *const *const libc::c_char, *const *const libc::c_char) {
@@ -59,6 +102,17 @@ pub(crate) fn entropy(dst: &mut [u8]) -> std::io::Result<()> {
     } else {
         Err(std::io::Error::last_os_error())
     }
+}
+
+pub(crate) fn monotonic() -> std::io::Result<(i64, i64)> {
+    let mut stamp = std::mem::MaybeUninit::<libc::timespec>::uninit();
+    // SAFETY: o relógio é um identificador Darwin e a saída é exclusiva.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, stamp.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: clock_gettime inicializou a saída.
+    let stamp = unsafe { stamp.assume_init() };
+    Ok((stamp.tv_sec, stamp.tv_nsec))
 }
 
 /// Classe POSIX da thread corrente, sem expor os números do Darwin.

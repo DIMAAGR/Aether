@@ -19,10 +19,12 @@ use std::process::{Command, ExitCode, Output};
 use sha2::{Digest, Sha256};
 
 mod abi_probe;
+mod bionic_resources;
 mod lifecycle;
 mod linux_memory;
 mod linux_threads;
 mod process_entry;
+mod signal_context;
 mod tls_window;
 
 const DEVICE_DIR: &str = "/data/local/tmp/aether-diff";
@@ -784,6 +786,22 @@ fn run_case(case: Case, device: &Result<Device, String>, scratch: &Path) -> Resu
     } else {
         Some(hash.clone())
     };
+    if case.id == "memory_file_rx" {
+        let artifact = root().join("tests/fixtures/native-probe/build/libprobe.so");
+        let expected = "b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20";
+        let staged = device
+            .push(&artifact, "m02-native-probe.so")
+            .and_then(|()| {
+                if device.sha256("m02-native-probe.so").as_deref() == Some(expected) {
+                    Ok(())
+                } else {
+                    Err("hash do Native Probe RX divergente".into())
+                }
+            });
+        if let Err(error) = staged {
+            return not_executed(case, Some(hash), error);
+        }
+    }
     if case.mode == "process" {
         if let Err(e) = process_entry::prepare(device, &case, &remote_path) {
             return not_executed(case, Some(hash), e);

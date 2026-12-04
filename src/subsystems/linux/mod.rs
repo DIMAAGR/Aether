@@ -2,9 +2,11 @@
 //! Números Linux só são interpretados aqui. O backend fornece os efeitos no host.
 use crate::platform::process;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 mod descriptors;
 mod memory;
+mod signals;
 mod threads;
 use crate::platform::memory::copy;
 use descriptors::Descriptors;
@@ -43,14 +45,79 @@ impl std::error::Error for Pending {}
 // Um espaço de endereços por processo convidado; o worker tem uma thread.
 static SPACE: Mutex<AddressSpace> = Mutex::new(AddressSpace::new());
 static FILES: Mutex<Descriptors> = Mutex::new(Descriptors::new());
+static TRACE: AtomicBool = AtomicBool::new(false);
+static BOOTSTRAP_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
-/// Publica um arquivo regular já aberto sob um caminho explícito do convidado.
+pub(crate) fn start_bootstrap_timer() {
+    let _ = BOOTSTRAP_START.set(std::time::Instant::now());
+}
+
+pub(crate) fn set_trace(trace: bool) {
+    TRACE.store(trace, Ordering::Relaxed);
+}
+
+fn trace_enabled() -> bool {
+    TRACE.load(Ordering::Relaxed)
+}
+
+pub(crate) fn inherit_streams() -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .inherit_streams()
+}
+
+pub(crate) fn prepare_signals() {
+    signals::worker();
+}
+
+/// Publica as duas rotinas ARM64 próprias da prova diferencial de sinais.
+///
+/// # Safety
+/// Exige um filho descartável dedicado à fixture, com as faixas RX
+/// já verificadas e vivas até a saída. Nenhuma delas pode pertencer a outro
+/// código que pudesse ser interrompido com o handler convidado instalado.
+#[doc(hidden)]
+pub unsafe fn signal_fixture(code: [std::ops::Range<usize>; 2]) -> Result<(), Pending> {
+    signals::worker();
+    crate::platform::thread_pointer::reset_x18();
+    for range in code {
+        signals::add_code(range)?;
+    }
+    Ok(())
+}
+
+/// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.
 /// O compositor usa esta interface para fornecer recursos de uma sessão.
 pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Result<()> {
     FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .publish(path, file)
+}
+
+/// Publica um alias interno. O alvo precisa existir no namespace convidado.
+pub fn publish_file_alias(path: &[u8], target: &[u8]) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .alias(path, target)
+}
+
+/// Associa a visão do filesystem convidado a um recurso publicado.
+pub fn publish_filesystem(path: &[u8], stat: [u8; 120]) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_filesystem(path, stat)
+}
+
+/// Publica o deslocamento em páginas do PT_GNU_RELRO de um ELF identificado.
+pub fn publish_file_relro(path: &[u8], span: std::ops::Range<u64>) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_relro(path, span)
 }
 
 fn with_path(
@@ -74,11 +141,12 @@ fn with_path(
         }
         if let Some(n) = block.iter().position(|&b| b == 0) {
             name.extend_from_slice(&block[..n]);
-            if name.first() != Some(&b'/') && dir != -100 {
+            if !name.is_empty() && name.first() != Some(&b'/') && dir != -100 {
                 return Err(Pending(
                     "caminho relativo a descritor de diretório fora do perfil",
                 ));
             }
+            drop(space);
             return use_path(&name);
         }
         name.extend_from_slice(block);
@@ -156,10 +224,136 @@ fn scheduler(tid: i32) -> Result<i64, Pending> {
     )
 }
 
+fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
+    let [tid, size, address, ..] = args;
+    if tid as i32 != 0 && i64::from(tid as i32) != threads::tid()? {
+        return Err(Pending("afinidade de outra thread fora do perfil"));
+    }
+    let cpus = std::thread::available_parallelism()
+        .map_err(|_| Pending("CPUs do hospedeiro indisponíveis"))?
+        .get();
+    let length = cpus.div_ceil(64) * 8;
+    if size < length as u64 || size % 8 != 0 {
+        return Ok(-22);
+    }
+    let address = address as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, length, true)? {
+        return Ok(-14);
+    }
+    let mut mask = vec![0; length];
+    for cpu in 0..cpus {
+        mask[cpu / 8] |= 1 << (cpu % 8);
+    }
+    // SAFETY: buffer RW do convidado, protegido pelo lock.
+    Ok(if unsafe { copy::write(address, &mask) } {
+        length as i64
+    } else {
+        -14
+    })
+}
+
+fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
+    let [clock, address, ..] = args;
+    if clock != 1 && clock != 6 {
+        return Err(Pending(
+            "clock_gettime fora dos relógios monotônicos do perfil",
+        ));
+    }
+    let address = address as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, 16, true)? {
+        return Ok(-14);
+    }
+    let (seconds, nanos) =
+        process::monotonic().map_err(|_| Pending("relógio monotônico Darwin indisponível"))?;
+    let nanos = if clock == 6 {
+        nanos / 1_000_000 * 1_000_000
+    } else {
+        nanos
+    };
+    let mut data = [0; 16];
+    data[..8].copy_from_slice(&seconds.to_le_bytes());
+    data[8..].copy_from_slice(&nanos.to_le_bytes());
+    // SAFETY: o intervalo de saída é válido e gravável sob o lock.
+    Ok(if unsafe { copy::write(address, &data) } {
+        0
+    } else {
+        -14
+    })
+}
+
 fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
-    use std::os::unix::fs::MetadataExt;
     let file = FILES.lock().unwrap_or_else(|e| e.into_inner()).resolve(fd);
     let Some(file) = file else { return Ok(-9) };
+    write_stat(&file, address)
+}
+
+fn fstatfs(fd: i32, address: usize) -> Result<i64, Pending> {
+    let info = FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .filesystem(fd)?;
+    let Some(info) = info else { return Ok(-9) };
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, info.len(), true)? {
+        return Ok(-14);
+    }
+    // SAFETY: buffer do convidado validado e mantido pelo lock.
+    Ok(if unsafe { copy::write(address, &info) } {
+        0
+    } else {
+        -14
+    })
+}
+
+fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
+    let flags = args[3] as u32;
+    if flags & !(0x100 | 0x1000) != 0 {
+        return Ok(-22);
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        if name.is_empty() && flags & 0x1000 != 0 {
+            return fstat(args[0] as i32, args[2] as usize);
+        }
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if flags & 0x100 != 0 && files.link(name).is_some() {
+            return Err(Pending("metadados do próprio link fora do perfil"));
+        }
+        let file = files.by_path(name);
+        drop(files);
+        let Some(file) = file else { return Ok(-2) };
+        write_stat(&file, args[2] as usize)
+    })
+}
+
+fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
+    let len = args[3] as i32;
+    if len <= 0 {
+        return Ok(-22);
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(link) = files.link(name) else {
+            return Ok(if files.has_path(name) { -22 } else { -2 });
+        };
+        let link = link[..link.len().min(len as usize)].to_vec();
+        drop(files);
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(args[2] as usize, link.len(), true)? {
+            return Ok(-14);
+        }
+        // SAFETY: buffer de dados RW publicado, mantido pelo lock durante a cópia.
+        Ok(if unsafe { copy::write(args[2] as usize, &link) } {
+            link.len() as i64
+        } else {
+            -14
+        })
+    })
+}
+
+fn write_stat(file: &std::fs::File, address: usize) -> Result<i64, Pending> {
+    use std::os::unix::fs::MetadataExt;
     let stat = file
         .metadata()
         .map_err(|_| Pending("metadados do arquivo indisponíveis"))?;
@@ -183,7 +377,14 @@ fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
         result[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
     }
     for (offset, value) in [
-        (16, 0o100444u32),
+        (
+            16,
+            if stat.is_dir() {
+                0o40555u32
+            } else {
+                0o100444u32
+            },
+        ),
         (20, stat.nlink() as u32),
         (24, stat.uid()),
         (28, stat.gid()),
@@ -213,7 +414,7 @@ fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    if files.resolve(fd as i32).is_none() {
+    if files.resolve_io(fd as i32).is_none() {
         return Ok(-9);
     }
     if len == 0 {
@@ -247,12 +448,18 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         GETPID => Ok(i64::from(process::pid())),
         GETTID => threads::tid(),
         98 => threads::futex(args),
+        113 => clock_gettime(args),
+        132 => signals::sigaltstack(args),
+        134 => signals::sigaction(args),
+        135 => signals::sigprocmask(args),
         120 => scheduler(args[0] as i32),
+        123 => affinity(args),
         278 => getrandom(args),
         25 => FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .fcntl(args[0] as i32, args[1] as u32),
+        44 => fstatfs(args[0] as i32, args[1] as usize),
         48 => faccessat(args),
         56 => openat(args),
         57 => Ok(FILES
@@ -260,16 +467,27 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             .unwrap_or_else(|e| e.into_inner())
             .close(args[0] as i32)),
         63 | 67 => read(args, number == 67),
+        78 => readlinkat(args),
+        79 => fstatat(args),
         80 => fstat(args[0] as i32, args[1] as usize),
         MMAP => {
             let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             space.map(args, |fd| {
-                FILES.lock().unwrap_or_else(|e| e.into_inner()).resolve(fd)
+                FILES
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .mapping_file(fd)
             })
         }
         MPROTECT => memory(AddressSpace::mprotect),
         MUNMAP => memory(AddressSpace::munmap),
         MREMAP => memory(AddressSpace::mremap),
+        // PR_GET_DUMPABLE: o perfil de prova não executa imagens set-ID.
+        // Esta é a disposição Linux inicial, independente de core dumps Darwin.
+        PRCTL if args[0] == 3 => Ok(1),
+        // O perfil não aceita endereços etiquetados cruzando a fronteira.
+        PRCTL if args[0] == 55 => Ok(-22),
+        174 => Ok(2000), // Credencial virtual do perfil shell Android de referência.
         PRCTL => memory(AddressSpace::name),
         _ => Err(Pending("syscall fora do contrato")),
     }
@@ -289,9 +507,22 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
     let regs = unsafe { &*regs };
     let nr = regs[8];
     let args = regs[..6].try_into().expect("seis argumentos");
+    if nr == 94 {
+        let status = (regs[0] & 0xff) as i32;
+        if let Some(start) = BOOTSTRAP_START.get() {
+            eprintln!(
+                "medição: execução do bootstrap ns {}",
+                start.elapsed().as_nanos()
+            );
+        }
+        eprintln!("linux: exit_group={status}");
+        process::exit_worker(status);
+    }
     match syscall(nr, args) {
         Ok(value) => {
-            eprintln!("linux: nr={nr} retorno={value:#x}");
+            if trace_enabled() {
+                eprintln!("linux: nr={nr} retorno={value:#x}");
+            }
             value
         }
         Err(Pending(why)) => {

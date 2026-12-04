@@ -137,6 +137,46 @@ pub(crate) unsafe fn move_pages(from: usize, to: usize, len: usize) -> io::Resul
     unsafe { unmap(from, len) }
 }
 
+/// Instala uma imagem RX preparada no destino fixo em uma só operação.
+///
+/// # Safety
+/// O destino pertence ao convidado e pode ser substituído. O chamador
+/// mantém a origem RX viva e inacessível a escritas durante o remapeamento.
+pub(crate) unsafe fn install_rx(source: &super::Reservation, target: usize) -> io::Result<()> {
+    check(target, source.len())?;
+    let original = source.regions()?;
+    if original.len() != 1 || !original[0].protection.execute || original[0].protection.write {
+        return Err(io::Error::other("origem de código fora de RX"));
+    }
+    let mut destination = target as u64;
+    let (mut current, mut maximum) = (0, 0);
+    // SAFETY: a origem RX e o destino exclusivo seguem o contrato acima.
+    let rc = unsafe {
+        mach_vm_remap(
+            mach_task_self_,
+            &mut destination,
+            source.len() as u64,
+            0,
+            VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
+            mach_task_self_,
+            source.base() as u64,
+            0,
+            &mut current,
+            &mut maximum,
+            VM_INHERIT_COPY,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::other(format!("mach_vm_remap RX: {rc}")));
+    }
+    if destination != target as u64 || current != libc::PROT_READ | libc::PROT_EXEC {
+        // Após sucesso, recusar voltar para código se o kernel publicou
+        // algo que não satisfaça a invariante de execução.
+        std::process::abort();
+    }
+    Ok(())
+}
+
 /// Indica se nenhum mapeamento do host toca `[at, at + len)`.
 pub(crate) fn is_free(at: usize, len: usize) -> io::Result<bool> {
     check(at, len)?;

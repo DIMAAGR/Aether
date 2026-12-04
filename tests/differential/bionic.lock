@@ -1,3 +1,6 @@
 3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790  /apex/com.android.runtime/bin/linker64
 1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5  /apex/com.android.runtime/lib64/bionic/libc.so
 4841d2c7d1959019ccbdb252a9b844bd874f7c9c53003189353b18cd69bef747  /apex/com.android.runtime/lib64/bionic/libdl.so
+9cc799be57e74ba89f62cc264389d88db99f14f2444ff600fb2ea3804f1747c0  /apex/com.android.runtime/lib64/bionic/libm.so
+794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195  /system/lib64/libc++.so
+1207b665253e04fb609064eb273f54d779138900a63cb7f6660c66b06a51b322  /system/lib64/libnetd_client.so

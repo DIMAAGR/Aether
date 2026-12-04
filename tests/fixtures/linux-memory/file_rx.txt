@@ -1,0 +1,12 @@
+# AET-015. A fonte é o Native Probe conferido por SHA-256.
+buffer mmap 0 16384 3 0x22 -1 0
+fonte abre_rx @buffer
+reserva mmap 0 32768 0 0x22 -1 0
+codigo mmap @reserva+16384 16384 5 0x12 @fonte 0
+fecha fecha @fonte
+rx protecao @codigo
+guarda protecao @reserva
+executa chama @codigo+0x25c
+solta munmap @reserva 32768
+ausente protecao @codigo
+solta_buffer munmap @buffer 16384

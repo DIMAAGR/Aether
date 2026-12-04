@@ -1,0 +1,9 @@
+# Dois descritores para o mesmo arquivo. A primeira leitura devolve '#'.
+buffer mmap 0 16384 3 0x22 -1 0
+a abre @buffer
+b abre @buffer
+clock tempo @buffer
+disputa concorrencia @a @b @buffer
+a_close fecha @a
+b_close fecha @b
+solta munmap @buffer 16384

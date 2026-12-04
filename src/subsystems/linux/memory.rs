@@ -11,7 +11,8 @@
 //! `PROT_EXEC` em memória anônima é negado com `EACCES` para preservar W^X:
 //! é diferença registrada, porque o Android de referência aceita.
 use super::Pending;
-use crate::platform::memory::{Protection, anonymous, file, protection_at};
+use crate::platform::memory::{Protection, Reservation, anonymous, file, protection_at};
+use crate::platform::thread_pointer::publish_fixed_code;
 use std::fs::File;
 use std::ops::Range;
 use std::os::fd::AsFd;
@@ -60,6 +61,8 @@ const PR_SET_VMA_ANON_NAME: u64 = 0;
 pub(super) struct AddressSpace {
     owned: Vec<Mapping>,
     image: Vec<ImagePage>,
+    stacks: Vec<Range<usize>>,
+    names: Vec<(Range<usize>, Vec<u8>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,12 +70,20 @@ enum Backing {
     Anonymous,
     PrivateFile,
     SharedReadOnlyFile,
+    ExecutableFile,
+    Relro { sealed: bool },
+}
+
+pub(super) struct FileMapping {
+    pub file: std::sync::Arc<File>,
+    pub relro: Option<Range<u64>>,
 }
 
 #[derive(Debug)]
 struct Mapping {
     range: Range<usize>,
     backing: Backing,
+    aux: Option<std::sync::Arc<Reservation>>,
 }
 
 /// O loader mantém a posse. O convidado só recebe autorização sobre
@@ -131,6 +142,8 @@ impl AddressSpace {
         Self {
             owned: Vec::new(),
             image: Vec::new(),
+            stacks: Vec::new(),
+            names: Vec::new(),
         }
     }
 
@@ -141,8 +154,52 @@ impl AddressSpace {
         {
             return Err(Pending("páginas da imagem duplicadas ou fora de ordem"));
         }
+        let codes: Vec<_> = pages
+            .iter()
+            .filter(|p| p.purpose == ImagePurpose::Code)
+            .collect();
+        for group in codes.chunk_by(|a, b| a.address + PAGE_SIZE == b.address) {
+            super::signals::add_code(group[0].address..group[group.len() - 1].address + PAGE_SIZE)?;
+        }
         self.image = pages;
         Ok(())
+    }
+
+    pub(super) fn pin_stack(&mut self, range: Range<usize>) {
+        self.stacks.push(range);
+    }
+
+    pub(super) fn unpin_stack(&mut self, range: &Range<usize>) {
+        self.stacks.retain(|entry| entry != range);
+    }
+
+    pub(super) fn stack_conflicts(
+        &self,
+        range: &Range<usize>,
+        keep: Option<&Range<usize>>,
+    ) -> bool {
+        self.stacks
+            .iter()
+            .any(|entry| Some(entry) != keep && entry.start < range.end && range.start < entry.end)
+    }
+
+    fn check_unpinned(&self, range: &Range<usize>) -> Result<(), Pending> {
+        if self.stack_conflicts(range, None) {
+            Err(Pending("pilha de sinais ainda registrada"))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn overlaps_immutable_file(&self, range: &Range<usize>) -> bool {
+        self.owned.iter().any(|m| {
+            m.range.start < range.end
+                && m.range.end > range.start
+                && matches!(
+                    m.backing,
+                    Backing::ExecutableFile | Backing::Relro { sealed: true }
+                )
+        })
     }
 
     fn image_pages(&self, range: &Range<usize>) -> Range<usize> {
@@ -186,6 +243,19 @@ impl AddressSpace {
                 }
             }
         }
+        if super::trace_enabled() {
+            let writable = protection == Protection::ReadWrite;
+            let effective = (range.start..range.end).step_by(PAGE_SIZE).all(|p| {
+                protection_at(p)
+                    .is_ok_and(|v| v.is_some_and(|p| p.read && p.write == writable && !p.execute))
+            });
+            eprintln!(
+                "imagem: protege {:#x} {:#x} {} efetivo={effective}",
+                range.start,
+                range.len(),
+                if writable { "rw-" } else { "r--" }
+            );
+        }
         Ok(0)
     }
 
@@ -220,12 +290,14 @@ impl AddressSpace {
         for Mapping {
             range: owned,
             backing,
+            aux,
         } in self.owned.drain(..)
         {
             if owned.end <= range.start || owned.start >= range.end {
                 kept.push(Mapping {
                     range: owned,
                     backing,
+                    aux: aux.clone(),
                 });
                 continue;
             }
@@ -233,22 +305,54 @@ impl AddressSpace {
                 kept.push(Mapping {
                     range: owned.start..range.start,
                     backing,
+                    aux: aux.clone(),
                 });
             }
             if owned.end > range.end {
                 kept.push(Mapping {
                     range: range.end..owned.end,
                     backing,
+                    aux: aux.clone(),
                 });
             }
         }
         self.owned = kept;
+        self.clear_names(range);
     }
 
-    fn insert(&mut self, range: Range<usize>, backing: Backing) {
+    fn clear_names(&mut self, range: &Range<usize>) {
+        let mut kept = Vec::with_capacity(self.names.len());
+        for (named, name) in self.names.drain(..) {
+            if named.end <= range.start || named.start >= range.end {
+                kept.push((named, name));
+                continue;
+            }
+            if named.start < range.start {
+                kept.push((named.start..range.start, name.clone()));
+            }
+            if named.end > range.end {
+                kept.push((range.end..named.end, name));
+            }
+        }
+        self.names = kept;
+    }
+
+    fn insert(
+        &mut self,
+        range: Range<usize>,
+        backing: Backing,
+        aux: Option<std::sync::Arc<Reservation>>,
+    ) {
         self.remove(&range);
         let at = self.owned.partition_point(|r| r.range.start < range.start);
-        self.owned.insert(at, Mapping { range, backing });
+        self.owned.insert(
+            at,
+            Mapping {
+                range,
+                backing,
+                aux,
+            },
+        );
     }
 
     #[cfg(test)]
@@ -259,7 +363,7 @@ impl AddressSpace {
     pub(super) fn map(
         &mut self,
         args: [u64; 6],
-        resolve: impl FnOnce(i32) -> Option<std::sync::Arc<File>>,
+        resolve: impl FnOnce(i32) -> Option<FileMapping>,
     ) -> Result<i64, Pending> {
         let [addr, len, prot, flags, fd, offset] = args;
         if offset % PAGE_SIZE as u64 != 0 {
@@ -298,18 +402,16 @@ impl AddressSpace {
         if shared && prot & PROT_WRITE != 0 {
             return Ok(-EACCES);
         }
-        if file.is_some() && prot & PROT_EXEC != 0 && prot & PROT_WRITE == 0 {
-            return Err(Pending("mmap executável exige admissão e adaptação do ELF"));
-        }
-        let protection = match protection(prot) {
-            Ok(p) => p,
-            Err(errno) => return Ok(errno),
-        };
+        let exec_file = file.is_some() && prot == PROT_READ | PROT_EXEC;
         let at = if fixed {
             let start = addr as usize;
             let Some(end) = start.checked_add(len) else {
                 return Ok(-ENOMEM);
             };
+            self.check_unpinned(&(start..end))?;
+            if self.overlaps_immutable_file(&(start..end)) {
+                return Ok(-EACCES);
+            }
             if !matches!(self.outside(&(start..end))?, Outside::Nothing) {
                 return Err(Pending("MAP_FIXED fora do espaço do convidado"));
             }
@@ -317,14 +419,50 @@ impl AddressSpace {
         } else {
             None
         };
+        if exec_file {
+            let Some(address) = at.filter(|_| !shared) else {
+                return Err(Pending("mmap RX exige MAP_PRIVATE|MAP_FIXED"));
+            };
+            let file = &file.as_ref().expect("objeto de mmap RX").file;
+            let range = address..address + len;
+            // SAFETY: a política autorizou a substituição integral do intervalo.
+            let aux =
+                unsafe { publish_fixed_code(file, address, offset as usize, len) }.map_err(host)?;
+            super::signals::remove_code(&range);
+            self.insert(
+                range.clone(),
+                Backing::ExecutableFile,
+                aux.map(std::sync::Arc::new),
+            );
+            super::signals::add_code(range)?;
+            return Ok(address as i64);
+        }
+        let protection = match protection(prot) {
+            Ok(p) => p,
+            Err(errno) => return Ok(errno),
+        };
         // SAFETY: sem `at`, o mapeamento é novo; com `at`, o intervalo inteiro
         // foi criado pelo convidado e só ele o usa.
-        let (start, backing) = if let Some(file) = file {
+        let (start, backing) = if let Some(FileMapping { file, relro }) = file {
+            let file_pages = offset
+                ..offset
+                    .checked_add(len as u64)
+                    .ok_or(Pending("offset de arquivo extrapolado"))?;
             let Ok(offset) = i64::try_from(offset) else {
                 return Ok(-75);
             };
             let backing = if shared {
                 Backing::SharedReadOnlyFile
+            } else if let Some(relro) =
+                relro.filter(|_| fixed && protection == Protection::ReadWrite)
+            {
+                if file_pages == relro {
+                    Backing::Relro { sealed: false }
+                } else if file_pages.start == relro.start {
+                    return Err(Pending("mmap do PT_LOAD com RELRO diverge do recorte"));
+                } else {
+                    Backing::PrivateFile
+                }
             } else {
                 Backing::PrivateFile
             };
@@ -339,7 +477,10 @@ impl AddressSpace {
                 Backing::Anonymous,
             )
         };
-        self.insert(start..start + len, backing);
+        if let Some(at) = at {
+            super::signals::remove_code(&(at..at + len));
+        }
+        self.insert(start..start + len, backing, None);
         Ok(start as i64)
     }
 
@@ -406,6 +547,7 @@ impl AddressSpace {
         if prot & (PROT_ARM64 | PROT_GROWSDOWN | PROT_GROWSUP) != 0 {
             return Err(Pending("proteção arm64 fora do recorte"));
         }
+        self.check_unpinned(&range)?;
         let pages = self.image_pages(&range);
         if !pages.is_empty() {
             return self.protect_image(range, pages, prot);
@@ -417,14 +559,23 @@ impl AddressSpace {
             Outside::Unmapped => (self.mapped_prefix(&range), -ENOMEM),
             Outside::Host => return Err(Pending("mprotect fora do espaço do convidado")),
         };
+        if self.owned.iter().any(|m| {
+            m.backing == Backing::ExecutableFile
+                && m.range.start < applied
+                && m.range.end > range.start
+        }) {
+            return Ok(-EACCES);
+        }
         let protection = match protection(prot) {
             Ok(p) => p,
             Err(errno) => return Ok(errno),
         };
         if protection == Protection::ReadWrite {
             if let Some(denied) = self.owned.iter().find(|m| {
-                m.backing == Backing::SharedReadOnlyFile
-                    && m.range.start < applied
+                matches!(
+                    m.backing,
+                    Backing::SharedReadOnlyFile | Backing::Relro { sealed: true }
+                ) && m.range.start < applied
                     && m.range.end > range.start
             }) {
                 let prefix = denied.range.start.saturating_sub(range.start);
@@ -436,9 +587,41 @@ impl AddressSpace {
             }
         }
         if applied > range.start {
+            if protection == Protection::Read
+                && self.owned.iter().any(|m| {
+                    m.backing == (Backing::Relro { sealed: false })
+                        && m.range.start < applied
+                        && m.range.end > range.start
+                        && (range.start > m.range.start || applied < m.range.end)
+                })
+            {
+                return Err(Pending("selamento parcial de RELRO fora do perfil"));
+            }
             // SAFETY: o trecho foi criado pelo convidado e só ele o usa.
             unsafe { anonymous::protect(range.start, applied - range.start, protection) }
                 .map_err(host)?;
+            if protection == Protection::Read {
+                for mapping in &mut self.owned {
+                    if mapping.backing == (Backing::Relro { sealed: false })
+                        && mapping.range.start >= range.start
+                        && mapping.range.end <= applied
+                    {
+                        mapping.backing = Backing::Relro { sealed: true };
+                        if super::trace_enabled() {
+                            let read_only =
+                                mapping.range.clone().step_by(PAGE_SIZE).all(|address| {
+                                    protection_at(address).is_ok_and(|p| {
+                                        p.is_some_and(|p| p.read && !p.write && !p.execute)
+                                    })
+                                });
+                            eprintln!(
+                                "biblioteca: RELRO selado {:#x} bytes efetivo={read_only}",
+                                mapping.range.len()
+                            );
+                        }
+                    }
+                }
+            }
         }
         Ok(result)
     }
@@ -465,6 +648,7 @@ impl AddressSpace {
         }) else {
             return Ok(-EINVAL);
         };
+        self.check_unpinned(&range)?;
         if matches!(self.outside(&range)?, Outside::Host) {
             return Err(Pending("munmap fora do espaço do convidado"));
         }
@@ -479,6 +663,7 @@ impl AddressSpace {
             // SAFETY: trecho criado pelo convidado; deixa de ser dele abaixo.
             unsafe { anonymous::unmap(piece.start, piece.len()) }.map_err(host)?;
             self.remove(&piece);
+            super::signals::remove_code(&piece);
         }
         Ok(0)
     }
@@ -511,6 +696,11 @@ impl AddressSpace {
         if new % PAGE_SIZE as u64 != 0 || from.start < to.end && to.start < from.end {
             return Ok(-EINVAL);
         }
+        self.check_unpinned(&from)?;
+        self.check_unpinned(&to)?;
+        if self.overlaps_immutable_file(&to) {
+            return Ok(-EACCES);
+        }
         match self.outside(&from)? {
             Outside::Nothing => {}
             Outside::Unmapped => return Ok(-EFAULT),
@@ -524,18 +714,33 @@ impl AddressSpace {
         }) {
             return Err(Pending("mremap de arquivo fora do perfil"));
         }
+        let moved_names: Vec<_> = self
+            .names
+            .iter()
+            .filter_map(|(named, name)| {
+                let start = named.start.max(from.start);
+                let end = named.end.min(from.end);
+                (start < end).then(|| {
+                    (
+                        to.start + (start - from.start)..to.start + (end - from.start),
+                        name.clone(),
+                    )
+                })
+            })
+            .collect();
         // SAFETY: origem e destino foram criados pelo convidado e não se
         // sobrepõem; só ele os usa.
         unsafe { anonymous::move_pages(from.start, to.start, len) }.map_err(host)?;
+        super::signals::remove_code(&to);
         self.remove(&from);
-        self.insert(to, Backing::Anonymous);
+        self.insert(to, Backing::Anonymous, None);
+        self.names.extend(moved_names);
         Ok(new as i64)
     }
 
-    /// `prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, …)`. O Darwin não nomeia
-    /// regiões anônimas: o nome não é lido nem guardado.
+    /// Os nomes pertencem à visão Linux do espaço convidado.
     pub(super) fn name(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
-        let [option, kind, start, len, ..] = args;
+        let [option, kind, start, len, address, _] = args;
         if option != PR_SET_VMA || kind != PR_SET_VMA_ANON_NAME {
             return Err(Pending("prctl fora do recorte"));
         }
@@ -551,32 +756,66 @@ impl AddressSpace {
         if range.is_empty() {
             return Ok(0);
         }
+        let mut name = Vec::new();
+        if address != 0 {
+            for index in 0..80 {
+                let Some(at) = (address as usize).checked_add(index) else {
+                    return Ok(-14);
+                };
+                let mut byte = [0];
+                if !self.accessible(at, 1, false)?
+                    || !crate::platform::memory::copy::read(at, &mut byte)
+                {
+                    return Ok(-14);
+                }
+                if byte[0] == 0 {
+                    break;
+                }
+                if index == 79 || !(b' '..=b'~').contains(&byte[0]) || b"\\`$[]".contains(&byte[0])
+                {
+                    return Ok(-EINVAL);
+                }
+                name.push(byte[0]);
+            }
+        }
+        let named_image;
         let pages = self.image_pages(&range);
         if !pages.is_empty() {
             if pages.len() != range.len() / PAGE_SIZE {
                 return Err(Pending("nome cruza a fronteira da imagem"));
             }
             // PT_LOAD de arquivo só permite nomear as páginas inteiramente BSS.
-            return Ok(if self.image[pages].iter().all(|p| p.bss) {
-                0
-            } else {
-                -EBADF
-            });
-        }
-        if self.owned.iter().any(|m| {
+            if !self.image[pages].iter().all(|p| p.bss) {
+                return Ok(-EBADF);
+            }
+            named_image = true;
+        } else if self.owned.iter().any(|m| {
             m.range.start < range.end
                 && m.range.end > range.start
                 && m.backing != Backing::Anonymous
         }) {
             return Ok(-EBADF);
+        } else {
+            named_image = false;
+            match self.outside(&range)? {
+                Outside::Nothing => {}
+                Outside::Unmapped => return Ok(-ENOMEM),
+                Outside::Host => return Err(Pending("prctl fora do espaço do convidado")),
+            }
         }
-        match self.outside(&range)? {
-            Outside::Nothing => Ok(0),
-            Outside::Unmapped => Ok(-ENOMEM),
-            // O Linux responde EBADF a regiões de arquivo, que o convidado ainda
-            // não cria; mapeamentos do host ficam fora do recorte.
-            Outside::Host => Err(Pending("prctl fora do espaço do convidado")),
+        self.clear_names(&range);
+        if named_image && super::trace_enabled() {
+            eprintln!(
+                "imagem: nome {:#x} {:#x} {}",
+                range.start,
+                range.len(),
+                String::from_utf8_lossy(&name)
+            );
         }
+        if address != 0 {
+            self.names.push((range, name));
+        }
+        Ok(0)
     }
 }
 

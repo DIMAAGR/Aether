@@ -6,6 +6,7 @@ use super::{
     loader::LoadedImage,
 };
 use crate::platform::memory::{Protection, Reservation};
+use crate::platform::thread_pointer::Strategy;
 use std::{ffi::CString, io, io::Write};
 
 std::arch::global_asm!(
@@ -57,6 +58,10 @@ fn initial_stack(
     ];
     if cooperative {
         aux.push((AT_AETHER_TEST_RETURN, 1));
+    } else {
+        // A sessão não executa imagens set-ID nem promove as credenciais do convidado.
+        aux.push((23, 0)); // AT_SECURE
+        aux.push((25, 0)); // AT_RANDOM
     }
     aux.push((0, 0));
     // argc, argv[0..2], NULL, envp[0], NULL, auxv, depois as strings.
@@ -69,6 +74,12 @@ fn initial_stack(
         words[slot] = data.len();
         data.extend_from_slice(s.map_err(io::Error::other)?.as_bytes_with_nul());
     }
+    let random_offset = data.len();
+    if !cooperative {
+        let mut random = [0; 16];
+        crate::platform::process::entropy(&mut random)?;
+        data.extend(random);
+    }
     if data.len() > page {
         return Err(io::Error::other("argumentos excedem uma página"));
     }
@@ -76,6 +87,11 @@ fn initial_stack(
     let sp = stack.base() + offset;
     for slot in [1, 2, 4] {
         words[slot] += sp;
+    }
+    for entry in words[6..].chunks_exact_mut(2) {
+        if entry[0] == 25 {
+            entry[1] = sp + random_offset;
+        }
     }
     for (dst, value) in data.chunks_exact_mut(8).zip(words) {
         dst.copy_from_slice(&value.to_le_bytes());
@@ -124,7 +140,7 @@ pub unsafe fn measure_original_prefix(
 enum Profile {
     Original,
     Tls,
-    LinuxWorker,
+    LinuxWorker { tls: Strategy, trace: bool },
 }
 
 /// Executa o bootstrap no filho dedicado. Uma syscall desconhecida encerra o filho.
@@ -138,9 +154,20 @@ pub unsafe fn bootstrap_worker(
     arg: &str,
     env: &str,
     out: &mut impl Write,
+    tls: Strategy,
+    trace: bool,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     // SAFETY: a entrada está limitada à fixture de bootstrap identificada por hash.
-    unsafe { probe_impl(bytes, Profile::LinuxWorker, resolve, arg, env, out) }
+    unsafe {
+        probe_impl(
+            bytes,
+            Profile::LinuxWorker { tls, trace },
+            resolve,
+            arg,
+            env,
+            out,
+        )
+    }
 }
 
 unsafe fn probe_impl(
@@ -152,7 +179,7 @@ unsafe fn probe_impl(
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     let adapt_tls = profile != Profile::Original;
-    if profile == Profile::LinuxWorker
+    if matches!(profile, Profile::LinuxWorker { .. })
         && crate::shared::algorithms::digest::sha256_hex(bytes)
             != "22d67ff7c67a72af068551afb5f4e3cc0dc80488766b674019406beebb98ff4e"
     {
@@ -177,8 +204,12 @@ unsafe fn probe_impl(
             .expect("PT_LOAD admitido")
             .page_range()
             .1 as usize;
-        let mut code = crate::platform::thread_pointer::prepare(interp.bytes, tail)?;
-        if profile == Profile::LinuxWorker {
+        let mut code = if let Profile::LinuxWorker { tls, .. } = profile {
+            crate::platform::thread_pointer::prepare_with(tls, interp.bytes, tail)?
+        } else {
+            crate::platform::thread_pointer::prepare(interp.bytes, tail)?
+        };
+        if matches!(profile, Profile::LinuxWorker { .. }) {
             crate::platform::thread_pointer::add_linux_gates(interp.bytes, &mut code, tail)?;
         }
         writeln!(
@@ -227,7 +258,7 @@ unsafe fn probe_impl(
         writeln!(out, "processo: {label} mapeado, W^X verificado")?;
     }
     let entry = ld.base() + interp.entry;
-    if profile == Profile::LinuxWorker {
+    if let Profile::LinuxWorker { trace, .. } = profile {
         use crate::subsystems::linux::{ImagePage, ImagePurpose};
         let mut pages = Vec::new();
         for (image, base) in [(&main, app.base()), (&interp, ld.base())] {
@@ -260,12 +291,19 @@ unsafe fn probe_impl(
             bss: false,
         }));
         pages.sort_unstable_by_key(|p| p.address);
+        writeln!(out, "processo: base do intérprete {:#x}", ld.base())?;
         out.flush()?;
+        crate::subsystems::linux::inherit_streams()?;
         return crate::subsystems::linux::run_thread(|| {
             crate::platform::thread_pointer::in_session(|| {
+                crate::subsystems::linux::prepare_signals();
+                crate::subsystems::linux::set_trace(trace);
                 // SAFETY: PT_LOAD e pilha publicados, fora guardas e stubs.
                 // Não há saída que libere as reservas depois da publicação.
                 unsafe { crate::subsystems::linux::publish_image(pages)? };
+                crate::platform::thread_pointer::reset_x18();
+                bionic_worker_boundary(entry);
+                crate::subsystems::linux::start_bootstrap_timer();
                 // SAFETY: ELF aprovado, SVC fechados, SP convidado e reservas vivas.
                 // _start do linker não retorna pelo ABI de chamada Darwin.
                 unsafe {
@@ -292,6 +330,11 @@ unsafe fn probe_impl(
     stack.release()?;
     writeln!(out, "processo: três reservas liberadas e conferidas")?;
     Ok(result?)
+}
+
+#[inline(never)]
+extern "C" fn bionic_worker_boundary(entry: usize) {
+    std::hint::black_box(entry);
 }
 
 // Ponto de observação para a prova em depurador, antes da transferência.

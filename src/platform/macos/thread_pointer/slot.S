@@ -38,10 +38,13 @@
     stp q26, q27, [sp, #592]
     stp q28, q29, [sp, #624]
     stp q30, q31, [sp, #656]
-.if \linux
+.if \linux == 1
     mov x0, sp
     bl _aether_linux_svc
     str x0, [sp]
+.elseif \linux == 2
+    bl _aether_x18_cell
+    mov x16, x0
 .else
     bl _aether_current_tls_cell
     mov x16, x0
@@ -82,3 +85,4 @@
 .endm
 aether_bridge _aether_tls_slot_bridge, 0
 aether_bridge _aether_linux_svc_bridge, 1
+aether_bridge _aether_x18_bridge, 2

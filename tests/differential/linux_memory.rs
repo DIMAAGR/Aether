@@ -63,6 +63,63 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
         let mut regs = [0u64; 6];
         regs[..args.len().min(6)].copy_from_slice(&args[..args.len().min(6)]);
         let observed = match (*op, args.as_slice()) {
+            ("sinal", []) => {
+                super::signal_context::probe()?;
+                last = 0;
+                "sinal SIGSEGV pilha=alt mascara=ok contexto=ok retorno=42 sem_handler=SIGSEGV"
+                    .into()
+            }
+            ("tempo", [address]) => {
+                let read = || -> Result<(i64, i64), Box<dyn std::error::Error>> {
+                    if linux::syscall(113, [6, *address, 0, 0, 0, 0])? != 0 {
+                        return Err("clock monotônico recusado".into());
+                    }
+                    let at = *address as *const i64;
+                    // SAFETY: a estrutura de saída é de uma página RW própria.
+                    Ok(unsafe { (at.read(), at.add(1).read()) })
+                };
+                let before = read()?;
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                let after = read()?;
+                let elapsed =
+                    i128::from(after.0 - before.0) * 1_000_000_000 + i128::from(after.1 - before.1);
+                if elapsed < 10_000_000 || !(0..1_000_000_000).contains(&after.1) {
+                    return Err("relógio monotônico fora da ordem esperada".into());
+                }
+                last = 0;
+                "tempo intervalo monotônico".into()
+            }
+            ("concorrencia", [first, second, address]) => {
+                let start = std::sync::Barrier::new(2);
+                std::thread::scope(|scope| {
+                    let start = &start;
+                    let threads = [*first, *second]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, fd)| {
+                            scope.spawn(move || {
+                                let at = *address + i as u64;
+                                start.wait();
+                                let step = |expected| {
+                                    assert_eq!(
+                                        linux::syscall(63, [fd, at, 1, 0, 0, 0]).unwrap(),
+                                        1
+                                    );
+                                    // SAFETY: cada thread tem um byte RW diferente.
+                                    assert_eq!(unsafe { (at as *const u8).read() }, expected);
+                                };
+                                step(b'#');
+                                step(b' ');
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    for thread in threads {
+                        thread.join().expect("descritor concorrente");
+                    }
+                });
+                last = 0;
+                "concorrencia cursores independentes".into()
+            }
             ("threads", []) => {
                 super::linux_threads::probe(&mut lines);
                 last = 0;
@@ -91,18 +148,20 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                     }
                 }
             }
-            ("abre" | "fora", [buffer]) => {
-                let path: &[u8] = if *op == "abre" {
-                    b"/fixture/roteiro\0"
-                } else {
-                    b"/fora-do-perfil\0"
+            ("abre" | "abre_path" | "abre_rx" | "fora", [buffer]) => {
+                let path: &[u8] = match *op {
+                    "abre" => b"/fixture/roteiro\0",
+                    "abre_path" => b"/proc/self/exe\0",
+                    "abre_rx" => b"/fixture/native-probe.so\0",
+                    _ => b"/fora-do-perfil\0",
                 };
                 // SAFETY: o roteiro fornece um buffer anônimo RW, exclusivo,
                 // grande o suficiente para os caminhos constantes da fixture.
                 unsafe {
                     std::ptr::copy_nonoverlapping(path.as_ptr(), *buffer as *mut u8, path.len());
                 }
-                let result = linux::syscall(56, [(-100i64) as u64, *buffer, 0x80000, 0, 0, 0])?;
+                let flags = 0o2000000 | if *op == "abre_path" { 0o10000000 } else { 0 };
+                let result = linux::syscall(56, [(-100i64) as u64, *buffer, flags, 0, 0, 0])?;
                 last = result.min(0);
                 if result >= 0 {
                     labels.insert(label.to_string(), result as u64);
@@ -143,6 +202,37 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                 last = result.min(0);
                 format!("flags {}", outcome(result))
             }
+            ("link", [fd, name, dst, limit]) => {
+                let key = format!("/proc/self/fd/{fd}\0");
+                // SAFETY: os dois buffers de dados da fixture não se sobrepõem.
+                unsafe { std::ptr::copy_nonoverlapping(key.as_ptr(), *name as *mut u8, key.len()) };
+                let result = linux::syscall(78, [(-100i64) as u64, *name, *dst, *limit, 0, 0])?;
+                last = result.min(0);
+                if result >= 0 {
+                    let expected = b"/fixture/roteiro";
+                    let n = expected.len().min(*limit as usize);
+                    // SAFETY: o destino RW tem espaço para o resultado limitado.
+                    let observed =
+                        unsafe { std::slice::from_raw_parts(*dst as *const u8, result as usize) };
+                    assert_eq!(observed, &expected[..n]);
+                    "link alvo da fixture".into()
+                } else {
+                    format!("link {}", outcome(result))
+                }
+            }
+            ("stat_path", [address, name]) => {
+                // SAFETY: o buffer da fixture aceita este caminho e seu NUL.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        c"/proc/self/exe".as_ptr().cast::<u8>(),
+                        *name as *mut u8,
+                        15,
+                    )
+                };
+                let result = linux::syscall(79, [(-100i64) as u64, *name, *address, 0, 0, 0])?;
+                last = result.min(0);
+                format!("stat_path {}", outcome(result))
+            }
             ("stat", [_, address]) => {
                 let result = linux::syscall(80, regs)?;
                 last = result.min(0);
@@ -165,6 +255,18 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                 let result = linux::syscall(nr, regs)?;
                 last = result.min(0);
                 format!("{op} {}", outcome(result))
+            }
+            ("chama", [address]) => {
+                assert_eq!(
+                    linux::effective_protection(*address as usize)?.as_deref(),
+                    Some("r-x")
+                );
+                // SAFETY: o único roteiro que chama código aponta para o
+                // Native Probe admitido por SHA-256 e para o símbolo conhecido.
+                let probe: unsafe extern "C" fn() -> u32 =
+                    unsafe { std::mem::transmute(*address as usize) };
+                // SAFETY: ABI sem argumentos e retorno uint32 da fixture.
+                format!("chama {}", unsafe { probe() })
             }
             ("set_tid_address", [_]) => {
                 let result = linux::syscall(96, regs)?;
@@ -237,16 +339,29 @@ pub(super) fn child(args: &[String]) -> ExitCode {
     };
     if script
         .lines()
-        .any(|line| line.split_whitespace().nth(1) == Some("abre"))
+        .any(|line| matches!(line.split_whitespace().nth(1), Some("abre" | "abre_path")))
     {
         match std::fs::File::open(path)
             .and_then(|f| linux::publish_readonly_file(b"/fixture/roteiro", f))
+            .and_then(|()| linux::publish_file_alias(b"/proc/self/exe", b"/fixture/roteiro"))
         {
             Ok(()) => {}
             Err(e) => {
                 println!("erro: publica roteiro: {e}");
                 return ExitCode::from(4);
             }
+        }
+    }
+    if script
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some("abre_rx"))
+    {
+        let artifact = super::root().join("tests/fixtures/native-probe/build/libprobe.so");
+        if let Err(e) = std::fs::File::open(artifact)
+            .and_then(|f| linux::publish_readonly_file(b"/fixture/native-probe.so", f))
+        {
+            println!("erro: publica Native Probe: {e}");
+            return ExitCode::from(4);
         }
     }
     match linux::run_thread(|| run(&script)).expect("thread inicial da fixture") {

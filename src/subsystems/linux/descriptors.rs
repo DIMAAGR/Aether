@@ -11,9 +11,19 @@ const NO_ENTRY: i64 = 2;
 const O_NOFOLLOW: u32 = 0o100000;
 const O_LARGEFILE: u32 = 0o400000;
 const O_CLOEXEC: u32 = 0o2000000;
+const O_PATH: u32 = 0o10000000;
+const O_DIRECTORY: u32 = 0o40000;
+
+fn absolute(path: &[u8]) -> bool {
+    path.first() == Some(&b'/')
+        && !path[1..]
+            .split(|&b| b == b'/')
+            .any(|part| matches!(part, b"" | b"." | b"..") || part.contains(&0))
+}
 
 struct Descriptor {
     file: Arc<File>,
+    name: Vec<u8>,
     offset: u64,
     cloexec: bool,
     status_flags: u32,
@@ -22,6 +32,9 @@ struct Descriptor {
 pub(super) struct Descriptors {
     exports: BTreeMap<Vec<u8>, Arc<File>>,
     opened: BTreeMap<i32, Descriptor>,
+    aliases: BTreeMap<Vec<u8>, Vec<u8>>,
+    filesystems: BTreeMap<Vec<u8>, [u8; 120]>,
+    relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
 }
 
 impl Descriptors {
@@ -29,17 +42,39 @@ impl Descriptors {
         Self {
             exports: BTreeMap::new(),
             opened: BTreeMap::new(),
+            aliases: BTreeMap::new(),
+            filesystems: BTreeMap::new(),
+            relro: BTreeMap::new(),
         }
     }
 
+    pub(super) fn publish_filesystem(
+        &mut self,
+        path: &[u8],
+        stat: [u8; 120],
+    ) -> std::io::Result<()> {
+        if !self.exports.contains_key(path) {
+            return Err(std::io::Error::other("filesystem sem recurso publicado"));
+        }
+        self.filesystems.insert(path.to_vec(), stat);
+        Ok(())
+    }
+
+    pub(super) fn filesystem(&self, fd: i32) -> Result<Option<[u8; 120]>, super::Pending> {
+        self.opened
+            .get(&fd)
+            .map(|d| {
+                self.filesystems
+                    .get(&d.name)
+                    .copied()
+                    .ok_or(super::Pending("filesystem sem metadados de referência"))
+            })
+            .transpose()
+    }
+
     pub(super) fn publish(&mut self, path: &[u8], file: File) -> std::io::Result<()> {
-        if path.first() != Some(&b'/')
-            || path[1..]
-                .split(|&b| b == b'/')
-                .any(|part| matches!(part, b"" | b"." | b"..") || part.contains(&0))
-            || self.exports.contains_key(path)
-            || !file.metadata()?.is_file()
-        {
+        let metadata = file.metadata()?;
+        if !absolute(path) || self.has_path(path) || !(metadata.is_file() || metadata.is_dir()) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "exportação de arquivo inválida",
@@ -49,24 +84,89 @@ impl Descriptors {
         Ok(())
     }
 
+    pub(super) fn inherit_streams(&mut self) -> std::io::Result<()> {
+        for stream in crate::platform::process::inherited_streams()? {
+            let fd = stream.number;
+            let access = match (stream.readable, stream.writable) {
+                (true, true) => 2,
+                (_, true) => 1,
+                _ => 0,
+            };
+            let status_flags = access
+                | (u32::from(stream.nonblocking) * 0o4000)
+                | (u32::from(stream.append) * 0o2000);
+            self.opened.insert(
+                fd,
+                Descriptor {
+                    file: Arc::new(stream.file),
+                    name: format!("/dev/fd/{fd}").into_bytes(),
+                    offset: 0,
+                    cloexec: false,
+                    status_flags,
+                },
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn has_path(&self, path: &[u8]) -> bool {
-        self.exports.contains_key(path)
+        self.exports.contains_key(path) || self.aliases.contains_key(path)
+    }
+
+    pub(super) fn alias(&mut self, path: &[u8], target: &[u8]) -> std::io::Result<()> {
+        if !absolute(path) || self.has_path(path) || !self.exports.contains_key(target) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "alias fora do namespace",
+            ));
+        }
+        self.aliases.insert(path.to_vec(), target.to_vec());
+        Ok(())
+    }
+
+    pub(super) fn by_path(&self, path: &[u8]) -> Option<Arc<File>> {
+        let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
+        self.exports.get(canonical).cloned()
+    }
+
+    pub(super) fn link(&self, path: &[u8]) -> Option<&[u8]> {
+        if let Some(number) = path.strip_prefix(b"/proc/self/fd/") {
+            let number = std::str::from_utf8(number).ok()?.parse::<i32>().ok()?;
+            return self.opened.get(&number).map(|d| d.name.as_slice());
+        }
+        self.aliases.get(path).map(Vec::as_slice)
     }
 
     pub(super) fn open(&mut self, path: &[u8], flags: u32) -> Result<i64, super::Pending> {
-        const SUPPORTED: u32 = O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW; // CLOEXEC, NOFOLLOW, LARGEFILE
+        const SUPPORTED: u32 = O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_PATH | O_DIRECTORY;
         if flags & 3 == 1 || flags & 3 == 2 {
             return Ok(-EACCES);
         }
         if flags & !SUPPORTED != 0 {
             return Err(super::Pending("openat: flags fora do perfil"));
         }
-        let Some(file) = self.exports.get(path) else {
+        if flags & O_NOFOLLOW != 0 && self.aliases.contains_key(path) {
+            return if flags & O_PATH != 0 {
+                Err(super::Pending("O_PATH para link sem seguir o alvo"))
+            } else {
+                Ok(-40)
+            };
+        }
+        let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
+        let Some(file) = self.exports.get(canonical) else {
             return Ok(-NO_ENTRY);
         };
+        if flags & O_DIRECTORY != 0
+            && !file
+                .metadata()
+                .map_err(|_| super::Pending("metadados do diretório indisponíveis"))?
+                .is_dir()
+        {
+            return Ok(-20);
+        }
         // 0–2 são reservados às streams do processo de prova.
         let mut number = 3i32;
-        for &used in self.opened.keys() {
+        for (&used, _) in self.opened.range(3..) {
             if used != number {
                 break;
             }
@@ -79,9 +179,14 @@ impl Descriptors {
             number,
             Descriptor {
                 file: Arc::clone(file),
+                name: canonical.to_vec(),
                 offset: 0,
                 cloexec: flags & O_CLOEXEC != 0,
-                status_flags: O_LARGEFILE | (flags & O_NOFOLLOW),
+                status_flags: if flags & O_PATH != 0 {
+                    flags & (O_PATH | O_DIRECTORY | O_NOFOLLOW)
+                } else {
+                    O_LARGEFILE | (flags & (O_NOFOLLOW | O_DIRECTORY))
+                },
             },
         );
         Ok(i64::from(number))
@@ -89,6 +194,39 @@ impl Descriptors {
 
     pub(super) fn resolve(&self, number: i32) -> Option<Arc<File>> {
         self.opened.get(&number).map(|d| Arc::clone(&d.file))
+    }
+
+    pub(super) fn resolve_io(&self, number: i32) -> Option<Arc<File>> {
+        self.opened
+            .get(&number)
+            .filter(|d| d.status_flags & O_PATH == 0)
+            .map(|d| Arc::clone(&d.file))
+    }
+
+    pub(super) fn publish_relro(
+        &mut self,
+        path: &[u8],
+        span: std::ops::Range<u64>,
+    ) -> std::io::Result<()> {
+        let page = super::PAGE_SIZE as u64;
+        if !self.exports.contains_key(path)
+            || span.is_empty()
+            || span.start % page != 0
+            || span.end % page != 0
+        {
+            return Err(std::io::Error::other("RELRO de arquivo inválido"));
+        }
+        self.relro.insert(path.to_vec(), span);
+        Ok(())
+    }
+
+    pub(super) fn mapping_file(&self, number: i32) -> Option<super::memory::FileMapping> {
+        let descriptor = self.opened.get(&number)?;
+        let file = self.resolve_io(number)?;
+        Some(super::memory::FileMapping {
+            file,
+            relro: self.relro.get(&descriptor.name).cloned(),
+        })
     }
 
     pub(super) fn fcntl(&self, fd: i32, cmd: u32) -> Result<i64, super::Pending> {
@@ -117,12 +255,17 @@ impl Descriptors {
         offset: Option<u64>,
         copy_out: impl FnOnce(&[u8]) -> bool,
     ) -> Result<i64, super::Pending> {
-        let Some(entry) = self.opened.get_mut(&number) else {
+        let Some(entry) = self
+            .opened
+            .get_mut(&number)
+            .filter(|d| d.status_flags & O_PATH == 0)
+        else {
             return Ok(-EBADF);
         };
         let consumed = match entry.file.read_at(bytes, offset.unwrap_or(entry.offset)) {
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
+            Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => return Ok(-21),
             Err(_) => return Err(super::Pending("leitura: operação recusada pelo host")),
         };
         if consumed != 0 && !copy_out(&bytes[..consumed]) {

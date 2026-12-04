@@ -172,3 +172,38 @@ def observe_adapted(debugger, count=False):
         print("ADAPTED_BOUNDARY sites=664 tls_matches_x0=yes pc=0xb9f24 syscall=getpid x8=172 executed_svc=no")
     finally:
         process.Kill()
+
+
+def observe_complete(debugger, strategy):
+    """Conta as instruções da imagem original até o wait do worker."""
+    target = debugger.GetSelectedTarget()
+    process = target.GetProcess()
+    thread = process.GetSelectedThread()
+    assert thread.GetStopReason() == lldb.eStopReasonBreakpoint
+    frame = thread.GetFrameAtIndex(0)
+    assert "bionic_worker_boundary" in frame.GetFunctionName()
+    entry = frame.FindVariable("entry").GetValueAsUnsigned()
+    assert entry
+    base = entry - 0x4c000
+    original = Path("target/differential/bionic/linker64").read_bytes()
+    assert hashlib.sha256(original).hexdigest() == Path("tests/differential/bionic.lock").read_text().split()[0]
+    counters = []
+    inventory = bytearray()
+    expected = {0xd53bd040: "mrs", 0xd51bd040: "msr"}
+    for pc in range(0x4c000, 0x15f908, 4):
+        old = struct.unpack_from("<I", original, pc)[0]
+        kind = expected.get(old & ~31)
+        if kind:
+            inventory.extend(struct.pack("<II", pc, old))
+            bp = target.BreakpointCreateByAddress(base + pc)
+            assert bp.IsValid() and bp.GetNumLocations() == 1
+            bp.SetAutoContinue(True)
+            counters.append((pc, kind, bp))
+    assert len(counters) == 664
+    assert hashlib.sha256(inventory).hexdigest() == "cb086e7ba6ae6070343fbbe01d56644fef2c5a656539b0e54a53fa8cd2eab2ad"
+    assert process.Continue().Success()
+    assert process.GetState() == lldb.eStateExited and process.GetExitStatus() == 40
+    for pc, kind, bp in counters:
+        print(f"TLS_SITIO {strategy} {pc:#x} {kind} {bp.GetHitCount()}")
+    for kind in expected.values():
+        print(f"TLS_TOTAL {strategy} {kind} {sum(bp.GetHitCount() for _, k, bp in counters if k == kind)}")
