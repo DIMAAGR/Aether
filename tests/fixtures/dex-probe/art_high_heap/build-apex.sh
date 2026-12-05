@@ -21,11 +21,20 @@ if [[ $mode == platform ]]; then
     test "$(git -C .repo/manifests rev-parse HEAD)" = 2f91a1ccd8a14ab34358ef141bfb1fc68d200bb4
 else
     cmp .repo/manifests/default.xml ../state/selection.xml
+    if [[ -e bionic/Android.bp || -e packages/modules/RuntimeI18n/apex/Android.bp ]]; then
+        echo 'checkout misto de runtime; execute sync com a receita Mainline atual' >&2
+        exit 2
+    fi
+    test "$(git -C prebuilts/runtime rev-parse HEAD)" = 8aeb37cca394ce39c1311744c60960cbd466aa77
+    test -z "$(git -C prebuilts/runtime status --porcelain)"
 fi
 test "$(git -C libcore rev-parse HEAD)" = a996d969fdd17c6707b84544e5d1c35e0c25b5cb
 test -z "$(git -C libcore status --porcelain)"
 while read -r directory repository revision _; do
     case "$directory" in ''|\#*) continue ;; esac
+    # Bionic's source pin still applies to platform builds and the component
+    # probe. The unbundled ART graph takes the runtime SDK from its snapshot.
+    if [[ $mode != platform && $directory == bionic ]]; then continue; fi
     case "$directory" in
         art|bionic) path=$directory ;;
         *) path=$repository ;;

@@ -35,6 +35,8 @@ O fluxo upstream de build isolada usa `master-art` e `banchan`. No Arch disponí
 
 A receita Colab prepara o manifesto reduzido, a validação do grafo Soong, a retomada por checkpoints no Drive e a coleta dos relatórios ELF. A build da APEX e sua admissão no runner aguardam execução. [Receita](../tests/fixtures/dex-probe/art_high_heap/COLAB.md)
 
+O primeiro sync no Colab chegou a `m -j2 nothing`. O Soong abortou ao gerar `runtime-module-host-exports` porque o checkout em fonte de Bionic selecionou um `linkerconfig` pré-compilado para o snapshot. A nova seleção segue a composição upstream com Bionic e i18n por `prebuilts/runtime` e reaproveita os 227 projetos já sincronizados. [Diagnóstico e migração](../tests/fixtures/dex-probe/art_high_heap/COLAB.md#atualizar-o-checkout-de-234-projetos)
+
 ```sh
 tests/differential/art-macos.sh
 tests/differential/art-low4g.sh

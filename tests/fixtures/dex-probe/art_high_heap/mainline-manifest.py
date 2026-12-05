@@ -13,15 +13,7 @@ import xml.etree.ElementTree as ET
 UPSTREAM = "https://android.googlesource.com"
 MASTER_ART = "2f6f603877466b3e564f1090d3dcd39bbaca1890"
 ANDROID_R1 = "2f91a1ccd8a14ab34358ef141bfb1fc68d200bb4"
-# Native dependencies of the pinned Bionic sources and the ART bootclasspath.
-R1_DEPENDENCIES = {
-    "external/arm-optimized-routines",
-    "external/gwp_asan",
-    "external/jemalloc_new",
-    "external/scudo",
-    "external/icu",
-    "packages/modules/RuntimeI18n",
-}
+RUNTIME_SOURCES = {"bionic", "packages/modules/RuntimeI18n"}
 
 
 def load_manifest(revision):
@@ -54,12 +46,15 @@ def main():
         for line in Path(__file__).with_name("sources.lock").read_text().splitlines()
         if line and not line.startswith("#")
     }
-    required = locked_sources | R1_DEPENDENCIES | {"libcore"} | set(args.extra)
+    extra = set(args.extra)
+    if extra & RUNTIME_SOURCES:
+        parser.error("the ART Mainline build uses the r1 snapshots in prebuilts/runtime")
+    required = (locked_sources - RUNTIME_SOURCES) | {"libcore", "prebuilts/runtime"} | extra
     for path in sorted(required):
         if path not in platform:
             parser.error(f"path absent from android-15.0.0_r1: {path}")
 
-    selected = (shared - {"prebuilts/bazel/darwin-x86_64"}) | required
+    selected = (shared - RUNTIME_SOURCES - {"prebuilts/bazel/darwin-x86_64"}) | required
     reduced = ET.Element("manifest")
     reduced.append(ET.Comment(f"ART project list {MASTER_ART}; revisions and entries {ANDROID_R1}"))
     remote = copy.deepcopy(r1.find("remote"))
