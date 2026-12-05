@@ -1,6 +1,6 @@
 # Prova de heap baixo com provisionamento no macOS ARM64
 
-O ART original pediu 64 MiB a partir de `0x10000000`. A prova isolada usa o mesmo intervalo, ARM64 nativo, páginas de 16 KiB e SIP ativo. O teste com as flags do Wine confirmou o `__PAGEZERO` de 8 GiB e a posição do cache do dyld. A reserva baixa ainda depende de uma execução com o entitlement autorizado. [AET-023](../../tasks/023-dex-interpretado.md) · [AET-024](../../tasks/024-alternativas-art.md)
+O ART original pediu 64 MiB a partir de `0x10000000`. A prova isolada usa o mesmo intervalo, ARM64 nativo, páginas de 16 KiB e SIP ativo. O teste com as flags do Wine confirmou o `__PAGEZERO` de 8 GiB e a posição do cache do dyld. A reserva baixa ainda depende de uma execução com o entitlement autorizado. Esta rota é opcional. A investigação principal continua com a arena alta e uma variante do ART. [AET-023](../../tasks/023-dex-interpretado.md) · [AET-024](../../tasks/024-alternativas-art.md) · [Heap alto](art-high-heap.md)
 
 ## Autorização por conta
 

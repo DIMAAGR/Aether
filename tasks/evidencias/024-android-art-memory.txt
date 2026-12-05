@@ -1,0 +1,35 @@
+Android 15 API 35 ARM64, páginas de 16 KiB, referência AET-004
+Perfil: ART original, -Xint, sem JIT e sem imagem de boot, -Xms16m -Xmx256m
+Execução: tests/differential/art-reference.sh memory, status 0
+
+25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47  /apex/com.android.art/bin/dalvikvm64
+a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e  /apex/com.android.art/lib64/libart.so
+0bbe741d5543dd811f0392fe1f0601ead5b1f3ac7a17d036ca2b9063a149d098  /data/local/tmp/aether-diff/m03-memory.dex
+
+before	VmSize:	14289456 kB
+before	VmHWM:	   36272 kB
+before	VmRSS:	   36272 kB
+before	RssAnon:	    5600 kB
+before	Threads:	6
+before	Pss:               16145 kB
+before	Private_Dirty:      6224 kB
+before	JavaUsedBytes:	953968
+live	VmSize:	14289456 kB
+live	VmHWM:	  102064 kB
+live	VmRSS:	  102064 kB
+live	RssAnon:	   71392 kB
+live	Threads:	6
+live	Pss:               81475 kB
+live	Private_Dirty:     71552 kB
+live	JavaUsedBytes:	67751536
+after-gc	VmSize:	14289456 kB
+after-gc	VmHWM:	  102064 kB
+after-gc	VmRSS:	   36928 kB
+after-gc	RssAnon:	    6256 kB
+after-gc	Threads:	6
+after-gc	Pss:               15939 kB
+after-gc	Private_Dirty:      6016 kB
+after-gc	JavaUsedBytes:	626288
+
+Using CollectorTypeCMC GC.
+Explicit concurrent mark compact GC freed 32KB AllocSpace bytes, 3(64MB) LOS objects, 97% free, 515KB/24MB, paused 6us,51us total 1.324ms

@@ -25,6 +25,8 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `art-macos.sh` compara a fronteira do ART original no runner convencional com o DEX interpretado na referência. `art-low4g.sh` compara o pedido isolado de endereço baixo. `art-layout-macos.sh` executa os controles locais do layout de 8 GiB e oferece uma execução separada com provisionamento Apple. Os resultados do ART e do layout são registrados separadamente dos indicadores da suíte de ELF. [AET-023](../../tasks/023-dex-interpretado.md) · [Layout e provisionamento](../../docs/research/art-layout-macos.md)
 
+`art-high-heap.sh` executa a baseline de CPU e memória da arena alta no Mac e guarda `macos.tsv` e `timings.tsv` em `target/differential/art/high-heap`. `art-reference.sh memory` mede memória e GC com o ART original no Android de referência. São provas distintas da suite de compatibilidade ELF e da execução do DEX no Mac. [Baseline da arena alta](../../docs/engineering/baseline-heap-art.md)
+
 ## Classificações
 
 | Classificação | Significado |

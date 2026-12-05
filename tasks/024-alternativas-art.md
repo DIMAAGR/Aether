@@ -1,6 +1,6 @@
 # AET-024 — Comparar uma rota alternativa para ART ou DEX
 
-**Estado** — Reaberta. Bloqueada na prova com assinatura e perfil Apple autorizados.
+**Estado** — Em andamento. Arena alta e baseline isolada verificadas. A execução de DEX no Mac aguarda uma variante coerente do ART.
 
 **Dependências** — [AET-022](022-artefatos-art.md). Ativada pelo mapeamento baixo pedido pelo ART original na [AET-023](023-dex-interpretado.md).
 
@@ -25,6 +25,14 @@ No M3 com macOS 27.0 (26A428), SDK 27, ARM64 nativo, páginas de 16 KiB e SIP at
 
 O teste provisionado exige o mesmo intervalo `0x10000000–0x13ffffff`, as mesmas verificações de proteção e liberação, e ausência de sobreposição com o cache observado. Ele registra separadamente a resposta ao pedido por endereço preferido que o ART fez. O host tem zero identidades válidas em `security find-identity -p codesigning` e nenhum dos 20 perfis locais examinados autoriza a capacidade. [Procedimento e reprodução](../docs/research/art-layout-macos.md)
 
-## Decisão
+## Estratégia sem provisionamento
 
-O bloqueio está comprovado para o runner convencional. A rota provisionada continua aberta e condiciona qualquer integração ao runner macOS. A AET-023 aguarda essa prova para retomar o DEX com o ART original. O recorte de páginas de 4 KiB continua na investigação própria. [ADR 015](../docs/decisions/decisoes.md#adr-015--endereços-baixos-do-heap-art) · [AET-061](061-compatibilidade-4k.md)
+Uma prova Mach-O nativa reservou 4 GiB alinhados em endereços altos sem elevar a residência da arena na reserva. Comparou `ADD`, `ORR` imediato, `UXTW` fundido no acesso, reconstrução anulável e stubs especializados contra ponteiros nativos. A suíte faz leitura e escrita, verifica zero e CAS com 32 threads, quatro faltas em filhos, fragmentação com desalocação e reutilização parciais e uma movimentação modelada de objetos. Cada caso de pressão tem soma de verificação independente. [Baseline permanente de CPU e memória](../docs/engineering/baseline-heap-art.md)
+
+O orçamento de memória considera endereço virtual, páginas graváveis, residência, footprint, picos, páginas privadas modificadas, fragmentação, stubs e metadados próprios. Os volumes de 16 KiB a 512 MiB verificam que páginas graváveis começam sem backing residente e que a recuperação retira a residência e o estado modificado da região. A prova Android mediu o ART original antes, durante e depois de coletar um array de 64 MiB. A prova Mac usa um modelo de GC e fica registrada separadamente. [Medições](../docs/engineering/baseline-heap-art.md)
+
+## Decisão e pendências
+
+Priorizar uma variante **Android ELF do ART pinado**, mantendo Bionic e a ABI Android na fronteira. As cargas de inteiro e referência podem ter o mesmo opcode no binário original, e há fronteiras em GC e JNI que exigem informação de tipo. Usar base em registrador local com `ADD ... UXTW` como referência e fundir o acesso quando o formato permitir. O caminho de `ORR` fica condicionado a uma base representável e disponível. Reservar reescrita binária para sites com operandos, bytes e estado auditados. A rota Wine permanece independente e opcional. A investigação de páginas de 4 KiB continua na AET-061. [Pesquisa e critérios](../docs/research/art-high-heap.md) · [ADR 015](../docs/decisions/decisoes.md#adr-015--endereços-baixos-do-heap-art) · [AET-061](061-compatibilidade-4k.md)
+
+A conclusão exige materializar e testar a variante coerente, retomar a AET-023 e medir novamente CPU, memória e GC com DEX real. Os resultados desta prova não entram como equivalência de ART nos indicadores diferenciais. [AET-023](023-dex-interpretado.md)

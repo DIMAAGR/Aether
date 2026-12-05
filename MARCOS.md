@@ -57,7 +57,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Concluída | — |
 | [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Bloqueada | [AET-024](tasks/024-alternativas-art.md) |
-| [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Bloqueada | — |
+| [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Em andamento | — |
 
 ## M04 · JNI Integration · 0%
 

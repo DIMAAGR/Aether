@@ -1,0 +1,28 @@
+# Heap alto para o ART em macOS ARM64
+
+A AET-024 demonstrou uma arena virtual alinhada de 4 GiB no Mac com SIP ativo, memória privada por demanda e código ARM64 nativo assinado ad hoc. A prova recompõe offsets de 32 bits, verifica a liberação das regiões e compara instruções e consumo de memória. A execução do DEX pelo ART com esse layout depende de portar os produtores e consumidores de referências da build fixada. [Baseline da arena](../engineering/baseline-heap-art.md) · [Contrato e código do ART](art-reference-contracts.md)
+
+## Resultado por alternativa
+
+| Alternativa | Evidência e consequência |
+| --- | --- |
+| `ADD X,X,W,UXTW` com base estabelecida na entrada | A fixture reconstruiu o ponteiro nas três bases. Materializa um endereço para campos com outro índice, CAS, exclusivas ou ABI nativa. Um registrador alocável precisa carregar a base no trecho que usa a operação. |
+| `LDR/STR [Xbase,Woffset,UXTW]` | Funciona diretamente para um deslocamento efetivo previamente calculado. A instrução tem um único índice e nenhum imediato de campo adicional. Em referências anuláveis, o uso implícito da guarda mudaria o endereço da falta observado pelo ART. |
+| `ORR` imediato | Funciona em `0x7000000000` com offset zero-estendido. A disponibilidade do endereço fixo varia. Um ensaio inicial também executou em `0x7c00000000`, mas execuções seguintes recusaram essa reserva. `0x7100000000` e `0x7200000000` funcionam com ADD/UXTW e têm bits altos não contíguos, fora da forma imediata. A evidência favorece resolver a base antes da execução e usar ORR somente como especialização opcional. |
+| Stub por operação | Uma cópia de quatro palavras A64 foi publicada de RW para RX. A primeira palavra mudou para um desvio direto a um stub de oito bytes. O executor leu o valor esperado, liberou a página e conferiu a sequência original. A microprova mede um stub por site, sem chamada Rust/C por acesso. Preservar PC de falta, flags, registradores vivos e unwind em código real exige auditoria adicional. |
+| Adaptar o ELF original | O `libart.so` contém cargas idênticas de referência e de inteiro, raízes que cruzam o ABI e junções com valores já nativos. A abrangência exigiria prova de cada produtor, consumidor e fronteira por build. A reescrita localizada cabe em sites com tipo e bytes conhecidos. [Inspeção do ELF](art-reference-contracts.md) |
+| Variante mínima do AOSP por fonte | Uma implementação tipada pode aplicar a transformação em raízes, campos, slots JNI, GC e helpers mantendo a ABI Android e o loader Bionic. O `art-darwin` demonstra pelo upstream uma variante Mach-O com GC móvel. Seu overlay Android 13 falhou em nove arquivos no ensaio de aplicação ao pin Android 15. Os patches Android 11 do SteamARM são experimentais. [Portes e reproduções](art-heap-ports.md) |
+| Layout provisionado do Wine | Permanece opção independente para provar o ELF original com faixa baixa. Depende de perfil Apple autorizado e de evidência de execução no runner. O caminho da arena alta tem ABI de referência diferente. [Layout provisionado](art-layout-macos.md) |
+
+O V8 e o HotSpot mostram como o compilador pode preservar offsets até o ponto de uso. O LFI demonstra a forma ARM64 com índice estendido sob uma ABI própria. Os percentuais de outros projetos correspondem aos seus workloads e plataformas. A decisão usa os resultados locais de emissão, tempo, memória e cobertura do Aether. [Comparação de V8, HotSpot e LFI](art-heap-addressing.md)
+
+## Direção para a próxima prova
+
+A evidência favorece uma **variante Android ELF mínima e coerente com a AET-022**, a partir da revisão AOSP fixada. O codec de referência usa offset em bytes sem alargamento de slot. Para endereços não nulos, preferir `ADD ... UXTW` com base local ao código e fundir a operação quando o deslocamento já estiver pronto. Nulidade atravessando ABI, atomics, forwarding, cartões e valores primitivos conservam seu contrato próprio. Base em registrador permanente e ORR imediato exigem uma vantagem medida no runtime. [ADR 015](../decisions/decisoes.md#adr-015--endereços-baixos-do-heap-art)
+
+1. Estabelecer um build coerente de `dalvikvm64`, `libart.so` e dependências modificadas. Usar as mudanças semânticas do overlay highheap como referência. Os testes públicos de ferramentas do art-darwin passaram, mas a receita do runtime parou antes de compilar por falta dos arquivos de entrada privados do projeto.
+2. Começar pelo perfil interpretado sem imagem e JIT, verificando o coletor em execução. A fixture deve testar retorno e exceções, referências nulas e primitivas, CAS, criação e movimentação de objetos, roots e caminhos JNI internos de inicialização. A prova JNI da M04 segue como etapa distinta.
+3. Após executar DEX no Mac, comparar com o Android de referência e medir novamente CPU, páginas modificadas, pico, tamanho do código, overhead por thread e recuperação real do GC. Desempenho da microprova e tamanho de slot fornecem limites para sequências candidatas. O custo total da variante exige medir o ambiente completo.
+4. Antes de ampliar o recorte, validar o interpretador ARM64 Nterp, stack maps, PC de faltas e stubs JNI. JIT e AOT precisam emitir a convenção de heap e recusar código/imagens incompatíveis. O perfil `-Xint` usado pela AET-023 seleciona o interpretador C++ em vez de Nterp.
+
+O codec, o coletor e a base pertencem ao runtime convidado. A reserva de endereço, o compromisso por demanda, a publicação RX e a liberação usam as primitivas da plataforma macOS. O primeiro experimento de integração deve manter Bionic responsável pelos namespaces e preservar o inventário auditado de ELF. [AET-022](../../tasks/022-artefatos-art.md) · [AET-023](../../tasks/023-dex-interpretado.md)

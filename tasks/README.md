@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**O M02 está concluído.** No M03, o ART original chegou à alocação do heap no Mac. A execução de DEX aguarda a prova isolada da faixa baixa com provisionamento Apple. [M02](012-bionic-e-linker.md) · [M03](023-dex-interpretado.md) · [Prova de layout](024-alternativas-art.md)
+**O M02 está concluído.** No M03, o ART original chegou à alocação do heap no Mac. A arena alta já foi testada em isolamento. O DEX aguarda um ART compatível no runner. [M02](012-bionic-e-linker.md) · [M03](023-dex-interpretado.md) · [Prova de arena](024-alternativas-art.md)
 
 O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 91 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. A [AET-004](004-referencia-android-16k.md) fixou o Android 15 de 16 KiB do emulador como referência, e a [AET-005](005-suite-diferencial.md) criou a suíte diferencial contra ele. A [AET-007](007-relocacao-e-relro.md) acrescentou relocações relativas e RELRO. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
 
@@ -57,7 +57,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-021 | [Distinguir inspeção estática de execução no diagnóstico](021-diagnostico-doctor.md) | Concluída | [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md) |
 | AET-022 | [Fixar os artefatos coerentes de ART e libcore](022-artefatos-art.md) | Concluída | [AET-004](004-referencia-android-16k.md), [AET-012](012-bionic-e-linker.md) |
 | AET-023 | [Executar uma classe DEX com ART interpretado](023-dex-interpretado.md) | Bloqueada | [AET-014](014-tls-e-registros.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-018](018-dependencias-de-syscall.md), [AET-022](022-artefatos-art.md), [AET-024](024-alternativas-art.md) |
-| AET-024 | [Comparar uma rota alternativa para ART ou DEX](024-alternativas-art.md) | Bloqueada | [AET-022](022-artefatos-art.md) · identidade Apple Development e perfil autorizado |
+| AET-024 | [Comparar uma rota alternativa para ART ou DEX](024-alternativas-art.md) | Em andamento | [AET-022](022-artefatos-art.md) · variante coerente para heap alto |
 | AET-025 | [Provar a primeira chamada JNI](025-jni-minimo.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-009](009-abi-arm64.md) |
 | AET-026 | [Provar publicação de código com JIT e W^X](026-jit-memoria-executavel.md) | Condicional | [AET-023](023-dex-interpretado.md) |
 | AET-071 | [Analisar o APK uma vez entre inventário e extração](071-reuso-analise-apk.md) | Planejada | [AET-066](066-native-probe-apk.md) |

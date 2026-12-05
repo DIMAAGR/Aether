@@ -17,8 +17,8 @@ bootclasspath="$bootclasspath:/apex/com.android.i18n/javalib/core-icu4j.jar"
 
 case "$#:${1:-}" in
     0:) selected="return throw" ;;
-    1:return|1:throw) selected=$1 ;;
-    *) echo "uso: $0 [return|throw]" >&2; exit 2 ;;
+    1:return|1:throw|1:memory) selected=$1 ;;
+    *) echo "uso: $0 [return|throw|memory]" >&2; exit 2 ;;
 esac
 
 "$here/reference.sh" check
@@ -48,6 +48,41 @@ check_hash "$fixture/public.libraries.txt" "$guest/art-root/etc/public.libraries
 adb shell "test ! -e '$guest/arm64/no-boot.art'"
 
 dalvikvm=/apex/com.android.art/bin/dalvikvm64
+if [ "$selected" = memory ]; then
+    work=$(mktemp -d "${TMPDIR:-/tmp}/aether-art-memory.XXXXXXXX")
+    trap 'rm -rf "$work"' EXIT HUP INT TERM
+    javac --release 11 -d "$work" "$fixture/ArtMemoryProbe.java"
+    "$sdk/build-tools/36.1.0/d8" --debug --min-api 35 --output "$work" "$work/ArtMemoryProbe.class"
+    adb push "$work/classes.dex" "$guest/m03-memory.dex"
+    check_hash "$work/classes.dex" "$guest/m03-memory.dex"
+    adb shell "sha256sum '$dalvikvm' /apex/com.android.art/lib64/libart.so '$guest/m03-memory.dex'" \
+        > "$output/memory.sha256"
+    head -2 "$output/memory.sha256" | while read -r digest path; do
+        grep -Fxq "$digest  $path" "$here/art.lock"
+    done
+    adb shell "cd '$guest' && ANDROID_ROOT='$guest/art-root' timeout -k 2 30 '$dalvikvm' -Xint -Xusejit:false -Xnoimage-dex2oat '-Ximage:$guest/no-boot.art' '-Xbootclasspath:$bootclasspath' -Xms16m -Xmx256m -Xuse-stderr-logger -verbose:gc -cp '$guest/m03-memory.dex' ArtMemoryProbe" \
+        > "$output/memory.stdout" 2> "$output/memory.stderr"
+    grep -Fq 'Using CollectorTypeCMC GC.' "$output/memory.stderr"
+    grep -Fq 'Explicit concurrent mark compact GC freed' "$output/memory.stderr"
+    python3 - "$output/memory.stdout" <<'PY'
+from pathlib import Path
+import sys
+
+observed = {}
+for line in Path(sys.argv[1]).read_text().splitlines():
+    phase, value = line.split("\t", 1)
+    key, amount = value.split(":", 1)
+    observed.setdefault(phase, {})[key] = int(amount.split()[0])
+required = {"VmSize", "VmHWM", "VmRSS", "RssAnon", "Threads", "Pss", "Private_Dirty", "JavaUsedBytes"}
+assert observed.keys() == {"before", "live", "after-gc"}
+assert all(row.keys() == required for row in observed.values())
+used = {phase: row["JavaUsedBytes"] for phase, row in observed.items()}
+assert used["live"] - used["before"] >= 63 << 20
+assert used["live"] - used["after-gc"] >= 63 << 20
+PY
+    cat "$output/memory.stdout"
+    exit 0
+fi
 for variant in $selected; do
     expected_status=0
     guest_arg=

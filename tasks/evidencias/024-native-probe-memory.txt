@@ -1,0 +1,7 @@
+Mac15,12 M3, macOS 27.0 (26A428), Rust 1.100.1
+Execução: /usr/bin/time -l target/debug/aether probe tests/fixtures/probe-apk/build/probe.apk
+Status: 0
+sha256 do APK: f919a1b7e6ec7fbe6dbcf73ba92749a355613a14263fae2433eac27bf14b6154
+retorno: 42
+             2736128  maximum resident set size
+             1294744  peak memory footprint

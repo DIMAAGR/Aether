@@ -103,7 +103,8 @@ Performance advantages over existing Android solutions will only be claimed when
 | Linux syscall compatibility | ✅ Verified for the System Probe and the pinned Bionic bootstrap |
 | ShadowCallStack compatibility | ❌ Known limitation |
 | Original ART startup | 🟡 Reached heap creation on Apple Silicon |
-| DEX execution | ⛔ Verified on the Android reference. The macOS runner awaits the provisioned low-address proof. |
+| High-address heap arena | ✅ Verified in an isolated ARM64 fixture with SIP enabled and ad hoc signing |
+| DEX execution | ⛔ Verified on the Android reference. The macOS runner awaits an ART build that can use the high arena. |
 | JNI integration | 📋 Planned |
 | Android Framework | 📋 Planned |
 | Graphics and input | 📋 Planned |
@@ -381,7 +382,7 @@ tests/verify.sh --android
 
 M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](tasks/012-bionic-e-linker.md#resultado-do-m02)
 
-M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. On macOS ARM64, the original ART reached heap creation and the conventional runner received an address above 4 GiB. The first isolated test with Wine's macOS 27 linker flags verified an 8 GiB `__PAGEZERO` and a dyld cache above it. The 64 MiB low mapping still requires a test with an Apple-authorized provisioning profile. [M03 results](tasks/023-dex-interpretado.md) · [Layout test](tasks/024-alternativas-art.md)
+M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. The original ART reached heap creation on macOS ARM64. An isolated fixture reserved a 4 GiB high-address window without making it resident, tested up to 512 MiB of backing memory, and compared ARM64 addressing paths with up to 32 threads. The next ART trial uses an Android ELF variant built from the pinned revision. Wine's provisioned low-address layout remains an optional route. [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md)
 
 The native regression suite passed 131 conventional tests and all 72 expected differential classifications, including 61 equivalent outcomes and 11 of 11 security checks. [Conventional results](tests/differential/resultados/m03-correctness.json) · [Differential results](tests/differential/resultados/m03-native-android15-16k.json)
 
@@ -513,7 +514,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Testing | [Differential test suite](tests/differential/README.md) |
 | Regression baseline | [M00 baseline](docs/engineering/baseline-m00.md) |
 | Research | [Ecosystem research](docs/research/ecosystem/README.md) |
-| ART on macOS | [Low-address layout and provisioning](docs/research/art-layout-macos.md) |
+| ART on macOS | [High-address heap research](docs/research/art-high-heap.md) · [Optional low-address provisioning](docs/research/art-layout-macos.md) |
 | Risks | [Research and risk register](docs/research/registro.md) |
 | Development | [Task board](tasks/README.md) |
 | Engineering | [Repository rules](RULES.md) |

@@ -1,6 +1,6 @@
 # AET-023 — Executar uma classe DEX com ART interpretado
 
-**Estado** — Bloqueada no runner convencional. A prova do layout provisionado está na [AET-024](024-alternativas-art.md).
+**Estado** — Bloqueada no runner convencional. A AET-024 verificou uma arena alta isolada. A execução do DEX no Mac aguarda um ART compatível com essa arena ou a prova opcional de faixa baixa. [AET-024](024-alternativas-art.md)
 
 **Dependências** — [AET-014](014-tls-e-registros.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-018](018-dependencias-de-syscall.md), [AET-022](022-artefatos-art.md). O [teste de namespaces](013-namespaces-linker.md) valida a política de visibilidade do Bionic usada pelo modelo.
 
@@ -20,7 +20,7 @@ Na criação do espaço não móvel, o ART pediu 64 MiB com endereço preferido 
 | Retorno e exceção capturada | `dex: 42`, `exception: NumberFormatException`, status 0 | ART chegou ao heap, bloqueio por endereço, status 3 do diagnóstico |
 | Exceção propagada | `IllegalStateException: aether-dex-probe`, status 1 | Mesmo bloqueio, antes de carregar a classe |
 
-O relatório registra o comportamento executado no Android e a fronteira observada no Mac. A execução de bytecode no Mac aguarda a prova isolada do layout provisionado. [AET-024](024-alternativas-art.md) · [Inventário de syscalls](018-dependencias-de-syscall.md)
+O relatório registra o comportamento executado no Android e a fronteira observada no Mac. A prova de heap alto demonstrou os contratos de memória e de reconstrução na fixture própria. A preferência para retomar o DEX é uma variante em fonte da revisão pinada, com perfil interpretado e teste comparável de retorno e exceções. O ELF original segue como controle da referência e da rota de faixa baixa. [Arena e alternativas](../docs/research/art-high-heap.md) · [Inventário de syscalls](018-dependencias-de-syscall.md)
 
 ```sh
 tests/differential/art-macos.sh

@@ -60,4 +60,6 @@ Os números são pontos de partida, a revisar após a primeira linha de base. Ro
 
 PSS reparte páginas compartilhadas. RSS, footprint do processo no Mac e memória privada medem propriedades diferentes. Evitar somar RSS como se fosse memória exclusiva ou comparar diretamente PSS com footprint. Para cache compartilhado ou GPU, registrar a parcela observável e o método de atribuição. [PSS no Android](https://developer.android.com/tools/dumpsys) · [Medição de desempenho na Apple](https://developer.apple.com/documentation/xcode/performance-and-metrics)
 
+A AET-024 mantém a [baseline permanente de CPU e memória da arena de heap](baseline-heap-art.md). Ela protege as verificações de memória por demanda, W^X, faltas, liberação, fragmentação e custos das formas ARM64. O histórico da AET-024 e a baseline M00 continuam aplicáveis separadamente.
+
 Para comparações no mesmo Mac, usar o mesmo APK, ABI, modo de build, workload e sequência de ações. Incluir processos auxiliares, distinguir cold/warm e condições térmicas, repetir e publicar quantidade de amostras, p50, p95 e falhas. Se outro projeto exigir Linux ou Windows para aquele cenário, registrar teste e configuração como referência separada. [Limites dos benchmarks upstream](../research/ecosystem/matriz.md#como-interpretar-as-medições)
