@@ -31,6 +31,8 @@ Os patches versionados introduzem o codec de 32 bits, a arena possuída pelo run
 
 A APEX inteira não foi produzida no host Darwin ARM64. O fluxo Soong do pin precisa de um checkout Linux x86-64 com os insumos coerentes. A admissão no runner de cada ELF produzido depende de auditoria própria. A prova do componente não executa o interpretador nem o coletor.
 
+O fluxo upstream de build isolada usa `master-art` e `banchan`. No Arch disponível, só três prebuilts do recorte r1 somam 33,87 GiB de checkout contra 30,34 GiB livres. O recorte esparso e a configuração unbundled ainda precisam de validação. [Pesquisa de build e orçamento](../docs/research/art-mainline-build.md)
+
 ```sh
 tests/differential/art-macos.sh
 tests/differential/art-low4g.sh

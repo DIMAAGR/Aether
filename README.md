@@ -383,7 +383,7 @@ tests/verify.sh --android
 
 M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](tasks/012-bionic-e-linker.md#resultado-do-m02)
 
-M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. An isolated fixture established the CPU and memory baseline for a 4 GiB high-address window. The next proof compiled ART reference and arena code from the pinned revision into an Android ELF. It returned 42 in Aether with original Bionic and on the Android reference. The complete high-heap ART APEX still needs a Linux Soong build and an audited admission into the macOS runner. [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md)
+M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. An isolated fixture established the CPU and memory baseline for a 4 GiB high-address window. The next proof compiled ART reference and arena code from the pinned revision into an Android ELF. It returned 42 in Aether with original Bionic and on the Android reference. The complete high-heap ART APEX still needs a Linux Soong build and an audited admission into the macOS runner. Three prebuilt projects in the reduced build account for 33.87 GiB of checkout files, exceeding the available Linux volume. A sparse checkout remains under evaluation. [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md) · [Isolated build research](docs/research/art-mainline-build.md)
 
 The native regression suite passed 131 conventional tests and all 72 expected differential classifications, including 61 equivalent outcomes and 11 of 11 security checks. [Conventional results](tests/differential/resultados/m03-correctness.json) · [Differential results](tests/differential/resultados/m03-native-android15-16k.json)
 
@@ -515,7 +515,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Testing | [Differential test suite](tests/differential/README.md) |
 | Regression baseline | [M00 baseline](docs/engineering/baseline-m00.md) |
 | Research | [Ecosystem research](docs/research/ecosystem/README.md) |
-| ART on macOS | [High-address heap research](docs/research/art-high-heap.md) · [Optional low-address provisioning](docs/research/art-layout-macos.md) |
+| ART on macOS | [High-address heap research](docs/research/art-high-heap.md) · [Optional low-address provisioning](docs/research/art-layout-macos.md) · [Isolated ART APEX build research](docs/research/art-mainline-build.md) |
 | Risks | [Research and risk register](docs/research/registro.md) |
 | Development | [Task board](tasks/README.md) |
 | Engineering | [Repository rules](RULES.md) |
