@@ -64,6 +64,11 @@ pub struct Region {
     pub protection: ObservedProtection,
 }
 
+/// Proteções efetivas no intervalo fornecido, relativas ao seu início.
+pub(crate) fn protections(range: Range<usize>) -> io::Result<Vec<Region>> {
+    regions::query(range.start, range.len())
+}
+
 /// Tamanho de página do host em bytes.
 pub fn page_size() -> usize {
     // SAFETY: `sysconf` não acessa memória do chamador.

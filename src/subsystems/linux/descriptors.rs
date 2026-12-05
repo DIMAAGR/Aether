@@ -21,8 +21,13 @@ fn absolute(path: &[u8]) -> bool {
             .any(|part| matches!(part, b"" | b"." | b"..") || part.contains(&0))
 }
 
+enum Content {
+    File(Arc<File>),
+    Proc(super::procfs::Node, Option<Vec<u8>>),
+}
+
 struct Descriptor {
-    file: Arc<File>,
+    content: Content,
     name: Vec<u8>,
     offset: u64,
     cloexec: bool,
@@ -113,7 +118,7 @@ impl Descriptors {
             self.opened.insert(
                 fd,
                 Descriptor {
-                    file: Arc::new(stream.file),
+                    content: Content::File(Arc::new(stream.file)),
                     name: format!("/dev/fd/{fd}").into_bytes(),
                     offset: 0,
                     cloexec: false,
@@ -153,6 +158,23 @@ impl Descriptors {
     }
 
     pub(super) fn open(&mut self, path: &[u8], flags: u32) -> Result<i64, super::Pending> {
+        self.open_inner(path, flags, None)
+    }
+
+    pub(super) fn open_proc(
+        &mut self,
+        node: super::procfs::Node,
+        flags: u32,
+    ) -> Result<i64, super::Pending> {
+        self.open_inner(node.path(), flags, Some(Content::Proc(node, None)))
+    }
+
+    fn open_inner(
+        &mut self,
+        path: &[u8],
+        flags: u32,
+        virtual_file: Option<Content>,
+    ) -> Result<i64, super::Pending> {
         const SUPPORTED: u32 = O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_PATH | O_DIRECTORY;
         if flags & 3 == 1 || flags & 3 == 2 {
             return Ok(-EACCES);
@@ -168,16 +190,22 @@ impl Descriptors {
             };
         }
         let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
-        let Some(file) = self.exports.get(canonical) else {
+        let content = if let Some(content) = virtual_file {
+            content
+        } else if let Some(file) = self.exports.get(canonical) {
+            Content::File(Arc::clone(file))
+        } else {
             return Ok(-NO_ENTRY);
         };
-        if flags & O_DIRECTORY != 0
-            && !file
-                .metadata()
-                .map_err(|_| super::Pending("metadados do diretório indisponíveis"))?
-                .is_dir()
-        {
-            return Ok(-20);
+        if flags & O_DIRECTORY != 0 {
+            match &content {
+                Content::File(file)
+                    if file
+                        .metadata()
+                        .map_err(|_| super::Pending("metadados do diretório indisponíveis"))?
+                        .is_dir() => {}
+                _ => return Ok(-20),
+            }
         }
         // 0–2 são reservados às streams do processo de prova.
         let mut number = 3i32;
@@ -193,7 +221,7 @@ impl Descriptors {
         self.opened.insert(
             number,
             Descriptor {
-                file: Arc::clone(file),
+                content,
                 name: canonical.to_vec(),
                 offset: 0,
                 cloexec: flags & O_CLOEXEC != 0,
@@ -208,14 +236,43 @@ impl Descriptors {
     }
 
     pub(super) fn resolve(&self, number: i32) -> Option<Arc<File>> {
-        self.opened.get(&number).map(|d| Arc::clone(&d.file))
+        match &self.opened.get(&number)?.content {
+            Content::File(file) => Some(Arc::clone(file)),
+            Content::Proc(..) => None,
+        }
+    }
+
+    pub(super) fn readable(&self, number: i32) -> bool {
+        self.opened
+            .get(&number)
+            .is_some_and(|d| d.status_flags & O_PATH == 0)
+    }
+
+    pub(super) fn materialize(
+        &mut self,
+        number: i32,
+        render: impl FnOnce(super::procfs::Node) -> Result<Vec<u8>, super::Pending>,
+    ) -> Result<(), super::Pending> {
+        if let Some(d) = self.opened.get_mut(&number)
+            && let Content::Proc(node, data @ None) = &mut d.content
+        {
+            *data = Some(render(*node)?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
+        match &self.opened.get(&number)?.content {
+            Content::Proc(node, _) => Some(*node),
+            Content::File(..) => None,
+        }
     }
 
     pub(super) fn resolve_io(&self, number: i32) -> Option<Arc<File>> {
-        self.opened
-            .get(&number)
-            .filter(|d| d.status_flags & O_PATH == 0)
-            .map(|d| Arc::clone(&d.file))
+        if self.opened.get(&number)?.status_flags & O_PATH != 0 {
+            return None;
+        }
+        self.resolve(number)
     }
 
     pub(super) fn publish_relro(
@@ -241,7 +298,16 @@ impl Descriptors {
         Some(super::memory::FileMapping {
             file,
             relro: self.relro.get(&descriptor.name).cloned(),
+            name: Arc::from(descriptor.name.as_slice()),
         })
+    }
+
+    pub(super) fn set_fd_flags(&mut self, fd: i32, flags: u64) -> i64 {
+        let Some(entry) = self.opened.get_mut(&fd) else {
+            return -EBADF;
+        };
+        entry.cloexec = flags & 1 != 0;
+        0
     }
 
     pub(super) fn fcntl(&self, fd: i32, cmd: u32) -> Result<i64, super::Pending> {
@@ -276,17 +342,25 @@ impl Descriptors {
         else {
             return Ok(-EBADF);
         };
-        let stat = entry
-            .file
-            .metadata()
-            .map_err(|_| super::Pending("lseek: metadados indisponíveis"))?;
-        if !stat.is_file() {
-            return Ok(-29);
-        }
+        let end = match &entry.content {
+            Content::File(file) => {
+                let stat = file
+                    .metadata()
+                    .map_err(|_| super::Pending("lseek: metadados indisponíveis"))?;
+                if !stat.is_file() {
+                    return Ok(-29);
+                }
+                Some(stat.len())
+            }
+            Content::Proc(..) => None,
+        };
         let base = match how {
             0 => 0,
             1 => entry.offset,
-            2 => stat.len(),
+            2 => match end {
+                Some(size) => size,
+                None => return Ok(-22),
+            },
             _ => {
                 return Err(super::Pending(
                     "lseek fora de SEEK_SET, SEEK_CUR e SEEK_END",
@@ -299,6 +373,11 @@ impl Descriptors {
         else {
             return Ok(-22);
         };
+        if position == 0
+            && let Content::Proc(_, data) = &mut entry.content
+        {
+            *data = None;
+        }
         entry.offset = position;
         Ok(position as i64)
     }
@@ -317,11 +396,23 @@ impl Descriptors {
         else {
             return Ok(-EBADF);
         };
-        let consumed = match entry.file.read_at(bytes, offset.unwrap_or(entry.offset)) {
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
-            Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => return Ok(-21),
-            Err(_) => return Err(super::Pending("leitura: operação recusada pelo host")),
+        let at = offset.unwrap_or(entry.offset);
+        let consumed = match &entry.content {
+            Content::File(file) => match file.read_at(bytes, at) {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
+                Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => return Ok(-21),
+                Err(_) => return Err(super::Pending("leitura: operação recusada pelo host")),
+            },
+            Content::Proc(_, data) => {
+                let data = data
+                    .as_ref()
+                    .ok_or(super::Pending("procfs: leitura sem snapshot"))?;
+                let from = (at as usize).min(data.len());
+                let n = bytes.len().min(data.len() - from);
+                bytes[..n].copy_from_slice(&data[from..from + n]);
+                n
+            }
         };
         if consumed != 0 && !copy_out(&bytes[..consumed]) {
             return Ok(-14);

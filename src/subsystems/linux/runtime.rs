@@ -1,10 +1,46 @@
 //! Estado Linux observado pelo ART durante a inicialização.
 use super::{Pending, SPACE};
 use crate::platform::memory::copy;
-use std::cell::Cell;
+use std::{
+    cell::Cell,
+    sync::{Mutex, OnceLock},
+};
+
+static PROCESS_NAME: Mutex<[u8; 16]> = Mutex::new([0; 16]);
+static CWD: OnceLock<Vec<u8>> = OnceLock::new();
 
 thread_local! {
     static NAME: Cell<[u8; 16]> = const { Cell::new([0; 16]) };
+}
+
+pub(super) fn set_cwd(value: &str) -> Result<(), Pending> {
+    if !value.starts_with('/') || value.as_bytes().contains(&0) {
+        return Err(Pending("diretório corrente convidado inválido"));
+    }
+    CWD.set([value.as_bytes(), &[0]].concat())
+        .map_err(|_| Pending("diretório corrente já configurado"))
+}
+
+pub(super) fn getcwd(address: usize, size: u64) -> Result<i64, Pending> {
+    let cwd = CWD
+        .get()
+        .ok_or(Pending("diretório corrente fora da sessão Linux"))?;
+    if size == 0 {
+        return Ok(-22);
+    }
+    if size < cwd.len() as u64 {
+        return Ok(-34);
+    }
+    write_result(address, cwd, cwd.len() as i64)
+}
+
+pub(super) fn name() -> Vec<u8> {
+    let value = NAME.get();
+    value.iter().copied().take_while(|&b| b != 0).collect()
+}
+
+pub(super) fn process_name() -> [u8; 16] {
+    *PROCESS_NAME.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub(super) fn set_name(name: &[u8]) {
@@ -12,6 +48,9 @@ pub(super) fn set_name(name: &[u8]) {
     let length = name.len().min(15);
     value[..length].copy_from_slice(&name[..length]);
     NAME.set(value);
+    if crate::platform::process::is_initial_thread() {
+        *PROCESS_NAME.lock().unwrap_or_else(|e| e.into_inner()) = value;
+    }
 }
 
 pub(super) fn thread_name(args: [u64; 6]) -> Result<i64, Pending> {

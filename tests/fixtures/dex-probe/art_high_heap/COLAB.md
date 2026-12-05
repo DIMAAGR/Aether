@@ -4,6 +4,9 @@ Use um runtime CPU Linux x86-64. O checkout, as ferramentas, `out` e a extraçã
 
 O manifesto desta receita tem **227 projetos**. Ele cruza o `master-art` histórico com `android-15.0.0_r1`, omite o Bazel de Darwin e usa os snapshots oficiais de Bionic e i18n em `prebuilts/runtime`, fixado em `8aeb37cca394ce39c1311744c60960cbd466aa77`. Preserva as revisões do ART e do libcore, os três patches e o produto `module_arm64` com 16 KiB. O export completo recebido para a AET-023 registrou **233 projetos**, incluindo Bionic em fonte, e três scripts com digests diferentes desta receita. Os componentes do Bionic executados no Mac continuam sendo os arquivos originais da referência. [Proveniência do export](../../../../tasks/023-dex-interpretado.md#apex-produzida-no-colab) · [Manifesto r1](https://android.googlesource.com/platform/manifest/+/2f91a1ccd8a14ab34358ef141bfb1fc68d200bb4/default.xml) · [Módulo ART r1](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/build/apex/Android.bp)
 
+
+O checkpoint [`recipe.tar`](https://drive.google.com/file/d/1B-ZNfafvyaOjIm8ZsoG-viUFWGgL2uk7/view) preserva a receita que gerou o export de 233 projetos. Para reproduzir esse export, extraia o tar em um diretório próprio. A pasta `colab_export/` guarda os três scripts que diferem da receita atual. Seus SHA-256 coincidem com o inventário do Colab. [Hashes e escopo](../../../../tasks/evidencias/023-art-procfs-threads.txt)
+
 ## Preparação
 
 No Mac, na raiz do repositório, exporte a receita do commit que contém este arquivo.

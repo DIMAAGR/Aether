@@ -99,7 +99,13 @@ pub(crate) unsafe fn publish_fixed_code(
             None,
             &Plan::resolve(Strategy::PRODUCTION)?,
         )?;
-        add_svc(&payload, text, &mut code, tail, None)?;
+        let thread_sites =
+            if hash == "1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5" {
+                Some([0x81098 - offset, 0x810c4 - offset])
+            } else {
+                None
+            };
+        add_svc(&payload, text, &mut code, tail, None, thread_sites)?;
         super::x18::patch(&payload, &mut code, tail, offset, x18)?;
         aux.load(0..capacity, 0, &code.stubs, Protection::ReadExecute)?;
         payload = code.file;

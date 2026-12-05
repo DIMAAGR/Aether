@@ -38,6 +38,7 @@ struct Invocation<'a> {
     argv: &'a [&'a str],
     env: &'a [&'a str],
     stack_pages: usize,
+    cwd: &'a str,
 }
 
 fn initial_stack(
@@ -145,6 +146,7 @@ pub unsafe fn probe(
                 argv: &["aether-entry", arg],
                 env: &[env],
                 stack_pages: 4,
+                cwd: "/",
             },
             out,
         )
@@ -172,6 +174,7 @@ pub unsafe fn measure_original_prefix(
                 argv: &["aether-entry", arg],
                 env: &[env],
                 stack_pages: 4,
+                cwd: "/",
             },
             out,
         )
@@ -209,6 +212,7 @@ pub unsafe fn bootstrap_worker(
                 argv: &["aether-entry", arg],
                 env: &[env],
                 stack_pages: 4,
+                cwd: "/",
             },
             out,
         )
@@ -226,6 +230,7 @@ pub unsafe fn launch_worker(
     resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
     argv: &[&str],
     env: &[&str],
+    cwd: &str,
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
     if argv.is_empty() {
@@ -244,6 +249,7 @@ pub unsafe fn launch_worker(
                 argv,
                 env,
                 stack_pages: 64,
+                cwd,
             },
             out,
         )
@@ -268,6 +274,7 @@ unsafe fn probe_impl(
             | "25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47" // dalvikvm64
             | "fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de" // ART reference component probe
             | "c491ab3ce1653ef53cc380be1035bb25954c84bd552aef42a52f5d277e152df5" // ART CPU clock contract probe
+            | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
         )
     }) {
         return Err("PIE fora da prova de bootstrap".into());
@@ -368,7 +375,11 @@ unsafe fn probe_impl(
     if let Profile::LinuxWorker { trace, .. } = profile {
         use crate::subsystems::linux::{ImagePage, ImagePurpose};
         let mut pages = Vec::new();
-        for (image, base) in [(&main, app.base()), (&interp, ld.base())] {
+        for (image, base, path) in [
+            (&main, app.base(), invocation.argv[0]),
+            (&interp, ld.base(), name),
+        ] {
+            let path: std::sync::Arc<str> = path.into();
             let relro = image.relro.map(|r| r.page_range());
             for segment in &image.segments {
                 let (start, end) = segment.page_range();
@@ -383,10 +394,17 @@ unsafe fn probe_impl(
                     } else {
                         ImagePurpose::ReadOnly
                     };
+                    let bss = flags.write && offset >= segment.vaddr() + segment.filesz();
                     pages.push(ImagePage {
                         address: base + offset as usize,
                         purpose,
-                        bss: flags.write && offset >= segment.vaddr() + segment.filesz(),
+                        bss,
+                        image: (!bss && path.starts_with('/')).then(|| {
+                            (
+                                path.clone(),
+                                segment.offset() / PAGE_SIZE * PAGE_SIZE + offset - start,
+                            )
+                        }),
                     });
                 }
             }
@@ -396,6 +414,7 @@ unsafe fn probe_impl(
             address: stack.base() + index * page,
             purpose: ImagePurpose::Stack,
             bss: false,
+            image: None,
         }));
         pages.sort_unstable_by_key(|p| p.address);
         writeln!(out, "processo: base do intérprete {:#x}", ld.base())?;
@@ -405,13 +424,14 @@ unsafe fn probe_impl(
             crate::platform::thread_pointer::in_session(|| {
                 crate::subsystems::linux::prepare_signals();
                 crate::subsystems::linux::set_guest_name(invocation.argv[0]);
+                crate::subsystems::linux::set_guest_cwd(invocation.cwd)?;
                 if is_art {
                     crate::subsystems::linux::check_art_address_space();
                 }
                 crate::subsystems::linux::set_trace(trace);
                 // SAFETY: PT_LOAD e pilha publicados, fora guardas e stubs.
                 // Não há saída que libere as reservas depois da publicação.
-                unsafe { crate::subsystems::linux::publish_image(pages)? };
+                unsafe { crate::subsystems::linux::publish_image(pages, sp)? };
                 crate::platform::thread_pointer::reset_x18();
                 bionic_worker_boundary(entry);
                 crate::subsystems::linux::start_bootstrap_timer();

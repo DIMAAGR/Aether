@@ -183,12 +183,43 @@ def attempt():
     print(json.dumps(cases))
 
 
+def compare_dex_probe():
+    reference = ART / "reference"
+    return_lines = {"dex: 42", "exception: NumberFormatException"}
+    fault = "java.lang.IllegalStateException: aether-dex-probe"
+    for case in ("return", "throw"):
+        expected = (reference / f"{case}.status").read_text().strip()
+        status = (OUT / f"aether-{case}.status").read_text().strip()
+        stdout = (OUT / f"aether-{case}.stdout").read_text().splitlines()
+        stderr = (OUT / f"aether-{case}.stderr").read_text().splitlines()
+        require(status == expected and f"linux: exit_group={status}" in stderr,
+                f"{case}: saída do convidado diverge do Android: {status} / {expected}")
+        observed_stdout = [line for line in stdout if line.startswith(("dex:", "exception:"))]
+        require(observed_stdout == (reference / f"{case}.stdout").read_text().splitlines(),
+                f"{case}: saída Java diverge do Android")
+        if case == "return":
+            require(set(observed_stdout) == return_lines, "retorno DEX ausente")
+        else:
+            android_stderr = (reference / "throw.stderr").read_text().splitlines()
+            frame = "at DexProbe.main(DexProbe.java:15)"
+            require(any(line.endswith(fault) for line in android_stderr)
+                    and any(line.endswith(fault) for line in stderr)
+                    and any(line.strip() == frame for line in android_stderr)
+                    and any(line.strip() == frame for line in stderr),
+                    "throw: exceção ou frame DEX diverge do Android")
+        print(f"DexProbe {case}: equivalente ao Android, exit_group={status}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
     parser.add_argument("--debugfs", default="debugfs")
     parser.add_argument("--run", action="store_true", help="executa as quatro fixtures e grava os status")
+    parser.add_argument("--compare", action="store_true",
+                        help="compara retorno e exceção com art-reference.sh")
     args = parser.parse_args()
+    if args.compare and not args.run:
+        parser.error("--compare requer --run")
     debugfs = shutil.which(args.debugfs)
     require(debugfs, "debugfs (e2fsprogs) indisponível")
     sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
@@ -217,7 +248,12 @@ def main():
         require(symlinks == sorted(reported("symlinks.txt").decode().splitlines()), "aliases divergentes")
         recipe = checksums(reported("inputs.sha256"))
         differences = [name for name, digest in recipe.items() if sha((RECIPE / name).read_bytes()) != digest]
-        require(not any(name.endswith(".patch") for name in differences), "série de patches divergente")
+        recovered = {}
+        for name in differences:
+            original = RECIPE / "colab_export" / name
+            require(original.is_file() and sha(original.read_bytes()) == recipe[name],
+                    f"insumo do Colab divergente ou ausente: {name}")
+            recovered[name] = recipe[name]
         runtime = (payload / "lib64/libart.so").read_bytes()
         arena_exports = subprocess.check_output(
             [llvm / "llvm-nm", "-D", "--defined-only", payload / "lib64/libartbase.so"], text=True
@@ -238,7 +274,8 @@ def main():
         changes = prepare(payload, hashes, elf)
     report = {
         "export": EXPORT, "projetos": project_count, "pins": PINS,
-        "insumos_com_hash_diferente": differences, "arquivos_payload": len(hashes),
+        "insumos_com_hash_diferente": differences, "scripts_colab_verificados": recovered,
+        "arquivos_payload": len(hashes),
         "aliases": symlinks, "elf": elf, "substituicoes": changes,
     }
     path = OUT / "auditoria-local.json"
@@ -246,6 +283,8 @@ def main():
     print(path)
     if args.run:
         attempt()
+        if args.compare:
+            compare_dex_probe()
 
 
 if __name__ == "__main__":

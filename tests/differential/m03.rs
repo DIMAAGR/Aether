@@ -6,6 +6,7 @@ use std::{fs, process::ExitCode};
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
 const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
 const ART_REFERENCE_ENTRY: &str = "/data/local/tmp/aether-diff/art-reference-probe";
+const PROCFS_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-probe";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
@@ -97,6 +98,15 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 &[][..],
             )
         }
+        "procfs" if args.is_empty() => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            (
+                PROCFS_ENTRY,
+                root.join("tests/fixtures/procfs/build/procfs-probe"),
+                &[PROCFS_ENTRY][..],
+                &[][..],
+            )
+        }
         "art-clock" if args.is_empty() => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             (
@@ -124,7 +134,16 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
     };
     // SAFETY: a sessão usa o filho exclusivo da suíte e os hashes do PIE e
     // do linker são verificados no Gate In do runner.
-    unsafe { process::launch_worker(&bytes, resolve, argv, env, &mut std::io::stdout().lock()) }
+    unsafe {
+        process::launch_worker(
+            &bytes,
+            resolve,
+            argv,
+            env,
+            super::DEVICE_DIR,
+            &mut std::io::stdout().lock(),
+        )
+    }
 }
 
 pub(super) fn child(args: &[String]) -> ExitCode {

@@ -60,3 +60,5 @@ python3 tests/differential/art-syscalls.py \
 ```
 
 A origem por PC localiza o ponto de entrada no kernel. Atribuir uma função chamadora do ART exige uma pilha correlacionada ou inspeção de um caminho de fonte. O ambiente observado usa CMC, interpretação e as disposições de sinais necessárias ao DEX Probe. O resultado no macOS e as diferenças por contrato estão no escopo das provas da AET-023. [Escopo ART](../docs/research/art.md)
+
+A AET-023 validou diferencialmente a visão de `stat` e `maps` e a criação de threads do Bionic com TLS, futex e join. O encerramento do DEX confirma a entrega de SIGQUIT ao Signal Catcher e a desmontagem de pilha das threads destacadas. A fixture de memória revelou leituras adicionais de `status` e `smaps_rollup`. [Execução e limites](023-dex-interpretado.md#dex-real-com-procfs-e-threads)

@@ -2,7 +2,9 @@
 mod common;
 
 use aether::execution::abi::{Invocation, MixedIntegers};
-use std::cell::Cell;
+use std::{cell::Cell, sync::Mutex};
+
+static LOADER: Mutex<()> = Mutex::new(());
 
 thread_local! { static CALLBACK: Cell<Option<i64>> = const { Cell::new(None) }; }
 
@@ -12,6 +14,9 @@ extern "C" fn subtract_one(value: i64) -> i64 {
 }
 
 fn invoke(symbol: &str, params: MixedIntegers) -> i64 {
+    // A liberação consulta a lacuna pelo endereço. Outra chamada concorrente
+    // no mesmo processo pode reutilizá-la depois do munmap.
+    let _loader = LOADER.lock().unwrap();
     let mut report = Vec::new();
     let result = aether::runner::call(
         &common::artifact("elf-abi/build/libaether_abi.so"),

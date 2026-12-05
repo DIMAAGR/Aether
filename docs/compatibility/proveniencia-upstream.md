@@ -32,7 +32,7 @@ O [lock de fontes](../../tests/fixtures/dex-probe/art_high_heap/sources.lock) fi
 
 Os patches introduzidos em `74002ec` estão junto ao [build](../../tests/fixtures/dex-probe/art_high_heap/README.md). `0001-reference-layout.patch` muda o codec de referências, `0002-owned-arena.patch` define a propriedade da reserva e `0003-interpreted-profile.patch` seleciona o recorte interpretado. Os hashes dos patches estão na evidência desta tarefa. A compilação de sintaxe inclui unidades do runtime. O componente ELF comprova a arena e o codec em execução. [Evidência AET-063](../../tasks/evidencias/063-proveniencia.txt)
 
-A identidade da APEX experimental será registrada quando houver o arquivo produzido, o `repo manifest -r` da sessão, o hash dos três patches, os avisos do pacote e a auditoria dos ELF do mesmo payload. A receita r1 já distingue a fonte do ART dos snapshots oficiais de build em `prebuilts/runtime` `8aeb37c`. A admissão segue os critérios da AET-023. [Receita do Colab](../../tests/fixtures/dex-probe/art_high_heap/COLAB.md) · [Prova DEX](../../tasks/023-dex-interpretado.md)
+A APEX experimental de 233 projetos tem SHA-256 `b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943`. O manifesto resolvido, assinatura, árvore AVB, patches e ELFs foram auditados. Os três scripts que diferem da receita atual foram recuperados do checkpoint do Drive, com hashes iguais ao relatório do export. [Auditoria da APEX](../../tasks/evidencias/023-art-high-heap-apex.txt) · [Receita exata](../../tasks/evidencias/023-art-procfs-threads.txt)
 
 ## Rust e ferramentas
 
