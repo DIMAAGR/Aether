@@ -494,6 +494,8 @@ Aether currently uses:
 
 Process isolation alone is not a complete security sandbox.
 
+On macOS 27.0, the experimental ad hoc App Sandbox bundle ran the Native Probe from its own resources and denied the worker access to an identical copy outside the bundle. With Hardened Runtime enabled, macOS denied execution at the ELF entry point even after the page became read-execute. [Runner signing and isolation results](tasks/037-perfil-runner-macos.md)
+
 Filesystem, network, IPC, application permissions and third-party APK admission require further implementation and validation.
 
 > [!CAUTION]

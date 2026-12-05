@@ -49,6 +49,8 @@ A [viabilidade](../research/viabilidade.md) reúne evidências externas e hipót
 
 **Revisão.** Separar o binário quando entitlements, assinatura ou isolamento de acesso exigirem políticas diferentes. Considerar daemon se testes de serviços reais mostrarem estado compartilhado ou persistência além da vida da CLI.
 
+A prova ad hoc confirmou que o modo em processo filho funciona em um bundle com App Sandbox para fixtures dos próprios recursos. Hardened Runtime impediu a execução do mesmo ELF na primeira instrução. A escolha de empacotamento para distribuição segue em aberto. [AET-037](../../tasks/037-perfil-runner-macos.md)
+
 ## ADR 004 — Começar por uma função ELF Android ARM64
 
 **Estado** — Aprovado para o objetivo da primeira prova. A estratégia de carregamento permanece dependente de prova de conceito.

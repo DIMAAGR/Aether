@@ -35,6 +35,8 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `tests/differential/host/arm64-bench.sh` compara o mesmo código ARM64 carregado como ELF Android e Mach-O no mesmo Mac. O benchmark roda sem dispositivo Android e grava o relatório em `target/bench/arm64/resultado.json`. [AET-042](../../tasks/042-bench-arm64.md)
 
+`python3 tests/differential/host/runner_profile.py` executa o Native Probe e a fixture de trap em cópias ad hoc da CLI. Compara App Sandbox e Hardened Runtime no host sem usar a referência Android. [AET-037](../../tasks/037-perfil-runner-macos.md)
+
 ## Classificações
 
 | Classificação | Significado |

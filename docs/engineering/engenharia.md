@@ -17,7 +17,7 @@
 
 ## Segurança e recursos
 
-Tratar APKs, ELF, código executado e mensagens do runner como entradas potencialmente hostis. Na primeira prova, a execução fica restrita a artefatos próprios e controlados. O processo filho contém falhas como sinais e encerramentos anormais. Restrições de arquivos, rede, descritores e dispositivos exigem mecanismos do hospedeiro. O candidato a investigar no macOS é a configuração do runner com App Sandbox e entitlements mínimos, considerando o modo de assinatura e memória executável. [App Sandbox e arquivos](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox) · [JIT no Apple Silicon](https://developer.apple.com/documentation/apple-silicon/porting-just-in-time-compilers-to-apple-silicon)
+Tratar APKs, ELF, código executado e mensagens do runner como entradas potencialmente hostis. Na primeira prova, a execução fica restrita a artefatos próprios e controlados. O processo filho contém falhas como sinais e encerramentos anormais. Restrições de arquivos, rede, descritores e dispositivos exigem mecanismos do hospedeiro. No macOS, um bundle ad hoc com App Sandbox permitiu executar o Native Probe de seus recursos e negou a abertura de uma cópia externa pelo worker. O teste de acesso a recursos pelo código convidado segue na AET-038. [Perfil do runner e memória executável](../../tasks/037-perfil-runner-macos.md) · [App Sandbox e arquivos](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)
 
 | Fronteira | Invariante e verificação |
 | --- | --- |

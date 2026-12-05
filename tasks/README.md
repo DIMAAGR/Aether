@@ -85,7 +85,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Planejada | [AET-003](003-validacao-cli.md) |
+| AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Planejada | [AET-037](037-perfil-runner-macos.md) |
 | AET-039 | [Validar identidade e isolamento entre duas sessões](039-identidade-e-isolamento-ipc.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-038](038-isolamento-arquivos-e-rede.md) |
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |

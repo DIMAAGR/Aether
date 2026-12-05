@@ -1,0 +1,223 @@
+ProductName:		macOS
+ProductVersion:		27.0
+BuildVersion:		26A428
+System Integrity Protection status: enabled.
+rustc 1.100.1 (20ddd0171 2026-11-25)
+Apple clang version 21.0.0 (clang-2100.3.34.2)
+Target: arm64-apple-darwin27.0.0
+Thread model: posix
+InstalledDir: /Library/Developer/CommandLineTools/usr/bin
+b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20  libprobe.so
+bb125e4c6f0e96f5b44e538abce60470a6e3a3ad405561d6292211ae54e800b8  libprobe_control.so
+cc9e37d908297713649098d02bd8c30c5f7086dcc3e709a56f3bb0a3ab235517  libaether_fixture.so
+72c7dca9193a5d6b8510e9b198f7582941a17ad4a5249aa505ea863e22aef149  libaether_fault.so
+6ff50dd400135a979f1b43f7c17279bfab2d28c52a2f100cc84a570b126b93ba  libaether_fixture_4k.so
+    Finished `release` profile [optimized] target(s) in 0.20s
+
+Ad hoc padrão — assinatura
+Executable=<tmp>/aether-plain
+Identifier=aether
+Format=Mach-O thin (arm64)
+CodeDirectory v=20400 size=6760 flags=0x20002(adhoc,linker-signed) hashes=208+0 location=embedded
+Signature=adhoc
+Info.plist=not bound
+TeamIdentifier=not set
+Sealed Resources=none
+Internal requirements=none
+Entitlements: {}
+
+Ad hoc padrão, ELF do lado de fora — status 0
+arquivo: <tmp>/libprobe.so (1960 bytes)
+sha256: b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20
+ELF: ELF64 AArch64 ET_DYN, SONAME libprobe.so
+PT_LOAD 0x00000..0x0025a r-- offset 0x0 align 0x4000
+PT_LOAD 0x0425c..0x04264 r-x offset 0x25c align 0x4000
+PT_LOAD 0x08268..0x082f8 rw- offset 0x268 align 0x4000
+símbolo: aether_probe em 0x425c (8 bytes)
+assinatura: int32_t aether_probe(void)
+mapeamento: 49152 bytes em 0x104dd4000
+  +0x00000..+0x04000 r--
+  +0x04000..+0x08000 r-x
+  +0x08000..+0x0c000 rw-
+W^X: nenhuma região gravável e executável
+pilha: rw-
+chamada: aether_probe()
+retorno: 42
+mapeamentos liberados: 49152 bytes, nenhuma região restante no intervalo
+filho 49898: saída 0
+
+Ad hoc padrão, trap da fixture — status 5
+arquivo: <tmp>/libaether_fault.so (1968 bytes)
+sha256: 72c7dca9193a5d6b8510e9b198f7582941a17ad4a5249aa505ea863e22aef149
+ELF: ELF64 AArch64 ET_DYN, SONAME libaether_fault.so
+PT_LOAD 0x00000..0x00268 r-- offset 0x0 align 0x4000
+PT_LOAD 0x04268..0x0426c r-x offset 0x268 align 0x4000
+PT_LOAD 0x08270..0x08300 rw- offset 0x270 align 0x4000
+símbolo: aether_fixture_trap em 0x4268 (4 bytes)
+assinatura: int64_t aether_fixture_trap(void)
+mapeamento: 49152 bytes em 0x100300000
+  +0x00000..+0x04000 r--
+  +0x04000..+0x08000 r-x
+  +0x08000..+0x0c000 rw-
+W^X: nenhuma região gravável e executável
+pilha: rw-
+chamada: aether_fixture_trap()
+filho 49900: encerrado por SIGTRAP (5)
+erro: execução: o processo filho foi encerrado por SIGTRAP
+
+Hardened Runtime — assinatura
+Executable=<tmp>/aether-hardened
+Identifier=dev.aether.aet037.hardened
+Format=Mach-O thin (arm64)
+CodeDirectory v=20500 size=1851 flags=0x10002(adhoc,runtime) hashes=52+2 location=embedded
+Signature=adhoc
+Info.plist=not bound
+TeamIdentifier=not set
+Runtime Version=27.0.0
+Sealed Resources=none
+Internal requirements count=0 size=12
+Total signatures=1
+Chosen signature=1
+Entitlements: {}
+
+Hardened Runtime, entrada no ELF — status 5
+arquivo: <tmp>/libprobe.so (1960 bytes)
+sha256: b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20
+ELF: ELF64 AArch64 ET_DYN, SONAME libprobe.so
+PT_LOAD 0x00000..0x0025a r-- offset 0x0 align 0x4000
+PT_LOAD 0x0425c..0x04264 r-x offset 0x25c align 0x4000
+PT_LOAD 0x08268..0x082f8 rw- offset 0x268 align 0x4000
+símbolo: aether_probe em 0x425c (8 bytes)
+assinatura: int32_t aether_probe(void)
+mapeamento: 49152 bytes em 0x100c58000
+  +0x00000..+0x04000 r--
+  +0x04000..+0x08000 r-x
+  +0x08000..+0x0c000 rw-
+W^X: nenhuma região gravável e executável
+pilha: rw-
+chamada: aether_probe()
+filho 49906: encerrado por SIGKILL (9)
+erro: execução: o processo filho foi encerrado por SIGKILL
+
+App Sandbox, CLI avulsa — assinatura
+Executable=<tmp>/aether-bare-sandbox
+Identifier=dev.aether.aet037.sandbox
+Format=Mach-O thin (arm64)
+CodeDirectory v=20400 size=2002 flags=0x2(adhoc) hashes=52+7 location=embedded
+Signature=adhoc
+Info.plist=not bound
+TeamIdentifier=not set
+Sealed Resources=none
+Internal requirements count=0 size=12
+Total signatures=1
+Chosen signature=1
+Entitlements: {'com.apple.security.app-sandbox': True}
+
+App Sandbox, CLI avulsa antes do comando — status -5
+
+sandbox — assinatura
+Executable=<tmp>/sandbox/AetherRunnerProbe.app/Contents/MacOS/aether-runner-probe
+Identifier=dev.aether.aet037.resources-sandbox
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20400 size=2012 flags=0x2(adhoc) hashes=52+7 location=embedded
+Signature=adhoc
+Info.plist entries=5
+TeamIdentifier=not set
+Sealed Resources version=2 rules=13 files=2
+Internal requirements count=0 size=12
+Total signatures=1
+Chosen signature=1
+Entitlements: {'com.apple.security.app-sandbox': True}
+
+sandbox, ELF fora do bundle — status 3
+filho 49917: saída 3
+erro: leitura: Operation not permitted (os error 1)
+
+sandbox, ELF em Resources — status 0
+arquivo: <tmp>/sandbox/AetherRunnerProbe.app/Contents/Resources/libprobe.so (1960 bytes)
+sha256: b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20
+ELF: ELF64 AArch64 ET_DYN, SONAME libprobe.so
+PT_LOAD 0x00000..0x0025a r-- offset 0x0 align 0x4000
+PT_LOAD 0x0425c..0x04264 r-x offset 0x25c align 0x4000
+PT_LOAD 0x08268..0x082f8 rw- offset 0x268 align 0x4000
+símbolo: aether_probe em 0x425c (8 bytes)
+assinatura: int32_t aether_probe(void)
+mapeamento: 49152 bytes em 0x1047f4000
+  +0x00000..+0x04000 r--
+  +0x04000..+0x08000 r-x
+  +0x08000..+0x0c000 rw-
+W^X: nenhuma região gravável e executável
+pilha: rw-
+chamada: aether_probe()
+retorno: 42
+mapeamentos liberados: 49152 bytes, nenhuma região restante no intervalo
+filho 49919: saída 0
+
+sandbox, trap da fixture em Resources — status 5
+arquivo: <tmp>/sandbox/AetherRunnerProbe.app/Contents/Resources/libaether_fault.so (1968 bytes)
+sha256: 72c7dca9193a5d6b8510e9b198f7582941a17ad4a5249aa505ea863e22aef149
+ELF: ELF64 AArch64 ET_DYN, SONAME libaether_fault.so
+PT_LOAD 0x00000..0x00268 r-- offset 0x0 align 0x4000
+PT_LOAD 0x04268..0x0426c r-x offset 0x268 align 0x4000
+PT_LOAD 0x08270..0x08300 rw- offset 0x270 align 0x4000
+símbolo: aether_fixture_trap em 0x4268 (4 bytes)
+assinatura: int64_t aether_fixture_trap(void)
+mapeamento: 49152 bytes em 0x104ae4000
+  +0x00000..+0x04000 r--
+  +0x04000..+0x08000 r-x
+  +0x08000..+0x0c000 rw-
+W^X: nenhuma região gravável e executável
+pilha: rw-
+chamada: aether_fixture_trap()
+filho 49921: encerrado por SIGTRAP (5)
+erro: execução: o processo filho foi encerrado por SIGTRAP
+
+sandbox-runtime — assinatura
+Executable=<tmp>/sandbox-runtime/AetherRunnerProbe.app/Contents/MacOS/aether-runner-probe
+Identifier=dev.aether.aet037.resources-sandbox-runtime
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20500 size=2028 flags=0x10002(adhoc,runtime) hashes=52+7 location=embedded
+Signature=adhoc
+Info.plist entries=5
+TeamIdentifier=not set
+Runtime Version=27.0.0
+Sealed Resources version=2 rules=13 files=2
+Internal requirements count=0 size=12
+Total signatures=1
+Chosen signature=1
+Entitlements: {'com.apple.security.app-sandbox': True}
+
+sandbox-runtime, ELF fora do bundle — status 3
+filho 49927: saída 3
+erro: leitura: Operation not permitted (os error 1)
+
+sandbox-runtime, ELF em Resources — status 5
+arquivo: <tmp>/sandbox-runtime/AetherRunnerProbe.app/Contents/Resources/libprobe.so (1960 bytes)
+sha256: b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20
+ELF: ELF64 AArch64 ET_DYN, SONAME libprobe.so
+PT_LOAD 0x00000..0x0025a r-- offset 0x0 align 0x4000
+PT_LOAD 0x0425c..0x04264 r-x offset 0x25c align 0x4000
+PT_LOAD 0x08268..0x082f8 rw- offset 0x268 align 0x4000
+símbolo: aether_probe em 0x425c (8 bytes)
+assinatura: int32_t aether_probe(void)
+mapeamento: 49152 bytes em 0x100bc4000
+  +0x00000..+0x04000 r--
+  +0x04000..+0x08000 r-x
+  +0x08000..+0x0c000 rw-
+W^X: nenhuma região gravável e executável
+pilha: rw-
+chamada: aether_probe()
+filho 49929: encerrado por SIGKILL (9)
+erro: execução: o processo filho foi encerrado por SIGKILL
+
+Diagnósticos macOS correlacionados com a execução acima
+Campos selecionados dos relatórios .ips de DiagnosticReports
+dev.aether.aet037.hardened (PID 49906)
+  SIGKILL (Code Signature Invalid) | CODESIGNING 2 | Invalid Page
+  PC 0x100c5c25c = base ELF + endereço virtual de aether_probe
+dev.aether.aet037.resources-sandbox-runtime (PID 49929)
+  SIGKILL (Code Signature Invalid) | CODESIGNING 2 | Invalid Page
+  PC 0x100bc825c = base ELF + endereço virtual de aether_probe
+dev.aether.aet037.sandbox (PID 49911)
+  SIGTRAP | SIGNAL 5 | Trace/BPT trap: 5
+  Primeiro frame _libsecinit_appsandbox.cold.6

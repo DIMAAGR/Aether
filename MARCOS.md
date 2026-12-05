@@ -117,7 +117,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-084](tasks/084-inventario-adb-flutter.md) · Inventariar o protocolo ADB e os comandos usados pelo flutter run | Planejada | — |
-| [AET-046](tasks/046-logs-reset-e-estados.md) · Expor logs, reset e estado da sessão pela CLI | Planejada | [AET-030](tasks/030-inicializacao-sessao.md), [AET-037](tasks/037-perfil-runner-macos.md) |
+| [AET-046](tasks/046-logs-reset-e-estados.md) · Expor logs, reset e estado da sessão pela CLI | Planejada | [AET-030](tasks/030-inicializacao-sessao.md) |
 | [AET-047](tasks/047-descoberta-adb.md) · Provar descoberta ADB e autorização | Condicional | [AET-039](tasks/039-identidade-e-isolamento-ipc.md), [AET-046](tasks/046-logs-reset-e-estados.md), [AET-083](tasks/083-politica-de-modos.md), [AET-084](tasks/084-inventario-adb-flutter.md) |
 | [AET-085](tasks/085-comandos-de-shell.md) · Atender aos comandos de shell exigidos pelas ferramentas | Condicional | [AET-084](tasks/084-inventario-adb-flutter.md), [AET-047](tasks/047-descoberta-adb.md), [AET-031](tasks/031-activity-headless.md) |
 | [AET-048](tasks/048-instalacao-adb.md) · Instalar e iniciar a fixture por ADB | Condicional | [AET-033](tasks/033-entrada-e-foco.md), [AET-047](tasks/047-descoberta-adb.md), [AET-082](tasks/082-ambientes-de-execucao.md), [AET-085](tasks/085-comandos-de-shell.md) |

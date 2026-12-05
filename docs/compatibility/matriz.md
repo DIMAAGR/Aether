@@ -29,6 +29,7 @@ A matriz registra capacidades por revisão do Aether, backend e fixture. Os esta
 | PLAT · Integração com o macOS | macOS ARM64, Aether.app | Tipos `.apk` e `.aet` no Launch Services | Confirmação de instalação, `.aet` como pacote, duplo clique e launcher opcional | Planejado. [AET-077](../../tasks/077-tipos-e-instalador-macos.md) |
 | ENV · Ambientes e automação headless | macOS ARM64, CLI e runner de CI | — | Ambientes descartáveis sem resíduos, reutilizáveis isolados e testes Flutter com status estável | Planejado. [AET-082](../../tasks/082-ambientes-de-execucao.md) · [AET-089](../../tasks/089-testes-flutter-e-ci.md) |
 | SEC · APKs de terceiros | macOS ARM64, runner distribuído a validar | Admissão de artefatos sujeita ao perfil | Identidade e negação efetiva de acesso a recursos | Fora do recorte inicial |
+| SEC, PLAT · App Sandbox do runner | macOS 27.0 ARM64, ad hoc em bundle, SIP ativo | Native Probe ELF ARM64 de 16 KiB lido dos recursos do bundle | Retorno 42 e liberação com App Sandbox, `EPERM` na abertura externa pelo filho. Hardened Runtime negou execução ao primeiro fetch. | Verificada para a fixture própria. Acessos do convidado e perfil distribuído aguardam prova. [AET-037](../../tasks/037-perfil-runner-macos.md) |
 | BIN, LNX, HW · Porte Windows | Arquitetura e ABI por definir | A definir | A definir | Adiado |
 
 Para cada resultado novo, registrar separadamente:
