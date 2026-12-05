@@ -60,6 +60,7 @@ if [ "$selected" = memory ] || [ "$selected" = references ]; then
     dex="$guest/m03-$selected.dex"
     adb push "$work/classes.dex" "$dex"
     check_hash "$work/classes.dex" "$dex"
+    cp "$work/classes.dex" "$output/$selected.dex"
     adb shell "sha256sum '$dalvikvm' /apex/com.android.art/lib64/libart.so '$dex'" \
         > "$output/$selected.sha256"
     head -2 "$output/$selected.sha256" | while read -r digest path; do

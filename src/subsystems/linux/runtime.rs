@@ -62,6 +62,30 @@ pub(super) fn uname(address: usize) -> Result<i64, Pending> {
     write_result(address, &encoded, 0)
 }
 
+pub(super) fn getrlimit(resource: u64, address: usize) -> Result<i64, Pending> {
+    const RLIMIT_STACK: u64 = 3;
+    if resource != RLIMIT_STACK {
+        return Err(Pending("getrlimit: recurso ainda não representado"));
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let size = space
+        .initial_stack_size()
+        .ok_or(Pending("getrlimit: pilha inicial não publicada"))?;
+    let mut encoded = [0u8; 16];
+    // A reserva inicial tem capacidade fixa, sem crescimento além das guardas.
+    encoded[..8].copy_from_slice(&size.to_le_bytes());
+    encoded[8..].copy_from_slice(&size.to_le_bytes());
+    if !space.accessible(address, encoded.len(), true)? {
+        return Ok(-14);
+    }
+    // SAFETY: a saída rlimit64 pertence ao convidado e continua RW sob o lock.
+    Ok(if unsafe { copy::write(address, &encoded) } {
+        0
+    } else {
+        -14
+    })
+}
+
 fn write_result(address: usize, data: &[u8], result: i64) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, data.len(), true)? {

@@ -118,6 +118,9 @@ fn x18_sites(hash: &str) -> &'static [(usize, u32)] {
         "a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e" => {
             &[(0x810fd4, 0xa9094c12)]
         }
+        "ed263281cf9b0aad51e6d974aa15bfc2cbb9fce08e9e87d2def02a5e21b55a69" => {
+            &[(0x7f2684, 0xa9094c12)]
+        }
         "9117a6d788900dba55f5ad5a87c16da0a11da58e27d20522f7dce248c3c62099"
         | "c048d3970cf411bd1fb53b3f8032711f766689400052b581e32e841766ad749a" => {
             &[(0x5fcac, 0xa9094c12)]

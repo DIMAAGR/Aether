@@ -27,7 +27,18 @@ const ART_ENV: &[&str] = &[
 fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Error>> {
     let root = root();
     let artifacts = root.join("target/differential");
-    let art = artifacts.join("art/files");
+    let high_heap = profile == "dex-high-heap";
+    let (dex, class) = match (profile, args) {
+        ("dex-high-heap", [argument]) if argument == "references" => (
+            "/data/local/tmp/aether-diff/m03-references.dex",
+            "HighHeapDexProbe",
+        ),
+        ("dex-high-heap", [argument]) if argument == "memory" => (
+            "/data/local/tmp/aether-diff/m03-memory.dex",
+            "ArtMemoryProbe",
+        ),
+        _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
+    };
     let mut art_argv = vec![
         ART_ENTRY,
         "-Xint",
@@ -38,13 +49,19 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
         "-Xuse-stderr-logger",
         "-verbose:gc,image,heap",
         "-cp",
-        "/data/local/tmp/aether-diff/m03-probe.dex",
-        "DexProbe",
+        dex,
+        class,
     ];
-    match args {
-        [] => {}
-        [argument] if argument == "throw" => art_argv.push("throw"),
-        _ => return Err("argumento fora da prova".into()),
+    if matches!(profile, "dex" | "dex-high-heap") {
+        match args {
+            [] => {}
+            [argument] if argument == "throw" => art_argv.push("throw"),
+            [argument] if high_heap && matches!(argument.as_str(), "references" | "memory") => {}
+            _ => return Err("argumento fora da prova".into()),
+        }
+        if high_heap {
+            art_argv.splice(1..1, ["-Xgc:SS", "-Xms16m", "-Xmx256m"]);
+        }
     }
     let (entry, path, argv, env) = match profile {
         "namespace" if args.is_empty() => {
@@ -57,8 +74,13 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 &[][..],
             )
         }
-        "dex" => {
-            bionic_resources::publish_snapshot(&art)?;
+        "dex" | "dex-high-heap" => {
+            let snapshot = if high_heap {
+                "art/high-heap-apex/files"
+            } else {
+                "art/files"
+            };
+            bionic_resources::publish_snapshot(&artifacts.join(snapshot))?;
             (
                 ART_ENTRY,
                 artifacts.join("art/upstream/dalvikvm64"),
@@ -91,7 +113,7 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
     bionic_resources::publish_executable(&path, entry)?;
     let resolve = |name: &str| {
         if name == process::BIONIC_INTERP {
-            let file = if profile == "dex" {
+            let file = if matches!(profile, "dex" | "dex-high-heap") {
                 "art/upstream/linker64"
             } else {
                 "bionic/linker64"

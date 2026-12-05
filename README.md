@@ -106,7 +106,7 @@ Performance advantages over existing Android solutions will only be claimed when
 | Original ART startup | 🟡 Reached heap creation on Apple Silicon |
 | High-address heap arena | ✅ Verified in an isolated ARM64 fixture with SIP enabled and ad hoc signing |
 | ART high-address references | 🟡 The same pinned-source component ELF passed on macOS via original Bionic and on the Android reference |
-| DEX execution | ⛔ Verified on the Android reference. DEX on macOS awaits a complete build of the high-heap ART APEX. |
+| DEX execution | ⛔ Verified on the Android reference. The high-heap ART APEX constructs its heap on macOS with the standard loader. DEX startup is blocked while Bionic discovers the initial stack through procfs. |
 | JNI integration | 📋 Planned |
 | Android Framework | 📋 Planned |
 | Graphics and input | 📋 Planned |
@@ -386,7 +386,7 @@ tests/verify.sh --android
 
 M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](tasks/012-bionic-e-linker.md#resultado-do-m02)
 
-M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. An isolated fixture established the CPU and memory baseline for a 4 GiB high-address window. The next proof compiled ART reference and arena code from the pinned revision into an Android ELF. It returned 42 in Aether with original Bionic and on the Android reference. On Colab, the first source sync completed and Soong exposed a conflict in the Runtime SDK export. The corrected build recipe follows Mainline's use of the pinned Runtime prebuilts and reuses the existing checkout. The corrected graph and the complete high-heap ART APEX await validation. [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md)
+M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. The isolated ART reference and arena fixture returned 42 on both platforms. The Colab APEX passed local integrity and ELF checks. The macOS runner used the standard loader, original Bionic and the experimental ART to construct an image-free SemiSpace heap at high addresses. The next startup blocker is Bionic's read of `/proc/self/stat` to discover the initial stack. Java execution and collector behavior on macOS are still pending. [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md)
 
 The native regression suite passed 131 conventional tests and all 72 expected differential classifications, including 61 equivalent outcomes and 11 of 11 security checks. [Conventional results](tests/differential/resultados/m03-correctness.json) · [Differential results](tests/differential/resultados/m03-native-android15-16k.json)
 

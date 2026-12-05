@@ -131,6 +131,7 @@ pub(super) fn detach() {
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 const SA_SIGINFO: u64 = 4;
+const SA_UNSUPPORTED: u64 = 0x400;
 const SA_EXPOSE_TAGBITS: u64 = 0x800;
 const SA_ONSTACK: u64 = 0x08000000;
 const SA_RESTART: u64 = 0x10000000;
@@ -289,7 +290,8 @@ pub(super) fn sigaction(args: [u64; 6]) -> Result<i64, Pending> {
         }
         let action = Action {
             handler: u64::from_le_bytes(data[0..8].try_into().unwrap()),
-            flags: u64::from_le_bytes(data[8..16].try_into().unwrap()),
+            // Linux usa o bit na consulta de suporte e o limpa no readback.
+            flags: u64::from_le_bytes(data[8..16].try_into().unwrap()) & !SA_UNSUPPORTED,
             mask: u64::from_le_bytes(data[24..32].try_into().unwrap()) & !UNCATCHABLE,
         };
         if action.flags & !(SA_SIGINFO | SA_EXPOSE_TAGBITS | SA_ONSTACK | SA_RESTART) != 0

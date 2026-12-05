@@ -29,6 +29,8 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `art-reference-component.sh` aplica os patches do ART em fontes pinadas, testa o mesmo ELF de arena e referências no Aether e na referência e arquiva a desmontagem do decoder. `art-reference.sh references` produz o oráculo DEX do ART original para campos, arrays, primitivas, CAS e raízes após GC. [AET-023](../../tasks/023-dex-interpretado.md)
 
+`art-high-heap-apex.py` verifica o export Colab, extrai e audita a APEX e prepara um snapshot experimental. Com `--run`, executa as quatro tentativas com o loader padrão e grava as saídas e status, inclusive quando o ART para durante o bootstrap. [Procedimento da AET-023](../../tasks/023-dex-interpretado.md#reproduzir-o-recorte)
+
 `art-clock.sh` correlaciona o `svc` observado no DEX Probe com o mapa do vDSO e compara a consulta de CPU com o fallback do Bionic no Aether. O oráculo exige retorno, `EFAULT`, avanço do relógio, sentinelas e SIGSEGV retomado entre chamadas. Os resultados ficam em `target/differential/aet-019`, separados dos contadores de ELF. [AET-019](../../tasks/019-syscall-direta.md)
 
 `python3 tests/differential/upstream-provenance.py` confere os pacotes da referência, os avisos empacotados e os `.crate` no cache local do Cargo. Os avisos ficam em `target/differential/provenance`. [AET-063](../../tasks/063-proveniencia-upstream.md)

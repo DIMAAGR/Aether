@@ -556,6 +556,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         PRCTL if matches!(args[0], 15 | 16) => runtime::thread_name(args),
         PRCTL if args[0] == 56 => Ok(0), // Tagged addresses estão desativados.
         160 => runtime::uname(args[0] as usize),
+        163 => runtime::getrlimit(args[0], args[1] as usize),
         282 => Ok(-38), // O backend não fornece userfaultfd.
         // O perfil não aceita endereços etiquetados cruzando a fronteira.
         PRCTL if args[0] == 55 => Ok(-22),

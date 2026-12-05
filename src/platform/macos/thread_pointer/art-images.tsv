@@ -1,11 +1,14 @@
 # SHA-256 RX_offset RX_size RELRO_start RELRO_end archive_path
 a19b0d5a5b1277657ced00ae46dc45670861c50ae9ead731340ffe3b82ea50c3 4000 310 8000 c000 /apex/com.android.art/lib64/libandroidio.so
 a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e 200000 7bba90 a00000 a28000 /apex/com.android.art/lib64/libart.so
+ed263281cf9b0aad51e6d974aa15bfc2cbb9fce08e9e87d2def02a5e21b55a69 200000 799880 a00000 a28000 /apex/com.android.art/lib64/libart.so
 996b0ee4a62958e54a2f82aeea9898747d66e133098199cba87a4a08cb77ac2e 24000 296d0 50000 54000 /apex/com.android.art/lib64/libartbase.so
+4bc3be40f731bc9c966190da8fc55b5e1db3815028716e29b898d5a11e6f5e16 24000 299a0 50000 54000 /apex/com.android.art/lib64/libartbase.so
 c80c03946468f8e4a92eefcf8754a7f924beda0d0acfbdd2b0093a4a88978ed3 4000 e30 8000 c000 /apex/com.android.art/lib64/libartpalette.so
 7e390ac59fc4db81b3f4319b41cac9fc5a59ef748a1e01dc2f9e19c6d27ff9a2 10000 1dee0 30000 34000 /apex/com.android.art/lib64/libbase.so
 794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195 84d60 798c8 fc000 108000 /apex/com.android.art/lib64/libc++.so
 b235cb610ec6dd550bd14ad9268b06ecbb10c22f889124c45915cd8ca2f5100e 14000 252a0 3c000 40000 /apex/com.android.art/lib64/libdexfile.so
+9abc8dd530dea52f78544d1e49b937e429f90954492f1d1cdebd1f3531e91819 14000 252a0 3c000 40000 /apex/com.android.art/lib64/libdexfile.so
 5cad3f0405e3c80f82f608a7131d6dfcd9b8d495c7480fc7765049dd388e2115 8000 1d070 28000 2c000 /apex/com.android.art/lib64/libexpat.so
 8bbc8d933d24766597dda8e71f25821ddf33e26351993d68ca61b89b482eb957 14000 2d7c0 44000 48000 /apex/com.android.art/lib64/libjavacore.so
 f21f549f30f3f144a84b307b9b3b0ca463374ae20a172f2eb24c7c29bb324d1f 8000 1d370 28000 2c000 /apex/com.android.art/lib64/liblz4.so
@@ -15,7 +18,9 @@ b669eee4efa0c3bffcadd210e87f820c78602024058a225d8dfd1633131f4010 4000 2560 8000 
 cb8c50276d978545b0b4865e5f2dfdfb6a9c1b563627984e32991f19120ab98d 8000 16f70 20000 24000 /apex/com.android.art/lib64/libnativeloader.so
 af587c648d61815f2b2243edd0776e92021203bbd05bee9333ca03570fc23bec 1c000 1e3f0 3c000 40000 /apex/com.android.art/lib64/libopenjdk.so
 7343698a70b12f65193f294c13a338cc8a5186795133b8473b414f7a78fba4fa 4000 34f0 8000 c000 /apex/com.android.art/lib64/libopenjdkjvm.so
+c3b67b3045402d890328bb7684071900776d3509e271f1ea31b52052944f9e57 4000 3530 8000 c000 /apex/com.android.art/lib64/libopenjdkjvm.so
 0e1bdbac592d141fdc557ec2112ca6cd1f5efcb78214c91b9b9d85fd826d6658 c000 17360 24000 28000 /apex/com.android.art/lib64/libprofile.so
+3f4e20adf3003587db98b3f9c7ecef8d5ad54e0859cc685d089e93b0d1700b73 c000 17360 24000 28000 /apex/com.android.art/lib64/libprofile.so
 5960b4f3b9cfc733827cb54848107af5af52f7db57baf1fc0f77a23320a0f4de 4000 4620 c000 10000 /apex/com.android.art/lib64/libsigchain.so
 9117a6d788900dba55f5ad5a87c16da0a11da58e27d20522f7dce248c3c62099 30000 74640 a8000 b0000 /apex/com.android.art/lib64/libunwindstack.so
 3635d431b94b607884b5aaddd31e1da658e7724a912cdd6f24b63d6e52cd01bf c000 1830 10000 14000 /apex/com.android.i18n/lib64/libicu.so

@@ -153,6 +153,15 @@ impl AddressSpace {
         self.check_art_address_space = true;
     }
 
+    pub(super) fn initial_stack_size(&self) -> Option<u64> {
+        let pages = self
+            .image
+            .iter()
+            .filter(|page| matches!(page.purpose, ImagePurpose::Stack))
+            .count();
+        (pages != 0).then_some(pages as u64 * PAGE_SIZE as u64)
+    }
+
     pub(super) fn publish_image(&mut self, pages: Vec<ImagePage>) -> Result<(), Pending> {
         if !self.image.is_empty()
             || pages.is_empty()
