@@ -33,6 +33,8 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `python3 tests/differential/upstream-provenance.py` confere os pacotes da referência, os avisos empacotados e os `.crate` no cache local do Cargo. Os avisos ficam em `target/differential/provenance`. [AET-063](../../tasks/063-proveniencia-upstream.md)
 
+`tests/differential/host/arm64-bench.sh` compara o mesmo código ARM64 carregado como ELF Android e Mach-O no mesmo Mac. O benchmark roda sem dispositivo Android e grava o relatório em `target/bench/arm64/resultado.json`. [AET-042](../../tasks/042-bench-arm64.md)
+
 ## Classificações
 
 | Classificação | Significado |

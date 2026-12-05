@@ -282,6 +282,8 @@ These measurements represent synthetic benchmark workloads, not complete applica
 
 ### Native execution performance
 
+On Apple M3, the same ARM64 instruction loop reached **99.83% and 99.77%** of native Mach-O throughput at the median in two runs from an already-loaded Android ELF. The paired throughput p05 was 93.47% and 82.94%. An empty function call was measured separately and the difference between formats was within the observed variation. [AET-042 measurements and raw samples](tasks/042-bench-arm64.md)
+
 Aether's TLS adaptation has been optimized from 14.27 ns to 1.95 ns per read on Apple M3, reducing the measured cost by approximately 86%. The read/write pair went from 28.14 ns to 3.54 ns. Measured in the same session, the previous bridge costs 11.90 ns per dependent access and the optimized path 1.92 ns.
 
 The optimized implementation uses specialized ARM64 assembly stubs and the Mach-O TLV calling convention, reducing temporary stack usage from 736 bytes to 32–48 bytes.

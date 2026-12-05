@@ -90,7 +90,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-039 | [Validar identidade e isolamento entre duas sessões](039-identidade-e-isolamento-ipc.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-038](038-isolamento-arquivos-e-rede.md) |
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
-| AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
+| AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
 | AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-033](033-entrada-e-foco.md) |
 | AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | [AET-030](030-inicializacao-sessao.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md) |
 | AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |

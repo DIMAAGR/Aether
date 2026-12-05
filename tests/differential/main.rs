@@ -19,6 +19,7 @@ use std::process::{Command, ExitCode, Output};
 use sha2::{Digest, Sha256};
 
 mod abi_probe;
+mod arm64_bench;
 mod bionic_resources;
 mod lifecycle;
 mod linux_memory;
@@ -988,6 +989,9 @@ fn metadata(device: &Result<Device, String>) -> BTreeMap<&'static str, String> {
 }
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("arm64-bench") {
+        return arm64_bench::run();
+    }
     if std::env::args().nth(1).as_deref() == Some("abi-probe") {
         return abi_probe::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }
