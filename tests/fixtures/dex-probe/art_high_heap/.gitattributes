@@ -1,0 +1,2 @@
+# Unified diffs preserve upstream indentation in their context lines.
+*.patch whitespace=-space-before-tab,-blank-at-eof

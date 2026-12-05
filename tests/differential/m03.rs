@@ -5,6 +5,7 @@ use std::{fs, process::ExitCode};
 
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
 const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
+const ART_REFERENCE_ENTRY: &str = "/data/local/tmp/aether-diff/art-reference-probe";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
     "/apex/com.android.art/javalib/core-oj.jar:",
@@ -62,6 +63,15 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 artifacts.join("art/upstream/dalvikvm64"),
                 art_argv.as_slice(),
                 ART_ENV,
+            )
+        }
+        "art-reference" if args.is_empty() => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            (
+                ART_REFERENCE_ENTRY,
+                artifacts.join("art/high-heap/variant/art-reference-probe"),
+                &[ART_REFERENCE_ENTRY][..],
+                &[][..],
             )
         }
         _ => return Err("perfil de prova desconhecido".into()),

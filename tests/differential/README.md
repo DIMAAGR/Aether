@@ -27,6 +27,8 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `art-high-heap.sh` executa a baseline de CPU e memória da arena alta no Mac e guarda `macos.tsv` e `timings.tsv` em `target/differential/art/high-heap`. `art-reference.sh memory` mede memória e GC com o ART original no Android de referência. São provas distintas da suite de compatibilidade ELF e da execução do DEX no Mac. [Baseline da arena alta](../../docs/engineering/baseline-heap-art.md)
 
+`art-reference-component.sh` aplica os patches do ART em fontes pinadas, testa o mesmo ELF de arena e referências no Aether e na referência e arquiva a desmontagem do decoder. `art-reference.sh references` produz o oráculo DEX do ART original para campos, arrays, primitivas, CAS e raízes após GC. [AET-023](../../tasks/023-dex-interpretado.md)
+
 ## Classificações
 
 | Classificação | Significado |

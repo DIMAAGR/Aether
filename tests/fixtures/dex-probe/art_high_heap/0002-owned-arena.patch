@@ -1,0 +1,418 @@
+diff --git a/libartbase/Android.bp b/libartbase/Android.bp
+index 16c8625..637d135 100644
+--- a/libartbase/Android.bp
++++ b/libartbase/Android.bp
+@@ -44,6 +44,7 @@ cc_defaults {
+         "base/membarrier.cc",
+         "base/memfd.cc",
+         "base/memory_region.cc",
++        "base/aether_heap_arena.cc",
+         "base/mem_map.cc",
+         // "base/mem_map_fuchsia.cc", put in target when fuchsia supported by soong
+         "base/metrics/metrics_common.cc",
+diff --git a/libartbase/base/aether_heap_arena.cc b/libartbase/base/aether_heap_arena.cc
+new file mode 100644
+index 0000000..7584307
+--- /dev/null
++++ b/libartbase/base/aether_heap_arena.cc
+@@ -0,0 +1,205 @@
++/*
++ * Copyright (C) 2011 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "aether_heap_arena.h"
++
++#if ART_AETHER_HIGH_HEAP_ENABLED
++#include <cerrno>
++#include <bitset>
++#include <cstdlib>
++
++#include <pthread.h>
++
++#include <sys/mman.h>
++#include <unistd.h>
++
++namespace art {
++
++uintptr_t gAetherHeapBase = 0;
++
++namespace {
++constexpr size_t kPages = kAetherHeapSpan / kAetherHeapPageSize;
++std::bitset<kPages> mapped_pages;
++pthread_mutex_t map_lock = PTHREAD_MUTEX_INITIALIZER;
++
++class ScopedMapLock {
++ public:
++  ScopedMapLock() {
++    if (pthread_mutex_lock(&map_lock) != 0) {
++      std::abort();
++    }
++  }
++  ~ScopedMapLock() {
++    if (pthread_mutex_unlock(&map_lock) != 0) {
++      std::abort();
++    }
++  }
++  ScopedMapLock(const ScopedMapLock&) = delete;
++  ScopedMapLock& operator=(const ScopedMapLock&) = delete;
++};
++
++bool IsSubrange(uintptr_t address, size_t length) {
++  if (gAetherHeapBase == 0 || address < gAetherHeapBase || length == 0 ||
++      (address | length) % kAetherHeapPageSize != 0) {
++    return false;
++  }
++  const size_t offset = address - gAetherHeapBase;
++  // Keep both guard pages inaccessible.
++  constexpr size_t end = kAetherHeapSpan - kAetherHeapPageSize;
++  return offset >= kAetherHeapPageSize && offset < end && length <= end - offset;
++}
++
++size_t FindFreePages(size_t count) {
++  size_t run = 0;
++  for (size_t page = 1; page < kPages - 1; ++page) {
++    run = mapped_pages[page] ? 0 : run + 1;
++    if (run == count) {
++      return page + 1 - count;
++    }
++  }
++  return 0;
++}
++}  // namespace
++
++bool ReserveAetherHeap() {
++  ScopedMapLock lock;
++  if (gAetherHeapBase != 0 || sysconf(_SC_PAGESIZE) != kAetherHeapPageSize) {
++    errno = EINVAL;
++    return false;
++  }
++  constexpr size_t length = 2 * kAetherHeapSpan - kAetherHeapPageSize;
++  void* reservation =
++      mmap(nullptr, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++  if (reservation == MAP_FAILED) {
++    return false;
++  }
++  const uintptr_t start = reinterpret_cast<uintptr_t>(reservation);
++  const uintptr_t aligned = (start + kAetherHeapSpan - 1) & ~(kAetherHeapSpan - 1);
++  const size_t prefix = aligned - start;
++  const size_t suffix = length - prefix - kAetherHeapSpan;
++  if (aligned < kAetherHeapSpan || (prefix != 0 && munmap(reservation, prefix) != 0)) {
++    const int error = aligned < kAetherHeapSpan ? ENOMEM : errno;
++    munmap(reservation, length);
++    errno = error;
++    return false;
++  }
++  if (suffix != 0 &&
++      munmap(reinterpret_cast<void*>(aligned + kAetherHeapSpan), suffix) != 0) {
++    const int error = errno;
++    munmap(reinterpret_cast<void*>(aligned), kAetherHeapSpan + suffix);
++    errno = error;
++    return false;
++  }
++  gAetherHeapBase = aligned;
++  return true;
++}
++
++bool ReleaseAetherHeap() {
++  ScopedMapLock lock;
++  if (gAetherHeapBase == 0 || mapped_pages.any()) {
++    errno = EBUSY;
++    return false;
++  }
++  if (munmap(reinterpret_cast<void*>(gAetherHeapBase), kAetherHeapSpan) != 0) {
++    return false;
++  }
++  gAetherHeapBase = 0;
++  return true;
++}
++
++bool OverlapsAetherHeap(const void* address, size_t length) {
++  const uintptr_t start = reinterpret_cast<uintptr_t>(address);
++  if (gAetherHeapBase == 0 || length == 0 || start >= gAetherHeapBase + kAetherHeapSpan) {
++    return false;
++  }
++  return start >= gAetherHeapBase || length > gAetherHeapBase - start;
++}
++
++void* MapAetherHeap(void* address, size_t length, int prot, int flags, int fd, off_t offset) {
++  if ((prot & PROT_EXEC) != 0) {
++    errno = EACCES;
++    return MAP_FAILED;
++  }
++  ScopedMapLock lock;
++  if (gAetherHeapBase == 0 || length == 0 || length % kAetherHeapPageSize != 0 ||
++      length > kAetherHeapSpan - 2 * kAetherHeapPageSize) {
++    errno = EINVAL;
++    return MAP_FAILED;
++  }
++  const bool replace = (flags & MAP_FIXED) != 0;
++  const size_t count = length / kAetherHeapPageSize;
++  uintptr_t at = reinterpret_cast<uintptr_t>(address);
++  if (at == 0 && !replace) {
++    const size_t page = FindFreePages(count);
++    if (page == 0) {
++      errno = ENOMEM;
++      return MAP_FAILED;
++    }
++    at = gAetherHeapBase + page * kAetherHeapPageSize;
++  }
++  if (!IsSubrange(at, length)) {
++    errno = ENOMEM;
++    return MAP_FAILED;
++  }
++  const size_t first = (at - gAetherHeapBase) / kAetherHeapPageSize;
++  for (size_t page = first; page < first + count; ++page) {
++    if (mapped_pages[page] != replace) {
++      errno = ENOMEM;
++      return MAP_FAILED;
++    }
++  }
++  // The entire target is part of the live reservation, including free pages.
++  void* actual = mmap(reinterpret_cast<void*>(at), length, prot, flags | MAP_FIXED, fd, offset);
++  if (actual != MAP_FAILED) {
++    for (size_t page = first; page < first + count; ++page) {
++      mapped_pages[page] = true;
++    }
++  }
++  return actual;
++}
++
++int ReclaimAetherHeap(void* address, size_t length) {
++  ScopedMapLock lock;
++  const uintptr_t at = reinterpret_cast<uintptr_t>(address);
++  if (!IsSubrange(at, length)) {
++    errno = EINVAL;
++    return -1;
++  }
++  const size_t first = (at - gAetherHeapBase) / kAetherHeapPageSize;
++  const size_t count = length / kAetherHeapPageSize;
++  for (size_t page = first; page < first + count; ++page) {
++    if (!mapped_pages[page]) {
++      errno = EINVAL;
++      return -1;
++    }
++  }
++  // Replace instead of unmapping, so other allocations cannot claim the hole.
++  if (mmap(address,
++           length,
++           PROT_NONE,
++           MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE,
++           -1,
++           0) == MAP_FAILED) {
++    return -1;
++  }
++  for (size_t page = first; page < first + count; ++page) {
++    mapped_pages[page] = false;
++  }
++  return 0;
++}
++
++}  // namespace art
++#endif  // ART_AETHER_HIGH_HEAP_ENABLED
+diff --git a/libartbase/base/aether_heap_arena.h b/libartbase/base/aether_heap_arena.h
+new file mode 100644
+index 0000000..95db8c6
+--- /dev/null
++++ b/libartbase/base/aether_heap_arena.h
+@@ -0,0 +1,37 @@
++/*
++ * Copyright (C) 2011 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifndef ART_LIBARTBASE_BASE_AETHER_HEAP_ARENA_H_
++#define ART_LIBARTBASE_BASE_AETHER_HEAP_ARENA_H_
++
++#include <sys/types.h>
++
++#include "aether_heap_reference.h"
++
++namespace art {
++
++#if ART_AETHER_HIGH_HEAP_ENABLED
++// These operations mediate OS mappings. Reference loads never enter this API.
++EXPORT bool ReserveAetherHeap();
++EXPORT bool ReleaseAetherHeap();
++EXPORT bool OverlapsAetherHeap(const void* address, size_t length);
++EXPORT void* MapAetherHeap(void* address, size_t length, int prot, int flags, int fd, off_t offset);
++EXPORT int ReclaimAetherHeap(void* address, size_t length);
++#endif
++
++}  // namespace art
++
++#endif  // ART_LIBARTBASE_BASE_AETHER_HEAP_ARENA_H_
+diff --git a/libartbase/base/mem_map.cc b/libartbase/base/mem_map.cc
+index 0ab47f2..c995b42 100644
+--- a/libartbase/base/mem_map.cc
++++ b/libartbase/base/mem_map.cc
+@@ -33,6 +33,7 @@
+ #include "android-base/stringprintf.h"
+ #include "android-base/unique_fd.h"
+
++#include "aether_heap_arena.h"
+ #include "allocator.h"
+ #include "bit_utils.h"
+ #include "globals.h"
+@@ -202,7 +203,7 @@ bool MemMap::CheckMapRequest(uint8_t* expected_ptr, void* actual_ptr, size_t byt
+   }
+
+   // We asked for an address but didn't get what we wanted, all paths below here should fail.
+-  int result = TargetMUnmap(actual_ptr, byte_count);
++  int result = UnmapInternal(actual_ptr, byte_count);
+   if (result == -1) {
+     PLOG(WARNING) << StringPrintf("munmap(%p, %zd) failed", actual_ptr, byte_count);
+   }
+@@ -269,7 +270,7 @@ void* MemMap::TryMemMapLow4GB(void* ptr,
+     // Since we didn't use MAP_FIXED the kernel may have mapped it somewhere not in the low
+     // 4GB. If this is the case, unmap and retry.
+     if (reinterpret_cast<uintptr_t>(actual) + page_aligned_byte_count >= 4 * GB) {
+-      TargetMUnmap(actual, page_aligned_byte_count);
++      UnmapInternal(actual, page_aligned_byte_count);
+       actual = MAP_FAILED;
+     }
+   }
+@@ -641,7 +642,7 @@ void MemMap::DoReset() {
+   if (!reuse_) {
+     MEMORY_TOOL_MAKE_UNDEFINED(base_begin_, base_size_);
+     if (!already_unmapped_) {
+-      int result = TargetMUnmap(base_begin_, real_base_size);
++      int result = UnmapInternal(base_begin_, real_base_size);
+       if (result == -1) {
+         PLOG(FATAL) << "munmap failed";
+       }
+@@ -780,12 +781,13 @@ MemMap MemMap::RemapAtEnd(uint8_t* new_end,
+   // Note: Do not explicitly unmap the tail region, mmap() with MAP_FIXED automatically
+   // removes old mappings for the overlapping region. This makes the operation atomic
+   // and prevents other threads from racing to allocate memory in the requested region.
+-  uint8_t* actual = reinterpret_cast<uint8_t*>(TargetMMap(tail_base_begin,
++  uint8_t* actual = reinterpret_cast<uint8_t*>(MapInternal(tail_base_begin,
+                                                           tail_base_size,
+                                                           tail_prot,
+                                                           flags,
+                                                           fd,
+-                                                          offset));
++                                                          offset,
++                                                          /*low_4gb=*/false));
+   if (actual == MAP_FAILED) {
+     *error_msg = StringPrintf("map(%p, %zd, 0x%x, 0x%x, %d, 0) failed: %s. See process "
+                               "maps in the log.", tail_base_begin, tail_base_size, tail_prot, flags,
+@@ -1029,6 +1031,9 @@ void MemMap::Init() {
+   gMaps = new Maps;
+
+   TargetMMapInit();
++#if ART_AETHER_HIGH_HEAP_ENABLED
++  CHECK(ReserveAetherHeap()) << "Cannot reserve an aligned high heap";
++#endif
+ }
+
+ bool MemMap::IsInitialized() { return mem_maps_lock_ != nullptr; }
+@@ -1042,6 +1047,9 @@ void MemMap::Shutdown() {
+     // Not for thread safety, but for the annotation that gMaps is GUARDED_BY(mem_maps_lock_).
+     std::lock_guard<std::mutex> mu(*mem_maps_lock_);
+     DCHECK(gMaps != nullptr);
++#if ART_AETHER_HIGH_HEAP_ENABLED
++    CHECK(ReleaseAetherHeap()) << "Cannot release the high heap";
++#endif
+     delete gMaps;
+     gMaps = nullptr;
+   }
+@@ -1065,7 +1073,7 @@ void MemMap::SetSize(size_t new_size) {
+       reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(BaseBegin()) +
+                               new_base_size),
+       base_size_ - new_base_size);
+-  CHECK_EQ(TargetMUnmap(reinterpret_cast<void*>(
++  CHECK_EQ(UnmapInternal(reinterpret_cast<void*>(
+                         reinterpret_cast<uintptr_t>(BaseBegin()) + new_base_size),
+                         base_size_ - new_base_size), 0)
+                         << new_base_size << " " << base_size_;
+@@ -1166,6 +1174,15 @@ void* MemMap::MapInternalArtLow4GBAllocator(size_t length,
+ #endif
+ }
+
++int MemMap::UnmapInternal(void* address, size_t length) {
++#if ART_AETHER_HIGH_HEAP_ENABLED
++  if (OverlapsAetherHeap(address, length)) {
++    return ReclaimAetherHeap(address, length);
++  }
++#endif
++  return TargetMUnmap(address, length);
++}
++
+ void* MemMap::MapInternal(void* addr,
+                           size_t length,
+                           int prot,
+@@ -1173,6 +1190,11 @@ void* MemMap::MapInternal(void* addr,
+                           int fd,
+                           off_t offset,
+                           bool low_4gb) {
++#if ART_AETHER_HIGH_HEAP_ENABLED
++  if (low_4gb || OverlapsAetherHeap(addr, length)) {
++    return MapAetherHeap(addr, length, prot, flags, fd, offset);
++  }
++#endif
+ #ifdef __LP64__
+   // When requesting low_4g memory and having an expectation, the requested range should fit into
+   // 4GB.
+@@ -1214,7 +1236,7 @@ void* MemMap::MapInternal(void* addr,
+     if (orig_prot != prot_non_exec) {
+       if (mprotect(actual, length, orig_prot) != 0) {
+         PLOG(ERROR) << "Could not protect to requested prot: " << orig_prot;
+-        TargetMUnmap(actual, length);
++        UnmapInternal(actual, length);
+         errno = ENOMEM;
+         return MAP_FAILED;
+       }
+@@ -1360,7 +1382,7 @@ void MemMap::AlignBy(size_t alignment, bool align_both_ends) {
+   CHECK_LE(base_begin, aligned_base_begin);
+   if (base_begin < aligned_base_begin) {
+     MEMORY_TOOL_MAKE_UNDEFINED(base_begin, aligned_base_begin - base_begin);
+-    CHECK_EQ(TargetMUnmap(base_begin, aligned_base_begin - base_begin), 0)
++    CHECK_EQ(UnmapInternal(base_begin, aligned_base_begin - base_begin), 0)
+         << "base_begin=" << reinterpret_cast<void*>(base_begin)
+         << " aligned_base_begin=" << reinterpret_cast<void*>(aligned_base_begin);
+   }
+@@ -1376,7 +1398,7 @@ void MemMap::AlignBy(size_t alignment, bool align_both_ends) {
+     CHECK_GE(aligned_base_size, alignment);
+     if (aligned_base_end < base_end) {
+       MEMORY_TOOL_MAKE_UNDEFINED(aligned_base_end, base_end - aligned_base_end);
+-      CHECK_EQ(TargetMUnmap(aligned_base_end, base_end - aligned_base_end), 0)
++      CHECK_EQ(UnmapInternal(aligned_base_end, base_end - aligned_base_end), 0)
+           << "base_end=" << reinterpret_cast<void*>(base_end)
+           << " aligned_base_end=" << reinterpret_cast<void*>(aligned_base_end);
+     }
+diff --git a/libartbase/base/mem_map.h b/libartbase/base/mem_map.h
+index 90e2031..977ef3d 100644
+--- a/libartbase/base/mem_map.h
++++ b/libartbase/base/mem_map.h
+@@ -399,6 +399,8 @@ class MemMap {
+   // Release memory owned by a reservation mapping.
+   void ReleaseReservedMemory(size_t byte_count);
+
++  static int UnmapInternal(void* address, size_t length);
++
+   // member function to access real_munmap
+   static bool CheckMapRequest(uint8_t* expected_ptr,
+                               void* actual_ptr,

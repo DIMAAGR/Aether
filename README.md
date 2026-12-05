@@ -104,7 +104,8 @@ Performance advantages over existing Android solutions will only be claimed when
 | ShadowCallStack compatibility | ❌ Known limitation |
 | Original ART startup | 🟡 Reached heap creation on Apple Silicon |
 | High-address heap arena | ✅ Verified in an isolated ARM64 fixture with SIP enabled and ad hoc signing |
-| DEX execution | ⛔ Verified on the Android reference. The macOS runner awaits an ART build that can use the high arena. |
+| ART high-address references | 🟡 The same pinned-source component ELF passed on macOS via original Bionic and on the Android reference |
+| DEX execution | ⛔ Verified on the Android reference. DEX on macOS awaits a complete build of the high-heap ART APEX. |
 | JNI integration | 📋 Planned |
 | Android Framework | 📋 Planned |
 | Graphics and input | 📋 Planned |
@@ -382,7 +383,7 @@ tests/verify.sh --android
 
 M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](tasks/012-bionic-e-linker.md#resultado-do-m02)
 
-M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. The original ART reached heap creation on macOS ARM64. An isolated fixture reserved a 4 GiB high-address window without making it resident, tested up to 512 MiB of backing memory, and compared ARM64 addressing paths with up to 32 threads. The next ART trial uses an Android ELF variant built from the pinned revision. Wine's provisioned low-address layout remains an optional route. [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md)
+M03 has verified original Bionic namespace behavior, the APK compatibility diagnostic, and interpreted DEX on the Android reference. An isolated fixture established the CPU and memory baseline for a 4 GiB high-address window. The next proof compiled ART reference and arena code from the pinned revision into an Android ELF. It returned 42 in Aether with original Bionic and on the Android reference. The complete high-heap ART APEX still needs a Linux Soong build and an audited admission into the macOS runner. [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md)
 
 The native regression suite passed 131 conventional tests and all 72 expected differential classifications, including 61 equivalent outcomes and 11 of 11 security checks. [Conventional results](tests/differential/resultados/m03-correctness.json) · [Differential results](tests/differential/resultados/m03-native-android15-16k.json)
 

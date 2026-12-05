@@ -17,8 +17,8 @@ bootclasspath="$bootclasspath:/apex/com.android.i18n/javalib/core-icu4j.jar"
 
 case "$#:${1:-}" in
     0:) selected="return throw" ;;
-    1:return|1:throw|1:memory) selected=$1 ;;
-    *) echo "uso: $0 [return|throw|memory]" >&2; exit 2 ;;
+    1:return|1:throw|1:memory|1:references) selected=$1 ;;
+    *) echo "uso: $0 [return|throw|memory|references]" >&2; exit 2 ;;
 esac
 
 "$here/reference.sh" check
@@ -48,22 +48,33 @@ check_hash "$fixture/public.libraries.txt" "$guest/art-root/etc/public.libraries
 adb shell "test ! -e '$guest/arm64/no-boot.art'"
 
 dalvikvm=/apex/com.android.art/bin/dalvikvm64
-if [ "$selected" = memory ]; then
-    work=$(mktemp -d "${TMPDIR:-/tmp}/aether-art-memory.XXXXXXXX")
+if [ "$selected" = memory ] || [ "$selected" = references ]; then
+    case "$selected" in
+        memory) class=ArtMemoryProbe; source="$fixture/$class.java" ;;
+        references) class=HighHeapDexProbe; source="$fixture/art_high_heap/$class.java" ;;
+    esac
+    work=$(mktemp -d "${TMPDIR:-/tmp}/aether-art-probe.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT HUP INT TERM
-    javac --release 11 -d "$work" "$fixture/ArtMemoryProbe.java"
-    "$sdk/build-tools/36.1.0/d8" --debug --min-api 35 --output "$work" "$work/ArtMemoryProbe.class"
-    adb push "$work/classes.dex" "$guest/m03-memory.dex"
-    check_hash "$work/classes.dex" "$guest/m03-memory.dex"
-    adb shell "sha256sum '$dalvikvm' /apex/com.android.art/lib64/libart.so '$guest/m03-memory.dex'" \
-        > "$output/memory.sha256"
-    head -2 "$output/memory.sha256" | while read -r digest path; do
+    javac --release 11 -d "$work" "$source"
+    "$sdk/build-tools/36.1.0/d8" --debug --min-api 35 --output "$work" "$work"/"$class"*.class
+    dex="$guest/m03-$selected.dex"
+    adb push "$work/classes.dex" "$dex"
+    check_hash "$work/classes.dex" "$dex"
+    adb shell "sha256sum '$dalvikvm' /apex/com.android.art/lib64/libart.so '$dex'" \
+        > "$output/$selected.sha256"
+    head -2 "$output/$selected.sha256" | while read -r digest path; do
         grep -Fxq "$digest  $path" "$here/art.lock"
     done
-    adb shell "cd '$guest' && ANDROID_ROOT='$guest/art-root' timeout -k 2 30 '$dalvikvm' -Xint -Xusejit:false -Xnoimage-dex2oat '-Ximage:$guest/no-boot.art' '-Xbootclasspath:$bootclasspath' -Xms16m -Xmx256m -Xuse-stderr-logger -verbose:gc -cp '$guest/m03-memory.dex' ArtMemoryProbe" \
-        > "$output/memory.stdout" 2> "$output/memory.stderr"
-    grep -Fq 'Using CollectorTypeCMC GC.' "$output/memory.stderr"
-    grep -Fq 'Explicit concurrent mark compact GC freed' "$output/memory.stderr"
+    adb shell "cd '$guest' && ANDROID_ROOT='$guest/art-root' timeout -k 2 30 '$dalvikvm' -Xint -Xusejit:false -Xnoimage-dex2oat '-Ximage:$guest/no-boot.art' '-Xbootclasspath:$bootclasspath' -Xms16m -Xmx256m -Xuse-stderr-logger -verbose:gc -cp '$dex' '$class'" \
+        > "$output/$selected.stdout" 2> "$output/$selected.stderr"
+    grep -Fq 'Using CollectorTypeCMC GC.' "$output/$selected.stderr"
+    grep -Fq 'Explicit concurrent mark compact GC freed' "$output/$selected.stderr"
+    if [ "$selected" = references ]; then
+        printf '%s\n' 'heap dex: null, fields, arrays, primitives, CAS, roots = 42' |
+            cmp - "$output/references.stdout"
+        cat "$output/references.stdout"
+        exit 0
+    fi
     python3 - "$output/memory.stdout" <<'PY'
 from pathlib import Path
 import sys

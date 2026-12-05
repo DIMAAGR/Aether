@@ -1,6 +1,6 @@
 # AET-024 — Comparar uma rota alternativa para ART ou DEX
 
-**Estado** — Em andamento. Arena alta e baseline isolada verificadas. A execução de DEX no Mac aguarda uma variante coerente do ART.
+**Estado** — Em andamento. A baseline da arena e a prova diferencial do componente do ART foram verificadas. A execução de DEX no Mac aguarda a build Soong da APEX completa.
 
 **Dependências** — [AET-022](022-artefatos-art.md). Ativada pelo mapeamento baixo pedido pelo ART original na [AET-023](023-dex-interpretado.md).
 
@@ -35,4 +35,4 @@ O orçamento de memória considera endereço virtual, páginas graváveis, resid
 
 Priorizar uma variante **Android ELF do ART pinado**, mantendo Bionic e a ABI Android na fronteira. As cargas de inteiro e referência podem ter o mesmo opcode no binário original, e há fronteiras em GC e JNI que exigem informação de tipo. Usar base em registrador local com `ADD ... UXTW` como referência e fundir o acesso quando o formato permitir. O caminho de `ORR` fica condicionado a uma base representável e disponível. Reservar reescrita binária para sites com operandos, bytes e estado auditados. A rota Wine permanece independente e opcional. A investigação de páginas de 4 KiB continua na AET-061. [Pesquisa e critérios](../docs/research/art-high-heap.md) · [ADR 015](../docs/decisions/decisoes.md#adr-015--endereços-baixos-do-heap-art) · [AET-061](061-compatibilidade-4k.md)
 
-A conclusão exige materializar e testar a variante coerente, retomar a AET-023 e medir novamente CPU, memória e GC com DEX real. Os resultados desta prova não entram como equivalência de ART nos indicadores diferenciais. [AET-023](023-dex-interpretado.md)
+A integração iniciou com três patches e um ELF de componente comparado nos dois ambientes. A conclusão exige materializar e testar a APEX coerente, retomar a AET-023 e medir novamente CPU, memória e GC com DEX real. A prova do componente tem relatório diferencial próprio. [AET-023](023-dex-interpretado.md) · [Evidência do componente](evidencias/023-art-high-heap-component.txt)

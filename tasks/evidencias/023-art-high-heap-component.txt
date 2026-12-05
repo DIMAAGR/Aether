@@ -1,0 +1,43 @@
+AET-023 · componente ELF de referências e arena do ART
+macOS 27.0 (26A428), Apple M3, páginas de 16 KiB. Android 15 API 35, ARM64, páginas de 16 KiB.
+ART fonte: bebbc3cc49f2d9d5420197df0a336fbc3fcbea40. NDK r28c (28.2.13676358).
+Comando: tests/differential/art-reference-component.sh
+
+sha256: fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de
+processo: PIE mapeado, W^X verificado
+processo: intérprete mapeado, W^X verificado
+processo: pilha mapeado, W^X verificado
+ART reference probe: root, poison, forwarding, CAS, reclaim = 42
+linux: exit_group=0
+
+Android, stdout e status 0
+ART reference probe: root, poison, forwarding, CAS, reclaim = 42
+
+Janela ARM64 do decoder compilado
+0000000000005050 <aether_decode_root>:
+    5050: b0000028     	adrp	x8, 0xa000 <strncmp@plt+0x3f70>
+    5054: 7100001f     	cmp	w0, #0x0
+    5058: f9413d08     	ldr	x8, [x8, #0x278]
+    505c: f9400108     	ldr	x8, [x8]
+    5060: 8b204108     	add	x8, x8, w0, uxtw
+    5064: 9a8803e0     	csel	x0, xzr, x8, eq
+    5068: d65f03c0     	ret
+
+Amostra de /usr/bin/time -l no componente Aether, inclui bootstrap e saída
+        0.11 real         0.01 user         0.03 sys
+            14237696  maximum resident set size
+            12993064  peak memory footprint
+
+DEX adicional, ART original Android, tests/differential/art-reference.sh references, status 0
+25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47  /apex/com.android.art/bin/dalvikvm64
+a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e  /apex/com.android.art/lib64/libart.so
+44335fe9322643e5d9a3549e498a63df3e2a2dae75f8dae24b84091acc832705  /data/local/tmp/aether-diff/m03-references.dex
+heap dex: null, fields, arrays, primitives, CAS, roots = 42
+Using CollectorTypeCMC GC.
+Explicit concurrent mark compact GC freed 928KB AllocSpace bytes, 0(0B) LOS objects, 98% free, 451KB/24MB, paused 7us,42us total 991us
+
+Preflight da APEX, status 2 no host Darwin ARM64
+a build Soong desta revisão precisa de um ambiente Linux x86_64
+
+Baseline AET-024
+1413 medições verificadas, 49 amostras de memória

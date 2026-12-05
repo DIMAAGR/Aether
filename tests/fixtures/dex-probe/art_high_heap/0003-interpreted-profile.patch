@@ -1,0 +1,232 @@
+diff --git a/build/art.go b/build/art.go
+index 0e06c62..19bcba4 100644
+--- a/build/art.go
++++ b/build/art.go
+@@ -35,6 +35,9 @@ func globalFlags(ctx android.LoadHookContext) ([]string, []string) {
+
+ 	opt := ctx.Config().GetenvWithDefault("ART_NDEBUG_OPT_FLAG", "-O3")
+ 	cflags = append(cflags, opt)
++	if ctx.Config().IsEnvTrue("ART_AETHER_HIGH_HEAP") {
++		cflags = append(cflags, "-DART_AETHER_HIGH_HEAP=1")
++	}
+
+ 	tlab := false
+ 	gcType := ctx.Config().GetenvWithDefault("ART_DEFAULT_GC_TYPE", "CMC")
+diff --git a/runtime/class_table-inl.h b/runtime/class_table-inl.h
+index 2ea49db..e1ba7b5 100644
+--- a/runtime/class_table-inl.h
++++ b/runtime/class_table-inl.h
+@@ -214,12 +214,14 @@ inline void ClassTable::TableSlot::VisitRoot(const Visitor& visitor) const {
+ }
+
+ inline ObjPtr<mirror::Class> ClassTable::TableSlot::ExtractPtr(uint32_t data) {
+-  return reinterpret_cast<mirror::Class*>(data & ~kHashMask);
++  return mirror::CompressedReference<mirror::Class>::FromVRegValue(data & ~kHashMask)
++      .AsMirrorPtr();
+ }
+
+ inline uint32_t ClassTable::TableSlot::Encode(ObjPtr<mirror::Class> klass, uint32_t hash_bits) {
+   DCHECK_LE(hash_bits, kHashMask);
+-  return reinterpret_cast<uintptr_t>(klass.Ptr()) | hash_bits;
++  return mirror::CompressedReference<mirror::Class>::FromMirrorPtr(klass.Ptr()).AsVRegValue() |
++      hash_bits;
+ }
+
+ inline ClassTable::TableSlot::TableSlot(ObjPtr<mirror::Class> klass, uint32_t descriptor_hash)
+diff --git a/runtime/gc/heap.cc b/runtime/gc/heap.cc
+index 07340bd..79165ea 100644
+--- a/runtime/gc/heap.cc
++++ b/runtime/gc/heap.cc
+@@ -30,6 +30,7 @@
+ #include "android-base/thread_annotations.h"
+ #include "art_field-inl.h"
+ #include "backtrace_helper.h"
++#include "base/aether_heap_reference.h"
+ #include "base/allocator.h"
+ #include "base/arena_allocator.h"
+ #include "base/dumpable.h"
+@@ -494,6 +495,11 @@ Heap::Heap(size_t initial_size,
+       IsMovingGc(background_collector_type_);
+
+   // Requested begin for the alloc space, to follow the mapped image and oat files
++#if ART_AETHER_HIGH_HEAP_ENABLED
++  CHECK_NE(gAetherHeapBase, 0u);
++  CHECK(boot_image_spaces_.empty()) << "High heap cannot load a low-address image";
++  CHECK_EQ(foreground_collector_type_, kCollectorTypeSS);
++#endif
+   uint8_t* request_begin = nullptr;
+   // Calculate the extra space required after the boot image, see allocations below.
+   size_t heap_reservation_size = 0u;
+@@ -590,7 +596,11 @@ Heap::Heap(size_t initial_size,
+     CHECK(non_moving_space_mem_map.IsValid()) << error_str;
+     DCHECK(!heap_reservation.IsValid());
+     // Try to reserve virtual memory at a lower address if we have a separate non moving space.
++#if ART_AETHER_HIGH_HEAP_ENABLED
++    request_begin = non_moving_space_mem_map.End();
++#else
+     request_begin = kPreferredAllocSpaceBegin + non_moving_space_capacity;
++#endif
+   }
+   // Attempt to create 2 mem maps at or after the requested begin.
+   if (foreground_collector_type_ != kCollectorTypeCC) {
+@@ -727,9 +737,15 @@ Heap::Heap(size_t initial_size,
+   UNUSED(heap_capacity);
+   // Start at 4 KB, we can be sure there are no spaces mapped this low since the address range is
+   // reserved by the kernel.
+-  static constexpr size_t kMinHeapAddress = 4 * KB;
+-  card_table_.reset(accounting::CardTable::Create(reinterpret_cast<uint8_t*>(kMinHeapAddress),
+-                                                  4 * GB - kMinHeapAddress));
++#if ART_AETHER_HIGH_HEAP_ENABLED
++  const uintptr_t card_begin = gAetherHeapBase + kAetherHeapPageSize;
++  const size_t card_span = kAetherHeapSpan - 2 * kAetherHeapPageSize;
++#else
++  constexpr uintptr_t card_begin = 4 * KB;
++  constexpr size_t card_span = 4 * GB - card_begin;
++#endif
++  card_table_.reset(
++      accounting::CardTable::Create(reinterpret_cast<uint8_t*>(card_begin), card_span));
+   CHECK(card_table_.get() != nullptr) << "Failed to create card table";
+   if (foreground_collector_type_ == kCollectorTypeCC && kUseTableLookupReadBarrier) {
+     rb_table_.reset(new accounting::ReadBarrierTable());
+diff --git a/runtime/interpreter/interpreter_common.cc b/runtime/interpreter/interpreter_common.cc
+index f11c62b..982acfa 100644
+--- a/runtime/interpreter/interpreter_common.cc
++++ b/runtime/interpreter/interpreter_common.cc
+@@ -281,10 +281,12 @@ void SetStringInitValueToAllAliases(ShadowFrame* shadow_frame,
+   for (uint32_t i = 0, e = shadow_frame->NumberOfVRegs(); i < e; ++i) {
+     if (shadow_frame->GetVRegReference(i) == existing) {
+       DCHECK_EQ(shadow_frame->GetVRegReference(i),
+-                reinterpret_cast32<mirror::Object*>(shadow_frame->GetVReg(i)));
++                mirror::CompressedReference<mirror::Object>::FromVRegValue(
++                    shadow_frame->GetVReg(i)).AsMirrorPtr());
+       shadow_frame->SetVRegReference(i, result.GetL());
+       DCHECK_EQ(shadow_frame->GetVRegReference(i),
+-                reinterpret_cast32<mirror::Object*>(shadow_frame->GetVReg(i)));
++                mirror::CompressedReference<mirror::Object>::FromVRegValue(
++                    shadow_frame->GetVReg(i)).AsMirrorPtr());
+     }
+   }
+ }
+@@ -1188,7 +1190,8 @@ static inline void AssignRegister(ShadowFrame* new_shadow_frame, const ShadowFra
+   // If both register locations contains the same value, the register probably holds a reference.
+   // Note: As an optimization, non-moving collectors leave a stale reference value
+   // in the references array even after the original vreg was overwritten to a non-reference.
+-  if (src_value == reinterpret_cast32<uint32_t>(o.Ptr())) {
++  if (src_value == mirror::CompressedReference<mirror::Object>::FromMirrorPtr(
++                       o.Ptr()).AsVRegValue()) {
+     new_shadow_frame->SetVRegReference(dest_reg, o);
+   } else {
+     new_shadow_frame->SetVReg(dest_reg, src_value);
+diff --git a/runtime/interpreter/unstarted_runtime.cc b/runtime/interpreter/unstarted_runtime.cc
+index 43e0692..8c1f5aa 100644
+--- a/runtime/interpreter/unstarted_runtime.cc
++++ b/runtime/interpreter/unstarted_runtime.cc
+@@ -651,7 +651,8 @@ static void GetResourceAsStream(Thread* self,
+   }
+
+   uint32_t args[1];
+-  args[0] = reinterpret_cast32<uint32_t>(h_array.Get());
++  args[0] = mirror::CompressedReference<mirror::Object>::FromMirrorPtr(
++      h_array.Get()).AsVRegValue();
+   EnterInterpreterFromInvoke(self, constructor, h_obj.Get(), args, nullptr);
+
+   if (self->IsExceptionPending()) {
+@@ -1890,7 +1891,7 @@ void UnstartedRuntime::UnstartedJNIVMRuntimeNewUnpaddedArray(
+     JValue* result) {
+   int32_t length = args[1];
+   DCHECK_GE(length, 0);
+-  ObjPtr<mirror::Object> element_class = reinterpret_cast32<mirror::Object*>(args[0])->AsClass();
++  ObjPtr<mirror::Object> element_class = mirror::CompressedReference<mirror::Object>::FromVRegValue(args[0]).AsMirrorPtr()->AsClass();
+   if (element_class == nullptr) {
+     AbortTransactionOrFail(self, "VMRuntime.newUnpaddedArray with null element_class.");
+     return;
+@@ -2013,7 +2014,7 @@ void UnstartedRuntime::UnstartedJNIStringCompareTo(Thread* self,
+                                                    mirror::Object* receiver,
+                                                    uint32_t* args,
+                                                    JValue* result) {
+-  ObjPtr<mirror::Object> rhs = reinterpret_cast32<mirror::Object*>(args[0]);
++  ObjPtr<mirror::Object> rhs = mirror::CompressedReference<mirror::Object>::FromVRegValue(args[0]).AsMirrorPtr();
+   if (rhs == nullptr) {
+     AbortTransactionOrFail(self, "String.compareTo with null object.");
+     return;
+@@ -2160,7 +2161,7 @@ void UnstartedRuntime::UnstartedJNIJdkUnsafeCompareAndSwapInt(
+     [[maybe_unused]] mirror::Object* receiver,
+     uint32_t* args,
+     JValue* result) {
+-  ObjPtr<mirror::Object> obj = reinterpret_cast32<mirror::Object*>(args[0]);
++  ObjPtr<mirror::Object> obj = mirror::CompressedReference<mirror::Object>::FromVRegValue(args[0]).AsMirrorPtr();
+   if (obj == nullptr) {
+     AbortTransactionOrFail(self, "Cannot access null object, retry at runtime.");
+     return;
+@@ -2205,7 +2206,7 @@ void UnstartedRuntime::UnstartedJNIJdkUnsafeGetIntVolatile(
+     [[maybe_unused]] mirror::Object* receiver,
+     uint32_t* args,
+     JValue* result) {
+-  ObjPtr<mirror::Object> obj = reinterpret_cast32<mirror::Object*>(args[0]);
++  ObjPtr<mirror::Object> obj = mirror::CompressedReference<mirror::Object>::FromVRegValue(args[0]).AsMirrorPtr();
+   if (obj == nullptr) {
+     AbortTransactionOrFail(self, "Unsafe.compareAndSwapIntVolatile with null object.");
+     return;
+@@ -2220,13 +2221,13 @@ void UnstartedRuntime::UnstartedJNIJdkUnsafePutReference(Thread* self,
+                                                          [[maybe_unused]] mirror::Object* receiver,
+                                                          uint32_t* args,
+                                                          [[maybe_unused]] JValue* result) {
+-  ObjPtr<mirror::Object> obj = reinterpret_cast32<mirror::Object*>(args[0]);
++  ObjPtr<mirror::Object> obj = mirror::CompressedReference<mirror::Object>::FromVRegValue(args[0]).AsMirrorPtr();
+   if (obj == nullptr) {
+     AbortTransactionOrFail(self, "Unsafe.putObject with null object.");
+     return;
+   }
+   jlong offset = (static_cast<uint64_t>(args[2]) << 32) | args[1];
+-  ObjPtr<mirror::Object> new_value = reinterpret_cast32<mirror::Object*>(args[3]);
++  ObjPtr<mirror::Object> new_value = mirror::CompressedReference<mirror::Object>::FromVRegValue(args[3]).AsMirrorPtr();
+   Runtime* runtime = Runtime::Current();
+   if (runtime->IsActiveTransaction()) {
+     if (runtime->GetClassLinker()->TransactionWriteConstraint(self, obj) ||
+@@ -2254,7 +2255,7 @@ void UnstartedRuntime::UnstartedJNIJdkUnsafeGetArrayBaseOffsetForComponentType(
+     [[maybe_unused]] mirror::Object* receiver,
+     uint32_t* args,
+     JValue* result) {
+-  ObjPtr<mirror::Object> component = reinterpret_cast32<mirror::Object*>(args[0]);
++  ObjPtr<mirror::Object> component = mirror::CompressedReference<mirror::Object>::FromVRegValue(args[0]).AsMirrorPtr();
+   if (component == nullptr) {
+     AbortTransactionOrFail(self, "Unsafe.getArrayBaseOffsetForComponentType with null component.");
+     return;
+@@ -2269,7 +2270,7 @@ void UnstartedRuntime::UnstartedJNIJdkUnsafeGetArrayIndexScaleForComponentType(
+     [[maybe_unused]] mirror::Object* receiver,
+     uint32_t* args,
+     JValue* result) {
+-  ObjPtr<mirror::Object> component = reinterpret_cast32<mirror::Object*>(args[0]);
++  ObjPtr<mirror::Object> component = mirror::CompressedReference<mirror::Object>::FromVRegValue(args[0]).AsMirrorPtr();
+   if (component == nullptr) {
+     AbortTransactionOrFail(self, "Unsafe.getArrayIndexScaleForComponentType with null component.");
+     return;
+diff --git a/runtime/runtime.cc b/runtime/runtime.cc
+index 1521809..f568fbf 100644
+--- a/runtime/runtime.cc
++++ b/runtime/runtime.cc
+@@ -53,6 +53,7 @@
+ #include "art_method-inl.h"
+ #include "asm_support.h"
+ #include "base/aborting.h"
++#include "base/aether_heap_reference.h"
+ #include "base/arena_allocator.h"
+ #include "base/atomic.h"
+ #include "base/dumpable.h"
+@@ -1531,6 +1532,16 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
+
+   using Opt = RuntimeArgumentMap;
+   Opt runtime_options(std::move(runtime_options_in));
++#if ART_AETHER_HIGH_HEAP_ENABLED
++  if (!runtime_options.GetOrDefault(Opt::Interpret) ||
++      runtime_options.GetOrDefault(Opt::UseJitCompilation) ||
++      runtime_options.GetOrDefault(Opt::ImageDex2Oat) ||
++      runtime_options.GetOrDefault(Opt::CompilerCallbacksPtr) != nullptr ||
++      runtime_options.Exists(Opt::Zygote)) {
++    LOG(ERROR) << "High heap requires the image-free C++ interpreter profile";
++    return false;
++  }
++#endif
+   ScopedTrace trace(__FUNCTION__);
+   CHECK_EQ(static_cast<size_t>(sysconf(_SC_PAGE_SIZE)), gPageSize);
+

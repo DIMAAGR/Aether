@@ -1,6 +1,6 @@
 # AET-023 — Executar uma classe DEX com ART interpretado
 
-**Estado** — Bloqueada no runner convencional. A AET-024 verificou uma arena alta isolada. A execução do DEX no Mac aguarda um ART compatível com essa arena ou a prova opcional de faixa baixa. [AET-024](024-alternativas-art.md)
+**Estado** — Bloqueada na build completa da variante de heap alto. O componente de referências do ART pinado já executou no Mac pelo Aether com Bionic original e no Android de referência. DEX no Mac continua pendente. [Evidência](evidencias/023-art-high-heap-component.txt)
 
 **Dependências** — [AET-014](014-tls-e-registros.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-018](018-dependencias-de-syscall.md), [AET-022](022-artefatos-art.md). O [teste de namespaces](013-namespaces-linker.md) valida a política de visibilidade do Bionic usada pelo modelo.
 
@@ -8,6 +8,9 @@
 
 - [ ] Comparar no Mac e no Android de referência a saída, status e comportamento de uma exceção controlada.
 - [x] Registrar coletor, imagem de boot e a primeira dependência de ambiente ausente observada no processo.
+- [x] Provar o codec e a arena da variante no mesmo ELF nos dois ambientes.
+- [ ] Inicializar a APEX recompilada, executar DEX e validar GC móvel, raízes e barreiras no Mac.
+- [ ] Medir CPU, memória e recuperação do runtime gerenciado completo no Mac.
 
 ## Resultado
 
@@ -21,6 +24,12 @@ Na criação do espaço não móvel, o ART pediu 64 MiB com endereço preferido 
 | Exceção propagada | `IllegalStateException: aether-dex-probe`, status 1 | Mesmo bloqueio, antes de carregar a classe |
 
 O relatório registra o comportamento executado no Android e a fronteira observada no Mac. A prova de heap alto demonstrou os contratos de memória e de reconstrução na fixture própria. A preferência para retomar o DEX é uma variante em fonte da revisão pinada, com perfil interpretado e teste comparável de retorno e exceções. O ELF original segue como controle da referência e da rota de faixa baixa. [Arena e alternativas](../docs/research/art-high-heap.md) · [Inventário de syscalls](018-dependencias-de-syscall.md)
+
+## Integração da variante
+
+Os patches versionados introduzem o codec de 32 bits, a arena possuída pelo runtime e consumidores selecionados do interpretador. O ELF do componente usa os tipos reais `CompressedReference`, `HeapReference` e `LockWord`. O mesmo SHA-256 verificou nulo, referências envenenadas, forwarding, CAS e recuperação de páginas em ambos os ambientes. O runner macOS manteve as mediações e o linker Bionic originais. A nova fixture DEX de campos, arrays, primitivas, CAS e raízes passou no ART original Android com GC explícito. [Patches e build](../tests/fixtures/dex-probe/art_high_heap/README.md) · [Evidência](evidencias/023-art-high-heap-component.txt)
+
+A APEX inteira não foi produzida no host Darwin ARM64. O fluxo Soong do pin precisa de um checkout Linux x86-64 com os insumos coerentes. A admissão no runner de cada ELF produzido depende de auditoria própria. A prova do componente não executa o interpretador nem o coletor.
 
 ```sh
 tests/differential/art-macos.sh
