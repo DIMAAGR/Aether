@@ -31,6 +31,8 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `art-clock.sh` correlaciona o `svc` observado no DEX Probe com o mapa do vDSO e compara a consulta de CPU com o fallback do Bionic no Aether. O oráculo exige retorno, `EFAULT`, avanço do relógio, sentinelas e SIGSEGV retomado entre chamadas. Os resultados ficam em `target/differential/aet-019`, separados dos contadores de ELF. [AET-019](../../tasks/019-syscall-direta.md)
 
+`python3 tests/differential/upstream-provenance.py` confere os pacotes da referência, os avisos empacotados e os `.crate` no cache local do Cargo. Os avisos ficam em `target/differential/provenance`. [AET-063](../../tasks/063-proveniencia-upstream.md)
+
 ## Classificações
 
 | Classificação | Significado |

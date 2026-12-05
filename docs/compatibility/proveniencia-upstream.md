@@ -1,0 +1,54 @@
+# Proveniência dos componentes upstream
+
+O registro cobre as provas G2 e G3 do grafo e as dependências Rust travadas do host. Para os binários da referência, a identidade é a build Android, a versão do pacote, o caminho e o SHA-256. Para o componente compilado em fonte, a identidade inclui o manifesto AOSP, os arquivos de origem, os patches e a toolchain. A correspondência exata entre os commits AOSP de estudo e os binários Google capturados permanece indeterminada. [Grafo](componentes.md) · [AET-063](../../tasks/063-proveniencia-upstream.md) · [Manifesto AOSP r1](https://android.googlesource.com/platform/manifest/+/2f91a1ccd8a14ab34358ef141bfb1fc68d200bb4/default.xml)
+
+## Android de referência e binários adotados
+
+A referência é Android 15 ARM64 de 16 KiB, imagem Google APIs revisão 5, build `AE3A.240806.043/12960925`, com kernel Linux 6.6.30. A captura preserva os bytes originais. TLS, x18 e syscalls têm adaptação localizada em memória somente nos ELF auditados. O [lock da imagem](../../tests/differential/reference.lock) fixa a origem e os hashes do sistema. Os locks [Bionic](../../tests/differential/bionic.lock) e [ART/libcore](../../tests/differential/art.lock) registram os hashes dos arquivos consumidos e o [lock dos avisos](../../tests/differential/upstream-notices.lock) fixa as APEX e seus avisos empacotados. [ADR 013](../decisions/decisoes.md#adr-013--x18-auditado-e-sinais-no-processo-de-prova) · [ADR 014](../decisions/decisoes.md#adr-014--mediação-localizada-de-syscalls-linux)
+
+| Componente e variante | Identidade e uso | Licenças e avisos |
+| --- | --- | --- |
+| Runtime `com.android.runtime`, versão 1 | `linker64`, `libc`, `libdl`, `libm` e `libdl_android` do Android fixado. Fornece o bootstrap G2 e o linker de G3. | Aviso agregado em `assets/NOTICE.html.gz` da APEX. No Bionic r1, o linker declara BSD, `libdl` Apache-2.0, `libm` Apache-2.0/BSD/MIT e `libc` também ISC e materiais com avisos próprios. Os `NOTICE` de `apex`, `linker`, `libc`, `libdl` e `libm` estão no arquivo pinado de fonte. [Bionic r1](https://android.googlesource.com/platform/bionic/+/361ba86734fb2821a6adcfdf775db8abd04e0de0/) |
+| ART `com.android.art`, versão 352090000 | `dalvikvm64`, `libart.so` e bibliotecas do mesmo pacote. Instalado de `com.google.android.art.capex`. O SHA-256 do `original_apex` coincide com o da APEX ativa descomprimida. | Aviso agregado em `assets/NOTICE.html.gz`. A fonte ART r1 declara Apache-2.0 e BSD, com `NOTICE` na raiz. [Licenças no ART r1](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/Android.bp#8) |
+| Libcore e boot class path | `core-oj.jar` e `core-libart.jar` da APEX ART, junto de `okhttp`, `bouncycastle` e `apache-xml`. A execução usa também `core-icu4j.jar` da APEX i18n. | Avisos nos pacotes que fornecem os JARs. O `Android.bp` da libcore r1 declara, entre outras, Apache-2.0, BSD, MIT e GPL-2.0 com exceção Classpath. O projeto inclui `LICENSE`, `NOTICE` e `ojluni/src/main/NOTICE`. [Libcore r1](https://android.googlesource.com/platform/libcore/+/a996d969fdd17c6707b84544e5d1c35e0c25b5cb/Android.bp#40) |
+| i18n `com.android.i18n`, versão 1, e StatsD `com.android.os.statsd`, versão 352090000 | JAR, bibliotecas e dados ICU da i18n. `libstatspull.so` e `libstatssocket.so` do pacote de fábrica `com.google.android.os.statsd.apex`. | Avisos agregados separados em `assets/NOTICE.html.gz` de cada APEX. ICU mantém licença e avisos próprios na fonte. [ICU r1](https://android.googlesource.com/platform/external/icu/+/refs/tags/android-15.0.0_r1/) |
+| Dependências de `/system` | `libc++`, `libnetd_client` e as demais auxiliares ELF listadas nos locks. Arquivos do namespace e propriedades são recursos da mesma imagem. | `/system/etc/NOTICE.xml.gz` preserva os avisos do sistema, incluindo entradas para `libnetd_client` e `libbinder`. A cobertura por caminho varia. Para `libc++`, consultar a licença upstream e manter a identidade binária no lock. [netd r1](https://android.googlesource.com/platform/system/netd/+/64479c7af50461a48ed0cc2cc0c42b6d9a3ac131/NOTICE) · [libc++ r1](https://android.googlesource.com/platform/external/libcxx/+/2f319446c4928d735acca37bb442caefb0d77c5b/LICENSE.TXT) |
+
+Os arquivos do Android de referência e os textos de aviso capturados ficam em `target/differential`. O lock guarda caminhos e hashes. Os avisos de cada pacote são preservados integralmente na captura local, inclusive quando agregam componentes com licenças distintas.
+
+## Fonte AOSP e componente de heap alto
+
+O [lock de fontes](../../tests/fixtures/dex-probe/art_high_heap/sources.lock) fixa os sete commits e os SHA-256 dos arquivos Gitiles. `art-reference-component.sh` reextrai os arquivos num diretório temporário, aplica a série e compila a prova Android ARM64 com NDK r28c (`28.2.13676358`). Os tipos de referências e o alocador da arena vêm da árvore adaptada. O ELF da prova tem SHA-256 `fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de`. O mesmo arquivo retorna `42` via Bionic original nos dois ambientes. [Build e escopo](../../tests/fixtures/dex-probe/art_high_heap/README.md) · [Prova do componente](../../tasks/evidencias/023-art-high-heap-component.txt)
+
+| Projeto da fonte | Uso e registro de licença |
+| --- | --- |
+| `art` (`bebbc3c`) | Referências comprimidas, arena e perfil interpretado. `Android.bp` declara Apache-2.0 e BSD, com `NOTICE`. É o projeto que recebe a série local. [ART e avisos](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/NOTICE) |
+| `bionic` (`361ba86`) | Headers privados usados na compilação da prova. Licenças por módulo e avisos descritos acima. [Bionic r1](https://android.googlesource.com/platform/bionic/+/361ba86734fb2821a6adcfdf775db8abd04e0de0/) |
+| `system/libbase` (`68f963c`) | Headers de suporte. `Android.bp` declara Apache-2.0 e BSD. O arquivo traz `NOTICE`. [libbase e avisos](https://android.googlesource.com/platform/system/libbase/+/68f963c62f7fddc70c34df141d943ae0f7631020/NOTICE) |
+| `external/fmtlib` (`360e74b`) | Headers de formatação. A licença principal é MIT, e o módulo declara também BSD, CC0-1.0 e PSF-2.0. O arquivo traz `LICENSE` e `NOTICE`. [fmtlib r1](https://android.googlesource.com/platform/external/fmtlib/+/360e74bb8ec766ee05e5c4e8956c811391e3e9e5/) |
+| `external/tinyxml2` (`d3f5ba7`) | Headers XML. O módulo declara Zlib, BSD e MIT e aponta para `LICENSE.txt`. A licença GPL da documentação tem alvo próprio no Soong. [tinyxml2 r1](https://android.googlesource.com/platform/external/tinyxml2/+/d3f5ba7b82e0f97c06dc8eca7048cd5098323c2f/Android.bp) |
+| `external/dlmalloc` (`f18b9ad`) | Insumo da configuração de heap. `MODULE_LICENSE_PUBLIC_DOMAIN` e `NOTICE`. [dlmalloc r1](https://android.googlesource.com/platform/external/dlmalloc/+/f18b9ade29f2be5126c85918c2354f1e09735220/NOTICE) |
+| `libnativehelper` (`3ca43df`) | Headers JNI da checagem do ART. Apache-2.0 e `NOTICE`. [libnativehelper r1](https://android.googlesource.com/platform/libnativehelper/+/3ca43dfe2bf4613852df0303531fa8ecf4b7063c/NOTICE) |
+
+Os patches introduzidos em `74002ec` estão junto ao [build](../../tests/fixtures/dex-probe/art_high_heap/README.md). `0001-reference-layout.patch` muda o codec de referências, `0002-owned-arena.patch` define a propriedade da reserva e `0003-interpreted-profile.patch` seleciona o recorte interpretado. Os hashes dos patches estão na evidência desta tarefa. A compilação de sintaxe inclui unidades do runtime. O componente ELF comprova a arena e o codec em execução. [Evidência AET-063](../../tasks/evidencias/063-proveniencia.txt)
+
+A identidade da APEX experimental será registrada quando houver o arquivo produzido, o `repo manifest -r` da sessão, o hash dos três patches, os avisos do pacote e a auditoria dos ELF do mesmo payload. A receita r1 já distingue a fonte do ART dos snapshots oficiais de build em `prebuilts/runtime` `8aeb37c`. A admissão segue os critérios da AET-023. [Receita do Colab](../../tests/fixtures/dex-probe/art_high_heap/COLAB.md) · [Prova DEX](../../tasks/023-dex-interpretado.md)
+
+## Rust e ferramentas
+
+O [Cargo.lock](../../Cargo.lock) fixa as revisões publicadas e os checksums de 12 crates diretas e transitivas do host. A verificação lê as licenças declaradas e os arquivos `LICENSE*` dos próprios tarballs com SHA-256 conferido. `libc 0.2.191` e `sha2 0.11.0` declaram MIT ou Apache-2.0. `miniz_oxide 0.9.1` também oferece Zlib, e `adler2 2.0.1` também oferece 0BSD. O relatório detalha a declaração e os avisos dos 12 pacotes. O NDK r28c fornece `NOTICE` e `NOTICE.toolchain`, e o Android SDK Build-Tools 36.1.0 fornece `NOTICE.txt` no diretório da ferramenta. [Verificador](../../tests/differential/upstream-provenance.py)
+
+## Reprodução
+
+```sh
+tests/differential/reference.sh start
+tests/differential/art-reference.sh
+python3 tests/differential/art-assets.py
+tests/differential/run.sh --no-start entry_bionic
+tests/differential/art-reference-component.sh
+cargo fetch --locked
+python3 tests/differential/upstream-provenance.py
+tests/verify.sh --android
+```
+
+A captura da imagem reproduz os bytes adotados por extração conferida pelos locks. A reconstrução do componente usa as fontes e os patches pinados. O verificador de proveniência confere os pacotes de origem, exporta os cinco avisos comprimidos e verifica os arquivos do Cargo, com resultados distintos da execução do runtime. [Registro da execução](../../tasks/evidencias/063-proveniencia.txt)

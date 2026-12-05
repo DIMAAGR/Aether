@@ -1,0 +1,12 @@
+# SHA-256, arquivo na referência, membro ZIP (- para o arquivo inteiro).
+8a5b875453284968d8195ae01c6eb8c073eddefcae3cbed91405c7bab0095753 /system/apex/com.google.android.art.capex -
+1403e1ce6970ca48922833dba85b04e0d378dd254f06f31cb63e8f8c46ee8b59 /system/apex/com.google.android.art.capex original_apex
+1403e1ce6970ca48922833dba85b04e0d378dd254f06f31cb63e8f8c46ee8b59 /data/apex/decompressed/com.android.art@352090000.decompressed.apex -
+4d7edcf8534d012af675429be743ff8f2d53c06843b6c660ca3d3a6881f73d8b /data/apex/decompressed/com.android.art@352090000.decompressed.apex assets/NOTICE.html.gz
+54ffc86d4378e096c90728cb452dd5899a72926894ceca1fcac6e8cdd8dfa276 /system/apex/com.android.runtime.apex -
+b0c259865c23f2f442b4dbd0a31df62fda51720cf04110b487f4c1e5350da9fa /system/apex/com.android.runtime.apex assets/NOTICE.html.gz
+194239aa7f036ef8a72b6e81163b88223b010a7d412f61239c2d12972ee0f7b1 /system/apex/com.android.i18n.apex -
+34308751fc568032149efa96ca5991190721ed05d572b672b0161808631fbcb5 /system/apex/com.android.i18n.apex assets/NOTICE.html.gz
+0c400a2ed622c3338c06111e0ff979cfa441a5c2bc55580e4f1fbe925dbcc1c3 /system/apex/com.google.android.os.statsd.apex -
+91e83201c8924bee5810023dd2f3c60c010b9ee20b5b3928e49ed345a1f2701a /system/apex/com.google.android.os.statsd.apex assets/NOTICE.html.gz
+d410e21afe82a070bcfd6c4b13cee30e2385db6fdc6e0cb37099a3fd37e611fb /system/etc/NOTICE.xml.gz -

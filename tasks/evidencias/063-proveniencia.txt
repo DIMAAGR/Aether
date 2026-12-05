@@ -1,0 +1,31 @@
+AET-063 — Reprodução de proveniência upstream
+Data local: 2026-12-05
+
+Ambiente: macOS 27.0 (26A428) ARM64, Rust 1.100.1, NDK r28c,
+Android Build-Tools 36.1.0 e Android 15 API 35 AE3A.240806.043/12960925, 16 KiB.
+
+Execuções verificadas:
+- python3 tests/differential/art-assets.py: nova captura completou a comparação
+  integral com art.lock, 62 entradas. Os ELF da build de referência foram copiados.
+- python3 tests/differential/upstream-provenance.py: 11 linhas no lock de pacotes
+  e avisos conferidas. Quatro avisos APEX e um aviso de sistema descomprimiram.
+  A APEX ART ativa e o membro original_apex do CAPEX têm SHA-256
+  1403e1ce6970ca48922833dba85b04e0d378dd254f06f31cb63e8f8c46ee8b59.
+  Os 12 arquivos .crate conferiram com Cargo.lock. Os Cargo.toml e os nomes
+  dos avisos foram lidos dos próprios tarballs verificados.
+- tests/differential/art-reference-component.sh: 7 arquivos de fonte conferidos,
+  patches aplicados em árvore extraída e unidades selecionadas verificadas.
+  ELF de saída fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de.
+  O mesmo ELF, reconhecido pelo hash no Android e no Aether, retornou 42, status 0.
+- tests/verify.sh --android: 131/131 convencionais, 72/72 classificações esperadas
+  e 11/11 políticas de segurança. Bootstrap Bionic e prova AET-019 verificadas.
+
+SHA-256 dos patches locais (74002ec):
+a3c5525d86fea0819953a2dc9fc5d5c057aef4d56ea8b0d09ed6835c2d22a98f  0001-reference-layout.patch
+a570d93984a088098ff543b900714bc1aa054ff5c6df65c1e0a173b31bbf2b82  0002-owned-arena.patch
+b81c786d9f3fa927785865f8dad5dfc13befac9cfc10f965ce2e532913df6470  0003-interpreted-profile.patch
+
+SHA-256 de avisos de ferramenta no SDK instalado:
+faf0dc52cf6ce9ab09a04b0c074a378dd2565ee1ed9bc1179d83793bcdba012e  ndk/28.2.13676358/NOTICE
+789714a9076571c580cf531bdcebec776a4d889c12c3c1108adafc6e4338710a  ndk/28.2.13676358/NOTICE.toolchain
+1f83ead066258f49531d5894e691786b251425c2b852eff4845deb8620059d43  build-tools/36.1.0/NOTICE.txt

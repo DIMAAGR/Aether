@@ -37,6 +37,8 @@ As classificações abaixo são preferências ou candidatos. A origem de cada co
 
 Antes de combinar revisões, verificar SONAME e ABI de bibliotecas, símbolos versionados, dependências tardias, compatibilidade entre ART, libcore e imagens compiladas, e versões de AIDL onde aplicável. Começar com artefatos coerentes da mesma build para o primeiro DEX. Compatibilidade entre revisões exige um teste próprio. Selecionar por componente e registrar origem, licença e revisão sem trazer a árvore inteira para o projeto.
 
+Os cortes G2 e G3 têm registro de build, hashes, avisos empacotados, fontes e patches. O caminho verificado reproduz os binários da referência por captura e o componente de heap alto por compilação. [Proveniência upstream](proveniencia-upstream.md) · [AET-063](../../tasks/063-proveniencia-upstream.md)
+
 Em cada prova, acrescentar ao grafo o consumidor, o fornecedor, a condição de uso e a evidência. Marcar arestas como confirmadas em fonte, observadas em execução ou hipóteses a verificar. Dependências encontradas apenas em configurações alternativas ficam descritas como condicionais.
 
 G2 · Linker → TLS da thread → primeira syscall Linux getpid. As duas primeiras arestas foram observadas no M3. A continuação depende da semântica Linux. [AET-014](../../tasks/014-tls-e-registros.md)

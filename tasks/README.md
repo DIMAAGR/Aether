@@ -158,7 +158,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | AET-060 | [Avaliar um daemon para consumidores reais](060-processo-de-servicos.md) | Condicional | [AET-030](030-inicializacao-sessao.md), [AET-055](055-integracao-externa.md) |
 | AET-061 | [Investigar um caso real de ELF exclusivo de 4 KiB](061-compatibilidade-4k.md) | Condicional | [AET-006](006-segmentos-e-protecoes.md), [AET-045](045-expansao-apks-proprios.md) |
 | AET-062 | [Validar a admissão de APKs de terceiros](062-admissao-apks-terceiros.md) | Condicional | [AET-020](020-inventario-apk.md), [AET-021](021-diagnostico-doctor.md), [AET-040](040-perfis-e-limites.md), [AET-045](045-expansao-apks-proprios.md), [AET-073](073-assinatura-apk.md), [AET-083](083-politica-de-modos.md) |
-| AET-063 | [Registrar proveniência dos componentes integrados](063-proveniencia-upstream.md) | Planejada | [AET-004](004-referencia-android-16k.md) |
+| AET-063 | [Registrar proveniência dos componentes integrados](063-proveniencia-upstream.md) | Concluída | [AET-004](004-referencia-android-16k.md) |
 | AET-064 | [Comparar cenários equivalentes entre runtimes](064-bench-comparativo.md) | Condicional | [AET-042](042-bench-arm64.md), [AET-043](043-bench-sessao.md) |
 
 ## Aether Probe · Fixtures e compatibilidade por marco

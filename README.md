@@ -200,7 +200,7 @@ Compatible guest instructions should execute directly on the host processor. Ada
 
 #### Upstream first
 
-Aether prioritizes original Android components and existing upstream implementations over unnecessary reimplementations.
+Aether prioritizes original Android components and existing upstream implementations over unnecessary reimplementations. The integrated reference packages, Rust archives, and rebuilt ART component have verified hashes and recorded license notices. [AET-063](tasks/063-proveniencia-upstream.md) · [Upstream provenance](docs/compatibility/proveniencia-upstream.md)
 
 #### Resolve once, execute directly
 
