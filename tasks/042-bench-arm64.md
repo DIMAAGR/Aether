@@ -32,16 +32,31 @@ Cada execução tem quatro rodadas de aquecimento e 40 pares medidos por janela.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 1 | 0,838 | 0,841 | 0,858 | 0,858 | 93,47% / **99,83%** / 101,63% |
 | 2 | 0,861 | 0,843 | 0,861 | 0,867 | 82,94% / **99,77%** / 105,89% |
+| 3 · Emulador desligado | 1,397 | 1,398 | 1,455 | 1,452 | 94,98% / **99,90%** / 110,38% |
+| 4 · Emulador desligado | 1,397 | 1,394 | 1,299 | 1,302 | 93,23% / **100,21%** / 111,67% |
 
-A vazão relativa de cada par é o tempo Mach-O dividido pelo tempo ELF para o mesmo trabalho. A mediana superou a [meta experimental de 95%](../docs/engineering/validacao.md#metas-experimentais) nas duas execuções. O p05 ficou abaixo da meta em ambas. A diferença mediana pareada de entrada variou de +0,002 a −0,013 ns por chamada, dentro da dispersão observada. O recorte cobre a função ARM64 pura após carga e resolução. Bootstrap, TLS, syscalls e ART ficam fora da janela cronometrada.
+A vazão relativa de cada par é o tempo Mach-O dividido pelo tempo ELF para o mesmo trabalho. A mediana superou a [meta experimental de 95%](../docs/engineering/validacao.md#metas-experimentais) nas quatro execuções. O p05 ficou abaixo de 95% nas quatro. A diferença mediana pareada de entrada variou entre −0,013 e +0,003 ns por chamada, dentro da dispersão observada. O recorte cobre a função ARM64 pura após carga e resolução. Bootstrap, TLS, syscalls e ART ficam fora da janela cronometrada.
+
+### Interferência do ambiente
+
+O operador relatou travamentos perceptíveis do macOS durante os benchmarks iniciais. O relato indica possível interferência ambiental. Nas execuções 1 e 2, o roteiro registrava alimentação e alertas do `pmset` ao final. Faltam registros contemporâneos de pressão de memória, swap, carga e presença do emulador para atribuir uma causa àquelas amostras.
+
+Nas execuções 3 e 4, encerramos o Android Emulator antes de medir e confirmamos sua ausência imediatamente antes e depois de chamar o driver. As demais aplicações ficaram abertas. O macOS continuou com atividade de outros processos, com `systemstats` e `WindowServer` entre os maiores consumidores de CPU registrados. O `pmset` não reportou alertas térmicos nem de desempenho nessas coletas. A coleta em dois instantes deixa a frequência por núcleo e eventuais alterações breves sem medição.
+
+| Execução | Percentual livre reportado por `memory_pressure -Q` | Swap em uso (MiB) | Δ swapins / swapouts (páginas de 16 KiB) | Carga de 1 min |
+| --- | ---: | ---: | ---: | ---: |
+| 3 | 37% → 34% | 4.512,06 → 4.480,06 | +1.564 / 0 | 11,37 → 10,62 |
+| 4 | 36% → 38% | 4.448,06 → 4.448,06 | +143 / 0 | 7,04 → 6,64 |
+
+Houve paginação de volta do swap mesmo sem o emulador. Os dados sustentam concorrência por recursos no host, sem estabelecer a causa dos travamentos nem confirmar redução térmica de frequência. Os tempos absolutos das chamadas vazias subiram nas repetições. A vazão relativa mediana ficou próxima de 100% e a cauda continuou variando. Preservamos os 320 pares, incluindo os tempos desfavoráveis e os saltos em ambos os formatos. [Coletas do host](../tests/differential/resultados/aet-042-ambiente.txt)
 
 ```sh
 tests/differential/host/arm64-bench.sh
 ```
 
-O relatório `target/bench/arm64/resultado.json` inclui ambiente, hashes dos artefatos e do código em memória, amostras e quantis. Os tempos brutos e checksums das duas execuções estão no [TSV de evidência](../tests/differential/resultados/aet-042-arm64.tsv).
+O relatório `target/bench/arm64/resultado.json` inclui as coletas do host imediatamente antes e depois, hashes dos artefatos e do código em memória, amostras e quantis. Os tempos brutos e checksums das quatro execuções estão no [TSV de evidência](../tests/differential/resultados/aet-042-arm64.tsv).
 
-| Artefato das duas execuções | SHA-256 |
+| Artefato das quatro execuções | SHA-256 |
 | --- | --- |
 | ELF | `dac9eda7b0757c9655111c8ace4075330ffa77cd705559a2eae819a530c52684` |
 | Mach-O | `7468b9f7b28adb5310d4978b08556c19835f194743e31a2fbbab6bfb282cbe8e` |

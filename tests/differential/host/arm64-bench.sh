@@ -14,7 +14,28 @@ cargo test --locked --release --test differential --no-run --message-format=json
 driver=$(python3 -c 'import json,sys
 print(next(r["executable"] for r in map(json.loads, sys.stdin)
            if r.get("executable") and r["target"]["name"] == "differential"))' < "$out/driver.jsonl")
+
+snapshot() {
+    {
+        date -u '+%Y-%m-%dT%H:%M:%SZ'
+        memory_pressure -Q
+        sysctl vm.swapusage vm.loadavg
+        vm_stat
+        pmset -g therm
+        pmset -g batt | sed -n '1p'
+        printf '\nCPU %%  PROCESS\n'
+        ps -A -r -o '%cpu=,ucomm=' | head -12
+        printf '\nAndroid Emulator processes\n'
+        ps -A -o comm= | awk -F/ '
+            $NF ~ /^(emulator|qemu-system-aarch64(-headless)?)$/ { print $NF; found = 1 }
+            END { if (!found) print "none" }
+        '
+    } > "$1"
+}
+
+snapshot "$out/ambiente-antes.txt"
 "$driver" arm64-bench > "$out/output.txt"
+snapshot "$out/ambiente-depois.txt"
 
 python3 - "$out" "$fixture/build" <<'PY'
 import hashlib
@@ -69,6 +90,7 @@ report = {
         "ndk": "r28c (28.2.13676358)",
     },
     "arquivos": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(fixture.glob("libarm64_bench.*"))},
+    "ambiente": {moment: (out / f"ambiente-{moment}.txt").read_text() for moment in ("antes", "depois")},
     "codigo_em_memoria": code,
     "resumo": {
         scenario: {"macho": per_operation(scenario, "macho_ns"), "elf": per_operation(scenario, "elf_ns")}

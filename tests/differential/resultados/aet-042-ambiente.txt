@@ -1,0 +1,203 @@
+Execução 3 — antes
+2026-12-05T15:00:17Z
+The system has 8589934592 (524288 pages with a page size of 16384).
+System-wide memory free percentage: 37%
+vm.swapusage: total = 6144.00M  used = 4512.06M  free = 1631.94M  (encrypted)
+vm.loadavg: { 11.37 32.83 21.97 }
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                     5138.
+Pages active:                                  89770.
+Pages inactive:                                82628.
+Pages speculative:                              6537.
+Pages throttled:                                   0.
+Pages wired down:                             152345.
+Pages purgeable:                                2407.
+"Translation faults":                     3886522788.
+Pages copy-on-write:                        58610500.
+Pages zero filled:                        1468707256.
+Pages reactivated:                        1471037236.
+Pages purged:                              120047100.
+File-backed pages:                             78348.
+Anonymous pages:                              100587.
+Pages stored in compressor:                   330726.
+Pages occupied by compressor:                 151479.
+Decompressions:                           1524581918.
+Compressions:                             1622778989.
+Pageins:                                   208789086.
+Pageouts:                                    2168844.
+Swapins:                                    45865407.
+Swapouts:                                   50553004.
+Note: No thermal warning level has been recorded
+Note: No performance warning level has been recorded
+Note: No CPU power status has been recorded
+Now drawing from 'AC Power'
+
+CPU %  PROCESS
+ 98.3 systemstats
+ 49.8 WindowServer
+ 25.0 Firefox GPU Help
+ 16.5 plugin-container
+ 12.1 Steam Helper
+  9.6 firefox
+  9.4 CategoriesServic
+  7.9 Steam Helper
+  6.1 SkyComputerUseSe
+  5.5 codex
+  3.4 Code Helper
+  3.1 runningboardd
+
+Android Emulator processes
+none
+
+Execução 3 — depois
+2026-12-05T15:00:23Z
+The system has 8589934592 (524288 pages with a page size of 16384).
+System-wide memory free percentage: 34%
+vm.swapusage: total = 6144.00M  used = 4480.06M  free = 1663.94M  (encrypted)
+vm.loadavg: { 10.62 32.32 21.85 }
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                     5308.
+Pages active:                                  82733.
+Pages inactive:                                76089.
+Pages speculative:                              5908.
+Pages throttled:                                   0.
+Pages wired down:                             154504.
+Pages purgeable:                                1470.
+"Translation faults":                     3886635020.
+Pages copy-on-write:                        58613141.
+Pages zero filled:                        1468936067.
+Pages reactivated:                        1471087304.
+Pages purged:                              120057503.
+File-backed pages:                             76920.
+Anonymous pages:                               87810.
+Pages stored in compressor:                   346682.
+Pages occupied by compressor:                 163355.
+Decompressions:                           1524631947.
+Compressions:                             1622849018.
+Pageins:                                   208802142.
+Pageouts:                                    2168850.
+Swapins:                                    45866971.
+Swapouts:                                   50553004.
+Note: No thermal warning level has been recorded
+Note: No performance warning level has been recorded
+Note: No CPU power status has been recorded
+Now drawing from 'AC Power'
+
+CPU %  PROCESS
+ 99.0 systemstats
+ 38.3 WindowServer
+ 19.9 Firefox GPU Help
+ 16.3 firefox
+ 15.6 plugin-container
+ 10.6 intelligenceflow
+  5.9 SkyComputerUseSe
+  5.2 Steam Helper
+  5.1 Code Helper
+  2.4 replayd
+  1.9 Code Helper (Ren
+  1.7 Steam Helper
+
+Android Emulator processes
+none
+
+Execução 4 — antes
+2026-12-05T15:00:55Z
+The system has 8589934592 (524288 pages with a page size of 16384).
+System-wide memory free percentage: 36%
+vm.swapusage: total = 6144.00M  used = 4448.06M  free = 1695.94M  (encrypted)
+vm.loadavg: { 7.04 29.03 21.07 }
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                     5075.
+Pages active:                                  86949.
+Pages inactive:                                79206.
+Pages speculative:                              6947.
+Pages throttled:                                   0.
+Pages wired down:                             151609.
+Pages purgeable:                                  26.
+"Translation faults":                     3887068021.
+Pages copy-on-write:                        58627633.
+Pages zero filled:                        1470228923.
+Pages reactivated:                        1471325582.
+Pages purged:                              120116964.
+File-backed pages:                             71039.
+Anonymous pages:                              102063.
+Pages stored in compressor:                   339037.
+Pages occupied by compressor:                 158111.
+Decompressions:                           1524809703.
+Compressions:                             1623032222.
+Pageins:                                   208845022.
+Pageouts:                                    2169030.
+Swapins:                                    45869452.
+Swapouts:                                   50553004.
+Note: No thermal warning level has been recorded
+Note: No performance warning level has been recorded
+Note: No CPU power status has been recorded
+Now drawing from 'AC Power'
+
+CPU %  PROCESS
+100.0 systemstats
+ 40.3 WindowServer
+ 19.1 Firefox GPU Help
+  8.6 plugin-container
+  7.2 firefox
+  6.3 codex
+  5.6 SkyComputerUseSe
+  4.3 Steam Helper
+  3.9 mdworker_shared
+  2.4 Code Helper (Ren
+  2.2 replayd
+  2.2 Code Helper
+
+Android Emulator processes
+none
+
+Execução 4 — depois
+2026-12-05T15:01:00Z
+The system has 8589934592 (524288 pages with a page size of 16384).
+System-wide memory free percentage: 38%
+vm.swapusage: total = 6144.00M  used = 4448.06M  free = 1695.94M  (encrypted)
+vm.loadavg: { 6.64 28.58 20.96 }
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                     5815.
+Pages active:                                  91314.
+Pages inactive:                                87895.
+Pages speculative:                              2667.
+Pages throttled:                                   0.
+Pages wired down:                             150171.
+Pages purgeable:                                4658.
+"Translation faults":                     3887143572.
+Pages copy-on-write:                        58630039.
+Pages zero filled:                        1470431209.
+Pages reactivated:                        1471349350.
+Pages purged:                              120127460.
+File-backed pages:                             64341.
+Anonymous pages:                              117535.
+Pages stored in compressor:                   324340.
+Pages occupied by compressor:                 150035.
+Decompressions:                           1524841492.
+Compressions:                             1623055271.
+Pageins:                                   208847255.
+Pageouts:                                    2169067.
+Swapins:                                    45869595.
+Swapouts:                                   50553004.
+Note: No thermal warning level has been recorded
+Note: No performance warning level has been recorded
+Note: No CPU power status has been recorded
+Now drawing from 'AC Power'
+
+CPU %  PROCESS
+100.0 systemstats
+ 41.0 WindowServer
+ 18.4 Firefox GPU Help
+ 10.0 plugin-container
+  8.2 firefox
+  5.8 plugin-container
+  5.6 Code Helper
+  5.4 SkyComputerUseSe
+  4.7 Steam Helper
+  4.2 Finder
+  3.2 Code Helper (Ren
+  2.4 replayd
+
+Android Emulator processes
+none
