@@ -515,7 +515,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Testing | [Differential test suite](tests/differential/README.md) |
 | Regression baseline | [M00 baseline](docs/engineering/baseline-m00.md) |
 | Research | [Ecosystem research](docs/research/ecosystem/README.md) |
-| ART on macOS | [High-address heap research](docs/research/art-high-heap.md) · [Optional low-address provisioning](docs/research/art-layout-macos.md) · [Isolated ART APEX build research](docs/research/art-mainline-build.md) |
+| ART on macOS | [High-address heap research](docs/research/art-high-heap.md) · [Optional low-address provisioning](docs/research/art-layout-macos.md) · [Isolated ART APEX build research](docs/research/art-mainline-build.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md) |
 | Risks | [Research and risk register](docs/research/registro.md) |
 | Development | [Task board](tasks/README.md) |
 | Engineering | [Repository rules](RULES.md) |

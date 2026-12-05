@@ -19,7 +19,7 @@ A primeira prova compila os headers e o alocador do ART pinado com o NDK r28c. V
 
 ## Build da APEX
 
-Para compilação isolada, o ART documenta `master-art` e `banchan`. O [levantamento do recorte Mainline](../../../../docs/research/art-mainline-build.md) registra o cruzamento com os pins r1, o limite de armazenamento no Arch e os critérios para validar um checkout esparso. O script abaixo corresponde à receita de plataforma e requer a árvore integral.
+Para compilação isolada, o ART documenta `master-art` e `banchan`. A [receita para Colab](COLAB.md) gera a seleção reduzida com pins r1, compila no SSD local e salva checkpoints verificáveis no Drive. O [levantamento do recorte Mainline](../../../../docs/research/art-mainline-build.md) registra o cruzamento inicial dos manifestos e o limite de armazenamento no Arch. A invocação abaixo usa a receita de plataforma e requer a árvore integral.
 
 Use um checkout Linux x86-64 dedicado, sincronizado com o manifesto `android-15.0.0_r1`. O script verifica as revisões dos insumos, aplica os patches no subprojeto `art` e usa o alvo `aosp_arm64-ap3a-userdebug` com os flags de 16 KiB conferidos pelo build. A configuração usa os módulos da própria árvore, com compilação da APEX `com.android.art`. Este caminho ainda aguarda a execução no ambiente de build exigido. [Requisitos do AOSP](https://source.android.com/docs/setup/start/requirements) · [Configuração de páginas de 16 KiB](https://source.android.com/docs/core/architecture/16kb-page-size/16kb)
 

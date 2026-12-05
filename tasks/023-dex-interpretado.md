@@ -33,6 +33,8 @@ A APEX inteira não foi produzida no host Darwin ARM64. O fluxo Soong do pin pre
 
 O fluxo upstream de build isolada usa `master-art` e `banchan`. No Arch disponível, só três prebuilts do recorte r1 somam 33,87 GiB de checkout contra 30,34 GiB livres. O recorte esparso e a configuração unbundled ainda precisam de validação. [Pesquisa de build e orçamento](../docs/research/art-mainline-build.md)
 
+A receita Colab prepara o manifesto reduzido, a validação do grafo Soong, a retomada por checkpoints no Drive e a coleta dos relatórios ELF. A build da APEX e sua admissão no runner aguardam execução. [Receita](../tests/fixtures/dex-probe/art_high_heap/COLAB.md)
+
 ```sh
 tests/differential/art-macos.sh
 tests/differential/art-low4g.sh
