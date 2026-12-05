@@ -6,6 +6,7 @@ use std::{fs, process::ExitCode};
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
 const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
 const ART_REFERENCE_ENTRY: &str = "/data/local/tmp/aether-diff/art-reference-probe";
+const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
     "/apex/com.android.art/javalib/core-oj.jar:",
@@ -71,6 +72,15 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 ART_REFERENCE_ENTRY,
                 artifacts.join("art/high-heap/variant/art-reference-probe"),
                 &[ART_REFERENCE_ENTRY][..],
+                &[][..],
+            )
+        }
+        "art-clock" if args.is_empty() => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            (
+                ART_CLOCK_ENTRY,
+                artifacts.join("aet-019/clock-contract"),
+                &[ART_CLOCK_ENTRY][..],
                 &[][..],
             )
         }

@@ -30,8 +30,8 @@ No caso normal foram observados 49 nomes de syscall e seis TIDs. O trace registr
 | Wrapper específico do linker ou da libc | Por exemplo `mprotect` no linker em `+0xb9fa4`, `madvise` em libc `+0xbd8a4` e `uname` em libc `+0xbe7c4`. O efeito Linux continua pertencendo ao dispatcher Aether. |
 | Função variádica `libc.so!syscall` | `futex`, `membarrier`, `userfaultfd` e parte de `gettid` e `getrandom` convergem ao mesmo `svc #0` em `+0x814ac`. O número chega pelo registrador x8. |
 | Controle de thread da libc | Cinco `clone` passam por `+0x81094`. As flags observadas incluem compartilhamento de VM, arquivos e sinais, `CLONE_SETTLS`, `CLONE_PARENT_SETTID` e `CLONE_CHILD_CLEARTID`. O filho recebe SP e TLS próprios e entra no caminho ARM64 de início do Bionic. [Implementação AArch64 de clone do Bionic](https://android.googlesource.com/platform/bionic/+/2f25cf3/libc/arch-arm64/bionic/__bionic_clone.S) |
-| PC sem atribuição de imagem | `execve` é a entrada da execução em trace. Duas chamadas de `clock_gettime(CLOCK_PROCESS_CPUTIME_ID)` por caso estão fora das janelas RX recuperadas. Um caminho vDSO é hipótese. |
-| ELF `libart.so` | A inspeção estática das seções executáveis com `llvm-objdump -d` do NDK r28c encontrou zero instruções `svc` no artefato SHA-256 `a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e`. Nenhum PC atribuído no trace aponta para `libart.so`. A AET-019 permanece condicional a uma instrução direta observada em outro artefato consumidor. |
+| PC fora dos mapeamentos de arquivo | `execve` é a entrada do trace. A AET-019 repetiu o caso normal, correlacionou os PCs do relógio de CPU com a leitura do `/proc/<tid>/maps` no mesmo trace e confirmou `[vdso]+0x418`. [AET-019](019-syscall-direta.md) |
+| ELF `libart.so` | A inspeção estática das seções executáveis com `llvm-objdump -d` do NDK r28c encontrou zero instruções `svc` no artefato SHA-256 `a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e`. Nenhum PC atribuído no trace aponta para `libart.so`. |
 
 ### Contratos e ordem de validação
 

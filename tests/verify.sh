@@ -34,4 +34,5 @@ python3 tests/differential/correctness.py
 if [ "${1:-}" = --android ]; then
     tests/differential/run.sh --hashes
     python3 tests/differential/host/thread_pointer.py
+    tests/differential/art-clock.sh
 fi

@@ -267,6 +267,7 @@ unsafe fn probe_impl(
             | "36ebae527c3236a03c1347257fa52e4cad001a78b4b5cf5df90e48d61df7111a" // Namespace Probe
             | "25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47" // dalvikvm64
             | "fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de" // ART reference component probe
+            | "c491ab3ce1653ef53cc380be1035bb25954c84bd552aef42a52f5d277e152df5" // ART CPU clock contract probe
         )
     }) {
         return Err("PIE fora da prova de bootstrap".into());

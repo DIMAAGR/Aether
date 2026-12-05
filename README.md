@@ -101,6 +101,7 @@ Performance advantages over existing Android solutions will only be claimed when
 | Android thread-local storage | 🟡 Initial support |
 | Original Bionic linker bootstrap | ✅ Verified for the pinned 16 KiB dynamic fixture |
 | Linux syscall compatibility | ✅ Verified for the System Probe and the pinned Bionic bootstrap |
+| Process CPU clock | ✅ The ART probe's Android vDSO call matched the original Bionic fallback in Aether for success, `EFAULT`, and resumption between reads. [AET-019](tasks/019-syscall-direta.md) |
 | ShadowCallStack compatibility | ❌ Known limitation |
 | Original ART startup | 🟡 Reached heap creation on Apple Silicon |
 | High-address heap arena | ✅ Verified in an isolated ARM64 fixture with SIP enabled and ad hoc signing |

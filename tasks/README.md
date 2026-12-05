@@ -44,7 +44,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-016 | [Comparar identidade de thread e sincronização](016-sincronizacao-e-identidade.md) | Concluída | [AET-014](014-tls-e-registros.md) |
 | AET-017 | [Validar sinais e retomada de contexto](017-sinais-e-contexto.md) | Concluída | [AET-014](014-tls-e-registros.md) |
 | AET-018 | [Inventariar syscalls exigidas pela primeira carga real](018-dependencias-de-syscall.md) | Concluída | [AET-012](012-bionic-e-linker.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-022](022-artefatos-art.md) |
-| AET-019 | [Provar o contrato de uma syscall direta necessária](019-syscall-direta.md) | Condicional | [AET-018](018-dependencias-de-syscall.md) |
+| AET-019 | [Provar o contrato de uma syscall direta necessária](019-syscall-direta.md) | Concluída | [AET-018](018-dependencias-de-syscall.md) |
 | AET-091 | [Preservar x18 e ShadowCallStack do convidado](091-x18-e-shadow-call-stack.md) | Concluída | [AET-014](014-tls-e-registros.md) |
 
 ## APK, ART, JNI e JIT

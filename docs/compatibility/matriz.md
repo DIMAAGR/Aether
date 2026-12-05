@@ -56,6 +56,8 @@ LNX · A referência confirma a vida útil do mmap de dados após close, cópia 
 
 LNX · Recursos do processo de prova. `O_PATH`, aliases, metadados, leitura concorrente com cursores independentes, fechamento e relógio monotônico conferidos no diferencial. O linker usa um snapshot de arquivos e propriedades da mesma referência, com SHA-256 conferido. [AET-067](../../tasks/067-system-probe-recursos.md)
 
+LNX · Relógio de CPU do processo. O DEX Probe usou o `svc` do vDSO no Android. A fixture com o Bionic original exercitou o fallback no Aether e confirmou retorno, `EFAULT`, avanço do relógio e retomada após SIGSEGV entre consultas. [AET-019](../../tasks/019-syscall-direta.md)
+
 LNX · Sinais AArch64. A falha por endereço nulo entrega SIGSEGV na pilha alternativa, com máscara e contexto observados. A edição do PC e x0 permite retornar 42 nos dois hosts. O caso sem handler termina por SIGSEGV. A entrega dentro das pontes e a distinção histórica entre SIGBUS e SIGSEGV seguem registradas no perfil. [AET-017](../../tasks/017-sinais-e-contexto.md)
 
 

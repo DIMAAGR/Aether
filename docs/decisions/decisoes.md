@@ -228,6 +228,8 @@ O backend instala uma pilha de sinal Darwin sobre dados graváveis do convidado 
 
 **Consequências e revisão.** O perfil combina ELF upstream com recursos explícitos e uma tabela de contratos exigidos pelas provas. Toda nova syscall exige um consumidor e validação do resultado. Revisar se um novo artefato exigir outro layout de contexto, caminhos além das exportações ou outra política de execução do host.
 
+**Validação no M03.** No Android de referência, o vDSO executou `svc #0` para consultar o relógio de CPU do DEX Probe. No Aether, o auxv sem `AT_SYSINFO_EHDR` leva o Bionic original ao seu próprio wrapper, já mediado. O diferencial confirmou o retorno, `EFAULT`, a estrutura de saída e a retomada de um sinal entre chamadas. A escolha conserva o fallback upstream. Revisar diante de um consumidor que dependa diretamente do vDSO, de outra operação observada ou de uma interrupção dentro da ponte. [AET-019](../../tasks/019-syscall-direta.md)
+
 ## ADR 015 — Endereços baixos do heap ART
 
 **Decisão registrada no M03.** A primeira prova mantém o `dalvikvm64`, a `libart.so` e a libcore originais da mesma build. O perfil usa interpretação, JIT desativado e o fallback sem imagem de boot observado na referência. O Bionic mantém o papel de linker e a política dos namespaces. O Aether mede o pedido real do ART por um intervalo baixo e a decisão do host, desfaz o mapeamento alternativo e encerra o diagnóstico quando o host só oferece endereços altos. [Prova do ART](../../tasks/023-dex-interpretado.md) · [AET-024](../../tasks/024-alternativas-art.md)

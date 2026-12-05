@@ -17,8 +17,8 @@ bootclasspath="$bootclasspath:/apex/com.android.i18n/javalib/core-icu4j.jar"
 
 case "$#:${1:-}" in
     0:) selected="return throw" ;;
-    1:return|1:throw|1:memory|1:references) selected=$1 ;;
-    *) echo "uso: $0 [return|throw|memory|references]" >&2; exit 2 ;;
+    1:return|1:throw|1:memory|1:references|1:clock) selected=$1 ;;
+    *) echo "uso: $0 [return|throw|memory|references|clock]" >&2; exit 2 ;;
 esac
 
 "$here/reference.sh" check
@@ -95,13 +95,22 @@ PY
     exit 0
 fi
 for variant in $selected; do
+    trace_args=
+    if [ "$variant" = clock ]; then
+        trace_args='-s 1024 -e trace=clock_gettime,openat,read,close,write,exit_group'
+        adb shell "sha256sum '$dalvikvm' /apex/com.android.art/lib64/libart.so" \
+            > "$output/clock.sha256"
+        while read -r digest path; do
+            grep -Fxq "$digest  $path" "$here/art.lock"
+        done < "$output/clock.sha256"
+    fi
     expected_status=0
     guest_arg=
     case "$variant" in
         throw) guest_arg=throw; expected_status=1 ;;
     esac
     status=0
-    adb shell "cd '$guest' && ANDROID_ROOT='$guest/art-root' timeout -k 2 30 strace -f -i -yy -o '$guest/m03-art-$variant.trace' '$dalvikvm' -Xint -Xusejit:false -Xnoimage-dex2oat '-Ximage:$guest/no-boot.art' '-Xbootclasspath:$bootclasspath' -Xuse-stderr-logger -verbose:gc,image,heap -cp '$guest/m03-probe.dex' DexProbe $guest_arg" \
+    adb shell "cd '$guest' && ANDROID_ROOT='$guest/art-root' timeout -k 2 30 strace -f -i -yy $trace_args -o '$guest/m03-art-$variant.trace' '$dalvikvm' -Xint -Xusejit:false -Xnoimage-dex2oat '-Ximage:$guest/no-boot.art' '-Xbootclasspath:$bootclasspath' -Xuse-stderr-logger -verbose:gc,image,heap -cp '$guest/m03-probe.dex' DexProbe $guest_arg" \
         > "$output/$variant.stdout" 2> "$output/$variant.stderr" || status=$?
     printf '%s\n' "$status" > "$output/$variant.status"
     adb pull "$guest/m03-art-$variant.trace" "$output/$variant.trace"
@@ -109,7 +118,7 @@ for variant in $selected; do
     grep -Fq 'Using CollectorTypeCMC GC.' "$output/$variant.stderr"
     grep -Fq 'Attempting to fall back to imageless running.' "$output/$variant.stderr"
     case "$variant" in
-        return)
+        return|clock)
             printf '%s\n' 'dex: 42' 'exception: NumberFormatException' | cmp - "$output/$variant.stdout"
             ;;
         throw)

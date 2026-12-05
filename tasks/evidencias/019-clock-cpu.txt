@@ -1,0 +1,42 @@
+AET-019 — clock_gettime(CLOCK_PROCESS_CPUTIME_ID)
+Data local: 2026-12-05
+
+Hosts e ferramentas:
+  macOS 27.0 (26A428), ARM64, páginas de 16 KiB
+  Android 15 API 35, arm64-v8a, kernel 6.6.30, páginas de 16 KiB
+  Android AE3A.240806.043/12960925 da referência
+  NDK r28c (28.2.13676358), Rust 1.100.1
+
+Referência com ART original, interpretação e sem imagem de boot:
+  dalvikvm64 SHA-256 25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47
+  libart.so SHA-256 a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e
+  dex: 42
+  exception: NumberFormatException
+  Status 0, duas consultas CPU com retorno 0.
+  Trace clock.trace SHA-256 a204fdffa0033e5675d44c778a4711a38ca9e42f55bcc1c2c593f25ba4f3c181 (endereços dependem de ASLR).
+  PC após syscall em [vdso]+0x41c, mesma região RX lida em /proc/<tid>/maps.
+  Opcode conferido no vDSO do kernel fixado em +0x418: 0xd4000001 (svc #0).
+
+Diferencial com o mesmo ELF ARM64 próprio:
+  clock-contract SHA-256 c491ab3ce1653ef53cc380be1035bb25954c84bd552aef42a52f5d277e152df5
+  libc.so SHA-256 1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5
+  Bionic __clock_gettime+4 em +0xbec04: 0xd4000001 (svc #0), x8=113.
+
+Android, status 0:
+  clock_route: vDSO +0x418 svc #0
+  clock_cpu: 0 EFAULT timespec=16 canaries=ok advance=ok signal=resumed
+
+Aether, PIE, intérprete e pilha com W^X conferido e status 0:
+  clock_route: no AT_SYSINFO_EHDR
+  clock_cpu: 0 EFAULT timespec=16 canaries=ok advance=ok signal=resumed
+  linux: nr=113 retorno=0x0
+  linux: nr=113 retorno=0xfffffffffffffff2
+  linux: nr=113 retorno=0x0
+  linux: exit_group=0
+
+Escopo: SIGSEGV síncrono causou interrupção entre consultas. O handler avançou
+o PC antes da segunda leitura válida. A entrega durante a ponte ficou fora da prova.
+
+Regressão: 131/131 convencionais, 72/72 classificações históricas esperadas
+e 11/11 políticas de segurança. Os 72 casos preservaram resultados, hashes,
+proteções e liberação em relação a m03-native-android15-16k.json.
