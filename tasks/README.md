@@ -96,6 +96,21 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |
 | AET-090 | [Otimizar o hot path de TLS do convidado](090-otimizacao-tls.md) | Concluída | [AET-014](014-tls-e-registros.md) |
 
+## Desempenho do runner e do ART
+
+Esta trilha técnica partiu das medições da AET-023 e corre em paralelo aos marcos. Nenhuma tarefa funcional depende dela. As AET-092 a AET-094 têm prioridade imediata. As demais são condicionais à atribuição de custo feita pela AET-094. Regras comuns: evidência antes da mudança, mesma carga, contratos, W^X e segurança preservados. [Regras e método](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-092 | [Tornar o trace do runner configurável e medir sem instrumentação](092-trace-configuravel.md) | Planejada | [AET-023](023-dex-interpretado.md) |
+| AET-093 | [Investigar e otimizar `clock_gettime` do convidado](093-clock-gettime.md) | Planejada | [AET-019](019-syscall-direta.md), [AET-092](092-trace-configuravel.md) |
+| AET-094 | [Medir o throughput sustentado do ART interpretado](094-throughput-art.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-092](092-trace-configuravel.md) |
+| AET-095 | [Especializar a ponte de syscalls](095-ponte-de-syscalls.md) | Condicional | [AET-092](092-trace-configuravel.md), [AET-094](094-throughput-art.md) |
+| AET-096 | [Otimizar a inicialização do runner](096-inicializacao-runner.md) | Condicional | [AET-092](092-trace-configuravel.md), [AET-094](094-throughput-art.md) |
+| AET-097 | [Avaliar um cache da preparação dos ELF](097-cache-preparacao-elf.md) | Condicional | [AET-096](096-inicializacao-runner.md) |
+| AET-098 | [Compartilhar segmentos imutáveis e reduzir cópias do loader](098-segmentos-compartilhados.md) | Condicional | [AET-094](094-throughput-art.md) |
+| AET-099 | [Investigar sincronização, locks e o codec de referências](099-sincronizacao-e-codec.md) | Condicional | [AET-094](094-throughput-art.md) |
+
 ## CLI de desenvolvimento, ADB e Flutter
 
 [Referência de escopo](../docs/research/ferramentas-android.md)

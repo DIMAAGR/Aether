@@ -178,7 +178,9 @@ clock_gettime (nr 113). No
 Android elas passam pelo vDSO sem entrar no kernel. No Aether, o auxv sem AT_SYSINFO_EHDR
 leva o Bionic ao wrapper mediado (ADR 014).
 Hipótese ainda não medida isoladamente: a mediação de clock_gettime explica a maior parte da
-diferença restante de ~60 ms. Revisão prevista pelo ADR 014 diante de custo mensurável.
+diferença restante de ~60 ms. Os relógios consultados não foram identificados; a AET-019
+validou só CLOCK_PROCESS_CPUTIME_ID. O ADR 014 prevê revisão diante de outra operação
+observada.
 
 RSS após GC sob pressão de memória do host
 Com ~32% de memória livre no Mac, 2 de 9 execuções de memory mostraram RssAnon após GC de

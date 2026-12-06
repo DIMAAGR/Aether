@@ -63,3 +63,16 @@ PSS reparte páginas compartilhadas. RSS, footprint do processo no Mac e memóri
 A [AET-042](../../tasks/042-bench-arm64.md) mediu a meta de ARM64 puro no Apple M3 e registrou separadamente o custo de chamada e a dispersão da vazão. A AET-024 mantém a [baseline permanente de CPU e memória da arena de heap](baseline-heap-art.md). Ela protege as verificações de memória por demanda, W^X, faltas, liberação, fragmentação e custos das formas ARM64. O histórico da AET-024 e a baseline M00 continuam aplicáveis separadamente.
 
 Para comparações no mesmo Mac, usar o mesmo APK, ABI, modo de build, workload e sequência de ações. Incluir processos auxiliares, distinguir cold/warm e condições térmicas, repetir e publicar quantidade de amostras, p50, p95 e falhas. Se outro projeto exigir Linux ou Windows para aquele cenário, registrar teste e configuração como referência separada. [Limites dos benchmarks upstream](../research/ecosystem/matriz.md#como-interpretar-as-medições)
+
+## Trilha de desempenho do runner e do ART
+
+As tarefas [AET-092](../../tasks/092-trace-configuravel.md) a [AET-099](../../tasks/099-sincronizacao-e-codec.md) partem das medições da AET-023. Com a mesma `libart` no emulador, o Aether teve as mesmas coletas e o mesmo heap Java. As pausas de GC foram 1,7 a 1,9 vez maiores, e o tempo de processo cerca de quatro vezes maior. [Medições](../../tasks/023-dex-interpretado.md#apex-com-o-0004)
+
+Regras comuns às tarefas da trilha:
+
+- **Evidência antes da mudança.** Cada otimização começa pela atribuição medida do custo e só substitui o caminho atual se o ganho superar a dispersão observada entre repetições da própria baseline, sem piora fora dela nos demais cenários.
+- **Mesma carga.** O ganho vale para a carga observada. Não conta remover trabalho exigido pelo contrato, reduzir verificações, usar cache que mude a semântica observável ou ajustar o harness só para o benchmark. Desligar instrumentação de diagnóstico é uma medição separada e registrada como tal.
+- **Contratos e segurança.** São preservados os oráculos diferenciais, W^X, a publicação única em RX, o isolamento por thread e por sessão, as políticas da [AET-037](../../tasks/037-perfil-runner-macos.md) e a baseline do M00. Uma mudança de mecanismo atualiza a ADR correspondente.
+- **Método.** As variantes rodam intercaladas na mesma sessão da máquina, com `art-high-heap-bench.py` como harness do ART e o Android de referência ao lado. Registrar amostras brutas, mediana, dispersão, build, máquina, memória livre e versão do sistema.
+- **Não bloqueiam a evolução funcional.** Nenhuma tarefa funcional depende delas. Uma dependência nova exige um motivo técnico concreto registrado nas duas tarefas.
+
