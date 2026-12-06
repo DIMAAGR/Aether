@@ -127,6 +127,10 @@ fn x18_sites(hash: &str) -> &'static [(usize, u32)] {
         "ed263281cf9b0aad51e6d974aa15bfc2cbb9fce08e9e87d2def02a5e21b55a69" => {
             &[(0x7f2684, 0xa9094c12)]
         }
+        // Mesmo sítio com o 0004: o construtor do LOS cresceu e deslocou o texto em 0x100.
+        "77b129f6262e42d0ff567f81fd32cb1bb9ce8971058d8a15f3bfbb6e27ed83ba" => {
+            &[(0x7f2784, 0xa9094c12)]
+        }
         "9117a6d788900dba55f5ad5a87c16da0a11da58e27d20522f7dce248c3c62099"
         | "c048d3970cf411bd1fb53b3f8032711f766689400052b581e32e841766ad749a" => {
             &[(0x5fcac, 0xa9094c12)]

@@ -21,12 +21,31 @@ ART = ROOT / "target/differential/art"
 OUT = ART / "high-heap-apex"
 PREFIX = "/apex/com.android.art/"
 PAGE = 16 * 1024
-EXPORT = {
-    "com.android.art.apex": "b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943",
-    "manifest.resolved.xml": "b56284d6527c9091d4489e932f8d2cbfe91954baf56caa0d0754ff07e9246fa6",
-    "selection.xml": "abfe5aeed2d09776b76b3ddff3034c99cd66a23de0212c35e75ea59e8bb42a44",
-    "elf-audit.tar.gz": "83b1b9dfdf195ef6a9d3f6aae26b43dd7227edd1a71a2ae9d89f92b4a91e2042",
+# Exports admitidos, pelo SHA-256 da APEX. O sítio x18 de libart.so é o
+# único do payload e acompanha o binário auditado.
+EXPORTS = {
+    # Patches 0001 a 0003, receita colab_export.
+    "b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943": {
+        "arquivos": {
+            "com.android.art.apex": "b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943",
+            "manifest.resolved.xml": "b56284d6527c9091d4489e932f8d2cbfe91954baf56caa0d0754ff07e9246fa6",
+            "selection.xml": "abfe5aeed2d09776b76b3ddff3034c99cd66a23de0212c35e75ea59e8bb42a44",
+            "elf-audit.tar.gz": "83b1b9dfdf195ef6a9d3f6aae26b43dd7227edd1a71a2ae9d89f92b4a91e2042",
+        },
+        "x18_libart": [["7f2684", "a9094c12"]],
+    },
+    # Patches 0001 a 0004, receita colab/ com perfil export, identidade 04bbade5….
+    "d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d": {
+        "arquivos": {
+            "com.android.art.apex": "d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d",
+            "manifest.resolved.xml": "b56284d6527c9091d4489e932f8d2cbfe91954baf56caa0d0754ff07e9246fa6",
+            "selection.xml": "abfe5aeed2d09776b76b3ddff3034c99cd66a23de0212c35e75ea59e8bb42a44",
+            "elf-audit.tar.gz": "679035e34491e9e3c848ac9b4c12a93f8c8ffda4b2dee3ce178f0b5ed3a9675b",
+        },
+        "x18_libart": [["7f2784", "a9094c12"]],
+    },
 }
+NAMES = ["com.android.art.apex", "manifest.resolved.xml", "selection.xml", "elf-audit.tar.gz"]
 PINS = {
     "art": "bebbc3cc49f2d9d5420197df0a336fbc3fcbea40",
     "libcore": "a996d969fdd17c6707b84544e5d1c35e0c25b5cb",
@@ -54,10 +73,13 @@ def checksums(data):
 
 def read_export(path):
     with zipfile.ZipFile(path) as z:
-        require(sorted(z.namelist()) == sorted([*EXPORT, "sha256.txt"]), "export inesperado")
-        data = {name: z.read(name) for name in EXPORT}
-        require(checksums(z.read("sha256.txt")) == EXPORT, "manifesto de hashes divergente")
-    for name, digest in EXPORT.items():
+        require(sorted(z.namelist()) == sorted([*NAMES, "sha256.txt"]), "export inesperado")
+        data = {name: z.read(name) for name in NAMES}
+        listed = checksums(z.read("sha256.txt"))
+    export = EXPORTS.get(listed.get("com.android.art.apex"))
+    require(export is not None, "APEX fora dos exports admitidos")
+    require(listed == export["arquivos"], "manifesto de hashes divergente")
+    for name, digest in export["arquivos"].items():
         require(sha(data[name]) == digest, f"SHA-256 divergente: {name}")
     projects = {p.get("path"): p.get("revision")
                 for p in ET.fromstring(data["manifest.resolved.xml"]).findall("project")}
@@ -67,7 +89,7 @@ def read_export(path):
             continue
         _, project, revision, _ = row.split()
         require(projects.get(project) == revision, f"pin de fonte divergente: {project}")
-    return data, len(projects)
+    return export, data, len(projects)
 
 
 def inspect_elf(readelf, objdump, binary, local_path, colab):
@@ -116,7 +138,7 @@ def inspect_elf(readelf, objdump, binary, local_path, colab):
     return data
 
 
-def prepare(payload, hashes, elf):
+def prepare(payload, hashes, elf, libart_x18):
     layouts = {row.split()[0]: [int(x, 16) for x in row.split()[1:5]]
                for row in RX_TABLE.read_text().splitlines() if not row.startswith("#")}
     changes = {}
@@ -134,7 +156,7 @@ def prepare(payload, hashes, elf):
                     if name.startswith("lib64/"):
                         evidence = elf[name]
                         require(evidence["janela"] == layouts.get(variant), f"janela RX/RELRO: {name}")
-                        expected_x18 = [["7f2684", "a9094c12"]] if name == "lib64/libart.so" else []
+                        expected_x18 = libart_x18 if name == "lib64/libart.so" else []
                         require(evidence["x18"] == expected_x18 and not evidence["svc"],
                                 f"sítios ARM64 inesperados: {name}")
                     changes[name] = {"referencia": fields[2], "variante": variant}
@@ -224,7 +246,7 @@ def main():
     require(debugfs, "debugfs (e2fsprogs) indisponível")
     sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
     llvm = sdk / "ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin"
-    data, project_count = read_export(args.export)
+    export, data, project_count = read_export(args.export)
     OUT.mkdir(parents=True, exist_ok=True)
     elf = {}
     with tempfile.TemporaryDirectory(dir=OUT) as temp, \
@@ -247,7 +269,9 @@ def main():
                           if f.is_symlink())
         require(symlinks == sorted(reported("symlinks.txt").decode().splitlines()), "aliases divergentes")
         recipe = checksums(reported("inputs.sha256"))
-        differences = [name for name, digest in recipe.items() if sha((RECIPE / name).read_bytes()) != digest]
+        # Scripts retirados da raiz continuam verificáveis pelas cópias congeladas.
+        differences = [name for name, digest in recipe.items()
+                       if not (RECIPE / name).is_file() or sha((RECIPE / name).read_bytes()) != digest]
         recovered = {}
         for name in differences:
             original = RECIPE / "colab_export" / name
@@ -271,9 +295,9 @@ def main():
                     continue
             elf[path] = inspect_elf(llvm / "llvm-readelf", llvm / "llvm-objdump", f, path,
                                     reported(f"elf/{path}.txt").decode())
-        changes = prepare(payload, hashes, elf)
+        changes = prepare(payload, hashes, elf, export["x18_libart"])
     report = {
-        "export": EXPORT, "projetos": project_count, "pins": PINS,
+        "export": export["arquivos"], "projetos": project_count, "pins": PINS,
         "insumos_com_hash_diferente": differences, "scripts_colab_verificados": recovered,
         "arquivos_payload": len(hashes),
         "aliases": symlinks, "elf": elf, "substituicoes": changes,
