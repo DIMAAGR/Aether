@@ -187,6 +187,8 @@ O patch 0004 altera somente `runtime/gc/space/space.cc`. A receita `colab_delta/
 
 O índice restaurado tem os patches 0001 a 0003. O grafo aplica 0004, e o Ninja deve recompilar a unidade em `libart-runtime`, religar `libart.so` e reempacotar e assinar a APEX. Os demais arquivos do `out` mantêm seus timestamps. O perfil `export` de `colab/` tem os mesmos insumos de `colab_delta/` e o aceita como `same`.
 
+Resultado em 6 dez. 2026, com 8 vCPUs e 50 GiB, pelo perfil `export` e `--auto`, com jobs 8, highmem 2 e pigz. O grafo levou 62 s e a build 141,7 s, com Soong em 02:17, Ninja em 80/80 e 80 linhas novas no `.ninja_log`. O pico de RAM foi de 5,80 GiB na build e de 9,40 GiB no grafo. O save levou 81,1 s e a auditoria 31,9 s, todas as etapas com status 0. A APEX `d07ebc31…` difere da anterior só nas duas `libart.so`, e as pastas preexistentes do Drive ficaram idênticas. [Admissão no Mac](../../../../tasks/023-dex-interpretado.md#apex-com-o-0004)
+
 ### Montar a receita no Mac
 
 A partir da raiz do repositório, no commit que contém este arquivo, monte a receita em um diretório plano. `measure.sh` não entra na identidade da receita. O SHA-256 dele fica registrado em cada relatório de métricas.

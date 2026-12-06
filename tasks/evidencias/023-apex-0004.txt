@@ -1,0 +1,234 @@
+AET-023 · APEX com o 0004: proveniência, GC móvel, barreiras, memória e desempenho · 6 dez. 2026
+Apple M3 (Mac15,12, 8 GiB) · macOS 27.0 (26A428) · rustc 1.100.1 · javac 25 · d8 build-tools 36.1.0
+Android: google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys (HVF no mesmo M3)
+ART bebbc3cc49f2d9d5420197df0a336fbc3fcbea40 com os patches 0001 a 0004.
+
+Exportação do Colab (arquivos fora do repositório, em diretório próprio)
+e252b6ce6e896532b4c58b5f92d42490678a6af442476386f7dc3097a49de5e1  Aether-ART-HighHeap-delta.zip
+81b5e09ad7b9ee39c5ea30257cdc1524a8d4ac70872279f90c5e3c4161709501  metrics.tar.gz
+Os dois conferem com export.sha256 e o sha256.txt interno do ZIP confere.
+d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d  com.android.art.apex
+b56284d6…  manifest.resolved.xml (idêntico ao export b86ebeae)
+abfe5aee…  selection.xml (idêntico ao export b86ebeae)
+679035e34491e9e3c848ac9b4c12a93f8c8ffda4b2dee3ce178f0b5ed3a9675b  elf-audit.tar.gz
+Identidade dos insumos 04bbade57ec919382be70b4a2fd79882dfc4e1827a572b01df0132374025056e
+(SHA-256 de inputs.sha256, listagem igual à árvore local). Versão da receita ee12d98b0323….
+
+Proveniência e integridade (art-high-heap-apex.py, debugfs de e2fsprogs 1.47 Homebrew)
+Payload extraído localmente: 87 arquivos e aliases iguais ao inventário do Colab.
+Comparação com a APEX b86ebeae (mesmo método, debugfs nos dois payloads):
+  lib/libart.so    da76034e… → b366056e…
+  lib64/libart.so  ed263281… → 77b129f6262e42d0ff567f81fd32cb1bb9ce8971058d8a15f3bfbb6e27ed83ba
+  Os outros 85 arquivos são idênticos. Assinatura do contêiner e árvore AVB mudam.
+Insumos do Colab: patches, sources.lock e auditor com o hash da árvore local. Os scripts
+retirados da raiz conferem com as cópias congeladas em colab_export/.
+Todos os ELF AArch64 com PT_LOAD compatíveis com 16 KiB e sem W+X.
+
+Escopo do 0004 na libart ARM64 (minidebuginfo .gnu_debugdata, llvm-objdump do NDK r28c)
+Dos 19.024 símbolos, só art::gc::space::DiscontinuousSpace::DiscontinuousSpace muda de
+tamanho: 0x218 → 0x334. Antes: mov x1, xzr; mov w2, #-1. Depois: lê gAetherHeapBase pela
+GOT, cbz para o CHECK, mov x1, x21; mov x2, #0x100000000, antes de SpaceBitmap<4096>::Create.
+Símbolos seguintes deslocados em 0x11c e realinhados a 0x100. Dois veneers Cortex-A53 843419
+renomeados pelo linker. .text +0x100, .eh_frame +0x10, .gnu_debugdata −8. Símbolos dinâmicos
+definidos e importados idênticos nas duas ABIs.
+Sítio x18 único: art::BacktraceCollector::CollectImpl, stp x18, x19, [x0,#0x90],
+0x7f2684 → 0x7f2784, opcode a9094c12 igual ao já admitido.
+Geometria admitida: RX 0x200000 + 0x799980, RELRO [0xa00000, 0xa28000), TLS presente.
+
+Alteração do ELF ARM32 (lib/libart.so)
+28 bytes diferentes: 16 na nota .note.gnu.build-id e 12 imediatos Thumb `movs r2, #imm`
+com o número de linha passado a LogMessage em funções de space.cc
+(ex.: Space::AsDlMallocSpace 0x2d → 0x2e). Deslocamento +1 antes do construtor (novo
+#include) e +9 a partir dele (bloco #if). Tabela de seções idêntica. Sem mudança semântica:
+ART_AETHER_HIGH_HEAP_ENABLED exige __aarch64__ e o ARM32 mantém (nullptr, UINT32_MAX).
+
+Admissão no runner: x18_sites e art-images.tsv ganharam a entrada de 77b129f6…, ao lado da
+de ed263281…, que continua admitida para a APEX b86ebeae.
+
+Fixtures com o loader padrão, W^X, sem MAP_JIT, -Xgc:SS -Xint -Xusejit:false, sem imagem
+python3 tests/differential/art-high-heap-apex.py Aether-ART-HighHeap-delta.zip \
+    --debugfs /opt/homebrew/opt/e2fsprogs/sbin/debugfs --run --compare
+{"return": 0, "throw": 1, "references": 0, "barriers": 0, "memory": 0}
+DexProbe return: equivalente ao Android, exit_group=0
+DexProbe throw: equivalente ao Android, exit_group=1
+references: heap dex: null, fields, arrays, primitives, CAS, roots = 42 · 1 coletas SemiSpace móveis
+barriers: heap barriers: statics, fields, arrays, arraycopy, CAS, weak, 5 GCs = 883942959064647 · 5 coletas SemiSpace móveis
+memory: 64 MiB no LOS, recuperado pela coleta explícita nos dois ambientes
+44335fe9322643e5d9a3549e498a63df3e2a2dae75f8dae24b84091acc832705  m03-references.dex
+5ac3a85412034fa1e48c82beabfbe2e66f79891f97846e28e9e31f1f09f777ad  m03-barriers.dex
+0bbe741d5543dd811f0392fe1f0601ead5b1f3ac7a17d036ca2b9063a149d098  m03-memory.dex
+c9c3c237936969c36cc8c5b2a8cb9902bbbfdfd2bf2d33e17b47e805fd92907e  HighHeapBarrierProbe.java
+Android (art-reference.sh barriers, ART original, CMC): mesma linha e 5 coletas explícitas.
+
+Heap verificado antes e depois de cada coleta (opt-in `verify` do perfil dex-high-heap)
+-Xgc:SS,preverify,postverify executa Heap::VerifyHeapReferences nas duas pausas; uma
+referência inválida aborta com CHECK. A opção existe em release; verify_missing_card_marks_
+é fixo em false no pin e não tem opção de linha de comando.
+Aether: references-verify, barriers-verify e memory-verify com status 0, mesma saída e
+mesmo número de coletas; cada coleta registra duas pausas (ex.: barriers 1,780ms,617us).
+Android, mesma variante, SemiSpace com verificação: references, barriers e memory com
+status 0 e a saída esperada (execução manual com o comando de art-high-heap-bench.py e
+-Xgc:SS,preverify,postverify).
+
+Barreiras no perfil (leitura do ART pinado, não é teste diferencial)
+Cada gravação de referência passa por WriteBarrier e marca a carta do destino. O 0003 faz a
+card table cobrir [base + 16 KiB, base + 4 GiB − 16 KiB). SemiSpace limpa a card table
+inteira no início de cada coleta (semi_space.cc:182) e rastreia a partir das raízes: sem
+imagem e sem zygote não há mod-union table, e o ramo de remembered set só atende espaços de
+imagem (semi_space.cc:299). Objetos grandes só recebem arrays primitivos e String
+(Heap::ShouldAllocLargeObject), então nenhuma referência é gravada no LOS.
+A fixture grava, depois de cada coleta, referências em campos estáticos (Class no espaço não
+móvel), em campos e arrays de objetos já movidos, por arraycopy e por CAS, e confere tudo após
+as coletas seguintes, com identityHashCode, WeakReference viva e WeakReference limpa.
+O resultado demonstra que as escritas com barreira em endereços da arena não falham e que as
+referências sobrevivem a cinco cópias. A correção das cartas não é observável por Java nesse
+coletor, porque ele não as consome.
+
+Causa raiz da pausa de 10 ms (corrigida em src/subsystems/linux/memory.rs)
+Antes: toda coleta SemiSpace pausava ~10,1 ms, ClearCardTable com 9,27 ms exclusivos.
+Instrumentação temporária: madvise(len=0x10000000, MADV_DONTNEED) do from-space levou 12,7 ms.
+AddressSpace::madvise consultava a proteção por página: 16.384 mach_vm_region para 256 MiB.
+Microbenchmark no M3: 2.048 consultas por página ≈ 2,0–2,5 ms; uma consulta por região
+≈ 1–2 µs; remapeamento MAP_FIXED de 32 MiB ≈ 0,02 ms.
+Depois: uma consulta por região do intervalo pedido (recortada a ele), mesma exigência de
+páginas mapeadas e proteções R, RW ou nenhuma. Teste unitário com quatro páginas mistas
+(rw-, r--, ---, rw-) confere zeragem, proteções preservadas e ENOMEM com página ausente.
+Pausa explícita mediana: 0,63 ms (references), 0,50 ms (barriers), 0,61 ms (memory).
+
+Medição comparativa
+python3 tests/differential/art-high-heap-bench.py --rounds 10
+Três ambientes alternados por rodada, mesmos DEX e opções:
+  -Xint -Xusejit:false -Xnoimage-dex2oat -Ximage:<ausente> -Xms16m -Xmx256m
+  -XX:DumpGCPerformanceOnShutdown -Xuse-stderr-logger -verbose:gc,image,heap
+aether       APEX d07ebc31 no runner, SemiSpace, /usr/bin/time -l.
+android-ss   mesma libart 77b129f6 e libs da variante no emulador, SemiSpace, seção
+             unrestricted do linkerconfig com LD_LIBRARY_PATH. /proc/<pid>/maps confirmou as
+             19 libs da variante e nenhuma libart da APEX instalada. toybox time -v.
+android-cmc  ART original a5012fc6, CMC. O original recusa -Xgc:SS:
+             heap.cc:442 Check failed: foreground_collector_type_ == kCollectorTypeCMC.
+Medianas [mín–máx], n = 10 por célula.
+
+references            aether                 android-ss             android-cmc
+  parede (s)          0,21 [0,20–0,26]       0,051 [0,049–0,055]    0,050 [0,048–0,058]
+  usuário (s)         0,12 [0,12–0,13]       0,045 [0,036–0,049]    0,043 [0,036–0,053]
+  sistema (s)         0,08 [0,08–0,09]       0,006 [0,002–0,012]    0,006 [0,001–0,013]
+  convidado (ms)      164,8 [158,9–174,9]    -                      -
+  RSS máx. (KiB)      112.696                34.880                 38.736
+  footprint pico      96.081 KiB             -                      -
+  GCs / tempo (ms)    1 / 0,67               1 / 0,37               1 / 0,51
+  pausa total (ms)    0,63                   0,37                   0,023
+barriers
+  parede (s)          0,21 [0,21–0,47]       0,057 [0,055–0,065]    0,055 [0,053–0,073]
+  usuário (s)         0,13                   0,050                  0,051
+  sistema (s)         0,08                   0,007                  0,006
+  convidado (ms)      170,2 [166,6–424,3]    -                      -
+  RSS máx. (KiB)      112.520                34.896                 38.200
+  GCs / tempo (ms)    5 / 2,81               5 / 1,41               5 / 1,96
+  pausa total (ms)    2,61                   1,43                   0,10
+memory (inclui Thread.sleep(400))
+  parede (s)          0,72 [0,71–0,85]       0,47 [0,46–0,54]       0,46 [0,46–0,56]
+  usuário (s)         0,13                   0,043                  0,043
+  sistema (s)         0,18                   0,019                  0,014
+  RSS máx. (KiB)      178.016                99.936                 102.120
+  footprint pico      161.409 KiB            -                      -
+  GCs / tempo (ms)    3 / 2,59               3 / 1,28               2 / 1,53
+  pausa total (ms)    2,07                   1,05                   0,13
+  Heap Java (bytes)   899.256 → 67.734.104 → 609.432
+                      android-ss 904.352 → 67.738.624 → 613.960
+                      android-cmc 953.968 → 67.751.536 → 626.288
+  VmRSS (KiB)         71.560 → 136.872 → 71.328
+                      android-ss 33.872 → 99.936 → 34.112
+                      android-cmc 36.688 → 102.120 → 36.960
+  RssAnon (KiB)       24.536 → 89.848 → 24.304 (mín. após GC 13.344, ver abaixo)
+                      android-ss 5.216 → 71.264 → 5.424
+                      android-cmc 5.984 → 71.416 → 6.248
+  Private_Dirty (KiB) 24.600 → 89.880 → 24.320
+                      android-ss 23.832 → 89.200 → 23.664 (faixa 5.712–24.192 antes)
+                      android-cmc 6.224 → 71.552 → 6.016
+  Pss (KiB)           omitido no Aether (backing externo) · android-ss 28.170 → 93.538 →
+                      28.002 · android-cmc 15.065 → 80.388 → 14.863
+  Recuperação: os três liberam 64 MiB do LOS na coleta explícita ("3(64MB) LOS objects") e
+  devolvem RssAnon e heap Java ao patamar anterior, com variação menor que 0,3 MiB.
+
+Equivalência das métricas
+Comparáveis entre aether e android-ss: contagem de GCs, tempo total de GC, pausa do mutador,
+heap Java por fase. Mesmo binário, mesmo coletor e mesmas opções. As duas pausas do Aether
+ficaram 1,7 a 1,9 vezes as do android-ss.
+CMC não é comparável em pausa: é concorrente e pausa só nas fases curtas. Seu tempo total
+de GC é a referência de ordem de grandeza do Android real.
+Não equivalentes:
+  parede, usuário e sistema do Aether medem o processo do host inteiro: preparo do runner
+  (~45 ms antes do bootstrap), loader, adaptações, mediação de syscalls e o trace do runner
+  (~21 mil linhas por execução). O Android mede o processo dalvikvm64 dentro da VM.
+  "convidado" vai do início do bootstrap a exit_group e só existe no Aether.
+  RSS máximo e footprint do Aether são do processo do host, que inclui o runner. ProcFS do
+  convidado conta só páginas do convidado.
+  RssAnon e Private_Dirty no Aether incluem as cópias dos segmentos ELF feitas pelo loader,
+  que no Android são páginas de arquivo. Private_Dirty do android-ss (~23,8 MiB) inclui as
+  relocações das libs em /data e fica próximo do Aether (~24,6 MiB). O android-cmc usa as
+  libs da APEX instalada, já residentes em outros processos.
+  Pss não existe no Aether quando há backing externo. VmSize tem escopos distintos.
+
+Atribuição do tempo restante (medição e hipótese)
+Medido: com o trace do runner desligado numa build temporária, não versionada, o convidado
+caiu de ~165 para 112–118 ms em references e de ~170 para 118–121 ms em barriers, e o tempo
+de sistema de 0,08 para 0,04 s. As saídas permaneceram iguais. Custo do trace ≈ 50 ms.
+Contagem: das 20.729 syscalls registradas na execução final de references, 17.163 são
+clock_gettime (nr 113). No
+Android elas passam pelo vDSO sem entrar no kernel. No Aether, o auxv sem AT_SYSINFO_EHDR
+leva o Bionic ao wrapper mediado (ADR 014).
+Hipótese ainda não medida isoladamente: a mediação de clock_gettime explica a maior parte da
+diferença restante de ~60 ms. Revisão prevista pelo ADR 014 diante de custo mensurável.
+
+RSS após GC sob pressão de memória do host
+Com ~32% de memória livre no Mac, 2 de 9 execuções de memory mostraram RssAnon após GC de
+10,9 e 14,1 MiB, abaixo do patamar de 24,3 MiB, junto com picos de compressões do sistema
+(vm_stat, 31–34 mil páginas na execução). Com 49% livre, 10 de 10 ficaram em
+24,29–24,35 MiB. As páginas comprimidas deixam de ser residentes para a consulta Mach. Trata-se
+de correlação observada, não de efeito do ART. A série de 10 rodadas rodou com 43–49% livre
+e ainda teve uma rodada do Aether com 17,7 → 13,3 MiB (antes → depois). No emulador, o
+Private_Dirty do android-ss caiu de ~24 para 5,7 MiB ao longo das rodadas, com RssAnon
+estável. As medianas são a referência; os extremos acompanham a pressão de memória de cada
+sistema.
+
+Build incremental no Colab (metrics.tar.gz, 8 vCPUs, 50 GiB)
+graph   status 0  62,0 s   pico RAM 9.853.204 KiB   jobs 8, highmem 2, GOMAXPROCS 8, pigz 8
+build   status 0  141,7 s  pico RAM 6.085.844 KiB   Soong 02:17, Ninja [80/80], .ninja_log +80
+save    status 0  81,1 s   pico RAM 1.982.744 KiB   pigz 8
+audit   status 0  31,9 s   pico RAM 2.094.688 KiB
+O relatório original registrou acoes_ninja_executadas = 3. O regex aceitava só
+"[ P% N/M] ação" e o Soong escreve "[ P% N/M 17m48s remaining] ação"; casaram apenas as três
+linhas do kati. O total também muda durante a mesma invocação (3868 → 142 → 80). Correção em
+colab/metrics.py: aceita o sufixo e só abre fase quando o contador volta. Reprocessado o log
+real: uma fase, total 80, 80 ações. Novo teste com trechos do log real. 30/30 testes.
+
+Restauração interrompida e recuperação (metrics/restore-incident)
+restore-sources: status 2, 65 diretórios sem status, 0 linhas não classificadas, 1.063 s.
+restore-out: status 2, 3 diretórios sem status, 0 linhas não classificadas, 167 s.
+Manifestos lidos dos próprios checkpoints: out 59.502 membros, sources 350.729.
+Antes:  out diretorio_status 3, fatais 0. sources (sem aosp/art e state, 337.699 membros):
+        diretorio_status 301, metadados_git 235, fatais 0.
+apply-dirs: sources 301 aplicados, 53.520 já corretos. out 4 aplicados, 11.670 já corretos.
+Depois: out 59.501 membros, nenhuma diferença, state/graph.sha256 excluído. sources: só os
+        235 metadados_git tolerados.
+ART: índice reconstruído em cópia produziu a árvore f1ad748… (0001 a 0003), sem arquivos não
+rastreados, antes de atualizar o índice real. 235/235 projetos.
+Limites: a comparação confere tipo, tamanho, mtime, modo, destino de symlink e hardlink, não o
+conteúdo. Os 235 índices Git em .repo/projects/*.git/index divergem em tamanho ou mtime após
+leituras como git status e não foram conferidos por conteúdo. aosp/art foi validado por
+write-tree. Os intermediários do Ninja foram confirmados pela build: 80 ações, não a
+reconstrução completa.
+Célula 6R.4: a versão publicada removia state/graph.sha256 antes da comparação final do out,
+que o lista. Resultado: "ausente" fatal artificial. O usuário excluiu esse arquivo da
+comparação e preservou graph.sha256.removed. O COLAB.md agora exclui nominalmente o arquivo só
+quando a cópia preservada existe e confere com cmp.
+
+Amostras brutas: 023-apex-0004-amostras.jsonl (90 execuções) e 023-apex-0004-resumo.tsv.
+
+Baseline do M00 depois de todas as mudanças
+tests/verify.sh --android, exit 0, emulator-5584, 6 dez. 2026.
+133/133 testes Rust (132 anteriores + dontneed_zeroes_mixed_runs_and_keeps_their_protection),
+30/30 da receita Colab, 72/72 classificações esperadas, 11/11 segurança,
+61/72 equivalentes, 51/55 suportados. Indicadores iguais aos da baseline anterior.
+Depois da baseline, art-high-heap-apex.py --run --compare repetiu os cinco casos com o resumo
+de GC no encerramento: mesmos status e saídas; Total GC count 1, 5 e 3.

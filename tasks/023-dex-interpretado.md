@@ -1,6 +1,6 @@
 # AET-023 — Executar uma classe DEX com ART interpretado
 
-**Estado** — Bloqueada na build da nova APEX no Colab. O primeiro DEX já demonstra retorno e exceções equivalentes no macOS ARM64. ProcFS mede memória do convidado. A falha de GC foi atribuída à base herdada do bitmap de objetos grandes. Os consumidores do bitmap foram auditados e a correção passou isolada, com o mesmo ELF, no Android e no Aether. A receita incremental reaproveita os checkpoints do export. GC móvel e desempenho aguardam a APEX recompilada. [Evidência](evidencias/023-bitmap-consumidores.txt)
+**Estado** — Concluída em 6 dez. 2026. A APEX recompilada com o 0004 (`d07ebc31…`) inicializou no Mac com o loader padrão, sem MAP_JIT. Retorno, exceções, raízes, barreiras, GC móvel com heap verificado e recuperação de objetos grandes equivalem ao Android. CPU, memória e GC foram medidos contra a mesma `libart` no emulador e contra o ART original. [Evidência](evidencias/023-apex-0004.txt) · [Amostras](evidencias/023-apex-0004-resumo.tsv)
 
 **Dependências** — [AET-014](014-tls-e-registros.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-018](018-dependencias-de-syscall.md), [AET-022](022-artefatos-art.md). O [teste de namespaces](013-namespaces-linker.md) valida a política de visibilidade do Bionic usada pelo modelo.
 
@@ -9,8 +9,8 @@
 - [x] Comparar no Mac e no Android de referência a saída, status e comportamento de uma exceção controlada.
 - [x] Registrar coletor, imagem de boot e a primeira dependência de ambiente ausente observada no processo.
 - [x] Provar o codec e a arena da variante no mesmo ELF nos dois ambientes.
-- [ ] Inicializar a APEX recompilada, executar DEX e validar GC móvel, raízes e barreiras no Mac.
-- [ ] Medir CPU, memória e recuperação do runtime gerenciado completo no Mac.
+- [x] Inicializar a APEX recompilada, executar DEX e validar GC móvel, raízes e barreiras no Mac.
+- [x] Medir CPU, memória e recuperação do runtime gerenciado completo no Mac.
 
 ## Resultado
 
@@ -118,6 +118,41 @@ As duas novas leituras amostram apenas páginas publicadas pelo loader e mapeame
 
 O DEX de memória leu ambos os arquivos e emitiu a fase `before`. A tentativa de alocar o array grande entrou em `HeapBitmap::Set`, que só aceita o objeto se `HasAddress` encontrar um bitmap cobrindo o endereço nativo. O log registrou `Invalid object 0x732400c000`, na faixa do LOS alto, consistente com a mesma origem zero verificada diretamente no sweep. `live`, `after-gc` e a validação de GC móvel aguardam a APEX recompilada. [HeapBitmap no ART pinado](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/accounting/heap_bitmap-inl.h#66)
 
+### APEX com o 0004
+
+A recompilação incremental no Colab terminou com status 0 nas quatro etapas e gerou a APEX `d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d`. O grafo levou 62 s e a build 141,7 s, com Ninja em 80/80 e 80 entradas novas no `.ninja_log`. O pico de RAM da build foi de 5,80 GiB. O save com pigz levou 81,1 s e a auditoria 31,9 s. Manifesto e seleção são os mesmos do export. Dos 87 arquivos do payload, só `lib64/libart.so` e `lib/libart.so` mudaram. Na ARM64, a única função alterada é o construtor de `DiscontinuousSpace`, que passa a criar os bitmaps com `gAetherHeapBase` e 4 GiB. O ELF ARM32 mudou só no build-id e em 12 imediatos de número de linha de `LogMessage`. O perfil do 0004 é restrito a AArch64, e o ARM32 manteve a geometria original. O único sítio x18 se deslocou em `0x100`, com o mesmo opcode. A admissão acrescentou a nova entrada ao inventário x18 e à tabela de geometria RX/RELRO, sem remover a anterior. [Proveniência, escopo e métricas](evidencias/023-apex-0004.txt)
+
+A fixture `HighHeapBarrierProbe` grava referências depois de cada coleta. Os destinos são campos estáticos no espaço não móvel, campos e arrays de objetos já movidos, `arraycopy` e CAS. Ela confere os valores após cinco coletas, além de identidade e duas `WeakReference`, uma viva e outra limpa. Todas as fixtures também rodam com `-Xgc:SS,preverify,postverify`, que confere todas as referências do heap antes e depois de cada coleta. No SemiSpace sem imagem, a card table é limpa no início de cada coleta, sem consumo pelo rastreamento. A prova mostra que as barreiras executam em endereços da arena e que as referências sobrevivem à cópia. A correção de cada carta não é observável nesse coletor. [semi_space.cc](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/collector/semi_space.cc#177)
+
+| Fixture | Android 15 de referência (ART original, CMC) | Aether no Mac (APEX `d07ebc31…`, SemiSpace) |
+| --- | --- | --- |
+| Retorno e exceção capturada | `dex: 42`, `NumberFormatException`, status 0 | Mesma saída, `exit_group=0` |
+| Exceção propagada | `IllegalStateException` em `DexProbe.java:15`, status 1 | Mesma exceção e frame, `exit_group=1` |
+| Nulo, campos, arrays, primitivas, CAS e raízes | Saída esperada, 1 coleta explícita | Mesma saída, 1 coleta móvel, heap verificado |
+| Barreiras em cinco coletas | `… 5 GCs = 883942959064647`, 5 coletas | Mesma saída e 5 coletas móveis, heap verificado |
+| Objeto grande e recuperação | 64 MiB no LOS, liberados na coleta explícita | Mesmo comportamento, heap verificado |
+
+A primeira execução com a nova APEX pausava cerca de 10 ms em cada coleta SemiSpace. A causa estava no `madvise(MADV_DONTNEED)` do Aether, que consultava a proteção de cada página do from-space. Em 256 MiB, eram 16.384 chamadas `mach_vm_region` e 12,7 ms. A correção faz uma consulta por região, recortada ao intervalo pedido, e preserva as mesmas recusas. Um teste unitário cobre páginas com proteções mistas, zeragem e `ENOMEM`. A pausa explícita mediana caiu para 0,5–0,6 ms.
+
+`art-high-heap-bench.py` alterna dez rodadas de três ambientes com os mesmos DEX e opções. O `android-ss` executa no emulador a mesma `libart` `77b129f6…` com SemiSpace. O ART original recusa SemiSpace e roda com CMC. Medianas de dez execuções:
+
+| Medida | Aether | Android, mesma variante, SS | Android, ART original, CMC |
+| --- | ---: | ---: | ---: |
+| GCs e tempo total de GC, barreiras | 5 · 2,81 ms | 5 · 1,41 ms | 5 · 1,96 ms |
+| Pausa do mutador, barreiras | 2,61 ms | 1,43 ms | 0,10 ms |
+| Parede, references | 0,21 s | 0,051 s | 0,050 s |
+| Usuário + sistema, references | 0,12 + 0,08 s | 0,045 + 0,006 s | 0,043 + 0,006 s |
+| Heap Java antes → vivo → após GC | 0,90 → 67,7 → 0,61 MB | 0,90 → 67,7 → 0,61 MB | 0,95 → 67,8 → 0,63 MB |
+| RssAnon antes → vivo → após GC | 24,0 → 87,7 → 23,7 MiB | 5,1 → 69,6 → 5,3 MiB | 5,8 → 69,7 → 6,1 MiB |
+| RSS máximo, memory | 173,8 MiB (processo do host) | 97,6 MiB | 99,7 MiB |
+| Footprint de pico, memory | 157,6 MiB | — | — |
+
+Contagem de coletas, tempo de GC, pausa e heap Java são comparáveis entre o Aether e o `android-ss`. As pausas do Aether ficaram 1,7 a 1,9 vez as do Android com o mesmo binário. O CMC é concorrente e serve de ordem de grandeza. Os tempos do Aether cobrem o processo do host, inclusive preparo do runner, loader, mediação de syscalls e o trace do runner. O RssAnon do Aether inclui as cópias dos segmentos ELF feitas pelo loader, que no Android são páginas de arquivo. A recuperação é equivalente nos três ambientes: os 64 MiB voltam e o RssAnon retorna ao patamar anterior com variação menor que 0,3 MiB.
+
+O trace do runner custa cerca de 50 ms por execução, medido numa build temporária sem trace. Das cerca de 20,7 mil syscalls mediadas em `references`, 17.163 são `clock_gettime`. No Android, elas passam pelo vDSO sem entrar no kernel. A hipótese de que essa mediação explique a maior parte da diferença restante de cerca de 60 ms ainda não foi medida isoladamente. O [ADR 014](../docs/decisions/decisoes.md#adr-014--mediação-localizada-de-syscalls-linux) prevê revisão diante desse custo. Sob pressão de memória do host, o compressor do macOS reduziu o RssAnon de algumas execuções, em correlação com os picos de compressão do sistema. As medianas não foram afetadas. [Amostras brutas](evidencias/023-apex-0004-amostras.jsonl)
+
+O relatório de métricas do Colab contou 3 ações porque o padrão não aceitava a estimativa de tempo que o Soong acrescenta ao progresso. `colab/metrics.py` foi corrigido, e o log real agora resulta em 80 ações. A célula 6R.4 removia `state/graph.sha256` antes da comparação final do `out`, o que causava uma divergência fatal artificial. A célula agora exclui só esse arquivo, depois de conferir a cópia preservada. A recuperação conferiu 59.502 membros do `out` e 337.699 das fontes, além de 235/235 projetos e da árvore do ART. A comparação usa metadados e não conteúdo. Os 235 índices Git foram tolerados sem conferência de conteúdo. [Recuperação e limites](evidencias/023-apex-0004.txt) · [COLAB.md](../tests/fixtures/dex-probe/art_high_heap/COLAB.md#6r4-finalizar-a-restauração-interrompida)
+
 ### Reproduzir o recorte
 
 Com o Android de referência ativo e `debugfs` de e2fsprogs disponível, a partir da raiz do repositório:
@@ -126,14 +161,16 @@ Com o Android de referência ativo e `debugfs` de e2fsprogs disponível, a parti
 tests/differential/art-reference.sh
 tests/differential/art-reference.sh references
 tests/differential/art-reference.sh memory
+tests/differential/art-reference.sh barriers
 tests/differential/art-procfs.sh
 tests/differential/art-procfs.sh memory
 tests/differential/art-reference-component.sh
 python3 tests/differential/art-assets.py
-python3 tests/differential/art-high-heap-apex.py /caminho/Aether-ART-HighHeap.zip --run --compare
+python3 tests/differential/art-high-heap-apex.py /caminho/Aether-ART-HighHeap-delta.zip --run --compare
+python3 tests/differential/art-high-heap-bench.py --rounds 10
 ```
 
-O roteiro reextrai o payload da APEX pinada para uma árvore temporária, confronta hashes e ELF e prepara um snapshot distinto dos artefatos originais. `--debugfs` aceita o caminho do executável quando ele fica fora do PATH. `--compare` compara saída, exceção, frame e término do DexProbe com o controle Android. O JSON de auditoria, os status e as saídas integrais ficam em `target/differential/art/high-heap-apex`.
+O roteiro reextrai o payload da APEX pinada para uma árvore temporária, confronta hashes e ELF e prepara um snapshot distinto dos artefatos originais. `--debugfs` aceita o caminho do executável quando ele fica fora do PATH. `--compare` compara saída, exceção, frame e término do DexProbe com o controle Android. Também confere a saída gerenciada, as coletas explícitas, a recuperação do LOS e as execuções com o heap verificado. `art-high-heap-bench.py` publica a variante no emulador, confere seus hashes e grava as amostras em `target/differential/art/high-heap-bench`. O JSON de auditoria, os status e as saídas integrais ficam em `target/differential/art/high-heap-apex`.
 
 Para reproduzir a captura da APEX original com símbolos do driver e breakpoints de hardware:
 
@@ -152,3 +189,5 @@ Antes da integração de ProcFS e threads, `tests/verify.sh --android` passou co
 Depois da integração, a mesma verificação passou com 132/132 testes, 72/72 classificações e 11/11 verificações de segurança. Os registros diferenciais anteriores mantiveram hashes, saídas, resultados e liberação. [Regressão da integração](evidencias/023-art-procfs-threads.txt)
 
 Com ProcFS de memória, a prova ampliada do bitmap e a receita incremental, `tests/verify.sh --android` passou em 6 dez. 2026. Foram 132/132 testes convencionais, 72/72 casos na classificação esperada e 11/11 verificações de segurança. Os indicadores diferenciais ficaram iguais: 61/72 equivalentes e 51/55 no recorte suportado. `tests/differential/art-reference-component.sh` passou nos dois ambientes com as provas `fb513b7b…` e `2be5176f…`.
+
+Com a APEX `d07ebc31…`, `tests/verify.sh --android` passou em 6 dez. 2026. Foram 133/133 testes convencionais, com o novo teste de `madvise`, e 30/30 testes da receita. Também passaram 72/72 casos na classificação esperada e 11/11 verificações de segurança. Os indicadores diferenciais ficaram iguais: 61/72 equivalentes e 51/55 no recorte suportado. [Resultado diferencial](../tests/differential/resultados/aet-023-apex-0004.json) · [Evidência](evidencias/023-apex-0004.txt)
