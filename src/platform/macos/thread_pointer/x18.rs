@@ -125,12 +125,10 @@ mod tests {
             .unwrap();
         map.load(page..2 * page, page, &code.stubs, Protection::ReadExecute)
             .unwrap();
-        assert!(
-            map.regions()
-                .unwrap()
-                .iter()
-                .all(|r| r.protection.execute && !r.protection.write)
-        );
+        assert!(map.regions().unwrap().iter().all(|r| {
+            let effective = r.effective_protection();
+            effective.execute && !effective.write
+        }));
         let at = map.base();
         let overlap = Barrier::new(2);
         std::thread::scope(|scope| {

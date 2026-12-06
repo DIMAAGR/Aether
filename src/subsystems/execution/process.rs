@@ -347,9 +347,10 @@ unsafe fn probe_impl(
     ] {
         if label == "pilha" {
             let page = PAGE_SIZE as usize;
+            // A pilha nunca é MAP_JIT, então a efetiva coincide com a crua.
             let layout: Vec<_> = regions
                 .iter()
-                .map(|r| (r.range.clone(), r.protection.to_string()))
+                .map(|r| (r.range.clone(), r.effective_protection().to_string()))
                 .collect();
             if layout
                 != [
@@ -364,10 +365,13 @@ unsafe fn probe_impl(
                 return Err("pilha ou guardas com proteção inesperada".into());
             }
         }
+        // O PIE e o intérprete podem ter código em MAP_JIT (kernel rwx): a
+        // verificação é sobre a proteção efetiva por thread.
         if regions.is_empty()
-            || regions
-                .iter()
-                .any(|r| r.protection.violates_wx() || (label == "pilha" && r.protection.execute))
+            || regions.iter().any(|r| {
+                let effective = r.effective_protection();
+                effective.violates_wx() || (label == "pilha" && effective.execute)
+            })
         {
             return Err("proteções do processo incompatíveis".into());
         }

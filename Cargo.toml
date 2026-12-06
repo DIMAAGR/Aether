@@ -15,6 +15,12 @@ sha2 = "0.11.0"
 # Variantes A, B e C da AET-090 e medições de componentes. A variante C usa ABI
 # privada do Darwin e nunca entra no build de produção.
 tls-variants = []
+# AET-093: publicação experimental de código por MAP_JIT. Desligada por
+# padrão; o carregador atual, por cópia anônima RW → RX, continua a ser a
+# baseline e o controle.
+jit-publication = []
+# AET-103: opt-in unit-test benchmark; excluded from the normal test inventory.
+aet-103-benchmark = []
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

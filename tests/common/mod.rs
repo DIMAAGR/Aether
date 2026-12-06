@@ -10,6 +10,36 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
+/// Executa `body` num processo filho em que só esse teste roda. Serve aos
+/// testes de integração que carregam e liberam mapeamentos: no processo
+/// compartilhado do libtest, dois testes da mesma biblioteca podem mapear
+/// memória no mesmo intervalo virtual logo após a liberação e confundir a
+/// conferência do outro. Análogo a `aether::shared::testing::isolated`, que
+/// não é exportado para os testes de integração.
+pub fn isolated(name: &str, body: impl FnOnce()) {
+    const CHILD: &str = "AETHER_ISOLATED_TEST";
+    if std::env::var_os(CHILD).is_some_and(|current| current == name) {
+        body();
+        return;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--test-threads=1"])
+        .env(CHILD, name)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{name} falhou no processo isolado:\n{stdout}\n{stderr}"
+    );
+    // Um filtro que não encontra o teste também termina com sucesso.
+    assert!(
+        stdout.contains("test result: ok. 1 passed"),
+        "{name} não executou no processo isolado:\n{stdout}"
+    );
+}
+
 const ARTIFACTS: &[&str] = &[
     "elf-abi/build/libaether_abi.so",
     "elf-minimal/build/libaether_fixture.so",

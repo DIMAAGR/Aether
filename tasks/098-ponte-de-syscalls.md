@@ -1,6 +1,6 @@
 # AET-098 — Especializar a ponte de syscalls
 
-**Estado** — Condicional. Ativada se a [AET-097](097-throughput-art.md) atribuir à transição da ponte uma parcela mensurável depois da [AET-096](096-clock-gettime.md).\
+**Estado** — Condicional. Ativada se a [AET-097](097-throughput-art.md) atribuir à transição da ponte uma parcela mensurável depois da [AET-096](096-clock-gettime.md).  
 **Dependências** — [AET-095](095-trace-configuravel.md), [AET-097](097-throughput-art.md).
 
 Tarefa técnica de desempenho de prioridade posterior. Nenhuma tarefa funcional depende dela. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)

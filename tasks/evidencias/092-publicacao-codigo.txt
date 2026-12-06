@@ -1,0 +1,1426 @@
+ProductName:		macOS
+ProductVersion:		27.0
+BuildVersion:		26A428
+System Integrity Protection status: enabled.
+Apple clang version 21.0.0 (clang-2100.3.34.2)
+Target: arm64-apple-darwin27.0.0
+Thread model: posix
+InstalledDir: /Library/Developer/CommandLineTools/usr/bin
+b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20  libprobe.so
+bb125e4c6f0e96f5b44e538abce60470a6e3a3ad405561d6292211ae54e800b8  libprobe_control.so
+libprobe.so sha256: b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20
+página RX: vaddr 0x4000, aether_probe em +0x25c, bytes 40058052c0035fd6
+página publicada sha256: 60091c7287397e94485dd468ab36beda2b807d483e0c7872e856ca746094ddbf
+Mach-O portador: 64 páginas em __TEXT,__aether, assinatura 0x2(adhoc)
+perfil adhoc: flags 0x2(adhoc), entitlements []
+perfil runtime: flags 0x10002(adhoc,runtime), entitlements []
+perfil runtime-jit: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-jit']
+perfil runtime-jit-allowlist: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-jit', 'com.apple.security.cs.jit-write-allowlist']
+perfil runtime-dlv: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.disable-library-validation']
+perfil runtime-unsigned: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-unsigned-executable-memory']
+perfil sandbox-runtime: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.app-sandbox']
+perfil sandbox-runtime-jit: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.app-sandbox', 'com.apple.security.cs.allow-jit']
+perfil sandbox-runtime-dlv: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.app-sandbox', 'com.apple.security.cs.disable-library-validation']
+
+## Matriz
+
+perfil	modo	resultado	relatório do macOS
+adhoc	anon	retorno 42	
+adhoc	jit	retorno 42	
+adhoc	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+adhoc	jit-hint	retorno 42	
+adhoc	jit-carve	retorno 42	
+adhoc	jit-two	retorno 42/42	
+adhoc	jit-mprotect	retorno 42	
+adhoc	jit-thread	retorno 43	
+adhoc	jit-write-in-exec	SIGBUS	SIGNAL | 10 | Bus error: 10 | main
+adhoc	jit-exec-in-write	SIGBUS	SIGNAL | 10 | Bus error: 10 | página publicada
+adhoc	jit-callback	retorno 42	
+adhoc	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10 | página publicada
+adhoc	dual-remap	retorno 42	
+adhoc	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+adhoc	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+adhoc	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+adhoc	carrier	retorno 42	
+adhoc	dlopen	retorno 42	
+runtime	anon	SIGKILL	CODESIGNING | 2 | Invalid Page | página publicada
+runtime	jit	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-hint	saída 10 (mmap MAP_JIT com dica: Invalid argument (errno 22))	
+runtime	jit-carve	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-two	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-mprotect	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-thread	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-write-in-exec	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-exec-in-write	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-callback	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10 | página publicada
+runtime	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page | sys_icache_invalidate
+runtime	jit-remap	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+runtime-jit	anon	SIGKILL	
+runtime-jit	jit	retorno 42	
+runtime-jit	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-jit	jit-hint	retorno 42	
+runtime-jit	jit-carve	retorno 42	
+runtime-jit	jit-two	retorno 42/42	
+runtime-jit	jit-mprotect	retorno 42	
+runtime-jit	jit-thread	retorno 43	
+runtime-jit	jit-write-in-exec	SIGBUS	
+runtime-jit	jit-exec-in-write	SIGBUS	
+runtime-jit	jit-callback	retorno 42	
+runtime-jit	dual-shm	SIGBUS	
+runtime-jit	dual-remap	SIGKILL	
+runtime-jit	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+runtime-jit	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime-jit	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-jit	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-jit	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+runtime-jit-allowlist	anon	SIGKILL	
+runtime-jit-allowlist	jit	SIGKILL	
+runtime-jit-allowlist	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-jit-allowlist	jit-hint	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-carve	SIGKILL	
+runtime-jit-allowlist	jit-two	SIGKILL	
+runtime-jit-allowlist	jit-mprotect	SIGKILL	
+runtime-jit-allowlist	jit-thread	SIGKILL	
+runtime-jit-allowlist	jit-write-in-exec	SIGKILL	
+runtime-jit-allowlist	jit-exec-in-write	SIGKILL	
+runtime-jit-allowlist	jit-callback	retorno 42	
+runtime-jit-allowlist	dual-shm	SIGBUS	
+runtime-jit-allowlist	dual-remap	SIGKILL	
+runtime-jit-allowlist	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+runtime-jit-allowlist	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime-jit-allowlist	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-jit-allowlist	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-jit-allowlist	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+runtime-dlv	anon	SIGKILL	CODESIGNING | 2 | Invalid Page | página publicada
+runtime-dlv	jit	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-hint	saída 10 (mmap MAP_JIT com dica: Invalid argument (errno 22))	
+runtime-dlv	jit-carve	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-two	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-mprotect	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-thread	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-write-in-exec	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-exec-in-write	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-callback	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10 | página publicada
+runtime-dlv	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page | sys_icache_invalidate
+runtime-dlv	jit-remap	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime-dlv	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-dlv	carrier	retorno 42	
+runtime-dlv	dlopen	retorno 42	
+runtime-unsigned	anon	retorno 42	
+runtime-unsigned	jit	retorno 42	
+runtime-unsigned	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-unsigned	jit-hint	retorno 42	
+runtime-unsigned	jit-carve	retorno 42	
+runtime-unsigned	jit-two	retorno 42/42	
+runtime-unsigned	jit-mprotect	retorno 42	
+runtime-unsigned	jit-thread	retorno 43	
+runtime-unsigned	jit-write-in-exec	SIGBUS	SIGNAL | 10 | Bus error: 10 | main
+runtime-unsigned	jit-exec-in-write	SIGBUS	SIGNAL | 10 | Bus error: 10 | página publicada
+runtime-unsigned	jit-callback	retorno 42	
+runtime-unsigned	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10 | página publicada
+runtime-unsigned	dual-remap	retorno 42	
+runtime-unsigned	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+runtime-unsigned	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime-unsigned	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-unsigned	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-unsigned	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+sandbox-runtime	anon	SIGKILL	CODESIGNING | 2 | Invalid Page | página publicada
+sandbox-runtime	jit	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-hint	saída 10 (mmap MAP_JIT com dica: Invalid argument (errno 22))	
+sandbox-runtime	jit-carve	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-two	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-mprotect	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-thread	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-write-in-exec	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-exec-in-write	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-callback	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	dual-shm	saída 10 (shm_open: Operation not permitted (errno 1))	
+sandbox-runtime	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page | sys_icache_invalidate
+sandbox-runtime	jit-remap	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+sandbox-runtime	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+sandbox-runtime-jit	anon	SIGKILL	CODESIGNING | 2 | Invalid Page | página publicada
+sandbox-runtime-jit	jit	retorno 42	
+sandbox-runtime-jit	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-jit	jit-hint	retorno 42	
+sandbox-runtime-jit	jit-carve	retorno 42	
+sandbox-runtime-jit	jit-two	retorno 42/42	
+sandbox-runtime-jit	jit-mprotect	retorno 42	
+sandbox-runtime-jit	jit-thread	retorno 43	
+sandbox-runtime-jit	jit-write-in-exec	SIGBUS	SIGNAL | 10 | Bus error: 10 | main
+sandbox-runtime-jit	jit-exec-in-write	SIGBUS	
+sandbox-runtime-jit	jit-callback	retorno 42	
+sandbox-runtime-jit	dual-shm	saída 10 (shm_open: Operation not permitted (errno 1))	
+sandbox-runtime-jit	dual-remap	SIGKILL	
+sandbox-runtime-jit	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+sandbox-runtime-jit	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+sandbox-runtime-jit	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime-jit	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime-jit	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+sandbox-runtime-dlv	anon	SIGKILL	CODESIGNING | 2 | Invalid Page | página publicada
+sandbox-runtime-dlv	jit	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-hint	saída 10 (mmap MAP_JIT com dica: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-carve	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-two	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-mprotect	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-thread	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-write-in-exec	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-exec-in-write	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-callback	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	dual-shm	saída 10 (shm_open: Operation not permitted (errno 1))	
+sandbox-runtime-dlv	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page | sys_icache_invalidate
+sandbox-runtime-dlv	jit-remap	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+sandbox-runtime-dlv	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime-dlv	carrier	retorno 42	
+sandbox-runtime-dlv	dlopen	retorno 42	
+
+162 casos; 17 término(s) por sinal sem relatório do macOS
+
+## Saídas detalhadas
+
+### adhoc · anon · status 0
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+retorno: 42
+
+### adhoc · jit · status 0
+modo: jit
+página: 16384
+jit suportado: 1
+MAP_JIT: livre
+região: rwx (máxima rwx)
+chamada: MAP_JIT
+retorno: 42
+
+### adhoc · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### adhoc · jit-hint · status 0
+modo: jit-hint
+página: 16384
+jit suportado: 1
+MAP_JIT com dica: no furo pedido
+região: rwx (máxima rwx)
+chamada: MAP_JIT no furo
+retorno: 42
+
+### adhoc · jit-carve · status 0
+modo: jit-carve
+página: 16384
+jit suportado: 1
+dados MAP_FIXED sobre MAP_JIT: aceito
+dados MAP_FIXED sobre MAP_JIT: aceito
+dados antes: rw- (máxima rwx)
+código: rwx (máxima rwx)
+dados depois: rw- (máxima rwx)
+escrita nos dados em modo de execução: 1 2
+chamada: MAP_JIT entre dados
+retorno: 42
+
+### adhoc · jit-two · status 0
+modo: jit-two
+página: 16384
+jit suportado: 1
+chamada: primeira região MAP_JIT
+retorno: 42
+chamada: segunda região MAP_JIT
+retorno: 42
+
+### adhoc · jit-mprotect · status 0
+modo: jit-mprotect
+página: 16384
+jit suportado: 1
+mprotect RX: Permission denied
+após RX: rwx (máxima rwx)
+chamada: MAP_JIT selado em RX
+retorno: 42
+mprotect RWX: Permission denied
+mprotect RW: Permission denied
+após pedidos de escrita: rwx (máxima rwx)
+
+### adhoc · jit-thread · status 0
+modo: jit-thread
+página: 16384
+jit suportado: 1
+outra thread: 42
+outra thread durante a janela de escrita desta: 42 em 100000 chamadas
+outra thread após invalidação: 43
+chamada: thread que escreveu
+retorno: 43
+
+### adhoc · jit-write-in-exec · status -10
+modo: jit-write-in-exec
+página: 16384
+jit suportado: 1
+escrita com a thread em modo de execução
+relatório: SIGNAL | 10 | Bus error: 10 | main
+
+### adhoc · jit-exec-in-write · status -10
+modo: jit-exec-in-write
+página: 16384
+jit suportado: 1
+chamada: com a thread em modo de escrita
+relatório: SIGNAL | 10 | Bus error: 10 | página publicada
+
+### adhoc · jit-callback · status 0
+modo: jit-callback
+página: 16384
+jit suportado: 1
+callback autorizado: 0
+chamada: MAP_JIT por callback
+retorno: 42
+
+### adhoc · dual-shm · status -10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+visão gravável: rw- (máxima rw-)
+visão executável: r-- (máxima rw-)
+chamada: visão RX de memória compartilhada
+relatório: SIGNAL | 10 | Bus error: 10 | página publicada
+
+### adhoc · dual-remap · status 0
+modo: dual-remap
+página: 16384
+jit suportado: 1
+mach_vm_remap: aceito
+mprotect RX do alias: aceito
+visão gravável: rw- (máxima rwx)
+alias executável: r-x (máxima rwx)
+chamada: alias RX
+retorno: 42
+
+### adhoc · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mach_vm_remap: (os/kern) protection failure
+
+### adhoc · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### adhoc · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### adhoc · carrier · status 0
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: aceito
+região: r-x (máxima rwx)
+chamada: página do Mach-O assinado na reserva
+retorno: 42
+
+### adhoc · dlopen · status 0
+modo: dlopen
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: Mach-O carregado pelo dyld
+retorno: 42
+
+### runtime · anon · status -9
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+relatório: CODESIGNING | 2 | Invalid Page | página publicada
+
+### runtime · jit · status 10
+modo: jit
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · jit-hint · status 10
+modo: jit-hint
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT com dica: Invalid argument (errno 22)
+
+### runtime · jit-carve · status 10
+modo: jit-carve
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · jit-two · status 10
+modo: jit-two
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · jit-mprotect · status 10
+modo: jit-mprotect
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · jit-thread · status 10
+modo: jit-thread
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · jit-write-in-exec · status 10
+modo: jit-write-in-exec
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · jit-exec-in-write · status 10
+modo: jit-exec-in-write
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · jit-callback · status 10
+modo: jit-callback
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · dual-shm · status -10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+visão gravável: rw- (máxima rw-)
+visão executável: r-- (máxima rw-)
+chamada: visão RX de memória compartilhada
+relatório: SIGNAL | 10 | Bus error: 10 | página publicada
+
+### runtime · dual-remap · status -9
+relatório: CODESIGNING | 2 | Invalid Page | sys_icache_invalidate
+
+### runtime · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### runtime · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime · carrier · status 10
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: Operation not permitted — mapping process and mapped file (non-platform) have different Team IDs
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime · dlopen · status 10
+modo: dlopen
+página: 16384
+jit suportado: 1
+dlopen: dlopen(<tmp>/runtime/libaether_carrier.dylib, 0x0006): tried: '<tmp>/runtime/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/runtime/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs), '/System/Volumes/Preboot/Cryptexes/OS<tmp>/runtime/libaether_carrier.dylib' (no such file), '<tmp>/runtime/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/runtime/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs)
+
+### runtime-jit · anon · status -9
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+
+### runtime-jit · jit · status 0
+modo: jit
+página: 16384
+jit suportado: 1
+MAP_JIT: livre
+região: rwx (máxima rwx)
+chamada: MAP_JIT
+retorno: 42
+
+### runtime-jit · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-jit · jit-hint · status 0
+modo: jit-hint
+página: 16384
+jit suportado: 1
+MAP_JIT com dica: no furo pedido
+região: rwx (máxima rwx)
+chamada: MAP_JIT no furo
+retorno: 42
+
+### runtime-jit · jit-carve · status 0
+modo: jit-carve
+página: 16384
+jit suportado: 1
+dados MAP_FIXED sobre MAP_JIT: aceito
+dados MAP_FIXED sobre MAP_JIT: aceito
+dados antes: rw- (máxima rwx)
+código: rwx (máxima rwx)
+dados depois: rw- (máxima rwx)
+escrita nos dados em modo de execução: 1 2
+chamada: MAP_JIT entre dados
+retorno: 42
+
+### runtime-jit · jit-two · status 0
+modo: jit-two
+página: 16384
+jit suportado: 1
+chamada: primeira região MAP_JIT
+retorno: 42
+chamada: segunda região MAP_JIT
+retorno: 42
+
+### runtime-jit · jit-mprotect · status 0
+modo: jit-mprotect
+página: 16384
+jit suportado: 1
+mprotect RX: Permission denied
+após RX: rwx (máxima rwx)
+chamada: MAP_JIT selado em RX
+retorno: 42
+mprotect RWX: Permission denied
+mprotect RW: Permission denied
+após pedidos de escrita: rwx (máxima rwx)
+
+### runtime-jit · jit-thread · status 0
+modo: jit-thread
+página: 16384
+jit suportado: 1
+outra thread: 42
+outra thread durante a janela de escrita desta: 42 em 100000 chamadas
+outra thread após invalidação: 43
+chamada: thread que escreveu
+retorno: 43
+
+### runtime-jit · jit-write-in-exec · status -10
+modo: jit-write-in-exec
+página: 16384
+jit suportado: 1
+escrita com a thread em modo de execução
+
+### runtime-jit · jit-exec-in-write · status -10
+modo: jit-exec-in-write
+página: 16384
+jit suportado: 1
+chamada: com a thread em modo de escrita
+
+### runtime-jit · jit-callback · status 0
+modo: jit-callback
+página: 16384
+jit suportado: 1
+callback autorizado: 0
+chamada: MAP_JIT por callback
+retorno: 42
+
+### runtime-jit · dual-shm · status -10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+visão gravável: rw- (máxima rw-)
+visão executável: r-- (máxima rw-)
+chamada: visão RX de memória compartilhada
+
+### runtime-jit · dual-remap · status -9
+
+### runtime-jit · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mach_vm_remap: (os/kern) protection failure
+
+### runtime-jit · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### runtime-jit · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime-jit · carrier · status 10
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: Operation not permitted — mapping process and mapped file (non-platform) have different Team IDs
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime-jit · dlopen · status 10
+modo: dlopen
+página: 16384
+jit suportado: 1
+dlopen: dlopen(<tmp>/runtime-jit/libaether_carrier.dylib, 0x0006): tried: '<tmp>/runtime-jit/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/runtime-jit/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs), '/System/Volumes/Preboot/Cryptexes/OS<tmp>/runtime-jit/libaether_carrier.dylib' (no such file), '<tmp>/runtime-jit/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/runtime-jit/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs)
+
+### runtime-jit-allowlist · anon · status -9
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+
+### runtime-jit-allowlist · jit · status -9
+
+### runtime-jit-allowlist · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-jit-allowlist · jit-hint · status -9
+relatório: FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+
+### runtime-jit-allowlist · jit-carve · status -9
+
+### runtime-jit-allowlist · jit-two · status -9
+
+### runtime-jit-allowlist · jit-mprotect · status -9
+
+### runtime-jit-allowlist · jit-thread · status -9
+
+### runtime-jit-allowlist · jit-write-in-exec · status -9
+
+### runtime-jit-allowlist · jit-exec-in-write · status -9
+
+### runtime-jit-allowlist · jit-callback · status 0
+modo: jit-callback
+página: 16384
+jit suportado: 1
+callback autorizado: 0
+chamada: MAP_JIT por callback
+retorno: 42
+
+### runtime-jit-allowlist · dual-shm · status -10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+visão gravável: rw- (máxima rw-)
+visão executável: r-- (máxima rw-)
+chamada: visão RX de memória compartilhada
+
+### runtime-jit-allowlist · dual-remap · status -9
+
+### runtime-jit-allowlist · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mach_vm_remap: (os/kern) protection failure
+
+### runtime-jit-allowlist · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### runtime-jit-allowlist · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime-jit-allowlist · carrier · status 10
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: Operation not permitted — mapping process and mapped file (non-platform) have different Team IDs
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime-jit-allowlist · dlopen · status 10
+modo: dlopen
+página: 16384
+jit suportado: 1
+dlopen: dlopen(<tmp>/runtime-jit-allowlist/libaether_carrier.dylib, 0x0006): tried: '<tmp>/runtime-jit-allowlist/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/runtime-jit-allowlist/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs), '/System/Volumes/Preboot/Cryptexes/OS<tmp>/runtime-jit-allowlist/libaether_carrier.dylib' (no such file), '<tmp>/runtime-jit-allowlist/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/runtime-jit-allowlist/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs)
+
+### runtime-dlv · anon · status -9
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+relatório: CODESIGNING | 2 | Invalid Page | página publicada
+
+### runtime-dlv · jit · status 10
+modo: jit
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · jit-hint · status 10
+modo: jit-hint
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT com dica: Invalid argument (errno 22)
+
+### runtime-dlv · jit-carve · status 10
+modo: jit-carve
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · jit-two · status 10
+modo: jit-two
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · jit-mprotect · status 10
+modo: jit-mprotect
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · jit-thread · status 10
+modo: jit-thread
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · jit-write-in-exec · status 10
+modo: jit-write-in-exec
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · jit-exec-in-write · status 10
+modo: jit-exec-in-write
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · jit-callback · status 10
+modo: jit-callback
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · dual-shm · status -10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+visão gravável: rw- (máxima rw-)
+visão executável: r-- (máxima rw-)
+chamada: visão RX de memória compartilhada
+relatório: SIGNAL | 10 | Bus error: 10 | página publicada
+
+### runtime-dlv · dual-remap · status -9
+relatório: CODESIGNING | 2 | Invalid Page | sys_icache_invalidate
+
+### runtime-dlv · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-dlv · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### runtime-dlv · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime-dlv · carrier · status 0
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: aceito
+região: r-x (máxima rwx)
+chamada: página do Mach-O assinado na reserva
+retorno: 42
+
+### runtime-dlv · dlopen · status 0
+modo: dlopen
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: Mach-O carregado pelo dyld
+retorno: 42
+
+### runtime-unsigned · anon · status 0
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+retorno: 42
+
+### runtime-unsigned · jit · status 0
+modo: jit
+página: 16384
+jit suportado: 1
+MAP_JIT: livre
+região: rwx (máxima rwx)
+chamada: MAP_JIT
+retorno: 42
+
+### runtime-unsigned · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### runtime-unsigned · jit-hint · status 0
+modo: jit-hint
+página: 16384
+jit suportado: 1
+MAP_JIT com dica: no furo pedido
+região: rwx (máxima rwx)
+chamada: MAP_JIT no furo
+retorno: 42
+
+### runtime-unsigned · jit-carve · status 0
+modo: jit-carve
+página: 16384
+jit suportado: 1
+dados MAP_FIXED sobre MAP_JIT: aceito
+dados MAP_FIXED sobre MAP_JIT: aceito
+dados antes: rw- (máxima rwx)
+código: rwx (máxima rwx)
+dados depois: rw- (máxima rwx)
+escrita nos dados em modo de execução: 1 2
+chamada: MAP_JIT entre dados
+retorno: 42
+
+### runtime-unsigned · jit-two · status 0
+modo: jit-two
+página: 16384
+jit suportado: 1
+chamada: primeira região MAP_JIT
+retorno: 42
+chamada: segunda região MAP_JIT
+retorno: 42
+
+### runtime-unsigned · jit-mprotect · status 0
+modo: jit-mprotect
+página: 16384
+jit suportado: 1
+mprotect RX: Permission denied
+após RX: rwx (máxima rwx)
+chamada: MAP_JIT selado em RX
+retorno: 42
+mprotect RWX: Permission denied
+mprotect RW: Permission denied
+após pedidos de escrita: rwx (máxima rwx)
+
+### runtime-unsigned · jit-thread · status 0
+modo: jit-thread
+página: 16384
+jit suportado: 1
+outra thread: 42
+outra thread durante a janela de escrita desta: 42 em 100000 chamadas
+outra thread após invalidação: 43
+chamada: thread que escreveu
+retorno: 43
+
+### runtime-unsigned · jit-write-in-exec · status -10
+modo: jit-write-in-exec
+página: 16384
+jit suportado: 1
+escrita com a thread em modo de execução
+relatório: SIGNAL | 10 | Bus error: 10 | main
+
+### runtime-unsigned · jit-exec-in-write · status -10
+modo: jit-exec-in-write
+página: 16384
+jit suportado: 1
+chamada: com a thread em modo de escrita
+relatório: SIGNAL | 10 | Bus error: 10 | página publicada
+
+### runtime-unsigned · jit-callback · status 0
+modo: jit-callback
+página: 16384
+jit suportado: 1
+callback autorizado: 0
+chamada: MAP_JIT por callback
+retorno: 42
+
+### runtime-unsigned · dual-shm · status -10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+visão gravável: rw- (máxima rw-)
+visão executável: r-- (máxima rw-)
+chamada: visão RX de memória compartilhada
+relatório: SIGNAL | 10 | Bus error: 10 | página publicada
+
+### runtime-unsigned · dual-remap · status 0
+modo: dual-remap
+página: 16384
+jit suportado: 1
+mach_vm_remap: aceito
+mprotect RX do alias: aceito
+visão gravável: rw- (máxima rwx)
+alias executável: r-x (máxima rwx)
+chamada: alias RX
+retorno: 42
+
+### runtime-unsigned · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mach_vm_remap: (os/kern) protection failure
+
+### runtime-unsigned · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### runtime-unsigned · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime-unsigned · carrier · status 10
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: Operation not permitted — mapping process and mapped file (non-platform) have different Team IDs
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### runtime-unsigned · dlopen · status 10
+modo: dlopen
+página: 16384
+jit suportado: 1
+dlopen: dlopen(<tmp>/runtime-unsigned/libaether_carrier.dylib, 0x0006): tried: '<tmp>/runtime-unsigned/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/runtime-unsigned/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs), '/System/Volumes/Preboot/Cryptexes/OS<tmp>/runtime-unsigned/libaether_carrier.dylib' (no such file), '<tmp>/runtime-unsigned/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/runtime-unsigned/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs)
+
+### sandbox-runtime · anon · status -9
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+relatório: CODESIGNING | 2 | Invalid Page | página publicada
+
+### sandbox-runtime · jit · status 10
+modo: jit
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-hint · status 10
+modo: jit-hint
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT com dica: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-carve · status 10
+modo: jit-carve
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-two · status 10
+modo: jit-two
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-mprotect · status 10
+modo: jit-mprotect
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-thread · status 10
+modo: jit-thread
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-write-in-exec · status 10
+modo: jit-write-in-exec
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-exec-in-write · status 10
+modo: jit-exec-in-write
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · jit-callback · status 10
+modo: jit-callback
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · dual-shm · status 10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+falha: shm_open: Operation not permitted (errno 1)
+
+### sandbox-runtime · dual-remap · status -9
+relatório: CODESIGNING | 2 | Invalid Page | sys_icache_invalidate
+
+### sandbox-runtime · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### sandbox-runtime · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### sandbox-runtime · carrier · status 10
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: Operation not permitted — mapping process and mapped file (non-platform) have different Team IDs
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### sandbox-runtime · dlopen · status 10
+modo: dlopen
+página: 16384
+jit suportado: 1
+dlopen: dlopen(<tmp>/sandbox-runtime/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib, 0x0006): tried: '<tmp>/sandbox-runtime/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/sandbox-runtime/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs), '/System/Volumes/Preboot/Cryptexes/OS<tmp>/sandbox-runtime/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' (no such file), '<tmp>/sandbox-runtime/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/sandbox-runtime/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs)
+
+### sandbox-runtime-jit · anon · status -9
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+relatório: CODESIGNING | 2 | Invalid Page | página publicada
+
+### sandbox-runtime-jit · jit · status 0
+modo: jit
+página: 16384
+jit suportado: 1
+MAP_JIT: livre
+região: rwx (máxima rwx)
+chamada: MAP_JIT
+retorno: 42
+
+### sandbox-runtime-jit · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-jit · jit-hint · status 0
+modo: jit-hint
+página: 16384
+jit suportado: 1
+MAP_JIT com dica: no furo pedido
+região: rwx (máxima rwx)
+chamada: MAP_JIT no furo
+retorno: 42
+
+### sandbox-runtime-jit · jit-carve · status 0
+modo: jit-carve
+página: 16384
+jit suportado: 1
+dados MAP_FIXED sobre MAP_JIT: aceito
+dados MAP_FIXED sobre MAP_JIT: aceito
+dados antes: rw- (máxima rwx)
+código: rwx (máxima rwx)
+dados depois: rw- (máxima rwx)
+escrita nos dados em modo de execução: 1 2
+chamada: MAP_JIT entre dados
+retorno: 42
+
+### sandbox-runtime-jit · jit-two · status 0
+modo: jit-two
+página: 16384
+jit suportado: 1
+chamada: primeira região MAP_JIT
+retorno: 42
+chamada: segunda região MAP_JIT
+retorno: 42
+
+### sandbox-runtime-jit · jit-mprotect · status 0
+modo: jit-mprotect
+página: 16384
+jit suportado: 1
+mprotect RX: Permission denied
+após RX: rwx (máxima rwx)
+chamada: MAP_JIT selado em RX
+retorno: 42
+mprotect RWX: Permission denied
+mprotect RW: Permission denied
+após pedidos de escrita: rwx (máxima rwx)
+
+### sandbox-runtime-jit · jit-thread · status 0
+modo: jit-thread
+página: 16384
+jit suportado: 1
+outra thread: 42
+outra thread durante a janela de escrita desta: 42 em 100000 chamadas
+outra thread após invalidação: 43
+chamada: thread que escreveu
+retorno: 43
+
+### sandbox-runtime-jit · jit-write-in-exec · status -10
+modo: jit-write-in-exec
+página: 16384
+jit suportado: 1
+escrita com a thread em modo de execução
+relatório: SIGNAL | 10 | Bus error: 10 | main
+
+### sandbox-runtime-jit · jit-exec-in-write · status -10
+modo: jit-exec-in-write
+página: 16384
+jit suportado: 1
+chamada: com a thread em modo de escrita
+
+### sandbox-runtime-jit · jit-callback · status 0
+modo: jit-callback
+página: 16384
+jit suportado: 1
+callback autorizado: 0
+chamada: MAP_JIT por callback
+retorno: 42
+
+### sandbox-runtime-jit · dual-shm · status 10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+falha: shm_open: Operation not permitted (errno 1)
+
+### sandbox-runtime-jit · dual-remap · status -9
+
+### sandbox-runtime-jit · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mach_vm_remap: (os/kern) protection failure
+
+### sandbox-runtime-jit · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### sandbox-runtime-jit · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### sandbox-runtime-jit · carrier · status 10
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: Operation not permitted — mapping process and mapped file (non-platform) have different Team IDs
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### sandbox-runtime-jit · dlopen · status 10
+modo: dlopen
+página: 16384
+jit suportado: 1
+dlopen: dlopen(<tmp>/sandbox-runtime-jit/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib, 0x0006): tried: '<tmp>/sandbox-runtime-jit/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/sandbox-runtime-jit/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs), '/System/Volumes/Preboot/Cryptexes/OS<tmp>/sandbox-runtime-jit/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' (no such file), '<tmp>/sandbox-runtime-jit/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' (code signature in <7937B0EA-92FD-384B-9EAE-A3953BB9C46A> '<tmp>/sandbox-runtime-jit/AetherCodePublication.app/Contents/Frameworks/libaether_carrier.dylib' not valid for use in process: mapping process and mapped file (non-platform) have different Team IDs)
+
+### sandbox-runtime-dlv · anon · status -9
+modo: anon
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: anônima RW→RX
+relatório: CODESIGNING | 2 | Invalid Page | página publicada
+
+### sandbox-runtime-dlv · jit · status 10
+modo: jit
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-fixed · status 10
+modo: jit-fixed
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-hint · status 10
+modo: jit-hint
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT com dica: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-carve · status 10
+modo: jit-carve
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-two · status 10
+modo: jit-two
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-mprotect · status 10
+modo: jit-mprotect
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-thread · status 10
+modo: jit-thread
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-write-in-exec · status 10
+modo: jit-write-in-exec
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-exec-in-write · status 10
+modo: jit-exec-in-write
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · jit-callback · status 10
+modo: jit-callback
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · dual-shm · status 10
+modo: dual-shm
+página: 16384
+jit suportado: 1
+falha: shm_open: Operation not permitted (errno 1)
+
+### sandbox-runtime-dlv · dual-remap · status -9
+relatório: CODESIGNING | 2 | Invalid Page | sys_icache_invalidate
+
+### sandbox-runtime-dlv · jit-remap · status 10
+modo: jit-remap
+página: 16384
+jit suportado: 1
+falha: mmap MAP_JIT: Invalid argument (errno 22)
+
+### sandbox-runtime-dlv · file-raw · status 10
+modo: file-raw
+página: 16384
+jit suportado: 1
+falha: mmap RX do arquivo sem assinatura: Operation not permitted (errno 1)
+
+### sandbox-runtime-dlv · carrier-nosig · status 10
+modo: carrier-nosig
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+falha: mmap RX do Mach-O: Operation not permitted (errno 1)
+
+### sandbox-runtime-dlv · carrier · status 0
+modo: carrier
+página: 16384
+jit suportado: 1
+seção __aether: offset 0x4000, 1048576 bytes; assinatura 2368 bytes
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: aceito
+região: r-x (máxima rwx)
+chamada: página do Mach-O assinado na reserva
+retorno: 42
+
+### sandbox-runtime-dlv · dlopen · status 0
+modo: dlopen
+página: 16384
+jit suportado: 1
+região: r-x (máxima rwx)
+chamada: Mach-O carregado pelo dyld
+retorno: 42
+
+## Controle com a CLI e o worker Bionic do Aether
+
+perfil adhoc: flags 0x2(adhoc), entitlements []
+adhoc · probe: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 42
+adhoc · trap: status 5
+  W^X: nenhuma região gravável e executável
+  filho 63823: encerrado por SIGTRAP (5)
+  erro: execução: o processo filho foi encerrado por SIGTRAP
+adhoc · bionic: status 40
+  processo: 664 acessos TLS adaptados na carga
+  medição: carga do intérprete ns 2737041
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+  medição: execução do bootstrap ns 6819666
+  linux: exit_group=40
+perfil runtime-jit: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-jit']
+runtime-jit · probe: status 5
+  W^X: nenhuma região gravável e executável
+  filho 63830: encerrado por SIGKILL (9)
+  erro: execução: o processo filho foi encerrado por SIGKILL
+runtime-jit · trap: status 5
+  W^X: nenhuma região gravável e executável
+  filho 63833: encerrado por SIGKILL (9)
+  erro: execução: o processo filho foi encerrado por SIGKILL
+runtime-jit · bionic: status -9
+  processo: 664 acessos TLS adaptados na carga
+  medição: carga do intérprete ns 2533333
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+perfil runtime-unsigned: flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-unsigned-executable-memory']
+runtime-unsigned · probe: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 42
+runtime-unsigned · trap: status 5
+  W^X: nenhuma região gravável e executável
+  filho 63844: encerrado por SIGTRAP (5)
+  erro: execução: o processo filho foi encerrado por SIGTRAP
+runtime-unsigned · bionic: status 40
+  processo: 664 acessos TLS adaptados na carga
+  medição: carga do intérprete ns 2898375
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+  medição: execução do bootstrap ns 7021292
+  linux: exit_group=40
+
+## Medições
+
+### adhoc · bench-anon · status 0
+modo: bench-anon
+página: 16384
+jit suportado: 1
+primeira rodada: publicação 3958 ns/página, primeira execução 4508 ns/página
+mediana de 31 rodadas com 64 páginas: publicação 2746 ns/página, primeira execução 3093 ns/página
+footprint físico: +1024 KiB para 1024 KiB de código
+chamada em regime: 0.906 ns
+mprotect RW→RX de uma página: 2762 ns por par
+
+### runtime-unsigned · bench-anon · status 0
+modo: bench-anon
+página: 16384
+jit suportado: 1
+primeira rodada: publicação 2572 ns/página, primeira execução 2433 ns/página
+mediana de 31 rodadas com 64 páginas: publicação 2615 ns/página, primeira execução 2391 ns/página
+footprint físico: +1024 KiB para 1024 KiB de código
+chamada em regime: 0.868 ns
+mprotect RW→RX de uma página: 2311 ns por par
+
+### runtime-jit · bench-jit · status 0
+modo: bench-jit
+página: 16384
+jit suportado: 1
+primeira rodada: publicação 6712 ns/página, primeira execução 72 ns/página
+mediana de 31 rodadas com 64 páginas: publicação 4235 ns/página, primeira execução 74 ns/página
+footprint físico: +1024 KiB para 1024 KiB de código
+chamada em regime: 0.819 ns
+alternância W→X por thread: 26.66 ns por par
+
+### adhoc · bench-carrier · status 0
+modo: bench-carrier
+página: 16384
+jit suportado: 1
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: aceito
+registro da assinatura: 10458 ns
+primeira rodada: publicação 205 ns/página, primeira execução 105043 ns/página
+mediana de 31 rodadas com 64 páginas: publicação 112 ns/página, primeira execução 583 ns/página
+footprint físico: +0 KiB para 1024 KiB de código
+chamada em regime: 0.838 ns
+
+### runtime-dlv · bench-carrier · status 0
+modo: bench-carrier
+página: 16384
+jit suportado: 1
+F_ADDFILESIGS_RETURN: aceito
+F_CHECK_LV: aceito
+registro da assinatura: 9250 ns
+primeira rodada: publicação 207 ns/página, primeira execução 82304 ns/página
+mediana de 31 rodadas com 64 páginas: publicação 115 ns/página, primeira execução 581 ns/página
+footprint físico: +0 KiB para 1024 KiB de código
+chamada em regime: 0.827 ns
+

@@ -1,6 +1,6 @@
 # AET-102 — Investigar sincronização, locks e o codec de referências
 
-**Estado** — Condicional. Ativada se a [AET-097](097-throughput-art.md) não explicar a diferença de pausa de GC e de tempo de usuário pelos itens das AET-095 a AET-099.\
+**Estado** — Condicional. Ativada se a [AET-097](097-throughput-art.md) não explicar a diferença de pausa de GC e de tempo de usuário pelos itens das AET-095 a AET-099.  
 **Dependências** — [AET-097](097-throughput-art.md).
 
 Tarefa técnica de desempenho de prioridade posterior. Nenhuma tarefa funcional depende dela. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)

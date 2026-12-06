@@ -1,9 +1,34 @@
 """Observa somente o prefixo do linker fixado em bionic.lock, no filho do driver."""
 import hashlib
+import os
+import re
 import struct
+import subprocess
 from pathlib import Path
 
 import lldb
+
+
+def published_jit(pid, address):
+    """AET-093: confere pelo vmmap, fora do processo, que a região `rwx` é a
+    publicação MAP_JIT do Aether, com a marca 247 (App-Specific Tag 8)."""
+    listing = subprocess.run(["vmmap", "-noCoalesce", str(pid)], capture_output=True,
+                             text=True, check=True).stdout
+    for line in listing.splitlines():
+        span = re.search(r"\b([0-9a-f]+)-([0-9a-f]+)\b", line)
+        if span and int(span[1], 16) <= address < int(span[2], 16):
+            return line.startswith("App-Specific Tag 8 ") and " rwx/rwx " in line
+    return False
+
+
+def check_code_region(process, area, address):
+    """A cópia RW → RX publica `r-x`. Com o build `jit-publication`, o kernel
+    relata `rwx` e o W^X é por thread; o observador exige então a marca."""
+    assert area.IsReadable() and area.IsExecutable()
+    if os.environ.get("AETHER_OBSERVED_PUBLICATION") == "jit":
+        assert area.IsWritable() and published_jit(process.GetProcessID(), address)
+    else:
+        assert not area.IsWritable()
 
 
 def observe(debugger, through_tls=False):
@@ -99,7 +124,7 @@ def observe_adapted(debugger, count=False):
         tail = 0x188000  # fim do último PT_LOAD da revisão fixada, arredondado a 16 KiB
         area = lldb.SBMemoryRegionInfo()
         assert process.GetMemoryRegionInfo(base + tail, area).Success()
-        assert area.IsReadable() and area.IsExecutable() and not area.IsWritable()
+        check_code_region(process, area, base + tail)
         stubs = read(base + tail, area.GetRegionEnd() - base - tail)
         word = lambda at: int.from_bytes(stubs[at-tail:at-tail+4], "little")
         def destination(pc, word):

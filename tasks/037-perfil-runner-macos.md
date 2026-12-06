@@ -41,6 +41,8 @@ O bundle ad hoc com App Sandbox é um perfil experimental reproduzível para fix
 
 A Apple exige Hardened Runtime para notarização. O perfil experimental atual, com o ELF copiado para páginas anônimas, deixa a distribuição notarizada dependente de outra prova. A [AET-026](026-jit-memoria-executavel.md) trata da publicação de código JIT. [Requisitos da Apple](https://developer.apple.com/documentation/security/hardened-runtime)
 
+A [AET-092](092-publicacao-codigo-hardened-runtime.md) atribuiu a negação à exigência de assinatura das páginas executáveis. Ela mediu `MAP_JIT` com `allow-jit`, Mach-O assinado e `allow-unsigned-executable-memory` como controle, e registrou uma estratégia proposta. [Publicação de código no macOS](../docs/research/codigo-executavel-macos.md)
+
 ## Regressão
 
 `tests/verify.sh --android` passou com a baseline M00, 131/131 testes convencionais, 72/72 classificações diferenciais esperadas e 11/11 verificações de segurança. Os 72 casos conservaram os hashes estáveis, os resultados, as proteções e a liberação do [registro diferencial do M03](../tests/differential/resultados/m03-native-android15-16k.json). As provas de TLS e relógio de CPU também passaram. A assinatura e o sandbox são controles do macOS, verificados pelo roteiro local da tarefa.

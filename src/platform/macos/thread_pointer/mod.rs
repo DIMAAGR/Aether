@@ -206,11 +206,13 @@ impl Window {
             &adapted.stubs,
             Protection::ReadExecute,
         )?;
+        // Em MAP_JIT o kernel relata `rwx`; a efetiva por thread tem de ser RX.
         let regions = memory.regions()?;
         if regions.is_empty()
-            || regions
-                .iter()
-                .any(|r| !r.protection.execute || r.protection.write)
+            || regions.iter().any(|r| {
+                let effective = r.effective_protection();
+                !effective.execute || effective.write
+            })
         {
             return Err(io::Error::other("janela de TLS sem proteção RX"));
         }
