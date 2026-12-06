@@ -945,22 +945,31 @@ impl AddressSpace {
                 ));
             }
         }
+        // Uma consulta Mach por região, não por página: o from-space do
+        // SemiSpace tem 256 MiB. Toda página precisa estar mapeada.
         let mut runs: Vec<(Range<usize>, Protection)> = Vec::new();
-        for page in range.step_by(PAGE_SIZE) {
-            let observed = protection_at(page)
-                .map_err(host)?
-                .ok_or(Pending("página ausente durante MADV_DONTNEED"))?;
+        let mut cursor = start;
+        for region in crate::platform::memory::protections(range.clone()).map_err(host)? {
+            let run = start + region.range.start..start + region.range.end;
+            if run.start != cursor {
+                return Err(Pending("página ausente durante MADV_DONTNEED"));
+            }
+            let observed = region.protection;
             let protection = match (observed.read, observed.write, observed.execute) {
                 (false, false, false) => Protection::None,
                 (true, false, false) => Protection::Read,
                 (true, true, false) => Protection::ReadWrite,
                 _ => return Err(Pending("proteção de página incompatível com MADV_DONTNEED")),
             };
-            if let Some((run, _)) = runs.last_mut().filter(|(_, p)| *p == protection) {
-                run.end += PAGE_SIZE;
+            cursor = run.end;
+            if let Some((last, _)) = runs.last_mut().filter(|(_, p)| *p == protection) {
+                last.end = run.end;
             } else {
-                runs.push((page..page + PAGE_SIZE, protection));
+                runs.push((run, protection));
             }
+        }
+        if cursor != end {
+            return Err(Pending("página ausente durante MADV_DONTNEED"));
         }
         for (run, protection) in runs {
             // SAFETY: MAP_FIXED substitui apenas páginas anônimas do convidado.
@@ -1257,6 +1266,51 @@ mod tests {
         assert_eq!(call(AddressSpace::name, &mut s, &[PR_SET_VMA, 0, a, 1]), 0);
         assert_eq!(call(AddressSpace::munmap, &mut s, &[a, 3 * p]), 0);
         assert!(s.owned.is_empty());
+    }
+
+    #[test]
+    fn dontneed_zeroes_mixed_runs_and_keeps_their_protection() {
+        let mut s = AddressSpace::new();
+        let p = PAGE_SIZE as u64;
+        let a = call(
+            AddressSpace::mmap,
+            &mut s,
+            &[0, 4 * p, RW, ANON, u64::MAX, 0],
+        ) as u64;
+        for page in 0..4 {
+            // SAFETY: a página pertence ao mapeamento RW recém-criado.
+            unsafe { *((a + page * p) as *mut u8) = 0x5a };
+        }
+        assert_eq!(
+            call(AddressSpace::mprotect, &mut s, &[a + p, p, PROT_READ]),
+            0
+        );
+        assert_eq!(call(AddressSpace::mprotect, &mut s, &[a + 2 * p, p, 0]), 0);
+        assert_eq!(call(AddressSpace::madvise, &mut s, &[a, 4 * p, 4]), 0);
+        let observed = |at: u64| {
+            crate::platform::memory::protection_at(at as usize)
+                .unwrap()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(
+            [
+                observed(a),
+                observed(a + p),
+                observed(a + 2 * p),
+                observed(a + 3 * p)
+            ],
+            ["rw-", "r--", "---", "rw-"]
+        );
+        // SAFETY: páginas legíveis do mesmo mapeamento.
+        unsafe {
+            assert_eq!(*(a as *const u8), 0);
+            assert_eq!(*((a + p) as *const u8), 0);
+            assert_eq!(*((a + 3 * p) as *const u8), 0);
+        }
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[a + p, p]), 0);
+        assert_eq!(call(AddressSpace::madvise, &mut s, &[a, 4 * p, 4]), -ENOMEM);
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[a, 4 * p]), 0);
     }
 
     #[test]
