@@ -126,12 +126,12 @@ def signature(executable):
     return flags, sorted(entitlements)
 
 
-def build_carrier(directory, page_file):
+def build_carrier(directory, page_file, pages=CARRIER_PAGES):
     source = directory / "carrier.s"
     source.write_text(
         ".section __TEXT,__aether,regular,pure_instructions\n"
         ".p2align 14\n.globl _aether_carrier\n_aether_carrier:\n"
-        f".rept {CARRIER_PAGES}\n.incbin \"{page_file}\"\n.endr\n")
+        f".rept {pages}\n.incbin \"{page_file}\"\n.endr\n")
     carrier = directory / "libaether_carrier.dylib"
     run(["xcrun", "clang", "-dynamiclib", "-o", carrier, source,
          "-Wl,-install_name,@rpath/libaether_carrier.dylib"])

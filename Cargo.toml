@@ -19,6 +19,8 @@ tls-variants = []
 # padrão; o carregador atual, por cópia anônima RW → RX, continua a ser a
 # baseline e o controle.
 jit-publication = []
+# AET-103: opt-in unit-test benchmark; excluded from the normal test inventory.
+aet-103-benchmark = []
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

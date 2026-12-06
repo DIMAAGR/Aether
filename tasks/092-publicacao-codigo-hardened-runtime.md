@@ -76,6 +76,8 @@ O entitlement de JIT sozinho não autoriza o caminho atual, que não usa `MAP_JI
 
 A chamada em regime fica entre 0.82 e 0.91 ns em todos os mecanismos: depois de publicado, o código executa diretamente na CPU. A primeira execução de cada página do Mach-O na primeira rodada inclui a leitura e a validação dos hashes da página. As rodadas seguintes reaproveitam as páginas validadas. As páginas do Mach-O ficam limpas e associadas ao arquivo, por isso não entram no footprint do processo.
 
+A comparação posterior com Android 15/16 KiB, o caminho real de `Reservation::load` e uma fixture de geração dinâmica está na [AET-103](103-publicacao-codigo-arm64.md). Ela mede também o mapeamento do Mach-O estático, mas não o trata como publicação dinâmica equivalente.
+
 ## Análise e estratégia
 
 A comparação com Wine, QEMU, OpenJDK, .NET, Chromium e o Android Emulator, os impactos sobre ELF, relocações, TLS, syscall gates, memória e ART, as implicações para notarização e a estratégia recomendada estão na [pesquisa de publicação de código](../docs/research/codigo-executavel-macos.md).

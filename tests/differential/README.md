@@ -41,6 +41,8 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `python3 tests/differential/host/jit_publication.py` compara o carregador por cópia `RW` → `RX` com a publicação experimental por `MAP_JIT` (recurso `jit-publication`, desligado por padrão). Em duas partes separadas: os contratos funcionais rodam as fixtures ELF e o bootstrap Bionic completo nas duas variantes e vários perfis de assinatura, e só eles definem o status de saída; a investigação de segurança executa os experimentos de janela de escrita por thread de `host/jit_window.c`, repete cada um, classifica como estável ou inconclusivo e nunca afeta o status. O observador LLDB confere a marca `MAP_JIT` por `vmmap`, fora do processo. A validação de segurança é inconclusiva e o recurso não é promovido. [AET-093](../../tasks/093-publicacao-jit-experimental.md)
 
+`python3 tests/differential/host/publication_benchmark.py` compara o caminho real `Reservation::new/load/release`, uma fixture Bionic/Linux e uma seção Mach-O estática assinada em Android 15/16 KiB e macOS ARM64. Mede sete tamanhos entre 16 KiB e 64 MiB, 31 rodadas, lotes e chamadas por página até 256 KiB, checksums, execução sustentada, 1/2/4/8 threads, CPU e memória onde disponível. O JIT do ART não é ativado; Android no AVD/HVF não equivale a bare-metal. O resultado versionado inclui amostras brutas e resumos em `resultados/aet-103-publication.json` e `.tsv`. A reprodução exige o AVD e toolchains fixados e worktree limpa. [AET-103](../../tasks/103-publicacao-codigo-arm64.md)
+
 ## Classificações
 
 | Classificação | Significado |

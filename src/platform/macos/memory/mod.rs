@@ -410,6 +410,9 @@ unsafe extern "C" {
     fn sys_icache_invalidate(start: *mut libc::c_void, len: libc::size_t);
 }
 
+#[cfg(all(test, feature = "aet-103-benchmark"))]
+mod publication_benchmark;
+
 #[cfg(test)]
 mod tests {
     use super::*;

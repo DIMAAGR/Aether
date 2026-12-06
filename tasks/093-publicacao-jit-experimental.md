@@ -68,6 +68,8 @@ Com o recurso `jit-publication`, a suíte diferencial repetiu as 72 classificaç
 
 A chamada em regime foi medida por `driver arm64-bench`, que compara a mesma rotina ARM64 por dyld e pelo Aether na mesma rodada. A razão ELF/Mach-O ficou entre 0.9 e 1.1 nas duas variantes: depois de publicado, o código executa direto na CPU, sem diferença de custo entre cópia e `MAP_JIT`. O footprint da variante `MAP_JIT` ficou cerca de 0.5 MiB acima da cópia no bootstrap; a origem dessa diferença segue em aberto. Microbenchmarks isolados não reproduziram custo de footprint por 1 MiB publicado.
 
+A comparação específica de publicação por tamanho, com 31 rodadas e Android 15/16 KiB em AVD/HVF, foi ampliada na [AET-103](103-publicacao-codigo-arm64.md). Ela complementa esta medição de bootstrap; não altera a validação inconclusiva de segurança nem o status experimental do recurso.
+
 ## Investigação de segurança (inconclusiva)
 
 O W^X do `MAP_JIT` é por thread. A fixture `tests/differential/host/jit_window.c` executa experimentos que tentam alterar o código publicado por caminhos de código nativo, repetidos por perfil e classificados como estáveis ou inconclusivos. **Esta investigação não é um contrato funcional e não altera o status de saída do roteiro.** Ela documenta uma limitação, preservando os resultados, inclusive os desfavoráveis.

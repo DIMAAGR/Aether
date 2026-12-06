@@ -18,4 +18,6 @@ Sob Hardened Runtime, `MAP_JIT` com `allow-jit` publicou, chamou em outra thread
 
 A [AET-093](093-publicacao-jit-experimental.md) integrou `MAP_JIT` ao backend de memória atrás do recurso `jit-publication`, com publicação por `mach_vm_remap` com cópia (uma origem `MAP_JIT` não admite compartilhamento) e escrita por callback autorizado. A representação de memória já distingue a proteção crua do kernel (`rwx`), o mecanismo e a proteção efetiva por thread (`r-x`), reutilizável aqui. Fica como aviso para esta tarefa: a validação de segurança do W^X por thread contra código não confiável ficou inconclusiva, então a mediação do cache JIT do ART precisa provar também a contenção, não só a funcionalidade.
 
+A [AET-103](103-publicacao-codigo-arm64.md) acrescentou uma comparação de publicação com uma fixture própria, mas não ativou o JIT do ART, não implementou aliases compartilhados e não satisfaz os critérios desta tarefa.
+
 [Referência de escopo](../docs/research/art.md#ordem-das-provas)

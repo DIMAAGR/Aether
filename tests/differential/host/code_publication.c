@@ -29,6 +29,7 @@ typedef int (*probe_fn)(void);
 #define MOVZ_W0(value) (0x52800000u | ((uint32_t)(value) << 5))
 #define BENCH_ROUNDS 31
 #define CALLS 20000000ull
+#define AET103_THREAD_CALLS 250000ull
 #define TOGGLES 1000000ull
 #define MPROTECTS 20000ull
 
@@ -39,6 +40,11 @@ static size_t entry;
 static void fail(const char *what) {
   printf("falha: %s: %s (errno %d)\n", what, strerror(errno), errno);
   fflush(stdout);
+  exit(10);
+}
+
+static void pthread_failure(const char *what, int error) {
+  fprintf(stderr, "%s: %s (pthread error %d)\n", what, strerror(error), error);
   exit(10);
 }
 
@@ -232,6 +238,50 @@ static uint64_t median(uint64_t *values) {
   return values[BENCH_ROUNDS / 2];
 }
 
+struct aet103_thread_work {
+  probe_fn function;
+  pthread_mutex_t *start_mutex;
+  pthread_cond_t *start_condition;
+  unsigned *arrived;
+  unsigned participants;
+  uint64_t checksum;
+};
+
+static void aet103_wait_for_start(struct aet103_thread_work *work) {
+  int error = pthread_mutex_lock(work->start_mutex);
+  if (error != 0)
+    pthread_failure("pthread_mutex_lock AET-103", error);
+  ++*work->arrived;
+  if (*work->arrived == work->participants) {
+    error = pthread_cond_broadcast(work->start_condition);
+    if (error != 0)
+      pthread_failure("pthread_cond_broadcast AET-103", error);
+  } else {
+    while (*work->arrived < work->participants) {
+      error = pthread_cond_wait(work->start_condition, work->start_mutex);
+      if (error != 0)
+        pthread_failure("pthread_cond_wait AET-103", error);
+    }
+  }
+  error = pthread_mutex_unlock(work->start_mutex);
+  if (error != 0)
+    pthread_failure("pthread_mutex_unlock AET-103", error);
+}
+
+static void *aet103_thread_main(void *argument) {
+  struct aet103_thread_work *work = argument;
+  aet103_wait_for_start(work);
+  uint64_t checksum = 0;
+  for (uint64_t i = 0; i < AET103_THREAD_CALLS; i++) {
+    int value = work->function();
+    if (value != 42)
+      fail("retorno inesperado na chamada concorrente AET-103");
+    checksum += (uint64_t)value;
+  }
+  work->checksum = checksum;
+  return NULL;
+}
+
 static void touch(unsigned char *p, size_t pages) {
   for (size_t i = 0; i < pages; i++)
     if (((probe_fn)(p + i * page + entry))() != 42)
@@ -243,7 +293,9 @@ static void touch(unsigned char *p, size_t pages) {
 static void bench(const char *kind, const char *carrier_path) {
   struct carrier c = {0};
   size_t pages = 64;
-  int is_jit = !strcmp(kind, "jit"), is_carrier = !strcmp(kind, "carrier");
+  int is_jit = !strcmp(kind, "jit");
+  int is_aet103_carrier = !strcmp(kind, "aet103-carrier");
+  int is_carrier = !strcmp(kind, "carrier") || is_aet103_carrier;
   if (is_carrier) {
     c = open_carrier(carrier_path);
     pages = c.size / page;
@@ -253,7 +305,10 @@ static void bench(const char *kind, const char *carrier_path) {
   }
   uint64_t publish[BENCH_ROUNDS], first[BENCH_ROUNDS];
   for (int r = 0; r < BENCH_ROUNDS; r++) {
+    uint64_t footprint_before = is_aet103_carrier ? footprint() : 0;
+    uint64_t reserve_start = now();
     unsigned char *base = is_carrier ? reserve(pages) : NULL;
+    uint64_t reserve_ns = now() - reserve_start;
     uint64_t t0 = now();
     unsigned char *p = is_carrier ? map_carrier(&c, base, pages)
                        : is_jit   ? map_jit(NULL, pages)
@@ -263,13 +318,40 @@ static void bench(const char *kind, const char *carrier_path) {
     uint64_t t1 = now();
     touch(p, pages);
     uint64_t t2 = now();
+    if (is_aet103_carrier) {
+      uint64_t footprint_after = footprint();
+      int64_t delta_kb = ((int64_t)footprint_after -
+                          (int64_t)footprint_before) / 1024;
+      printf("aet103\tmacho-signed\t%zu\tbatch\tphys_footprint_delta\t0\t%d\t0\t0"
+             "\t0\t0\t0\t0\t%lld\n",
+             pages * page, r, (long long)delta_kb);
+    }
     publish[r] = (t1 - t0) / pages;
     first[r] = (t2 - t1) / pages;
+    if (is_aet103_carrier) {
+      printf("aet103\tmacho-signed\t%zu\tbatch\treserve\t0\t%d\t%llu\t%zu"
+             "\t0\t0\t0\t0\t0\n",
+             pages * page, r, reserve_ns, pages * page);
+      printf("aet103\tmacho-signed\t%zu\tbatch\tpublish_pipeline\t0\t%d\t%llu\t%zu"
+             "\t0\t0\t0\t0\t0\n",
+             pages * page, r, t1 - t0, pages);
+      printf("aet103\tmacho-signed\t%zu\tbatch\tpublish_pipeline_total\t0\t%d\t%llu\t%zu"
+             "\t0\t0\t0\t0\t0\n",
+             pages * page, r, reserve_ns + t1 - t0, pages);
+      printf("aet103\tmacho-signed\t%zu\tbatch\tfirst_exec\t0\t%d\t%llu\t%llu"
+             "\t0\t0\t0\t0\t0\n",
+             pages * page, r, t2 - t1, (unsigned long long)pages * 42);
+    }
     if (r == 0)
       printf("primeira rodada: publicação %llu ns/página, primeira execução "
              "%llu ns/página\n",
              publish[0], first[0]);
+    uint64_t release_start = now();
     munmap(p, pages * page);
+    if (is_aet103_carrier)
+      printf("aet103\tmacho-signed\t%zu\tbatch\trelease\t0\t%d\t%llu\t%zu"
+             "\t0\t0\t0\t0\t0\n",
+             pages * page, r, now() - release_start, pages * page);
   }
   printf("mediana de %d rodadas com %zu páginas: publicação %llu ns/página, "
          "primeira execução %llu ns/página\n",
@@ -284,18 +366,92 @@ static void bench(const char *kind, const char *carrier_path) {
     jit_copy(p, pages);
   touch(p, pages);
   uint64_t after = footprint();
-  printf("footprint físico: +%llu KiB para %zu KiB de código\n",
-         (after - before) / 1024, pages * page / 1024);
+  printf("footprint físico: %+lld KiB para %zu KiB de código\n",
+         (long long)(((int64_t)after - (int64_t)before) / 1024),
+         pages * page / 1024);
 
   probe_fn fn = (probe_fn)(p + entry);
-  uint64_t t0 = now();
-  for (unsigned long long i = 0; i < CALLS; i++)
-    if (fn() != 42)
-      fail("retorno inesperado");
-  printf("chamada em regime: %.3f ns\n", (double)(now() - t0) / CALLS);
+  uint64_t steady[BENCH_ROUNDS];
+  unsigned long long call_count = is_aet103_carrier ? 2000000ull : CALLS;
+  for (int r = 0; r < BENCH_ROUNDS; ++r) {
+    uint64_t checksum = 0;
+    uint64_t t0 = now();
+    for (unsigned long long i = 0; i < call_count; i++) {
+      int value = fn();
+      if (value != 42)
+        fail("retorno inesperado");
+      checksum += (uint64_t)value;
+    }
+    steady[r] = now() - t0;
+    if (is_aet103_carrier)
+      printf("aet103\tmacho-signed\t%zu\tbatch\tsteady_calls\t1\t%d\t%llu\t%llu"
+             "\t0\t0\t0\t0\t0\n",
+             pages * page, r, steady[r], checksum);
+  }
+  if (is_aet103_carrier) {
+    const unsigned thread_counts[] = {1, 2, 4, 8};
+    for (size_t thread_index = 0;
+         thread_index < sizeof thread_counts / sizeof thread_counts[0];
+         ++thread_index) {
+      unsigned count = thread_counts[thread_index];
+      for (int r = 0; r < BENCH_ROUNDS; r++) {
+        pthread_t workers[8];
+        struct aet103_thread_work work[8] = {0};
+        pthread_mutex_t start_mutex;
+        pthread_cond_t start_condition;
+        unsigned arrived = 0;
+        int error = pthread_mutex_init(&start_mutex, NULL);
+        if (error != 0)
+          pthread_failure("pthread_mutex_init AET-103", error);
+        error = pthread_cond_init(&start_condition, NULL);
+        if (error != 0)
+          pthread_failure("pthread_cond_init AET-103", error);
+        uint64_t t0 = now();
+        for (unsigned i = 0; i < count; i++) {
+          work[i].function = fn;
+          work[i].start_mutex = &start_mutex;
+          work[i].start_condition = &start_condition;
+          work[i].arrived = &arrived;
+          work[i].participants = count + 1;
+          error = pthread_create(&workers[i], NULL, aet103_thread_main, &work[i]);
+          if (error != 0)
+            pthread_failure("pthread_create AET-103", error);
+        }
+        struct aet103_thread_work main_work = {
+            .start_mutex = &start_mutex,
+            .start_condition = &start_condition,
+            .arrived = &arrived,
+            .participants = count + 1,
+        };
+        aet103_wait_for_start(&main_work);
+        for (unsigned i = 0; i < count; i++) {
+          error = pthread_join(workers[i], NULL);
+          if (error != 0)
+            pthread_failure("pthread_join AET-103", error);
+        }
+        uint64_t elapsed = now() - t0;
+        uint64_t checksum = 0;
+        for (unsigned i = 0; i < count; i++)
+          checksum += work[i].checksum;
+        if (checksum != 42ull * AET103_THREAD_CALLS * count)
+          fail("checksum concorrente AET-103");
+        error = pthread_cond_destroy(&start_condition);
+        if (error != 0)
+          pthread_failure("pthread_cond_destroy AET-103", error);
+        error = pthread_mutex_destroy(&start_mutex);
+        if (error != 0)
+          pthread_failure("pthread_mutex_destroy AET-103", error);
+        printf("aet103\tmacho-signed\t%zu\tbatch\tthreaded_calls\t%u\t%d\t%llu\t%llu"
+               "\t0\t0\t0\t0\t0\n",
+               pages * page, count, r, elapsed, checksum);
+      }
+    }
+  }
+  printf("chamada em regime: %.3f ns\n",
+         (double)median(steady) / call_count);
 
   if (is_jit) {
-    t0 = now();
+    uint64_t t0 = now();
     for (unsigned long long i = 0; i < TOGGLES; i++) {
       pthread_jit_write_protect_np(0);
       pthread_jit_write_protect_np(1);
@@ -303,7 +459,7 @@ static void bench(const char *kind, const char *carrier_path) {
     printf("alternância W→X por thread: %.2f ns por par\n",
            (double)(now() - t0) / TOGGLES);
   } else if (!is_carrier) {
-    t0 = now();
+    uint64_t t0 = now();
     for (unsigned long long i = 0; i < MPROTECTS; i++) {
       if (mprotect(p, page, PROT_READ | PROT_WRITE) ||
           mprotect(p, page, PROT_READ | PROT_EXEC))

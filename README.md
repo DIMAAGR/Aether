@@ -284,6 +284,10 @@ These measurements represent synthetic benchmark workloads, not complete applica
 
 On Apple M3, the same ARM64 loop reached **99.77% to 100.21%** of native Mach-O throughput at the median across four runs from an already-loaded Android ELF. Two runs with Android Emulator stopped confirmed the median result. Across all runs, paired throughput p05 ranged from 82.94% to 94.98%. The report retains every sample and documents observed macOS stalls, system load, memory and swap activity, and the limits of the thermal checks. [AET-042 measurements and raw samples](tasks/042-bench-arm64.md)
 
+### Code publication microbenchmark
+
+AET-103 compared the real Aether reservation/load path with a controlled Android 15/16 KiB Bionic fixture and a signed static Mach-O carrier. In the final 1 MiB run, the warm p50 total publication pipeline was 187.5 µs on the Android emulator, 170.4 µs for Aether's conventional RW → RX loader (9.1% faster in this scenario; exploratory bootstrap interval), and 524.1 µs for experimental `MAP_JIT`. The Mach-O carrier's 22.8 µs is only a static-section mapping measurement, not dynamic publication. The Android reference runs under HVF on the same M3, not bare-metal; the host was on battery and recorded swap use under memory pressure. These are fixture-specific results, not general application or device-performance claims, and `MAP_JIT` remains off by default. [AET-103 report](tasks/103-publicacao-codigo-arm64.md) · [Raw JSON](tests/differential/resultados/aet-103-publication.json) · [Raw samples](tests/differential/resultados/aet-103-publication.tsv)
+
 Aether's TLS adaptation has been optimized from 14.27 ns to 1.95 ns per read on Apple M3, reducing the measured cost by approximately 86%. The read/write pair went from 28.14 ns to 3.54 ns. Measured in the same session, the previous bridge costs 11.90 ns per dependent access and the optimized path 1.92 ns.
 
 The optimized implementation uses specialized ARM64 assembly stubs and the Mach-O TLV calling convention, reducing temporary stack usage from 736 bytes to 32–48 bytes.
@@ -525,7 +529,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Regression baseline | [M00 baseline](docs/engineering/baseline-m00.md) |
 | Research | [Ecosystem research](docs/research/ecosystem/README.md) |
 | ART on macOS | [High-address heap research](docs/research/art-high-heap.md) · [Optional low-address provisioning](docs/research/art-layout-macos.md) · [Isolated ART APEX build research](docs/research/art-mainline-build.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md) |
-| Executable code on macOS | [Code publication under Hardened Runtime](docs/research/codigo-executavel-macos.md), with the [experimental MAP_JIT task](tasks/093-publicacao-jit-experimental.md) |
+| Executable code on macOS | [Code publication under Hardened Runtime](docs/research/codigo-executavel-macos.md), [experimental MAP_JIT](tasks/093-publicacao-jit-experimental.md) and [Android/Mac performance comparison](tasks/103-publicacao-codigo-arm64.md) |
 | Risks | [Research and risk register](docs/research/registro.md) |
 | Development | [Task board](tasks/README.md) |
 | Engineering | [Repository rules](RULES.md) |
