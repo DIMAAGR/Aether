@@ -1,0 +1,103 @@
+AET-023 · Consumidores do bitmap do LOS, prova isolada e receita incremental · 6 dez. 2026
+Apple M3 · macOS 27.0 (26A428) · Rust 1.100.1 · NDK r28c · páginas de 16 KiB
+Android: google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys
+ART bebbc3cc49f2d9d5420197df0a336fbc3fcbea40 com os patches 0001 a 0004.
+956f8409fd1edc91badf4f6580218727ef52bfa5dcbc703257dc7e21f60b85cc  0004-large-object-bitmap-base.patch
+
+Inspeção do código-fonte (não é teste diferencial)
+Perfil exercitado: SemiSpace em foreground, interpretador C++, sem imagem,
+sem JIT e sem zygote, imposto pelos CHECKs de heap.cc e runtime.cc do 0003.
+Todo consumidor indexa o bitmap por (endereço - heap_begin_) / 4096 / 64.
+SpaceBitmap::Modify (Set, Clear) só confere limites com DCHECK. Em release,
+apenas HasAddress e o CHECK_LT de SweepWalk recusam índices fora do bitmap.
+
+Consumidores do LOS no caminho SemiSpace:
+  HeapBitmap::Set, Test, Clear, AtomicTestAndSet   HasAddress antes de Modify
+  Heap::MarkAllocStack (heap.cc:2670 no upstream)  Set direto, sem HasAddress
+    chamado em toda coleta por SemiSpace::MarkReachableObjects
+  LargeObjectSpace::Sweep → SweepWalk              CHECK_LT, space_bitmap.cc:212
+  LargeObjectSpace::SweepCallback                  Clear direto
+  LargeObjectSpace::CopyLiveToMarked               CopyFrom com a mesma geometria
+  HeapBitmap::Visit, SpaceBitmap::Walk             [HeapBegin, HeapLimit)
+Com origem zero, MarkAllocStack escreveria cerca de 16 MiB além dos 128 KiB
+do backing em release. O 0004 corrige todos, porque compartilham heap_begin_.
+
+Pré-condição: todo objeto grande fica em [base, base + 4 GiB).
+  FreeListSpace e LargeObjectMapSpace pedem low_4gb=true.
+  MemMap::MapInternal do 0002 desvia low_4gb para MapAetherHeap.
+  O codec é a truncagem para 32 bits, válida pela base alinhada a 4 GiB.
+Sobreposição preservada: antes o LOS cobria todo o domínio de referências de
+32 bits, agora cobre toda a arena. HeapBitmap consulta os bitmaps contínuos
+primeiro e não verifica sobreposição com o LOS, como no ART original.
+
+Fora do recorte, sem mudança:
+  ReadBarrierTable (kHeapCapacity = 4 GiB): só CC com table lookup.
+  RegionSpace, MarkCompact e ConcurrentCopying: CC e CMC recusados pelo 0003.
+  ImageSpace e conversões 32 bits de imagem: imagem recusada pelo 0003.
+  HomogeneousSpaceCompact, coletor de background padrão: só por
+    UpdateProcessState, ausente no dalvikvm, e exige main_space_backup_,
+    inexistente com SemiSpace em foreground.
+  ModUnionTableCardCache, RememberedSet e bitmaps contínuos usam Begin().
+  Card table: o 0003 já cobre [base + 16 KiB, base + 4 GiB - 16 KiB).
+  Class.newInstance (java_lang_Class.cc:965) trunca o receptor para 32 bits.
+    O resultado é idêntico ao codec pela mesma invariante de alinhamento.
+
+Prova isolada ampliada, mesmo ELF nos dois ambientes
+2be5176ffc95354e39ea94f64a4ecbd562a0e257d21a2ee2c293e98ec7e04351  art-bitmap-probe
+Fontes: bitmap_probe.cc, space_bitmap.cc, mem_map.cc, mem_map_unix.cc,
+aether_heap_arena.cc, logging.cc e fd_file.cc do ART pinado, e logging,
+stringprintf, strings e threads do libbase pinado.
+libc++ estática, sem libunwind. Os símbolos _Unwind_* vêm de LIBC_R do libc
+Bionic original, cujos sítios x18 já estão no inventário do runner.
+-ffile-prefix-map remove o diretório temporário dos textos de CHECK.
+Duas builds em diretórios distintos produziram o mesmo SHA-256.
+PT_LOAD: R, R E, RW, RW com alinhamento 0x4000. Nenhum segmento RWE.
+DT_NEEDED: liblog.so, libm.so, libdl.so, libc.so.
+Nenhuma ocorrência de svc, tpidr_el0, x18 ou w18 no ELF.
+
+A arena é reservada por MemMap::Init e liberada por MemMap::Shutdown.
+Bitmaps vivo e de marcação: LargeObjectBitmap::Create(base, 4 GiB), como no
+construtor do 0004. Controle negativo: Create(nullptr, UINT32_MAX), herdado.
+Páginas RW mapeadas na arena nos offsets 0x4000, 0x24004000 e 0xffff8000.
+Verificações:
+  128 KiB nos dois bitmaps; HeapBegin = base; HeapLimit = base + 4 GiB
+  HasAddress falso em base - 16 KiB e base + 4 GiB
+  limite de SweepWalk em base + 0x34004000: válido; na geometria herdada, inválido
+  HasAddress, Set, Test e AtomicTestAndSet nos três objetos; herdada recusa os três
+  Walk visita os três objetos em ordem de endereço
+  mark com o objeto do sweep; VisitMarkedRange encontra dois objetos não marcados
+  CopyFrom copia os três bits; Clear remove os três; nenhum bit restante
+  ReclaimAetherHeap nas três páginas; Shutdown zera gAetherHeapBase
+
+Android de referência: status 0
+macOS ARM64, Aether, loader padrão, W^X verificado: exit_group=0
+Saída idêntica nos dois ambientes:
+ART LOS bitmap: base alta, offsets reversíveis e 16384 palavras
+ART LOS consumers: Set, Test, Walk, CopyFrom, Clear e limite de SweepWalk
+
+O construtor compilado de space.cc carrega art::gAetherHeapBase pelo GOT,
+desvia para o CHECK com cbz e chama duas vezes LargeObjectBitmap::Create
+com x1 = base e x2 = 0x100000000. O roteiro exige essa forma.
+A prova histórica fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de
+retornou 42 nos dois ambientes na mesma execução.
+SweepWalk depende de Runtime::Current() e fica fora da prova isolada. Seu
+CHECK foi reproduzido com HeapBegin(), Size() e OffsetToIndex reais.
+
+Receita incremental no Colab
+Identidade do export auditado (233 projetos, 0001 a 0003), recalculada com
+os scripts de colab_export/ e os insumos da árvore:
+b19f0c3052989cbe21dba95dfcbe25073048a31ad99eec6666bcb9566fc5f68a
+Identidade da receita colab_delta/ com 0001 a 0004:
+27028454ec12cdb849178f94e35e5187f7d57cf8a3ec1d56326f17806c3779ff
+2da725b942dba3dc6d92fe0811abea651d1eb9bd8ac7b93077cd8227a78baf88  colab_delta/colab.sh
+90c6d5558cf83557538c274ca35f15c33ef10cdb0dea0ae059afd029709bef1e  colab_delta/build-apex.sh
+60ccf66f6fd75cbb9843bdb9d7f39f678eb9e5adcda36d250b356319709c24f2  colab_export/mainline-manifest.py
+
+Bloco de retomada de build-apex.sh executado localmente no ART pinado:
+  árvore limpa         aplica 0001-0004   status 0   b3f13f49b5e988cd46f692420bef4afd593415db
+  0001-0002 no índice  aplica 0003-0004   status 0   b3f13f49b5e988cd46f692420bef4afd593415db
+  0001-0003 no índice  aplica 0004        status 0   b3f13f49b5e988cd46f692420bef4afd593415db
+  série completa       nada a aplicar     status 0   b3f13f49b5e988cd46f692420bef4afd593415db
+  0001-0003 e edição   recusado           status 2   f1ad748216822d97bd1e78fba70bdf653b2a1a7f
+f1ad748… é a árvore já registrada para a série de três patches.
+Restauração de checkpoints e build Soong ainda não foram executadas no Colab.

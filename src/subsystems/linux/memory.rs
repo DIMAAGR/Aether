@@ -11,7 +11,9 @@
 //! `PROT_EXEC` em memória anônima é negado com `EACCES` para preservar W^X:
 //! é diferença registrada, porque o Android de referência aceita.
 use super::Pending;
-use crate::platform::memory::{Protection, Reservation, anonymous, file, protection_at};
+use crate::platform::memory::{
+    Protection, Reservation, anonymous, file, protection_at, residency::ResidentPages,
+};
 use crate::platform::thread_pointer::publish_fixed_code;
 use std::fs::File;
 use std::ops::Range;
@@ -68,6 +70,7 @@ pub(super) struct AddressSpace {
     names: Vec<(Range<usize>, Vec<u8>)>,
     check_art_address_space: bool,
     initial_sp: usize,
+    observed_rss_peak: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +165,7 @@ impl AddressSpace {
             names: Vec::new(),
             check_art_address_space: false,
             initial_sp: 0,
+            observed_rss_peak: 0,
         }
     }
 
@@ -175,6 +179,33 @@ impl AddressSpace {
 
     pub(super) fn virtual_size(&self) -> usize {
         self.image.len() * PAGE_SIZE + self.owned.iter().map(|m| m.range.len()).sum::<usize>()
+    }
+
+    pub(super) fn residency(&mut self) -> Result<(Range<usize>, ResidentPages, usize), Pending> {
+        let image = self
+            .image
+            .chunk_by(|a, b| a.address + PAGE_SIZE == b.address)
+            .map(|pages| pages[0].address..pages.last().unwrap().address + PAGE_SIZE);
+        let mut ranges: Vec<_> = image
+            .chain(self.owned.iter().map(|m| m.range.clone()))
+            .collect();
+        ranges.sort_unstable_by_key(|r| r.start);
+        let extent = ranges
+            .first()
+            .zip(ranges.last())
+            .map(|(first, last)| first.start..last.end)
+            .ok_or(Pending("procfs: espaço convidado vazio"))?;
+        let mut pages = ResidentPages::default();
+        // A saída Mach fica no host. Reutiliza um buffer por snapshot.
+        let mut buffer = vec![0; 4096];
+        for range in ranges {
+            // SAFETY: só imagens publicadas e mapeamentos com posse vigente.
+            // O lock do espaço impede alterações durante a amostragem.
+            unsafe { pages.count(range, &mut buffer) }.map_err(host)?;
+        }
+        let rss = (pages.internal + pages.external) * PAGE_SIZE;
+        self.observed_rss_peak = self.observed_rss_peak.max(rss);
+        Ok((extent, pages, self.observed_rss_peak))
     }
 
     pub(super) fn set_initial_sp(&mut self, sp: usize) -> Result<(), Pending> {
@@ -1357,7 +1388,10 @@ mod image_tests {
 
     #[test]
     fn procfs_only_observes_authorized_guest_regions() {
-        let host_only = Reservation::new(PAGE_SIZE).unwrap();
+        let mut host_only = Reservation::new(PAGE_SIZE).unwrap();
+        host_only
+            .load(0..PAGE_SIZE, 0, &[42], Protection::ReadWrite)
+            .unwrap();
         let mut space = AddressSpace::new();
         let start = space
             .mmap([0, PAGE_SIZE as u64, 3, 0x22, u64::MAX, 0])
@@ -1367,6 +1401,16 @@ mod image_tests {
         assert_eq!(view[0].range, start..start + PAGE_SIZE);
         assert!(!view[0].range.contains(&host_only.base()));
         assert_eq!(view[0].protection, "rw-");
+        let (extent, resident, _) = space.residency().unwrap();
+        assert_eq!(extent, start..start + PAGE_SIZE);
+        assert_eq!(resident.internal, 0);
+        // SAFETY: a faixa é RW e possui uma página que segue sob controle do teste.
+        unsafe { std::ptr::write_volatile(start as *mut u8, 42) };
+        let (_, resident, peak) = space.residency().unwrap();
+        assert_eq!(
+            (resident.internal, resident.internal_dirty, peak),
+            (1, 1, PAGE_SIZE)
+        );
         assert_eq!(
             space.munmap([start as u64, PAGE_SIZE as u64, 0, 0, 0, 0]),
             Ok(0)

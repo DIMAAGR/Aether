@@ -25,7 +25,7 @@ mkdir -p "$state" "$root/bin" "$tree"
 [[ $(stat -c %d "$root") == "$(stat -c %d /content)" &&
    $(stat -c %d "$tree") == "$(stat -c %d /content)" ]] || fail 'checkout must be on the Colab SSD'
 inputs=(colab.sh build-apex.sh mainline-manifest.py audit-apex.sh sources.lock)
-input_hashes=$(cd "$recipe" && sha256sum "${inputs[@]}" 000[123]-*.patch)
+input_hashes=$(cd "$recipe" && sha256sum "${inputs[@]}" 000[1234]-*.patch)
 identity=$(printf '%s\n' "$input_hashes" | sha256sum | cut -d ' ' -f1)
 drive=/content/drive/MyDrive/Aether/art-r1/$identity
 mkdir -p "$drive"

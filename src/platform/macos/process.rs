@@ -136,6 +136,7 @@ pub(crate) fn entropy(dst: &mut [u8]) -> std::io::Result<()> {
 
 pub(crate) enum Clock {
     Monotonic,
+    BootTime,
     Realtime,
     ProcessCpuTime,
     ThreadCpuTime,
@@ -144,6 +145,7 @@ pub(crate) enum Clock {
 pub(crate) fn clock_time(clock: Clock) -> std::io::Result<(i64, i64)> {
     let clock_id = match clock {
         Clock::Monotonic => libc::CLOCK_MONOTONIC,
+        Clock::BootTime => libc::CLOCK_MONOTONIC_RAW, // Tempo contínuo, inclusive suspensão.
         Clock::Realtime => libc::CLOCK_REALTIME,
         Clock::ProcessCpuTime => libc::CLOCK_PROCESS_CPUTIME_ID,
         Clock::ThreadCpuTime => libc::CLOCK_THREAD_CPUTIME_ID,

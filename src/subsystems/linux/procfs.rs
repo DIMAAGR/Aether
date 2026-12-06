@@ -6,6 +6,8 @@ use std::{io::Write, ops::Range};
 pub(super) enum Node {
     Stat,
     Maps,
+    Status,
+    SmapsRollup,
 }
 
 impl Node {
@@ -13,6 +15,8 @@ impl Node {
         match path {
             b"/proc/self/stat" => Some(Self::Stat),
             b"/proc/self/maps" => Some(Self::Maps),
+            b"/proc/self/status" => Some(Self::Status),
+            b"/proc/self/smaps_rollup" => Some(Self::SmapsRollup),
             _ => None,
         }
     }
@@ -21,6 +25,8 @@ impl Node {
         match self {
             Self::Stat => b"/proc/self/stat",
             Self::Maps => b"/proc/self/maps",
+            Self::Status => b"/proc/self/status",
+            Self::SmapsRollup => b"/proc/self/smaps_rollup",
         }
     }
 
@@ -29,6 +35,8 @@ impl Node {
         let inode = match self {
             Self::Stat => 1u64,
             Self::Maps => 2,
+            Self::Status => 3,
+            Self::SmapsRollup => 4,
         };
         stat[8..16].copy_from_slice(&inode.to_le_bytes());
         stat[16..20].copy_from_slice(&0o100444u32.to_le_bytes());
@@ -39,11 +47,67 @@ impl Node {
         stat
     }
 
-    pub(super) fn render(self, space: &AddressSpace) -> Result<Vec<u8>, Pending> {
+    pub(super) fn render(self, space: &mut AddressSpace) -> Result<Vec<u8>, Pending> {
         Ok(match self {
             Self::Stat => stat(space)?,
             Self::Maps => maps(space)?,
+            Self::Status | Self::SmapsRollup => self.render_memory(space)?,
         })
+    }
+
+    fn render_memory(self, space: &mut AddressSpace) -> Result<Vec<u8>, Pending> {
+        use super::memory::PAGE_SIZE;
+        let (extent, pages, rss_peak) = space.residency()?;
+        let kib = |count| count * (PAGE_SIZE / 1024);
+        let anon = kib(pages.internal);
+        let external = kib(pages.external);
+        let rss = anon + external;
+        let mut out = Vec::new();
+        if matches!(self, Self::Status) {
+            out.extend_from_slice(b"Name:\t");
+            let name = runtime::process_name();
+            for byte in name.into_iter().take_while(|&b| b != 0) {
+                match byte {
+                    b'\n' => out.extend_from_slice(b"\\n"),
+                    b'\\' => out.extend_from_slice(b"\\\\"),
+                    byte => out.push(byte),
+                }
+            }
+            let pid = crate::platform::process::pid();
+            writeln!(out, "\nTgid:\t{pid}\nPid:\t{pid}").unwrap();
+            for (field, value) in [
+                ("VmSize", space.virtual_size() / 1024),
+                ("VmHWM", rss_peak / 1024),
+                ("VmRSS", rss),
+                ("RssAnon", anon),
+                ("RssFile", external),
+                ("RssShmem", 0),
+            ] {
+                writeln!(out, "{field}:\t{value:8} kB").unwrap();
+            }
+            writeln!(out, "Threads:\t{}", threads::attached_count()).unwrap();
+        } else {
+            writeln!(
+                out,
+                "{:08x}-{:08x} ---p 00000000 00:00 0          [rollup]",
+                extent.start, extent.end
+            )
+            .unwrap();
+            writeln!(out, "Rss:             {rss:8} kB").unwrap();
+            // O perfil tem backing interno privado. O XNU não informa o
+            // número de mapeamentos Linux das páginas externas.
+            if pages.external == 0 {
+                writeln!(out, "Pss:             {rss:8} kB").unwrap();
+            }
+            writeln!(
+                out,
+                "Private_Clean:   {:8} kB",
+                kib(pages.internal - pages.internal_dirty)
+            )
+            .unwrap();
+            writeln!(out, "Private_Dirty:   {:8} kB", kib(pages.internal_dirty)).unwrap();
+        }
+        Ok(out)
     }
 }
 

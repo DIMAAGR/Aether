@@ -8,6 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/ioctl.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <time.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -125,6 +129,81 @@ static int test_threads(void) {
     return 0;
 }
 
+#ifdef AETHER_PROCFS_MEMORY_PROBE
+struct memory_sample {
+    long size, rss, peak, anon, file, shared, rollup, private_dirty, pss;
+};
+
+static long metric(const char* text, const char* key) {
+    size_t len = strlen(key);
+    for (const char* at = text; at != NULL; ) {
+        if (!strncmp(at, key, len) && at[len] == ':') return strtol(at + len + 1, NULL, 10);
+        at = strchr(at, '\n');
+        if (at) ++at;
+    }
+    return -1;
+}
+
+static int memory_sample(struct memory_sample* sample) {
+    CHECK(read_node("/proc/self/status", maps_text, sizeof(maps_text)) == 0);
+    sample->size = metric(maps_text, "VmSize");
+    sample->peak = metric(maps_text, "VmHWM");
+    sample->rss = metric(maps_text, "VmRSS");
+    sample->anon = metric(maps_text, "RssAnon");
+    sample->file = metric(maps_text, "RssFile");
+    sample->shared = metric(maps_text, "RssShmem");
+    CHECK(sample->rss > 0 && sample->peak >= sample->rss);
+    CHECK(sample->rss == sample->anon + sample->file + sample->shared);
+    CHECK(read_node("/proc/self/smaps_rollup", maps_text, sizeof(maps_text)) == 0);
+    CHECK(strstr(maps_text, "[rollup]") != NULL);
+    sample->rollup = metric(maps_text, "Rss");
+    sample->private_dirty = metric(maps_text, "Private_Dirty");
+    sample->pss = metric(maps_text, "Pss");
+    CHECK(sample->rollup >= sample->private_dirty && sample->private_dirty > 0);
+    CHECK(sample->pss == -1 || (sample->pss > 0 && sample->pss <= sample->rollup));
+    return 0;
+}
+
+static int test_memory(size_t page) {
+    int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
+    char byte;
+    int available = -1;
+    CHECK(fd >= 0 && ioctl(fd, FIONREAD, &available) == 0 && available == 0);
+    int domain = -1;
+    socklen_t len = sizeof(domain);
+    CHECK(getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &domain, &len) == -1 && errno == ENOTSOCK);
+    CHECK(domain == -1 && len == sizeof(domain));
+    struct timespec boot;
+    CHECK(clock_gettime(CLOCK_BOOTTIME, &boot) == 0 && boot.tv_sec > 0);
+    CHECK(boot.tv_nsec >= 0 && boot.tv_nsec < 1000000000);
+    CHECK(read(fd, &byte, 1) == 1);
+    CHECK(ioctl(fd, FIONREAD, &available) == 0 && available == -1);
+    CHECK(close(fd) == 0);
+    struct memory_sample before, reserved, touched, released;
+    const size_t size = 8 * 1024 * 1024;
+    const long minimum = 6 * 1024;
+    CHECK(memory_sample(&before) == 0);
+    volatile char* data = mmap(NULL, size, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(data != MAP_FAILED && memory_sample(&reserved) == 0);
+    CHECK(reserved.size - before.size >= (long)(size / 1024));
+    CHECK(reserved.anon - before.anon < minimum);
+    for (size_t at = 0; at < size; at += page) data[at] = 42;
+    CHECK(memory_sample(&touched) == 0);
+    CHECK(touched.anon - reserved.anon >= minimum);
+    CHECK(touched.rollup - reserved.rollup >= minimum);
+    CHECK(touched.private_dirty - reserved.private_dirty >= minimum);
+    CHECK(munmap((void*)data, size) == 0 && memory_sample(&released) == 0);
+    CHECK(touched.size - released.size >= (long)(size / 1024));
+    CHECK(touched.rollup - released.rollup >= minimum);
+    CHECK(touched.private_dirty - released.private_dirty >= minimum);
+    CHECK(released.peak >= touched.peak);
+    puts("memory: reserva, RSS anônimo, pico, páginas privadas e liberação");
+    return 0;
+}
+
+#endif
+
 int main(void) {
     const size_t page = (size_t)sysconf(_SC_PAGESIZE);
     CHECK(read_node("/proc/self/stat", stat_text, sizeof(stat_text)) == 0);
@@ -163,5 +242,10 @@ int main(void) {
     CHECK(has_map((uintptr_t)memory, NULL, NULL, 0) == 0);
     CHECK(has_map((uintptr_t)file, NULL, NULL, 0) == 0);
     puts("procfs: stat pid e SP, pilha, proteções, nome, arquivo, offset, cursor e liberação");
+#ifdef AETHER_PROCFS_MEMORY_PROBE
+    CHECK(test_threads() == 0);
+    return test_memory(page);
+#else
     return test_threads();
+#endif
 }

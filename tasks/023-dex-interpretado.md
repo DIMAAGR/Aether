@@ -1,6 +1,6 @@
 # AET-023 — Executar uma classe DEX com ART interpretado
 
-**Estado** — Bloqueada na validação de GC e memória. O ART de heap alto executa o DEX original no macOS ARM64 com saída, exceções e códigos de saída equivalentes à referência. ProcFS e threads desbloquearam a inicialização. A coleta SemiSpace interrompe a fixture de referências e a fixture de memória requer mais dois arquivos do ProcFS. [Evidência](evidencias/023-art-procfs-threads.txt)
+**Estado** — Bloqueada na build da nova APEX no Colab. O primeiro DEX já demonstra retorno e exceções equivalentes no macOS ARM64. ProcFS mede memória do convidado. A falha de GC foi atribuída à base herdada do bitmap de objetos grandes. Os consumidores do bitmap foram auditados e a correção passou isolada, com o mesmo ELF, no Android e no Aether. A receita incremental reaproveita os checkpoints do export. GC móvel e desempenho aguardam a APEX recompilada. [Evidência](evidencias/023-bitmap-consumidores.txt)
 
 **Dependências** — [AET-014](014-tls-e-registros.md), [AET-015](015-contratos-linux-memoria.md), [AET-016](016-sincronizacao-e-identidade.md), [AET-017](017-sinais-e-contexto.md), [AET-018](018-dependencias-de-syscall.md), [AET-022](022-artefatos-art.md). O [teste de namespaces](013-namespaces-linker.md) valida a política de visibilidade do Bionic usada pelo modelo.
 
@@ -67,6 +67,8 @@ O primeiro bloqueio após o heap foi a sondagem de `SA_UNSUPPORTED` em `rt_sigac
 
 ### DEX real com ProcFS e threads
 
+Esta etapa registrou a primeira execução de DEX no Mac e os bloqueios observados antes da contabilidade de memória.
+
 O ProcFS usa a identidade, o SP inicial, o nome do líder, a contagem de threads e os mapeamentos autorizados da sessão. Cada descritor gera seu conteúdo na primeira leitura e atualiza a visão ao reler desde o início. `maps` relata a proteção efetiva dentro dos intervalos pertencentes ao convidado. Campos de `stat` ainda sem contabilidade própria, como tempos de CPU e RSS, têm valor zero neste recorte. O estado `R` representa a sessão em execução. Estados de escalonamento do líder e contabilidade completa ainda não têm cobertura. A fixture Bionic compara formato, pilha, permissões, offsets, cursor e liberação nos dois sistemas. Um teste no host confirma que um mapeamento externo à sessão fica ausente de `maps`. [Contrato e revisão](../docs/decisions/decisoes.md#adr-016--procfs-por-sessão-e-threads-do-bionic)
 
 O `clone` original do Bionic cria uma thread Darwin com pilha e TLS do convidado. As duas threads da fixture comprovam TIDs distintos, TLS independente, futex e join. No ART, o trace mostra criação de threads, entrega direcionada de sinal, espera síncrona e liberação da pilha das threads destacadas após o retorno à pilha Darwin. Os casos abaixo usam a mesma APEX auditada, o loader padrão, W^X e interpretação sem JIT e sem imagem de boot. [Evidência](evidencias/023-art-procfs-threads.txt)
@@ -78,7 +80,41 @@ O `clone` original do Bionic cria uma thread Darwin com pilha e TLS do convidado
 | Nulo, campos, arrays, primitivas, CAS e roots | Saída esperada e coleta explícita CMC | ART chega à coleta SemiSpace e falha na checagem de limites em `space_bitmap.cc:212`. Validação após GC pendente |
 | Memória e recuperação após GC | RSS, PSS, páginas privadas modificadas e heap Java registrados antes, durante e depois da coleta | Java chega à leitura de `/proc/self/status` e recebe `ENOENT`. A fixture usa também `/proc/self/smaps_rollup` |
 
-A checagem de `SweepWalk` recebeu os índices `1887488`, `1903872` e `2002176` em três execuções, para um bitmap de `16384` palavras. O próximo passo é identificar o espaço, seu intervalo e os limites do bitmap no momento da coleta. A syscall 121 pendente apareceu durante o diagnóstico fatal e não explica a checagem que disparou o aborto. O contrato de memória requer atribuir páginas e picos ao convidado e testar a recuperação após GC. [ART r1](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/accounting/space_bitmap.cc#212)
+A checagem de `SweepWalk` recebeu os índices `1887488`, `1903872` e `2002176` em três execuções, para um bitmap de `16384` palavras. A origem e o intervalo que produziram os índices foram identificados na investigação abaixo. A syscall 121 pendente apareceu durante o diagnóstico fatal e não explica a checagem que disparou o aborto. O contrato de memória requer atribuir páginas e picos ao convidado e testar a recuperação após GC. [ART r1](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/accounting/space_bitmap.cc#212)
+
+### Origem da divergência em SweepWalk
+
+Observaram-se as duas instâncias de `SpaceBitmap::SweepWalk` na APEX pinada com breakpoints de hardware. O espaço não móvel usa sua base alta e o primeiro índice final, 31, cabe no bitmap. O segundo sweep pertence a `free list large object space`. A arena começava em `0x7b00000000`, e a varredura recebeu `[0x7b24004000, 0x7b34004000)`. Ambos os intervalos efetivos estavam em RW. O backing dos bitmaps vivo e de marcação começava em `0x1062e8000` e `0x106308000`. Cada bitmap tinha 128 KiB e descrevia o intervalo iniciado em zero. [Captura e hashes](evidencias/023-art-sweep-procfs.txt)
+
+O codec representa `0x7b24004000` como offset `0x24004000` e recupera o endereço somando a base da arena. Nulo continua zero. O GC recebe o endereço nativo e precisa subtrair a origem da cobertura antes de enumerar os bits. `DiscontinuousSpace` ainda inicializava essa origem com zero nos bitmaps de objetos grandes. Para o último byte do sweep, a fórmula `(fim − base − 1) / (4096 × 64)` deu `2018560` com origem zero e `3328` com a base correta. A capacidade de `16384` palavras comporta o segundo valor. `4096` é a granularidade da representação do bitmap, independente das páginas efetivas de 16 KiB. A variante do ART precisa compartilhar a origem do codec na criação dos bitmaps. Os mapeamentos do Aether estavam de acordo com a arena. [DiscontinuousSpace](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/space/space.cc#79) · [SweepWalk](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/accounting/space_bitmap.cc#190)
+
+O [patch 0004](../tests/fixtures/dex-probe/art_high_heap/0004-large-object-bitmap-base.patch) altera só a criação dos dois bitmaps no perfil alto. O intervalo torna-se `[base, base + 4 GiB)`. O arredondamento do ART resulta nos mesmos 128 KiB por bitmap. A prova compila o construtor e executa a geometria, o codec e alocações nas extremidades úteis com o código da revisão pinada. A nova integração precisa recompilar `space.cc` em `libart-runtime`, religar `libart.so` e empacotar outra `com.android.art.apex`. Se a variante de distribuição incluir `libartd.so`, seu `libartd-runtime` também compila a unidade. O patch de fonte usa a base já exportada por `libartbase.so` e preserva interfaces para Bionic, libcore e consumidores. Soong recompila dependentes conforme o grafo e o novo payload precisa passar pela auditoria ELF e admissão específica por hash. [Grafo Soong](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/Android.bp)
+
+### Consumidores do bitmap e prova isolada
+
+Leitura do código-fonte do ART pinado com os quatro patches, restrita ao perfil imposto pelo 0003: SemiSpace, interpretador C++, sem imagem, JIT ou zygote. Todos os consumidores calculam o índice a partir de `heap_begin_`. `SpaceBitmap::Modify` só confere limites com `DCHECK`. Em release, `HasAddress` e o `CHECK_LT` de `SweepWalk` são as únicas recusas. `Heap::MarkAllocStack` chama `Set` direto no bitmap do LOS, sem `HasAddress`, em toda coleta SemiSpace. Com origem zero, essa escrita ficaria cerca de 16 MiB além do backing. O 0004 corrige esse caminho, `HeapBitmap`, `SweepWalk`, `SweepCallback`, `CopyLiveToMarked` e `Walk` ao mesmo tempo. [MarkAllocStack](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/heap.cc#2670) · [Modify](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/accounting/space_bitmap-inl.h#233)
+
+A correção depende de todo objeto grande ficar dentro da arena. `FreeListSpace` e `LargeObjectMapSpace` pedem `low_4gb`, que o `MemMap` do 0002 desvia para a arena. Antes, o LOS cobria o domínio inteiro de referências de 32 bits. Agora cobre a arena inteira, com a mesma sobreposição aos espaços contínuos consultados primeiro. `ReadBarrierTable`, `RegionSpace`, CMC, imagem e compactação homogênea ficam fora do perfil. A card table já usa a arena desde o 0003. `Class.newInstance` trunca o receptor para 32 bits, o que coincide com o codec pela base alinhada a 4 GiB. Nenhum outro consumidor exigiu patch. A lista completa está na evidência.
+
+A prova isolada passou a instanciar os bitmaps do ART pinado com `MemMap` e libbase reais. A arena segue o ciclo `MemMap::Init` e `MemMap::Shutdown`. Os bitmaps vivo e de marcação usam a base e os 4 GiB do construtor patchado. Uma cópia com a origem herdada serve de controle negativo. O ELF exercita `HasAddress`, `Set`, `Test`, `AtomicTestAndSet`, `Walk`, `VisitMarkedRange`, `CopyFrom`, `Clear` e a expressão de limite de `SweepWalk`. Usa a primeira página útil, o início do sweep observado e a última página útil. A geometria herdada recusa os mesmos endereços. O ELF reprodutível tem SHA-256 `2be5176f…`, sem `svc`, `tpidr_el0` ou x18. Seu unwinder vem do libc Bionic original e ele rodou com status 0 e saída idêntica no Android e no Aether. A desmontagem do construtor confirma a base da arena e `0x100000000` nas duas criações. `SweepWalk` depende de `Runtime::Current()` e é exercitado só na APEX. [Evidência](evidencias/023-bitmap-consumidores.txt)
+
+### Recompilação incremental
+
+A receita `colab_delta/` deriva byte a byte do export auditado e mantém seus 233 projetos. Ela restaura os checkpoints `sources` e `out` do export e aplica só o 0004 sobre o índice restaurado. O Ninja recompila a unidade alterada e religa `libart.so`. O bloco de retomada rodou localmente sobre o ART pinado. Árvore limpa, dois patches, três patches e a série completa convergiram para a mesma árvore. Uma edição extra foi recusada. A restauração e a build Soong ainda precisam rodar no Colab. Depois da build, o payload deve diferir da APEX auditada só em `libart.so`, além da assinatura. [Procedimento](../tests/fixtures/dex-probe/art_high_heap/COLAB.md#recompilação-incremental-com-a-correção-do-bitmap)
+
+### ProcFS de memória
+
+As duas novas leituras amostram apenas páginas publicadas pelo loader e mapeamentos de posse do convidado. A consulta Mach usa lotes e acontece no primeiro read de cada descritor ou após rewind. As medições sob demanda podem refletir a atividade concorrente entre lotes. O lock preserva a posse durante a amostragem. A seleção de intervalos exclui pilhas Darwin, alocações do supervisor e regiões de adaptação do host. A fixture nativa comparou reserva, toque de páginas, pico amostrado, páginas privadas, liberação e o comportamento de `FIONREAD` nos dois ambientes. [Evidência](evidencias/023-art-sweep-procfs.txt) · [ProcFS do Linux](https://www.kernel.org/doc/html/v6.15/filesystems/proc.html) · [XNU e consulta por faixa](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/vm/vm_user.c)
+
+| Métrica | Escopo no Aether |
+| --- | --- |
+| `VmSize` | Soma do espaço virtual publicado. Inclui reservas ainda sem backing residente. |
+| `VmRSS`, `Rss`, `RssAnon`, `RssFile` | Páginas que Mach indica presentes nos intervalos do convidado, excluídas as fictícias e especulativas. A classificação interna ou externa segue o backing Mach. Código ELF copiado pelo loader aparece como memória interna e uma página de arquivo pode estar no cache do Mach sem corresponder ao RSS baseado em tabelas de páginas do Linux. O perfil não oferece mapeamentos anônimos compartilhados. |
+| `VmHWM` | Maior RSS observado pelas leituras, sem sondagem contínua. Picos entre leituras ficam fora da amostra. |
+| `Private_Clean` e `Private_Dirty` | Páginas internas da sessão, classificadas pela marca Mach de modificação. Não incluem páginas externas que o Linux pudesse classificar como privadas. |
+| `Pss` | O recorte pode reportar o total privado quando a amostra só contém backing interno privado. Com backing externo não há contagem Linux de compartilhamento por página e o campo é omitido. `phys_footprint` e o RSS total da tarefa Darwin incluem outro escopo e não entram nas métricas virtuais. |
+
+O DEX de memória leu ambos os arquivos e emitiu a fase `before`. A tentativa de alocar o array grande entrou em `HeapBitmap::Set`, que só aceita o objeto se `HasAddress` encontrar um bitmap cobrindo o endereço nativo. O log registrou `Invalid object 0x732400c000`, na faixa do LOS alto, consistente com a mesma origem zero verificada diretamente no sweep. `live`, `after-gc` e a validação de GC móvel aguardam a APEX recompilada. [HeapBitmap no ART pinado](https://android.googlesource.com/platform/art/+/bebbc3cc49f2d9d5420197df0a336fbc3fcbea40/runtime/gc/accounting/heap_bitmap-inl.h#66)
 
 ### Reproduzir o recorte
 
@@ -89,14 +125,28 @@ tests/differential/art-reference.sh
 tests/differential/art-reference.sh references
 tests/differential/art-reference.sh memory
 tests/differential/art-procfs.sh
+tests/differential/art-procfs.sh memory
+tests/differential/art-reference-component.sh
 python3 tests/differential/art-assets.py
 python3 tests/differential/art-high-heap-apex.py /caminho/Aether-ART-HighHeap.zip --run --compare
 ```
 
 O roteiro reextrai o payload da APEX pinada para uma árvore temporária, confronta hashes e ELF e prepara um snapshot distinto dos artefatos originais. `--debugfs` aceita o caminho do executável quando ele fica fora do PATH. `--compare` compara saída, exceção, frame e término do DexProbe com o controle Android. O JSON de auditoria, os status e as saídas integrais ficam em `target/differential/art/high-heap-apex`.
 
+Para reproduzir a captura da APEX original com símbolos do driver e breakpoints de hardware:
+
+```sh
+cargo test --locked --test differential --no-default-features --no-run
+# Use o caminho Executable do teste differential impresso pelo Cargo.
+xcrun lldb -b /caminho/do/differential \
+    -o 'command script import tests/differential/host/art_sweep.py' \
+    -o 'script art_sweep.observe(lldb.debugger)'
+```
+
 ### Regressão
 
 Antes da integração de ProcFS e threads, `tests/verify.sh --android` passou com 131/131 testes convencionais, 72/72 classificações esperadas e 11/11 verificações de segurança. A comparação com a baseline conservou hashes estáveis, resultados, regiões e liberação dos 72 casos. A prova do componente recompilado retornou 42 nos dois ambientes com o mesmo ELF, incluindo referência compactada, poison, forwarding, CAS e recuperação de páginas. [Resultados](evidencias/023-art-high-heap-apex.txt) · [Baseline diferencial](../tests/differential/resultados/m03-native-android15-16k.json)
 
 Depois da integração, a mesma verificação passou com 132/132 testes, 72/72 classificações e 11/11 verificações de segurança. Os registros diferenciais anteriores mantiveram hashes, saídas, resultados e liberação. [Regressão da integração](evidencias/023-art-procfs-threads.txt)
+
+Com ProcFS de memória, a prova ampliada do bitmap e a receita incremental, `tests/verify.sh --android` passou em 6 dez. 2026. Foram 132/132 testes convencionais, 72/72 casos na classificação esperada e 11/11 verificações de segurança. Os indicadores diferenciais ficaram iguais: 61/72 equivalentes e 51/55 no recorte suportado. `tests/differential/art-reference-component.sh` passou nos dois ambientes com as provas `fb513b7b…` e `2be5176f…`.

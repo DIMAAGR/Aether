@@ -329,6 +329,30 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn available(&self, number: i32) -> Result<Result<i32, i64>, super::Pending> {
+        let Some(entry) = self
+            .opened
+            .get(&number)
+            .filter(|d| d.status_flags & O_PATH == 0)
+        else {
+            return Ok(Err(-EBADF));
+        };
+        let size = match &entry.content {
+            Content::Proc(..) => 0,
+            Content::File(file) => {
+                let stat = file
+                    .metadata()
+                    .map_err(|_| super::Pending("FIONREAD: metadados indisponíveis"))?;
+                if !stat.is_file() {
+                    return Ok(Err(-25)); // ENOTTY
+                }
+                stat.len()
+            }
+        };
+        // Linux escreve a diferença no tipo int, inclusive quando f_pos > i_size.
+        Ok(Ok(size.wrapping_sub(entry.offset) as i32))
+    }
+
     pub(super) fn seek(
         &mut self,
         number: i32,

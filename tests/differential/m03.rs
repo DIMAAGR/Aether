@@ -6,7 +6,9 @@ use std::{fs, process::ExitCode};
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
 const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
 const ART_REFERENCE_ENTRY: &str = "/data/local/tmp/aether-diff/art-reference-probe";
+const ART_BITMAP_ENTRY: &str = "/data/local/tmp/aether-diff/art-bitmap-probe";
 const PROCFS_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-probe";
+const PROCFS_MEMORY_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-memory-probe";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
@@ -98,12 +100,27 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 &[][..],
             )
         }
-        "procfs" if args.is_empty() => {
-            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+        "art-bitmap" if args.is_empty() => {
+            // O ELF usa o liblog da referência, presente no snapshot da APEX.
+            bionic_resources::publish_snapshot(&artifacts.join("art/high-heap-apex/files"))?;
             (
-                PROCFS_ENTRY,
-                root.join("tests/fixtures/procfs/build/procfs-probe"),
-                &[PROCFS_ENTRY][..],
+                ART_BITMAP_ENTRY,
+                artifacts.join("art/high-heap/variant/art-bitmap-probe"),
+                &[ART_BITMAP_ENTRY][..],
+                &[][..],
+            )
+        }
+        "procfs" | "procfs-memory" if args.is_empty() => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            let (argv, file) = if profile == "procfs-memory" {
+                (&[PROCFS_MEMORY_ENTRY][..], "procfs-memory-probe")
+            } else {
+                (&[PROCFS_ENTRY][..], "procfs-probe")
+            };
+            (
+                argv[0],
+                root.join("tests/fixtures/procfs/build").join(file),
+                argv,
                 &[][..],
             )
         }
@@ -123,7 +140,7 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
     bionic_resources::publish_executable(&path, entry)?;
     let resolve = |name: &str| {
         if name == process::BIONIC_INTERP {
-            let file = if matches!(profile, "dex" | "dex-high-heap") {
+            let file = if matches!(profile, "dex" | "dex-high-heap" | "art-bitmap") {
                 "art/upstream/linker64"
             } else {
                 "bionic/linker64"

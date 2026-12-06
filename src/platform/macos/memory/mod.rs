@@ -13,6 +13,7 @@ pub(crate) mod anonymous;
 pub(crate) mod copy;
 pub(crate) mod file;
 mod regions;
+pub(crate) mod residency;
 
 /// Proteções que a plataforma aceita aplicar. Não existe `RWX`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

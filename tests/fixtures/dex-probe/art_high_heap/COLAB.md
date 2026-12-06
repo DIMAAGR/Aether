@@ -102,3 +102,41 @@ Valide `sha256.txt` na pasta `artifacts-*`. Ela contém a APEX, os manifestos e 
 ## Verificação da receita
 
 A aplicação repetida dos patches sobre o ART pinado manteve a árvore Git `f1ad748216822d97bd1e78fba70bdf653b2a1a7f`. Em fixtures locais, o Repo v2.54 migrou o manifesto com `-l`, preservou o índice adaptado do ART e retirou um projeto excluído sem alterações locais. A restauração verificou os hashes, aceitou as fontes da receita anterior e recusou seu `out`. O comparador dos manifestos confirmou que a revisão só retira sete entradas. A baseline do Mac passou 131/131. O grafo corrigido e a build ainda precisam da prova em Colab.
+
+## Recompilação incremental com a correção do bitmap
+
+O patch 0004 altera somente `runtime/gc/space/space.cc`. A receita `colab_delta/` deriva do export auditado de 233 projetos e mantém sua seleção de fontes, Bionic em fonte e os pins. Em relação a `colab_export/`, há três mudanças. A identidade inclui o 0004. `restore` aceita checkpoints `sources` e `out` da identidade do export, `b19f0c30…`, e descarta o grafo validado que veio no estado restaurado. `build-apex.sh` reconhece um prefixo aplicado da série e aplica só os patches restantes com `git apply --index`. A receita corrente de 227 projetos usa outra composição e não reaproveita esse `out`. [Diferenças e prova da retomada](../../../../tasks/evidencias/023-bitmap-consumidores.txt)
+
+O índice restaurado tem os patches 0001 a 0003. O grafo aplica 0004, e o Ninja deve recompilar a unidade em `libart-runtime`, religar `libart.so` e reempacotar e assinar a APEX. Os demais arquivos do `out` mantêm seus timestamps. Os checkpoints novos ficam sob a identidade `27028454…`, separados dos logs e saídas do primeiro export.
+
+No Mac, a partir da raiz do repositório, monte a receita em um diretório plano.
+
+```sh
+r=tests/fixtures/dex-probe/art_high_heap
+tar -cf /tmp/aether-art-r1-recipe-delta.tar \
+    -C "$r/colab_delta" colab.sh build-apex.sh \
+    -C ../colab_export mainline-manifest.py \
+    -C .. audit-apex.sh sources.lock 0001-reference-layout.patch \
+    0002-owned-arena.patch 0003-interpreted-profile.patch 0004-large-object-bitmap-base.patch
+```
+
+No notebook, envie o arquivo, extraia em `/content/aether-art-delta` e restaure os checkpoints completos mais recentes do export. Depois valide o grafo, compile e audite.
+
+```bash
+%%bash
+set -e
+mkdir -p /content/aether-art-delta
+tar -xf /content/aether-art-r1-recipe-delta.tar -C /content/aether-art-delta
+export_dir=/content/drive/MyDrive/Aether/art-r1/b19f0c3052989cbe21dba95dfcbe25073048a31ad99eec6666bcb9566fc5f68a
+/content/aether-art-delta/colab.sh restore "$export_dir/sources-<id>"
+/content/aether-art-delta/colab.sh restore "$export_dir/out-<id>"
+/content/aether-art-delta/colab.sh graph
+```
+
+```bash
+%%bash
+AETHER_BUILD_WINDOW=90m /content/aether-art-delta/colab.sh build
+/content/aether-art-delta/colab.sh audit
+```
+
+O log do grafo deve registrar `ART com 3 patches. Aplicando: …0004-large-object-bitmap-base.patch`. Se o `out` do export estiver ausente, restaure só as fontes. Nesse caso, a build será completa. No Mac, compare o payload novo com a APEX `b86ebeae…`. Sem `libartd.so` no payload auditado, a expectativa é que, entre os 87 arquivos, só `lib64/libart.so` mude. A assinatura do contêiner e a árvore AVB também mudam. Qualquer outra diferença precisa de explicação antes da admissão. A admissão atualiza o hash da APEX e o sítio x18 em `art-high-heap-apex.py`, o inventário x18 de `library.rs`, a geometria em `art-images.tsv` e o mapa de `art_sweep.py`.

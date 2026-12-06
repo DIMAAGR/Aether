@@ -48,7 +48,7 @@ done < "$patches/sources.lock"
 
 # Compute the expected index from the original commit, independently of the
 # current index. Resume supports a completely applied series or a clean tree.
-patch_series=("$patches"/000[123]-*.patch)
+patch_series=("$patches"/000[1234]-*.patch)
 patch_check=$(mktemp -d)
 trap 'rm -f "$patch_check/index"; rmdir "$patch_check"' EXIT
 expected_tree=$(

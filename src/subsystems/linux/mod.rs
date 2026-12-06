@@ -281,6 +281,7 @@ fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
         1 | 6 => process::Clock::Monotonic,
         2 => process::Clock::ProcessCpuTime,
         3 => process::Clock::ThreadCpuTime,
+        7 => process::Clock::BootTime,
         _ => return Err(Pending("clock_gettime fora dos relógios do perfil")),
     };
     let address = address as usize;
@@ -487,6 +488,24 @@ fn write_stat_bytes(result: &[u8; 128], address: usize) -> Result<i64, Pending> 
     })
 }
 
+fn available(fd: i32, address: usize) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let value = match files.available(fd)? {
+        Ok(value) => value.to_le_bytes(),
+        Err(errno) => return Ok(errno),
+    };
+    if !space.accessible(address, value.len(), true)? {
+        return Ok(-14);
+    }
+    // SAFETY: escrita na faixa RW de quatro bytes enquanto SPACE mantém a posse.
+    Ok(if unsafe { copy::write(address, &value) } {
+        0
+    } else {
+        -14
+    })
+}
+
 fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     let [fd, at, len, offset, ..] = args;
     if positional && (offset as i64) < 0 {
@@ -495,7 +514,7 @@ fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     if len > 1024 * 1024 {
         return Err(Pending("leitura acima do limite do perfil"));
     }
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     if !files.readable(fd as i32) {
         return Ok(-9);
@@ -506,7 +525,7 @@ fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     if !space.accessible(at as usize, len as usize, true)? {
         return Ok(-14);
     }
-    files.materialize(fd as i32, |node| node.render(&space))?;
+    files.materialize(fd as i32, |node| node.render(&mut space))?;
     let mut bytes = vec![0; len as usize];
     files.read(
         fd as i32,
@@ -531,6 +550,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         SET_TID_ADDRESS => threads::set_tid_address(args[0] as usize),
         GETPID => Ok(i64::from(process::pid())),
         GETTID => threads::tid(),
+        29 if args[1] == 0x541b => available(args[0] as i32, args[2] as usize), // FIONREAD
         17 => runtime::getcwd(args[0] as usize, args[1]),
         98 => threads::futex(args),
         113 => clock_gettime(args),
@@ -616,6 +636,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         169 => gettimeofday(args),
         174 => Ok(i64::from(GUEST_UID)), // Credencial virtual do perfil shell Android de referência.
         198 => sockets::create(args),
+        209 => sockets::get_option(args),
         PRCTL => memory(AddressSpace::name),
         _ => Err(Pending("syscall fora do contrato")),
     }
