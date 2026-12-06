@@ -259,7 +259,7 @@ A rota inspirada no Wine continua independente e opcional. [AET-023](../../tasks
 
 **Limites e condições de revisão.** O recorte vale para o interpretador C++, sem imagem de boot, JIT ou AOT, e para o SemiSpace. Ampliar para JIT, AOT, imagem de boot, outro coletor ou cartões consumidos pelo coletor exige nova prova. A chamada JNI de Java para C fica na AET-025. Revisar a decisão se:
 
-- a [AET-099](../../tasks/099-sincronizacao-e-codec.md) atribuir ao codec a diferença de pausa de GC, hoje de 1,7 a 1,9 vez a da mesma variante no emulador;
+- a [AET-102](../../tasks/102-sincronizacao-e-codec.md) atribuir ao codec a diferença de pausa de GC, hoje de 1,7 a 1,9 vez a da mesma variante no emulador;
 - uma ampliação exigir referências mais largas ou registrador reservado;
 - a rota provisionada for demonstrada com custo menor.
 

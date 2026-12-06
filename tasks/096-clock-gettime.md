@@ -1,7 +1,7 @@
-# AET-093 — Investigar e otimizar `clock_gettime` do convidado
+# AET-096 — Investigar e otimizar `clock_gettime` do convidado
 
 **Estado** — Planejada.  
-**Dependências** — [AET-019](019-syscall-direta.md), [AET-092](092-trace-configuravel.md).
+**Dependências** — [AET-019](019-syscall-direta.md), [AET-095](095-trace-configuravel.md).
 
 Tarefa técnica de desempenho e prioridade imediata da trilha. Nenhuma tarefa funcional depende dela. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
 
