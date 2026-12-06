@@ -114,3 +114,58 @@ em out/dist e a árvore f1ad748… do ART. O grafo confere b3f13f49….
 A exportação compara o inventário das pastas preexistentes antes e depois.
 Os nomes exatos dos checkpoints não foram consultados: o Drive não estava
 acessível nesta sessão. A célula 3 imprime e grava os caminhos escolhidos.
+
+Receita configurável (6 dez. 2026)
+colab/ unifica os perfis export (233 projetos, Bionic em fonte) e mainline
+(227 projetos, prebuilts/runtime). Os scripts Mainline da raiz saíram; seu
+histórico fica em 57eabd3 e eee8bf7. colab_export/ e colab_delta/ seguem
+congelados.
+Identidade dos insumos: build.env, profiles/<perfil>.env, gerador do
+manifesto, sources.lock e 000[0-9]-*.patch. Mesma convenção das receitas
+anteriores: SHA-256 da listagem sha256sum.
+  export    04bbade57ec919382be70b4a2fd79882dfc4e1827a572b01df0132374025056e
+  mainline  56de87d28c7390c9714d6aca79383ad527b5432b3d79b9411bdce1f9b9ed1b5d
+A versão da receita (scripts e aliases) e a configuração operacional ficam
+fora da identidade e entram em state/recipe.json, checkpoint.json e nos
+relatórios. Formato 2 = formato 1 + checkpoint.json, mesmo fluxo gzip.
+Aliases recalculados por colab/test_recipe.py a partir dos arquivos congelados
+e do histórico Git:
+  export:   27028454… same (colab_delta), b19f0c30… prefix (colab_export)
+  mainline: 0f945a09… same (eee8bf7), 610b3cbb… prefix (57eabd3),
+            b19f0c30… migrate, só sources (colab_export)
+build.env reproduz as constantes de colab_export/ e colab_delta/build-apex.sh.
+Sem opções, jobs 2, highmem 1, GOMAXPROCS 2, sync 2, gzip -1, janelas 2h e 90m.
+--auto com 8 vCPUs, 50 GiB e 48 GiB disponíveis (simulado): reserva 5 GiB,
+orçamento 43 GiB, jobs 8, highmem 4, GOMAXPROCS 8, sync 8, pigz se presente.
+--auto com 2 vCPUs e 12 GiB (simulado): 2, 1, 2, gzip.
+python3 colab/test_recipe.py: 26 testes, OK, macOS 27.0, Python 3.11.6,
+bash 3.2.57. Inclui dry-run sem efeitos no sistema de arquivos e workspaces
+simulados de colab_delta (same), do export (prefix) e de origem desconhecida
+(recusado).
+Não executado: caminho real em Linux (bash 5, GNU tar, flock, Drive). Sem
+bash 5 ou ferramentas GNU no Mac. A primeira execução real é a célula 7 do
+COLAB.md, depois de a restauração atual terminar com colab_delta/.
+Hipótese dependente de prova: mudar só -j, NINJA_HIGHMEM_NUM_JOBS e GOMAXPROCS
+não reconstrói saídas compatíveis. O relatório build-*.json medirá ações e
+saídas novas no .ninja_log.
+Baseline do M00 com a receita configurável: tests/verify.sh --android, exit 0.
+132/132 testes Rust, 26/26 da receita (29/29 com restore_check.py, repetida), 72/72 classificações esperadas,
+11/11 segurança, 61/72 equivalentes, 51/55 suportados. emulator-5584.
+
+Restauração no Colab com colab_delta/ (6 dez. 2026, relatado pelo usuário)
+Runtime: 8 vCPUs, 50 GiB de RAM. GNU tar 1.35, OverlayFS.
+restore-sources e restore-out: status 2, "Directory renamed before its status
+could be extracted". O tar não aplicou modo e mtime adiados dos diretórios
+cujo inode mudou. restore() parou no tar, sem git add -A no ART, sem remover o
+grafo do export e sem regravar inputs.sha256.
+Validações manuais relatadas: 235/235 projetos Git sem divergência, ART HEAD e
+árvore 0001-0003 esperados, APEX b86ebeae… igual, manifesto igual ao do
+checkpoint out, AAPT2 funcional, .ninja_log, deps e grafos presentes, 62 GiB de
+fontes e 8,9 GiB de out.
+Ainda não executado: reconciliação 6R do COLAB.md com colab/restore_check.py.
+Ela classifica cada linha dos logs da restauração e relê os dois checkpoints
+para conferir cada membro no disco (tipo, tamanho, modo, mtime em ns,
+symlinks, hardlinks). Reconstrói o índice do ART em cópia (árvore f1ad748…)
+antes do índice real e aplica só o status de diretório. Diferenças em .git e
+.repo são toleradas e relatadas. As demais impedem a finalização.
+restore_check.py: 3 testes com tar pax real (bsdtar) no Mac, 29/29 na receita.

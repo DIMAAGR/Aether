@@ -30,6 +30,7 @@ cargo fmt --check
 tests/fixtures/build-all.sh
 cargo clippy --locked --all-targets -- -D warnings
 python3 tests/differential/correctness.py
+python3 tests/fixtures/dex-probe/art_high_heap/colab/test_recipe.py
 
 if [ "${1:-}" = --android ]; then
     tests/differential/run.sh --hashes

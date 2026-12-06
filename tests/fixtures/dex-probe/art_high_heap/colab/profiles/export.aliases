@@ -1,0 +1,6 @@
+# Checkpoints de receitas anteriores aceitos por este perfil.
+# identidade relação tipos origem
+# same: mesmos insumos de build. prefix: série anterior, o grafo aplica o restante.
+# migrate: só fontes; rode `sync --local-only` antes do grafo.
+27028454ec12cdb849178f94e35e5187f7d57cf8a3ec1d56326f17806c3779ff same sources,out colab_delta
+b19f0c3052989cbe21dba95dfcbe25073048a31ad99eec6666bcb9566fc5f68a prefix sources,out colab_export
