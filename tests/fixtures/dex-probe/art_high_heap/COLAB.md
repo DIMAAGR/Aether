@@ -71,6 +71,8 @@ Cada etapa grava em `state/metrics/<etapa>-<UTC>.*`, e a cópia vai para `art-r1
 - `recipe.json` e `config.json`;
 - JSON final com status, tempo total, ações por fase do Ninja, saídas novas no `.ninja_log`, pico de `MemTotal − MemAvailable`, de swap e do cgroup, receita e configuração efetiva.
 
+As ações vêm do progresso do soong_ui, no formato `[ 39% 56/142 17m48s remaining] ação`. O total pode diminuir durante a mesma invocação do Ninja, quando ele descarta trabalho. Uma nova fase começa só quando o contador volta. Até a versão `ee12d98b…` da receita, o padrão não aceitava a estimativa de tempo. O relatório da build de 6 dez. 2026 registrou 3 ações, contra 80/80 no log, e o reprocessamento do log real resulta em 80.
+
 `sync`, `graph`, `build` e `audit` mantêm `state/<etapa>.log` e `state/<etapa>.resources.log` para `audit-apex.sh`, que continua inalterado. `save` e `restore` são etapas medidas próprias, e o tempo de compilação não inclui a cópia do checkpoint. Os checkpoints novos excluem `state/metrics`, que muda enquanto o tar lê. Cada checkpoint grava `complete` por último, depois de conferir o fluxo, os checksums e `checkpoint.json`.
 
 ## Preparação
@@ -508,7 +510,7 @@ PY
 
 ##### 6R.4. Finalizar a restauração interrompida
 
-A célula executa só os passos que `restore()` não alcançou e os confere antes de gravar. O índice do ART é primeiro reconstruído em uma cópia e precisa produzir a árvore `f1ad748…`, com 0001 a 0003, sem arquivos não rastreados. Só então o índice real é atualizado, com o original preservado. O grafo validado sem o 0004 é guardado e removido. O status adiado dos diretórios é aplicado na ordem da extração, fontes e depois `out`. Ao final, a comparação só pode relatar metadados Git tolerados.
+A célula executa só os passos que `restore()` não alcançou e os confere antes de gravar. O índice do ART é primeiro reconstruído em uma cópia e precisa produzir a árvore `f1ad748…`, com 0001 a 0003, sem arquivos não rastreados. Só então o índice real é atualizado, com o original preservado. O grafo validado sem o 0004 é guardado e removido. O status adiado dos diretórios é aplicado na ordem da extração, fontes e depois `out`. Ao final, a comparação só pode relatar metadados Git tolerados. O checkpoint `out` também contém `state/graph.sha256`. A comparação final o exclui nominalmente, porque a própria célula o retirou, e exige a cópia idêntica em `restore-incident/graph.sha256.removed`. A versão anterior desta célula removia o arquivo e depois o comparava, o que produzia `ausente` como diferença fatal artificial.
 
 ```bash
 %%bash
@@ -541,14 +543,20 @@ rm -f "$trial"
 git -C art add -A
 [[ $(git -C art write-tree) == "$expected" ]]
 git -C art diff --quiet
+graph_skip=()
 if [[ -e $root/state/graph.sha256 ]]; then
     cp -p "$root/state/graph.sha256" "$incident/graph.sha256.removed"
+    cmp "$root/state/graph.sha256" "$incident/graph.sha256.removed"
     rm "$root/state/graph.sha256"
+fi
+if [[ -e $incident/graph.sha256.removed ]]; then
+    # Retirado acima e preservado como evidência; ausente de propósito.
+    graph_skip=(--skip state/graph.sha256)
 fi
 python3 "$check_tool" apply-dirs --root "$root" --manifest "$check/sources.manifest.jsonl" \
     --skip aosp/art --skip state | tee "$incident/apply-dirs.jsonl"
 python3 "$check_tool" apply-dirs --root "$root" --manifest "$check/out.manifest.jsonl" | tee -a "$incident/apply-dirs.jsonl"
-python3 "$check_tool" compare --root "$root" --manifest "$check/out.manifest.jsonl" \
+python3 "$check_tool" compare --root "$root" --manifest "$check/out.manifest.jsonl" "${graph_skip[@]}" \
     --report "$incident/compare-out-after.json" > /dev/null
 python3 "$check_tool" compare --root "$root" --manifest "$check/sources.manifest.jsonl" \
     --skip aosp/art --skip state --report "$incident/compare-sources-after.json" > /dev/null

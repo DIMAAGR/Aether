@@ -12,6 +12,8 @@ import sys
 import time
 from pathlib import Path
 
+PROGRESS = re.compile(r"^\[\s*\d+% (\d+)/(\d+)(?: [^\]]*)?\] ?(.*)")
+
 
 def ninja_logs(out):
     out = Path(out)
@@ -49,16 +51,18 @@ def summarize(log, start, end, ninja_before, out, samples):
     soong = [m.group(0) for _, text in lines for m in [re.search(
         r"#### (build completed successfully|failed to build some targets).*####", text)] if m]
 
-    # Progresso do soong_ui. Cada fase reinicia o contador.
+    # Progresso do soong_ui: `[ 39% 56/142 17m48s remaining] ação`. O total
+    # muda enquanto o Ninja descarta trabalho, mas o contador só reinicia numa
+    # nova invocação. Uma fase termina quando o contador volta.
     phases, actions = [], []
     for _, text in lines:
-        m = re.match(r"^\[\s*\d+% (\d+)/(\d+)\] ?(.*)", text)
+        m = PROGRESS.match(text)
         if not m:
             continue
         done, total = int(m.group(1)), int(m.group(2))
-        if not phases or total != phases[-1]["total"] or done < phases[-1]["last"]:
+        if not phases or done <= phases[-1]["last"]:
             phases.append({"total": total, "last": done})
-        phases[-1]["last"] = done
+        phases[-1].update(total=total, last=done)
         actions.append(m.group(3))
 
     before = {}

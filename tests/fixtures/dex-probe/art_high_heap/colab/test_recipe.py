@@ -431,6 +431,29 @@ class Metrics(unittest.TestCase):
             self.assertEqual(summary["memoria"]["pico_cgroup_current_bytes"], 2048)
             self.assertEqual(len(summary["soong"]), 1)
 
+    def test_progress_with_eta_and_shrinking_total(self):
+        # Trechos do log da build incremental de 6 dez. 2026, Ninja 80/80.
+        lines = ["[ 33% 1/3] initializing packaging system ...",
+                 "[100% 3/3] writing packaging rules ...",
+                 "Starting ninja...",
+                 "[  0% 4/3868 19m48s remaining] compile out/host/flags.a",
+                 "[  0% 20/3323 19m47s remaining] compile out/host/pathtools.a",
+                 "[ 39% 56/142 17m48s remaining] //art/runtime:libart generate toc libart.so [apex31]",
+                 "[ 71% 57/80 17m45s remaining] //art/build/apex:com.android.art apex [common]",
+                 "[100% 80/80 17m35s remaining] Dist: out/dist/com.android.art_using.txt",
+                 "[  50% 1/2] nova invocação", "[100% 2/2] fim"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stamped, before, samples = tmp / "run.log", tmp / "before.tsv", tmp / "memory.tsv"
+            stamped.write_text("".join(f"{i}\t{line}\n" for i, line in enumerate(lines)))
+            before.write_text("")
+            samples.write_text("")
+            actions, summary = metrics.summarize(stamped, 0, 10, before, tmp / "out", samples)
+        self.assertEqual(summary["fases_ninja"], [{"total": 80, "last": 80}, {"total": 2, "last": 2}])
+        self.assertEqual(summary["acoes_ninja_executadas"], 82)
+        self.assertEqual(actions[4], "//art/runtime:libart generate toc libart.so [apex31]")
+        self.assertEqual(len(actions), 9)
+
 
 class RestoreCheck(unittest.TestCase):
     """Extração por um tar real, com o status de diretório perdido simulado."""
