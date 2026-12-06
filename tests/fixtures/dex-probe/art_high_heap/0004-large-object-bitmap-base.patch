@@ -1,0 +1,34 @@
+diff --git a/runtime/gc/space/space.cc b/runtime/gc/space/space.cc
+--- a/runtime/gc/space/space.cc
++++ b/runtime/gc/space/space.cc
+@@ -18,6 +18,7 @@
+
+ #include <android-base/logging.h>
+
++#include "base/aether_heap_reference.h"
+ #include "base/macros.h"
+ #include "gc/accounting/heap_bitmap.h"
+ #include "gc/accounting/space_bitmap-inl.h"
+@@ -79,11 +80,19 @@
+ DiscontinuousSpace::DiscontinuousSpace(const std::string& name,
+                                        GcRetentionPolicy gc_retention_policy) :
+     Space(name, gc_retention_policy) {
+-  // TODO: Fix this if we ever support objects not in the low 32 bit.
++#if ART_AETHER_HIGH_HEAP_ENABLED
++  // Bitmap consumers use native addresses within the arena reserved by MemMap::Init.
++  CHECK_NE(gAetherHeapBase, 0u);
++  auto* heap_begin = reinterpret_cast<uint8_t*>(gAetherHeapBase);
++  const size_t capacity = kAetherHeapSpan;
++#else
++  // The original runtime stores managed objects in the low 32 bits.
++  uint8_t* heap_begin = nullptr;
+   const size_t capacity = static_cast<size_t>(std::numeric_limits<uint32_t>::max());
+-  live_bitmap_ = accounting::LargeObjectBitmap::Create("large live objects", nullptr, capacity);
++#endif
++  live_bitmap_ = accounting::LargeObjectBitmap::Create("large live objects", heap_begin, capacity);
+   CHECK(live_bitmap_.IsValid());
+-  mark_bitmap_ = accounting::LargeObjectBitmap::Create("large marked objects", nullptr, capacity);
++  mark_bitmap_ = accounting::LargeObjectBitmap::Create("large marked objects", heap_begin, capacity);
+   CHECK(mark_bitmap_.IsValid());
+ }
+

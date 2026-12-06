@@ -99,7 +99,13 @@ pub(crate) unsafe fn publish_fixed_code(
             None,
             &Plan::resolve(Strategy::PRODUCTION)?,
         )?;
-        add_svc(&payload, text, &mut code, tail, None)?;
+        let thread_sites =
+            if hash == "1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5" {
+                Some([0x81098 - offset, 0x810c4 - offset])
+            } else {
+                None
+            };
+        add_svc(&payload, text, &mut code, tail, None, thread_sites)?;
         super::x18::patch(&payload, &mut code, tail, offset, x18)?;
         aux.load(0..capacity, 0, &code.stubs, Protection::ReadExecute)?;
         payload = code.file;
@@ -117,6 +123,13 @@ fn x18_sites(hash: &str) -> &'static [(usize, u32)] {
         "1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5" => super::x18::LIBC_X18,
         "a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e" => {
             &[(0x810fd4, 0xa9094c12)]
+        }
+        "ed263281cf9b0aad51e6d974aa15bfc2cbb9fce08e9e87d2def02a5e21b55a69" => {
+            &[(0x7f2684, 0xa9094c12)]
+        }
+        // Mesmo sítio com o 0004: o construtor do LOS cresceu e deslocou o texto em 0x100.
+        "77b129f6262e42d0ff567f81fd32cb1bb9ce8971058d8a15f3bfbb6e27ed83ba" => {
+            &[(0x7f2784, 0xa9094c12)]
         }
         "9117a6d788900dba55f5ad5a87c16da0a11da58e27d20522f7dce248c3c62099"
         | "c048d3970cf411bd1fb53b3f8032711f766689400052b581e32e841766ad749a" => {

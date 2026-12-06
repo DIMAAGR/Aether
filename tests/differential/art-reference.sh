@@ -17,8 +17,8 @@ bootclasspath="$bootclasspath:/apex/com.android.i18n/javalib/core-icu4j.jar"
 
 case "$#:${1:-}" in
     0:) selected="return throw" ;;
-    1:return|1:throw|1:memory|1:references|1:clock) selected=$1 ;;
-    *) echo "uso: $0 [return|throw|memory|references|clock]" >&2; exit 2 ;;
+    1:return|1:throw|1:memory|1:references|1:barriers|1:clock) selected=$1 ;;
+    *) echo "uso: $0 [return|throw|memory|references|barriers|clock]" >&2; exit 2 ;;
 esac
 
 "$here/reference.sh" check
@@ -48,10 +48,11 @@ check_hash "$fixture/public.libraries.txt" "$guest/art-root/etc/public.libraries
 adb shell "test ! -e '$guest/arm64/no-boot.art'"
 
 dalvikvm=/apex/com.android.art/bin/dalvikvm64
-if [ "$selected" = memory ] || [ "$selected" = references ]; then
+if [ "$selected" = memory ] || [ "$selected" = references ] || [ "$selected" = barriers ]; then
     case "$selected" in
         memory) class=ArtMemoryProbe; source="$fixture/$class.java" ;;
         references) class=HighHeapDexProbe; source="$fixture/art_high_heap/$class.java" ;;
+        barriers) class=HighHeapBarrierProbe; source="$fixture/art_high_heap/$class.java" ;;
     esac
     work=$(mktemp -d "${TMPDIR:-/tmp}/aether-art-probe.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT HUP INT TERM
@@ -60,6 +61,7 @@ if [ "$selected" = memory ] || [ "$selected" = references ]; then
     dex="$guest/m03-$selected.dex"
     adb push "$work/classes.dex" "$dex"
     check_hash "$work/classes.dex" "$dex"
+    cp "$work/classes.dex" "$output/$selected.dex"
     adb shell "sha256sum '$dalvikvm' /apex/com.android.art/lib64/libart.so '$dex'" \
         > "$output/$selected.sha256"
     head -2 "$output/$selected.sha256" | while read -r digest path; do
@@ -73,6 +75,13 @@ if [ "$selected" = memory ] || [ "$selected" = references ]; then
         printf '%s\n' 'heap dex: null, fields, arrays, primitives, CAS, roots = 42' |
             cmp - "$output/references.stdout"
         cat "$output/references.stdout"
+        exit 0
+    fi
+    if [ "$selected" = barriers ]; then
+        test "$(grep -c 'Explicit concurrent mark compact GC freed' "$output/barriers.stderr")" -eq 5
+        printf '%s\n' 'heap barriers: statics, fields, arrays, arraycopy, CAS, weak, 5 GCs = 883942959064647' |
+            cmp - "$output/barriers.stdout"
+        cat "$output/barriers.stdout"
         exit 0
     fi
     python3 - "$output/memory.stdout" <<'PY'

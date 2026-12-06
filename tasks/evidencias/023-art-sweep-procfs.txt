@@ -1,0 +1,84 @@
+AET-023 · Origem do índice inválido no bitmap e contabilidade ProcFS · 5 dez. 2026
+Apple M3 · macOS 27.0 (26A428) · páginas de 16 KiB · NDK r28c
+Android de referência: sdk_gphone16k_arm64, Android 15 AE3A.240806.043, 16 KiB
+APEX original do Colab: b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943
+libart.so: ed263281cf9b0aad51e6d974aa15bfc2cbb9fce08e9e87d2def02a5e21b55a69
+libartbase.so: 4bc3be40f731bc9c966190da8fc55b5e1db3815028716e29b898d5a11e6f5e16
+
+SweepWalk no ELF auditado. Endereços de uma execução com ASLR.
+Dois breakpoints de hardware, sem escrever instruções ou estruturas do ART.
+O primeiro caso, zygote / non moving space, entrou em libart +0x5ff114.
+  Arena gAetherHeapBase: 0x7b00000000
+  Varrido RW: [0x7b00004000, 0x7b00008000)
+  Heap coberto pelo bitmap: [0x7b00004000, 0x7b04004000)
+  Backing vivo: [0x109aa0000, 0x109ba0000) RW
+  Backing de marcação: 0x109ba0000
+  Alinhamento 8 bytes. Índice final observado: 31, dentro de 131072 palavras.
+
+O segundo caso, free list large object space, entrou em libart +0x5fe764.
+  Varrido: [0x7b24004000, 0x7b34004000), offsets [0x24004000, 0x34004000)
+  Regiões efetivas RW: [0x7b24004000, 0x7b2c004000), [0x7b2c004000, 0x7b34004000)
+  Heap coberto pelos bitmaps vivo e de marcação: [0, 0xffffffff)
+  Backing vivo: [0x1062e8000, 0x106308000) RW
+  Backing de marcação: 0x106308000
+  Alinhamento: 4096 bytes (kMinPageSize da representação do bitmap)
+  Tamanho dos bitmaps: 0x20000 bytes ou 16384 palavras de 64 bits cada.
+  Índice observado: (0x7b34004000 - 0 - 1) / (4096 * 64) = 2018560.
+  Índice com a base da arena: (0x7b34004000 - 0x7b00000000 - 1) / (4096 * 64) = 3328.
+  O ART emitiu exatamente end=2018560, capacidade=16384 após continuar.
+
+O objeto referido por 0x24004000 seria reconstruído como 0x7b24004000.
+Esta é a conversão do endereço inicial observado, sem atribuir uma célula
+individual de referência ao endereço. A fixture isolada exercita o codec
+com referências efetivas. O bitmap recebe o endereço nativo já expandido.
+A base do backing do bitmap é independente da origem dos endereços cobertos.
+
+Causa: o patch de arena transportou o LargeObjectSpace para endereços nativos
+altos. DiscontinuousSpace ainda criava seus dois bitmaps com heap_begin=0,
+herdado do ART de heap baixo. Os endereços varridos estavam dentro da arena
+e com proteção efetiva RW. A falha decorre da origem do bitmap no ART.
+
+ProcFS
+7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448  procfs-memory-probe
+Mesmo PIE, status 0 em ambos os ambientes. Reserva anônima de 8 MiB, escrita
+de um byte por página, leitura parcial, rewind, FIONREAD em descritor virtual
+e liberação. A fixture também valida ENOTSOCK ao consultar SO_DOMAIN do
+descritor de arquivo e o formato de CLOCK_BOOTTIME. O diferencial exige crescimento observado de pelo menos
+6 MiB de RSS anônimo, RSS agregado e Private_Dirty e queda correspondente
+de RSS agregado e Private_Dirty depois de munmap.
+A fixture anterior continua com o ELF e os resultados originais.
+O teste local suja também uma página alheia à sessão e comprova que ela
+permanece fora da contabilidade.
+
+APEX original com ProcFS atualizado
+DexProbe return: status 0, dex: 42 e exception: NumberFormatException.
+DexProbe throw: status 1, IllegalStateException em DexProbe.java:15.
+ArtMemoryProbe: leu status e smaps_rollup e imprimiu a fase before.
+VmSize 15402496 KiB · VmRSS 13360 KiB · RssAnon 8544 KiB
+VmHWM amostrado 13360 KiB · Private_Dirty 7232 KiB · heap Java 899256 bytes
+Pss indisponível na presença de páginas exteriores ao backing interno.
+Ao alocar o array grande, HeapBitmap::Set rejeitou 0x732400c000 por
+HasAddress (heap_bitmap-inl.h:78). É outro consumidor do mesmo bitmap
+com origem zero. As fases live e after-gc ainda dependem da nova APEX.
+
+Logs integrais em target/differential/art/{high-heap-apex,procfs,procfs-memory}/.
+
+Validação isolada do patch 0004, sem produzir outra APEX
+956f8409fd1edc91badf4f6580218727ef52bfa5dcbc703257dc7e21f60b85cc  0004-large-object-bitmap-base.patch
+44ce393253a17911e548b4f4c0f96836f07227b4fa5a375241bb9b532063d120  art-bitmap-probe
+O objeto ARM64 recompilado de space.cc carrega gAetherHeapBase e passa o
+mesmo X1 com essa base e X2=0x100000000 às duas criações do bitmap<4096>.
+O novo ELF de prova usa ComputeBitmapSize, OffsetToIndex e IndexToOffset
+do ART real, com alocação e codec da arena pinada. Confirmou o tamanho
+antigo e novo de 128 KiB, ida e volta de referências e índices válidos
+no início, no intervalo observado e junto à última página utilizável.
+Android de referência, status 0:
+ART LOS bitmap: base alta, offsets reversíveis e 16384 palavras
+O ELF da fixture antiga de referências permaneceu fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de
+e retornou 42 no Android e no Aether. A captura reproduzível em uma segunda
+base, 0x7300000000, mediu índice inválido 1887488 e o mesmo índice correto
+3328. O ART original foi deixado continuar até o diagnóstico de bounds.
+
+Atualização de 6 dez. 2026: a prova art-bitmap-probe acima, executada só no
+Android, foi substituída por uma versão com SpaceBitmap e MemMap reais,
+executada com o mesmo ELF no Android e no Aether. Ver 023-bitmap-consumidores.txt.

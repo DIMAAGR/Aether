@@ -1,0 +1,127 @@
+{
+  "apex_sha256": "d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d",
+  "launcher_sha256": "25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47",
+  "libart_variante_sha256": "77b129f6262e42d0ff567f81fd32cb1bb9ce8971058d8a15f3bfbb6e27ed83ba",
+  "libart_referencia_sha256": "a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e",
+  "dex_sha256": {
+    "references": "44335fe9322643e5d9a3549e498a63df3e2a2dae75f8dae24b84091acc832705",
+    "barriers": "5ac3a85412034fa1e48c82beabfbe2e66f79891f97846e28e9e31f1f09f777ad",
+    "memory": "0bbe741d5543dd811f0392fe1f0601ead5b1f3ac7a17d036ca2b9063a149d098"
+  },
+  "perfil_macos": "loader padrão, W^X, sem MAP_JIT, -Xgc:SS -Xint -Xusejit:false, sem imagem",
+  "casos": {
+    "return": {
+      "android": {
+        "status": 0,
+        "coletor": "CMC",
+        "libart": "a5012fc6…",
+        "stdout": [
+          "dex: 42",
+          "exception: NumberFormatException"
+        ],
+        "coletas_explicitas": 0
+      },
+      "macos": {
+        "status": 0,
+        "coletor": "SS",
+        "libart": "77b129f6…",
+        "stdout": [
+          "dex: 42",
+          "exception: NumberFormatException"
+        ],
+        "coletas_explicitas": 0
+      },
+      "classificacao": "equivalente"
+    },
+    "throw": {
+      "android": {
+        "status": 1,
+        "coletor": "CMC",
+        "libart": "a5012fc6…",
+        "stdout": [],
+        "coletas_explicitas": 0
+      },
+      "macos": {
+        "status": 1,
+        "coletor": "SS",
+        "libart": "77b129f6…",
+        "stdout": [],
+        "coletas_explicitas": 0
+      },
+      "classificacao": "equivalente"
+    },
+    "references": {
+      "android": {
+        "status": 0,
+        "coletor": "CMC",
+        "libart": "a5012fc6…",
+        "stdout": [
+          "heap dex: null, fields, arrays, primitives, CAS, roots = 42"
+        ],
+        "coletas_explicitas": 1
+      },
+      "macos": {
+        "status": 0,
+        "coletor": "SS",
+        "libart": "77b129f6…",
+        "stdout": [
+          "heap dex: null, fields, arrays, primitives, CAS, roots = 42"
+        ],
+        "coletas_explicitas": 1,
+        "verificacao_heap": {
+          "status": 0,
+          "opcao": "-Xgc:SS,preverify,postverify"
+        }
+      },
+      "classificacao": "equivalente"
+    },
+    "barriers": {
+      "android": {
+        "status": 0,
+        "coletor": "CMC",
+        "libart": "a5012fc6…",
+        "stdout": [
+          "heap barriers: statics, fields, arrays, arraycopy, CAS, weak, 5 GCs = 883942959064647"
+        ],
+        "coletas_explicitas": 5
+      },
+      "macos": {
+        "status": 0,
+        "coletor": "SS",
+        "libart": "77b129f6…",
+        "stdout": [
+          "heap barriers: statics, fields, arrays, arraycopy, CAS, weak, 5 GCs = 883942959064647"
+        ],
+        "coletas_explicitas": 5,
+        "verificacao_heap": {
+          "status": 0,
+          "opcao": "-Xgc:SS,preverify,postverify"
+        }
+      },
+      "classificacao": "equivalente"
+    },
+    "memory": {
+      "android": {
+        "status": 0,
+        "coletor": "CMC",
+        "libart": "a5012fc6…",
+        "stdout": "fases before, live, after-gc",
+        "coletas_explicitas": 1
+      },
+      "macos": {
+        "status": 0,
+        "coletor": "SS",
+        "libart": "77b129f6…",
+        "stdout": "fases before, live, after-gc",
+        "coletas_explicitas": 1,
+        "verificacao_heap": {
+          "status": 0,
+          "opcao": "-Xgc:SS,preverify,postverify"
+        }
+      },
+      "recuperacao": "64 MiB no LOS liberados pela coleta explícita nos dois ambientes",
+      "classificacao": "equivalente"
+    }
+  },
+  "medicao": "tasks/evidencias/023-apex-0004-resumo.tsv"
+}

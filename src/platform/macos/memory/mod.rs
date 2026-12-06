@@ -13,6 +13,7 @@ pub(crate) mod anonymous;
 pub(crate) mod copy;
 pub(crate) mod file;
 mod regions;
+pub(crate) mod residency;
 
 /// Proteções que a plataforma aceita aplicar. Não existe `RWX`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +63,11 @@ impl std::fmt::Display for ObservedProtection {
 pub struct Region {
     pub range: Range<usize>,
     pub protection: ObservedProtection,
+}
+
+/// Proteções efetivas no intervalo fornecido, relativas ao seu início.
+pub(crate) fn protections(range: Range<usize>) -> io::Result<Vec<Region>> {
+    regions::query(range.start, range.len())
 }
 
 /// Tamanho de página do host em bytes.

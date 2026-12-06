@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod descriptors;
 mod memory;
+mod procfs;
 mod runtime;
 mod signals;
 mod sockets;
@@ -23,14 +24,14 @@ const SET_TID_ADDRESS: u64 = 96;
 /// # Safety
 /// O dono mantém cada página válida e exclusiva pelo restante da sessão
 /// descartável. O controle de proteção dessas páginas passa a AddressSpace.
-pub(crate) unsafe fn publish_image(pages: Vec<ImagePage>) -> Result<(), Pending> {
-    SPACE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .publish_image(pages)
+pub(crate) unsafe fn publish_image(pages: Vec<ImagePage>, sp: usize) -> Result<(), Pending> {
+    let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    space.publish_image(pages)?;
+    space.set_initial_sp(sp)
 }
 
 const GETPID: u64 = 172;
+const GUEST_UID: u32 = 2000;
 const GETTID: u64 = 178;
 
 /// Syscall fora do contrato atendido. O worker para sem executá-la.
@@ -76,6 +77,10 @@ pub(crate) fn prepare_signals() {
 
 pub(crate) fn set_guest_name(path: &str) {
     runtime::set_name(path.rsplit('/').next().unwrap_or(path).as_bytes());
+}
+
+pub(crate) fn set_guest_cwd(path: &str) -> Result<(), Pending> {
+    runtime::set_cwd(path)
 }
 
 pub(crate) fn check_art_address_space() {
@@ -170,10 +175,11 @@ fn with_path(
 
 fn openat(args: [u64; 6]) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
-        FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .open(name, args[2] as u32)
+        let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        match procfs::Node::at(name) {
+            Some(node) => files.open_proc(node, args[2] as u32),
+            None => files.open(name, args[2] as u32),
+        }
     })
 }
 
@@ -185,6 +191,7 @@ fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
         let exists = name == b"/dev/urandom"
+            || procfs::Node::at(name).is_some()
             || FILES
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -273,6 +280,8 @@ fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
         0 => process::Clock::Realtime,
         1 | 6 => process::Clock::Monotonic,
         2 => process::Clock::ProcessCpuTime,
+        3 => process::Clock::ThreadCpuTime,
+        7 => process::Clock::BootTime,
         _ => return Err(Pending("clock_gettime fora dos relógios do perfil")),
     };
     let address = address as usize;
@@ -325,7 +334,13 @@ fn gettimeofday(args: [u64; 6]) -> Result<i64, Pending> {
 }
 
 fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
-    let file = FILES.lock().unwrap_or_else(|e| e.into_inner()).resolve(fd);
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(node) = files.proc_node(fd) {
+        drop(files);
+        return write_stat_bytes(&node.metadata(), address);
+    }
+    let file = files.resolve(fd);
+    drop(files);
     let Some(file) = file else { return Ok(-9) };
     write_stat(&file, address)
 }
@@ -372,6 +387,9 @@ fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
         if name.is_empty() && flags & 0x1000 != 0 {
             return fstat(args[0] as i32, args[2] as usize);
         }
+        if let Some(node) = procfs::Node::at(name) {
+            return write_stat_bytes(&node.metadata(), args[2] as usize);
+        }
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         if flags & 0x100 != 0 && files.link(name).is_some() {
             return Err(Pending("metadados do próprio link fora do perfil"));
@@ -391,7 +409,13 @@ fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let Some(link) = files.link(name) else {
-            return Ok(if files.has_path(name) { -22 } else { -2 });
+            return Ok(
+                if files.has_path(name) || procfs::Node::at(name).is_some() {
+                    -22
+                } else {
+                    -2
+                },
+            );
         };
         let link = link[..link.len().min(len as usize)].to_vec();
         drop(files);
@@ -413,7 +437,6 @@ fn write_stat(file: &std::fs::File, address: usize) -> Result<i64, Pending> {
     let stat = file
         .metadata()
         .map_err(|_| Pending("metadados do arquivo indisponíveis"))?;
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut result = [0u8; 128];
     // ABI asm-generic stat de 64 bits. Campos e padding são serializados
     // explicitamente. A identidade vem do mesmo arquivo aberto usado em mmap.
@@ -448,12 +471,35 @@ fn write_stat(file: &std::fs::File, address: usize) -> Result<i64, Pending> {
     ] {
         result[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
+    write_stat_bytes(&result, address)
+}
+
+fn write_stat_bytes(result: &[u8; 128], address: usize) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, result.len(), true)? {
         return Ok(-14);
     }
     // SAFETY: o destino é uma faixa RW do convidado e permanece mapeado
     // sob o lock até a conclusão da cópia Mach.
-    Ok(if unsafe { copy::write(address, &result) } {
+    Ok(if unsafe { copy::write(address, result) } {
+        0
+    } else {
+        -14
+    })
+}
+
+fn available(fd: i32, address: usize) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let value = match files.available(fd)? {
+        Ok(value) => value.to_le_bytes(),
+        Err(errno) => return Ok(errno),
+    };
+    if !space.accessible(address, value.len(), true)? {
+        return Ok(-14);
+    }
+    // SAFETY: escrita na faixa RW de quatro bytes enquanto SPACE mantém a posse.
+    Ok(if unsafe { copy::write(address, &value) } {
         0
     } else {
         -14
@@ -468,9 +514,9 @@ fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     if len > 1024 * 1024 {
         return Err(Pending("leitura acima do limite do perfil"));
     }
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    if files.resolve_io(fd as i32).is_none() {
+    if !files.readable(fd as i32) {
         return Ok(-9);
     }
     if len == 0 {
@@ -479,6 +525,7 @@ fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     if !space.accessible(at as usize, len as usize, true)? {
         return Ok(-14);
     }
+    files.materialize(fd as i32, |node| node.render(&mut space))?;
     let mut bytes = vec![0; len as usize];
     files.read(
         fd as i32,
@@ -503,18 +550,43 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         SET_TID_ADDRESS => threads::set_tid_address(args[0] as usize),
         GETPID => Ok(i64::from(process::pid())),
         GETTID => threads::tid(),
+        29 if args[1] == 0x541b => available(args[0] as i32, args[2] as usize), // FIONREAD
+        17 => runtime::getcwd(args[0] as usize, args[1]),
         98 => threads::futex(args),
         113 => clock_gettime(args),
+        131 => signals::tgkill(args),
         132 => signals::sigaltstack(args),
         134 => signals::sigaction(args),
         135 => signals::sigprocmask(args),
+        137 => signals::sigtimedwait(args),
+        141 if args[0] == 0 && (args[1] == 0 || args[1] as i64 == threads::tid()?) => {
+            let nice = process::process_nice()
+                .map_err(|_| Pending("prioridade do worker indisponível"))?;
+            Ok(i64::from(20 - nice.clamp(-20, 19)))
+        }
+        140 if args[0] == 0 && (args[1] == 0 || args[1] as i64 == threads::tid()?) => {
+            // Darwin nice tem escopo de processo. Não mudamos a prioridade das
+            // outras threads para atender ao pedido Linux de uma única thread.
+            Ok(-13)
+        }
+
         120 => scheduler(args[0] as i32),
         123 => affinity(args),
+        124 => {
+            std::thread::yield_now();
+            Ok(0)
+        }
         278 => getrandom(args),
-        25 => FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .fcntl(args[0] as i32, args[1] as u32),
+        25 => {
+            let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let fd = args[0] as i32;
+            let cmd = args[1] as u32;
+            if cmd == 2 {
+                Ok(files.set_fd_flags(fd, args[2]))
+            } else {
+                files.fcntl(fd, cmd)
+            }
+        }
         44 => fstatfs(args[0] as i32, args[1] as usize),
         43 => statfs(args[0] as usize, args[1] as usize),
         48 => faccessat(args),
@@ -554,14 +626,17 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         // O perfil limita a execução pelo Gate In e não implementa execve.
         PRCTL if args[0] == 39 => Ok(0),
         PRCTL if matches!(args[0], 15 | 16) => runtime::thread_name(args),
-        PRCTL if args[0] == 56 => Ok(0), // Tagged addresses estão desativados.
+        PRCTL if args[0] == 54 => Ok(-22), // PAC do Linux não é disponibilizado ao convidado.
+        PRCTL if args[0] == 56 => Ok(0),   // Tagged addresses estão desativados.
         160 => runtime::uname(args[0] as usize),
+        163 => runtime::getrlimit(args[0], args[1] as usize),
         282 => Ok(-38), // O backend não fornece userfaultfd.
         // O perfil não aceita endereços etiquetados cruzando a fronteira.
         PRCTL if args[0] == 55 => Ok(-22),
         169 => gettimeofday(args),
-        174 => Ok(2000), // Credencial virtual do perfil shell Android de referência.
+        174 => Ok(i64::from(GUEST_UID)), // Credencial virtual do perfil shell Android de referência.
         198 => sockets::create(args),
+        209 => sockets::get_option(args),
         PRCTL => memory(AddressSpace::name),
         _ => Err(Pending("syscall fora do contrato")),
     }
@@ -602,6 +677,23 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
         Err(Pending(why)) => {
             eprintln!("linux: syscall pendente nr={nr} args={args:x?}: {why}");
             process::exit_worker(3)
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aether_linux_clone(regs: *const [u64; 9], resume: usize) -> i64 {
+    // SAFETY: cópia íntegra dos registradores feita pelo gate Bionic em RX.
+    match threads::clone_bionic(unsafe { &*regs }, resume) {
+        Ok(tid) => {
+            if trace_enabled() {
+                eprintln!("linux: clone retorno={tid}");
+            }
+            tid
+        }
+        Err(Pending(why)) => {
+            eprintln!("linux: syscall pendente nr=220: {why}");
+            process::exit_worker(3);
         }
     }
 }

@@ -1,0 +1,179 @@
+AET-023 · Export Colab no loader padrão · 5 dez. 2026
+Apple M3 · macOS 27.0 (26A428) · páginas de 16 KiB · Rust 1.100.1 · NDK r28c
+Build de teste --release --no-default-features. Bionic e namespaces da referência.
+
+Export e verificações
+b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943  com.android.art.apex
+b56284d6527c9091d4489e932f8d2cbfe91954baf56caa0d0754ff07e9246fa6  manifest.resolved.xml
+abfe5aeed2d09776b76b3ddff3034c99cd66a23de0212c35e75ea59e8bb42a44  selection.xml
+83b1b9dfdf195ef6a9d3f6aae26b43dd7227edd1a71a2ae9d89f92b4a91e2042  elf-audit.tar.gz
+378094a563151e12e43e085de0f910269f865e0762b7c357663e8bc5a5dbe314  Aether-ART-HighHeap.zip
+52558cc755ba3f8810a083df2a8e1bcfc8cfa0f947fcfef7e333042465ac2010  apex_payload.img
+APEX versionCode 352090000, certificado SHA-256 0dda096be3af77ee9e6b403c2e49ea5c409d5b2aa6ab5c41e32ee4049d448110
+apksigner 36.1.0 verificou assinatura v3. Certificado igual ao com.android.art.x509.pem do ART pinado.
+AVB SHA256_RSA4096 e hashtree verificadas pelo avbtool 1.3.0 (external/avb 25a14f7e3e6493a7f1a42aa9f78209d4dbe848e9).
+apex_pubkey idêntico ao com.android.art.avbpubkey do ART pinado.
+Manifestos apex_manifest.pb interno e externo idênticos.
+Projetos resolvidos: 233. Payload: 87 arquivos, dois aliases.
+ELF: 41 ARM64, 31 ARM32. Todos os ARM64 conferidos localmente com llvm-readelf.
+40 ARM64 com p_align 0x4000, libart.so com 0x200000. Nenhum PT_LOAD ARM64 W+X.
+Insumos reportados pelo Colab (os três scripts assinalados divergem do checkout local)
+00c34dc8f2f3782b33da3bc0d43698415753c7916890fed6c36d0e7fcbfcb405  colab.sh  [divergente]
+ca352b37edfb15bb7a6a8a0d48926983deddec106ed8c26e42eb2ff94302ea27  colab.sh [local]
+551b4c112ffecc03a9653761fb5e8c89f32fa51435a36ae075ba58ac1d16ddd6  build-apex.sh  [divergente]
+474b9c0b3562c60931c370556ad766f608a4dde6bd53bba500bd4b0ff1586738  build-apex.sh [local]
+60ccf66f6fd75cbb9843bdb9d7f39f678eb9e5adcda36d250b356319709c24f2  mainline-manifest.py  [divergente]
+1979e595b67d2d22c835e870259890c2695aa58b0c7374e2eab4a996a41c47eb  mainline-manifest.py [local]
+1f81c725832069600b806f1953a21f5df9c4ce1c471309c90370f0ea03fc1741  audit-apex.sh
+9d56bbb9e8f284b57fa6268251fe9fc7c898a727e0c4d71b4986846494b58735  sources.lock
+a3c5525d86fea0819953a2dc9fc5d5c057aef4d56ea8b0d09ed6835c2d22a98f  0001-reference-layout.patch
+a570d93984a088098ff543b900714bc1aa054ff5c6df65c1e0a173b31bbf2b82  0002-owned-arena.patch
+b81c786d9f3fa927785865f8dad5dfc13befac9cfc10f965ce2e532913df6470  0003-interpreted-profile.patch
+
+Diferenças efetivas no snapshot Aether
+javalib/core-libart.jar
+  Android 017aae7e18a501836b11bbb663bd3d4d26f2686820ea3309197998b1c09b35d7
+  APEX    43ccd4e29eb1b8f88145ecbb714026b6548f2bdf462bf1c74c66e4725a6b2fed
+lib64/libart.so
+  Android a5012fc665ac8aaa42ddc0466be721bc1275370914e7d4b4c003dcb34bb03c0e
+  APEX    ed263281cf9b0aad51e6d974aa15bfc2cbb9fce08e9e87d2def02a5e21b55a69
+  RX offset/tamanho e RELRO início/fim 0x200000 0x799880 0xa00000 0xa28000
+  PT_TLS=True acessos TLS=7304 SVC=0 x18=[['7f2684', 'a9094c12']]
+  DT_NEEDED libartpalette.so, libbase.so, liblog.so, liblz4.so, liblzma.so, libnativebridge.so, libnativeloader.so, libsigchain.so, libunwindstack.so, libartbase.so, libdexfile.so, libprofile.so, libdl_android.so, libstatspull.so, libstatssocket.so, libz.so, heapprofd_client_api.so, libc++.so, libc.so, libm.so, libdl.so
+  Versões requeridas {"heapprofd_client_api.so": ["HEAPPROFD_API_S"], "libartpalette.so": ["LIBARTPALETTE_1", "LIBARTPALETTE_2", "LIBARTPALETTE_4"], "libc.so": ["LIBC", "LIBC_O", "LIBC_P", "LIBC_Q", "LIBC_R", "LIBC_S"], "libdl.so": ["LIBC"], "libdl_android.so": ["LIBDL_ANDROID"], "liblog.so": ["LIBLOG_M"], "libm.so": ["LIBC"], "libstatspull.so": ["LIBSTATSPULL"], "libstatssocket.so": ["LIBSTATSSOCKET"], "libunwindstack.so": ["LIBUNWINDSTACK"], "libz.so": ["ZLIB_1.2.2", "ZLIB_NDK"]}
+lib64/libartbase.so
+  Android 996b0ee4a62958e54a2f82aeea9898747d66e133098199cba87a4a08cb77ac2e
+  APEX    4bc3be40f731bc9c966190da8fc55b5e1db3815028716e29b898d5a11e6f5e16
+  RX offset/tamanho e RELRO início/fim 0x24000 0x299a0 0x50000 0x54000
+  PT_TLS=False acessos TLS=253 SVC=0 x18=[]
+  DT_NEEDED libz.so, liblog.so, libartpalette.so, libbase.so, libc++.so, libc.so, libm.so, libdl.so
+  Versões requeridas {"libc.so": ["LIBC", "LIBC_N", "LIBC_Q"], "libdl.so": ["LIBC"], "liblog.so": ["LIBLOG", "LIBLOG_M"], "libz.so": ["ZLIB_NDK"]}
+lib64/libdexfile.so
+  Android b235cb610ec6dd550bd14ad9268b06ecbb10c22f889124c45915cd8ca2f5100e
+  APEX    9abc8dd530dea52f78544d1e49b937e429f90954492f1d1cdebd1f3531e91819
+  RX offset/tamanho e RELRO início/fim 0x14000 0x252a0 0x3c000 0x40000
+  PT_TLS=False acessos TLS=93 SVC=0 x18=[]
+  DT_NEEDED libz.so, libartpalette.so, liblog.so, libbase.so, libartbase.so, libc++.so, libc.so, libm.so, libdl.so
+  Versões requeridas {"libartpalette.so": ["LIBARTPALETTE_1"], "libc.so": ["LIBC"], "libz.so": ["ZLIB_NDK"]}
+lib64/libopenjdkjvm.so
+  Android 7343698a70b12f65193f294c13a338cc8a5186795133b8473b414f7a78fba4fa
+  APEX    c3b67b3045402d890328bb7684071900776d3509e271f1ea31b52052944f9e57
+  RX offset/tamanho e RELRO início/fim 0x4000 0x3530 0x8000 0xc000
+  PT_TLS=False acessos TLS=24 SVC=0 x18=[]
+  DT_NEEDED libbase.so, libart.so, libartbase.so, libc++.so, libc.so, libm.so, libdl.so
+  Versões requeridas {"libc.so": ["LIBC", "LIBC_N"], "libdl.so": ["LIBC"]}
+lib64/libprofile.so
+  Android 0e1bdbac592d141fdc557ec2112ca6cd1f5efcb78214c91b9b9d85fd826d6658
+  APEX    3f4e20adf3003587db98b3f9c7ecef8d5ad54e0859cc685d089e93b0d1700b73
+  RX offset/tamanho e RELRO início/fim 0xc000 0x17360 0x24000 0x28000
+  PT_TLS=False acessos TLS=50 SVC=0 x18=[]
+  DT_NEEDED libartpalette.so, libbase.so, libz.so, libartbase.so, libdexfile.so, libc++.so, libc.so, libm.so, libdl.so
+  Versões requeridas {"libartpalette.so": ["LIBARTPALETTE_1"], "libc.so": ["LIBC", "LIBC_N", "LIBC_Q"], "libz.so": ["ZLIB_1.2.0", "ZLIB_NDK"]}
+core-libart.jar mudou também seu classes.dex. Os quatro outros JARs do ART e o PIE dalvikvm64 são idênticos.
+dalvikvm64 SHA-256 25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47
+linker64 SHA-256 3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790
+libartbase.so exporta gAetherHeapBase, ReserveAetherHeap, MapAetherHeap e ReclaimAetherHeap.
+libart.so contém o diagnóstico High heap requires the image-free C++ interpreter profile.
+
+Tentativas Mac (trechos dos logs)
+return status 3
+sha256: 25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47
+processo: PIE mapeado, W^X verificado
+processo: intérprete mapeado, W^X verificado
+processo: pilha mapeado, W^X verificado
+12-05 19:48:31.694 15650 15650 I dalvikvm64: heap.cc:441 Using CollectorTypeSS GC.
+12-05 19:48:31.694 15650 15650 E dalvikvm64: image_space.cc:3346 Could not create image space with image file '/data/local/tmp/aether-diff/no-boot.art'. Attempting to fall back to imageless running. Error was: Unable to open file "/data/local/tmp/aether-diff/arm64/no-boot.art" for reading image header
+12-05 19:48:31.697 15650 15650 I dalvikvm64: heap.cc:884 Heap() exiting
+linux: nr=163 retorno=0x0
+couldn't open /proc/self/stat: No such file or directory
+libc: couldn't open /proc/self/stat: No such file or directory
+linux: syscall pendente nr=240 args=[3d22, 3d22, 6, 10591ad50, 4d1f39736073722e, 4d1f39736073722e]: syscall fora do contrato
+throw status 3
+sha256: 25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47
+processo: PIE mapeado, W^X verificado
+processo: intérprete mapeado, W^X verificado
+processo: pilha mapeado, W^X verificado
+12-05 19:48:31.876 15659 15659 I dalvikvm64: heap.cc:441 Using CollectorTypeSS GC.
+12-05 19:48:31.876 15659 15659 E dalvikvm64: image_space.cc:3346 Could not create image space with image file '/data/local/tmp/aether-diff/no-boot.art'. Attempting to fall back to imageless running. Error was: Unable to open file "/data/local/tmp/aether-diff/arm64/no-boot.art" for reading image header
+12-05 19:48:31.880 15659 15659 I dalvikvm64: heap.cc:884 Heap() exiting
+linux: nr=163 retorno=0x0
+couldn't open /proc/self/stat: No such file or directory
+libc: couldn't open /proc/self/stat: No such file or directory
+linux: syscall pendente nr=240 args=[3d2b, 3d2b, 6, 109baad40, 4d1f39736073722e, 4d1f39736073722e]: syscall fora do contrato
+references status 3
+sha256: 25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47
+processo: PIE mapeado, W^X verificado
+processo: intérprete mapeado, W^X verificado
+processo: pilha mapeado, W^X verificado
+12-05 19:48:32.073 15677 15677 I dalvikvm64: heap.cc:441 Using CollectorTypeSS GC.
+12-05 19:48:32.073 15677 15677 E dalvikvm64: image_space.cc:3346 Could not create image space with image file '/data/local/tmp/aether-diff/no-boot.art'. Attempting to fall back to imageless running. Error was: Unable to open file "/data/local/tmp/aether-diff/arm64/no-boot.art" for reading image header
+12-05 19:48:32.077 15677 15677 I dalvikvm64: heap.cc:884 Heap() exiting
+linux: nr=163 retorno=0x0
+couldn't open /proc/self/stat: No such file or directory
+libc: couldn't open /proc/self/stat: No such file or directory
+linux: syscall pendente nr=240 args=[3d3d, 3d3d, 6, 107476d40, 4d1f39736073722e, 4d1f39736073722e]: syscall fora do contrato
+memory status 3
+sha256: 25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47
+processo: PIE mapeado, W^X verificado
+processo: intérprete mapeado, W^X verificado
+processo: pilha mapeado, W^X verificado
+12-05 19:48:32.261 15697 15697 I dalvikvm64: heap.cc:441 Using CollectorTypeSS GC.
+12-05 19:48:32.262 15697 15697 E dalvikvm64: image_space.cc:3346 Could not create image space with image file '/data/local/tmp/aether-diff/no-boot.art'. Attempting to fall back to imageless running. Error was: Unable to open file "/data/local/tmp/aether-diff/arm64/no-boot.art" for reading image header
+12-05 19:48:32.264 15697 15697 I dalvikvm64: heap.cc:884 Heap() exiting
+linux: nr=163 retorno=0x0
+couldn't open /proc/self/stat: No such file or directory
+libc: couldn't open /proc/self/stat: No such file or directory
+linux: syscall pendente nr=240 args=[3d51, 3d51, 6, 102b52d50, 4d1f39736073722e, 4d1f39736073722e]: syscall fora do contrato
+
+Diagnósticos intermediários antes do ajuste de sinais e antes de RLIMIT_STACK
+linux: syscall pendente nr=134 args=[b, 100f2f400, 100f2f3e0, 8, 800000, c6f014a15071817]: sigaction: flags ou restorer fora do perfil
+linux: syscall pendente nr=163 args=[3, 101033288, 7201e2ff10, 0, 7221e35d88, 4]: syscall fora do contrato
+
+Android 15 de referência · CMC
+return status 0
+dex: 42
+exception: NumberFormatException
+throw status 1
+Exception in thread "main" java.lang.IllegalStateException: aether-dex-probe
+references status 0 (roteiro de referência verificado)
+heap dex: null, fields, arrays, primitives, CAS, roots = 42
+12-05 16:40:22.542  4486  4486 I dalvikvm64: heap.cc:2946 Explicit concurrent mark compact GC freed 928KB AllocSpace bytes, 0(0B) LOS objects, 98% free, 451KB/24MB, paused 23us,604us total 86.075ms
+44335fe9322643e5d9a3549e498a63df3e2a2dae75f8dae24b84091acc832705  /data/local/tmp/aether-diff/m03-references.dex
+memory status 0 (roteiro de referência verificado)
+before	VmSize:	14160432 kB
+before	VmHWM:	   36608 kB
+before	VmRSS:	   36608 kB
+before	RssAnon:	    5920 kB
+before	Threads:	6
+before	Pss:               15733 kB
+before	Private_Dirty:      6192 kB
+before	JavaUsedBytes:	953968
+live	VmSize:	14160432 kB
+live	VmHWM:	  102016 kB
+live	VmRSS:	  102016 kB
+live	RssAnon:	   71328 kB
+live	Threads:	6
+live	Pss:               81062 kB
+live	Private_Dirty:     71520 kB
+live	JavaUsedBytes:	67751536
+after-gc	VmSize:	14160432 kB
+after-gc	VmHWM:	  102016 kB
+after-gc	VmRSS:	   36864 kB
+after-gc	RssAnon:	    6176 kB
+after-gc	Threads:	6
+after-gc	Pss:               15526 kB
+after-gc	Private_Dirty:      5984 kB
+after-gc	JavaUsedBytes:	626288
+12-05 16:40:31.724  4540  4540 I dalvikvm64: heap.cc:2946 Explicit concurrent mark compact GC freed 32KB AllocSpace bytes, 3(64MB) LOS objects, 97% free, 515KB/24MB, paused 122us,100us total 3.422ms
+0bbe741d5543dd811f0392fe1f0601ead5b1f3ac7a17d036ca2b9063a149d098  /data/local/tmp/aether-diff/m03-memory.dex
+DEX base SHA-256 6bd5cac9bc006c03436cbe4d7a8ddf89e5415b9233e8fd3fa52a93b6c2e88507
+
+Regressão e controle
+131/131 convencionais, 72/72 classificações esperadas e 11/11 casos de segurança.
+TLS e relógio de CPU passaram. A comparação com m03-native-android15-16k.json preservou
+hashes estáveis, resultados, proteções e liberação de todos os 72 casos.
+O componente isolado de referências do ART retornou 42 nos dois ambientes com SHA-256
+fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de.
+Cobriu root, poison, forwarding, CAS e recuperação de páginas em isolamento.
+art-macos.sh preservou a fronteira original: pedido de 64 MiB abaixo de 4 GiB,
+retorno alto liberado e status 3 do diagnóstico para retorno e exceção.

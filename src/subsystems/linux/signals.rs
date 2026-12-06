@@ -131,6 +131,7 @@ pub(super) fn detach() {
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 const SA_SIGINFO: u64 = 4;
+const SA_UNSUPPORTED: u64 = 0x400;
 const SA_EXPOSE_TAGBITS: u64 = 0x800;
 const SA_ONSTACK: u64 = 0x08000000;
 const SA_RESTART: u64 = 0x10000000;
@@ -164,6 +165,16 @@ thread_local! {
     static MASK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static STACK_START: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static STACK_END: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn inherited_mask() -> u64 {
+    MASK.get()
+}
+
+pub(super) fn initialize_inherited_mask(mask: u64) {
+    // pthread cria a thread com a mesma máscara Darwin. A célula guarda os
+    // bits Linux, incluindo os que não têm correspondência no host.
+    MASK.set(mask);
 }
 
 pub(super) fn worker() {
@@ -289,7 +300,8 @@ pub(super) fn sigaction(args: [u64; 6]) -> Result<i64, Pending> {
         }
         let action = Action {
             handler: u64::from_le_bytes(data[0..8].try_into().unwrap()),
-            flags: u64::from_le_bytes(data[8..16].try_into().unwrap()),
+            // Linux usa o bit na consulta de suporte e o limpa no readback.
+            flags: u64::from_le_bytes(data[8..16].try_into().unwrap()) & !SA_UNSUPPORTED,
             mask: u64::from_le_bytes(data[24..32].try_into().unwrap()) & !UNCATCHABLE,
         };
         if action.flags & !(SA_SIGINFO | SA_EXPOSE_TAGBITS | SA_ONSTACK | SA_RESTART) != 0
@@ -335,6 +347,62 @@ pub(super) fn sigaction(args: [u64; 6]) -> Result<i64, Pending> {
         }
     }
     Ok(0)
+}
+
+pub(super) fn tgkill(args: [u64; 6]) -> Result<i64, Pending> {
+    let [tgid, tid, signal, ..] = args;
+    let (tgid, tid) = (tgid as i32, tid as i32);
+    if tgid <= 0 || tid <= 0 || signal > 64 {
+        return Ok(-22);
+    }
+    if tgid != crate::platform::process::pid() {
+        return Ok(-3);
+    }
+    let host = if signal == 0 {
+        0
+    } else {
+        host_signal(signal as usize).ok_or(Pending("tgkill: sinal sem equivalente Darwin"))?
+    };
+    super::threads::signal(tid, host)
+}
+
+pub(super) fn sigtimedwait(args: [u64; 6]) -> Result<i64, Pending> {
+    let [set, info, timeout, size, ..] = args;
+    if size != 8 {
+        return Ok(-22);
+    }
+    if info != 0 || timeout != 0 {
+        return Err(Pending("sigtimedwait com siginfo ou prazo fora do perfil"));
+    }
+    let mut data = [0; 8];
+    {
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(set as usize, data.len(), false)?
+            || !copy::read(set as usize, &mut data)
+        {
+            return Ok(-14);
+        }
+    }
+    let requested = u64::from_le_bytes(data);
+    let translated = host_mask(requested);
+    // O convidado pode manter sinais sem equivalente Darwin bloqueados. O
+    // perfil não oferece um emissor para eles.
+    if translated == 0 || MASK.get() & requested != requested {
+        if super::trace_enabled() {
+            eprintln!(
+                "linux: sigtimedwait conjunto={requested:#x} máscara={:#x}",
+                MASK.get()
+            );
+        }
+        return Err(Pending(
+            "sigtimedwait exige sinais bloqueados e representáveis no convidado",
+        ));
+    }
+    let got = crate::platform::signals::wait(translated)
+        .map_err(|_| Pending("Darwin recusou a espera por sinal"))?;
+    (1..=31)
+        .find(|n| host_signal(*n as usize) == Some(got))
+        .ok_or(Pending("sinal recebido sem número Linux"))
 }
 
 pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {

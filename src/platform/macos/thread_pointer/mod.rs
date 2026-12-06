@@ -27,6 +27,9 @@ unsafe extern "C" {
     // Definida em cell.S. AAPCS64; devolve a célula da thread chamadora.
     fn aether_current_tls_cell() -> *mut usize;
     fn aether_linux_svc_bridge();
+    fn aether_linux_clone_bridge();
+    fn aether_linux_teardown_bridge();
+    fn aether_linux_enter_thread(sp: usize, resume: usize);
 }
 
 /// Célula da thread chamadora. O primeiro acesso instancia o bloco TLV.
@@ -109,7 +112,7 @@ pub(crate) fn prepare_dalvikvm(file: &[u8], tail: usize) -> io::Result<Adapted> 
         return Err(io::Error::other("dalvikvm64 fora do inventário"));
     }
     let mut code = adapt(&identity, Strategy::PRODUCTION, file, tail)?;
-    add_svc(file, 0x4000..0x4ee0, &mut code, tail, None)?;
+    add_svc(file, 0x4000..0x4ee0, &mut code, tail, None, None)?;
     Ok(code)
 }
 
@@ -273,6 +276,18 @@ impl Drop for Restore {
     }
 }
 
+/// # Safety
+/// A sessão mantém a pilha, TLS e continuação Bionic autorizados até a saída.
+pub(crate) unsafe fn enter_guest_thread(sp: usize, resume: usize, tls: usize) {
+    in_session(|| {
+        // SAFETY: célula TLV da thread atual. A sessão restaura seu valor na saída.
+        unsafe { cell().write(tls) };
+        reset_x18();
+        // SAFETY: a transição salva a pilha Darwin e SYS_exit a restaura.
+        unsafe { aether_linux_enter_thread(sp, resume) };
+    });
+}
+
 /// Acopla a thread a uma sessão. O primeiro acesso à célula instancia o bloco
 /// TLV da imagem, de modo que os stubs só percorrem o caminho rápido do thunk.
 /// Uma nova sessão na mesma thread não herda ponteiros de uma imagem liberada.
@@ -297,6 +312,7 @@ pub(crate) fn add_linux_gates(original: &[u8], code: &mut Adapted, tail: usize) 
         code,
         tail,
         Some("eff0cd9e03e10a8305247bebd7b53f1cd96c945ade479c6b2f1e58d5f2e89ca9"),
+        None,
     )?;
     x18::patch(original, code, tail, 0, x18::LINKER_X18)
 }
@@ -307,6 +323,7 @@ fn add_svc(
     code: &mut Adapted,
     tail: usize,
     expected: Option<&str>,
+    thread_sites: Option<[usize; 2]>,
 ) -> io::Result<()> {
     let mut inventory = Vec::new();
     for pc in text.step_by(4) {
@@ -322,8 +339,26 @@ fn add_svc(
         let slot = tail + code.stubs.len();
         let mut gate = stub(MRS, slot, pc + 4)?;
         gate[12..16].copy_from_slice(&NOP.to_le_bytes());
-        gate[32..40]
-            .copy_from_slice(&(aether_linux_svc_bridge as *const () as usize).to_le_bytes());
+        let bridge = match thread_sites {
+            Some([clone, _]) if pc == clone => {
+                if original.get(pc + 4..pc + 8) != Some(&0xb40000a0u32.to_le_bytes()) {
+                    return Err(io::Error::other("continuação do clone Bionic divergente"));
+                }
+                aether_linux_clone_bridge
+            }
+            Some([_, teardown]) if pc == teardown => {
+                let exit = [0xd2800000u32, 0x52800ba8, 0xd4000001];
+                if !exit.into_iter().enumerate().all(|(i, word)| {
+                    let at = pc + 4 * (i + 1);
+                    original.get(at..at + 4) == Some(&word.to_le_bytes())
+                }) {
+                    return Err(io::Error::other("continuação da saída Bionic divergente"));
+                }
+                aether_linux_teardown_bridge
+            }
+            _ => aether_linux_svc_bridge,
+        };
+        gate[32..40].copy_from_slice(&(bridge as *const () as usize).to_le_bytes());
         code.file[pc..pc + 4].copy_from_slice(&branch(pc, slot)?.to_le_bytes());
         code.stubs.extend(gate);
     }

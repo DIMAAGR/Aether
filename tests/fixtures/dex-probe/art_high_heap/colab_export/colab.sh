@@ -11,11 +11,10 @@ state=$root/state
 repo_revision=97dc5c1bd9527c2abe2183b16a4b7ef037dc34a7
 repo_sha256=6cba294d6218bbd4a1500598207b3979c752c7a122aef9429e4d7fef688833b5
 repo_url=https://gerrit.googlesource.com/git-repo
-legacy_sources_identity=b19f0c3052989cbe21dba95dfcbe25073048a31ad99eec6666bcb9566fc5f68a
 
 case "${1:-}" in
     sync|graph|build|audit|save|restore) command_name=$1; shift ;;
-    *) fail "usage: $0 sync [--local-only] [r1 project paths...] | graph | build | audit | save sources|out | restore CHECKPOINT" ;;
+    *) fail "usage: $0 sync [r1 project paths...] | graph | build | audit | save sources|out | restore CHECKPOINT" ;;
 esac
 [[ $(uname -sm) == 'Linux x86_64' && -d /content ]] || fail 'expected Colab Linux x86-64'
 mountpoint -q /content/drive || fail 'mount Google Drive in the notebook first'
@@ -106,18 +105,12 @@ save() {
 }
 
 restore() {
-    local dir kind checkpoint_identity
+    local dir kind
     dir=$(realpath -- "$1")
-    case "${dir%/*}" in
-        "$drive") checkpoint_identity=$identity ;;
-        "${drive%/*}/$legacy_sources_identity") checkpoint_identity=$legacy_sources_identity ;;
-        *) fail 'checkpoint is from an unsupported recipe version' ;;
-    esac
-    [[ -f $dir/complete ]] || fail 'checkpoint incomplete'
+    [[ $dir == "$drive/"* && -f $dir/complete ]] || fail 'checkpoint incomplete or from another recipe version'
     mapfile -t header < "$dir/complete"
-    [[ ${#header[@]} == 3 && ${header[0]} == "$checkpoint_identity" ]] || fail 'invalid checkpoint header'
+    [[ ${#header[@]} == 3 && ${header[0]} == "$identity" ]] || fail 'invalid checkpoint header'
     kind=${header[1]}
-    [[ $checkpoint_identity == "$identity" || $kind == sources ]] || fail 'only sources can be migrated from the previous recipe'
     case "$kind" in
         sources)
             [[ -z $(ls -A "$tree") && ! -e $root/manifest ]] || fail 'restore sources into a fresh local workspace'
@@ -135,22 +128,11 @@ restore() {
         # rewriting the source files. build-apex verifies its exact tree.
         git -C "$tree/art" add -A
     fi
-    if [[ $checkpoint_identity != "$identity" ]]; then
-        rm -f "$state/graph.sha256"
-        printf '%s\n' 'Run sync --local-only to migrate the restored checkout before graph.'
-    fi
-    printf '%s\n' "$input_hashes" > "$state/inputs.sha256"
     printf 'Restored %s to %s\n' "$kind" "$root"
 }
 
 sync_sources() {
     local launcher=$root/bin/repo status=0
-    local -a extra sync_mode=()
-    if [[ ${1:-} == --local-only ]]; then
-        [[ -s $state/manifest.resolved.xml ]] || fail 'local-only sync requires a completed source checkout'
-        sync_mode=(-l)
-        shift
-    fi
     if [[ ! -x $launcher ]]; then
         curl -fsSL --retry 3 --max-time 60 "$repo_url/+/$repo_revision/repo?format=TEXT" | base64 -d > "$launcher"
         printf '%s  %s\n' "$repo_sha256" "$launcher" | sha256sum -c -
@@ -159,13 +141,15 @@ sync_sources() {
     printf '%s  %s\n' "$repo_sha256" "$launcher" | sha256sum -c -
     mkdir -p "$root/manifest"
     git -C "$root/manifest" init -qb main
-    # Regenerate even for existing workspaces so a recipe update takes effect.
-    (cat "$state/extra.paths" 2>/dev/null || true; if (( $# )); then printf '%s\n' "$@"; fi) |
-        sort -u > "$state/extra.paths.next"
-    mapfile -t extra < "$state/extra.paths.next"
-    python3 "$recipe/mainline-manifest.py" "${extra[@]}" > "$state/selection.xml.next"
-    mv "$state/extra.paths.next" "$state/extra.paths"
-    mv "$state/selection.xml.next" "$state/selection.xml"
+    if [[ $# != 0 || ! -s $state/selection.xml ]]; then
+        # Keep prior additions when retrying after a concrete missing dependency.
+        (cat "$state/extra.paths" 2>/dev/null || true; if (( $# )); then printf '%s\n' "$@"; fi) |
+            sort -u > "$state/extra.paths.next"
+        mapfile -t extra < "$state/extra.paths.next"
+        python3 "$recipe/mainline-manifest.py" "${extra[@]}" > "$state/selection.xml.next"
+        mv "$state/extra.paths.next" "$state/extra.paths"
+        mv "$state/selection.xml.next" "$state/selection.xml"
+    fi
     cp "$state/selection.xml" "$root/manifest/default.xml"
     git -C "$root/manifest" add default.xml
     if ! git -C "$root/manifest" diff --cached --quiet; then
@@ -180,7 +164,7 @@ sync_sources() {
     cmp .repo/manifests/default.xml "$state/selection.xml"
     rm -f "$state/manifest.resolved.xml" "$state/graph.sha256"
     run_stage sync timeout --signal=INT --kill-after=2m "${AETHER_SYNC_WINDOW:-2h}" \
-        "$launcher" sync -c -j2 --no-tags --no-clone-bundle --no-use-superproject --fail-fast "${sync_mode[@]}" || status=$?
+        "$launcher" sync -c -j2 --no-tags --no-clone-bundle --no-use-superproject --fail-fast || status=$?
     if (( status == 0 )); then
         "$launcher" manifest -r -o "$state/manifest.resolved.xml"
     elif (( status != 124 )); then
