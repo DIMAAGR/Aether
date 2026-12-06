@@ -31,10 +31,20 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
     let root = root();
     let artifacts = root.join("target/differential");
     let high_heap = profile == "dex-high-heap";
+    // `verify` ao final confere todas as referências do heap antes e depois
+    // de cada coleta. Fica fora das medições, porque prolonga as pausas.
+    let (args, verify) = match args {
+        [rest @ .., last] if high_heap && last == "verify" => (rest, true),
+        _ => (args, false),
+    };
     let (dex, class) = match (profile, args) {
         ("dex-high-heap", [argument]) if argument == "references" => (
             "/data/local/tmp/aether-diff/m03-references.dex",
             "HighHeapDexProbe",
+        ),
+        ("dex-high-heap", [argument]) if argument == "barriers" => (
+            "/data/local/tmp/aether-diff/m03-barriers.dex",
+            "HighHeapBarrierProbe",
         ),
         ("dex-high-heap", [argument]) if argument == "memory" => (
             "/data/local/tmp/aether-diff/m03-memory.dex",
@@ -59,11 +69,26 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
         match args {
             [] => {}
             [argument] if argument == "throw" => art_argv.push("throw"),
-            [argument] if high_heap && matches!(argument.as_str(), "references" | "memory") => {}
+            [argument]
+                if high_heap
+                    && matches!(argument.as_str(), "references" | "barriers" | "memory") => {}
             _ => return Err("argumento fora da prova".into()),
         }
         if high_heap {
-            art_argv.splice(1..1, ["-Xgc:SS", "-Xms16m", "-Xmx256m"]);
+            // O resumo de GC no encerramento inclui coletas curtas que o log omite.
+            art_argv.splice(
+                1..1,
+                [
+                    if verify {
+                        "-Xgc:SS,preverify,postverify"
+                    } else {
+                        "-Xgc:SS"
+                    },
+                    "-Xms16m",
+                    "-Xmx256m",
+                    "-XX:DumpGCPerformanceOnShutdown",
+                ],
+            );
         }
     }
     let (entry, path, argv, env) = match profile {

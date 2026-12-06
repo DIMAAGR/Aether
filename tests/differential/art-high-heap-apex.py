@@ -46,6 +46,8 @@ EXPORTS = {
     },
 }
 NAMES = ["com.android.art.apex", "manifest.resolved.xml", "selection.xml", "elf-audit.tar.gz"]
+HEAP_CASES = ("references", "barriers", "memory")
+MIB = 1 << 20
 PINS = {
     "art": "bebbc3cc49f2d9d5420197df0a336fbc3fcbea40",
     "libcore": "a996d969fdd17c6707b84544e5d1c35e0c25b5cb",
@@ -163,7 +165,7 @@ def prepare(payload, hashes, elf, libart_x18):
                     fields[2] = variant
                     shutil.copyfile(payload / name, snapshot / fields[1][1:])
             rows.append(" ".join(fields))
-        for case in ("references", "memory"):
+        for case in HEAP_CASES:
             source = ART / "reference" / f"{case}.dex"
             dex = f"/data/local/tmp/aether-diff/m03-{case}.dex"
             digest = sha(source.read_bytes())
@@ -192,10 +194,10 @@ def attempt():
     driver = next(row["executable"] for row in map(json.loads, build.splitlines())
                   if row.get("executable") and row["target"]["name"] == "differential")
     cases = {}
-    for case in ("return", "throw", "references", "memory"):
+    for case in ("return", "throw", *HEAP_CASES, *(f"{c}-verify" for c in HEAP_CASES)):
         cmd = [driver, "linux-launch", "dex-high-heap"]
         if case != "return":
-            cmd.append(case)
+            cmd.extend(case.split("-"))
         result = subprocess.run(cmd, cwd=ROOT, capture_output=True, timeout=90)
         for stream in ("stdout", "stderr"):
             (OUT / f"aether-{case}.{stream}").write_bytes(getattr(result, stream))
@@ -232,13 +234,77 @@ def compare_dex_probe():
         print(f"DexProbe {case}: equivalente ao Android, exit_group={status}")
 
 
+def explicit_gcs(stderr, collector):
+    return [line for line in stderr if f"Explicit {collector} GC freed" in line]
+
+
+def memory_phases(lines):
+    observed = {}
+    for line in lines:
+        phase, _, value = line.partition("\t")
+        if phase in ("before", "live", "after-gc"):
+            key, amount = value.split(":", 1)
+            observed.setdefault(phase, {})[key] = int(amount.split()[0])
+    return observed
+
+
+def compare_heap():
+    """Mesma saída gerenciada, coletas explícitas e recuperação que o Android."""
+    reference = ART / "reference"
+    for case in HEAP_CASES:
+        status = (OUT / f"aether-{case}.status").read_text().strip()
+        stdout = (OUT / f"aether-{case}.stdout").read_text().splitlines()
+        stderr = (OUT / f"aether-{case}.stderr").read_text().splitlines()
+        android_stdout = (reference / f"{case}.stdout").read_text().splitlines()
+        android_gcs = explicit_gcs((reference / f"{case}.stderr").read_text().splitlines(),
+                                   "concurrent mark compact")
+        gcs = explicit_gcs(stderr, "semispace")
+        require(status == "0" and "linux: exit_group=0" in stderr, f"{case}: término {status}")
+        # Com preverify e postverify, cada coleta registra as duas pausas de verificação.
+        verified = (OUT / f"aether-{case}-verify.stdout").read_text().splitlines()
+        verified_gcs = explicit_gcs((OUT / f"aether-{case}-verify.stderr").read_text().splitlines(),
+                                    "semispace")
+        require((OUT / f"aether-{case}-verify.status").read_text().strip() == "0"
+                and [line for line in verified if line.startswith("heap ")]
+                == [line for line in stdout if line.startswith("heap ")]
+                and len(verified_gcs) == len(gcs)
+                and all(re.search(r"paused [0-9.]+[mun]?s,[0-9.]+[mun]?s total", line)
+                        for line in verified_gcs),
+                f"{case}: verificação do heap antes e depois das coletas")
+        require(any(line.endswith("Using CollectorTypeSS GC.") for line in stderr),
+                f"{case}: coletor SemiSpace ausente")
+        require(len(gcs) == len(android_gcs) > 0,
+                f"{case}: {len(gcs)} coletas explícitas, Android {len(android_gcs)}")
+        if case != "memory":
+            guest = [line for line in stdout if line.startswith("heap ")]
+            require(guest == android_stdout, f"{case}: saída Java diverge do Android")
+            print(f"{case}: {guest[0]} · {len(gcs)} coletas SemiSpace móveis, heap verificado")
+            continue
+        phases = {"Android": memory_phases(android_stdout), "Aether": memory_phases(stdout)}
+        for side, observed in phases.items():
+            require(observed.keys() == {"before", "live", "after-gc"}, f"memory: fases {side}")
+            used = {phase: row["JavaUsedBytes"] for phase, row in observed.items()}
+            anon = {phase: row["RssAnon"] for phase, row in observed.items()}
+            require(used["live"] - used["before"] >= 63 * MIB
+                    and used["live"] - used["after-gc"] >= 63 * MIB, f"memory: heap Java {side}")
+            require(anon["live"] - anon["after-gc"] >= 63 * 1024, f"memory: RssAnon {side}")
+        # Pss só é omitido no Aether quando a amostra tem backing externo.
+        android_keys = set(phases["Android"]["live"])
+        require(all(set(row) == android_keys - {"Pss"} for row in phases["Aether"].values()),
+                "memory: campos de ProcFS divergentes")
+        require(all(" 3(64MB) LOS objects" in line for line in gcs + android_gcs),
+                "memory: objeto grande não recuperado pela coleta explícita")
+        print("memory: 64 MiB no LOS, recuperado pela coleta explícita nos dois ambientes, "
+              "heap verificado")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
     parser.add_argument("--debugfs", default="debugfs")
-    parser.add_argument("--run", action="store_true", help="executa as quatro fixtures e grava os status")
+    parser.add_argument("--run", action="store_true", help="executa as fixtures, também com o heap verificado, e grava os status")
     parser.add_argument("--compare", action="store_true",
-                        help="compara retorno e exceção com art-reference.sh")
+                        help="compara as fixtures com art-reference.sh")
     args = parser.parse_args()
     if args.compare and not args.run:
         parser.error("--compare requer --run")
@@ -309,6 +375,7 @@ def main():
         attempt()
         if args.compare:
             compare_dex_probe()
+            compare_heap()
 
 
 if __name__ == "__main__":
