@@ -234,6 +234,8 @@ O backend instala uma pilha de sinal Darwin sobre dados graváveis do convidado 
 
 ## ADR 015 — Endereços baixos do heap ART
 
+**Estado** — Decisão aprovada e consolidada em 6 dez. 2026, com a conclusão da [AET-024](../../tasks/024-alternativas-art.md). A rota provisionada é alternativa opcional e depende de prova.
+
 **Decisão registrada no M03.** A primeira prova mantém o `dalvikvm64`, a `libart.so` e a libcore originais da mesma build. O perfil usa interpretação, JIT desativado e o fallback sem imagem de boot observado na referência. O Bionic mantém o papel de linker e a política dos namespaces. O Aether mede o pedido real do ART por um intervalo baixo e a decisão do host, desfaz o mapeamento alternativo e encerra o diagnóstico quando o host só oferece endereços altos. [Prova do ART](../../tasks/023-dex-interpretado.md) · [AET-024](../../tasks/024-alternativas-art.md)
 
 **Motivo.** A build emprega referências comprimidas de 32 bits sem base de heap. No runner ARM64 convencional, o limite inferior de 4 GiB impediu o pedido fixo e fez a tentativa por preferência produzir um endereço alto. A mesma faixa foi confirmada disponível por mmap no Android de referência. [Prova isolada](../../tasks/evidencias/024-low4g.txt) · [XNU da regra convencional](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/mach_loader.c#L895-L904)
@@ -245,6 +247,23 @@ O backend instala uma pilha de sinal Darwin sobre dados graváveis do convidado 
 **Revisão da estratégia.** A AET-024 demonstrou uma arena alta alinhada de 4 GiB em ARM64 nativo, páginas de 16 KiB e SIP ativo. A prova usou assinatura ad hoc. O caminho Wine fica opcional. Para heap alto, priorizar uma variante mínima em fonte da revisão ART pinada, com ELF e ABI Android na fronteira. A auditoria do ELF encontrou opcodes idênticos com tipos diferentes, além de consumidores JNI e GC que exigem contratos próprios. A variante em fonte preserva essa informação. [Arena alta](../research/art-high-heap.md) · [Auditoria da build](../research/art-reference-contracts.md)
 
 **Consequências e critérios de integração.** Manter slots de 32 bits e base estabelecida na carga. Testar `ADD ... UXTW` como forma geral e fundir com o acesso onde o deslocamento e a ISA permitirem. O proprietário mantém regiões e proteções no backend. CPU e memória têm o mesmo peso na validação. Registrar pressão de cache e registradores, código e metadados, footprint, residência, picos, páginas modificadas e recuperação. A variante exige binários coerentes, DEX real e exceções, prova de GC e comparação com o Android de referência. Para a rota provisionada, continuam exigidos os 64 MiB abaixo de 4 GiB, proteção, liberação e ausência de conflito com dyld. Revisar a escolha quando uma execução de DEX revelar um custo ou requisito que a faça perder para outra rota. [Baseline da arena](../engineering/baseline-heap-art.md) · [Provisionamento opcional](../research/art-layout-macos.md)
+
+**Decisão consolidada em 6 dez. 2026.** No runner macOS convencional, o ART roda pela variante Android ELF da revisão pinada com os patches 0001 a 0004. A variante usa arena alta alinhada de 4 GiB, slots de 32 bits com offset em bytes, base do processo e `ADD … UXTW` no decoder. Bionic, namespaces, ABI Android e loader padrão ficam na fronteira, com W^X e sem `MAP_JIT`. A APEX `d07ebc31…` cumpriu os critérios acima:
+
+- binários coerentes e auditados;
+- DEX real com exceções;
+- GC móvel com heap verificado, raízes, barreiras e recuperação, equivalentes ao Android;
+- CPU, memória e GC medidos contra a mesma variante e contra o ART original no emulador.
+
+A rota inspirada no Wine continua independente e opcional. [AET-023](../../tasks/023-dex-interpretado.md#apex-com-o-0004) · [Evidência final](../../tasks/evidencias/023-apex-0004.txt) · [AET-024](../../tasks/024-alternativas-art.md)
+
+**Limites e condições de revisão.** O recorte vale para o interpretador C++, sem imagem de boot, JIT ou AOT, e para o SemiSpace. Ampliar para JIT, AOT, imagem de boot, outro coletor ou cartões consumidos pelo coletor exige nova prova. A chamada JNI de Java para C fica na AET-025. Revisar a decisão se:
+
+- a [AET-099](../../tasks/099-sincronizacao-e-codec.md) atribuir ao codec a diferença de pausa de GC, hoje de 1,7 a 1,9 vez a da mesma variante no emulador;
+- uma ampliação exigir referências mais largas ou registrador reservado;
+- a rota provisionada for demonstrada com custo menor.
+
+Toda nova APEX ou novo patch exige build reproduzível, auditoria e admissão por hash. [Limites atuais](../../tasks/024-alternativas-art.md#limites-atuais)
 
 ## ADR 016 — ProcFS por sessão e threads do Bionic
 
