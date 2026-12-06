@@ -70,6 +70,12 @@ pub(super) fn probe() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(linux::syscall(132, [setup as u64, 0, 0, 0, 0, 0])?, 0);
     assert_eq!(linux::syscall(135, [2, setup as u64 + 64, 0, 8, 0, 0])?, 0);
     assert_eq!(linux::syscall(134, [11, setup as u64 + 32, 0, 8, 0, 0])?, 0);
+    // SAFETY: escreve os flags da mesma ação no buffer RW ainda exclusivo.
+    unsafe { data.add(5).write(0x08000c04) }; // SA_ONSTACK | SA_SIGINFO | SA_UNSUPPORTED | SA_EXPOSE_TAGBITS
+    assert_eq!(linux::syscall(134, [11, setup as u64 + 32, 0, 8, 0, 0])?, 0);
+    assert_eq!(linux::syscall(134, [11, 0, setup as u64 + 80, 8, 0, 0])?, 0);
+    // SAFETY: lê os flags retornados pela consulta no mesmo buffer.
+    assert_eq!(unsafe { data.add(11).read() }, 0x08000804);
     // SAFETY: o handler decide a retomada após a leitura inválida proposital.
     let result = unsafe { aether_signal_fault(0) };
     assert!(FLAG.load(Relaxed));

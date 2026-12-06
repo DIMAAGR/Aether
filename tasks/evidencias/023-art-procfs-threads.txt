@@ -1,0 +1,78 @@
+AET-023 · ProcFS, threads e primeira execução DEX · 5 dez. 2026
+Apple M3 · macOS 27.0 (26A428) · Rust 1.100.1 · NDK r28c · páginas de 16 KiB
+Android: google/sdk_gphone16k_arm64/emu64a16k:15/AE3A.240806.043/12960925:userdebug/dev-keys
+APK/DEX de prova sob controle do Aether. Runtime com loader padrão, W^X e
+sem MAP_JIT. ART interpretado, sem JIT e sem imagem de boot. SemiSpace no Mac,
+CMC no Android de referência com o ART original.
+
+Proveniência recuperada
+recipe.tar: https://drive.google.com/file/d/1B-ZNfafvyaOjIm8ZsoG-viUFWGgL2uk7/view
+2a808d43bf01d028c235f50137cb848dba949664d034c0345a811b12533a346a  recipe.tar
+00c34dc8f2f3782b33da3bc0d43698415753c7916890fed6c36d0e7fcbfcb405  colab.sh
+551b4c112ffecc03a9653761fb5e8c89f32fa51435a36ae075ba58ac1d16ddd6  build-apex.sh
+60ccf66f6fd75cbb9843bdb9d7f39f678eb9e5adcda36d250b356319709c24f2  mainline-manifest.py
+O conteúdo dos oito insumos no checkpoint coincide com o manifesto de hashes
+do export. Os três scripts acima são os que diferem da receita atual do
+repositório. Estão preservados byte a byte em
+tests/fixtures/dex-probe/art_high_heap/colab_export/.
+b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943  com.android.art.apex
+Auditoria repetida do payload: 87 arquivos, dois aliases, 41 ELF64 AArch64.
+41/41 com PT_LOAD publicado W^X e compatível com 16 KiB. APEX e patches intactos.
+A assinatura e a árvore AVB auditadas anteriormente constam em 023-art-high-heap-apex.txt.
+
+ProcFS e threads
+e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d  procfs-probe
+tests/differential/art-procfs.sh · mesmo ELF · status 0 nos dois ambientes
+procfs: stat pid e SP, pilha, proteções, nome, arquivo, offset, cursor e liberação
+threads: TIDs, comm do líder, contagem, TLS independente, espera e join
+procfs_only_observes_authorized_guest_regions também verifica no host que
+uma região alheia à sessão fica ausente. Os campos de CPU e RSS sem métricas
+do convidado em stat permanecem zerados. Este recorte não certifica a
+semântica integral de seq_file ou os demais caminhos de /proc.
+
+DEX (SHA-256 idênticos nos dois ambientes)
+6bd5cac9bc006c03436cbe4d7a8ddf89e5415b9233e8fd3fa52a93b6c2e88507  m03-probe.dex
+44335fe9322643e5d9a3549e498a63df3e2a2dae75f8dae24b84091acc832705  m03-references.dex
+0bbe741d5543dd811f0392fe1f0601ead5b1f3ac7a17d036ca2b9063a149d098  m03-memory.dex
+
+DexProbe return · Android 0 · Mac exit_group=0
+dex: 42
+exception: NumberFormatException
+DexProbe throw · Android 1 · Mac exit_group=1
+java.lang.IllegalStateException: aether-dex-probe
+    at DexProbe.main(DexProbe.java:15)
+O retorno no Mac teve cinco clones com TIDs distintos. O trace também
+registrou tgkill com retorno 0, rt_sigtimedwait com SIGQUIT e a liberação
+das pilhas das threads destacadas. O comparador automatizado verificou ambos
+os códigos de saída, os marcadores Java e o frame em DexProbe.
+
+HighHeapDexProbe · Android 0 · Mac termina no diagnóstico 3 após aborto do ART
+Android: heap dex: null, fields, arrays, primitives, CAS, roots = 42
+Android: Explicit concurrent mark compact GC freed
+Mac: space_bitmap.cc:212 Check failed: end < live_bitmap.Size() / sizeof(intptr_t) (end=1887488, live_bitmap.Size() / sizeof(intptr_t)=16384)
+Duas execuções anteriores: end=1903872 e end=2002176, capacidade=16384.
+A causa da diferença nos limites ainda não foi atribuída. A chamada Linux
+121 pendente ocorre no diagnóstico fatal depois da checagem original.
+
+ArtMemoryProbe · Android 0 · Mac 1
+Android RSS (KiB): 37168 -> 103104 -> 37952
+Android PSS (KiB): 15168 -> 80465 -> 14945
+Android Private_Dirty (KiB): 6256 -> 71552 -> 6032
+Android JavaUsedBytes: 953968 -> 67751536 -> 626288
+Mac: java.io.FileNotFoundException: /proc/self/status: open failed: ENOENT (No such file or directory)
+Mac: ArtMemoryProbe requer também /proc/self/smaps_rollup. A coleta e as
+medições de CPU e memória do runtime gerenciado no Mac seguem pendentes.
+
+Regressões
+tests/verify.sh --android · 132/132 testes convencionais · 72/72 classificações
+esperadas · 11/11 checks de segurança · 51/55 no recorte suportado e 61/72
+equivalências globais. Os 72 registros mantiveram os hashes, as saídas, os
+resultados, as regiões e os indicadores históricos. W^X, TLS e relógio
+de CPU continuam verificados. O componente do heap alto também foi
+recompilado e retornou 42 no Aether e no Android com o mesmo ELF
+fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de. As duas asserções que consultam um intervalo
+logo depois de munmap mantêm o teste, com isolamento contra reutilização
+concorrente de endereço. A baseline de CPU e memória da AET-024 permanece
+versionada sem alteração. As medições desta rodada não substituem a baseline.
+
+Logs integrais em target/differential/art/{high-heap-apex,procfs,reference}/.

@@ -4,15 +4,15 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M03 · Managed Runtime** — 33% (1 de 3 tarefas)
+**Marco atual: M04 · JNI Integration** — 0% (0 de 1 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
 | M00 · Native Execution | `████████████████████` 100% | 4 de 4 |
 | M01 · Native Compatibility | `████████████████████` 100% | 6 de 6 |
 | M02 · System Compatibility | `████████████████████` 100% | 6 de 6 |
-| **M03 · Managed Runtime** ← atual | `███████░░░░░░░░░░░░░` 33% | 1 de 3 |
-| M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
+| M03 · Managed Runtime | `████████████████████` 100% | 3 de 3 |
+| **M04 · JNI Integration** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% | 1 de 4 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
@@ -51,19 +51,19 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-091](tasks/091-x18-e-shadow-call-stack.md) · Preservar x18 e ShadowCallStack do convidado | Concluída | — |
 | [AET-067](tasks/067-system-probe-recursos.md) · Comparar recursos e ambiente com o System Probe | Concluída | — |
 
-## M03 · Managed Runtime · 33%
+## M03 · Managed Runtime · 100%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-022](tasks/022-artefatos-art.md) · Fixar os artefatos coerentes de ART e libcore | Concluída | — |
-| [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Bloqueada | [AET-024](tasks/024-alternativas-art.md) |
-| [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Em andamento | — |
+| [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Concluída | — |
+| [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Concluída | — |
 
 ## M04 · JNI Integration · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Planejada | [AET-023](tasks/023-dex-interpretado.md) |
+| [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Planejada | — |
 
 ## M05 · Android Application Lifecycle · 25%
 
@@ -71,7 +71,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-020](tasks/020-inventario-apk.md) · Inspecionar manifesto, DEX e ABIs de um APK | Concluída | — |
 | [AET-027](tasks/027-fixture-activity.md) · Preparar o primeiro APK de Activity | Planejada | — |
-| [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Planejada | [AET-023](tasks/023-dex-interpretado.md), [AET-028](tasks/028-inventario-framework.md) |
+| [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Planejada | [AET-028](tasks/028-inventario-framework.md) |
 | [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Planejada | [AET-030](tasks/030-inicializacao-sessao.md) |
 
 ## M06 · Graphical Application · 0%

@@ -28,6 +28,36 @@ pub(crate) fn pid() -> i32 {
     unsafe { libc::getpid() }
 }
 
+pub(crate) fn process_nice() -> std::io::Result<i32> {
+    // SAFETY: errno é local à thread e getpriority consulta este processo.
+    unsafe {
+        *libc::__error() = 0;
+        let nice = libc::getpriority(libc::PRIO_PROCESS, 0);
+        if nice == -1 && *libc::__error() != 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(nice)
+        }
+    }
+}
+
+pub(crate) fn thread_key() -> usize {
+    // SAFETY: pthread_self consulta a identidade da thread atual.
+    unsafe { libc::pthread_self() as usize }
+}
+
+/// # Safety
+/// O dono mantém a thread viva durante o envio.
+pub(crate) unsafe fn signal_thread(key: usize, number: i32) -> std::io::Result<()> {
+    // SAFETY: o chamador mantém o handle no registro de threads vivas.
+    let status = unsafe { libc::pthread_kill(key as libc::pthread_t, number) };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::from_raw_os_error(status))
+    }
+}
+
 pub(crate) fn is_initial_thread() -> bool {
     // SAFETY: pthread_main_np consulta a thread chamadora.
     unsafe { libc::pthread_main_np() != 0 }
@@ -106,15 +136,19 @@ pub(crate) fn entropy(dst: &mut [u8]) -> std::io::Result<()> {
 
 pub(crate) enum Clock {
     Monotonic,
+    BootTime,
     Realtime,
     ProcessCpuTime,
+    ThreadCpuTime,
 }
 
 pub(crate) fn clock_time(clock: Clock) -> std::io::Result<(i64, i64)> {
     let clock_id = match clock {
         Clock::Monotonic => libc::CLOCK_MONOTONIC,
+        Clock::BootTime => libc::CLOCK_MONOTONIC_RAW, // Tempo contínuo, inclusive suspensão.
         Clock::Realtime => libc::CLOCK_REALTIME,
         Clock::ProcessCpuTime => libc::CLOCK_PROCESS_CPUTIME_ID,
+        Clock::ThreadCpuTime => libc::CLOCK_THREAD_CPUTIME_ID,
     };
     let mut stamp = std::mem::MaybeUninit::<libc::timespec>::uninit();
     // SAFETY: o relógio é um identificador Darwin e a saída é exclusiva.

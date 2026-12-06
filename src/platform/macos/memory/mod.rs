@@ -20,6 +20,7 @@ pub(crate) mod file;
 #[cfg(feature = "jit-publication")]
 mod jit;
 mod regions;
+pub(crate) mod residency;
 
 /// Proteções que a plataforma aceita aplicar. Não existe `RWX`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +118,11 @@ impl std::fmt::Display for Region {
             self.effective_protection()
         )
     }
+}
+
+/// Proteções efetivas no intervalo fornecido, relativas ao seu início.
+pub(crate) fn protections(range: Range<usize>) -> io::Result<Vec<Region>> {
+    regions::query(range.start, range.len())
 }
 
 /// Tamanho de página do host em bytes.

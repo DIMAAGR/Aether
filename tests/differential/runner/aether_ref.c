@@ -308,6 +308,10 @@ static int signal_probe(void) {
     sigemptyset(&action.sa_mask);
     sigaddset(&action.sa_mask, SIGUSR1);
     if (sigaction(SIGSEGV, &action, NULL) != 0) return 4;
+    action.sa_flags |= 0xc00; /* SA_UNSUPPORTED | SA_EXPOSE_TAGBITS. */
+    struct sigaction current = {};
+    if (sigaction(SIGSEGV, &action, NULL) != 0 || sigaction(SIGSEGV, NULL, &current) != 0 ||
+        current.sa_flags != (SA_ONSTACK | SA_SIGINFO | 0x800)) return 9;
     if (aether_signal_fault(0) != 42 || !signal_ok) return 5;
     if (sigprocmask(SIG_SETMASK, NULL, &mask) != 0 || sigismember(&mask, SIGUSR2) != 1 ||
         sigismember(&mask, SIGUSR1) != 0 || sigismember(&mask, SIGSEGV) != 0) return 6;

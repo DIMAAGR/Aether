@@ -20,6 +20,18 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     ))
 }
 
+pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
+    const SOL_SOCKET: u64 = 1;
+    const SO_DOMAIN: u64 = 39;
+    let [fd, level, option, ..] = args;
+    if (level, option) != (SOL_SOCKET, SO_DOMAIN) {
+        return Err(Pending("getsockopt: opção fora do perfil"));
+    }
+    let files = super::FILES.lock().unwrap_or_else(|e| e.into_inner());
+    // A inspeção só alcança os descritores virtuais de arquivo deste perfil.
+    Ok(if files.readable(fd as i32) { -88 } else { -9 }) // ENOTSOCK ou EBADF.
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,194 @@
+//! Visão do processo Linux convidado. Nenhum caminho é aberto no host.
+use super::{Pending, memory::AddressSpace, runtime, threads};
+use std::{io::Write, ops::Range};
+
+#[derive(Clone, Copy)]
+pub(super) enum Node {
+    Stat,
+    Maps,
+    Status,
+    SmapsRollup,
+}
+
+impl Node {
+    pub(super) fn at(path: &[u8]) -> Option<Self> {
+        match path {
+            b"/proc/self/stat" => Some(Self::Stat),
+            b"/proc/self/maps" => Some(Self::Maps),
+            b"/proc/self/status" => Some(Self::Status),
+            b"/proc/self/smaps_rollup" => Some(Self::SmapsRollup),
+            _ => None,
+        }
+    }
+
+    pub(super) fn path(self) -> &'static [u8] {
+        match self {
+            Self::Stat => b"/proc/self/stat",
+            Self::Maps => b"/proc/self/maps",
+            Self::Status => b"/proc/self/status",
+            Self::SmapsRollup => b"/proc/self/smaps_rollup",
+        }
+    }
+
+    pub(super) fn metadata(self) -> [u8; 128] {
+        let mut stat = [0u8; 128];
+        let inode = match self {
+            Self::Stat => 1u64,
+            Self::Maps => 2,
+            Self::Status => 3,
+            Self::SmapsRollup => 4,
+        };
+        stat[8..16].copy_from_slice(&inode.to_le_bytes());
+        stat[16..20].copy_from_slice(&0o100444u32.to_le_bytes());
+        stat[20..24].copy_from_slice(&1u32.to_le_bytes());
+        stat[24..28].copy_from_slice(&super::GUEST_UID.to_le_bytes());
+        stat[28..32].copy_from_slice(&super::GUEST_UID.to_le_bytes());
+        stat[56..60].copy_from_slice(&1024u32.to_le_bytes());
+        stat
+    }
+
+    pub(super) fn render(self, space: &mut AddressSpace) -> Result<Vec<u8>, Pending> {
+        Ok(match self {
+            Self::Stat => stat(space)?,
+            Self::Maps => maps(space)?,
+            Self::Status | Self::SmapsRollup => self.render_memory(space)?,
+        })
+    }
+
+    fn render_memory(self, space: &mut AddressSpace) -> Result<Vec<u8>, Pending> {
+        use super::memory::PAGE_SIZE;
+        let (extent, pages, rss_peak) = space.residency()?;
+        let kib = |count| count * (PAGE_SIZE / 1024);
+        let anon = kib(pages.internal);
+        let external = kib(pages.external);
+        let rss = anon + external;
+        let mut out = Vec::new();
+        if matches!(self, Self::Status) {
+            out.extend_from_slice(b"Name:\t");
+            let name = runtime::process_name();
+            for byte in name.into_iter().take_while(|&b| b != 0) {
+                match byte {
+                    b'\n' => out.extend_from_slice(b"\\n"),
+                    b'\\' => out.extend_from_slice(b"\\\\"),
+                    byte => out.push(byte),
+                }
+            }
+            let pid = crate::platform::process::pid();
+            writeln!(out, "\nTgid:\t{pid}\nPid:\t{pid}").unwrap();
+            for (field, value) in [
+                ("VmSize", space.virtual_size() / 1024),
+                ("VmHWM", rss_peak / 1024),
+                ("VmRSS", rss),
+                ("RssAnon", anon),
+                ("RssFile", external),
+                ("RssShmem", 0),
+            ] {
+                writeln!(out, "{field}:\t{value:8} kB").unwrap();
+            }
+            writeln!(out, "Threads:\t{}", threads::attached_count()).unwrap();
+        } else {
+            writeln!(
+                out,
+                "{:08x}-{:08x} ---p 00000000 00:00 0          [rollup]",
+                extent.start, extent.end
+            )
+            .unwrap();
+            writeln!(out, "Rss:             {rss:8} kB").unwrap();
+            // O perfil tem backing interno privado. O XNU não informa o
+            // número de mapeamentos Linux das páginas externas.
+            if pages.external == 0 {
+                writeln!(out, "Pss:             {rss:8} kB").unwrap();
+            }
+            writeln!(
+                out,
+                "Private_Clean:   {:8} kB",
+                kib(pages.internal - pages.internal_dirty)
+            )
+            .unwrap();
+            writeln!(out, "Private_Dirty:   {:8} kB", kib(pages.internal_dirty)).unwrap();
+        }
+        Ok(out)
+    }
+}
+
+// A visão tem a mesma representação decimal de /proc/pid/stat. Campos sem
+// contraparte no modelo do convidado não são derivados do processo Darwin.
+fn stat(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
+    let sp = space
+        .initial_sp()
+        .ok_or(Pending("procfs: pilha inicial não publicada"))?;
+    let mut fields = [0u64; 49]; // campos 4 a 52 (PID, comm e estado vêm antes).
+    fields[20 - 4] = threads::attached_count() as u64;
+    fields[23 - 4] = space.virtual_size() as u64;
+    fields[25 - 4] = u64::MAX; // o perfil não impõe RLIMIT_RSS.
+    fields[28 - 4] = sp as u64;
+    let pid = crate::platform::process::pid();
+    let name = runtime::process_name();
+    let mut line = format!("{pid} (").into_bytes();
+    line.extend(name.into_iter().take_while(|&byte| byte != 0));
+    line.extend_from_slice(b") R");
+    for value in fields {
+        write!(line, " {value}").unwrap();
+    }
+    line.push(b'\n');
+    Ok(line)
+}
+
+#[derive(Clone)]
+pub(super) struct Map {
+    pub range: Range<usize>,
+    pub protection: String,
+    pub name: Vec<u8>,
+    pub offset: u64,
+    dev: u64,
+    inode: u64,
+    shared: bool,
+}
+
+impl Map {
+    pub(super) fn new(name: &[u8], offset: u64, dev: u64, inode: u64, shared: bool) -> Self {
+        Self {
+            range: 0..0,
+            protection: String::new(),
+            name: name.to_vec(),
+            offset,
+            dev,
+            inode,
+            shared,
+        }
+    }
+}
+
+fn maps(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
+    let mut output = Vec::new();
+    for row in space.views()? {
+        let major = (row.dev >> 8) & 0xfff;
+        let minor = (row.dev & 0xff) | ((row.dev >> 12) & 0xfffff00);
+        let kind = if row.shared { 's' } else { 'p' };
+        write!(
+            output,
+            "{:08x}-{:08x} {}{} {:08x} {:02x}:{:02x} {}",
+            row.range.start,
+            row.range.end,
+            row.protection,
+            kind,
+            row.offset,
+            major,
+            minor,
+            row.inode
+        )
+        .unwrap();
+        if !row.name.is_empty() {
+            output.push(b' ');
+            for c in row.name {
+                if c == b'\n' {
+                    output.extend_from_slice(b"\\012");
+                } else {
+                    output.push(c);
+                }
+            }
+        }
+        output.push(b'\n');
+    }
+    Ok(output)
+}

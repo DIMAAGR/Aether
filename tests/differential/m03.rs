@@ -6,6 +6,9 @@ use std::{fs, process::ExitCode};
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
 const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
 const ART_REFERENCE_ENTRY: &str = "/data/local/tmp/aether-diff/art-reference-probe";
+const ART_BITMAP_ENTRY: &str = "/data/local/tmp/aether-diff/art-bitmap-probe";
+const PROCFS_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-probe";
+const PROCFS_MEMORY_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-memory-probe";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
@@ -27,7 +30,28 @@ const ART_ENV: &[&str] = &[
 fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Error>> {
     let root = root();
     let artifacts = root.join("target/differential");
-    let art = artifacts.join("art/files");
+    let high_heap = profile == "dex-high-heap";
+    // `verify` ao final confere todas as referências do heap antes e depois
+    // de cada coleta. Fica fora das medições, porque prolonga as pausas.
+    let (args, verify) = match args {
+        [rest @ .., last] if high_heap && last == "verify" => (rest, true),
+        _ => (args, false),
+    };
+    let (dex, class) = match (profile, args) {
+        ("dex-high-heap", [argument]) if argument == "references" => (
+            "/data/local/tmp/aether-diff/m03-references.dex",
+            "HighHeapDexProbe",
+        ),
+        ("dex-high-heap", [argument]) if argument == "barriers" => (
+            "/data/local/tmp/aether-diff/m03-barriers.dex",
+            "HighHeapBarrierProbe",
+        ),
+        ("dex-high-heap", [argument]) if argument == "memory" => (
+            "/data/local/tmp/aether-diff/m03-memory.dex",
+            "ArtMemoryProbe",
+        ),
+        _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
+    };
     let mut art_argv = vec![
         ART_ENTRY,
         "-Xint",
@@ -38,13 +62,34 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
         "-Xuse-stderr-logger",
         "-verbose:gc,image,heap",
         "-cp",
-        "/data/local/tmp/aether-diff/m03-probe.dex",
-        "DexProbe",
+        dex,
+        class,
     ];
-    match args {
-        [] => {}
-        [argument] if argument == "throw" => art_argv.push("throw"),
-        _ => return Err("argumento fora da prova".into()),
+    if matches!(profile, "dex" | "dex-high-heap") {
+        match args {
+            [] => {}
+            [argument] if argument == "throw" => art_argv.push("throw"),
+            [argument]
+                if high_heap
+                    && matches!(argument.as_str(), "references" | "barriers" | "memory") => {}
+            _ => return Err("argumento fora da prova".into()),
+        }
+        if high_heap {
+            // O resumo de GC no encerramento inclui coletas curtas que o log omite.
+            art_argv.splice(
+                1..1,
+                [
+                    if verify {
+                        "-Xgc:SS,preverify,postverify"
+                    } else {
+                        "-Xgc:SS"
+                    },
+                    "-Xms16m",
+                    "-Xmx256m",
+                    "-XX:DumpGCPerformanceOnShutdown",
+                ],
+            );
+        }
     }
     let (entry, path, argv, env) = match profile {
         "namespace" if args.is_empty() => {
@@ -57,8 +102,13 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 &[][..],
             )
         }
-        "dex" => {
-            bionic_resources::publish_snapshot(&art)?;
+        "dex" | "dex-high-heap" => {
+            let snapshot = if high_heap {
+                "art/high-heap-apex/files"
+            } else {
+                "art/files"
+            };
+            bionic_resources::publish_snapshot(&artifacts.join(snapshot))?;
             (
                 ART_ENTRY,
                 artifacts.join("art/upstream/dalvikvm64"),
@@ -72,6 +122,30 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 ART_REFERENCE_ENTRY,
                 artifacts.join("art/high-heap/variant/art-reference-probe"),
                 &[ART_REFERENCE_ENTRY][..],
+                &[][..],
+            )
+        }
+        "art-bitmap" if args.is_empty() => {
+            // O ELF usa o liblog da referência, presente no snapshot da APEX.
+            bionic_resources::publish_snapshot(&artifacts.join("art/high-heap-apex/files"))?;
+            (
+                ART_BITMAP_ENTRY,
+                artifacts.join("art/high-heap/variant/art-bitmap-probe"),
+                &[ART_BITMAP_ENTRY][..],
+                &[][..],
+            )
+        }
+        "procfs" | "procfs-memory" if args.is_empty() => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            let (argv, file) = if profile == "procfs-memory" {
+                (&[PROCFS_MEMORY_ENTRY][..], "procfs-memory-probe")
+            } else {
+                (&[PROCFS_ENTRY][..], "procfs-probe")
+            };
+            (
+                argv[0],
+                root.join("tests/fixtures/procfs/build").join(file),
+                argv,
                 &[][..],
             )
         }
@@ -91,7 +165,7 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
     bionic_resources::publish_executable(&path, entry)?;
     let resolve = |name: &str| {
         if name == process::BIONIC_INTERP {
-            let file = if profile == "dex" {
+            let file = if matches!(profile, "dex" | "dex-high-heap" | "art-bitmap") {
                 "art/upstream/linker64"
             } else {
                 "bionic/linker64"
@@ -102,7 +176,16 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
     };
     // SAFETY: a sessão usa o filho exclusivo da suíte e os hashes do PIE e
     // do linker são verificados no Gate In do runner.
-    unsafe { process::launch_worker(&bytes, resolve, argv, env, &mut std::io::stdout().lock()) }
+    unsafe {
+        process::launch_worker(
+            &bytes,
+            resolve,
+            argv,
+            env,
+            super::DEVICE_DIR,
+            &mut std::io::stdout().lock(),
+        )
+    }
 }
 
 pub(super) fn child(args: &[String]) -> ExitCode {

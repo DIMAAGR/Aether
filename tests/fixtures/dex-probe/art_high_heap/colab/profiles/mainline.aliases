@@ -1,0 +1,5 @@
+# Checkpoints de receitas anteriores aceitos por este perfil.
+# identidade relação tipos origem
+0f945a094b3077bab297fc3c47f546044ec7fa88a3b518eb6319d7b75c2a41c8 same sources,out eee8bf7
+610b3cbb0a1ea3c75fd3281baee300e689ae330ed1de94c7e5396618e02cad89 prefix sources,out 57eabd3
+b19f0c3052989cbe21dba95dfcbe25073048a31ad99eec6666bcb9566fc5f68a migrate sources colab_export

@@ -100,3 +100,14 @@ pub(crate) fn default_delivery(signal: i32) {
         libc::raise(signal);
     }
 }
+
+pub(crate) fn wait(mask: libc::sigset_t) -> io::Result<i32> {
+    let mut signal = 0;
+    // SAFETY: máscara e saída vivem até sigwait retornar na mesma thread.
+    let status = unsafe { libc::sigwait(&mask, &mut signal) };
+    if status == 0 {
+        Ok(signal)
+    } else {
+        Err(io::Error::from_raw_os_error(status))
+    }
+}

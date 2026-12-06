@@ -244,6 +244,17 @@ unsafe extern "C" {
     ) -> libc::c_int;
 }
 
+/// # Safety
+/// O intervalo inteiro permanece mapeado e sob posse do chamador.
+pub(crate) unsafe fn advise_random(at: usize, len: usize) -> io::Result<()> {
+    // SAFETY: o chamador confirmou a posse e validou o intervalo.
+    if unsafe { libc::madvise(at as *mut libc::c_void, len, libc::MADV_RANDOM) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

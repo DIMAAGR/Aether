@@ -234,6 +234,8 @@ O backend instala uma pilha de sinal Darwin sobre dados graváveis do convidado 
 
 ## ADR 015 — Endereços baixos do heap ART
 
+**Estado** — Decisão aprovada e consolidada em 6 dez. 2026, com a conclusão da [AET-024](../../tasks/024-alternativas-art.md). A rota provisionada é alternativa opcional e depende de prova.
+
 **Decisão registrada no M03.** A primeira prova mantém o `dalvikvm64`, a `libart.so` e a libcore originais da mesma build. O perfil usa interpretação, JIT desativado e o fallback sem imagem de boot observado na referência. O Bionic mantém o papel de linker e a política dos namespaces. O Aether mede o pedido real do ART por um intervalo baixo e a decisão do host, desfaz o mapeamento alternativo e encerra o diagnóstico quando o host só oferece endereços altos. [Prova do ART](../../tasks/023-dex-interpretado.md) · [AET-024](../../tasks/024-alternativas-art.md)
 
 **Motivo.** A build emprega referências comprimidas de 32 bits sem base de heap. No runner ARM64 convencional, o limite inferior de 4 GiB impediu o pedido fixo e fez a tentativa por preferência produzir um endereço alto. A mesma faixa foi confirmada disponível por mmap no Android de referência. [Prova isolada](../../tasks/evidencias/024-low4g.txt) · [XNU da regra convencional](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/mach_loader.c#L895-L904)
@@ -245,3 +247,32 @@ O backend instala uma pilha de sinal Darwin sobre dados graváveis do convidado 
 **Revisão da estratégia.** A AET-024 demonstrou uma arena alta alinhada de 4 GiB em ARM64 nativo, páginas de 16 KiB e SIP ativo. A prova usou assinatura ad hoc. O caminho Wine fica opcional. Para heap alto, priorizar uma variante mínima em fonte da revisão ART pinada, com ELF e ABI Android na fronteira. A auditoria do ELF encontrou opcodes idênticos com tipos diferentes, além de consumidores JNI e GC que exigem contratos próprios. A variante em fonte preserva essa informação. [Arena alta](../research/art-high-heap.md) · [Auditoria da build](../research/art-reference-contracts.md)
 
 **Consequências e critérios de integração.** Manter slots de 32 bits e base estabelecida na carga. Testar `ADD ... UXTW` como forma geral e fundir com o acesso onde o deslocamento e a ISA permitirem. O proprietário mantém regiões e proteções no backend. CPU e memória têm o mesmo peso na validação. Registrar pressão de cache e registradores, código e metadados, footprint, residência, picos, páginas modificadas e recuperação. A variante exige binários coerentes, DEX real e exceções, prova de GC e comparação com o Android de referência. Para a rota provisionada, continuam exigidos os 64 MiB abaixo de 4 GiB, proteção, liberação e ausência de conflito com dyld. Revisar a escolha quando uma execução de DEX revelar um custo ou requisito que a faça perder para outra rota. [Baseline da arena](../engineering/baseline-heap-art.md) · [Provisionamento opcional](../research/art-layout-macos.md)
+
+**Decisão consolidada em 6 dez. 2026.** No runner macOS convencional, o ART roda pela variante Android ELF da revisão pinada com os patches 0001 a 0004. A variante usa arena alta alinhada de 4 GiB, slots de 32 bits com offset em bytes, base do processo e `ADD … UXTW` no decoder. Bionic, namespaces, ABI Android e loader padrão ficam na fronteira, com W^X e sem `MAP_JIT`. A APEX `d07ebc31…` cumpriu os critérios acima:
+
+- binários coerentes e auditados;
+- DEX real com exceções;
+- GC móvel com heap verificado, raízes, barreiras e recuperação, equivalentes ao Android;
+- CPU, memória e GC medidos contra a mesma variante e contra o ART original no emulador.
+
+A rota inspirada no Wine continua independente e opcional. [AET-023](../../tasks/023-dex-interpretado.md#apex-com-o-0004) · [Evidência final](../../tasks/evidencias/023-apex-0004.txt) · [AET-024](../../tasks/024-alternativas-art.md)
+
+**Limites e condições de revisão.** O recorte vale para o interpretador C++, sem imagem de boot, JIT ou AOT, e para o SemiSpace. Ampliar para JIT, AOT, imagem de boot, outro coletor ou cartões consumidos pelo coletor exige nova prova. A chamada JNI de Java para C fica na AET-025. Revisar a decisão se:
+
+- a [AET-102](../../tasks/102-sincronizacao-e-codec.md) atribuir ao codec a diferença de pausa de GC, hoje de 1,7 a 1,9 vez a da mesma variante no emulador;
+- uma ampliação exigir referências mais largas ou registrador reservado;
+- a rota provisionada for demonstrada com custo menor.
+
+Toda nova APEX ou novo patch exige build reproduzível, auditoria e admissão por hash. [Limites atuais](../../tasks/024-alternativas-art.md#limites-atuais)
+
+## ADR 016 — ProcFS por sessão e threads do Bionic
+
+**Decisão aplicada no M03.** Resolver cada nó virtual no subsistema Linux e entregar seu conteúdo pelos descritores da sessão. Renderizar `stat` e `maps` sob demanda, conservar o cursor durante leituras parciais e atualizar após voltar ao início. A identidade, o SP, os nomes e os intervalos vêm do convidado. Consultar o backend para a proteção efetiva apenas nos intervalos autorizados. Novos consumidores acrescentam nós e testes ao mesmo caminho de descritores. [ProcFS no Linux](https://kernel.org/doc/html/v6.15/filesystems/proc.html)
+
+**Motivo e alternativas.** Bionic descobre a pilha inicial pelos dois arquivos, e o ART cria threads pelo Bionic original. Ler um inventário do processo Darwin poderia expor regiões alheias à sessão. Monitorar continuamente custaria trabalho sem leitores. Respostas fixas perderiam as mudanças de proteção, offset e propriedade. O recorte atual conserva o domínio dos dados no convidado e usa o backend para a operação efetiva.
+
+**Contrato de threads.** Admitir somente os sítios de `clone` e desmontagem de pilha auditados na libc pinada. Estabelecer contexto Darwin, pilha, TID e TLS antes de iniciar o código da thread. A thread destacada troca para a pilha Darwin antes de liberar a reserva convidada. O subsistema Linux mantém a posse, sincronização e entrega de sinais entre as threads registradas. [Clone do Bionic ARM64](https://android.googlesource.com/platform/bionic/+/361ba86734fb2821a6adcfdf775db8abd04e0de0/libc/arch-arm64/bionic/__bionic_clone.S)
+
+**Consequências e revisão.** O formato de `stat` mantém os campos e as posições do Linux. Parte da contabilidade de processo e memória ainda é ausente. O snapshot de `maps` corresponde ao recorte de proteção efetiva do host e aos nomes do convidado. Revisar ao adicionar métricas como PSS e RSS, novos perfis de `clone` ou consumidores externos de diagnóstico. [Diferencial e limites](../../tasks/023-dex-interpretado.md#dex-real-com-procfs-e-threads)
+
+**Amostragem de memória.** O ProcFS de memória consulta somente os intervalos do convidado e conserva o maior RSS observado. Usar números do processo Darwin inteiro misturaria pilhas, código e metadados do host no resultado. A análise por intervalo preserva a atribuição e evita instrumentar os acessos do convidado. RSS e páginas privadas refletem o backing Mach. Picos entre leituras e PSS compartilhado continuam sem observação equivalente ao Linux. Revisar quando houver contabilidade por página de memória compartilhada ou requisito de pico contínuo. [Métricas e teste diferencial](../../tasks/023-dex-interpretado.md#procfs-de-memória)

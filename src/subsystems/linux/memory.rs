@@ -11,11 +11,15 @@
 //! `PROT_EXEC` em memória anônima é negado com `EACCES` para preservar W^X:
 //! é diferença registrada, porque o Android de referência aceita.
 use super::Pending;
-use crate::platform::memory::{Protection, Reservation, anonymous, file, protection_at};
+use crate::platform::memory::{
+    Protection, Reservation, anonymous, file, protection_at, residency::ResidentPages,
+};
 use crate::platform::thread_pointer::publish_fixed_code;
 use std::fs::File;
 use std::ops::Range;
 use std::os::fd::AsFd;
+use std::os::unix::fs::MetadataExt;
+use std::sync::Arc;
 
 /// Página que o Bionic recebe em `AT_PAGESZ` e que estas operações aplicam.
 pub const PAGE_SIZE: usize = 16384;
@@ -62,8 +66,11 @@ pub(super) struct AddressSpace {
     owned: Vec<Mapping>,
     image: Vec<ImagePage>,
     stacks: Vec<Range<usize>>,
+    thread_mappings: Vec<Range<usize>>,
     names: Vec<(Range<usize>, Vec<u8>)>,
     check_art_address_space: bool,
+    initial_sp: usize,
+    observed_rss_peak: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +85,14 @@ enum Backing {
 pub(super) struct FileMapping {
     pub file: std::sync::Arc<File>,
     pub relro: Option<Range<u64>>,
+    pub name: Arc<[u8]>,
+}
+
+#[derive(Clone, Debug)]
+struct FileView {
+    name: Arc<[u8]>,
+    offset: u64,
+    file: Arc<File>,
 }
 
 #[derive(Debug)]
@@ -85,6 +100,7 @@ struct Mapping {
     range: Range<usize>,
     backing: Backing,
     aux: Option<std::sync::Arc<Reservation>>,
+    file: Option<FileView>,
 }
 
 /// O loader mantém a posse. O convidado só recebe autorização sobre
@@ -94,6 +110,7 @@ pub(crate) struct ImagePage {
     pub(crate) address: usize,
     pub(crate) purpose: ImagePurpose,
     pub(crate) bss: bool,
+    pub(crate) image: Option<(Arc<str>, u64)>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -144,13 +161,145 @@ impl AddressSpace {
             owned: Vec::new(),
             image: Vec::new(),
             stacks: Vec::new(),
+            thread_mappings: Vec::new(),
             names: Vec::new(),
             check_art_address_space: false,
+            initial_sp: 0,
+            observed_rss_peak: 0,
         }
     }
 
     pub(super) fn check_art_address_space(&mut self) {
         self.check_art_address_space = true;
+    }
+
+    pub(super) fn initial_sp(&self) -> Option<usize> {
+        (self.initial_sp != 0).then_some(self.initial_sp)
+    }
+
+    pub(super) fn virtual_size(&self) -> usize {
+        self.image.len() * PAGE_SIZE + self.owned.iter().map(|m| m.range.len()).sum::<usize>()
+    }
+
+    pub(super) fn residency(&mut self) -> Result<(Range<usize>, ResidentPages, usize), Pending> {
+        let image = self
+            .image
+            .chunk_by(|a, b| a.address + PAGE_SIZE == b.address)
+            .map(|pages| pages[0].address..pages.last().unwrap().address + PAGE_SIZE);
+        let mut ranges: Vec<_> = image
+            .chain(self.owned.iter().map(|m| m.range.clone()))
+            .collect();
+        ranges.sort_unstable_by_key(|r| r.start);
+        let extent = ranges
+            .first()
+            .zip(ranges.last())
+            .map(|(first, last)| first.start..last.end)
+            .ok_or(Pending("procfs: espaço convidado vazio"))?;
+        let mut pages = ResidentPages::default();
+        // A saída Mach fica no host. Reutiliza um buffer por snapshot.
+        let mut buffer = vec![0; 4096];
+        for range in ranges {
+            // SAFETY: só imagens publicadas e mapeamentos com posse vigente.
+            // O lock do espaço impede alterações durante a amostragem.
+            unsafe { pages.count(range, &mut buffer) }.map_err(host)?;
+        }
+        let rss = (pages.internal + pages.external) * PAGE_SIZE;
+        self.observed_rss_peak = self.observed_rss_peak.max(rss);
+        Ok((extent, pages, self.observed_rss_peak))
+    }
+
+    pub(super) fn set_initial_sp(&mut self, sp: usize) -> Result<(), Pending> {
+        if self
+            .image
+            .binary_search_by_key(&(sp / PAGE_SIZE * PAGE_SIZE), |p| p.address)
+            .ok()
+            .is_none_or(|i| self.image[i].purpose != ImagePurpose::Stack)
+        {
+            return Err(Pending("SP inicial fora da pilha publicada"));
+        }
+        self.initial_sp = sp;
+        Ok(())
+    }
+
+    pub(super) fn views(&self) -> Result<Vec<super::procfs::Map>, Pending> {
+        use super::procfs::Map;
+        let mut result = Vec::new();
+        for pages in self.image.chunk_by(|a, b| {
+            a.address + PAGE_SIZE == b.address
+                && a.purpose == b.purpose
+                && match (&a.image, &b.image) {
+                    (Some((an, ao)), Some((bn, bo))) => an == bn && *ao + PAGE_SIZE as u64 == *bo,
+                    (None, None) => true,
+                    _ => false,
+                }
+        }) {
+            let first = &pages[0];
+            let start = first.address;
+            let end = pages.last().unwrap().address + PAGE_SIZE;
+            let stack = first.purpose == ImagePurpose::Stack;
+            let (name, offset) = first.image.as_ref().map_or(
+                (if stack { b"[stack]".as_slice() } else { b"" }, 0),
+                |(name, offset)| (name.as_bytes(), *offset),
+            );
+            self.describe_range(&mut result, start..end, Map::new(name, offset, 0, 0, false))?;
+        }
+        for mapping in &self.owned {
+            let shared = mapping.backing == Backing::SharedReadOnlyFile;
+            let view = if let Some(f) = &mapping.file {
+                let stat = f.file.metadata().map_err(host)?;
+                Map::new(&f.name, f.offset, stat.dev(), stat.ino(), shared)
+            } else {
+                Map::new(b"", 0, 0, 0, shared)
+            };
+            self.describe_range(&mut result, mapping.range.clone(), view)?;
+        }
+        result.sort_unstable_by_key(|m| m.range.start);
+        Ok(result)
+    }
+
+    fn describe_range(
+        &self,
+        result: &mut Vec<super::procfs::Map>,
+        range: Range<usize>,
+        view: super::procfs::Map,
+    ) -> Result<(), Pending> {
+        // Mach VM só é consultado dentro dos intervalos publicados. A resposta
+        // já vem recortada ao intervalo e não leva nomes nem endereços do host.
+        for region in crate::platform::memory::protections(range.clone()).map_err(host)? {
+            let start = range.start + region.range.start;
+            let end = range.start + region.range.end;
+            let mut points = vec![start, end];
+            for (named, _) in &self.names {
+                points.extend(
+                    [named.start, named.end]
+                        .into_iter()
+                        .filter(|p| start < *p && *p < end),
+                );
+            }
+            points.sort_unstable();
+            points.dedup();
+            for pair in points.windows(2) {
+                let mut row = view.clone();
+                row.range = pair[0]..pair[1];
+                row.protection = region.protection.to_string();
+                if let Some((_, name)) = self.names.iter().find(|(r, _)| r.contains(&pair[0])) {
+                    row.name = [b"[anon:", name.as_slice(), b"]"].concat();
+                } else if row.name.starts_with(b"/") {
+                    row.offset += (pair[0] - range.start) as u64;
+                }
+                result.push(row);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn initial_stack_size(&self) -> Option<u64> {
+        let pages = self
+            .image
+            .iter()
+            .filter(|page| matches!(page.purpose, ImagePurpose::Stack))
+            .count();
+        (pages != 0).then_some(pages as u64 * PAGE_SIZE as u64)
     }
 
     pub(super) fn publish_image(&mut self, pages: Vec<ImagePage>) -> Result<(), Pending> {
@@ -189,6 +338,63 @@ impl AddressSpace {
             .any(|entry| Some(entry) != keep && entry.start < range.end && range.start < entry.end)
     }
 
+    pub(super) fn pin_thread_mapping(
+        &mut self,
+        sp: usize,
+        tls: usize,
+        parent_tid: usize,
+        child_tid: usize,
+    ) -> Result<Range<usize>, Pending> {
+        let Some(mapping) = self
+            .owned
+            .iter()
+            .find(|m| m.range.contains(&sp) && m.backing == Backing::Anonymous)
+        else {
+            return Err(Pending("clone sem reserva anônima própria"));
+        };
+        let range = mapping.range.clone();
+        let contains = |at: usize, size: usize| {
+            at >= range.start && at.checked_add(size).is_some_and(|end| end <= range.end)
+        };
+        if sp % 16 != 0
+            || tls % 16 != 0
+            || !contains(sp, 16)
+            || !contains(tls, 16)
+            || !contains(parent_tid, 4)
+            || !contains(child_tid, 4)
+            || !self.accessible(sp, 16, true)?
+            || !self.accessible(tls, 16, true)?
+            || !self.atomic_word(parent_tid, true)?
+            || !self.atomic_word(child_tid, true)?
+        {
+            return Err(Pending("clone: pilha, TID ou TLS fora da reserva RW"));
+        }
+        if self
+            .thread_mappings
+            .iter()
+            .any(|r| r.start < range.end && range.start < r.end)
+        {
+            return Err(Pending("clone: reserva de pilha já em uso"));
+        }
+        self.thread_mappings.push(range.clone());
+        Ok(range)
+    }
+
+    pub(super) fn unpin_thread_mapping(&mut self, range: &Range<usize>) {
+        self.thread_mappings.retain(|r| r != range);
+    }
+
+    fn check_thread_backing(&self, range: &Range<usize>) -> Result<(), Pending> {
+        if self
+            .thread_mappings
+            .iter()
+            .any(|r| r.start < range.end && range.start < r.end)
+        {
+            return Err(Pending("memória pertence à pilha ou TLS de thread ativa"));
+        }
+        Ok(())
+    }
+
     fn check_unpinned(&self, range: &Range<usize>) -> Result<(), Pending> {
         if self.stack_conflicts(range, None) {
             Err(Pending("pilha de sinais ainda registrada"))
@@ -224,16 +430,20 @@ impl AddressSpace {
             return Err(Pending("mprotect cruza a fronteira da imagem"));
         }
         let protection = match prot {
+            0 => Protection::None,
             PROT_READ => Protection::Read,
             prot if prot == PROT_READ | PROT_WRITE => Protection::ReadWrite,
             _ => return Ok(-EACCES),
         };
         let allowed = self.image[pages.clone()].iter().all(|p| match p.purpose {
-            ImagePurpose::Code | ImagePurpose::Stack => false,
+            ImagePurpose::Code => false,
+            ImagePurpose::Stack => matches!(protection, Protection::None | Protection::ReadWrite),
             ImagePurpose::ReadOnly | ImagePurpose::Relro { sealed: true } => {
                 protection == Protection::Read
             }
-            ImagePurpose::Data | ImagePurpose::Relro { sealed: false } => true,
+            ImagePurpose::Data | ImagePurpose::Relro { sealed: false } => {
+                protection != Protection::None
+            }
         });
         if !allowed {
             return Ok(-EACCES);
@@ -250,16 +460,22 @@ impl AddressSpace {
             }
         }
         if super::trace_enabled() {
-            let writable = protection == Protection::ReadWrite;
+            let (readable, writable, label) = match protection {
+                Protection::None => (false, false, "---"),
+                Protection::Read => (true, false, "r--"),
+                Protection::ReadWrite => (true, true, "rw-"),
+                _ => unreachable!("proteção de imagem já validada"),
+            };
             let effective = (range.start..range.end).step_by(PAGE_SIZE).all(|p| {
-                protection_at(p)
-                    .is_ok_and(|v| v.is_some_and(|p| p.read && p.write == writable && !p.execute))
+                protection_at(p).is_ok_and(|v| {
+                    v.is_some_and(|p| p.read == readable && p.write == writable && !p.execute)
+                })
             });
             eprintln!(
                 "imagem: protege {:#x} {:#x} {} efetivo={effective}",
                 range.start,
                 range.len(),
-                if writable { "rw-" } else { "r--" }
+                label
             );
         }
         Ok(0)
@@ -297,13 +513,15 @@ impl AddressSpace {
             range: owned,
             backing,
             aux,
+            file,
         } in self.owned.drain(..)
         {
             if owned.end <= range.start || owned.start >= range.end {
                 kept.push(Mapping {
                     range: owned,
                     backing,
-                    aux: aux.clone(),
+                    aux,
+                    file,
                 });
                 continue;
             }
@@ -312,13 +530,18 @@ impl AddressSpace {
                     range: owned.start..range.start,
                     backing,
                     aux: aux.clone(),
+                    file: file.clone(),
                 });
             }
             if owned.end > range.end {
                 kept.push(Mapping {
                     range: range.end..owned.end,
                     backing,
-                    aux: aux.clone(),
+                    aux,
+                    file: file.map(|mut f| {
+                        f.offset += (range.end - owned.start) as u64;
+                        f
+                    }),
                 });
             }
         }
@@ -348,6 +571,7 @@ impl AddressSpace {
         range: Range<usize>,
         backing: Backing,
         aux: Option<std::sync::Arc<Reservation>>,
+        file: Option<FileView>,
     ) {
         self.remove(&range);
         let at = self.owned.partition_point(|r| r.range.start < range.start);
@@ -357,6 +581,7 @@ impl AddressSpace {
                 range,
                 backing,
                 aux,
+                file,
             },
         );
     }
@@ -408,6 +633,11 @@ impl AddressSpace {
         if shared && prot & PROT_WRITE != 0 {
             return Ok(-EACCES);
         }
+        let file_view = file.as_ref().map(|f| FileView {
+            name: f.name.clone(),
+            offset,
+            file: Arc::clone(&f.file),
+        });
         let exec_file = file.is_some() && prot == PROT_READ | PROT_EXEC;
         let at = if fixed {
             let start = addr as usize;
@@ -415,6 +645,7 @@ impl AddressSpace {
                 return Ok(-ENOMEM);
             };
             self.check_unpinned(&(start..end))?;
+            self.check_thread_backing(&(start..end))?;
             if self.overlaps_immutable_file(&(start..end)) {
                 return Ok(-EACCES);
             }
@@ -439,6 +670,7 @@ impl AddressSpace {
                 range.clone(),
                 Backing::ExecutableFile,
                 aux.map(std::sync::Arc::new),
+                file_view,
             );
             super::signals::add_code(range)?;
             return Ok(address as i64);
@@ -449,7 +681,7 @@ impl AddressSpace {
         };
         // SAFETY: sem `at`, o mapeamento é novo; com `at`, o intervalo inteiro
         // foi criado pelo convidado e só ele o usa.
-        let (start, backing) = if let Some(FileMapping { file, relro }) = file {
+        let (start, backing) = if let Some(FileMapping { file, relro, .. }) = file {
             let file_pages = offset
                 ..offset
                     .checked_add(len as u64)
@@ -491,7 +723,7 @@ impl AddressSpace {
         if let Some(at) = at {
             super::signals::remove_code(&(at..at + len));
         }
-        self.insert(start..start + len, backing, None);
+        self.insert(start..start + len, backing, None, file_view);
         if self.check_art_address_space
             && at.is_none()
             && anonymous
@@ -671,39 +903,73 @@ impl AddressSpace {
         if length == 0 {
             return Ok(0);
         }
-        if advice != 4 {
-            return Err(Pending("madvise fora de MADV_DONTNEED anônimo"));
-        }
         let range = start..end;
+        if advice == 1 {
+            return match self.outside(&range)? {
+                Outside::Nothing => {
+                    // SAFETY: a consulta acima confirmou a posse integral do intervalo.
+                    unsafe { anonymous::advise_random(start, length) }.map_err(host)?;
+                    Ok(0)
+                }
+                Outside::Unmapped => Ok(-ENOMEM),
+                Outside::Host => Err(Pending("MADV_RANDOM fora do espaço do convidado")),
+            };
+        }
+        if advice != 4 {
+            return Err(Pending("madvise fora do perfil"));
+        }
         self.check_unpinned(&range)?;
-        match self.outside(&range)? {
-            Outside::Unmapped => return Ok(-ENOMEM),
-            Outside::Host => return Err(Pending("madvise fora do espaço do convidado")),
-            Outside::Nothing => {}
+        let pages = self.image_pages(&range);
+        if pages.is_empty() {
+            match self.outside(&range)? {
+                Outside::Unmapped => return Ok(-ENOMEM),
+                Outside::Host => return Err(Pending("madvise fora do espaço do convidado")),
+                Outside::Nothing => {}
+            }
+            if self.owned.iter().any(|m| {
+                m.range.start < end && start < m.range.end && m.backing != Backing::Anonymous
+            }) {
+                return Err(Pending("MADV_DONTNEED em arquivo fora do perfil"));
+            }
+        } else {
+            let frame = std::ptr::addr_of!(address) as usize;
+            if pages.len() != range.len() / PAGE_SIZE
+                || !self.image[pages]
+                    .iter()
+                    .all(|page| page.purpose == ImagePurpose::Stack)
+                || !crate::platform::process::is_initial_thread()
+                || end > frame / PAGE_SIZE * PAGE_SIZE
+            {
+                return Err(Pending(
+                    "MADV_DONTNEED fora da parte inativa da pilha inicial",
+                ));
+            }
         }
-        if self
-            .owned
-            .iter()
-            .any(|m| m.range.start < end && start < m.range.end && m.backing != Backing::Anonymous)
-        {
-            return Err(Pending("MADV_DONTNEED em arquivo fora do perfil"));
-        }
+        // Uma consulta Mach por região, não por página: o from-space do
+        // SemiSpace tem 256 MiB. Toda página precisa estar mapeada.
         let mut runs: Vec<(Range<usize>, Protection)> = Vec::new();
-        for page in range.step_by(PAGE_SIZE) {
-            let observed = protection_at(page)
-                .map_err(host)?
-                .ok_or(Pending("página ausente durante MADV_DONTNEED"))?;
+        let mut cursor = start;
+        for region in crate::platform::memory::protections(range.clone()).map_err(host)? {
+            let run = start + region.range.start..start + region.range.end;
+            if run.start != cursor {
+                return Err(Pending("página ausente durante MADV_DONTNEED"));
+            }
+            let observed = region.protection;
             let protection = match (observed.read, observed.write, observed.execute) {
                 (false, false, false) => Protection::None,
                 (true, false, false) => Protection::Read,
                 (true, true, false) => Protection::ReadWrite,
                 _ => return Err(Pending("proteção de página incompatível com MADV_DONTNEED")),
             };
-            if let Some((run, _)) = runs.last_mut().filter(|(_, p)| *p == protection) {
-                run.end += PAGE_SIZE;
+            cursor = run.end;
+            if let Some((last, _)) = runs.last_mut().filter(|(_, p)| *p == protection) {
+                last.end = run.end;
             } else {
-                runs.push((page..page + PAGE_SIZE, protection));
+                runs.push((run, protection));
             }
+        }
+        if cursor != end {
+            return Err(Pending("página ausente durante MADV_DONTNEED"));
         }
         for (run, protection) in runs {
             // SAFETY: MAP_FIXED substitui apenas páginas anônimas do convidado.
@@ -763,6 +1029,7 @@ impl AddressSpace {
             return Ok(-EINVAL);
         };
         self.check_unpinned(&range)?;
+        self.check_thread_backing(&range)?;
         if matches!(self.outside(&range)?, Outside::Host) {
             return Err(Pending("munmap fora do espaço do convidado"));
         }
@@ -812,6 +1079,8 @@ impl AddressSpace {
         }
         self.check_unpinned(&from)?;
         self.check_unpinned(&to)?;
+        self.check_thread_backing(&from)?;
+        self.check_thread_backing(&to)?;
         if self.overlaps_immutable_file(&to) {
             return Ok(-EACCES);
         }
@@ -847,7 +1116,7 @@ impl AddressSpace {
         unsafe { anonymous::move_pages(from.start, to.start, len) }.map_err(host)?;
         super::signals::remove_code(&to);
         self.remove(&from);
-        self.insert(to, Backing::Anonymous, None);
+        self.insert(to, Backing::Anonymous, None, None);
         self.names.extend(moved_names);
         Ok(new as i64)
     }
@@ -1006,6 +1275,51 @@ mod tests {
     }
 
     #[test]
+    fn dontneed_zeroes_mixed_runs_and_keeps_their_protection() {
+        let mut s = AddressSpace::new();
+        let p = PAGE_SIZE as u64;
+        let a = call(
+            AddressSpace::mmap,
+            &mut s,
+            &[0, 4 * p, RW, ANON, u64::MAX, 0],
+        ) as u64;
+        for page in 0..4 {
+            // SAFETY: a página pertence ao mapeamento RW recém-criado.
+            unsafe { *((a + page * p) as *mut u8) = 0x5a };
+        }
+        assert_eq!(
+            call(AddressSpace::mprotect, &mut s, &[a + p, p, PROT_READ]),
+            0
+        );
+        assert_eq!(call(AddressSpace::mprotect, &mut s, &[a + 2 * p, p, 0]), 0);
+        assert_eq!(call(AddressSpace::madvise, &mut s, &[a, 4 * p, 4]), 0);
+        let observed = |at: u64| {
+            crate::platform::memory::protection_at(at as usize)
+                .unwrap()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(
+            [
+                observed(a),
+                observed(a + p),
+                observed(a + 2 * p),
+                observed(a + 3 * p)
+            ],
+            ["rw-", "r--", "---", "rw-"]
+        );
+        // SAFETY: páginas legíveis do mesmo mapeamento.
+        unsafe {
+            assert_eq!(*(a as *const u8), 0);
+            assert_eq!(*((a + p) as *const u8), 0);
+            assert_eq!(*((a + 3 * p) as *const u8), 0);
+        }
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[a + p, p]), 0);
+        assert_eq!(call(AddressSpace::madvise, &mut s, &[a, 4 * p, 4]), -ENOMEM);
+        assert_eq!(call(AddressSpace::munmap, &mut s, &[a, 4 * p]), 0);
+    }
+
+    #[test]
     fn linux_argument_errors_come_before_the_profile() {
         let mut s = AddressSpace::new();
         let p = PAGE_SIZE as u64;
@@ -1118,6 +1432,38 @@ mod image_tests {
     use crate::platform::memory::{Reservation, protection_at};
 
     #[test]
+    fn procfs_only_observes_authorized_guest_regions() {
+        let mut host_only = Reservation::new(PAGE_SIZE).unwrap();
+        host_only
+            .load(0..PAGE_SIZE, 0, &[42], Protection::ReadWrite)
+            .unwrap();
+        let mut space = AddressSpace::new();
+        let start = space
+            .mmap([0, PAGE_SIZE as u64, 3, 0x22, u64::MAX, 0])
+            .unwrap() as usize;
+        let view = space.views().unwrap();
+        assert_eq!(view.len(), 1);
+        assert_eq!(view[0].range, start..start + PAGE_SIZE);
+        assert!(!view[0].range.contains(&host_only.base()));
+        assert_eq!(view[0].protection, "rw-");
+        let (extent, resident, _) = space.residency().unwrap();
+        assert_eq!(extent, start..start + PAGE_SIZE);
+        assert_eq!(resident.internal, 0);
+        // SAFETY: a faixa é RW e possui uma página que segue sob controle do teste.
+        unsafe { std::ptr::write_volatile(start as *mut u8, 42) };
+        let (_, resident, peak) = space.residency().unwrap();
+        assert_eq!(
+            (resident.internal, resident.internal_dirty, peak),
+            (1, 1, PAGE_SIZE)
+        );
+        assert_eq!(
+            space.munmap([start as u64, PAGE_SIZE as u64, 0, 0, 0, 0]),
+            Ok(0)
+        );
+        assert!(space.views().unwrap().is_empty());
+    }
+
+    #[test]
     fn protects_guest_image_by_purpose_and_seal() {
         crate::shared::testing::isolated(
             module_path!(),
@@ -1146,21 +1492,25 @@ mod image_tests {
                             address: base,
                             purpose: ImagePurpose::Data,
                             bss: true,
+                            image: None,
                         },
                         ImagePage {
                             address: base + p,
                             purpose: ImagePurpose::Relro { sealed: false },
                             bss: false,
+                            image: None,
                         },
                         ImagePage {
                             address: base + 2 * p,
                             purpose: ImagePurpose::Code,
                             bss: false,
+                            image: None,
                         },
                         ImagePage {
                             address: base + 3 * p,
                             purpose: ImagePurpose::ReadOnly,
                             bss: false,
+                            image: None,
                         },
                     ])
                     .unwrap();

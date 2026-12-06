@@ -41,7 +41,7 @@ set -- --target="aarch64-linux-android$API_LEVEL" -std=c++20 -DNDEBUG -DART_AETH
     -I "$work/libbase/include" -I "$work/fmtlib/include" -I "$work/tinyxml2" \
     -I "$work/bionic/libc/platform" -I "$work/bionic/libc/private"
 "$ndk_bin/clang++" "$@" -fsyntax-only "$work/art/libartbase/base/mem_map.cc"
-for unit in gc/heap.cc class_table.cc interpreter/interpreter_common.cc interpreter/unstarted_runtime.cc; do
+for unit in gc/heap.cc gc/space/space.cc class_table.cc interpreter/interpreter_common.cc interpreter/unstarted_runtime.cc; do
     "$ndk_bin/clang++" "$@" -DART_DEFAULT_GC_TYPE_IS_SS=1 -DART_USE_CXX_INTERPRETER=1 \
         -I "$work/art/libartpalette/include" -I "$work/dlmalloc" \
         -I "$work/libnativehelper/header_only_include" -fsyntax-only "$work/art/runtime/$unit"
@@ -94,3 +94,66 @@ expected='ART reference probe: root, poison, forwarding, CAS, reclaim = 42'
 printf '%s\n' "$expected" | cmp - "$out/android.stdout"
 grep -Fx "$expected" "$out/macos.stdout"
 printf 'mesmo ELF e status 0 nos dois ambientes: %s\n' "$digest"
+
+# Valida a origem do LOS com SpaceBitmap, MemMap e libbase do pin, sem mudar o ELF histórico.
+# O unwinder vem do libc Bionic original, cujos sítios x18 o runner já inventaria.
+set -- "$@" -DART_DEFAULT_GC_TYPE_IS_SS=1 -I "$work/libnativehelper/header_only_include"
+mkdir -p "$work/bitmap"
+for unit in "$src/bitmap_probe.cc" \
+    "$work/art/runtime/gc/accounting/space_bitmap.cc" \
+    "$work/art/libartbase/base/aether_heap_arena.cc" \
+    "$work/art/libartbase/base/mem_map.cc" \
+    "$work/art/libartbase/base/mem_map_unix.cc" \
+    "$work/art/libartbase/base/logging.cc" \
+    "$work/art/libartbase/base/unix_file/fd_file.cc" \
+    "$work/libbase/logging.cpp" "$work/libbase/stringprintf.cpp" \
+    "$work/libbase/strings.cpp" "$work/libbase/threads.cpp"; do
+    object=${unit##*/}
+    # __FILE__ entra nas mensagens de CHECK. Os prefixos fixos tornam o ELF reprodutível.
+    "$ndk_bin/clang++" "$@" -O2 -fno-exceptions -fno-rtti -ffunction-sections \
+        -fdata-sections -Wno-vla-cxx-extension -ffile-prefix-map="$work"=src \
+        -ffile-prefix-map="$root"=aether -c "$unit" -o "$work/bitmap/$object.o" \
+        2> "$work/bitmap/$object.log" || { cat "$work/bitmap/$object.log" >&2; exit 1; }
+done
+"$ndk_bin/clang++" --target="aarch64-linux-android$API_LEVEL" -static-libstdc++ \
+    -unwindlib=none -Wl,-z,max-page-size=16384,--gc-sections \
+    "$work"/bitmap/*.o -llog -o "$out/art-bitmap-probe"
+bitmap_digest=$(shasum -a 256 "$out/art-bitmap-probe")
+bitmap_digest=${bitmap_digest%% *}
+test "$bitmap_digest" = 2be5176ffc95354e39ea94f64a4ecbd562a0e257d21a2ee2c293e98ec7e04351
+"$ndk_bin/llvm-readelf" -hlWd "$out/art-bitmap-probe" > "$out/art-bitmap-probe.elf.txt"
+awk '$1 == "LOAD" { n++; if ($NF != "0x4000" || / RWE /) bad=1 }
+     END { exit(n && !bad ? 0 : 1) }' "$out/art-bitmap-probe.elf.txt"
+"$ndk_bin/llvm-objdump" -d "$out/art-bitmap-probe" > "$work/bitmap.asm"
+if grep -Eq '\b(svc|tpidr_el0|[xw]18)\b' "$work/bitmap.asm"; then
+    echo 'o ELF do bitmap requer nova auditoria de ABI' >&2
+    exit 1
+fi
+
+# O construtor patchado passa a base da arena e 4 GiB às duas criações.
+"$ndk_bin/clang++" "$@" -O2 \
+    -c "$work/art/runtime/gc/space/space.cc" -o "$work/space.o"
+"$ndk_bin/llvm-objdump" -dr --demangle \
+    "$work/space.o" > "$out/bitmap-constructor.asm"
+"$ndk_bin/llvm-nm" -u "$work/space.o" > "$out/bitmap-constructor.imports"
+grep -Fq gAetherHeapBase "$out/bitmap-constructor.imports"
+awk '/>:$/ { inside = index($0, "DiscontinuousSpace::DiscontinuousSpace(") > 0 }
+     inside && /R_AARCH64_.*art::gAetherHeapBase/ { base++ }
+     inside && /mov[[:space:]]+x2, #0x100000000/ { span++ }
+     END { exit(base >= 1 && span == 2 ? 0 : 1) }' "$out/bitmap-constructor.asm"
+
+bitmap_expected=$(printf '%s\n' \
+    'ART LOS bitmap: base alta, offsets reversíveis e 16384 palavras' \
+    'ART LOS consumers: Set, Test, Walk, CopyFrom, Clear e limite de SweepWalk')
+bitmap_guest=/data/local/tmp/aether-diff/art-bitmap-probe
+"$adb" -s "$serial" push "$out/art-bitmap-probe" "$bitmap_guest"
+"$adb" -s "$serial" shell "chmod 755 '$bitmap_guest' && timeout -k 2 15 '$bitmap_guest'" \
+    > "$out/bitmap-android.stdout"
+printf '%s\n' "$bitmap_expected" | cmp - "$out/bitmap-android.stdout"
+"$driver" linux-launch art-bitmap > "$out/bitmap-macos.stdout" 2> "$out/bitmap-macos.stderr"
+grep -Fxq "sha256: $bitmap_digest" "$out/bitmap-macos.stdout"
+grep -Fxq 'linux: exit_group=0' "$out/bitmap-macos.stderr"
+grep -Fx -e 'ART LOS bitmap: base alta, offsets reversíveis e 16384 palavras' \
+    -e 'ART LOS consumers: Set, Test, Walk, CopyFrom, Clear e limite de SweepWalk' \
+    "$out/bitmap-macos.stdout" | cmp - "$out/bitmap-android.stdout"
+printf 'bitmap do LOS: mesmo ELF e status 0 nos dois ambientes: %s\n' "$bitmap_digest"

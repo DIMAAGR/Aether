@@ -21,20 +21,11 @@ if [[ $mode == platform ]]; then
     test "$(git -C .repo/manifests rev-parse HEAD)" = 2f91a1ccd8a14ab34358ef141bfb1fc68d200bb4
 else
     cmp .repo/manifests/default.xml ../state/selection.xml
-    if [[ -e bionic/Android.bp || -e packages/modules/RuntimeI18n/apex/Android.bp ]]; then
-        echo 'checkout misto de runtime; execute sync com a receita Mainline atual' >&2
-        exit 2
-    fi
-    test "$(git -C prebuilts/runtime rev-parse HEAD)" = 8aeb37cca394ce39c1311744c60960cbd466aa77
-    test -z "$(git -C prebuilts/runtime status --porcelain)"
 fi
 test "$(git -C libcore rev-parse HEAD)" = a996d969fdd17c6707b84544e5d1c35e0c25b5cb
 test -z "$(git -C libcore status --porcelain)"
 while read -r directory repository revision _; do
     case "$directory" in ''|\#*) continue ;; esac
-    # Bionic's source pin still applies to platform builds and the component
-    # probe. The unbundled ART graph takes the runtime SDK from its snapshot.
-    if [[ $mode != platform && $directory == bionic ]]; then continue; fi
     case "$directory" in
         art|bionic) path=$directory ;;
         *) path=$repository ;;
@@ -46,19 +37,36 @@ while read -r directory repository revision _; do
     fi
 done < "$patches/sources.lock"
 
-# Compute the expected index from the original commit, independently of the
-# current index. Resume supports a completely applied series or a clean tree.
-patch_series=("$patches"/000[123]-*.patch)
+# Compute the tree of each prefix from the original commit, independently of
+# the current index. Resume applies the rest of the series to a clean tree,
+# to the restored export with 0001-0003 or to a completely applied series.
+patch_series=("$patches"/000[1234]-*.patch)
 patch_check=$(mktemp -d)
 trap 'rm -f "$patch_check/index"; rmdir "$patch_check"' EXIT
+prefix_trees=()
 expected_tree=$(
     export GIT_INDEX_FILE="$patch_check/index"
     git -C art read-tree HEAD
-    git -C art apply --cached --whitespace=error-all "${patch_series[@]}"
     git -C art write-tree
+    for patch in "${patch_series[@]}"; do
+        git -C art apply --cached --whitespace=error-all "$patch"
+        git -C art write-tree
+    done
 )
-if [[ -z $(git -C art status --porcelain) ]]; then
-    git -C art apply --index --whitespace=error-all "${patch_series[@]}"
+while IFS= read -r prefix_tree; do prefix_trees+=("$prefix_tree"); done <<< "$expected_tree"
+expected_tree=${prefix_trees[${#prefix_trees[@]} - 1]}
+if [[ -z $(git -C art ls-files --others --exclude-standard) ]] && git -C art diff --quiet; then
+    current_tree=$(git -C art write-tree)
+    for applied in "${!prefix_trees[@]}"; do
+        if [[ ${prefix_trees[applied]} == "$current_tree" ]]; then
+            if (( applied < ${#patch_series[@]} )); then
+                printf 'ART com %d patches. Aplicando: %s\n' "$applied" \
+                    "${patch_series[*]:applied}"
+                git -C art apply --index --whitespace=error-all "${patch_series[@]:applied}"
+            fi
+            break
+        fi
+    done
 fi
 if [[ $(git -C art write-tree) != "$expected_tree" ]] ||
    [[ -n $(git -C art ls-files --others --exclude-standard) ]] ||
