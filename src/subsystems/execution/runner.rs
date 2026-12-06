@@ -194,18 +194,18 @@ fn execute(
             RunnerError::Dependency(format!("{}: {e}", image.needed().unwrap_or_default()))
         })?;
     let loaded = LoadedImage::load(&image, provider.as_ref()).map_err(RunnerError::Load)?;
+    // Regiões de código publicadas por MAP_JIT (AET-093), no provedor e na imagem.
+    let mut jit = 0;
     if let Some(dep) = loaded.dependency() {
         writeln!(out, "provedor | mapeamento: {} bytes", dep.len()).ok();
         for region in dep.regions().map_err(RunnerError::Regions)? {
-            if region.protection.violates_wx() {
+            jit += usize::from(region.jit);
+            // A proteção efetiva por thread é a observável pelo convidado. Uma
+            // região `rwx` sem mecanismo reconhecido viola W^X e é recusada.
+            if region.effective_protection().violates_wx() {
                 return Err(RunnerError::WriteExecute);
             }
-            writeln!(
-                out,
-                "provedor |   +{:#07x}..+{:#07x} {}",
-                region.range.start, region.range.end, region.protection
-            )
-            .ok();
+            writeln!(out, "provedor |   {region}").ok();
         }
     }
     writeln!(
@@ -271,17 +271,30 @@ fn execute(
     }
     let regions = loaded.regions().map_err(RunnerError::Regions)?;
     for region in &regions {
-        writeln!(
-            out,
-            "  +{:#07x}..+{:#07x} {}",
-            region.range.start, region.range.end, region.protection
-        )
-        .ok();
+        writeln!(out, "  {region}").ok();
     }
-    if regions.iter().any(|r| r.protection.violates_wx()) {
+    // A verificação é sobre a proteção efetiva por thread, que é a observável
+    // pelo convidado. Nenhuma região é gravável e executável nesse nível.
+    if regions
+        .iter()
+        .any(|r| r.effective_protection().violates_wx())
+    {
         return Err(RunnerError::WriteExecute);
     }
     writeln!(out, "W^X: nenhuma região gravável e executável").ok();
+    jit += regions.iter().filter(|r| r.jit).count();
+    if jit > 0 {
+        // Em MAP_JIT, o kernel reporta as páginas de código como `rwx`; a
+        // proteção efetiva por thread acima é `r-x`. A janela de escrita é por
+        // thread e do publicador, e não contém código nativo hostil, que pode
+        // abri-la (AET-093, investigação de segurança inconclusiva).
+        writeln!(
+            out,
+            "W^X: {jit} região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; \
+             não é fronteira contra código convidado não confiável (AET-093)"
+        )
+        .ok();
+    }
 
     // A chamada roda nesta thread, nesta pilha.
     let marker = 0u8;

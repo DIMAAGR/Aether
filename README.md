@@ -496,6 +496,10 @@ Process isolation alone is not a complete security sandbox.
 
 On macOS 27.0, the experimental ad hoc App Sandbox bundle ran the Native Probe from its own resources and denied the worker access to an identical copy outside the bundle. With Hardened Runtime enabled, macOS denied execution at the ELF entry point even after the page became read-execute. [Runner signing and isolation results](tasks/037-perfil-runner-macos.md)
 
+A follow-up investigation traced that denial to the code-signing requirement on executable pages. In isolated fixtures under Hardened Runtime, `MAP_JIT` with the `allow-jit` entitlement published code, ran it on another thread and invalidated it, also inside App Sandbox. A signed Mach-O mapped into the image reservation ran only when library validation was satisfied, which ad hoc signing achieved only with `disable-library-validation`. As an experimental control, `allow-unsigned-executable-memory` ran the current Native Probe and Bionic bootstrap unchanged. The production runtime keeps its current signing and entitlements. The recommended strategy is a proposal, and notarization is still untested. [Code publication results](tasks/092-publicacao-codigo-hardened-runtime.md) · [Strategy and comparison with Wine, QEMU, OpenJDK and others](docs/research/codigo-executavel-macos.md)
+
+A follow-on step integrated `MAP_JIT` into the memory backend behind the `jit-publication` feature, off by default, with the copy loader kept as the baseline and control. The memory representation now separates the kernel-reported protection (`rwx`), the publication mechanism (the `MAP_JIT` tag), and the effective per-thread protection (`r-x`); the tag alone is not proof of W^X. The functional contracts — segments, `MAP_FIXED`, relocations, RELRO, TLS, x18 and the full Bionic bootstrap — passed in both variants, including under Hardened Runtime with App Sandbox and `allow-jit`, failing closed with a clear diagnostic without the entitlement, and the differential suite reproduced its 72 expected classifications. The security validation is incomplete and inconclusive: experiments with native code that opens its own write window changed published code in some profiles, so per-thread W^X is not a boundary against untrusted guest code; containment relies on process separation and App Sandbox. The feature stays off by default and is not promoted to production. [Experimental MAP_JIT publication](tasks/093-publicacao-jit-experimental.md)
+
 Filesystem, network, IPC, application permissions and third-party APK admission require further implementation and validation.
 
 > [!CAUTION]
@@ -521,6 +525,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Regression baseline | [M00 baseline](docs/engineering/baseline-m00.md) |
 | Research | [Ecosystem research](docs/research/ecosystem/README.md) |
 | ART on macOS | [High-address heap research](docs/research/art-high-heap.md) · [Optional low-address provisioning](docs/research/art-layout-macos.md) · [Isolated ART APEX build research](docs/research/art-mainline-build.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md) |
+| Executable code on macOS | [Code publication under Hardened Runtime](docs/research/codigo-executavel-macos.md), with the [experimental MAP_JIT task](tasks/093-publicacao-jit-experimental.md) |
 | Risks | [Research and risk register](docs/research/registro.md) |
 | Development | [Task board](tasks/README.md) |
 | Engineering | [Repository rules](RULES.md) |

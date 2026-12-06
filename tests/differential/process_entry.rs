@@ -138,6 +138,13 @@ pub(super) fn child(args: &[String]) -> ExitCode {
     }
 }
 
+/// Publicação de código do build observado (AET-093).
+const PUBLICATION: &str = if cfg!(feature = "jit-publication") {
+    "jit"
+} else {
+    "copy"
+};
+
 const TLS_BOUNDARY: &str = "ADAPTED_BOUNDARY sites=664 tls_matches_x0=yes pc=0xb9f24 syscall=getpid x8=172 executed_svc=no";
 
 pub(super) fn observe_bootstrap(pie: &Path, observation: &mut Observation) {
@@ -146,6 +153,7 @@ pub(super) fn observe_bootstrap(pie: &Path, observation: &mut Observation) {
             .arg("--adapted")
             .env("AETHER_DIFF_DRIVER", std::env::current_exe().unwrap())
             .env("AETHER_OBSERVED_PIE", pie)
+            .env("AETHER_OBSERVED_PUBLICATION", PUBLICATION)
             .output();
     if let Ok(o) = output {
         let stdout = String::from_utf8_lossy(&o.stdout);

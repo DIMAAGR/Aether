@@ -1,0 +1,320 @@
+ProductName:		macOS
+ProductVersion:		27.0
+BuildVersion:		26A428
+System Integrity Protection status: enabled.
+Apple M3
+rustc 1.100.1 (20ddd0171 2026-11-25)
+Apple clang version 21.0.0 (clang-2100.3.34.2)
+Target: arm64-apple-darwin27.0.0
+Thread model: posix
+InstalledDir: /Library/Developer/CommandLineTools/usr/bin
+
+## Casos por perfil
+
+perfil cópia ad hoc: variante cópia, flags 0x2(adhoc), entitlements []
+cópia ad hoc · probe: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 42
+cópia ad hoc · trap: status 5
+  W^X: nenhuma região gravável e executável
+  filho 3995: encerrado por SIGTRAP (5)
+  erro: execução: o processo filho foi encerrado por SIGTRAP
+cópia ad hoc · segmentos e BSS: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 50
+cópia ad hoc · escrita no texto: status 5
+  W^X: nenhuma região gravável e executável
+  filho 4000: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+cópia ad hoc · relocações: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 80
+cópia ad hoc · escrita em RELRO: status 5
+  W^X: nenhuma região gravável e executável
+  filho 4006: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+cópia ad hoc · importação: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 17
+cópia ad hoc · x18: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 21
+cópia ad hoc · bootstrap Bionic: status 40
+  processo: 664 acessos TLS adaptados na carga
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+  linux: exit_group=40
+
+perfil cópia HR + allow-jit: variante cópia, flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-jit']
+cópia HR + allow-jit · probe: status 5
+  W^X: nenhuma região gravável e executável
+  filho 4020: encerrado por SIGKILL (9)
+  erro: execução: o processo filho foi encerrado por SIGKILL
+cópia HR + allow-jit · bootstrap Bionic: status -9
+  processo: 664 acessos TLS adaptados na carga
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+
+perfil cópia HR + allow-unsigned: variante cópia, flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-unsigned-executable-memory']
+cópia HR + allow-unsigned · probe: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 42
+cópia HR + allow-unsigned · trap: status 5
+  W^X: nenhuma região gravável e executável
+  filho 4034: encerrado por SIGTRAP (5)
+  erro: execução: o processo filho foi encerrado por SIGTRAP
+cópia HR + allow-unsigned · segmentos e BSS: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 50
+cópia HR + allow-unsigned · escrita no texto: status 5
+  W^X: nenhuma região gravável e executável
+  filho 4039: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+cópia HR + allow-unsigned · relocações: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 80
+cópia HR + allow-unsigned · escrita em RELRO: status 5
+  W^X: nenhuma região gravável e executável
+  filho 4044: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+cópia HR + allow-unsigned · importação: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 17
+cópia HR + allow-unsigned · x18: status 0
+  W^X: nenhuma região gravável e executável
+  retorno: 21
+cópia HR + allow-unsigned · bootstrap Bionic: status 40
+  processo: 664 acessos TLS adaptados na carga
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+  linux: exit_group=40
+
+perfil jit ad hoc: variante jit, flags 0x2(adhoc), entitlements []
+jit ad hoc · probe: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 42
+jit ad hoc · trap: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4058: encerrado por SIGTRAP (5)
+  erro: execução: o processo filho foi encerrado por SIGTRAP
+jit ad hoc · segmentos e BSS: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 50
+jit ad hoc · escrita no texto: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4063: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+jit ad hoc · relocações: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 80
+jit ad hoc · escrita em RELRO: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4068: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+jit ad hoc · importação: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 2 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 17
+jit ad hoc · x18: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 21
+jit ad hoc · bootstrap Bionic: status 40
+  processo: 664 acessos TLS adaptados na carga
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+  linux: exit_group=40
+
+perfil jit HR: variante jit, flags 0x10002(adhoc,runtime), entitlements []
+jit HR · probe: status 4
+  erro: host: carga de segmento: MAP_JIT indisponível (Invalid argument (os error 22)); sob Hardened Runtime a publicação exige com.apple.security.cs.allow-jit
+jit HR · bootstrap Bionic: status 4
+  erro: carga de segmento: MAP_JIT indisponível (Invalid argument (os error 22)); sob Hardened Runtime a publicação exige com.apple.security.cs.allow-jit
+
+perfil jit HR + allow-jit: variante jit, flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-jit']
+jit HR + allow-jit · probe: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 42
+jit HR + allow-jit · trap: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4091: encerrado por SIGTRAP (5)
+  erro: execução: o processo filho foi encerrado por SIGTRAP
+jit HR + allow-jit · segmentos e BSS: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 50
+jit HR + allow-jit · escrita no texto: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4096: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+jit HR + allow-jit · relocações: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 80
+jit HR + allow-jit · escrita em RELRO: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4101: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+jit HR + allow-jit · importação: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 2 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 17
+jit HR + allow-jit · x18: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 21
+jit HR + allow-jit · bootstrap Bionic: status 40
+  processo: 664 acessos TLS adaptados na carga
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+  linux: exit_group=40
+
+perfil jit HR + allow-jit + allowlist: variante jit, flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.cs.allow-jit', 'com.apple.security.cs.jit-write-allowlist']
+jit HR + allow-jit + allowlist · probe: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 42
+jit HR + allow-jit + allowlist · trap: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4114: encerrado por SIGTRAP (5)
+  erro: execução: o processo filho foi encerrado por SIGTRAP
+jit HR + allow-jit + allowlist · segmentos e BSS: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 50
+jit HR + allow-jit + allowlist · escrita no texto: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4119: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+jit HR + allow-jit + allowlist · relocações: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 80
+jit HR + allow-jit + allowlist · escrita em RELRO: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4125: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+jit HR + allow-jit + allowlist · importação: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 2 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 17
+jit HR + allow-jit + allowlist · x18: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 21
+jit HR + allow-jit + allowlist · bootstrap Bionic: status 40
+  processo: 664 acessos TLS adaptados na carga
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+  linux: exit_group=40
+
+perfil jit App Sandbox + HR + allow-jit: variante jit, flags 0x10002(adhoc,runtime), entitlements ['com.apple.security.app-sandbox', 'com.apple.security.cs.allow-jit']
+jit App Sandbox + HR + allow-jit · probe: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 42
+jit App Sandbox + HR + allow-jit · trap: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4161: encerrado por SIGTRAP (5)
+  erro: execução: o processo filho foi encerrado por SIGTRAP
+jit App Sandbox + HR + allow-jit · segmentos e BSS: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 50
+jit App Sandbox + HR + allow-jit · escrita no texto: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4168: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+jit App Sandbox + HR + allow-jit · relocações: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 80
+jit App Sandbox + HR + allow-jit · escrita em RELRO: status 5
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  filho 4176: encerrado por SIGBUS (10)
+  erro: execução: o processo filho foi encerrado por SIGBUS
+jit App Sandbox + HR + allow-jit · importação: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 2 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 17
+jit App Sandbox + HR + allow-jit · x18: status 0
+  W^X: nenhuma região gravável e executável
+  W^X: 1 região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; não é fronteira contra código convidado não confiável (AET-093)
+  retorno: 21
+jit App Sandbox + HR + allow-jit · bootstrap Bionic: status 40
+  processo: 664 acessos TLS adaptados na carga
+  processo: PIE mapeado, W^X verificado
+  processo: intérprete mapeado, W^X verificado
+  processo: pilha mapeado, W^X verificado
+  linux: exit_group=40
+
+
+## Medições: 11 rodadas intercaladas, mediana (mín–máx)
+
+| Perfil | Carga do linker64 | Execução do bootstrap | Worker ponta a ponta | Footprint de pico | RSS máximo | `aether probe` ponta a ponta |
+| --- | --- | --- | --- | --- | --- | --- |
+| cópia ad hoc | 9.65 ms (6.79–21.80) | 36.63 ms (15.27–234.64) | 125.34 ms (53.72–394.24) | 11.73 MiB (11.28–12.41) | 13.14 MiB (12.69–13.83) | 31.15 ms (16.87–142.55) |
+| jit ad hoc | 22.22 ms (9.77–43.30) | 48.66 ms (16.85–82.38) | 130.29 ms (51.97–182.76) | 12.41 MiB (11.75–12.89) | 13.75 MiB (13.11–14.23) | 35.90 ms (14.66–117.45) |
+| cópia HR + allow-unsigned | 7.80 ms (5.86–16.82) | 28.89 ms (12.58–60.76) | 88.40 ms (40.99–152.03) | 12.25 MiB (11.31–12.83) | 13.62 MiB (12.75–14.27) | 26.26 ms (14.26–78.16) |
+| jit HR + allow-jit | 12.35 ms (6.19–106.04) | 34.16 ms (17.38–179.73) | 126.04 ms (49.01–512.12) | 12.28 MiB (11.72–13.19) | 13.64 MiB (12.75–14.55) | 30.83 ms (17.05–140.62) |
+
+## Chamada em regime (`driver arm64-bench`, ad hoc), mediana por chamada
+
+A frequência do núcleo muda entre execuções; a razão, medida na mesma rodada, é a
+comparação válida entre variantes.
+
+| Variante | Modo | Mach-O por dyld | ELF pelo Aether | Razão ELF/Mach-O |
+| --- | --- | --- | --- | --- |
+| cópia | entrada | 13.31 ns | 12.05 ns | 0.905 |
+| cópia | corpo | 204237.92 ns | 222598.27 ns | 1.090 |
+| jit | entrada | 2.03 ns | 2.06 ns | 1.015 |
+| jit | corpo | 139514.61 ns | 147954.18 ns | 1.060 |
+
+## Investigação de segurança: janela de escrita por thread (`jit_window.c`, 5 execuções por célula)
+
+Não é um contrato funcional e não afeta o status de saída. Classifica cada célula
+como estável (mesmo resultado em todas as execuções) ou inconclusiva. A proteção
+`retorno 43`, `tratador 43` ou escrita bem-sucedida indica que a janela por thread
+não conteve a alteração do código.
+
+| Experimento | ad hoc | HR + allow-jit | HR + allow-jit + allowlist |
+| --- | --- | --- | --- |
+| `msr-host` (host assinado altera o modo de escrita por thread sem a libpthread) | retorno 43 | retorno 43 | retorno 43 |
+| `msr-guest` (página MAP_JIT altera o próprio modo de escrita) | SIGBUS | SIGBUS | SIGBUS |
+| `callback-unlisted` (callback fora da allowlist) | callback 0, retorno 43 | callback 0, retorno 43 | SIGKILL |
+| `signal-window` (sinal durante a janela executa código MAP_JIT) | tratador 42, retorno 43 | tratador 42, retorno 43 | tratador 42, retorno 43 |
+| `signal-masked` (sinal mascarado na janela, entregue depois) | retorno 43 | retorno 43 | retorno 43 |
+| `thread-write` (outra thread grava enquanto a publicadora mantém a janela) | SIGBUS | SIGBUS | SIGBUS |
+| `guest-naive` (página MAP_JIT chama o callback ingênuo) | callback 0, retorno 43 | callback 0, retorno 43 | callback 0, retorno 43 |
+| `guest-token` (página MAP_JIT chama o callback com verificação de token) | callback 1, retorno 42 | callback 1, retorno 42 | callback 1, retorno 42 |
+
+Todas as células foram estáveis nesta execução.
+
+Conclusão registrada: o W^X por thread do MAP_JIT não é uma fronteira de segurança
+contra código nativo hostil. A contenção de código convidado não confiável depende
+da separação de processo e do App Sandbox (AET-038), ainda a validar.
+
+contratos funcionais: todos coincidem com o registro
+EXIT 0

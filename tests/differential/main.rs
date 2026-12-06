@@ -31,8 +31,15 @@ mod tls_window;
 
 const DEVICE_DIR: &str = "/data/local/tmp/aether-diff";
 
+/// Raiz do repositório. Com `AETHER_DIFFERENTIAL_ROOT`, uma cópia dos
+/// artefatos de mesma estrutura, como a de um bundle com App Sandbox, que só
+/// lê os próprios recursos (AET-093).
 fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        std::env::var_os("AETHER_DIFFERENTIAL_ROOT")
+            .map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), Into::into)
+    })
 }
 
 /// Resultado normalizado de uma execução.

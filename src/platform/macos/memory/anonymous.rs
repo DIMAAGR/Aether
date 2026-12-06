@@ -121,11 +121,74 @@ pub(crate) unsafe fn move_pages(from: usize, to: usize, len: usize) -> io::Resul
             "origem e destino sobrepostos",
         ));
     }
+    // SAFETY: sem cópia, o destino passa a referenciar os objetos de memória
+    // da origem; `VM_FLAGS_OVERWRITE` substitui apenas o intervalo do
+    // chamador, pelo contrato acima.
+    let current = unsafe { remap(from, to, len, false)? };
+    if current & libc::PROT_EXEC != 0 {
+        return Err(io::Error::other(
+            "mach_vm_remap publicou páginas executáveis",
+        ));
+    }
+    // SAFETY: a origem é do chamador; o destino já guarda as páginas.
+    unsafe { unmap(from, len) }
+}
+
+/// Instala uma imagem RX preparada no destino fixo em uma só operação.
+///
+/// Uma origem em `MAP_JIT` (AET-093) não admite compartilhamento: o kernel
+/// devolve `KERN_PROTECTION_FAILURE`. Nesse caso o destino recebe uma cópia,
+/// que mantém `MAP_JIT`, a marca da região e o W^X por thread.
+///
+/// # Safety
+/// O destino pertence ao convidado e pode ser substituído. O chamador
+/// mantém a origem RX viva e inacessível a escritas durante o remapeamento.
+pub(crate) unsafe fn install_rx(source: &super::Reservation, target: usize) -> io::Result<()> {
+    check(target, source.len())?;
+    let original = source.regions()?;
+    let [code] = original.as_slice() else {
+        return Err(io::Error::other("origem de código fora de RX"));
+    };
+    // A proteção efetiva por thread tem de ser exatamente RX: numa origem por
+    // cópia anônima isso é a própria proteção crua; numa origem MAP_JIT o
+    // kernel relata `rwx`, mas a thread que executa não grava.
+    let effective = code.effective_protection();
+    if code.range != (0..source.len()) || !effective.execute || effective.write {
+        return Err(io::Error::other("origem de código fora de RX"));
+    }
+    // SAFETY: a origem RX e o destino exclusivo seguem o contrato acima.
+    let current = unsafe { remap(source.base(), target, source.len(), code.jit)? };
+    let expected = if code.jit {
+        libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC
+    } else {
+        libc::PROT_READ | libc::PROT_EXEC
+    };
+    let copied = || regions::query(target, source.len()).ok().as_deref() == Some(&original);
+    if current != expected || (code.jit && !copied()) {
+        // Após sucesso, recusar voltar para código se o kernel publicou
+        // algo que não satisfaça a invariante de execução.
+        std::process::abort();
+    }
+    Ok(())
+}
+
+/// Remapeia `[from, from + len)` sobre `[to, to + len)` numa só operação e
+/// devolve a proteção atual do destino. Sem `copy`, o destino compartilha os
+/// objetos de memória da origem; com `copy`, recebe uma cópia sob demanda.
+///
+/// # Safety
+/// O destino pertence ao chamador e é substituído. Nenhuma referência Rust
+/// aponta para ele.
+pub(super) unsafe fn remap(
+    from: usize,
+    to: usize,
+    len: usize,
+    copy: bool,
+) -> io::Result<libc::c_int> {
     let mut target = to as u64;
     let (mut current, mut maximum) = (0, 0);
-    // SAFETY: os ponteiros de saída são locais válidos. Sem cópia, o destino
-    // passa a referenciar os objetos de memória da origem; `VM_FLAGS_OVERWRITE`
-    // substitui apenas o intervalo do chamador, pelo contrato acima.
+    // SAFETY: os ponteiros de saída são locais válidos; o destino segue o
+    // contrato acima.
     let kr = unsafe {
         mach_vm_remap(
             mach_task_self_,
@@ -135,7 +198,7 @@ pub(crate) unsafe fn move_pages(from: usize, to: usize, len: usize) -> io::Resul
             VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
             mach_task_self_,
             from as u64,
-            0,
+            libc::c_int::from(copy),
             &mut current,
             &mut maximum,
             VM_INHERIT_COPY,
@@ -144,53 +207,10 @@ pub(crate) unsafe fn move_pages(from: usize, to: usize, len: usize) -> io::Resul
     if kr != 0 {
         return Err(io::Error::other(format!("mach_vm_remap falhou: {kr}")));
     }
-    if target != to as u64 || current & libc::PROT_EXEC != 0 {
-        return Err(io::Error::other(
-            "mach_vm_remap fora do destino ou executável",
-        ));
+    if target != to as u64 {
+        return Err(io::Error::other("mach_vm_remap fora do destino"));
     }
-    // SAFETY: a origem é do chamador; o destino já guarda as páginas.
-    unsafe { unmap(from, len) }
-}
-
-/// Instala uma imagem RX preparada no destino fixo em uma só operação.
-///
-/// # Safety
-/// O destino pertence ao convidado e pode ser substituído. O chamador
-/// mantém a origem RX viva e inacessível a escritas durante o remapeamento.
-pub(crate) unsafe fn install_rx(source: &super::Reservation, target: usize) -> io::Result<()> {
-    check(target, source.len())?;
-    let original = source.regions()?;
-    if original.len() != 1 || !original[0].protection.execute || original[0].protection.write {
-        return Err(io::Error::other("origem de código fora de RX"));
-    }
-    let mut destination = target as u64;
-    let (mut current, mut maximum) = (0, 0);
-    // SAFETY: a origem RX e o destino exclusivo seguem o contrato acima.
-    let rc = unsafe {
-        mach_vm_remap(
-            mach_task_self_,
-            &mut destination,
-            source.len() as u64,
-            0,
-            VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
-            mach_task_self_,
-            source.base() as u64,
-            0,
-            &mut current,
-            &mut maximum,
-            VM_INHERIT_COPY,
-        )
-    };
-    if rc != 0 {
-        return Err(io::Error::other(format!("mach_vm_remap RX: {rc}")));
-    }
-    if destination != target as u64 || current != libc::PROT_READ | libc::PROT_EXEC {
-        // Após sucesso, recusar voltar para código se o kernel publicou
-        // algo que não satisfaça a invariante de execução.
-        std::process::abort();
-    }
-    Ok(())
+    Ok(current)
 }
 
 /// Indica se nenhum mapeamento do host toca `[at, at + len)`.

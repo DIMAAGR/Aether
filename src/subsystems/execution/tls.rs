@@ -69,7 +69,11 @@ pub fn measure_load(strategy: Option<Strategy>, linker: &[u8]) -> io::Result<Loa
         }
     };
     let nanos = start.elapsed().as_nanos();
-    if loaded.regions()?.iter().any(|r| r.protection.violates_wx()) {
+    if loaded
+        .regions()?
+        .iter()
+        .any(|r| r.effective_protection().violates_wx())
+    {
         return Err(io::Error::other("linker carregado viola W^X"));
     }
     loaded.release().map_err(io::Error::other)?;

@@ -37,6 +37,10 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `python3 tests/differential/host/runner_profile.py` executa o Native Probe e a fixture de trap em cópias ad hoc da CLI. Compara App Sandbox e Hardened Runtime no host sem usar a referência Android. [AET-037](../../tasks/037-perfil-runner-macos.md)
 
+`python3 tests/differential/host/code_publication.py` publica a página RX do Native Probe por cópia anônima, `MAP_JIT`, alias, memória compartilhada e Mach-O assinado, em nove perfis temporários de assinatura e App Sandbox. Compara os 162 resultados com `host/code_publication.tsv`, repete o Native Probe e o bootstrap Bionic em cópias assinadas da CLI e do driver e mede publicação, primeira execução e footprint. `--observe` imprime a matriz sem comparar. [AET-092](../../tasks/092-publicacao-codigo-hardened-runtime.md)
+
+`python3 tests/differential/host/jit_publication.py` compara o carregador por cópia `RW` → `RX` com a publicação experimental por `MAP_JIT` (recurso `jit-publication`, desligado por padrão). Em duas partes separadas: os contratos funcionais rodam as fixtures ELF e o bootstrap Bionic completo nas duas variantes e vários perfis de assinatura, e só eles definem o status de saída; a investigação de segurança executa os experimentos de janela de escrita por thread de `host/jit_window.c`, repete cada um, classifica como estável ou inconclusivo e nunca afeta o status. O observador LLDB confere a marca `MAP_JIT` por `vmmap`, fora do processo. A validação de segurança é inconclusiva e o recurso não é promovido. [AET-093](../../tasks/093-publicacao-jit-experimental.md)
+
 ## Classificações
 
 | Classificação | Significado |

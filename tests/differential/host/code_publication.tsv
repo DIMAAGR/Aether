@@ -1,0 +1,163 @@
+perfil	modo	resultado	relatório
+adhoc	anon	retorno 42	
+adhoc	jit	retorno 42	
+adhoc	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+adhoc	jit-hint	retorno 42	
+adhoc	jit-carve	retorno 42	
+adhoc	jit-two	retorno 42/42	
+adhoc	jit-mprotect	retorno 42	
+adhoc	jit-thread	retorno 43	
+adhoc	jit-write-in-exec	SIGBUS	SIGNAL | 10 | Bus error: 10
+adhoc	jit-exec-in-write	SIGBUS	SIGNAL | 10 | Bus error: 10
+adhoc	jit-callback	retorno 42	
+adhoc	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10
+adhoc	dual-remap	retorno 42	
+adhoc	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+adhoc	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+adhoc	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+adhoc	carrier	retorno 42	
+adhoc	dlopen	retorno 42	
+runtime	anon	SIGKILL	CODESIGNING | 2 | Invalid Page
+runtime	jit	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-hint	saída 10 (mmap MAP_JIT com dica: Invalid argument (errno 22))	
+runtime	jit-carve	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-two	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-mprotect	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-thread	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-write-in-exec	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-exec-in-write	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	jit-callback	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page
+runtime	jit-remap	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+runtime-jit	anon	SIGKILL	CODESIGNING | 2 | Invalid Page
+runtime-jit	jit	retorno 42	
+runtime-jit	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-jit	jit-hint	retorno 42	
+runtime-jit	jit-carve	retorno 42	
+runtime-jit	jit-two	retorno 42/42	
+runtime-jit	jit-mprotect	retorno 42	
+runtime-jit	jit-thread	retorno 43	
+runtime-jit	jit-write-in-exec	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime-jit	jit-exec-in-write	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime-jit	jit-callback	retorno 42	
+runtime-jit	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime-jit	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page
+runtime-jit	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+runtime-jit	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime-jit	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-jit	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-jit	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+runtime-jit-allowlist	anon	SIGKILL	CODESIGNING | 2 | Invalid Page
+runtime-jit-allowlist	jit	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-jit-allowlist	jit-hint	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-carve	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-two	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-mprotect	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-thread	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-write-in-exec	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-exec-in-write	SIGKILL	FOUNDATION | 1 | pthread_jit_write_protect_np.cold.3
+runtime-jit-allowlist	jit-callback	retorno 42	
+runtime-jit-allowlist	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime-jit-allowlist	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page
+runtime-jit-allowlist	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+runtime-jit-allowlist	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime-jit-allowlist	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-jit-allowlist	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-jit-allowlist	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+runtime-dlv	anon	SIGKILL	CODESIGNING | 2 | Invalid Page
+runtime-dlv	jit	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-hint	saída 10 (mmap MAP_JIT com dica: Invalid argument (errno 22))	
+runtime-dlv	jit-carve	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-two	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-mprotect	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-thread	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-write-in-exec	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-exec-in-write	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	jit-callback	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime-dlv	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page
+runtime-dlv	jit-remap	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-dlv	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime-dlv	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-dlv	carrier	retorno 42	
+runtime-dlv	dlopen	retorno 42	
+runtime-unsigned	anon	retorno 42	
+runtime-unsigned	jit	retorno 42	
+runtime-unsigned	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+runtime-unsigned	jit-hint	retorno 42	
+runtime-unsigned	jit-carve	retorno 42	
+runtime-unsigned	jit-two	retorno 42/42	
+runtime-unsigned	jit-mprotect	retorno 42	
+runtime-unsigned	jit-thread	retorno 43	
+runtime-unsigned	jit-write-in-exec	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime-unsigned	jit-exec-in-write	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime-unsigned	jit-callback	retorno 42	
+runtime-unsigned	dual-shm	SIGBUS	SIGNAL | 10 | Bus error: 10
+runtime-unsigned	dual-remap	retorno 42	
+runtime-unsigned	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+runtime-unsigned	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+runtime-unsigned	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-unsigned	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+runtime-unsigned	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+sandbox-runtime	anon	SIGKILL	CODESIGNING | 2 | Invalid Page
+sandbox-runtime	jit	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-hint	saída 10 (mmap MAP_JIT com dica: Invalid argument (errno 22))	
+sandbox-runtime	jit-carve	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-two	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-mprotect	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-thread	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-write-in-exec	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-exec-in-write	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	jit-callback	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	dual-shm	saída 10 (shm_open: Operation not permitted (errno 1))	
+sandbox-runtime	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page
+sandbox-runtime	jit-remap	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+sandbox-runtime	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+sandbox-runtime-jit	anon	SIGKILL	CODESIGNING | 2 | Invalid Page
+sandbox-runtime-jit	jit	retorno 42	
+sandbox-runtime-jit	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-jit	jit-hint	retorno 42	
+sandbox-runtime-jit	jit-carve	retorno 42	
+sandbox-runtime-jit	jit-two	retorno 42/42	
+sandbox-runtime-jit	jit-mprotect	retorno 42	
+sandbox-runtime-jit	jit-thread	retorno 43	
+sandbox-runtime-jit	jit-write-in-exec	SIGBUS	SIGNAL | 10 | Bus error: 10
+sandbox-runtime-jit	jit-exec-in-write	SIGBUS	SIGNAL | 10 | Bus error: 10
+sandbox-runtime-jit	jit-callback	retorno 42	
+sandbox-runtime-jit	dual-shm	saída 10 (shm_open: Operation not permitted (errno 1))	
+sandbox-runtime-jit	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page
+sandbox-runtime-jit	jit-remap	saída 10 (mach_vm_remap: (os/kern) protection failure)	
+sandbox-runtime-jit	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+sandbox-runtime-jit	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime-jit	carrier	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime-jit	dlopen	saída 10 (mapping process and mapped file (non-platform) have different Team IDs)	
+sandbox-runtime-dlv	anon	SIGKILL	CODESIGNING | 2 | Invalid Page
+sandbox-runtime-dlv	jit	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-fixed	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-hint	saída 10 (mmap MAP_JIT com dica: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-carve	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-two	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-mprotect	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-thread	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-write-in-exec	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-exec-in-write	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	jit-callback	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	dual-shm	saída 10 (shm_open: Operation not permitted (errno 1))	
+sandbox-runtime-dlv	dual-remap	SIGKILL	CODESIGNING | 2 | Invalid Page
+sandbox-runtime-dlv	jit-remap	saída 10 (mmap MAP_JIT: Invalid argument (errno 22))	
+sandbox-runtime-dlv	file-raw	saída 10 (mmap RX do arquivo sem assinatura: Operation not permitted (errno 1))	
+sandbox-runtime-dlv	carrier-nosig	saída 10 (mmap RX do Mach-O: Operation not permitted (errno 1))	
+sandbox-runtime-dlv	carrier	retorno 42	
+sandbox-runtime-dlv	dlopen	retorno 42	

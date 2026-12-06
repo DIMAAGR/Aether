@@ -4,6 +4,11 @@
 //! [`Protection`] não tem variante gravável e executável. O conteúdo é
 //! escrito com a página em `RW` e só depois passa a `RX`, seguido de
 //! invalidação do cache de instruções.
+//!
+//! Com o recurso experimental `jit-publication` (AET-093), páginas
+//! carregadas como RX são publicadas por `MAP_JIT` ([`jit`]). O kernel relata
+//! essas regiões como `rwx`, com W^X aplicado por thread; [`Region`] as
+//! identifica pela marca da publicação e informa a proteção efetiva `r-x`.
 
 use std::io;
 use std::ops::Range;
@@ -12,6 +17,8 @@ use std::ptr::NonNull;
 pub(crate) mod anonymous;
 pub(crate) mod copy;
 pub(crate) mod file;
+#[cfg(feature = "jit-publication")]
+mod jit;
 mod regions;
 
 /// Proteções que a plataforma aceita aplicar. Não existe `RWX`.
@@ -43,6 +50,8 @@ pub struct ObservedProtection {
 }
 
 impl ObservedProtection {
+    /// A proteção reportada é, ao mesmo tempo, gravável e executável. Aplica-se
+    /// à proteção crua do kernel e à efetiva: o chamador escolhe qual compara.
     pub(crate) fn violates_wx(self) -> bool {
         self.write && self.execute
     }
@@ -58,10 +67,56 @@ impl std::fmt::Display for ObservedProtection {
 }
 
 /// Região contígua com a mesma proteção, relativa à base da reserva.
+///
+/// Três conceitos ficam separados: [`protection`](Self::protection) é o que o
+/// kernel reporta, sem interpretação; [`jit`](Self::jit) é o mecanismo de
+/// publicação; e [`effective_protection`](Self::effective_protection) é a
+/// proteção que uma thread em modo de execução observa. A marca `jit`, sozinha,
+/// não prova W^X — a análise de segurança da AET-093 ficou inconclusiva.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Region {
     pub range: Range<usize>,
+    /// Proteção crua reportada pelo kernel. Para código publicado por
+    /// `MAP_JIT`, é `rwx`.
     pub protection: ObservedProtection,
+    /// Código publicado por `MAP_JIT` (AET-093), identificado pela marca da
+    /// região. Sempre `false` sem o recurso `jit-publication`. Indica apenas o
+    /// mecanismo; não é prova de que a página não seja gravável.
+    pub jit: bool,
+}
+
+impl Region {
+    /// Proteção que uma thread em modo de execução observa. Para uma região
+    /// `MAP_JIT`, o kernel reporta `rwx`, mas a thread que executa não grava: a
+    /// janela de escrita é por thread e pertence ao publicador. Isso **não** é
+    /// uma fronteira contra código nativo hostil, que pode abrir a própria
+    /// janela (investigação de segurança inconclusiva da AET-093); é a proteção
+    /// observável pelo convidado para o código que o Aether publicou.
+    pub fn effective_protection(&self) -> ObservedProtection {
+        if self.jit {
+            ObservedProtection {
+                write: false,
+                ..self.protection
+            }
+        } else {
+            self.protection
+        }
+    }
+}
+
+impl std::fmt::Display for Region {
+    /// Mostra a proteção efetiva por thread, que é a observável pelo convidado.
+    /// A proteção crua do kernel e o mecanismo `MAP_JIT` aparecem no resumo de
+    /// W^X do runner, não aqui, para não contradizer o que o convidado vê.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "+{:#07x}..+{:#07x} {}",
+            self.range.start,
+            self.range.end,
+            self.effective_protection()
+        )
+    }
 }
 
 /// Tamanho de página do host em bytes.
@@ -71,15 +126,17 @@ pub fn page_size() -> usize {
     usize::try_from(size).expect("tamanho de página positivo")
 }
 
-/// Proteção efetiva, consultada ao kernel, da página do host que contém
-/// `address`, ou `None` se ela não estiver mapeada.
+/// Proteção efetiva por thread da página do host que contém `address`, ou
+/// `None` se ela não estiver mapeada. É a proteção observável pelo convidado:
+/// para código publicado por `MAP_JIT`, `r-x`, embora o kernel relate `rwx`
+/// (ver [`Region::effective_protection`]).
 pub fn protection_at(address: usize) -> io::Result<Option<ObservedProtection>> {
     let page = page_size();
     let regions = regions::query(address & !(page - 1), page)?;
     Ok(regions
         .first()
         .filter(|r| r.range.start == 0)
-        .map(|r| r.protection))
+        .map(Region::effective_protection))
 }
 
 /// Reserva anônima e privada de endereços, inicialmente `PROT_NONE`.
@@ -188,6 +245,21 @@ impl Reservation {
             return Err(invalid("intervalo já carregado"));
         }
 
+        #[cfg(feature = "jit-publication")]
+        if protection == Protection::ReadExecute {
+            // SAFETY: as páginas pertencem à reserva, ainda não foram
+            // carregadas e nenhuma referência Rust aponta para elas.
+            unsafe {
+                jit::publish(
+                    self.base() + pages.start,
+                    pages.len(),
+                    data_at - pages.start,
+                    data,
+                )?;
+            }
+            self.loaded.push((pages, protection));
+            return Ok(());
+        }
         self.protect(&pages, Protection::ReadWrite)?;
         // SAFETY: `data_at..data_end` está dentro da reserva (conferido
         // acima) e as páginas acabaram de receber `PROT_READ|PROT_WRITE`.
@@ -373,12 +445,15 @@ mod tests {
             .unwrap();
 
         let regions = reservation.regions().unwrap();
+        // Proteção efetiva por thread: com o recurso `jit-publication`, a
+        // página RX é publicada por MAP_JIT (kernel `rwx`), mas a efetiva é
+        // `r-x`; sem o recurso, a efetiva coincide com a crua.
         let at = |offset: usize| {
             regions
                 .iter()
                 .find(|r| r.range.contains(&offset))
                 .unwrap()
-                .protection
+                .effective_protection()
                 .to_string()
         };
         assert_eq!(at(0), "r--");
@@ -387,7 +462,7 @@ mod tests {
         assert!(
             regions
                 .iter()
-                .all(|r| !(r.protection.write && r.protection.execute))
+                .all(|r| !r.effective_protection().violates_wx())
         );
     }
 
@@ -457,13 +532,15 @@ mod tests {
             .load(page..4 * page, page, &[], Protection::ReadWrite)
             .unwrap();
 
-        // Páginas do meio: o intervalo RW é dividido em RW, R e RW.
+        // Páginas do meio: o intervalo RW é dividido em RW, R e RW. A primeira
+        // página é RX; com `jit-publication`, o kernel a reporta `rwx`, então a
+        // comparação usa a proteção efetiva por thread (`r-x`).
         reservation.make_read_only(2 * page..3 * page).unwrap();
         let protections: Vec<_> = reservation
             .regions()
             .unwrap()
             .iter()
-            .map(|r| (r.range.clone(), r.protection.to_string()))
+            .map(|r| (r.range.clone(), r.effective_protection().to_string()))
             .collect();
         assert_eq!(
             protections,

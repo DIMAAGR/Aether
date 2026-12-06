@@ -49,7 +49,7 @@ A [viabilidade](../research/viabilidade.md) reúne evidências externas e hipót
 
 **Revisão.** Separar o binário quando entitlements, assinatura ou isolamento de acesso exigirem políticas diferentes. Considerar daemon se testes de serviços reais mostrarem estado compartilhado ou persistência além da vida da CLI.
 
-A prova ad hoc confirmou que o modo em processo filho funciona em um bundle com App Sandbox para fixtures dos próprios recursos. Hardened Runtime impediu a execução do mesmo ELF na primeira instrução. A escolha de empacotamento para distribuição segue em aberto. [AET-037](../../tasks/037-perfil-runner-macos.md)
+A prova ad hoc confirmou que o modo em processo filho funciona em um bundle com App Sandbox para fixtures dos próprios recursos. Hardened Runtime impediu a execução do mesmo ELF na primeira instrução. A escolha de empacotamento para distribuição segue em aberto. [AET-037](../../tasks/037-perfil-runner-macos.md) A AET-092 mediu as rotas de publicação sob Hardened Runtime. Se `allow-jit` for adotado, restringir o entitlement ao runner é um motivo previsto acima para separar o binário. A proposta segue sem decisão. [AET-092](../../tasks/092-publicacao-codigo-hardened-runtime.md) A AET-093 implementou a rota `MAP_JIT` atrás do recurso `jit-publication`, desligado por padrão, sem alterar assinatura nem entitlements de produção; a validação de segurança ficou inconclusiva e nenhuma ADR é aberta até a promoção. [AET-093](../../tasks/093-publicacao-jit-experimental.md)
 
 ## ADR 004 — Começar por uma função ELF Android ARM64
 
