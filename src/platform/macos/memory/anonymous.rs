@@ -250,38 +250,50 @@ mod tests {
 
     #[test]
     fn fixed_map_replaces_with_zeroed_pages_and_never_executes() {
-        let page = page_size();
-        // SAFETY: mapeamentos novos deste teste, liberados no fim.
-        unsafe {
-            let at = map(None, 2 * page, Protection::ReadWrite).unwrap();
-            (at as *mut u8).write(0x5a);
-            assert_eq!(map(Some(at), page, Protection::Read).unwrap(), at);
-            assert_eq!((at as *const u8).read(), 0);
-            let error = protect(at, page, Protection::ReadExecute).unwrap_err();
-            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-            assert!(!super::super::protection_at(at).unwrap().unwrap().execute);
-            unmap(at, 2 * page).unwrap();
-            assert!(is_free(at, 2 * page).unwrap());
-        }
+        crate::shared::testing::isolated(
+            module_path!(),
+            "fixed_map_replaces_with_zeroed_pages_and_never_executes",
+            || {
+                let page = page_size();
+                // SAFETY: mapeamentos novos deste teste, liberados no fim.
+                unsafe {
+                    let at = map(None, 2 * page, Protection::ReadWrite).unwrap();
+                    (at as *mut u8).write(0x5a);
+                    assert_eq!(map(Some(at), page, Protection::Read).unwrap(), at);
+                    assert_eq!((at as *const u8).read(), 0);
+                    let error = protect(at, page, Protection::ReadExecute).unwrap_err();
+                    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+                    assert!(!super::super::protection_at(at).unwrap().unwrap().execute);
+                    unmap(at, 2 * page).unwrap();
+                    assert!(is_free(at, 2 * page).unwrap());
+                }
+            },
+        );
     }
 
     #[test]
     fn moved_pages_keep_content_and_protection() {
-        let page = page_size();
-        // SAFETY: mapeamentos novos deste teste, liberados no fim.
-        unsafe {
-            let from = map(None, page, Protection::ReadWrite).unwrap();
-            let to = map(None, 2 * page, Protection::None).unwrap();
-            (from as *mut u8).write(0x5a);
-            protect(from, page, Protection::Read).unwrap();
-            move_pages(from, to + page, page).unwrap();
-            assert!(is_free(from, page).unwrap());
-            assert_eq!(((to + page) as *const u8).read(), 0x5a);
-            let moved = super::super::protection_at(to + page).unwrap().unwrap();
-            assert_eq!(moved.to_string(), "r--");
-            assert!(move_pages(to, to, page).is_err());
-            unmap(to, 2 * page).unwrap();
-        }
+        crate::shared::testing::isolated(
+            module_path!(),
+            "moved_pages_keep_content_and_protection",
+            || {
+                let page = page_size();
+                // SAFETY: mapeamentos novos deste teste, liberados no fim.
+                unsafe {
+                    let from = map(None, page, Protection::ReadWrite).unwrap();
+                    let to = map(None, 2 * page, Protection::None).unwrap();
+                    (from as *mut u8).write(0x5a);
+                    protect(from, page, Protection::Read).unwrap();
+                    move_pages(from, to + page, page).unwrap();
+                    assert!(is_free(from, page).unwrap());
+                    assert_eq!(((to + page) as *const u8).read(), 0x5a);
+                    let moved = super::super::protection_at(to + page).unwrap().unwrap();
+                    assert_eq!(moved.to_string(), "r--");
+                    assert!(move_pages(to, to, page).is_err());
+                    unmap(to, 2 * page).unwrap();
+                }
+            },
+        );
     }
 
     #[test]

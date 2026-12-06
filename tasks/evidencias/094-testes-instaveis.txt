@@ -1,0 +1,47 @@
+# AET-094 — Estabilizar os testes unitários dependentes de intervalo
+
+Evidência consolidada da execução em 6 dez. 2026, Apple M3, macOS 27.0 (26A428),
+páginas de 16 KiB, SIP ativo, Rust 1.100.1, branch `aet-093-map-jit-experimental`.
+
+## Causa
+
+No processo compartilhado do libtest, testes em paralelo reaproveitam intervalos
+de memória virtual recém-liberados por outro teste, entre a liberação
+(`munmap`/`mremap`/`release`) e a conferência (`is_free`, `regions::query`,
+`"nenhuma região restante"`). Não há falha de contrato: cada teste passa isolado
+e com `--test-threads=1`.
+
+## Reprodução pré-correção
+
+`cargo test --all-targets` falhou em 5 de 30 execuções (antes do isolamento):
+
+- `platform::macos::memory::anonymous::tests::fixed_map_replaces_with_zeroed_pages_and_never_executes` — `assertion failed: is_free(at, 2 * page)` (3×).
+- `subsystems::linux::memory::tests::mremap_moves_guest_pages_and_checks_the_source_first` — `Pending("mremap fora do espaço do convidado")` (1×).
+- `full_width_callback_roundtrip` (`tests/abi.rs`) — `Load(Host { step: "liberação dos mapeamentos", source: "2 região(ões) continuam mapeadas após munmap" })` (1×).
+
+Suíte completa verde em `cargo test --all-targets -- --test-threads=1`, confirmando
+que a causa é a corrida, não uma falha real do gerenciamento de memória.
+
+## Correção
+
+Testes reexecutados em processo próprio com uma única thread por `isolated(...)`:
+
+- `src/platform/macos/memory/anonymous.rs`: `fixed_map_replaces_with_zeroed_pages_and_never_executes`, `moved_pages_keep_content_and_protection`.
+- `src/subsystems/linux/memory.rs`: `guest_ranges_track_mapping_protection_and_release`, `mremap_moves_guest_pages_and_checks_the_source_first`, `image_tests::protects_guest_image_by_purpose_and_seal`.
+- `tests/common/mod.rs`: novo auxiliar `isolated(name, body)` — análogo ao `src/shared/testing.rs`, para os testes de integração, que ficam na raiz do crate e não têm prefixo de módulo no nome do libtest.
+- `tests/abi.rs`: `full_width_callback_roundtrip`, `independent_stack_slots_and_narrow_return`.
+
+Nenhuma verificação foi relaxada e nenhum comportamento de produção mudou.
+
+## Validação
+
+- `cargo test --all-targets` (paralelismo padrão): 100/100 execuções consecutivas, 0 falhas.
+- `cargo test --all-targets --features jit-publication`: 100/100, 0 falhas.
+- `cargo fmt --check`: ok.
+- `cargo clippy --all-targets`: ok (com e sem `jit-publication`).
+- `tests/verify.sh --android`: ok — 131/131 testes convencionais, 72/72 classificações
+  diferenciais (61 equivalentes, 10 diferenças conhecidas, 1 divergência registrada),
+  ponteiro de thread e relógio de CPU do ART conferidos.
+
+Logs brutos (stdout, stderr e código de saída de cada execução) preservados em
+`tasks/evidencias/094-testes-instaveis/` (não versionados).

@@ -41,18 +41,22 @@ fn arguments() -> MixedIntegers {
 
 #[test]
 fn full_width_callback_roundtrip() {
-    let result = invoke("aether_abi_mix", arguments());
-    assert_eq!(CALLBACK.take(), Some(21475033162));
-    assert_eq!(result, 73);
+    common::isolated("full_width_callback_roundtrip", || {
+        let result = invoke("aether_abi_mix", arguments());
+        assert_eq!(CALLBACK.take(), Some(21475033162));
+        assert_eq!(result, 73);
+    });
 }
 
 #[test]
 fn independent_stack_slots_and_narrow_return() {
-    let mut args = arguments();
-    args.stack_signed = -128;
-    for (bits, expected) in [(0x7fff, 32767), (0x8000, -32768), (0xffff, -1)] {
-        args.stack_unsigned = bits;
-        assert_eq!(invoke("aether_abi_low16", args), expected);
-    }
-    assert_eq!(CALLBACK.take(), None);
+    common::isolated("independent_stack_slots_and_narrow_return", || {
+        let mut args = arguments();
+        args.stack_signed = -128;
+        for (bits, expected) in [(0x7fff, 32767), (0x8000, -32768), (0xffff, -1)] {
+            args.stack_unsigned = bits;
+            assert_eq!(invoke("aether_abi_low16", args), expected);
+        }
+        assert_eq!(CALLBACK.take(), None);
+    });
 }

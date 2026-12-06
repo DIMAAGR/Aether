@@ -952,51 +952,57 @@ mod tests {
 
     #[test]
     fn guest_ranges_track_mapping_protection_and_release() {
-        let mut s = AddressSpace::new();
-        let p = PAGE_SIZE as u64;
-        let a = call(
-            AddressSpace::mmap,
-            &mut s,
-            &[0, 3 * p, 0, ANON, u64::MAX, 0],
+        crate::shared::testing::isolated(
+            module_path!(),
+            "guest_ranges_track_mapping_protection_and_release",
+            || {
+                let mut s = AddressSpace::new();
+                let p = PAGE_SIZE as u64;
+                let a = call(
+                    AddressSpace::mmap,
+                    &mut s,
+                    &[0, 3 * p, 0, ANON, u64::MAX, 0],
+                );
+                assert!(a > 0 && a as u64 % p == 0);
+                let a = a as u64;
+                assert_eq!(call(AddressSpace::mprotect, &mut s, &[a + p, p, RW]), 0);
+                assert_eq!(
+                    call(
+                        AddressSpace::mmap,
+                        &mut s,
+                        &[a + p, 1, PROT_READ, ANON | MAP_FIXED, u64::MAX, 0]
+                    ),
+                    (a + p) as i64
+                );
+                assert_eq!(call(AddressSpace::munmap, &mut s, &[a + p, p]), 0);
+                assert_eq!(
+                    s.owned.iter().map(|m| m.range.clone()).collect::<Vec<_>>(),
+                    [
+                        a as usize..(a + p) as usize,
+                        (a + 2 * p) as usize..(a + 3 * p) as usize
+                    ]
+                );
+                assert_eq!(
+                    call(AddressSpace::mprotect, &mut s, &[a, 2 * p, PROT_READ]),
+                    -ENOMEM
+                );
+                let observed = |at: u64| {
+                    crate::platform::memory::protection_at(at as usize)
+                        .unwrap()
+                        .unwrap()
+                        .to_string()
+                };
+                assert_eq!(observed(a), "r--");
+                assert_eq!(
+                    call(AddressSpace::mprotect, &mut s, &[a + p, 2 * p, 0]),
+                    -ENOMEM
+                );
+                assert_eq!(observed(a + 2 * p), "---");
+                assert_eq!(call(AddressSpace::name, &mut s, &[PR_SET_VMA, 0, a, 1]), 0);
+                assert_eq!(call(AddressSpace::munmap, &mut s, &[a, 3 * p]), 0);
+                assert!(s.owned.is_empty());
+            },
         );
-        assert!(a > 0 && a as u64 % p == 0);
-        let a = a as u64;
-        assert_eq!(call(AddressSpace::mprotect, &mut s, &[a + p, p, RW]), 0);
-        assert_eq!(
-            call(
-                AddressSpace::mmap,
-                &mut s,
-                &[a + p, 1, PROT_READ, ANON | MAP_FIXED, u64::MAX, 0]
-            ),
-            (a + p) as i64
-        );
-        assert_eq!(call(AddressSpace::munmap, &mut s, &[a + p, p]), 0);
-        assert_eq!(
-            s.owned.iter().map(|m| m.range.clone()).collect::<Vec<_>>(),
-            [
-                a as usize..(a + p) as usize,
-                (a + 2 * p) as usize..(a + 3 * p) as usize
-            ]
-        );
-        assert_eq!(
-            call(AddressSpace::mprotect, &mut s, &[a, 2 * p, PROT_READ]),
-            -ENOMEM
-        );
-        let observed = |at: u64| {
-            crate::platform::memory::protection_at(at as usize)
-                .unwrap()
-                .unwrap()
-                .to_string()
-        };
-        assert_eq!(observed(a), "r--");
-        assert_eq!(
-            call(AddressSpace::mprotect, &mut s, &[a + p, 2 * p, 0]),
-            -ENOMEM
-        );
-        assert_eq!(observed(a + 2 * p), "---");
-        assert_eq!(call(AddressSpace::name, &mut s, &[PR_SET_VMA, 0, a, 1]), 0);
-        assert_eq!(call(AddressSpace::munmap, &mut s, &[a, 3 * p]), 0);
-        assert!(s.owned.is_empty());
     }
 
     #[test]
@@ -1044,46 +1050,52 @@ mod tests {
 
     #[test]
     fn mremap_moves_guest_pages_and_checks_the_source_first() {
-        let mut s = AddressSpace::new();
-        let p = PAGE_SIZE as u64;
-        let fixed = MREMAP_MAYMOVE | MREMAP_FIXED;
-        let r = call(
-            AddressSpace::mmap,
-            &mut s,
-            &[0, 4 * p, 0, ANON, u64::MAX, 0],
-        ) as u64;
-        let a = call(AddressSpace::mmap, &mut s, &[0, p, RW, ANON, u64::MAX, 0]) as u64;
-        assert_eq!(
-            call(AddressSpace::mremap, &mut s, &[a, p, p, fixed, r + p]),
-            (r + p) as i64
+        crate::shared::testing::isolated(
+            module_path!(),
+            "mremap_moves_guest_pages_and_checks_the_source_first",
+            || {
+                let mut s = AddressSpace::new();
+                let p = PAGE_SIZE as u64;
+                let fixed = MREMAP_MAYMOVE | MREMAP_FIXED;
+                let r = call(
+                    AddressSpace::mmap,
+                    &mut s,
+                    &[0, 4 * p, 0, ANON, u64::MAX, 0],
+                ) as u64;
+                let a = call(AddressSpace::mmap, &mut s, &[0, p, RW, ANON, u64::MAX, 0]) as u64;
+                assert_eq!(
+                    call(AddressSpace::mremap, &mut s, &[a, p, p, fixed, r + p]),
+                    (r + p) as i64
+                );
+                assert_eq!(
+                    call(AddressSpace::mremap, &mut s, &[a, p, p, fixed, r]),
+                    -EFAULT
+                );
+                assert_eq!(
+                    call(
+                        AddressSpace::mremap,
+                        &mut s,
+                        &[r, p, p, MREMAP_FIXED, r + p]
+                    ),
+                    -EINVAL
+                );
+                assert_eq!(
+                    call(
+                        AddressSpace::mremap,
+                        &mut s,
+                        &[r, 2 * p, 2 * p, fixed, r + p]
+                    ),
+                    -EINVAL
+                );
+                assert!(s.mremap([r, p, 2 * p, fixed, r + 2 * p, 0]).is_err());
+                assert_eq!(
+                    s.owned.iter().map(|r| r.range.len()).sum::<usize>(),
+                    4 * PAGE_SIZE
+                );
+                assert_eq!(call(AddressSpace::munmap, &mut s, &[r, 4 * p]), 0);
+                assert!(s.owned.is_empty());
+            },
         );
-        assert_eq!(
-            call(AddressSpace::mremap, &mut s, &[a, p, p, fixed, r]),
-            -EFAULT
-        );
-        assert_eq!(
-            call(
-                AddressSpace::mremap,
-                &mut s,
-                &[r, p, p, MREMAP_FIXED, r + p]
-            ),
-            -EINVAL
-        );
-        assert_eq!(
-            call(
-                AddressSpace::mremap,
-                &mut s,
-                &[r, 2 * p, 2 * p, fixed, r + p]
-            ),
-            -EINVAL
-        );
-        assert!(s.mremap([r, p, 2 * p, fixed, r + 2 * p, 0]).is_err());
-        assert_eq!(
-            s.owned.iter().map(|r| r.range.len()).sum::<usize>(),
-            4 * PAGE_SIZE
-        );
-        assert_eq!(call(AddressSpace::munmap, &mut s, &[r, 4 * p]), 0);
-        assert!(s.owned.is_empty());
     }
 
     #[test]
@@ -1107,82 +1119,89 @@ mod image_tests {
 
     #[test]
     fn protects_guest_image_by_purpose_and_seal() {
-        let p = PAGE_SIZE;
-        let mut image = Reservation::new(5 * p).unwrap();
-        for (i, protection) in [
-            Protection::ReadWrite,
-            Protection::ReadWrite,
-            Protection::ReadExecute,
-            Protection::Read,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            image
-                .load(i * p..(i + 1) * p, i * p, &[], protection)
-                .unwrap();
-        }
-        let base = image.base();
-        let mut space = AddressSpace::new();
-        space
-            .publish_image(vec![
-                ImagePage {
-                    address: base,
-                    purpose: ImagePurpose::Data,
-                    bss: true,
-                },
-                ImagePage {
-                    address: base + p,
-                    purpose: ImagePurpose::Relro { sealed: false },
-                    bss: false,
-                },
-                ImagePage {
-                    address: base + 2 * p,
-                    purpose: ImagePurpose::Code,
-                    bss: false,
-                },
-                ImagePage {
-                    address: base + 3 * p,
-                    purpose: ImagePurpose::ReadOnly,
-                    bss: false,
-                },
-            ])
-            .unwrap();
-        let args =
-            |offset: usize, len: usize, prot| [(base + offset) as u64, len as u64, prot, 0, 0, 0];
-        let observed = |offset| protection_at(base + offset).unwrap().unwrap().to_string();
-        assert_eq!(space.mprotect(args(0, 2 * p, PROT_READ)).unwrap(), 0);
-        assert_eq!(observed(0), "r--");
-        assert_eq!(observed(p), "r--");
-        assert_eq!(space.mprotect(args(0, 2 * p, 3)).unwrap(), -EACCES);
-        assert_eq!(observed(0), "r--");
-        assert_eq!(space.mprotect(args(0, p, 3)).unwrap(), 0);
-        assert_eq!(observed(0), "rw-");
-        assert_eq!(space.mprotect(args(0, p, 7)).unwrap(), -EACCES);
-        assert_eq!(space.mprotect(args(2 * p, p, 3)).unwrap(), -EACCES);
-        assert_eq!(observed(2 * p), "r-x");
-        assert_eq!(space.mprotect(args(3 * p, p, 3)).unwrap(), -EACCES);
-        assert_eq!(observed(3 * p), "r--");
-        assert!(space.mprotect(args(3 * p, 2 * p, PROT_READ)).is_err());
-        assert!(space.munmap(args(0, p, 0)).is_err());
-        assert!(
-            space
-                .mmap([base as u64, p as u64, 3, 0x32, u64::MAX, 0])
-                .is_err()
+        crate::shared::testing::isolated(
+            module_path!(),
+            "protects_guest_image_by_purpose_and_seal",
+            || {
+                let p = PAGE_SIZE;
+                let mut image = Reservation::new(5 * p).unwrap();
+                for (i, protection) in [
+                    Protection::ReadWrite,
+                    Protection::ReadWrite,
+                    Protection::ReadExecute,
+                    Protection::Read,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    image
+                        .load(i * p..(i + 1) * p, i * p, &[], protection)
+                        .unwrap();
+                }
+                let base = image.base();
+                let mut space = AddressSpace::new();
+                space
+                    .publish_image(vec![
+                        ImagePage {
+                            address: base,
+                            purpose: ImagePurpose::Data,
+                            bss: true,
+                        },
+                        ImagePage {
+                            address: base + p,
+                            purpose: ImagePurpose::Relro { sealed: false },
+                            bss: false,
+                        },
+                        ImagePage {
+                            address: base + 2 * p,
+                            purpose: ImagePurpose::Code,
+                            bss: false,
+                        },
+                        ImagePage {
+                            address: base + 3 * p,
+                            purpose: ImagePurpose::ReadOnly,
+                            bss: false,
+                        },
+                    ])
+                    .unwrap();
+                let args = |offset: usize, len: usize, prot| {
+                    [(base + offset) as u64, len as u64, prot, 0, 0, 0]
+                };
+                let observed = |offset| protection_at(base + offset).unwrap().unwrap().to_string();
+                assert_eq!(space.mprotect(args(0, 2 * p, PROT_READ)).unwrap(), 0);
+                assert_eq!(observed(0), "r--");
+                assert_eq!(observed(p), "r--");
+                assert_eq!(space.mprotect(args(0, 2 * p, 3)).unwrap(), -EACCES);
+                assert_eq!(observed(0), "r--");
+                assert_eq!(space.mprotect(args(0, p, 3)).unwrap(), 0);
+                assert_eq!(observed(0), "rw-");
+                assert_eq!(space.mprotect(args(0, p, 7)).unwrap(), -EACCES);
+                assert_eq!(space.mprotect(args(2 * p, p, 3)).unwrap(), -EACCES);
+                assert_eq!(observed(2 * p), "r-x");
+                assert_eq!(space.mprotect(args(3 * p, p, 3)).unwrap(), -EACCES);
+                assert_eq!(observed(3 * p), "r--");
+                assert!(space.mprotect(args(3 * p, 2 * p, PROT_READ)).is_err());
+                assert!(space.munmap(args(0, p, 0)).is_err());
+                assert!(
+                    space
+                        .mmap([base as u64, p as u64, 3, 0x32, u64::MAX, 0])
+                        .is_err()
+                );
+                assert_eq!(
+                    space
+                        .name([PR_SET_VMA, 0, base as u64, p as u64, 0, 0])
+                        .unwrap(),
+                    0
+                );
+                assert_eq!(
+                    space
+                        .name([PR_SET_VMA, 0, (base + p) as u64, p as u64, 0, 0])
+                        .unwrap(),
+                    -9
+                );
+                assert_eq!(observed(4 * p), "---");
+                image.release().unwrap();
+            },
         );
-        assert_eq!(
-            space
-                .name([PR_SET_VMA, 0, base as u64, p as u64, 0, 0])
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            space
-                .name([PR_SET_VMA, 0, (base + p) as u64, p as u64, 0, 0])
-                .unwrap(),
-            -9
-        );
-        assert_eq!(observed(4 * p), "---");
-        image.release().unwrap();
     }
 }

@@ -90,7 +90,7 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 | AET-092 | [Investigar a publicação de código sob Hardened Runtime](092-publicacao-codigo-hardened-runtime.md) | Concluída | [AET-037](037-perfil-runner-macos.md) |
 | AET-093 | [Publicar código por MAP_JIT atrás de recurso experimental](093-publicacao-jit-experimental.md) | Concluída (experimental, segurança incompleta) | [AET-092](092-publicacao-codigo-hardened-runtime.md) |
 | AET-103 | [Comparar publicação de código ARM64 com Android 15/16 KiB](103-publicacao-codigo-arm64.md) | Concluída (investigação; sem promoção do MAP_JIT) | [AET-092](092-publicacao-codigo-hardened-runtime.md), [AET-093](093-publicacao-jit-experimental.md), [AET-042](042-bench-arm64.md) |
-| AET-094 | [Estabilizar os testes unitários dependentes de intervalo](094-testes-instaveis-intervalo.md) | Planejada | — |
+| AET-094 | [Estabilizar os testes unitários dependentes de intervalo](094-testes-instaveis-intervalo.md) | Concluída | — |
 | AET-039 | [Validar identidade e isolamento entre duas sessões](039-identidade-e-isolamento-ipc.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-038](038-isolamento-arquivos-e-rede.md) |
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
