@@ -1,7 +1,7 @@
-# AET-098 — Compartilhar segmentos imutáveis e reduzir cópias do loader
+# AET-101 — Compartilhar segmentos imutáveis e reduzir cópias do loader
 
 **Estado** — Condicional. Ativada se a memória residente atribuída às cópias do loader for relevante para um orçamento medido.  
-**Dependências** — [AET-094](094-throughput-art.md).
+**Dependências** — [AET-097](097-throughput-art.md).
 
 Tarefa técnica de desempenho de prioridade posterior. Nenhuma tarefa funcional depende dela. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
 

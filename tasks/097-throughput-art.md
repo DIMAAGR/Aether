@@ -1,7 +1,7 @@
-# AET-094 — Medir o throughput sustentado do ART interpretado
+# AET-097 — Medir o throughput sustentado do ART interpretado
 
 **Estado** — Planejada.  
-**Dependências** — [AET-023](023-dex-interpretado.md), [AET-092](092-trace-configuravel.md).
+**Dependências** — [AET-023](023-dex-interpretado.md), [AET-095](095-trace-configuravel.md).
 
 Tarefa técnica de desempenho e prioridade imediata da trilha. Ela fornece a baseline das tarefas posteriores. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
 
@@ -22,7 +22,7 @@ As fixtures da AET-023 duram de 50 a 200 ms. Nesse intervalo, a inicialização 
   - chamadas virtuais e de interface;
   - strings;
   - `synchronized`.
-- Marcas de fase com poucas leituras de relógio. Elas não podem distorcer o caso medido na [AET-093](093-clock-gettime.md).
+- Marcas de fase com poucas leituras de relógio. Elas não podem distorcer o caso medido na [AET-096](096-clock-gettime.md).
 - Aquecimento descartado, iterações em regime e duração fixa ou contagem fixa registradas.
 - Extensão do harness existente, sem script paralelo.
 

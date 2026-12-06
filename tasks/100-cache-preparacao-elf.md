@@ -1,7 +1,7 @@
-# AET-097 — Avaliar um cache da preparação dos ELF
+# AET-100 — Avaliar um cache da preparação dos ELF
 
-**Estado** — Condicional. Ativada se a [AET-096](096-inicializacao-runner.md) mostrar que a análise repetida de cada ELF domina a preparação.  
-**Dependências** — [AET-096](096-inicializacao-runner.md).
+**Estado** — Condicional. Ativada se a [AET-099](099-inicializacao-runner.md) mostrar que a análise repetida de cada ELF domina a preparação.\
+**Dependências** — [AET-099](099-inicializacao-runner.md).
 
 Tarefa técnica de desempenho de prioridade posterior. Nenhuma tarefa funcional depende dela. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
 

@@ -66,7 +66,7 @@ Para comparações no mesmo Mac, usar o mesmo APK, ABI, modo de build, workload 
 
 ## Trilha de desempenho do runner e do ART
 
-As tarefas [AET-092](../../tasks/092-trace-configuravel.md) a [AET-099](../../tasks/099-sincronizacao-e-codec.md) partem das medições da AET-023. Com a mesma `libart` no emulador, o Aether teve as mesmas coletas e o mesmo heap Java. As pausas de GC foram 1,7 a 1,9 vez maiores, e o tempo de processo cerca de quatro vezes maior. [Medições](../../tasks/023-dex-interpretado.md#apex-com-o-0004)
+As tarefas [AET-095](../../tasks/095-trace-configuravel.md) a [AET-102](../../tasks/102-sincronizacao-e-codec.md) partem das medições da AET-023. Com a mesma `libart` no emulador, o Aether teve as mesmas coletas e o mesmo heap Java. As pausas de GC foram 1,7 a 1,9 vez maiores, e o tempo de processo cerca de quatro vezes maior. [Medições](../../tasks/023-dex-interpretado.md#apex-com-o-0004)
 
 Regras comuns às tarefas da trilha:
 

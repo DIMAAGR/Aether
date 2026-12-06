@@ -54,8 +54,8 @@ Os benchmarks não foram repetidos nesta revisão. Os números abaixo vêm das e
 - **Codec:** slots de 32 bits com offset em bytes e base do processo definida pela reserva. O decoder compilado carrega a base e aplica `ADD … UXTW` com seleção de nulo. Nenhum registrador fica reservado. Pela leitura dos patches, a base é global do processo, e eles não acrescentam estado por thread. Essa parte não foi medida em separado. Os metadados da arena são um bitset estático de 262.144 páginas (32 KiB) e um mutex usado só em `mmap` e `munmap`.
 - **Código:** o segmento RX do `libart.so` da variante tem 7.969.152 bytes, contra 8.108.688 no original da AET-022, uma diferença de −1,7%. As builds são distintas (receita Colab e pré-compilado da referência), então a diferença não se atribui só aos patches. O 0004 acrescentou 0x100 bytes ao `.text`.
 - **CPU no Android:** o tempo de usuário da variante (`android-ss`) foi 0,045 s em `references` e 0,050 s em `barriers`, contra 0,043 s e 0,051 s do original (`android-cmc`). Como os coletores diferem, a comparação não isola o codec.
-- **Memória:** heap Java por fase e recuperação dos 64 MiB iguais nos três ambientes. O RssAnon maior no Aether vem das cópias do loader ([AET-098](098-segmentos-compartilhados.md)).
-- **GC:** mesmo número de coletas que a variante no emulador, com pausas 1,7 a 1,9 vez maiores no Aether. O tempo excedente do processo inclui o trace e o `clock_gettime` mediado ([AET-092](092-trace-configuravel.md), [AET-093](093-clock-gettime.md)). A diferença de pausa ainda não tem causa atribuída. Se a [AET-099](099-sincronizacao-e-codec.md) a atribuir ao codec, aplica-se a condição de revisão do ADR 015.
+- **Memória:** heap Java por fase e recuperação dos 64 MiB iguais nos três ambientes. O RssAnon maior no Aether vem das cópias do loader ([AET-101](101-segmentos-compartilhados.md)).
+- **GC:** mesmo número de coletas que a variante no emulador, com pausas 1,7 a 1,9 vez maiores no Aether. O tempo excedente do processo inclui o trace e o `clock_gettime` mediado ([AET-095](095-trace-configuravel.md), [AET-096](096-clock-gettime.md)). A diferença de pausa ainda não tem causa atribuída. Se a [AET-102](102-sincronizacao-e-codec.md) a atribuir ao codec, aplica-se a condição de revisão do ADR 015.
 
 ## Limites atuais
 
@@ -68,4 +68,4 @@ Os benchmarks não foram repetidos nesta revisão. Os números abaixo vêm das e
 | Card table | Cobre `[base + 16 KiB, base + 4 GiB − 16 KiB)`. O SemiSpace não consome cartões, então a correção das marcas não é observável. `verify_missing_card_marks_` é fixo em false. | Coletores que consumam cartões |
 | Coletores | Só SemiSpace (`CHECK_EQ` no 0003). CMC, que é o padrão do Android 15, CC, CMS, GSS, mod-union table e remembered sets não foram validados. O ART original recusa SemiSpace, então a comparação com o mesmo coletor usa a variante no emulador. | Decisão própria antes de outro coletor |
 | ARM32 | Sem mudança semântica: o heap alto exige `__aarch64__`. | — |
-| Desempenho | Pausas 1,7 a 1,9 vez as do `android-ss`. O custo do codec no interpretador não foi isolado. | [Trilha AET-092 a AET-099](README.md#desempenho-do-runner-e-do-art) |
+| Desempenho | Pausas 1,7 a 1,9 vez as do `android-ss`. O custo do codec no interpretador não foi isolado. | [Trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art) |

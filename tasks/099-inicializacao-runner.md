@@ -1,7 +1,7 @@
-# AET-096 — Otimizar a inicialização do runner
+# AET-099 — Otimizar a inicialização do runner
 
-**Estado** — Condicional. Ativada se a [AET-094](094-throughput-art.md) mostrar que a preparação do runner pesa no tempo de processo depois de descontado o trace.  
-**Dependências** — [AET-092](092-trace-configuravel.md), [AET-094](094-throughput-art.md).
+**Estado** — Condicional. Ativada se a [AET-097](097-throughput-art.md) mostrar que a preparação do runner pesa no tempo de processo depois de descontado o trace.\
+**Dependências** — [AET-095](095-trace-configuravel.md), [AET-097](097-throughput-art.md).
 
 Tarefa técnica de desempenho de prioridade posterior. Nenhuma tarefa funcional depende dela. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
 
@@ -26,7 +26,7 @@ A [AET-043](043-bench-sessao.md) mede o startup da sessão e da janela. A [AET-0
 
 ## Restrições
 
-Verificação de hash, admissão por SHA-256, W^X e publicação única em RX continuam em toda carga. Um cache de resultados fica na [AET-097](097-cache-preparacao-elf.md).
+Verificação de hash, admissão por SHA-256, W^X e publicação única em RX continuam em toda carga. Um cache de resultados fica na [AET-100](100-cache-preparacao-elf.md).
 
 ## Critérios de conclusão
 
