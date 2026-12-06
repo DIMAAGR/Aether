@@ -109,34 +109,217 @@ O patch 0004 altera somente `runtime/gc/space/space.cc`. A receita `colab_delta/
 
 O índice restaurado tem os patches 0001 a 0003. O grafo aplica 0004, e o Ninja deve recompilar a unidade em `libart-runtime`, religar `libart.so` e reempacotar e assinar a APEX. Os demais arquivos do `out` mantêm seus timestamps. Os checkpoints novos ficam sob a identidade `27028454…`, separados dos logs e saídas do primeiro export.
 
-No Mac, a partir da raiz do repositório, monte a receita em um diretório plano.
+### Montar a receita no Mac
+
+A partir da raiz do repositório, no commit que contém este arquivo, monte a receita em um diretório plano. `measure.sh` não entra na identidade da receita. O SHA-256 dele fica registrado em cada relatório de métricas.
 
 ```sh
 r=tests/fixtures/dex-probe/art_high_heap
 tar -cf /tmp/aether-art-r1-recipe-delta.tar \
-    -C "$r/colab_delta" colab.sh build-apex.sh \
+    -C "$r/colab_delta" colab.sh build-apex.sh measure.sh \
     -C ../colab_export mainline-manifest.py \
     -C .. audit-apex.sh sources.lock 0001-reference-layout.patch \
     0002-owned-arena.patch 0003-interpreted-profile.patch 0004-large-object-bitmap-base.patch
+shasum -a 256 /tmp/aether-art-r1-recipe-delta.tar
 ```
 
-No notebook, envie o arquivo, extraia em `/content/aether-art-delta` e restaure os checkpoints completos mais recentes do export. Depois valide o grafo, compile e audite.
+### Células do Colab
+
+Use uma sessão nova, com runtime CPU Linux x86-64. Execute cada célula separadamente. As células nunca escrevem em `recipe.tar`, `recipe-mainline.tar` ou nas pastas de outras identidades. A pasta do export `b19f0c30…` só é lida. A preparação registra um inventário dessas pastas e a exportação exige que ele continue idêntico. As saídas novas ficam em `art-r1/27028454…`.
+
+`measure.sh` grava em `/content/aether-art-r1/state/metrics` o log com timestamps, as ações do soong_ui, as amostras de memória a cada 2 s e um JSON por etapa. O JSON registra o tempo total e o tempo de compilação, sem a cópia do checkpoint. Registra também as ações por fase do Ninja, as saídas novas no `.ninja_log` e o pico de RAM usada (`MemTotal − MemAvailable`), além do pico de swap e de `memory.peak` do cgroup quando exposto.
+
+#### 1. Drive e receita
+
+```python
+from google.colab import drive, files
+import hashlib, pathlib
+
+drive.mount('/content/drive')
+stored = pathlib.Path('/content/drive/MyDrive/Aether/art-r1/recipe-delta-27028454.tar')
+if not stored.exists():
+    (name, data), = files.upload().items()  # aether-art-r1-recipe-delta.tar
+    partial = stored.with_name(stored.name + '.partial')
+    partial.write_bytes(data)
+    partial.rename(stored)
+print(stored, hashlib.sha256(stored.read_bytes()).hexdigest())
+```
+
+Compare o SHA-256 impresso com o do Mac. Se a receita mudar, use outro nome em vez de sobrescrever o arquivo.
+
+#### 2. Preparação
 
 ```bash
 %%bash
-set -e
-mkdir -p /content/aether-art-delta
-tar -xf /content/aether-art-r1-recipe-delta.tar -C /content/aether-art-delta
+set -euo pipefail
+art_r1=/content/drive/MyDrive/Aether/art-r1
+delta_id=27028454ec12cdb849178f94e35e5187f7d57cf8a3ec1d56326f17806c3779ff
+recipe=/content/aether-art-delta
+metrics=/content/aether-art-r1/state/metrics
+[[ ! -e /content/aether-art-r1/aosp && ! -e $recipe ]] || { echo 'use uma sessão nova do Colab' >&2; exit 2; }
+mkdir -p "$recipe" "$metrics"
+tar -xf "$art_r1/recipe-delta-27028454.tar" -C "$recipe"
+identity=$(cd "$recipe" && sha256sum colab.sh build-apex.sh mainline-manifest.py audit-apex.sh \
+    sources.lock 000[1234]-*.patch | sha256sum | cut -d ' ' -f1)
+[[ $identity == "$delta_id" ]] || { echo "identidade inesperada: $identity" >&2; exit 2; }
+sha256sum "$recipe"/* | tee "$metrics/recipe.sha256"
+find "$art_r1" -path "$art_r1/$delta_id" -prune -o -type f -printf '%P\t%s\t%T@\n' |
+    sort > "$metrics/preserved-before.tsv"
+printf 'arquivos preservados: %s\n' "$(wc -l < "$metrics/preserved-before.tsv")"
+uname -sm; nproc; free -h; df -h /content /content/drive/MyDrive
+```
+
+#### 3. Localizar os checkpoints do export
+
+A célula escolhe o checkpoint `out` completo mais recente da identidade do export e o checkpoint `sources` completo mais recente anterior a ele. Os dois precisam de `complete` com identidade e tipo corretos e de `parts.sha256` com todas as partes presentes. Os caminhos exatos ficam impressos e gravados em `checkpoints.env`.
+
+```bash
+%%bash
+set -euo pipefail
+export_id=b19f0c3052989cbe21dba95dfcbe25073048a31ad99eec6666bcb9566fc5f68a
+export_dir=/content/drive/MyDrive/Aether/art-r1/$export_id
+metrics=/content/aether-art-r1/state/metrics
+stamp() { local name=${1##*/}; name=${name#*-}; printf '%s' "${name:0:16}"; }
+latest() {
+    local kind=$1 before=${2:-} dir
+    while IFS= read -r dir; do
+        [[ -z $before || $(stamp "$dir") < $before ]] || continue
+        [[ -f $dir/complete && -f $dir/parts.sha256 ]] || continue
+        mapfile -t header < "$dir/complete"
+        [[ ${#header[@]} == 3 && ${header[0]} == "$export_id" && ${header[1]} == "$kind" ]] || continue
+        (cd "$dir" && awk '{print $2}' parts.sha256 | xargs -r ls > /dev/null) || continue
+        printf '%s\n' "$dir"
+        return 0
+    done < <(find "$export_dir" -maxdepth 1 -type d -name "$kind-*" | sort -r)
+    return 1
+}
+out=$(latest out || true)
+sources=$(latest sources "${out:+$(stamp "$out")}")
+printf 'SOURCES=%q\nOUT=%q\n' "$sources" "$out" | tee "$metrics/checkpoints.env"
+for dir in "$sources" ${out:+"$out"}; do
+    printf '%s: %s partes, %s bytes\n' "${dir##*/}" "$(wc -l < "$dir/parts.sha256")" \
+        "$(stat -c %s "$dir"/part-* | awk '{n += $1} END {print n}')"
+done
+[[ -n $out ]] || echo 'AVISO: sem checkpoint out completo. A build será completa.' >&2
+```
+
+#### 4. Restauração
+
+```bash
+%%bash
+set -euo pipefail
+recipe=/content/aether-art-delta
+metrics=/content/aether-art-r1/state/metrics
+source "$metrics/checkpoints.env"
+"$recipe/measure.sh" restore-sources "$recipe/colab.sh" restore "$SOURCES"
+if [[ -n $OUT ]]; then
+    "$recipe/measure.sh" restore-out "$recipe/colab.sh" restore "$OUT"
+    cd /content/aether-art-r1/aosp
+    # O out restaurado precisa ser o que gerou a APEX auditada no Mac.
+    sha256sum out/dist/com.android.art.apex | tee "$metrics/restored-apex.sha256"
+    grep -q '^b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943 ' "$metrics/restored-apex.sha256"
+    [[ $(git -C art write-tree) == f1ad748216822d97bd1e78fba70bdf653b2a1a7f ]]
+    echo 'out do export conferido: APEX b86ebeae… e ART com 0001-0003'
+fi
+```
+
+#### 5. Grafo
+
+```bash
+%%bash
+set -euo pipefail
+recipe=/content/aether-art-delta
+"$recipe/measure.sh" graph "$recipe/colab.sh" graph
+cd /content/aether-art-r1
+grep 'ART com .* patches. Aplicando:' state/graph.log || echo 'nenhum patch pendente'
+[[ $(git -C aosp/art write-tree) == b3f13f49b5e988cd46f692420bef4afd593415db ]]
+echo 'ART com 0001-0004'
+```
+
+Com o `out` do export, a linha esperada é `ART com 3 patches. Aplicando: …0004-large-object-bitmap-base.patch`.
+
+#### 6. Compilação
+
+```bash
+%%bash
+set -euo pipefail
+recipe=/content/aether-art-delta
+AETHER_BUILD_WINDOW=90m "$recipe/measure.sh" build "$recipe/colab.sh" build
+```
+
+Se a janela esgotar, a etapa retorna `124` depois de salvar `out`. Execute a mesma célula de novo para o Ninja continuar. Cada execução gera seu próprio relatório `build-*.json`.
+
+#### 7. Auditoria
+
+```bash
+%%bash
+set -euo pipefail
 export_dir=/content/drive/MyDrive/Aether/art-r1/b19f0c3052989cbe21dba95dfcbe25073048a31ad99eec6666bcb9566fc5f68a
-/content/aether-art-delta/colab.sh restore "$export_dir/sources-<id>"
-/content/aether-art-delta/colab.sh restore "$export_dir/out-<id>"
-/content/aether-art-delta/colab.sh graph
+delta_dir=/content/drive/MyDrive/Aether/art-r1/27028454ec12cdb849178f94e35e5187f7d57cf8a3ec1d56326f17806c3779ff
+recipe=/content/aether-art-delta
+metrics=/content/aether-art-r1/state/metrics
+"$recipe/measure.sh" audit "$recipe/colab.sh" audit
+new=$(find "$delta_dir" -maxdepth 1 -type d -name 'artifacts-*' | sort | tail -1)
+old=
+for list in "$export_dir"/artifacts-*/sha256.txt; do
+    if grep -qx 'b86ebeae634d9c193df828a30371a4c41d1b86f815bc12f829c5c80aabc18943  com.android.art.apex' "$list"; then
+        old=${list%/sha256.txt}
+        break
+    fi
+done
+[[ -n $old && -n $new ]] || { echo 'artifacts do export ou da nova build ausentes' >&2; exit 2; }
+printf 'NEW_ARTIFACTS=%q\nOLD_ARTIFACTS=%q\n' "$new" "$old" | tee "$metrics/artifacts.env"
+payload() { tar -xzOf "$1/elf-audit.tar.gz" ./payload.sha256; }
+diff <(payload "$old") <(payload "$new") > "$metrics/payload.diff" || true
+awk '/^[<>]/ {print $3}' "$metrics/payload.diff" | sort -u | tee "$metrics/payload-changed.txt"
+if [[ $(cat "$metrics/payload-changed.txt") == ./lib64/libart.so ]]; then
+    echo 'payload: só lib64/libart.so mudou'
+else
+    echo 'ATENÇÃO: o payload difere além de lib64/libart.so. Investigar antes da admissão.' >&2
+fi
 ```
+
+#### 8. Exportação
 
 ```bash
 %%bash
-AETHER_BUILD_WINDOW=90m /content/aether-art-delta/colab.sh build
-/content/aether-art-delta/colab.sh audit
+set -euo pipefail
+art_r1=/content/drive/MyDrive/Aether/art-r1
+delta_id=27028454ec12cdb849178f94e35e5187f7d57cf8a3ec1d56326f17806c3779ff
+metrics=/content/aether-art-r1/state/metrics
+source "$metrics/artifacts.env"
+cd "$NEW_ARTIFACTS"
+sha256sum -c sha256.txt
+find "$art_r1" -path "$art_r1/$delta_id" -prune -o -type f -printf '%P\t%s\t%T@\n' |
+    sort > "$metrics/preserved-after.tsv"
+cmp "$metrics/preserved-before.tsv" "$metrics/preserved-after.tsv"
+echo 'receita original, APEX anterior e checkpoints existentes intactos'
+zip=Aether-ART-HighHeap-delta.zip
+[[ ! -e $zip && ! -e metrics.tar.gz ]] || { echo 'exportação já existe nesta pasta' >&2; exit 2; }
+python3 - "$zip" <<'PY'
+import sys, zipfile
+names = ["com.android.art.apex", "manifest.resolved.xml", "selection.xml", "elf-audit.tar.gz", "sha256.txt"]
+with zipfile.ZipFile(sys.argv[1], "x", zipfile.ZIP_DEFLATED) as z:
+    for name in names:
+        z.write(name)
+PY
+tar -C "$metrics/.." -czf metrics.tar.gz metrics
+sha256sum "$zip" metrics.tar.gz | tee export.sha256
+python3 -c 'import glob, json
+for f in sorted(glob.glob("/content/aether-art-r1/state/metrics/*.json")):
+    d = json.load(open(f)); m = d["memoria"]
+    print(d["execucao"], "status", d["status"], "compilação", d["segundos_compilacao"], "s",
+          "ações", d["acoes_ninja_executadas"], "pico RAM", m["pico_ram_usada_kib"], "KiB", d["soong"])'
 ```
 
-O log do grafo deve registrar `ART com 3 patches. Aplicando: …0004-large-object-bitmap-base.patch`. Se o `out` do export estiver ausente, restaure só as fontes. Nesse caso, a build será completa. No Mac, compare o payload novo com a APEX `b86ebeae…`. Sem `libartd.so` no payload auditado, a expectativa é que, entre os 87 arquivos, só `lib64/libart.so` mude. A assinatura do contêiner e a árvore AVB também mudam. Qualquer outra diferença precisa de explicação antes da admissão. A admissão atualiza o hash da APEX e o sítio x18 em `art-high-heap-apex.py`, o inventário x18 de `library.rs`, a geometria em `art-images.tsv` e o mapa de `art_sweep.py`.
+```python
+from google.colab import files
+import pathlib, re
+
+env = pathlib.Path('/content/aether-art-r1/state/metrics/artifacts.env').read_text()
+folder = pathlib.Path(re.search(r"^NEW_ARTIFACTS=(.*)$", env, re.M).group(1).strip("'\""))
+for name in ('Aether-ART-HighHeap-delta.zip', 'metrics.tar.gz', 'export.sha256'):
+    files.download(str(folder / name))
+```
+
+O ZIP tem os cinco nomes que `art-high-heap-apex.py` lê. As métricas ficam fora dele, em `metrics.tar.gz`. No Mac, compare o payload com a APEX `b86ebeae…`. Sem `libartd.so` no payload auditado, a expectativa é que, entre os 87 arquivos, só `lib64/libart.so` mude. A assinatura do contêiner e a árvore AVB também mudam. Qualquer outra diferença precisa de explicação antes da admissão. A admissão atualiza o hash da APEX e o sítio x18 em `art-high-heap-apex.py`, o inventário x18 de `library.rs`, a geometria em `art-images.tsv` e o mapa de `art_sweep.py`.

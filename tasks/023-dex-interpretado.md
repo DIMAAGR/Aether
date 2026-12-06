@@ -100,7 +100,7 @@ A prova isolada passou a instanciar os bitmaps do ART pinado com `MemMap` e libb
 
 ### Recompilação incremental
 
-A receita `colab_delta/` deriva byte a byte do export auditado e mantém seus 233 projetos. Ela restaura os checkpoints `sources` e `out` do export e aplica só o 0004 sobre o índice restaurado. O Ninja recompila a unidade alterada e religa `libart.so`. O bloco de retomada rodou localmente sobre o ART pinado. Árvore limpa, dois patches, três patches e a série completa convergiram para a mesma árvore. Uma edição extra foi recusada. A restauração e a build Soong ainda precisam rodar no Colab. Depois da build, o payload deve diferir da APEX auditada só em `libart.so`, além da assinatura. [Procedimento](../tests/fixtures/dex-probe/art_high_heap/COLAB.md#recompilação-incremental-com-a-correção-do-bitmap)
+A receita `colab_delta/` deriva byte a byte do export auditado e mantém seus 233 projetos. Ela restaura os checkpoints `sources` e `out` do export e aplica só o 0004 sobre o índice restaurado. O Ninja recompila a unidade alterada e religa `libart.so`. O bloco de retomada rodou localmente sobre o ART pinado. Árvore limpa, dois patches, três patches e a série completa convergiram para a mesma árvore. Uma edição extra foi recusada. A restauração e a build Soong ainda precisam rodar no Colab. Depois da build, o payload deve diferir da APEX auditada só em `libart.so`, além da assinatura. As células do Colab separam restauração, grafo, compilação, auditoria e exportação. Elas medem tempo, ações do Ninja e pico de RAM e exigem que as pastas preexistentes do Drive continuem idênticas. [Procedimento](../tests/fixtures/dex-probe/art_high_heap/COLAB.md#recompilação-incremental-com-a-correção-do-bitmap)
 
 ### ProcFS de memória
 

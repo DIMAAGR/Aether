@@ -101,3 +101,16 @@ Bloco de retomada de build-apex.sh executado localmente no ART pinado:
   0001-0003 e edição   recusado           status 2   f1ad748216822d97bd1e78fba70bdf653b2a1a7f
 f1ad748… é a árvore já registrada para a série de três patches.
 Restauração de checkpoints e build Soong ainda não foram executadas no Colab.
+
+Células definitivas do Colab (6 dez. 2026)
+3ceb8a50333db8380b2e656ac4e67d8fae8e114f32fc7207d96ae7bdd4828093  colab_delta/measure.sh
+measure.sh fica fora da identidade, que continua 27028454…. Registra por
+etapa o tempo total e de compilação, as ações por fase do soong_ui, as saídas
+novas no .ninja_log e o pico de MemTotal - MemAvailable, de swap e do cgroup.
+O resumidor foi testado no Mac com log, .ninja_log e amostras sintéticos.
+A seleção dos checkpoints exige `complete` com identidade b19f0c30… e tipo
+correto, e todas as partes listadas. A restauração confere a APEX b86ebeae…
+em out/dist e a árvore f1ad748… do ART. O grafo confere b3f13f49….
+A exportação compara o inventário das pastas preexistentes antes e depois.
+Os nomes exatos dos checkpoints não foram consultados: o Drive não estava
+acessível nesta sessão. A célula 3 imprime e grava os caminhos escolhidos.
