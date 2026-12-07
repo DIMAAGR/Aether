@@ -25,7 +25,8 @@ pub mod execution {
             probe,
         };
         pub use crate::subsystems::execution::process::{
-            BIONIC_INTERP, PROBE_INTERP, art_file_relro, measure_thread_pointer,
+            BIONIC_BOOTSTRAP_INTERP, BIONIC_INTERP, PROBE_INTERP, art_file_relro,
+            measure_thread_pointer,
         };
     }
 }

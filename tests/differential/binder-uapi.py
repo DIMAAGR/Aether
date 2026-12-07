@@ -53,9 +53,16 @@ def main():
     parser.add_argument("--side", required=True, choices=("android", "aether"))
     parser.add_argument("--logs", type=Path, required=True)
     parser.add_argument("--process-state", action="store_true")
+    parser.add_argument("--service-manager", action="store_true",
+                        help="capture startup of the pinned Service Manager on Aether")
     args = parser.parse_args()
     logs = args.logs.resolve()
     logs.mkdir(parents=True)
+    if args.service_manager:
+        if args.side != "aether" or args.process_state:
+            parser.error("--service-manager is a host diagnostic")
+        driver = ART["driver"]()
+        raise SystemExit(run([driver, "linux-launch", "binder-service-manager"], logs, "manager"))
     probe = PROBE.with_name("process-state") if args.process_state else PROBE
     oracle = PROCESS_STATE_ORACLE if args.process_state else ORACLE
     digest = hashlib.sha256(probe.read_bytes()).hexdigest()

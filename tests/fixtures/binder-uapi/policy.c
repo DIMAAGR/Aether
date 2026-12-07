@@ -54,5 +54,8 @@ int main(int argc, char **argv) {
     if (!check("u:r:system_server:s0", activity, "service_manager", "add", 1)) return 4;
     if (!check("u:r:shell:s0", "u:r:system_server:s0", "binder", "call", 1)) return 5;
     if (!check("u:r:aether_unprovisioned:s0", activity, "service_manager", "find", -1)) return 6;
+    if (!check("u:r:servicemanager:s0", "u:r:servicemanager:s0",
+               "binder", "set_context_mgr", 1)) return 7;
+    if (!check("u:r:shell:s0", "u:r:shell:s0", "binder", "set_context_mgr", 0)) return 8;
     return 0;
 }

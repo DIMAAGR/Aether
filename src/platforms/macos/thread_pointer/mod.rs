@@ -46,6 +46,15 @@ fn cell() -> *mut usize {
 }
 
 const LINKER: &str = "3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790";
+pub(crate) const SERVICE_MANAGER: &str =
+    "bb2d2848b381240ea26da09109d09026565e685a89b7abdbf168f3661bdbe46f";
+const SERVICE_MANAGER_SITES: &str =
+    "5a972b4f4007c09f56782569e927dd109275497ec3fb210db5dbfb514e7eead6";
+pub(crate) const BOOTSTRAP_LINKER: &str =
+    "3a3e519893aa23a5d311e6032a57cec875d47cc9071553b2358a46e6f66686db";
+const BOOTSTRAP_LINKER_SITES: &str =
+    "660b04a3551bba3a4988660f539ec7606ae4b4a03c7881bfebe3b7ebd35d9683";
+const LINKER_SVC_SITES: &str = "eff0cd9e03e10a8305247bebd7b53f1cd96c945ade479c6b2f1e58d5f2e89ca9";
 const LINKER_SITES: &str = "cb086e7ba6ae6070343fbbe01d56644fef2c5a656539b0e54a53fa8cd2eab2ad";
 pub(crate) const DALVIKVM: &str =
     "25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47";
@@ -65,6 +74,8 @@ pub(crate) fn prepare_with(strategy: Strategy, file: &[u8], tail: usize) -> io::
 fn adapt(identity: &str, strategy: Strategy, file: &[u8], tail: usize) -> io::Result<Adapted> {
     let (text, expected_sites): (Range<usize>, Option<&str>) = match identity {
         LINKER => (0x4c000..0x15f908, Some(LINKER_SITES)),
+        BOOTSTRAP_LINKER => (0x4c000..0x1600e8, Some(BOOTSTRAP_LINKER_SITES)),
+        SERVICE_MANAGER => (0x8000..0x131f4, Some(SERVICE_MANAGER_SITES)),
         DALVIKVM => (0x4000..0x4ee0, None),
         WINDOW | HOT => (0..file.len(), None), // Assembly próprio, só instruções.
         _ => return Err(io::Error::other("imagem fora do inventário TLS")),
@@ -121,18 +132,13 @@ pub(crate) fn in_session<T>(f: impl FnOnce() -> T) -> T {
 // Mesmo formato de trecho auxiliar. A ponte Linux restaura todos os
 // registradores e grava o retorno cru em x0 em vez de devolver uma célula.
 pub(crate) fn add_linux_gates(original: &[u8], code: &mut Adapted, tail: usize) -> io::Result<()> {
-    if sha256_hex(original) != LINKER {
-        return Err(io::Error::other("linker Linux desconhecido"));
-    }
-    add_svc(
-        original,
-        0x4c000..0x15f9e0,
-        code,
-        tail,
-        Some("eff0cd9e03e10a8305247bebd7b53f1cd96c945ade479c6b2f1e58d5f2e89ca9"),
-        None,
-    )?;
-    x18::patch(original, code, tail, 0, x18::LINKER_X18)
+    let (text, x18_sites) = match sha256_hex(original).as_str() {
+        LINKER => (0x4c000..0x15f9e0, x18::LINKER_X18),
+        BOOTSTRAP_LINKER => (0x4c000..0x1601c0, x18::BOOTSTRAP_LINKER_X18),
+        _ => return Err(io::Error::other("linker Linux desconhecido")),
+    };
+    add_svc(original, text, code, tail, Some(LINKER_SVC_SITES), None)?;
+    x18::patch(original, code, tail, 0, x18_sites)
 }
 
 fn add_svc(

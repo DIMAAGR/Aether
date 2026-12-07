@@ -35,6 +35,8 @@ fn executable_segment(hash: &str) -> Option<(usize, usize)> {
         "9cc799be57e74ba89f62cc264389d88db99f14f2444ff600fb2ea3804f1747c0" => (0x14000, 0x23380), // libm
         "1207b665253e04fb609064eb273f54d779138900a63cb7f6660c66b06a51b322" => (0x4000, 0x3c90), // libnetd_client
         "794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195" => (0x84d60, 0x798c8), // libc++
+        "d212fa25df59ac0bdae57d720f52d7195765bcb343a27d19fbe42cf2b9151abd" => (0x28000, 0x62f40), // libvintf
+        "758318a0fda5252a92a705897214a3864fdd60089a4f6bbdfa83e209fa777da3" => (0xc000, 0x11c70), // libtinyxml2
         "b49b489d32cebfb10038af34dc83fbcfba86319aa75c0532c56362ecc63d6ef6"
         | "e39eaa11ffae72d9c49d8a450719a819238a1824a1b0e645e982010fabed19a0" => (0x33c, 0x10), // Namespace Probe
         _ => {

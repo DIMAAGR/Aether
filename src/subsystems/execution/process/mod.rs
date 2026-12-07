@@ -23,8 +23,16 @@ pub(crate) struct Invocation<'a> {
 
 pub const PROBE_INTERP: &str = "/data/local/tmp/aether-diff/aether-interp";
 pub const BIONIC_INTERP: &str = "/system/bin/linker64";
+#[doc(hidden)]
+pub const BIONIC_BOOTSTRAP_INTERP: &str = "/system/bin/bootstrap/linker64";
 
 /// Intervalo do RELRO no arquivo da revisão auditada do ART.
+pub(crate) enum MainLoad {
+    Original,
+    Dalvik,
+    ServiceManager,
+}
+
 #[doc(hidden)]
 pub fn art_file_relro(sha256: &str) -> Option<std::ops::Range<u64>> {
     crate::platforms::thread_pointer::art_relro(sha256)
@@ -55,26 +63,37 @@ impl PreparedProcess {
         interp: &ProcessImage<'_>,
         invocation: &Invocation<'_>,
         cooperative: bool,
-        is_art: bool,
+        main_load: MainLoad,
         mode: InterpreterLoad,
         out: &mut impl Write,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let app = if is_art {
-            let tail = main
-                .segments
-                .last()
-                .expect("PT_LOAD admitido")
-                .page_range()
-                .1 as usize;
-            let code = crate::platforms::thread_pointer::prepare_dalvikvm(main.bytes, tail)?;
-            writeln!(
-                out,
-                "processo: {} acessos TLS de dalvikvm64 adaptados na carga",
-                code.sites
-            )?;
-            LoadedImage::map_segments_with_code(&main.segments, &code.file, &code.stubs)?
-        } else {
-            LoadedImage::map_segments(&main.segments, main.bytes)?
+        let app = match main_load {
+            MainLoad::Original => LoadedImage::map_segments(&main.segments, main.bytes)?,
+            mode => {
+                let tail = main
+                    .segments
+                    .last()
+                    .expect("PT_LOAD admitido")
+                    .page_range()
+                    .1 as usize;
+                let (code, image) = match mode {
+                    MainLoad::Dalvik => (
+                        crate::platforms::thread_pointer::prepare_dalvikvm(main.bytes, tail)?,
+                        "dalvikvm64",
+                    ),
+                    MainLoad::ServiceManager => (
+                        crate::platforms::thread_pointer::prepare(main.bytes, tail)?,
+                        "servicemanager",
+                    ),
+                    MainLoad::Original => unreachable!(),
+                };
+                writeln!(
+                    out,
+                    "processo: {} acessos TLS de {image} adaptados na carga",
+                    code.sites
+                )?;
+                LoadedImage::map_segments_with_code(&main.segments, &code.file, &code.stubs)?
+            }
         };
         let load_start = std::time::Instant::now();
         let ld = if matches!(mode, InterpreterLoad::Original) {

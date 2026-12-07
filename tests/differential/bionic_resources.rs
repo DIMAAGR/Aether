@@ -111,6 +111,32 @@ pub(super) fn publish(pie: &Path) -> Result<(), Box<dyn std::error::Error>> {
     publish_executable(pie, &exe)
 }
 
+fn decode_filesystem(bytes: &str) -> Result<[u8; 120], Box<dyn std::error::Error>> {
+    if bytes.len() != 240 || !bytes.is_ascii() {
+        return Err("metadados de filesystem inválidos no snapshot Bionic".into());
+    }
+    let mut stat = [0; 120];
+    for (index, value) in stat.iter_mut().enumerate() {
+        *value = u8::from_str_radix(&bytes[2 * index..2 * index + 2], 16)?;
+    }
+    Ok(stat)
+}
+
+pub(super) fn filesystem(
+    directory: &Path,
+    name: &str,
+) -> Result<[u8; 120], Box<dyn std::error::Error>> {
+    let manifest = fs::read_to_string(directory.join("manifest.txt"))?;
+    let bytes = manifest
+        .lines()
+        .find_map(|line| {
+            let (prefix, bytes) = line.rsplit_once(' ')?;
+            (prefix.strip_prefix("fs ") == Some(name)).then_some(bytes)
+        })
+        .ok_or("filesystem ausente no snapshot Bionic")?;
+    decode_filesystem(bytes)
+}
+
 pub(super) fn publish_snapshot(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use aether::linux::{
         publish_file_alias, publish_readonly_file, publish_readonly_file_with_owner,
@@ -146,12 +172,8 @@ pub(super) fn publish_snapshot(directory: &Path) -> Result<(), Box<dyn std::erro
                 }
             }
             ["alias", name, target] => publish_file_alias(name.as_bytes(), target.as_bytes())?,
-            ["fs", name, bytes] if bytes.len() == 240 && bytes.is_ascii() => {
-                let mut stat = [0; 120];
-                for (index, value) in stat.iter_mut().enumerate() {
-                    *value = u8::from_str_radix(&bytes[2 * index..2 * index + 2], 16)?;
-                }
-                aether::linux::publish_filesystem(name.as_bytes(), stat)?;
+            ["fs", name, bytes] => {
+                aether::linux::publish_filesystem(name.as_bytes(), decode_filesystem(bytes)?)?;
             }
             _ => return Err("linha inválida no snapshot Bionic".into()),
         }

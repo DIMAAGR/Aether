@@ -12,6 +12,7 @@ const PROCFS_MEMORY_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-memory-pro
 const CLOCK_BENCH_ENTRY: &str = "/data/local/tmp/aether-diff/clock-bench";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const UNIX_STREAM_ENTRY: &str = "/data/local/tmp/aether-diff/unix-stream-probe";
+const BINDER_MANAGER_ENTRY: &str = "/system/bin/servicemanager";
 const BINDER_PROCESS_STATE_ENTRY: &str = "/data/local/tmp/aether-diff/binder-process-state";
 const BINDER_UAPI_ENTRY: &str = "/data/local/tmp/aether-diff/binder-uapi";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
@@ -277,6 +278,44 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "binder-service-manager" if args.is_empty() => {
+            let system_snapshot = artifacts.join("art/high-heap-apex/files");
+            bionic_resources::publish_snapshot(&system_snapshot)?;
+            let system_fs =
+                bionic_resources::filesystem(&system_snapshot, "/system/lib64/libbase.so")?;
+            let manager = artifacts.join("aet-029/uapi/service-manager");
+            for (name, digest, relro) in [
+                (
+                    "libvintf.so",
+                    "d212fa25df59ac0bdae57d720f52d7195765bcb343a27d19fbe42cf2b9151abd",
+                    0x8c000..0x90000,
+                ),
+                (
+                    "libtinyxml2.so",
+                    "758318a0fda5252a92a705897214a3864fdd60089a4f6bbdfa83e209fa777da3",
+                    0x20000..0x24000,
+                ),
+            ] {
+                let bytes = fs::read(manager.join(name))?;
+                if sha256(&bytes) != digest {
+                    return Err(format!("snapshot local divergente: {name}").into());
+                }
+                let guest_path = format!("/system/lib64/{name}");
+                aether::linux::publish_readonly_file(
+                    guest_path.as_bytes(),
+                    fs::File::open(manager.join(name))?,
+                )?;
+                aether::linux::publish_filesystem(guest_path.as_bytes(), system_fs)?;
+                aether::linux::publish_file_relro(guest_path.as_bytes(), relro)?;
+            }
+            aether::linux::admit_binder_bootstrap_fixture();
+            (
+                BINDER_MANAGER_ENTRY,
+                manager.join("servicemanager"),
+                &[BINDER_MANAGER_ENTRY][..],
+                &[][..],
+            )
+        }
         "binder-process-state" if args.is_empty() => {
             bionic_resources::publish_snapshot(&artifacts.join("art/high-heap-apex/files"))?;
             aether::linux::admit_binder_bootstrap_fixture();
@@ -373,10 +412,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     println!("sha256: {}", sha256(&bytes));
     bionic_resources::publish_executable(&path, entry)?;
     let resolve = |name: &str| {
+        if profile == "binder-service-manager" && name == process::BIONIC_BOOTSTRAP_INTERP {
+            return fs::read(artifacts.join("aet-029/uapi/service-manager/linker64")).map(Some);
+        }
         if name == process::BIONIC_INTERP {
             let file = if matches!(
                 profile,
-                "dex" | "dex-high-heap" | "art-bitmap" | "binder-rpc" | "binder-process-state"
+                "dex"
+                    | "dex-high-heap"
+                    | "art-bitmap"
+                    | "binder-rpc"
+                    | "binder-process-state"
+                    | "binder-service-manager"
             ) {
                 "art/upstream/linker64"
             } else {

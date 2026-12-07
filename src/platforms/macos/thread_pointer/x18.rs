@@ -26,6 +26,8 @@ pub(crate) fn write(value: u64) {
 }
 
 pub(super) const LINKER_X18: &[(usize, u32)] = &[(0x9fe54, 0xaa1303f2), (0xf0bb4, 0xa9094c12)];
+pub(super) const BOOTSTRAP_LINKER_X18: &[(usize, u32)] =
+    &[(0x9fe54, 0xaa1303f2), (0xf13a4, 0xa9094c12)];
 pub(super) const LIBC_X18: &[(usize, u32)] = &[
     (0x6b970, 0xaa1303f2),
     (0x8113c, 0x92403643),

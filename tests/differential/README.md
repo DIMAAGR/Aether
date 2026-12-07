@@ -182,3 +182,13 @@ adb -s "$serial" shell -T 'getenforce; id -Z; service check activity'
 tests/differential/reference.sh stop
 sh tests/fixtures/binder-uapi/check-policy.sh
 ```
+
+
+### Diagnóstico do Service Manager original
+
+Use a imagem Linux Android de 16 KiB conferida por `reference.lock`, o snapshot de bibliotecas existente e um `debugfs` local. O script extrai o binário, o interpretador de bootstrap e dois SONAMEs da imagem local em leitura somente. O diagnóstico roda em um worker separado e preserva o status de saída original. A fase atual encerra na inicialização de SELinux, antes de registrar o gerenciador de contexto ou publicar prontidão.
+
+```sh
+sh tests/differential/extract-service-manager.sh
+python3 tests/differential/binder-uapi.py --side aether --service-manager --logs target/differential/aet-029/manager-startup
+```

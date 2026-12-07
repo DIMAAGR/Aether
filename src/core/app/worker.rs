@@ -1,10 +1,12 @@
 //! Composição e política de término do processo convidado descartável.
+use crate::platforms::thread_pointer::SERVICE_MANAGER;
 use crate::platforms::thread_pointer::Strategy;
 use crate::subsystems::{
     execution::{
         elf::{PAGE_SIZE, ProcessImage},
         process::{
-            self, BIONIC_INTERP, InterpreterLoad, Invocation, PROBE_INTERP, PreparedProcess,
+            self, BIONIC_BOOTSTRAP_INTERP, BIONIC_INTERP, InterpreterLoad, Invocation, MainLoad,
+            PROBE_INTERP, PreparedProcess,
         },
     },
     linux,
@@ -192,6 +194,7 @@ unsafe fn probe_impl(
             | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
             | "7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448" // ProcFS Memory Probe
             | "30ec7f07bd46f5bcae3c1e9af9a0748a8f274d55f35902cfb74b17bcb8dc9b11" // Unix Stream Probe
+            | SERVICE_MANAGER // Binder Service Manager bootstrap control
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
             | "093bd62d403c76dc6e093a52bdad5775148d0c914c681dd0453d7fec4295db4b" // Binder UAPI bootstrap
             | "d865fbfefd7130ed300bf4f9262e94080deb431038138c8e4c176fb2e1822b4d" // Binder RPC control
@@ -203,7 +206,13 @@ unsafe fn probe_impl(
     let name = main.interpreter.ok_or("PT_INTERP ausente")?;
     let interpreter = resolve(name)?.ok_or_else(|| format!("intérprete ausente: {name}"))?;
     let interp = ProcessImage::parse(&interpreter)?;
-    if interp.interpreter.is_some() || !matches!(name, PROBE_INTERP | BIONIC_INTERP) {
+    let bootstrap_manager = name == BIONIC_BOOTSTRAP_INTERP
+        && identity.as_deref() == Some(SERVICE_MANAGER)
+        && crate::shared::algorithms::digest::sha256_hex(&interpreter)
+            == crate::platforms::thread_pointer::BOOTSTRAP_LINKER;
+    if interp.interpreter.is_some()
+        || !(bootstrap_manager || matches!(name, PROBE_INTERP | BIONIC_INTERP))
+    {
         return Err("intérprete fora da prova".into());
     }
     let is_art = identity.as_deref() == Some(crate::platforms::thread_pointer::DALVIKVM);
@@ -214,8 +223,22 @@ unsafe fn probe_impl(
         Profile::Tls => InterpreterLoad::Tls,
         Profile::LinuxWorker { tls, .. } => InterpreterLoad::Linux(tls),
     };
-    let prepared =
-        PreparedProcess::load(&main, &interp, &invocation, cooperative, is_art, mode, out)?;
+    let main_load = if is_art {
+        MainLoad::Dalvik
+    } else if bootstrap_manager {
+        MainLoad::ServiceManager
+    } else {
+        MainLoad::Original
+    };
+    let prepared = PreparedProcess::load(
+        &main,
+        &interp,
+        &invocation,
+        cooperative,
+        main_load,
+        mode,
+        out,
+    )?;
     let entry = prepared.entry;
     let sp = prepared.sp;
     if let Profile::LinuxWorker { trace, .. } = profile {

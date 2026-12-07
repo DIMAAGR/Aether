@@ -64,3 +64,10 @@ Captura da política pré-compilada e do rótulo, descoberta autorizada de activ
 Libsepol upstream no macOS, decisões de find, add e call, contexto inválido	run-20261207-151231.1EgVVedK	0	target/differential/aet-029/uapi/source/check-policy
 Regressão do Binder RPC existente e conferência da área de recepção UAPI no Aether	run-20261207-151242.9NgcgKuF	0	target/differential/aet-029/rpc-regression-uapi
 M00 após área de recepção protegida e ProcessState upstream	run-20261207-151345.upXIALzI	0	target/differential/correctness.json
+ADB shell recusado ao tentar ler o Service Manager no Android de referência	run-20261207-151439.U42DnqCj	1	target/differential/aet-029/uapi/service-manager
+Extração somente leitura da imagem Android fixada, quatro hashes conferidos	run-20261207-151914.lndNWOhu	0	target/differential/aet-029/uapi/service-manager
+Service Manager chega a Binder e aborta antes de publicar prontidão	run-20261207-152142.XqGHaqLv	3	target/differential/aet-029/uapi/service-manager
+Build diagnóstico temporário confirmou abort em selinux_status_open(true)	run-20261207-152231.IEZukSmr	3	target/differential/aet-029/uapi/service-manager
+Diagnóstico reproduzível do Service Manager original em build sem instrumentação de abort	run-20261207-152335.LdfxHC4y	3	target/differential/aet-029/manager-startup
+Libsepol no macOS distingue servicemanager e shell em binder:set_context_mgr	run-20261207-152402.TGmGYJKh	0	target/differential/aet-029/uapi/source/check-policy
+M00 após startup do Service Manager original e área Binder protegida	run-20261207-152409.Y5ET3rX9	0	target/differential/correctness.json
