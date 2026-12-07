@@ -4,20 +4,18 @@
 //! preserve o que aconteceu antes de uma eventual falha do código convidado.
 
 mod input;
+mod report;
 
 use std::fmt;
 use std::io::{self, Write};
 use std::path::Path;
 
 use super::abi::{ArityError, Invocation, ProcessArguments};
-use super::elf::{AddressPlace, ElfError, ElfImage, MAX_FILE_SIZE, RelocationSource};
+use super::elf::{ElfError, ElfImage, MAX_FILE_SIZE};
 use super::loader::{LoadError, LoadedImage};
 use crate::core::foundation::FailureClass;
 use crate::platforms::memory;
 use crate::shared::algorithms::digest::sha256_hex;
-
-/// Relocações listadas uma a uma no relatório; as demais são contadas.
-const MAX_LISTED_RELOCATIONS: usize = 16;
 
 #[derive(Debug)]
 pub enum RunnerError {
@@ -121,55 +119,7 @@ fn execute(
     writeln!(out, "sha256: {}", sha256_hex(bytes)).ok();
 
     let image = ElfImage::parse(bytes).map_err(RunnerError::Elf)?;
-    writeln!(
-        out,
-        "ELF: ELF64 AArch64 ET_DYN, SONAME {}",
-        image.soname().unwrap_or("(ausente)")
-    )
-    .ok();
-    for s in image.segments() {
-        // A parte além de `p_filesz` (BSS) é zerada pelo loader.
-        let zeroed = match s.memsz() - s.filesz() {
-            0 => String::new(),
-            bss => format!(", arquivo {:#x}, zerados {bss:#x}", s.filesz()),
-        };
-        writeln!(
-            out,
-            "PT_LOAD {:#07x}..{:#07x} {} offset {:#x} align {:#x}{zeroed}",
-            s.vaddr(),
-            s.end(),
-            s.flags(),
-            s.offset(),
-            s.align()
-        )
-        .ok();
-    }
-
-    if let Some(relro) = image.relro() {
-        let (start, end) = relro.page_range();
-        writeln!(
-            out,
-            "PT_GNU_RELRO {:#07x}..{:#07x}, páginas {start:#07x}..{end:#07x}",
-            relro.vaddr(),
-            relro.end()
-        )
-        .ok();
-    }
-    if image.executable_stack_requested() {
-        writeln!(
-            out,
-            "PT_GNU_STACK: pilha executável pedida; ignorada, como no linker do Android"
-        )
-        .ok();
-    }
-    let relatives = image
-        .relocations()
-        .iter()
-        .filter(|r| matches!(r.source(), RelocationSource::Relative(_)))
-        .count();
-    if relatives > 0 {
-        writeln!(out, "relocações: {} R_AARCH64_RELATIVE", relatives).ok();
-    }
+    report::image(out, &image);
 
     let function = image.find_function(symbol).map_err(RunnerError::Elf)?;
     writeln!(
@@ -208,71 +158,9 @@ fn execute(
             writeln!(out, "provedor |   {region}").ok();
         }
     }
-    writeln!(
-        out,
-        "mapeamento: {} bytes em {:#x}",
-        loaded.len(),
-        loaded.base()
-    )
-    .ok();
-    let (first_page, _) = image.page_span();
-    for relocation in image.relocations().iter().take(MAX_LISTED_RELOCATIONS) {
-        let (name, library) = match relocation.source() {
-            RelocationSource::Imported(name) => (name.as_str(), image.needed()),
-            RelocationSource::Defined(symbol) => (symbol.name(), image.soname()),
-            RelocationSource::Relative(place) => {
-                // Distância do addend à base, com sinal: cabe em i128 sem overflow.
-                let delta = relocation.addend() as i128 - first_page as i128;
-                let sign = if delta < 0 { '-' } else { '+' };
-                let description = match place {
-                    AddressPlace::Segment => "",
-                    AddressPlace::SegmentEnd => " (fim exclusivo de segmento)",
-                    AddressPlace::ReservationEnd => " (fim exclusivo da reserva)",
-                    AddressPlace::Reservation => " (fora dos segmentos, dentro da imagem)",
-                    AddressPlace::Outside => " (fora da imagem)",
-                };
-                writeln!(
-                    out,
-                    "  +{:#07x} = base {sign} {:#x} = {:#x}{description}",
-                    relocation.offset() - first_page,
-                    delta.unsigned_abs(),
-                    loaded.relative_value(relocation.addend())
-                )
-                .ok();
-                continue;
-            }
-        };
-        writeln!(
-            out,
-            "ABS64 em {:#x}: {} -> {name}, addend {}",
-            relocation.offset(),
-            library.unwrap_or("(sem SONAME)"),
-            relocation.addend()
-        )
-        .ok();
-    }
-    if let Some(hidden) = image
-        .relocations()
-        .len()
-        .checked_sub(MAX_LISTED_RELOCATIONS)
-        .filter(|&n| n > 0)
-    {
-        writeln!(out, "  … e mais {hidden} relocações").ok();
-    }
-    if let Some(relro) = image.relro() {
-        let (start, end) = relro.page_range();
-        writeln!(
-            out,
-            "RELRO: +{:#07x}..+{:#07x} rw- durante a relocação, r-- depois",
-            start - first_page,
-            end - first_page
-        )
-        .ok();
-    }
+    report::relocations(out, &image, &loaded);
     let regions = loaded.regions().map_err(RunnerError::Regions)?;
-    for region in &regions {
-        writeln!(out, "  {region}").ok();
-    }
+    report::regions(out, &regions);
     // A verificação é sobre a proteção efetiva por thread, que é a observável
     // pelo convidado. Nenhuma região é gravável e executável nesse nível.
     if regions
@@ -283,18 +171,7 @@ fn execute(
     }
     writeln!(out, "W^X: nenhuma região gravável e executável").ok();
     jit += regions.iter().filter(|r| r.jit).count();
-    if jit > 0 {
-        // Em MAP_JIT, o kernel reporta as páginas de código como `rwx`; a
-        // proteção efetiva por thread acima é `r-x`. A janela de escrita é por
-        // thread e do publicador, e não contém código nativo hostil, que pode
-        // abri-la (AET-093, investigação de segurança inconclusiva).
-        writeln!(
-            out,
-            "W^X: {jit} região(ões) de código em MAP_JIT — kernel rwx, efetivo r-x por thread; \
-             não é fronteira contra código convidado não confiável (AET-093)"
-        )
-        .ok();
-    }
+    report::jit_regions(out, jit);
 
     // A chamada roda nesta thread, nesta pilha.
     let marker = 0u8;
@@ -342,17 +219,6 @@ fn execute(
     }
 
     let (released, provider_size) = loaded.release().map_err(RunnerError::Load)?;
-    if let Some(size) = provider_size {
-        writeln!(
-            out,
-            "provedor | mapeamentos liberados: {size} bytes, nenhuma região restante no intervalo"
-        )
-        .ok();
-    }
-    writeln!(
-        out,
-        "mapeamentos liberados: {released} bytes, nenhuma região restante no intervalo"
-    )
-    .ok();
+    report::released(out, released, provider_size);
     Ok(result)
 }

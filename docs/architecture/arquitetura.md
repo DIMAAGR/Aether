@@ -33,6 +33,8 @@ src/
   core/
     app/                    # supervisão do filho e composição do Native Probe (ELF ou APK)
     constants/              # unidades binárias
+    contracts/supervision.rs # término do filho e saída capturada
+    domain/diagnosis.rs     # estado, fase e evidência de um diagnóstico
     foundation/             # classe de falha: entrada rejeitada ou host
   shared/
     algorithms/             # CRC-32, Adler-32 e SHA-256
@@ -44,9 +46,17 @@ src/
     linux/                  # syscalls, threads, sinais, descritores e autorização de memória
     execution/
       elf/                  # cabeçalhos, seção dinâmica, símbolos e erros
-      loader.rs             # layout, mapeamento e endereço da função
+      loader/
+        mod.rs              # imagem, dependência, init/fini, chamada e liberação
+        segments.rs         # geometria de PT_LOAD e permissões de carga
+        binding.rs          # resolução, RELA e selamento RELRO
       abi.rs                # invocação ARM64 no recorte atual
-      runner.rs             # leitura, validação e execução no filho
+      runner/
+        mod.rs              # política, ordem de execução e classificação de erros
+        input.rs            # abertura do provedor e limite de leitura
+        report.rs           # escrita incremental de layout, regiões e relocações
+      process.rs            # preparo do processo e transferência de controle
+      tls.rs                # medição da adaptação e do carregamento
   platforms/
     macos/
       memory/
