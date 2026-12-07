@@ -1,0 +1,20 @@
+{
+    "python.analysis.indexing": false,
+    "python.analysis.diagnosticMode": "openFilesOnly",
+    "python.analysis.exclude": [
+        "**/target/**",
+        "**/build/**",
+        "**/.git/**",
+        "**/__pycache__/**",
+        "**/.venv/**"
+    ],
+    "files.watcherExclude": {
+        "**/target/**": true,
+        "**/build/**": true,
+        "**/.git/objects/**": true
+    },
+    "search.exclude": {
+        "**/target": true,
+        "**/build": true
+    }
+}
