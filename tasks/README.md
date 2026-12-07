@@ -203,7 +203,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | --- | --- | --- | --- |
 | AET-104 | [Fixar a ABI e o ciclo de vida do worker](104-contratos-origem-worker.md) | Concluída | Inventário da árvore de origem e ADR 017. |
 | AET-105 | [Materializar interfaces e platforms](105-pilares-fisicos.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
-| AET-106 | [Encapsular os contratos de supervisão e diagnóstico](106-contratos-supervisao-diagnostico.md) | Em andamento | [AET-105](105-pilares-fisicos.md) |
+| AET-106 | [Encapsular os contratos de supervisão e diagnóstico](106-contratos-supervisao-diagnostico.md) | Concluída | [AET-105](105-pilares-fisicos.md) |
 | AET-107 | [Separar responsabilidades do loader e do runner](107-estrutura-loader-runner.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
 | AET-108 | [Separar entrada de processo e tipar o offset da imagem](108-entrada-processo-offset.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-107](107-estrutura-loader-runner.md) |
 | AET-109 | [Organizar posse, autorização e observação da memória](109-ownership-memoria-observacao.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |

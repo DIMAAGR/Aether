@@ -520,6 +520,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Project vision | [Technical strategy](docs/foundation/estrategia.md) |
 | Architecture | [System architecture](docs/architecture/arquitetura.md) |
 | Worker ABI | [Five direct C calls, frame fingerprints and verified worker lifetime](tasks/104-contratos-origem-worker.md) |
+| Supervision and diagnosis | [Public types, API reexports and stability results](tasks/106-contratos-supervisao-diagnostico.md) |
 | QuickCore · ADR 017 | [Audit of 79 source files and the ARM64 worker ABI](docs/research/architecture-audit.md) · [Approved target structure and ownership](docs/research/architecture-proposal.md) · [Incremental migration and acceptance criteria](docs/research/architecture-migration.md) |
 | QGK | [Architectural principles](docs/architecture/qgk.md) |
 | Roadmap | [Technical roadmap](docs/roadmap/roadmap.md) |

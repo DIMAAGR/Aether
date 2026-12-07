@@ -6,29 +6,7 @@ use crate::platforms::memory;
 use crate::subsystems::android::package::{self, ApkError};
 use crate::subsystems::execution::elf::{self, ErrorKind};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
-    Verified,
-    Incompatible,
-    Indeterminate,
-}
-
-#[derive(Debug)]
-pub struct Check {
-    pub state: State,
-    pub phase: &'static str,
-    pub evidence: String,
-}
-
-impl Check {
-    fn new(state: State, phase: &'static str, evidence: impl Into<String>) -> Self {
-        Self {
-            state,
-            phase,
-            evidence: evidence.into(),
-        }
-    }
-}
+pub use crate::core::domain::diagnosis::{Check, State};
 
 /// Verifica cada condição estática dentro do orçamento de inspeção do APK.
 /// As informações de bibliotecas somente são publicadas após a validação
