@@ -10,27 +10,10 @@
 //! métodos diferentes de `stored` (0) e `deflate` (8).
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+mod directory;
 use std::fmt;
 
 use crate::shared::algorithms::checksum::crc32;
-use crate::shared::codecs::binary::little_endian::{u16_at, u32_at};
-
-/// Maior número de entradas aceito (o limite do ZIP sem ZIP64).
-pub(crate) const MAX_ENTRIES: usize = 0xffff;
-/// Maior nome de entrada aceito, em bytes.
-pub(crate) const MAX_NAME_LEN: usize = 1024;
-
-const EOCD_SIGNATURE: u32 = 0x0605_4b50;
-const CENTRAL_SIGNATURE: u32 = 0x0201_4b50;
-const LOCAL_SIGNATURE: u32 = 0x0403_4b50;
-const EOCD_SIZE: usize = 22;
-const CENTRAL_SIZE: usize = 46;
-const LOCAL_SIZE: usize = 30;
-const MAX_COMMENT: usize = 0xffff;
-
-const FLAG_ENCRYPTED: u16 = 0x0001;
-const FLAG_STRONG_ENCRYPTION: u16 = 0x0040;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ZipErrorKind {
@@ -111,62 +94,6 @@ pub(crate) struct ZipArchive<'a> {
 }
 
 impl<'a> ZipArchive<'a> {
-    pub(crate) fn parse(bytes: &'a [u8]) -> Result<Self, ZipError> {
-        let eocd = find_eocd(bytes)?;
-        let disk = u16_at(bytes, eocd + 4);
-        let cd_disk = u16_at(bytes, eocd + 6);
-        let on_disk = u16_at(bytes, eocd + 8) as usize;
-        let total = u16_at(bytes, eocd + 10) as usize;
-        let cd_size = u32_at(bytes, eocd + 12) as u64;
-        let cd_offset = u32_at(bytes, eocd + 16) as u64;
-
-        if total == 0xffff || cd_size == 0xffff_ffff || cd_offset == 0xffff_ffff {
-            return Err(unsupported("ZIP64"));
-        }
-        if disk != 0 || cd_disk != 0 || on_disk != total {
-            return Err(unsupported("ZIP em vários discos"));
-        }
-        if total > MAX_ENTRIES {
-            return Err(ZipError::new(
-                ZipErrorKind::Limit,
-                format!("{total} entradas; máximo {MAX_ENTRIES}"),
-            ));
-        }
-        let cd_end = cd_offset
-            .checked_add(cd_size)
-            .filter(|&end| end <= eocd as u64)
-            .ok_or_else(|| truncated("diretório central fora do arquivo"))?;
-
-        let mut entries = Vec::with_capacity(total);
-        let mut names = HashSet::with_capacity(total);
-        let mut at = cd_offset as usize;
-        for index in 0..total {
-            let entry = parse_central(bytes, &mut at, cd_end as usize, cd_offset, index)?;
-            if !names.insert(entry.name.clone()) {
-                return Err(ZipError::new(
-                    ZipErrorKind::Duplicate,
-                    format!("entrada duplicada `{}`", entry.name),
-                ));
-            }
-            entries.push(entry);
-        }
-        if at as u64 != cd_end {
-            return Err(malformed(
-                "tamanho do diretório central não confere com as entradas",
-            ));
-        }
-        check_overlaps(&entries)?;
-        Ok(Self { bytes, entries })
-    }
-
-    pub(crate) fn entries(&self) -> &[Entry] {
-        &self.entries
-    }
-
-    pub(crate) fn find(&self, name: &str) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.name == name)
-    }
-
     /// Conteúdo descompactado de `entry`, com no máximo `limit` bytes.
     /// Confere o tamanho declarado e o CRC-32.
     pub(crate) fn read(&self, entry: &Entry, limit: u64) -> Result<Cow<'a, [u8]>, ZipError> {
@@ -228,198 +155,13 @@ impl<'a> ZipArchive<'a> {
 
 /// Procura o fim do diretório central, que precisa terminar exatamente no
 /// fim do arquivo (o comentário é o único conteúdo permitido depois dele).
-fn find_eocd(bytes: &[u8]) -> Result<usize, ZipError> {
-    if bytes.len() < EOCD_SIZE {
-        return Err(truncated(format!(
-            "arquivo de {} bytes; o fim do diretório central exige {EOCD_SIZE}",
-            bytes.len()
-        )));
-    }
-    let lowest = bytes.len().saturating_sub(EOCD_SIZE + MAX_COMMENT);
-    (lowest..=bytes.len() - EOCD_SIZE)
-        .rev()
-        .find(|&at| {
-            u32_at(bytes, at) == EOCD_SIGNATURE
-                && at + EOCD_SIZE + u16_at(bytes, at + 20) as usize == bytes.len()
-        })
-        .ok_or_else(|| {
-            truncated("fim do diretório central não encontrado; arquivo truncado ou não é ZIP")
-        })
-}
-
-fn parse_central(
-    bytes: &[u8],
-    at: &mut usize,
-    cd_end: usize,
-    cd_offset: u64,
-    index: usize,
-) -> Result<Entry, ZipError> {
-    let here = *at;
-    let fixed_end = here
-        .checked_add(CENTRAL_SIZE)
-        .filter(|&end| end <= cd_end)
-        .ok_or_else(|| truncated(format!("entrada {index} do diretório central truncada")))?;
-    if u32_at(bytes, here) != CENTRAL_SIGNATURE {
-        return Err(malformed(format!(
-            "assinatura inválida na entrada {index} do diretório central"
-        )));
-    }
-    let flags = u16_at(bytes, here + 8);
-    let method = u16_at(bytes, here + 10);
-    let crc = u32_at(bytes, here + 16);
-    let compressed_size = u32_at(bytes, here + 20) as u64;
-    let size = u32_at(bytes, here + 24) as u64;
-    let name_len = u16_at(bytes, here + 28) as usize;
-    let extra_len = u16_at(bytes, here + 30) as usize;
-    let comment_len = u16_at(bytes, here + 32) as usize;
-    let disk = u16_at(bytes, here + 34);
-    let header_offset = u32_at(bytes, here + 42) as u64;
-
-    let record_end = fixed_end + name_len + extra_len + comment_len;
-    if record_end > cd_end {
-        return Err(truncated(format!(
-            "entrada {index} do diretório central truncada"
-        )));
-    }
-    if name_len > MAX_NAME_LEN {
-        return Err(ZipError::new(
-            ZipErrorKind::Path,
-            format!("nome da entrada {index} com {name_len} bytes; máximo {MAX_NAME_LEN}"),
-        ));
-    }
-    let raw_name = &bytes[fixed_end..fixed_end + name_len];
-    let name = validate_name(raw_name, index)?;
-    *at = record_end;
-
-    if flags & (FLAG_ENCRYPTED | FLAG_STRONG_ENCRYPTION) != 0 {
-        return Err(unsupported(format!("`{name}` está criptografada")));
-    }
-    if disk != 0 {
-        return Err(unsupported(format!("`{name}` está em outro disco")));
-    }
-    if compressed_size == 0xffff_ffff || size == 0xffff_ffff || header_offset == 0xffff_ffff {
-        return Err(unsupported(format!("`{name}` usa ZIP64")));
-    }
-    let method = match method {
-        0 => Method::Stored,
-        8 => Method::Deflated,
-        other => {
-            return Err(unsupported(format!(
-                "`{name}` usa o método de compressão {other}"
-            )));
-        }
-    };
-    if method == Method::Stored && compressed_size != size {
-        return Err(malformed(format!(
-            "`{name}` sem compressão com tamanhos diferentes"
-        )));
-    }
-    if name.ends_with('/') && size != 0 {
-        return Err(malformed(format!("diretório `{name}` com conteúdo")));
-    }
-
-    // Cabeçalho local: precisa estar antes do diretório central e repetir
-    // o nome. Os tamanhos valem pelo diretório central (o local pode usar
-    // descritor de dados).
-    let local = header_offset as usize;
-    if header_offset + LOCAL_SIZE as u64 > cd_offset {
-        return Err(truncated(format!(
-            "cabeçalho local de `{name}` fora da área de dados"
-        )));
-    }
-    if u32_at(bytes, local) != LOCAL_SIGNATURE {
-        return Err(malformed(format!(
-            "assinatura do cabeçalho local de `{name}` inválida"
-        )));
-    }
-    let local_name_len = u16_at(bytes, local + 26) as usize;
-    let local_extra_len = u16_at(bytes, local + 28) as usize;
-    let data_offset = header_offset + (LOCAL_SIZE + local_name_len + local_extra_len) as u64;
-    if data_offset > cd_offset {
-        return Err(truncated(format!(
-            "cabeçalho local de `{name}` fora da área de dados"
-        )));
-    }
-    if &bytes[local + LOCAL_SIZE..local + LOCAL_SIZE + local_name_len] != raw_name {
-        return Err(malformed(format!(
-            "nome do cabeçalho local difere de `{name}`"
-        )));
-    }
-    if data_offset + compressed_size > cd_offset {
-        return Err(truncated(format!(
-            "dados de `{name}` terminam após a área de dados"
-        )));
-    }
-
-    Ok(Entry {
-        name,
-        method,
-        compressed_size,
-        size,
-        crc32: crc,
-        header_offset,
-        data_offset,
-    })
-}
-
-/// Aceita só caminhos relativos, UTF-8, com componentes não vazios e sem
-/// `.`, `..`, `\` ou NUL. Diretórios terminam com `/`.
-fn validate_name(raw: &[u8], index: usize) -> Result<String, ZipError> {
-    let invalid = |why: &str, shown: &str| {
-        ZipError::new(ZipErrorKind::Path, format!("caminho `{shown}` {why}"))
-    };
-    let name = std::str::from_utf8(raw)
-        .map_err(|_| invalid("não é UTF-8", &format!("da entrada {index}")))?;
-    if name.is_empty() {
-        return Err(invalid("vazio", &format!("da entrada {index}")));
-    }
-    if name.contains('\0') || name.contains('\\') {
-        return Err(invalid(
-            "contém NUL ou `\\`",
-            &name.escape_debug().to_string(),
-        ));
-    }
-    if name.starts_with('/') {
-        return Err(invalid("é absoluto", name));
-    }
-    let path = name.strip_suffix('/').unwrap_or(name);
-    for component in path.split('/') {
-        match component {
-            "" => return Err(invalid("tem componente vazio", name)),
-            "." | ".." => return Err(invalid("contém `.` ou `..`", name)),
-            _ => {}
-        }
-    }
-    Ok(name.to_owned())
-}
-
-/// Rejeita entradas cujo cabeçalho e dados se sobrepõem a outra entrada.
-fn check_overlaps(entries: &[Entry]) -> Result<(), ZipError> {
-    let mut spans: Vec<(u64, u64, &str)> = entries
-        .iter()
-        .map(|e| {
-            (
-                e.header_offset,
-                e.data_offset + e.compressed_size,
-                e.name.as_str(),
-            )
-        })
-        .collect();
-    spans.sort_unstable();
-    for pair in spans.windows(2) {
-        let ((_, end, first), (start, _, second)) = (pair[0], pair[1]);
-        if start < end {
-            return Err(malformed(format!(
-                "entradas `{first}` e `{second}` se sobrepõem"
-            )));
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::directory::{
+        CENTRAL_SIGNATURE, EOCD_SIGNATURE, FLAG_ENCRYPTED, LOCAL_SIGNATURE, LOCAL_SIZE,
+    };
     use super::*;
+    use crate::shared::codecs::binary::little_endian::u32_at;
 
     /// Monta um ZIP com as entradas dadas; `deflate` comprime o conteúdo.
     pub(crate) fn build(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
