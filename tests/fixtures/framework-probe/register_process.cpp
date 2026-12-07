@@ -11,8 +11,12 @@
 
 #ifdef AETHER_SYSTEM_SERVER_PRIORITY
 #include <errno.h>
+#include <inttypes.h>
 #include <nativehelper/JNIPlatformHelp.h>
 #include <sys/resource.h>
+#include <sys/syscall.h>
+#include <log/log.h>
+#include "sched_policy.h"
 #include <unistd.h>
 #include <utils/Errors.h>
 #endif
@@ -20,6 +24,7 @@
 namespace {
 #ifdef AETHER_SYSTEM_SERVER_PRIORITY
 using namespace android;
+constexpr int AETHER_SET_THREAD_GROUP = 0x41455453;
 #include "process_priority_backend.inc"
 #include "process_priority.inc"
 #endif
@@ -95,6 +100,7 @@ extern "C" __attribute__((visibility("default"))) bool aether_register_process(J
         {"setThreadPriority", "(I)V", reinterpret_cast<void*>(android_os_Process_setCallingThreadPriority)},
         {"setThreadPriority", "(II)V", reinterpret_cast<void*>(android_os_Process_setThreadPriority)},
         {"getThreadPriority", "(I)I", reinterpret_cast<void*>(android_os_Process_getThreadPriority)},
+        {"setThreadGroup", "(II)V", reinterpret_cast<void*>(android_os_Process_setThreadGroup)},
         {"setCanSelfBackground", "(Z)V", reinterpret_cast<void*>(android_os_Process_setCanSelfBackground)},
 #endif
     };

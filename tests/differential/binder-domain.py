@@ -95,6 +95,34 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     return broker, [client for _, client in pairs], notification
 
 
+def scheduler(driver, logs):
+    logs.mkdir(parents=True)
+    with ExitStack() as stack:
+        workers = []
+        for name in ("first", "second"):
+            session = logs / name
+            session.mkdir()
+            roles = ("system_server", "shell")
+            authority, channels, _ = domain(driver, roles, session, stack)
+            for role, channel in zip(roles, channels):
+                fd = channel.fileno()
+                args = [driver, "linux-launch", "scheduler-probe", str(fd), role]
+                child = stack.enter_context(process(args, [fd], session, role))
+                channel.close()
+                if role == "system_server":
+                    await_line(child, session / f"{role}.stdout", "top-app ready")
+                    workers.append((child, authority))
+                else:
+                    check_status(child, 0, "scheduler denial")
+        for child, _ in workers:
+            child.stdin.write(b"\n")
+            child.stdin.flush()
+        for child, authority in workers:
+            check_status(child, 0, "scheduler transitions")
+            check_status(authority, 0, "scheduler authority")
+    print("scheduler: two overlapping sessions, admitted and denied workers, concurrent transitions")
+
+
 def exercise(driver, logs, abrupt, overlap):
     logs.mkdir(parents=True)
     with ExitStack() as stack:
@@ -421,7 +449,8 @@ def reference_properties(logs):
 
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
-                       property_store=None, native_system_server=None, expect_ui_thread_timeout=False):
+                       property_store=None, native_system_server=None, expect_ui_thread_timeout=False,
+                       system_server_no_trace=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -601,6 +630,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         str(framework.resolve()), framework_mode]
             else:
                 args = [driver, "linux-launch", "dex-high-heap", "binder"]
+            if system_server_no_trace:
+                args.insert(3, "--no-trace")
             inherited = [peer.fileno()]
             if property_service:
                 inherited.append(property_client.fileno())
@@ -698,6 +729,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--logs", required=True, type=Path)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--scheduler", action="store_true")
     modes.add_argument("--parcels", action="store_true")
     modes.add_argument("--manager-ping", action="store_true")
     modes.add_argument("--manager-lookup", action="store_true")
@@ -719,6 +751,7 @@ def main():
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     parser.add_argument("--system-server-native", choices=("stock", "selective", "hwui-policy"))
     parser.add_argument("--expect-ui-thread-timeout", action="store_true")
+    parser.add_argument("--system-server-no-trace", action="store_true")
     args = parser.parse_args()
     if args.reference_properties:
         reference_properties(args.logs)
@@ -729,7 +762,12 @@ def main():
         parser.error("--property-store and --system-server-native require --property-service")
     if args.expect_ui_thread_timeout and args.system_server_native != "hwui-policy":
         parser.error("--expect-ui-thread-timeout requires --system-server-native hwui-policy")
+    if args.system_server_no_trace and not args.system_server_bootstrap:
+        parser.error("--system-server-no-trace requires --system-server-bootstrap")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
+    if args.scheduler:
+        scheduler(driver, args.logs)
+        return
     if args.parcels:
         parcels(driver, args.logs / "reply")
         parcels(driver, args.logs / "normal", "normal")
@@ -779,7 +817,8 @@ def main():
         exercise_readiness(driver, args.logs, args.system_server_bootstrap,
                            framework=args.framework_assets, framework_mode="server-bootstrap", property_service=args.property_service,
                            property_store=args.property_store, native_system_server=args.system_server_native,
-                           expect_ui_thread_timeout=args.expect_ui_thread_timeout)
+                           expect_ui_thread_timeout=args.expect_ui_thread_timeout,
+                           system_server_no_trace=args.system_server_no_trace)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

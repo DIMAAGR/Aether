@@ -181,6 +181,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         227 => memory(AddressSpace::msync_probe),
         // PR_GET_DUMPABLE: o perfil de prova não executa imagens set-ID.
         // Esta é a disposição Linux inicial, independente de core dumps Darwin.
+        PRCTL if args[0] == threads::SET_THREAD_GROUP => {
+            threads::set_group(args[1] as i32, args[2] as i32)
+        }
         PRCTL if args[0] == 3 => Ok(1),
         // Nenhum PR_SET_NO_NEW_PRIVS foi aplicado nesta sessão descartável.
         // O perfil limita a execução pelo Gate In e não implementa execve.

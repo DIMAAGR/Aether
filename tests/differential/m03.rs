@@ -720,7 +720,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let (guest, digest) = if system_server_launcher {
                         (
                             SYSTEM_SERVER_PROCESS,
-                            "c9ddd87a3496b2961871c2f3eb7110cd224c723d9c87af7a0d181dcf6d101f0a",
+                            "9a517e4cae846ba499c5ace1711d4bfd902fc995fd0c677369c380f2a1213aa1",
                         )
                     } else {
                         (
@@ -1292,6 +1292,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &activity_env[..],
             )
         }
+        "scheduler-probe" if args.len() == 2 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/scheduler-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("aet-029/property-snapshot"))?;
+            aether::linux::admit_binder_remote_fixture(
+                inherited_policy_stream(&args[0])?,
+                binder_fixture_principal(&args[1])?,
+            )?;
+            property_argv = [ENTRY, args[1].as_str()];
+            (
+                ENTRY,
+                artifacts.join("aet-030/scheduler-probe"),
+                &property_argv[..],
+                &[][..],
+            )
+        }
         "hwui-memory-policy" if args.is_empty() => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/hwui-policy-probe";
             bionic_resources::publish_snapshot(&artifacts.join("aet-029/property-snapshot"))?;
@@ -1498,6 +1513,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     | "binder-service-manager"
                     | "binder-provider"
                     | "hwui-memory-policy"
+                    | "scheduler-probe"
                     | "activity-bootstrap"
             ) {
                 "art/upstream/linker64"

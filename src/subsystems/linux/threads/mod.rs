@@ -1,13 +1,14 @@
 //! Identidades e esperas no único espaço de endereços convidado deste perfil.
 mod clone;
+mod scheduling;
+pub(super) use scheduling::{SET_THREAD_GROUP, priority, set_group};
 mod futex;
 pub(super) use clone::clone_bionic;
 pub(super) use futex::futex;
 use futex::wake;
 
-use super::{FILES, Pending, SPACE};
+use super::{Pending, SPACE};
 use crate::platforms::process;
-use crate::subsystems::linux::errno::EACCES;
 use std::{
     cell::Cell,
     collections::BTreeMap,
@@ -29,9 +30,14 @@ struct Thread {
     stack: Option<(usize, usize)>,
 }
 
+struct Attached {
+    key: usize,
+    scheduling: scheduling::Scheduling,
+}
+
 struct Threads {
     next: i32,
-    attached: BTreeMap<i32, usize>,
+    attached: BTreeMap<i32, Attached>,
 }
 
 static THREADS: Mutex<Threads> = Mutex::new(Threads {
@@ -54,9 +60,10 @@ pub(super) fn tid() -> Result<i64, Pending> {
 
 pub(super) fn signal(tid: i32, number: i32) -> Result<i64, Pending> {
     let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(&key) = threads.attached.get(&tid) else {
+    let Some(entry) = threads.attached.get(&tid) else {
         return Ok(-3);
     };
+    let key = entry.key;
     if number == 0 {
         return Ok(0);
     }
@@ -73,43 +80,6 @@ pub(super) fn signal(tid: i32, number: i32) -> Result<i64, Pending> {
         Ok(()) => Ok(0),
         Err(error) if error.raw_os_error() == Some(libc::ESRCH) => Ok(-3),
         Err(_) => Err(Pending("Darwin recusou sinal direcionado à thread")),
-    }
-}
-
-pub(super) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
-    let caller = tid()? as i32;
-    let target = if target == 0 { caller } else { target };
-    let system_server = FILES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .binder_domain()
-        .is_some_and(|identity| identity.is_system_server());
-    if !system_server {
-        if target != caller {
-            return Err(Pending("prioridade fora da thread admitida"));
-        }
-        if new.is_some() {
-            return Ok(-EACCES); // The baseline has no scheduling grant.
-        }
-        let nice =
-            process::process_nice().map_err(|_| Pending("prioridade do worker indisponível"))?;
-        return Ok(i64::from(20 - nice.clamp(-20, 19)));
-    }
-
-    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(&key) = threads.attached.get(&target) else {
-        return Ok(-3); // ESRCH: no live thread in this worker.
-    };
-    // SAFETY: the registry keeps the selected pthread alive under its lock.
-    let result = unsafe { process::thread_precedence(key, new.map(|nice| -nice.clamp(-20, 19))) };
-    match result {
-        Ok(importance) => Ok(if new.is_some() {
-            0
-        } else {
-            20 + i64::from(importance.clamp(-19, 20))
-        }),
-        Err(libc::KERN_PROTECTION_FAILURE) => Ok(-EACCES),
-        Err(_) => Err(Pending("prioridade por thread Darwin indisponível")),
     }
 }
 
@@ -170,16 +140,36 @@ fn allocate_tid() -> Result<i32, Pending> {
     Ok(tid)
 }
 
-fn attach(tid: i32, clear_child_tid: usize, stack: Option<Range<usize>>) -> Attachment {
+fn attach(
+    tid: i32,
+    clear_child_tid: usize,
+    stack: Option<Range<usize>>,
+    scheduling: scheduling::Scheduling,
+) -> Result<Attachment, i64> {
     let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
-    threads.attached.insert(tid, process::thread_key());
+    if let Err(error) = scheduling::inherit(scheduling) {
+        if let Some(stack) = &stack {
+            SPACE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .unpin_thread_mapping(stack);
+        }
+        return Err(error);
+    }
+    threads.attached.insert(
+        tid,
+        Attached {
+            key: process::thread_key(),
+            scheduling,
+        },
+    );
     ATTACHED.store(threads.attached.len(), Ordering::Relaxed);
     THREAD.set(Some(Thread {
         tid,
         clear_child_tid,
         stack: stack.as_ref().map(|r| (r.start, r.len())),
     }));
-    Attachment { stack }
+    Ok(Attachment { stack })
 }
 
 /// Anexa a thread hospedeira à sessão Linux durante a execução do convidado.
@@ -192,6 +182,7 @@ pub fn run<T>(f: impl FnOnce() -> T) -> Result<T, Pending> {
     } else {
         allocate_tid()?
     };
-    let _attachment = attach(tid, 0, None);
+    let _attachment = attach(tid, 0, None, scheduling::Scheduling::default())
+        .map_err(|_| Pending("thread inicial sem política nativa"))?;
     Ok(f())
 }

@@ -199,6 +199,9 @@ elif [ "$mode" = process ] || [ "$mode" = system-server ]; then
     if [ "$mode" = system-server ]; then
         library=libaether_system_server_process.so
         fetch frameworks/base core/jni/android_util_Process.cpp android_util_Process.cpp 0b97cdd22d8c38cd3f707b122235a3c645d72254d76cb4867ef89b957e0ce9c5
+        fetch system/core libprocessgroup/include/processgroup/sched_policy.h sched_policy.h 69024cd1b355840d715f8c6bb636b027079a0e7130ebfa6131d5cf42b8b992e0
+        # Keep Android's JNI argument validation and exception mapping. Replace
+        # the operation that normally writes Android cgroup memberships.
         sed -n \
             -e '1,/^[[:space:]]*\*\//p' \
             -e '/^#define GUARD_THREAD_PRIORITY /p' \
@@ -209,7 +212,12 @@ elif [ "$mode" = process ] || [ "$mode" = system-server ]; then
             -e '/^void android_os_Process_setThreadPriority(/,/^}/p' \
             -e '/^void android_os_Process_setCallingThreadPriority(/,/^}/p' \
             -e '/^jint android_os_Process_getThreadPriority(/,/^}/p' \
-            "$upstream/android_util_Process.cpp" > "$work/process_priority.inc"
+            -e '/^static bool verifyGroup(/,/^}/p' \
+            -e '/^void android_os_Process_setThreadGroup(/,/^}/p' \
+            "$upstream/android_util_Process.cpp" | sed \
+            -e 's/int res = SetTaskProfiles(tid, {get_sched_policy_profile_name((SchedPolicy)grp)}, true) ? 0 : -1;/long res = syscall(SYS_prctl, AETHER_SET_THREAD_GROUP, tid, grp, 0, 0);/' \
+            -e 's/signalExceptionForGroupError(env, -res, tid);/signalExceptionForGroupError(env, errno, tid);/' \
+            > "$work/process_priority.inc"
         sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^int androidSetThreadPriority(/,/^}/p' \
             "$headers/system-core/libutils/Threads.cpp" > "$work/process_priority_backend.inc"
         set -- "$@" -DAETHER_SYSTEM_SERVER_PRIORITY -I"$work" -I"$upstream/include_platform"

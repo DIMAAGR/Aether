@@ -200,6 +200,7 @@ unsafe fn probe_impl(
             | "f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576" // Session properties probe
             | "137850fd732f5f6603f646791cb9b4ddb82e8a1edb6fcff67b218824e5be7038" // Nanosleep Probe
             | "934a7805358a4b683ab33558b9692460abf7962e5b62d1121a439779ef9c3241" // HWUI MemoryPolicy probe
+            | "f4a15f80458a36fd675176bc687f8f49159ab8b95ac799a7a1be6aeef84d3c20" // Thread scheduling probe
             | SERVICE_MANAGER // Binder Service Manager bootstrap control
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
             | "338483a64313d3f4295330dee8e31f8cc2cbfd34837d27d6c50d660752aa272b" // Binder UAPI bootstrap

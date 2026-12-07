@@ -30,13 +30,20 @@ pub(in crate::subsystems::linux) fn clone_bionic(
         .unwrap_or_else(|e| e.into_inner())
         .pin_thread_mapping(sp, tls, parent_tid, child_tid)?;
     let child_pin = pin.clone();
+    let scheduling = super::scheduling::current();
     let mask = signals::inherited_mask();
     let name = runtime::name();
     let (start, ready) = std::sync::mpsc::channel();
     let (registered, observe) = std::sync::mpsc::channel();
     let task = std::thread::Builder::new().spawn(move || {
-        let _attachment = attach(new_tid, 0, Some(child_pin));
-        if registered.send(()).is_err() || ready.recv().is_err() {
+        let _attachment = match attach(new_tid, 0, Some(child_pin), scheduling) {
+            Ok(attachment) => attachment,
+            Err(error) => {
+                let _ = registered.send(Err(error));
+                return;
+            }
+        };
+        if registered.send(Ok(())).is_err() || ready.recv().is_err() {
             return;
         }
         set_tid_address(child_tid).expect("thread filha anexada");
@@ -53,8 +60,10 @@ pub(in crate::subsystems::linux) fn clone_bionic(
             .unpin_thread_mapping(&pin);
         return Ok(-11); // EAGAIN, criação recusada pelo host.
     }
-    if observe.recv().is_err() {
-        return Err(Pending("clone: filho encerrou antes do registro"));
+    match observe.recv() {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => return Ok(error),
+        Err(_) => return Err(Pending("clone: filho encerrou antes do registro")),
     }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.atomic_word(parent_tid, true)? {
