@@ -147,3 +147,18 @@ python3 tests/differential/binder-rpc.py --side aether --logs target/differentia
 ```
 
 Os dois lados conferem a descoberta da raiz, o ping, a resposta da transação, o callback reentrante e a recusa de escrever um handle de uma sessão na outra. Após a chamada one-way e o encerramento remoto, o cliente exige que o `DeathRecipient` upstream seja notificado e que `pingBinder` devolva `DEAD_OBJECT`. A prova host também exige a recusa do PID não admitido no listener. Ambos preservam stdout e stderr brutos de cliente e servidor no diretório de logs. Use um diretório novo a cada execução. [Resultados e limites](../../tasks/029-binder-transacao.md#bootstrap-binder-rpc-entre-dois-workers)
+
+### Bootstrap da UAPI Binder
+
+Com o NDK r28c e o snapshot Bionic do Android de referência já preparados, compile o ELF da prova. O harness usa o mesmo SHA-256 nas duas plataformas, preserva stdout e stderr em diretórios próprios e inclui o controle sem admissão no Aether. O teste não depende da recompilação do ART nem altera o gerenciador de contexto da referência.
+
+```sh
+sh tests/fixtures/binder-uapi/build.sh
+tests/differential/reference.sh start
+tests/differential/reference.sh check
+python3 tests/differential/binder-uapi.py --side android --logs target/differential/aet-029/uapi-android
+tests/differential/reference.sh stop
+python3 tests/differential/binder-uapi.py --side aether --logs target/differential/aet-029/uapi-aether
+```
+
+[Resultados e limites](../../tasks/029-binder-transacao.md#bootstrap-da-uapi-binder)

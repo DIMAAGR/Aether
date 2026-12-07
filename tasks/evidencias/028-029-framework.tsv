@@ -50,3 +50,6 @@ Binder RPC, mesmo callback reentrante e controle negativo no Android de referên
 Binder RPC, DeathRecipient e DEAD_OBJECT após encerramento remoto, dois workers Aether	run-20261207-143951.23lsTHsT	0	target/differential/aet-029/rpc-death-host
 Binder RPC, oráculo completo com DeathRecipient no Android de referência e emulador recolhido	run-20261207-144014.wJgmSi6s	0	target/differential/aet-029/rpc-death-android
 M00 após extensão do diferencial Binder RPC, 139 casos Rust e 30 testes da receita ART	run-20261207-144057.YBEvhF1W	0	target/differential/correctness.json
+Bootstrap Binder UAPI, controle Android rejeitou a hipótese de EFAULT no ioctl de versão	run-20261207-150224.QV24wQwd	1	target/differential/aet-029/uapi-android-1
+Bootstrap Binder UAPI, Android ARM64 16 KiB confirmou versão 8, EINVAL e EBADF	run-20261207-150316.WVjnPNFo	0	target/differential/aet-029/uapi-android-2
+Bootstrap Binder UAPI no worker admitido, recusa no controle e validação M00	run-20261207-150348.3R9y68by	0	target/differential/aet-029/uapi-host-final

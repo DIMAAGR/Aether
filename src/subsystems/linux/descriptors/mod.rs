@@ -1,6 +1,7 @@
 //! Descritores convidados do perfil de arquivos regulares somente leitura.
 use super::sockets::Endpoint;
 use crate::platforms::unix_stream::Listener;
+use crate::subsystems::android::binder;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod exports;
 
@@ -9,7 +10,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const EMFILE: i64 = 24;
 const NO_ENTRY: i64 = 2;
@@ -27,6 +28,7 @@ pub(super) struct FileResource {
 }
 
 enum Content {
+    Binder(Arc<Mutex<binder::OpenFile>>),
     Entropy,
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
@@ -60,6 +62,7 @@ struct Descriptor {
 }
 
 pub(super) struct Descriptors {
+    binder_admitted: bool,
     exports: BTreeMap<Vec<u8>, FileResource>,
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -70,6 +73,7 @@ pub(super) struct Descriptors {
 impl Descriptors {
     pub(super) const fn new() -> Self {
         Self {
+            binder_admitted: false,
             exports: BTreeMap::new(),
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
@@ -119,7 +123,46 @@ impl Descriptors {
         Ok(())
     }
 
+    pub(super) fn admit_binder(&mut self) {
+        self.binder_admitted = true;
+    }
+
+    pub(super) fn binder_admitted(&self) -> bool {
+        self.binder_admitted
+    }
+
+    pub(super) fn binder(&self, number: i32) -> Option<Arc<Mutex<binder::OpenFile>>> {
+        match &self.opened.get(&number)?.content {
+            Content::Binder(file) => Some(Arc::clone(file)),
+            _ => None,
+        }
+    }
+
+    fn open_binder(&mut self, flags: u32) -> Result<i64, super::Pending> {
+        const O_RDWR: u32 = 2;
+        if flags != (O_RDWR | O_CLOEXEC) {
+            return Err(super::Pending("openat de Binder fora do perfil"));
+        }
+        let Some(number) = self.next_fd() else {
+            return Ok(-EMFILE);
+        };
+        self.opened.insert(
+            number,
+            Descriptor {
+                content: Content::Binder(Arc::new(Mutex::new(binder::OpenFile::default()))),
+                name: binder::DEVICE.to_vec(),
+                offset: 0,
+                cloexec: true,
+                status_flags: O_RDWR | O_LARGEFILE,
+            },
+        );
+        Ok(i64::from(number))
+    }
+
     pub(super) fn open(&mut self, path: &[u8], flags: u32) -> Result<i64, super::Pending> {
+        if self.binder_admitted && path == binder::DEVICE {
+            return self.open_binder(flags);
+        }
         let device = (path == b"/dev/urandom").then_some(Content::Entropy);
         self.open_inner(path, flags, device)
     }
@@ -337,7 +380,8 @@ impl Descriptors {
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::Entropy
+            Content::Binder(..)
+            | Content::Entropy
             | Content::Proc(..)
             | Content::UnixStream(..)
             | Content::UnixListener(..)
@@ -367,7 +411,8 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::Entropy
+            Content::Binder(..)
+            | Content::Entropy
             | Content::File(..)
             | Content::UnixStream(..)
             | Content::UnixListener(..)
@@ -442,7 +487,7 @@ impl Descriptors {
         };
         let size = match &entry.content {
             Content::Proc(..) => 0,
-            Content::Entropy => return Ok(Err(-25)), // ENOTTY
+            Content::Binder(..) | Content::Entropy => return Ok(Err(-25)), // ENOTTY
             Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
                 return Err(super::Pending("FIONREAD de socket ou pipe fora do perfil"));
             }
@@ -496,6 +541,7 @@ impl Descriptors {
             };
         }
         let end = match &entry.content {
+            Content::Binder(..) => return Err(super::Pending("lseek em Binder fora do perfil")),
             Content::Entropy => return Err(super::Pending("lseek em dispositivo de entropia")),
             Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
                 return Ok(-29);
@@ -556,6 +602,7 @@ impl Descriptors {
         };
         let at = offset.unwrap_or(entry.offset);
         let consumed = match &entry.content {
+            Content::Binder(..) => return Err(super::Pending("read em Binder fora do perfil")),
             Content::Entropy if offset.is_some() => {
                 return Err(super::Pending(
                     "leitura posicional em dispositivo de entropia",

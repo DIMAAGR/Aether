@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod arch;
+mod binder;
 mod clock;
 mod descriptors;
 #[cfg(feature = "runner-diagnostics")]
@@ -114,6 +115,15 @@ pub unsafe fn signal_fixture(code: [std::ops::Range<usize>; 2]) -> Result<(), Pe
         signals::add_code(range)?;
     }
     Ok(())
+}
+
+/// Admite a UAPI de bootstrap Binder no worker descartável da prova diferencial.
+#[doc(hidden)]
+pub fn admit_binder_bootstrap_fixture() {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .admit_binder();
 }
 
 /// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.

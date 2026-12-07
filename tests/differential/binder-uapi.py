@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Run the same Binder ARM64 UAPI control on Android or in an Aether worker."""
+import argparse
+import hashlib
+from pathlib import Path
+import runpy
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+PROBE = ROOT / "target/differential/aet-029/uapi/probe"
+ORACLE = "binder-uapi: protocol=8 flags=ok pointers=EINVAL closed=EBADF reopen=ok"
+ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
+
+
+def run(args, logs, name):
+    with (logs / f"{name}.stdout").open("wb") as stdout, (logs / f"{name}.stderr").open("wb") as stderr:
+        return subprocess.run(args, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=15).returncode
+
+
+def android(logs, digest):
+    device = ART["Device"]()
+    directory = device.shell("mktemp -d /data/local/tmp/aether-uapi.XXXXXXXX").strip()
+    if not directory.startswith("/data/local/tmp/aether-uapi.") or not directory.rsplit(".", 1)[1].isalnum():
+        raise RuntimeError("unexpected Android scratch directory")
+    binary = directory + "/probe"
+    try:
+        device.push(PROBE, binary)
+        if device.digests([binary])[binary] != digest:
+            raise RuntimeError("Android fixture digest differs from the local ELF")
+        device.shell(f"chmod 755 {binary}")
+        return run([*device.adb, "shell", "-T", f"timeout -k 1 10 {binary}"], logs, "probe")
+    finally:
+        device.shell(f"rm -rf -- {directory}", check=False)
+
+
+def aether(logs):
+    driver = ART["driver"]()
+    command = [driver, "linux-launch", "binder-uapi"]
+    denied = run([*command, "unadmitted"], logs, "unadmitted")
+    trace = (logs / "unadmitted.stderr").read_text()
+    if denied != 1 or 'openat "/dev/binder" flags=0x80002 Ok(-13)' not in trace:
+        raise RuntimeError(f"unadmitted Binder device control failed; see {logs}")
+    return run(command, logs, "probe")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--side", required=True, choices=("android", "aether"))
+    parser.add_argument("--logs", type=Path, required=True)
+    args = parser.parse_args()
+    logs = args.logs.resolve()
+    logs.mkdir(parents=True)
+    digest = hashlib.sha256(PROBE.read_bytes()).hexdigest()
+    (logs / "probe.sha256").write_text(digest + "\n")
+    print(f"ELF sha256={digest}", flush=True)
+    status = android(logs, digest) if args.side == "android" else aether(logs)
+    if status != 0 or ORACLE not in (logs / "probe.stdout").read_text().splitlines():
+        raise RuntimeError(f"unexpected {args.side} result (exit={status}); see {logs}")
+    print(f"{args.side}: {ORACLE}")
+
+
+if __name__ == "__main__":
+    main()

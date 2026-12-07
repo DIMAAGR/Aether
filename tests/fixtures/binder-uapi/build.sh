@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../../.."
+. tests/fixtures/ndk.sh
+work=target/differential/aet-029/uapi
+mkdir -p "$work"
+"$ndk_bin/clang" --target=aarch64-linux-android35 -O2 -fPIE -pie -Wall -Wextra -Werror \
+    -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1 \
+    tests/fixtures/binder-uapi/probe.c -o "$work/probe"
+shasum -a 256 "$work/probe"

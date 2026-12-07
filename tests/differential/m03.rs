@@ -12,6 +12,7 @@ const PROCFS_MEMORY_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-memory-pro
 const CLOCK_BENCH_ENTRY: &str = "/data/local/tmp/aether-diff/clock-bench";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const UNIX_STREAM_ENTRY: &str = "/data/local/tmp/aether-diff/unix-stream-probe";
+const BINDER_UAPI_ENTRY: &str = "/data/local/tmp/aether-diff/binder-uapi";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
@@ -272,6 +273,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 UNIX_STREAM_ENTRY,
                 artifacts.join("aet-029/unix-stream-probe"),
                 &transport_argv[..],
+                &[][..],
+            )
+        }
+        "binder-uapi" if args.is_empty() || args == ["unadmitted"] => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            if args.is_empty() {
+                aether::linux::admit_binder_bootstrap_fixture();
+            }
+            (
+                BINDER_UAPI_ENTRY,
+                artifacts.join("aet-029/uapi/probe"),
+                &[BINDER_UAPI_ENTRY][..],
                 &[][..],
             )
         }
