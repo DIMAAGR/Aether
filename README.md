@@ -528,6 +528,8 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Linux runtime | [Static dispatch, file descriptors, clocks, thread identity and synchronization](tasks/110-responsabilidades-linux.md) |
 | ARM64 integration | [TLS window, emitter, ART catalogue and statically linked ARM64 bridges verified](tasks/112-integracao-estatica-arm64.md#retomada-e-fronteira-aceita) |
 | Worker composition | [Static preparation and ownership of the disposable worker](tasks/113-composicao-worker.md) |
+| ZIP and APK | [Directory parsing, bounded extraction, package inventory and inspection](tasks/114-estrutura-zip-pacote.md) |
+| QuickCore migration results | [Validated source tree, commits, regression and performance evidence](docs/engineering/quickcore-migration-results.md) |
 | QuickCore · ADR 017 | [Audit of 79 source files and the ARM64 worker ABI](docs/research/architecture-audit.md) · [Approved target structure and ownership](docs/research/architecture-proposal.md) · [Incremental migration and acceptance criteria](docs/research/architecture-migration.md) |
 | QGK | [Architectural principles](docs/architecture/qgk.md) |
 | Roadmap | [Technical roadmap](docs/roadmap/roadmap.md) |

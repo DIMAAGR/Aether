@@ -1,6 +1,6 @@
 # AET-114 — Organizar o codec ZIP e o pacote Android
 
-**Estado** — Autorizada na sequência AET-109 a AET-114, após aceite de AET-108 em `de3b2a4`.
+**Estado** — Concluída.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md)
 
@@ -17,3 +17,9 @@ Executar e registrar os conjuntos aplicáveis do [plano A–F](../docs/research/
 ## Unidade de rollback
 
 Reverter diretório e extração ZIP separadamente do inventário Android.
+
+## Resultado
+
+O diretório ZIP possui os limites do parsing e a verificação de nomes e sobreposições. A extração conserva Stored, Deflate e CRC. A inspeção APK conserva a ordem de leitura, os orçamentos, erros e diagnósticos. O inventário possui os tipos e a classificação. A leitura repetida fica na AET-071. Os testes da API, APK e ZIP, a M00 e a bateria consolidada passaram.
+
+Foram registradas 100 rodadas consecutivas por perfil. [Execuções](evidencias/114-validacoes.tsv) · [Desempenho e memória](evidencias/114-desempenho.tsv)
