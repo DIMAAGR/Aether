@@ -18,6 +18,9 @@ const BINDER_UAPI_ENTRY: &str = "/data/local/tmp/aether-diff/binder-uapi";
 const BINDER_PROVIDER_ENTRY: &str = "/data/local/tmp/aether-diff/binder-provider";
 const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
+const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
+const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
+const FRAMEWORK_QUEUE: &str = "/system/lib64/libaether_framework_queue.so";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
 const BCP: &str = concat!(
@@ -230,6 +233,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let binder_granted_fd;
     let activity_env_storage;
     let activity_env;
+    let framework_bcp;
     let high_heap = profile == "dex-high-heap";
     // `verify` ao final confere todas as referências do heap antes e depois
     // de cada coleta. Fica fora das medições, porque prolonga as pausas.
@@ -237,6 +241,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         [rest @ .., last] if high_heap && last == "verify" => (rest, true),
         _ => (args, false),
     };
+    let queue_probe = matches!(args, [case, _, mode] if case == "framework" && mode == "queue");
     let (dex, class) = match (profile, args) {
         ("dex-high-heap", [argument, ..])
             if cfg!(feature = "runner-diagnostics") && argument == "art-controls" =>
@@ -256,6 +261,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ("dex-high-heap", [case]) if case == "binder" => {
             ("/data/local/tmp/aether-diff/m05-binder.dex", "BinderProbe")
         }
+        ("dex-high-heap", [case, ..]) if case == "framework" => (FRAMEWORK_ENTRY, "FrameworkProbe"),
         ("dex-high-heap", [case, ..]) if case == "properties" => (
             "/data/local/tmp/aether-diff/m05-properties.dex",
             "PropertiesProbe",
@@ -278,13 +284,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ),
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
+    let boot_class_path = if class == "FrameworkProbe" {
+        framework_bcp = if queue_probe {
+            format!("{BCP}:{FRAMEWORK_JAR}:{FRAMEWORK_ENTRY}")
+        } else {
+            format!("{BCP}:{FRAMEWORK_JAR}")
+        };
+        framework_bcp.as_str()
+    } else {
+        BCP
+    };
     let mut art_argv = vec![
         ART_ENTRY,
         "-Xint",
         "-Xusejit:false",
         "-Xnoimage-dex2oat",
         "-Ximage:/data/local/tmp/aether-diff/no-boot.art",
-        BCP,
+        boot_class_path,
         "-Xuse-stderr-logger",
         "-verbose:gc,image,heap",
         "-cp",
@@ -303,6 +319,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             }
             [case] if case == "jni" && class == "JniProbe" => {}
             [case] if case == "binder" && class == "BinderProbe" => {}
+            [case, _] if case == "framework" && class == "FrameworkProbe" => {}
+            [_, _, _] if queue_probe => art_argv.extend(["queue", FRAMEWORK_QUEUE]),
             [case] if case == "properties" && class == "PropertiesProbe" => {}
             [case, mode]
                 if class == "PropertiesProbe" && case == "properties" && mode == "publication" =>
@@ -417,6 +435,43 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     dex.as_bytes(),
                     fs::File::open(artifacts.join("art/phase-controls/classes.dex"))?,
                 )?;
+            }
+            if class == "FrameworkProbe" {
+                let jar = std::path::Path::new(&args[1]).join("framework.jar");
+                if sha256(&fs::read(&jar)?)
+                    != "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
+                {
+                    return Err("framework.jar fora da referência fixada".into());
+                }
+                let system_fs =
+                    bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
+                aether::linux::publish_readonly_file(
+                    FRAMEWORK_JAR.as_bytes(),
+                    fs::File::open(jar)?,
+                )?;
+                aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
+                let probe = artifacts.join("framework-probe/classes.dex");
+                if sha256(&fs::read(&probe)?)
+                    != "3dd82626c24d49617065e026d771f579eaea981d62a07aed05f87d95171cc27d"
+                {
+                    return Err("Framework Probe fora da prova fixada".into());
+                }
+                aether::linux::publish_readonly_file(
+                    FRAMEWORK_ENTRY.as_bytes(),
+                    fs::File::open(probe)?,
+                )?;
+                if queue_probe {
+                    let library = artifacts.join("framework-probe/libaether_framework_queue.so");
+                    if sha256(&fs::read(&library)?)
+                        != "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
+                    {
+                        return Err("componente JNI da fila fora da prova fixada".into());
+                    }
+                    let queue = FRAMEWORK_QUEUE.as_bytes();
+                    aether::linux::publish_readonly_file(queue, fs::File::open(library)?)?;
+                    aether::linux::publish_filesystem(queue, system_fs)?;
+                    aether::linux::publish_file_relro(queue, 0x4000..0x8000)?;
+                }
             }
             if high_heap && args.first().is_some_and(|arg| arg == "throughput") {
                 aether::linux::publish_readonly_file(

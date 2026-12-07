@@ -38,5 +38,5 @@ for path in /system/bin/app_process64 \
 done
 while read -r digest path _start _end; do
     case "$digest" in ''|'#'*) continue ;; esac
-    fetch "$path" "$digest"
+    fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-runtime-native.lock

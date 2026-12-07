@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Compare the selected framework bootstrap on the Aether and Android runtimes."""
+import argparse
+import hashlib
+from pathlib import Path
+import runpy
+import shlex
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
+MANAGED = runpy.run_path(str(HERE / "managed-probes.py"))
+ROOT = HERE.parents[1]
+FIXTURE = ROOT / "target/differential/framework-probe"
+FRAMEWORK = "/system/framework/framework.jar"
+DEX = "3dd82626c24d49617065e026d771f579eaea981d62a07aed05f87d95171cc27d"
+QUEUE = "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
+JAR = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
+
+
+def check_file(file, digest):
+    if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+        raise RuntimeError(f"unexpected SHA-256: {file}")
+    print(f"{digest} {file.name}", flush=True)
+
+
+def android(logs, queue):
+    subprocess.run([HERE / "reference.sh", "check"], check=True, timeout=30)
+    device = ART["Device"]()
+    if device.digests([FRAMEWORK]).get(FRAMEWORK) != JAR:
+        raise RuntimeError("reference framework.jar differs")
+    ART["stage_variant"](device)
+    directory = device.shell("mktemp -d /data/local/tmp/aether-framework.XXXXXXXX").strip()
+    variant = ART["VARIANT"]
+    remote_dex = f"{directory}/classes.dex"
+    native = f"{directory}/libaether_framework_queue.so"
+    parts = [f"{variant}/javalib/{name}.jar" for name in ART["JARS"]]
+    parts.extend(("/apex/com.android.i18n/javalib/core-icu4j.jar", FRAMEWORK))
+    try:
+        device.push(FIXTURE / "classes.dex", remote_dex)
+        expected = {remote_dex: DEX}
+        if queue:
+            device.push(FIXTURE / "libaether_framework_queue.so", native)
+            expected[native] = QUEUE
+            parts.append(remote_dex)
+        if device.digests(list(expected)) != expected:
+            raise RuntimeError("remote fixture differs")
+        command = [
+            "env", "ANDROID_ROOT=/system",
+            f"LD_LIBRARY_PATH={variant}/lib64:/apex/com.android.i18n/lib64",
+            "timeout", "-k", "2", "45", f"{variant}/bin/dalvikvm64", "-Xgc:SS",
+            *ART["COMMON"], f"-Xbootclasspath:{':'.join(parts)}", *ART["HEAP"],
+            "-Xuse-stderr-logger", "-cp", remote_dex, "FrameworkProbe",
+        ]
+        if queue:
+            command.extend(("queue", native))
+        return MANAGED["capture"](
+            [*device.adb, "shell", shlex.join(command)], logs, "android", timeout=55)
+    finally:
+        device.shell(f"rm -rf -- {shlex.quote(directory)}", check=False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--side", choices=("aether", "android"), required=True)
+    parser.add_argument("--assets", type=Path, required=True)
+    parser.add_argument("--logs", type=Path, required=True)
+    parser.add_argument("--queue", action="store_true")
+    args = parser.parse_args()
+    check_file(FIXTURE / "classes.dex", DEX)
+    check_file(args.assets / "framework.jar", JAR)
+    if args.queue:
+        check_file(FIXTURE / "libaether_framework_queue.so", QUEUE)
+    logs = args.logs.resolve()
+    logs.mkdir(parents=True)
+    if args.side == "android":
+        run = android(logs, args.queue)
+    else:
+        command = [
+            ART["driver"](), "linux-launch", "dex-high-heap", "framework", str(args.assets.resolve())
+        ]
+        if args.queue:
+            command.append("queue")
+        run = MANAGED["capture"](command, logs, "aether", timeout=55)
+    observed = [line for line in run.stdout.splitlines() if line.startswith("framework: ")]
+    expected = ["framework: boot classes and context hierarchy resolved"]
+    if args.queue:
+        expected.append("framework: upstream MessageQueue initialized and woken on quit")
+    if run.returncode != 0 or observed != expected:
+        raise RuntimeError(f"{args.side}: status={run.returncode}; see {logs}")
+    for line in observed:
+        print(line)
+
+
+if __name__ == "__main__":
+    main()

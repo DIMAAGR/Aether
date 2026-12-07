@@ -272,3 +272,17 @@ driver=$(python3 -c 'import runpy; print(runpy.run_path("tests/differential/art-
 ```
 
 O APK e o oráculo de callbacks permanecem na suíte da Activity. O comando acima mede a inicialização do framework que precede esses callbacks.
+
+### Registro seletivo do framework
+
+O Framework Probe inicializa no ART interpretado e compara a resolução das classes e a criação da fila do Looper. A prova usa as bibliotecas já admitidas da APEX 0004 e o `framework.jar` coletado pelo script de bootstrap. O módulo registra somente `MessageQueue` upstream.
+
+```sh
+sh tests/fixtures/framework-probe/build.sh
+sh tests/fixtures/framework-probe/build-queue.sh
+python3 tests/differential/framework-probe.py --side android --queue --assets "$AETHER_FRAMEWORK_ASSETS" --logs target/differential/framework-reference
+tests/differential/reference.sh stop
+python3 tests/differential/framework-probe.py --side aether --queue --assets "$AETHER_FRAMEWORK_ASSETS" --logs target/differential/framework-aether
+```
+
+A variante sem `--queue` valida apenas a resolução das classes. O APK original permanece no oráculo da Activity.

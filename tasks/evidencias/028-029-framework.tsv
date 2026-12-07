@@ -107,3 +107,6 @@ Linker Android original resolveu 229 caminhos únicos de dependências ELF do ap
 Captura verificada das 61 bibliotecas diretas adicionais, somadas a sete bibliotecas nativas já coletadas	run-20261207-171231.wgsFO33i	0	target/differential/aet-031-direct.M34IPUvG/direct.tsv
 Bootstrap com os 68 arquivos nativos adicionais alcança a dependência transitiva framework-permission-aidl-cpp.so	run-20261207-171413.oYZy7aBP	1	target/differential/aet-031-direct-bootstrap.jovEjUmb
 M00 após fixar o conjunto diagnóstico de dependências nativas do bootstrap	run-20261207-171507.pTM5x284	0	target/differential/correctness.json
+Reprodução da captura fixada e da falha transitiva no bootstrap original	run-20261207-171906.Azz39hDI	0	target/differential/aet-031-reproduction.q6K8bh7n
+Recorte upstream de MessageQueue com mesmo DEX, ELF e framework.jar no Android de 16 KiB e no Aether	run-20261207-173455.km0SlBSu	0	target/differential/framework-conformance.bS4yF7iT
+M00 após adicionar o módulo MessageQueue ao inventário executável	run-20261207-173710.kC33SiPg	0	target/differential/correctness.json
