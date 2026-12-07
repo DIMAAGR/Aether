@@ -374,7 +374,7 @@ def binder_files(driver, logs, allow_reply):
 
 
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
-                       framework=None):
+                       framework=None, framework_mode="activity-thread"):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -410,7 +410,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         address, manager_address = socket.socketpair()
         stack.enter_context(address)
         stack.enter_context(manager_address)
-        roles = ("servicemanager", "shell", "shell") if managed or framework else ("servicemanager", "shell")
+        roles = ("servicemanager", "shell")
+        if managed or framework:
+            roles = (*roles, "system_server" if framework_mode == "server-bootstrap" else "shell")
         if provider:
             roles = (*roles, "system_server")
         with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
@@ -475,13 +477,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(peer.fileno()))
             if framework:
                 args = [driver, "linux-launch", "dex-high-heap", "framework",
-                        str(framework.resolve()), "activity-thread"]
+                        str(framework.resolve()), framework_mode]
             else:
                 args = [driver, "linux-launch", "dex-high-heap", "binder"]
             probe = stack.enter_context(process(args, [peer.fileno()], logs, "managed", env))
             peer.close()
             status = probe.wait(timeout=12)
-            if framework:
+            if framework and framework_mode == "server-bootstrap":
+                print(f"SystemServer confined startup: exit={status}")
+            elif framework:
                 check_status(probe, 1, "ActivityThread without an Activity Manager")
                 with (logs / "managed.stderr").open() as stderr:
                     if not any("IActivityManager.attachApplication" in line
@@ -504,6 +508,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         check_status(broker, 0, "context authority")
         assert "readiness withdrawn=false" in (logs / "reader.stdout").read_text()
     print("binder readiness: Bionic observed false, true after context admission, and false after revocation")
+    if framework_mode == "server-bootstrap" and status != 0:
+        raise RuntimeError(f"SystemServer did not complete, status={status}; see {logs}")
 
 
 def main():
@@ -524,6 +530,7 @@ def main():
     modes.add_argument("--managed-with-provider", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--session-lifecycle", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--activity-thread-no-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
+    modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--framework-assets", type=Path)
     args = parser.parse_args()
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
@@ -569,6 +576,12 @@ def main():
             parser.error("--activity-thread-no-service requires --framework-assets")
         exercise_readiness(driver, args.logs, args.activity_thread_no_service,
                            framework=args.framework_assets)
+        return
+    if args.system_server_bootstrap:
+        if args.framework_assets is None:
+            parser.error("--system-server-bootstrap requires --framework-assets")
+        exercise_readiness(driver, args.logs, args.system_server_bootstrap,
+                           framework=args.framework_assets, framework_mode="server-bootstrap")
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

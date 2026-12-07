@@ -49,6 +49,21 @@ public final class FrameworkProbe {
         System.out.println("framework: Process.setArgV0 set the guest task name");
     }
 
+    private static ClassLoader checkServerClasses(String path) throws Exception {
+        PathClassLoader loader = new PathClassLoader(path, Object.class.getClassLoader());
+        Class<?> manager = Class.forName("com.android.server.am.ActivityManagerService", false, loader);
+        Class<?> tasks = Class.forName("com.android.server.wm.ActivityTaskManagerService", false, loader);
+        Class<?> packages = Class.forName("com.android.server.pm.PackageManagerService", false, loader);
+        if (manager.getClassLoader() != loader || tasks.getClassLoader() != loader
+                || packages.getClassLoader() != loader
+                || !resolve("android.app.IActivityManager").isAssignableFrom(manager)
+                || !resolve("android.app.IActivityTaskManager").isAssignableFrom(tasks)) {
+            throw new AssertionError("Android service class ownership or AIDL hierarchy diverged");
+        }
+        System.out.println("framework: upstream activity, task, and package service classes resolved");
+        return loader;
+    }
+
     private static Class<?> resolve(String name) throws ClassNotFoundException {
         Class<?> type = Class.forName(name, false, null);
         if (!type.getName().equals(name) || type.getClassLoader() != Object.class.getClassLoader()) {
@@ -245,6 +260,18 @@ public final class FrameworkProbe {
             checkCrypto();
         } else if (args.length == 1 && args[0].equals("process-name")) {
             checkProcessName();
+        } else if (args.length == 2 && args[0].equals("server-classes")) {
+            checkServerClasses(args[1]);
+        } else if (args.length == 5 && args[0].equals("server-bootstrap")) {
+            System.load(args[1]);
+            System.load(args[2]);
+            System.load(args[3]);
+            ClassLoader loader = checkServerClasses(args[4]);
+            Thread.currentThread().setContextClassLoader(loader);
+            System.out.println("framework: entering upstream SystemServer.main");
+            Class.forName("com.android.server.SystemServer", true, loader)
+                    .getMethod("main", String[].class).invoke(null, (Object) new String[0]);
+            throw new AssertionError("SystemServer.main returned");
         } else if (args.length == 2 && args[0].equals("queue")) {
             System.load(args[1]);
             Looper.prepare();

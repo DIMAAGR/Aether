@@ -20,6 +20,7 @@ const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
 const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
+const SERVER_JAR: &str = "/system/framework/services.jar";
 const FRAMEWORK_QUEUE: &str = "/system/lib64/libaether_framework_queue.so";
 const FRAMEWORK_ASSETS: &str = "/system/lib64/libaether_framework_assets.so";
 const FRAMEWORK_ASSET_MANAGER: &str = "/system/lib64/libaether_framework_asset_manager.so";
@@ -278,9 +279,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
     let process_name_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "process-name");
+    let server_classes_probe =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "server-classes");
+    let server_bootstrap_probe =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "server-bootstrap");
+    if server_bootstrap_probe && std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD").is_none()
+    {
+        return Err("SystemServer requer domínio Binder concedido pelo supervisor".into());
+    }
     let framework_launcher = activity_thread_probe || process_name_probe;
-    let asset_manager_probe =
-        asset_manager_probe || hosted_resources_probe || activity_thread_probe;
+    let asset_manager_probe = asset_manager_probe
+        || hosted_resources_probe
+        || activity_thread_probe
+        || server_bootstrap_probe;
     let crypto_probe = matches!(args, [case, _, mode] if case == "framework" && mode == "crypto");
     let manifest_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "manifest");
@@ -331,7 +342,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
     let boot_class_path = if class == "FrameworkProbe" {
-        framework_bcp = if activity_thread_probe {
+        framework_bcp = if activity_thread_probe || server_bootstrap_probe {
             let class_path = ACTIVITY_MAINLINE
                 .lines()
                 .map(|entry| entry.split_once(' ').expect("hash e JAR").1)
@@ -345,6 +356,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             || binder_probe
             || dispatch_probe
             || process_name_probe
+            || server_classes_probe
         {
             format!("{BCP}:{FRAMEWORK_JAR}:{FRAMEWORK_ENTRY}")
         } else {
@@ -392,6 +404,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             }
             [_, _, _] if crypto_probe => art_argv.push("crypto"),
             [_, _, _] if process_name_probe => art_argv.push("process-name"),
+            [_, _, _] if server_classes_probe => art_argv.extend(["server-classes", SERVER_JAR]),
+            [_, _, _] if server_bootstrap_probe => art_argv.extend([
+                "server-bootstrap",
+                FRAMEWORK_BINDER,
+                FRAMEWORK_ASSET_MANAGER,
+                FRAMEWORK_QUEUE,
+                SERVER_JAR,
+            ]),
             [_, _, _] if activity_thread_probe => art_argv.extend([
                 "activity-thread",
                 FRAMEWORK_BINDER,
@@ -494,14 +514,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 Some(directory) if high_heap => std::path::PathBuf::from(directory),
                 _ => artifacts.join(snapshot),
             };
-            if (class == "BinderProbe" || activity_thread_probe)
+            if (class == "BinderProbe" || activity_thread_probe || server_bootstrap_probe)
                 && let Some(fd) = std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD")
             {
                 let fd = fd.into_string().map_err(|_| "descritor Binder inválido")?;
                 publish_binder_session_snapshot(&snapshot)?;
                 aether::linux::admit_binder_remote_fixture(
                     inherited_policy_stream(&fd)?,
-                    aether::linux::BinderFixturePrincipal::Shell,
+                    if server_bootstrap_probe {
+                        aether::linux::BinderFixturePrincipal::SystemServer
+                    } else {
+                        aether::linux::BinderFixturePrincipal::Shell
+                    },
                 )?;
             } else if asset_manager_probe {
                 let owned_paths: Vec<_> =
@@ -568,7 +592,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "944674ac50125488b45d5df5481ce31da46b77c72f5db1cf2783b71bd568e9cf"
+                    != "419db4880c098f2ac031c0c36d47dde67381f9be71ce3b598b0743ec77c5becf"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }
@@ -590,7 +614,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_filesystem(guest, system_fs)?;
                     aether::linux::publish_file_relro(guest, relro)?;
                 }
-                if activity_thread_probe {
+                if activity_thread_probe || server_bootstrap_probe {
                     let staged = std::path::Path::new(&args[1]);
                     for entry in ACTIVITY_MAINLINE.lines() {
                         let (digest, guest) =
@@ -608,7 +632,20 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )?;
                     }
                 }
-                if queue_probe || dispatch_probe || activity_thread_probe {
+                if server_classes_probe || server_bootstrap_probe {
+                    let staged = std::path::Path::new(&args[1]);
+                    let services = staged.join("services.jar");
+                    if sha256(&fs::read(&services)?)
+                        != "3ba7e6040ba7db37e4c2be01c398326b053ce7dd3e99eca6ed535e422c611eda"
+                    {
+                        return Err("services.jar fora da referência fixada".into());
+                    }
+                    let guest = SERVER_JAR.as_bytes();
+                    aether::linux::publish_readonly_file(guest, fs::File::open(services)?)?;
+                    aether::linux::publish_filesystem(guest, system_fs)?;
+                }
+                if queue_probe || dispatch_probe || activity_thread_probe || server_bootstrap_probe
+                {
                     let library = artifacts.join("framework-probe/libaether_framework_queue.so");
                     if sha256(&fs::read(&library)?)
                         != "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
@@ -621,7 +658,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_file_relro(queue, 0x4000..0x8000)?;
                 }
                 if binder_probe || dispatch_probe || asset_manager_probe || manifest_probe {
-                    if !activity_thread_probe
+                    if !(activity_thread_probe || server_bootstrap_probe)
                         || std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD").is_none()
                     {
                         aether::linux::admit_binder_bootstrap_fixture();
@@ -671,18 +708,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let guest = CONSCRYPT_JAR.as_bytes();
                     aether::linux::publish_readonly_file(guest, fs::File::open(conscrypt)?)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
-                    let (crypto, digest) =
-                        if crypto_probe || hosted_resources_probe || activity_thread_probe {
-                            (
-                                "hosted-libcrypto.so",
-                                "ae1759307daad92c033b8301842c882485f984e2dcbc0db86f9036d1b24cd3d8",
-                            )
-                        } else {
-                            (
-                                "conscrypt-libcrypto.so",
-                                "654113409f07ae7001fa7ded248282e424b11d6068ba08cd4255d141717405f3",
-                            )
-                        };
+                    let (crypto, digest) = if crypto_probe
+                        || hosted_resources_probe
+                        || activity_thread_probe
+                        || server_bootstrap_probe
+                    {
+                        (
+                            "hosted-libcrypto.so",
+                            "ae1759307daad92c033b8301842c882485f984e2dcbc0db86f9036d1b24cd3d8",
+                        )
+                    } else {
+                        (
+                            "conscrypt-libcrypto.so",
+                            "654113409f07ae7001fa7ded248282e424b11d6068ba08cd4255d141717405f3",
+                        )
+                    };
                     for (guest, host, digest) in [
                         (
                             "/apex/com.android.conscrypt/lib64/libc++.so",

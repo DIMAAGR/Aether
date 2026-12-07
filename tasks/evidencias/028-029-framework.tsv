@@ -142,3 +142,8 @@ Controle de ActivityThread identifica JARs Mainline e o registro JNI de Process.
 ActivityThread entra no Binder com nome de processo aplicado e sem domínio concedido	run-20261207-184710.ERjJgiI4	3	target/differential/aet-031-direct-bootstrap.jovEjUmb
 Com Service Manager e política ativos, ActivityThread emite consulta por activity usando flags 0x12	run-20261207-184942.YxEyyRsw	1	target/differential/activity-thread-domain
 Ausência de Activity Manager, revogação, nome de processo, Looper, Resources e M00 validados	run-20261207-185321.2kM4uTcF	0	target/differential/activity-bootstrap-verified.RiNtW9fp
+Serviços Android originais de Activity, tarefas e pacote resolvidos em classloader próprio nos dois ambientes	run-20261207-185626.9DkPdSzm	0	target/differential/framework-server-classpath.sT2DcCmg
+SystemServer original em domínio admitido parou na primeira escrita Bionic sem canal concedido	run-20261207-185742.kIjfcliY	1	target/differential/aet-031-system-server.Ki4Ezx4Z/control
+Contextos e tipos das propriedades de bootstrap do SystemServer confirmados no Android de 16 KiB	run-20261207-185858.2p5hhgXu	0	target/differential/aet-031-system-properties.JJdkpZSv
+M00 após acrescentar a inspeção de services.jar e o diagnóstico de SystemServer	run-20261207-185947.wiIJ89or	0	target/differential/correctness.json
+Política Android permite escrever nos contextos de bootstrap a system_server e recusa shell	run-20261207-190017.k9Me7V2Q	0	target/differential/aet-029/uapi/source/policy

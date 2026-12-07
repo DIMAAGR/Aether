@@ -131,13 +131,25 @@ def start_manager(logs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--service-manager", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--service-manager", action="store_true")
+    mode.add_argument("--system-server-properties", action="store_true")
     parser.add_argument("--observe-loop", type=Path)
     args = parser.parse_args()
     if args.service_manager:
         raise SystemExit(start_manager(args.observe_loop))
     if args.observe_loop is not None:
         parser.error("--observe-loop requires --service-manager")
+    if args.system_server_properties:
+        with authority() as (channel, worker):
+            for context in ("system_prop", "dalvik_runtime_prop"):
+                target = f"u:object_r:{context}:s0 property_service set"
+                expect(channel, f"u:r:system_server:s0 {target}", 1)
+                expect(channel, f"u:r:shell:s0 {target}", 0)
+        if worker.returncode != 0:
+            raise RuntimeError("property policy authority failed during cleanup")
+        print("property policy: system_server allowed and shell denied for both reference contexts")
+        return
     with authority() as (first, first_worker), authority() as (second, second_worker):
         expect(first, f"u:r:shell:s0 {ACTIVITY} service_manager find", 1)
         expect(second, f"u:r:shell:s0 {ACTIVITY} service_manager add", 0)

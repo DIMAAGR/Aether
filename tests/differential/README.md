@@ -320,3 +320,14 @@ Para observar o `ActivityThread.main` com Service Manager e política ativos, pr
 python3 tests/differential/binder-domain.py --activity-thread-no-service "$AETHER_PROPERTY_AREAS" \
   --framework-assets "$AETHER_FRAMEWORK_ASSETS" --logs target/differential/activity-thread-no-service
 ```
+
+### Bootstrap dos serviços Android
+
+Execute `--server-classes` no Framework Probe nos dois ambientes. O controle usa o `services.jar` original, coletado pelo script de bootstrap, e resolve as classes dos serviços em um classloader próprio.
+
+O modo diagnóstico abaixo entra no `SystemServer.main` dentro do domínio Binder privado do Aether. Ele mantém a saída convidada e os logs de cada participante. Com a sessão atual, espera-se que o comando informe a falha de escrita de `sys.system_server.start_count` após verificar a revogação da prontidão.
+
+```sh
+python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_PROPERTY_AREAS" \
+  --framework-assets "$AETHER_FRAMEWORK_ASSETS" --logs target/differential/system-server-bootstrap
+```

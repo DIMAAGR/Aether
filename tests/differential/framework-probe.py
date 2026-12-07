@@ -13,7 +13,8 @@ MANAGED = runpy.run_path(str(HERE / "managed-probes.py"))
 ROOT = HERE.parents[1]
 FIXTURE = ROOT / "target/differential/framework-probe"
 FRAMEWORK = "/system/framework/framework.jar"
-DEX = "944674ac50125488b45d5df5481ce31da46b77c72f5db1cf2783b71bd568e9cf"
+SERVICES = "/system/framework/services.jar"
+DEX = "419db4880c098f2ac031c0c36d47dde67381f9be71ce3b598b0743ec77c5becf"
 QUEUE = "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
 ASSETS = "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0"
 BINDER = "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510"
@@ -25,6 +26,7 @@ COMPONENTS = {
     "manifest": ("binder", "asset-manager"),
 }
 JAR = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
+SERVICES_SHA = "3ba7e6040ba7db37e4c2be01c398326b053ce7dd3e99eca6ed535e422c611eda"
 SYSTEM_APK = "/system/framework/framework-res.apk"
 SYSTEM_APK_SHA = "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"
 CONSCRYPT = "/apex/com.android.conscrypt/javalib/conscrypt.jar"
@@ -52,6 +54,8 @@ def android(logs, mode):
         raise RuntimeError("reference framework.jar differs")
     if mode == "asset-manager" and device.digests([SYSTEM_APK]).get(SYSTEM_APK) != SYSTEM_APK_SHA:
         raise RuntimeError("reference framework-res.apk differs")
+    if mode == "server-classes" and device.digests([SERVICES]).get(SERVICES) != SERVICES_SHA:
+        raise RuntimeError("reference services.jar differs")
     ART["stage_variant"](device)
     directory = device.shell("mktemp -d /data/local/tmp/aether-framework.XXXXXXXX").strip()
     variant = ART["VARIANT"]
@@ -71,6 +75,8 @@ def android(logs, mode):
         if mode:
             parts.append(remote_dex)
             parameters.append(mode)
+            if mode == "server-classes":
+                parameters.append(SERVICES)
             for component in COMPONENTS.get(mode, (mode,) if mode in LIBRARIES else ()):
                 library = library_name(component)
                 native = f"{directory}/{library}"
@@ -122,13 +128,15 @@ def main():
     probe.add_argument("--crypto", action="store_true")
     probe.add_argument("--asset-manager-hosted", action="store_true")
     probe.add_argument("--process-name", action="store_true")
+    probe.add_argument("--server-classes", action="store_true")
     args = parser.parse_args()
     check_file(FIXTURE / "classes.dex", DEX)
     check_file(args.assets / "framework.jar", JAR)
     modes = (("queue", args.queue), ("assets", args.resources), ("binder", args.binder),
              ("dispatch", args.dispatch), ("asset-manager", args.asset_manager),
              ("manifest", args.manifest), ("crypto", args.crypto),
-             ("asset-manager", args.asset_manager_hosted), ("process-name", args.process_name))
+             ("asset-manager", args.asset_manager_hosted), ("process-name", args.process_name),
+             ("server-classes", args.server_classes))
     mode = next((name for name, requested in modes if requested), None)
     if mode:
         for component in COMPONENTS.get(mode, (mode,) if mode in LIBRARIES else ()):
@@ -144,6 +152,8 @@ def main():
     if args.process_name:
         check_file(FIXTURE / "libaether_framework_process.so", PROCESS)
         check_file(FIXTURE / "aether-framework-launch", LAUNCHER)
+    if args.server_classes:
+        check_file(args.assets / "services.jar", SERVICES_SHA)
     logs = args.logs.resolve()
     logs.mkdir(parents=True)
     if args.side == "android":
@@ -174,6 +184,8 @@ def main():
         expected.append("framework: Conscrypt matched the SHA-256 vector")
     if args.process_name:
         expected.append("framework: Process.setArgV0 set the guest task name")
+    if args.server_classes:
+        expected.append("framework: upstream activity, task, and package service classes resolved")
     if run.returncode != 0 or observed != expected:
         raise RuntimeError(f"{args.side}: status={run.returncode}; see {logs}")
     for line in observed:
