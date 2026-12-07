@@ -13,27 +13,13 @@ use std::time::{Duration, Instant};
 use crate::core::constants::units::MIB;
 use crate::platforms::process::signal_exit;
 
+pub use crate::core::contracts::supervision::{Outcome, Termination};
 pub use crate::platforms::process::signal_name;
 
 /// Limite de bytes capturados de cada fluxo do filho.
 pub const OUTPUT_LIMIT: u64 = MIB;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Termination {
-    Exited(i32),
-    Signaled { signal: i32, core_dumped: bool },
-    TimedOut(Duration),
-}
-
-#[derive(Debug)]
-pub struct Outcome {
-    pub pid: u32,
-    pub termination: Termination,
-    pub stdout: String,
-    pub stderr: String,
-}
 
 /// Executa `program args` como filho e espera até `timeout`.
 pub fn run(program: &Path, args: &[String], timeout: Duration) -> io::Result<Outcome> {
