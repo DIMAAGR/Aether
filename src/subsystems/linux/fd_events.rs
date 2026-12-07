@@ -1,0 +1,187 @@
+//! Linux pipe2 and ppoll for the connected socket and cancellation profile.
+use super::{FILES, Pending, SPACE, descriptors::PollDescriptor};
+use crate::{
+    platforms::{fd_events as host, memory::copy},
+    subsystems::linux::errno::{EFAULT, EINVAL},
+};
+use std::{
+    io,
+    os::fd::AsFd,
+    time::{Duration, Instant},
+};
+
+const O_NONBLOCK: u32 = 0o4000;
+const O_CLOEXEC: u32 = 0o2000000;
+const POLLIN: u16 = 1;
+const POLLOUT: u16 = 4;
+const POLLERR: u16 = 8;
+const POLLHUP: u16 = 16;
+const POLLNVAL: u16 = 32;
+const POLLFD_SIZE: usize = 8;
+const MAX_POLLFDS: usize = 1024;
+
+pub(super) fn pipe(args: [u64; 6]) -> Result<i64, Pending> {
+    let [output, flags, ..] = args;
+    let flags = flags as u32;
+    if flags & !(O_NONBLOCK | O_CLOEXEC) != 0 {
+        return Err(Pending("pipe2: flags fora do perfil de cancelamento"));
+    }
+    let output = output as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(output, 8, true)? {
+        return Ok(-EFAULT);
+    }
+    let pair = match host::pipe(flags & O_NONBLOCK != 0) {
+        Ok(pair) => pair,
+        Err(host::PipeError::PerProcessLimit) => return Ok(-24),
+        Err(host::PipeError::SystemLimit) => return Ok(-23),
+        Err(host::PipeError::Unavailable) => {
+            return Err(Pending("criação atômica de pipe indisponível no host"));
+        }
+    };
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some([read, write]) = files.publish_pipe(pair, flags) else {
+        return Ok(-24);
+    };
+    let mut bytes = [0; 8];
+    bytes[..4].copy_from_slice(&read.to_le_bytes());
+    bytes[4..].copy_from_slice(&write.to_le_bytes());
+    // SAFETY: SPACE keeps the validated eight-byte output mapped during the copy.
+    if unsafe { copy::write(output, &bytes) } {
+        Ok(0)
+    } else {
+        files.close(read);
+        files.close(write);
+        Ok(-EFAULT)
+    }
+}
+
+struct Request {
+    descriptor: Option<PollDescriptor>,
+    events: u16,
+    revents: u16,
+}
+
+pub(super) fn poll(args: [u64; 6]) -> Result<i64, Pending> {
+    let [array, count, timeout, mask, ..] = args;
+    if mask != 0 {
+        return Err(Pending("ppoll com troca de máscara fora do perfil"));
+    }
+    if count > MAX_POLLFDS as u64 {
+        return Ok(-EINVAL);
+    }
+    let array = array as usize;
+    let timeout = timeout as usize;
+    let mut packed = vec![0; count as usize * POLLFD_SIZE];
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !packed.is_empty()
+        && (!space.accessible(array, packed.len(), false)? || !copy::read(array, &mut packed))
+    {
+        return Ok(-EFAULT);
+    }
+    let duration = if timeout == 0 {
+        None
+    } else {
+        let mut bytes = [0; 16];
+        if !space.accessible(timeout, 16, false)? || !copy::read(timeout, &mut bytes) {
+            return Ok(-EFAULT);
+        }
+        let secs = i64::from_le_bytes(bytes[..8].try_into().expect("tv_sec"));
+        let nanos = i64::from_le_bytes(bytes[8..].try_into().expect("tv_nsec"));
+        if secs < 0 || !(0..1_000_000_000).contains(&nanos) {
+            return Ok(-EINVAL);
+        }
+        Some(Duration::new(secs as u64, nanos as u32))
+    };
+    drop(space);
+
+    let mut requests = {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        packed
+            .chunks_exact(POLLFD_SIZE)
+            .map(|row| {
+                let fd = i32::from_le_bytes(row[..4].try_into().expect("pollfd.fd"));
+                let events = u16::from_le_bytes(row[4..6].try_into().expect("pollfd.events"));
+                if fd < 0 {
+                    return Ok(Request {
+                        descriptor: None,
+                        events: 0,
+                        revents: 0,
+                    });
+                }
+                let descriptor = files.pollable(fd)?;
+                if descriptor.is_some()
+                    && events & !(POLLIN | POLLOUT | POLLERR | POLLHUP | POLLNVAL) != 0
+                {
+                    return Err(Pending("ppoll: máscara de eventos fora do perfil"));
+                }
+                let revents = if descriptor.is_none() { POLLNVAL } else { 0 };
+                Ok(Request {
+                    descriptor,
+                    events,
+                    revents,
+                })
+            })
+            .collect::<Result<Vec<_>, Pending>>()?
+    };
+    let interests: Vec<_> = requests
+        .iter()
+        .filter_map(|request| {
+            Some(host::Interest {
+                fd: request.descriptor.as_ref()?.as_fd(),
+                read: request.events & POLLIN != 0,
+                write: request.events & POLLOUT != 0,
+            })
+        })
+        .collect();
+    let delay = if requests.iter().any(|request| request.revents == POLLNVAL) {
+        Some(Duration::ZERO)
+    } else {
+        duration
+    };
+    let start = Instant::now();
+    // No guest or descriptor lock is held during the wait. The owned references
+    // keep exactly the selected native descriptors alive, even if their numbers are reused.
+    let result = host::poll(&interests, delay);
+    let remaining = duration.map(|value| value.saturating_sub(start.elapsed()));
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(remaining) = remaining {
+        let mut bytes = [0; 16];
+        bytes[..8].copy_from_slice(&remaining.as_secs().to_le_bytes());
+        bytes[8..].copy_from_slice(&u64::from(remaining.subsec_nanos()).to_le_bytes());
+        if space.accessible(timeout, 16, true)? {
+            // SAFETY: the optional writeback of the raw Linux timeout is wholly guest-owned.
+            let _ = unsafe { copy::write(timeout, &bytes) };
+        }
+    }
+    let readiness = match result {
+        Ok(ready) => ready,
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(-4),
+        Err(_) => return Err(Pending("espera nativa de descritores Unix indisponível")),
+    };
+    for (request, ready) in requests
+        .iter_mut()
+        .filter(|request| request.descriptor.is_some())
+        .zip(readiness)
+    {
+        request.revents = (u16::from(ready.read) * POLLIN)
+            | (u16::from(ready.write) * POLLOUT)
+            | (u16::from(ready.error) * POLLERR)
+            | (u16::from(ready.hangup) * POLLHUP)
+            | (u16::from(ready.invalid) * POLLNVAL);
+    }
+    for (index, request) in requests.iter().enumerate() {
+        let output = array + index * POLLFD_SIZE + 6;
+        if !space.accessible(output, 2, true)? {
+            return Ok(-EFAULT);
+        }
+        // SAFETY: only revents of the original array is written, under the memory lock.
+        if !unsafe { copy::write(output, &request.revents.to_le_bytes()) } {
+            return Ok(-EFAULT);
+        }
+    }
+    Ok(requests
+        .iter()
+        .filter(|request| request.revents != 0)
+        .count() as i64)
+}

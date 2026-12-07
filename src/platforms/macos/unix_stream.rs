@@ -1,10 +1,19 @@
 //! Connected Unix streams admitted by the host. No address selection in the guest.
 use std::{
     io,
-    os::{fd::AsRawFd, unix::net::UnixStream},
+    os::{
+        fd::{AsFd, AsRawFd, BorrowedFd},
+        unix::net::UnixStream,
+    },
 };
 
 pub(crate) struct Connected(UnixStream);
+
+impl AsFd for Connected {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
 
 pub(crate) struct Received {
     pub count: usize,

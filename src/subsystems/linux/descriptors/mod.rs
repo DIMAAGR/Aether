@@ -5,6 +5,7 @@ mod exports;
 
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
@@ -26,6 +27,21 @@ enum Content {
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
     UnixStream(Arc<Connected>),
+    Pipe(Arc<OwnedFd>),
+}
+
+pub(super) enum PollDescriptor {
+    UnixStream(Arc<Connected>),
+    Pipe(Arc<OwnedFd>),
+}
+
+impl AsFd for PollDescriptor {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::UnixStream(stream) => stream.as_fd(),
+            Self::Pipe(pipe) => pipe.as_fd(),
+        }
+    }
 }
 
 struct Descriptor {
@@ -202,10 +218,52 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn publish_pipe(
+        &mut self,
+        [reader, writer]: [OwnedFd; 2],
+        flags: u32,
+    ) -> Option<[i32; 2]> {
+        let add = |this: &mut Self, fd, access| {
+            let number = this.next_fd()?;
+            this.opened.insert(
+                number,
+                Descriptor {
+                    content: Content::Pipe(Arc::new(fd)),
+                    name: format!("pipe:[{number}]").into_bytes(),
+                    offset: 0,
+                    cloexec: flags & O_CLOEXEC != 0,
+                    status_flags: (flags & 0o4000) | access,
+                },
+            );
+            Some(number)
+        };
+        let read_fd = add(self, reader, 0)?;
+        let Some(write_fd) = add(self, writer, 1) else {
+            self.close(read_fd);
+            return None;
+        };
+        Some([read_fd, write_fd])
+    }
+
+    pub(super) fn pollable(&self, number: i32) -> Result<Option<PollDescriptor>, super::Pending> {
+        let Some(entry) = self.opened.get(&number) else {
+            return Ok(None);
+        };
+        match &entry.content {
+            Content::UnixStream(stream) => Ok(Some(PollDescriptor::UnixStream(Arc::clone(stream)))),
+            Content::Pipe(pipe) if entry.status_flags & 3 == 0 => {
+                Ok(Some(PollDescriptor::Pipe(Arc::clone(pipe))))
+            }
+            _ => Err(super::Pending(
+                "poll: descritor fora do perfil de socket ou leitor de pipe",
+            )),
+        }
+    }
+
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::Proc(..) | Content::UnixStream(..) => None,
+            Content::Proc(..) | Content::UnixStream(..) | Content::Pipe(..) => None,
         }
     }
 
@@ -231,7 +289,7 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::File(..) | Content::UnixStream(..) => None,
+            Content::File(..) | Content::UnixStream(..) | Content::Pipe(..) => None,
         }
     }
 
@@ -302,8 +360,8 @@ impl Descriptors {
         };
         let size = match &entry.content {
             Content::Proc(..) => 0,
-            Content::UnixStream(..) => {
-                return Err(super::Pending("FIONREAD de socket fora do perfil"));
+            Content::UnixStream(..) | Content::Pipe(..) => {
+                return Err(super::Pending("FIONREAD de socket ou pipe fora do perfil"));
             }
             Content::File(file) => {
                 let stat = file
@@ -334,7 +392,7 @@ impl Descriptors {
             return Ok(-EBADF);
         };
         let end = match &entry.content {
-            Content::UnixStream(..) => return Ok(-29), // ESPIPE
+            Content::UnixStream(..) | Content::Pipe(..) => return Ok(-29), // ESPIPE
             Content::File(file) => {
                 let stat = file
                     .file
@@ -391,8 +449,10 @@ impl Descriptors {
         };
         let at = offset.unwrap_or(entry.offset);
         let consumed = match &entry.content {
-            Content::UnixStream(..) if offset.is_some() => return Ok(-29),
-            Content::UnixStream(..) => return Err(super::Pending("read de socket fora do perfil")),
+            Content::UnixStream(..) | Content::Pipe(..) if offset.is_some() => return Ok(-29),
+            Content::UnixStream(..) | Content::Pipe(..) => {
+                return Err(super::Pending("read de socket ou pipe fora do perfil"));
+            }
             Content::File(file) => match file.file.read_at(bytes, at) {
                 Ok(n) => n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),

@@ -1,6 +1,10 @@
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
 #include <sched.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +21,46 @@ static unsigned long long now(void) {
     return (unsigned long long)time.tv_sec * 1000000000ULL + (unsigned long long)time.tv_nsec;
 }
 
+struct cancellation {
+    struct pollfd watched[2];
+    atomic_int started;
+    atomic_int done;
+    int result;
+};
+
+static void *wait_for_input_or_cancel(void *argument) {
+    struct cancellation *request = argument;
+    atomic_store(&request->started, 1);
+    request->result = poll(request->watched, 2, -1);
+    atomic_store(&request->done, 1);
+    return NULL;
+}
+
+static int verify_cancellation(int socket) {
+    struct pollfd quiet = {.fd = socket, .events = POLLIN, .revents = -1};
+    CHECK(poll(&quiet, 1, 10) == 0 && quiet.revents == 0);
+    struct pollfd invalid[] = {{.fd = -1, .events = POLLIN, .revents = -1},
+                               {.fd = 0x7fffffff, .events = POLLIN}};
+    CHECK(poll(invalid, 2, 100) == 1 && invalid[0].revents == 0 && invalid[1].revents == POLLNVAL);
+
+    int ends[2];
+    CHECK(pipe2(ends, O_CLOEXEC) == 0);
+    CHECK(fcntl(ends[0], F_GETFD) == FD_CLOEXEC && fcntl(ends[1], F_GETFD) == FD_CLOEXEC);
+    struct cancellation request = {.watched = {{.fd = socket, .events = POLLIN},
+                                               {.fd = ends[0], .events = 0}}};
+    pthread_t waiter;
+    CHECK(pthread_create(&waiter, NULL, wait_for_input_or_cancel, &request) == 0);
+    unsigned long long deadline = now() + 1000000000ULL;
+    while (!atomic_load(&request.started) && now() < deadline) sched_yield();
+    int blocked = atomic_load(&request.started) && poll(NULL, 0, 20) == 0 && !atomic_load(&request.done);
+    int closed = close(ends[1]);
+    CHECK(pthread_join(waiter, NULL) == 0);
+    CHECK(close(ends[0]) == 0);
+    CHECK(blocked && closed == 0 && request.result == 1);
+    CHECK(request.watched[0].revents == 0 && request.watched[1].revents == POLLHUP);
+    return 0;
+}
+
 static int client(int fd) {
     int value;
     socklen_t len = sizeof(value);
@@ -26,6 +70,7 @@ static int client(int fd) {
     int flags = fcntl(fd, F_GETFL);
     CHECK(flags >= 0 && (flags & O_NONBLOCK));
     CHECK(fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0);
+    CHECK(verify_cancellation(fd) == 0);
 
     char first[] = "re";
     char second[] = "quest";
@@ -47,6 +92,8 @@ static int client(int fd) {
     CHECK(start != 0);
     ssize_t n;
     do {
+        struct pollfd ready = {.fd = fd, .events = POLLIN};
+        CHECK(poll(&ready, 1, 500) == 1 && (ready.revents & POLLIN));
         n = recv(fd, peek, sizeof(peek), MSG_PEEK | MSG_DONTWAIT);
         CHECK(n > 0 || (n == -1 && errno == EAGAIN));
         if (n < (ssize_t)sizeof(peek)) sched_yield();
@@ -68,7 +115,7 @@ static int client(int fd) {
     CHECK(sendmsg(fd, &outgoing, MSG_NOSIGNAL) == -1 && errno == EPIPE);
     CHECK(close(fd) == 0);
     CHECK(recv(fd, peek, sizeof(peek), MSG_DONTWAIT) == -1 && errno == EBADF);
-    puts("unix-stream: vectored=matched peek=preserved faults=matched peer-close=eof+epipe");
+    puts("unix-stream: data=matched peek=preserved faults=matched close=eof+epipe timeout=ok cancel=hup");
     return 0;
 }
 

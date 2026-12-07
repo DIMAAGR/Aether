@@ -11,6 +11,7 @@ mod descriptors;
 mod diagnostics;
 mod dispatch;
 mod errno;
+mod fd_events;
 mod file_syscalls;
 mod memory;
 mod procfs;

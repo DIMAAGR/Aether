@@ -191,7 +191,7 @@ unsafe fn probe_impl(
             | "3221fabfe6cf5a4ff90fe62ad5da846ae63f139905787bc4f87a10145db948b0" // AET-096 clock benchmark
             | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
             | "7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448" // ProcFS Memory Probe
-            | "f021e76747b345198e91affee7e74b2241faaad8f53f3a29a180bb6eb3a2d5e9" // Unix Stream Probe
+            | "c8a359fe3b138c7416da8001dee2f6de659d5c783ba198d66ada763e45f76753" // Unix Stream Probe
         )
     }) {
         return Err("PIE fora da prova de bootstrap".into());

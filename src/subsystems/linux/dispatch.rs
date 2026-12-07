@@ -134,6 +134,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         43 => statfs(args[0] as usize, args[1] as usize),
         48 => faccessat(args),
         56 => openat(args),
+        59 => super::fd_events::pipe(args),
         57 => Ok(FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -145,6 +146,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             args[2] as u32,
         ),
         63 | 67 => read(args, number == 67),
+        73 => super::fd_events::poll(args),
         78 => readlinkat(args),
         79 => fstatat(args),
         80 => fstat(args[0] as i32, args[1] as usize),

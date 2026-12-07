@@ -129,6 +129,6 @@ python3 tests/differential/managed-probes.py properties --publication \
   --logs target/differential/aet-029/publication-check
 ```
 
-Execute `python3 tests/differential/unix-stream.py --logs target/differential/aet-029/unix-check` para comparar o contrato de dados de um socket Unix de stream com o mesmo ELF de 16 KiB. A prova host usa um servidor nativo e concede um descritor conectado ao worker. `--host-only` repete esse cenário com o emulador encerrado. [Resultados](../../tasks/029-binder-transacao.md#transporte-de-dados-sobre-socket-unix-concedido)
+Execute `python3 tests/differential/unix-stream.py --logs target/differential/aet-029/unix-check` para comparar o contrato de dados e espera cancelável de um socket Unix de stream com o mesmo ELF de 16 KiB. A prova host usa um servidor nativo e concede um descritor conectado ao worker. Outra thread fecha a ponta de escrita do pipe e o leitor recebe `POLLHUP` numa espera sem prazo. `--host-only` repete esse cenário com o emulador encerrado. [Resultados](../../tasks/029-binder-transacao.md#espera-cancelável-do-transporte)
 
 Para testar Hello, Counter, Input e Layout, use `python3 tests/differential/visual-probes.py --output target/differential/visual-probes/reference-check`. O harness gera e assina os APKs de teste, guarda imagens e hierarquias da UI e remove os pacotes que instalou. A troca entre tarefas do mesmo Counter na referência Android fornece o oráculo de estado. O isolamento entre workers e janelas no Aether tem uma prova separada no M06. [Evidências](../../tasks/evidencias/069-visual.tsv)

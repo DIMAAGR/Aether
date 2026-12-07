@@ -1,5 +1,6 @@
 //! Backend Darwin.
 
+pub(crate) mod fd_events;
 pub mod memory;
 pub(crate) mod process;
 pub(crate) mod signals;
