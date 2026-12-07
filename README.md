@@ -523,6 +523,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Supervision and diagnosis | [Public types, API reexports and stability results](tasks/106-contratos-supervisao-diagnostico.md) |
 | ELF loader and runner | [Segment mapping, binding, bounded inputs and streamed reports](tasks/107-estrutura-loader-runner.md) |
 | ARM64 process entry | [Initial stack, entry ABI and checked image offsets](tasks/108-entrada-processo-offset.md) |
+| Linux guest address space | [Mapping ownership, image authorization, pins and ProcFS](tasks/109-ownership-memoria-observacao.md) |
 | QuickCore · ADR 017 | [Audit of 79 source files and the ARM64 worker ABI](docs/research/architecture-audit.md) · [Approved target structure and ownership](docs/research/architecture-proposal.md) · [Incremental migration and acceptance criteria](docs/research/architecture-migration.md) |
 | QGK | [Architectural principles](docs/architecture/qgk.md) |
 | Roadmap | [Technical roadmap](docs/roadmap/roadmap.md) |

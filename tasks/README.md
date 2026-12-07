@@ -197,7 +197,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 
 ## Migração arquitetural do QuickCore
 
-Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore). Os lotes 1 e 2 foram aprovados após execução. O segundo aceite abrange os lotes 3 a 5. A AET-109 aguarda nova autorização.
+Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore). Os lotes 1 e 2 foram aprovados após execução. O mantenedor aceitou os lotes 3 a 5 em `de3b2a4` e autorizou os lotes 6 a 11 em sequência, com validação e commits locais por subpasso. Os lotes 12 e 13 continuam condicionais.
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
@@ -206,7 +206,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-106 | [Encapsular os contratos de supervisão e diagnóstico](106-contratos-supervisao-diagnostico.md) | Concluída | [AET-105](105-pilares-fisicos.md) |
 | AET-107 | [Separar responsabilidades do loader e do runner](107-estrutura-loader-runner.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
 | AET-108 | [Separar entrada de processo e tipar o offset da imagem](108-entrada-processo-offset.md) | Concluída | [AET-104](104-contratos-origem-worker.md), [AET-107](107-estrutura-loader-runner.md) |
-| AET-109 | [Organizar posse, autorização e observação da memória](109-ownership-memoria-observacao.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
+| AET-109 | [Organizar posse, autorização e observação da memória](109-ownership-memoria-observacao.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
 | AET-110 | [Organizar handlers e recursos Linux](110-responsabilidades-linux.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-111 | [Isolar a projeção Darwin e o dono da reserva](111-contexto-sinais-vm.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-112 | [Separar estaticamente a integração ARM64/Linux](112-integracao-estatica-arm64.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-110](110-responsabilidades-linux.md), [AET-111](111-contexto-sinais-vm.md) |

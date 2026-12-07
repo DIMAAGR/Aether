@@ -1,6 +1,6 @@
 # AET-111 — Isolar a projeção Darwin e o dono da reserva
 
-**Estado** — Planejada. Execução aguarda autorização própria.
+**Estado** — Autorizada na sequência AET-109 a AET-114, após aceite de AET-108 em `de3b2a4`.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md)
 

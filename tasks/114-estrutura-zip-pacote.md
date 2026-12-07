@@ -1,6 +1,6 @@
 # AET-114 — Organizar o codec ZIP e o pacote Android
 
-**Estado** — Planejada. Execução aguarda autorização própria.
+**Estado** — Autorizada na sequência AET-109 a AET-114, após aceite de AET-108 em `de3b2a4`.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md)
 

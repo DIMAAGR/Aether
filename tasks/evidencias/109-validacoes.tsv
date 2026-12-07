@@ -1,0 +1,328 @@
+etapa	verificação	log bruto	status
+accepted108	M00	run-20261206-233754.fgrsF5Wy	0
+m109mapping	fmt	run-20261206-233912.3GNEoW7O	0
+m109mapping	clippy-default	run-20261206-233914.9g0jJcng	0
+m109mapping	test-default	run-20261206-233916.OcsXwCYa	0
+m109mapping	list-default	run-20261206-233924.qH3ABl1c	0
+m109mapping	clippy-jit	run-20261206-233924.VG7Ny8uP	0
+m109mapping	test-jit	run-20261206-233926.Po8Z3yYA	0
+m109mapping	list-jit	run-20261206-233934.1JehTXEe	0
+m109mapping	all-features	run-20261206-233934.cyVuXkkP	0
+m109mapping	driver-default	run-20261206-233935.UaZkG47B	0
+m109mapping	abi-default	run-20261206-233939.nhyFxq1R	0
+m109mapping	driver-jit	run-20261206-233939.7LyBwbHH	0
+m109mapping	abi-jit	run-20261206-233943.aPtWlTAF	0
+m109mapping	M00	run-20261206-233944.PNOnxXvu	0
+m109backing	fmt	run-20261206-234032.xWwWnuxG	0
+m109backing	clippy-default	run-20261206-234032.MFMVXL2t	0
+m109backing	test-default	run-20261206-234034.kQakSTNH	0
+m109backing	list-default	run-20261206-234040.TkGYmWDU	0
+m109backing	clippy-jit	run-20261206-234040.PJU8Gtei	0
+m109backing	test-jit	run-20261206-234041.ebOcb3ZP	0
+m109backing	list-jit	run-20261206-234046.7Y1wnvaD	0
+m109backing	all-features	run-20261206-234046.7XT4Vzeu	0
+m109backing	driver-default	run-20261206-234047.BuUnk2AW	0
+m109backing	abi-default	run-20261206-234050.thcEDOJk	0
+m109backing	driver-jit	run-20261206-234051.hBjHm6K8	0
+m109backing	abi-jit	run-20261206-234055.QZqT9PUq	0
+m109backing	M00	run-20261206-234056.twPkFh0v	0
+m109backing	API, inventário e símbolos	run-20261206-234103.Y03h9Jr0	0
+m109image	fmt	run-20261206-234104.BWE3fSUo	0
+m109image	clippy-default	run-20261206-234104.XNuDYbz0	101
+m109image	fmt	run-20261206-234114.e38YHQkM	0
+m109image	clippy-default	run-20261206-234114.hEsID3ta	0
+m109image	test-default	run-20261206-234116.IVIHEqk6	0
+m109image	list-default	run-20261206-234122.5Opwg5Cs	0
+m109image	clippy-jit	run-20261206-234123.XiBb7CyF	0
+m109image	test-jit	run-20261206-234124.uAUFltBo	0
+m109image	list-jit	run-20261206-234133.n4ZWUVCm	0
+m109image	all-features	run-20261206-234133.JArj1oTa	0
+m109image	driver-default	run-20261206-234134.y5xL7GUu	0
+m109image	abi-default	run-20261206-234145.7bSY7CXU	0
+m109image	driver-jit	run-20261206-234146.OWe1uStU	0
+m109image	abi-jit	run-20261206-234157.EvmwaSgI	0
+m109image	M00	run-20261206-234157.lJ8ybEgm	0
+m109image	API, inventário e símbolos	run-20261206-234220.YfOlDihg	0
+m109pins	fmt	run-20261206-234221.sQrqW0gk	0
+m109pins	clippy-default	run-20261206-234222.L1wRIJfx	0
+m109pins	test-default	run-20261206-234229.UlnLvVf2	0
+m109pins	list-default	run-20261206-234242.0hKzXBWy	0
+m109pins	clippy-jit	run-20261206-234243.9FVeaRh9	0
+m109pins	test-jit	run-20261206-234246.EWHD2ytm	0
+m109pins	list-jit	run-20261206-234303.vm0iWRhV	0
+m109pins	all-features	run-20261206-234304.5kfD2dOz	0
+m109pins	driver-default	run-20261206-234307.1K6XxPAS	0
+m109pins	abi-default	run-20261206-234328.oHOOZSrT	0
+m109pins	driver-jit	run-20261206-234330.xVJX75ru	0
+m109pins	abi-jit	run-20261206-234349.VK1VV6b7	0
+m109pins	M00	run-20261206-234351.Hjb6DQAN	0
+m109pins	API, inventário e símbolos	run-20261206-234425.5ws1JzsL	0
+m109syscalls	fmt	run-20261206-234427.6qU9R4cS	0
+m109syscalls	clippy-default	run-20261206-234428.LrLfvX0s	101
+m109syscalls	fmt	run-20261206-234445.NeBlszy0	0
+m109syscalls	clippy-default	run-20261206-234445.JpANV47Z	0
+m109syscalls	test-default	run-20261206-234449.UVCzxiU8	0
+m109syscalls	list-default	run-20261206-234500.Fv3hAclO	0
+m109syscalls	clippy-jit	run-20261206-234500.AbbPg0JB	0
+m109syscalls	test-jit	run-20261206-234503.gYqNRX4B	0
+m109syscalls	list-jit	run-20261206-234513.RFrrQSeO	0
+m109syscalls	all-features	run-20261206-234513.AqgokF98	0
+m109syscalls	driver-default	run-20261206-234515.BGWmEZuw	0
+m109syscalls	abi-default	run-20261206-234523.C5fEiBAa	0
+m109syscalls	driver-jit	run-20261206-234523.G8VM3aB5	0
+m109syscalls	abi-jit	run-20261206-234530.uTdzWWWW	0
+m109syscalls	M00	run-20261206-234531.tdCkByOm	0
+m109syscalls	API, inventário e símbolos	run-20261206-234541.KR2QebYo	0
+m109observation	munmap AET-106: log bruto e fluxo da origem	run-20261206-234507.TLKv7lrr	0
+m109observation	fmt	run-20261206-234542.NABdUs95	0
+m109observation	clippy-default	run-20261206-234542.vyPPT9iB	0
+m109observation	test-default	run-20261206-234544.lrvjKcbR	0
+m109observation	list-default	run-20261206-234554.dcgNtwtr	0
+m109observation	verificacao-preliminar	run-20261206-234556.NPxWfPSn	0
+m109observation	clippy-jit	run-20261206-234555.n2O5sm5J	0
+m109observation	test-jit	run-20261206-234557.kH3gaZNm	0
+m109observation	list-jit	run-20261206-234608.2lnaHPLy	0
+m109observation	all-features	run-20261206-234608.JPThaHdO	0
+m109observation	driver-default	run-20261206-234609.LIDQ5LgR	0
+m109observation	abi-default	run-20261206-234616.H2aHwx03	0
+m109observation	driver-jit	run-20261206-234617.2u3aHbCH	0
+m109observation	abi-jit	run-20261206-234623.zr5N3aEj	0
+m109observation	M00	run-20261206-234623.8lUATxlL	0
+m109observation	extracoes-e-lock	run-20261206-234637.xKG9p0OA	0
+m109observation	ambiente-antes	run-20261206-234644.tbphpl4p	0
+m109observation	ProcFS bytes, alocações e custo	run-20261206-234644.k9sdtuIO	0
+m109observation	ambiente-depois	run-20261206-234646.lmCX44r0	0
+m109observation	M00-Android	run-20261206-234646.7Pbwl5io	0
+m109observation	Android-JIT	run-20261206-234746.jGymfJUH	0
+m109observation	Bionic	run-20261206-234815.dLew96oT	0
+m109observation	TLS	run-20261206-234816.qz8CtNov	0
+m109observation	AET042	run-20261206-234828.5cYxbEvb	0
+m109observation	ProcFS	run-20261206-234831.XA25WJKd	0
+m109observation	ProcFS-memoria	run-20261206-234833.CMjNpbVf	0
+m109observation	arena	run-20261206-234834.QDPGz9An	0
+m109observation	DEX	run-20261206-234946.psv749LX	0
+m109observation	DEX-memory	run-20261206-234948.JFWYq8Ys	0
+m109observation	DEX-references	run-20261206-234952.vCR2Me2X	0
+m109observation	DEX-barriers	run-20261206-234954.h5puuzI4	0
+m109observation	APEX	run-20261206-234956.uQDI0Xrv	0
+m109observation	ART-bench	run-20261206-235029.pbVzLvLj	0
+m109observation	perfil-runner	run-20261206-235056.87iOCxLb	0
+m109observation	publicacao-RX	run-20261206-235059.RQ8BbT92	0
+m109observation	publicacao-medida	run-20261207-000125.dkZxST3g	1
+m109observation	publicacao-medida	run-20261207-000139.GSKzrvSG	0
+m109observation	comparacao	run-20261207-000220.IuudnmuH	0
+m109observation	ambiente-antes-pares	run-20261207-000220.j00jBQiF	0
+m109observation	pares-ART	run-20261207-000220.jMB1uTN8	0
+m109observation	ambiente-depois-pares	run-20261207-000248.jdZHtqAb	0
+m109observation	identidades-AET103	run-20261207-000309.XkEA54wz	0
+m109observation	M00	run-20261207-000734.7IQBoQPz	0
+m109observation	ambiente-antes-confirmação	run-20261207-000746.JnSLZWpn	0
+m109observation	ProcFS-32-pares	run-20261207-000746.SSRzbSum	0
+m109observation	ambiente-depois-confirmação	run-20261207-000750.FdPva2CJ	0
+m109observation	dispersão-ProcFS	run-20261207-000750.8V5eBLln	0
+m109observation	api-base	run-20261207-000750.bEQwBSBU	0
+m109observation	api-atual	run-20261207-000754.Oy2aNi3R	0
+m109observation	release-hot-default	run-20261207-000759.hCKbKoG1	0
+m109observation	release-hot-jit	run-20261207-000800.gvmkLKMp	0
+m109observation	M00	run-20261207-000801.nQBnF1uR	0
+m109observation	default rodada 1	run-20261207-000248.L3zI7WtH	0
+m109observation	default rodada 2	run-20261207-000249.tiAFmsBm	0
+m109observation	default rodada 3	run-20261207-000251.NCtBxUUN	0
+m109observation	default rodada 4	run-20261207-000252.SGgR40q4	0
+m109observation	default rodada 5	run-20261207-000253.myZdHMvc	0
+m109observation	default rodada 6	run-20261207-000254.g5oQIyTw	0
+m109observation	default rodada 7	run-20261207-000255.pNEvvp9q	0
+m109observation	default rodada 8	run-20261207-000257.9TQgtZGd	0
+m109observation	default rodada 9	run-20261207-000258.dCTi1CWN	0
+m109observation	default rodada 10	run-20261207-000259.fOp85Axq	0
+m109observation	default rodada 11	run-20261207-000300.CtBOYafK	0
+m109observation	default rodada 12	run-20261207-000302.ZAZfqfW6	0
+m109observation	default rodada 13	run-20261207-000303.UOI8oh5k	0
+m109observation	default rodada 14	run-20261207-000304.adtr4t59	0
+m109observation	default rodada 15	run-20261207-000305.ilKpfu62	0
+m109observation	default rodada 16	run-20261207-000307.9QEUOy33	0
+m109observation	default rodada 17	run-20261207-000308.vjc4ER0F	0
+m109observation	default rodada 18	run-20261207-000309.1AKqBC95	0
+m109observation	default rodada 19	run-20261207-000310.okaIixoI	0
+m109observation	default rodada 20	run-20261207-000312.CnKWNmfA	0
+m109observation	default rodada 21	run-20261207-000313.bdg6P43Y	0
+m109observation	default rodada 22	run-20261207-000314.RQwqYlIs	0
+m109observation	default rodada 23	run-20261207-000315.5wE40Ni8	0
+m109observation	default rodada 24	run-20261207-000317.uSM7iOAC	0
+m109observation	default rodada 25	run-20261207-000318.eth3zekm	0
+m109observation	default rodada 26	run-20261207-000319.5zijxM51	0
+m109observation	default rodada 27	run-20261207-000320.w6i4VhE9	0
+m109observation	default rodada 28	run-20261207-000322.J0bk3Zmj	0
+m109observation	default rodada 29	run-20261207-000323.rsZtlDFv	0
+m109observation	default rodada 30	run-20261207-000324.0or5s2aS	0
+m109observation	default rodada 31	run-20261207-000326.44rk9Psz	0
+m109observation	default rodada 32	run-20261207-000327.SbX2gqgs	0
+m109observation	default rodada 33	run-20261207-000328.3z71aVIA	0
+m109observation	default rodada 34	run-20261207-000329.ZEYDxv6m	0
+m109observation	default rodada 35	run-20261207-000331.i6IDfEbE	0
+m109observation	default rodada 36	run-20261207-000332.tG74fTyW	0
+m109observation	default rodada 37	run-20261207-000333.LsRgH1eh	0
+m109observation	default rodada 38	run-20261207-000334.Z7eDOW2X	0
+m109observation	default rodada 39	run-20261207-000336.hhyyPo41	0
+m109observation	default rodada 40	run-20261207-000337.x0dyHBeV	0
+m109observation	default rodada 41	run-20261207-000338.SvjJjbrK	0
+m109observation	default rodada 42	run-20261207-000339.1lQAxDlL	0
+m109observation	default rodada 43	run-20261207-000341.M6mFwczM	0
+m109observation	default rodada 44	run-20261207-000342.VBMNJqVS	0
+m109observation	default rodada 45	run-20261207-000343.n7KZLHHT	0
+m109observation	default rodada 46	run-20261207-000344.lzUVRR5C	0
+m109observation	default rodada 47	run-20261207-000346.Fo64HnpC	0
+m109observation	default rodada 48	run-20261207-000347.SxXtT7PW	0
+m109observation	default rodada 49	run-20261207-000348.taqe1GdL	0
+m109observation	default rodada 50	run-20261207-000349.sEIElT3Q	0
+m109observation	default rodada 51	run-20261207-000351.EfUIfY1k	0
+m109observation	default rodada 52	run-20261207-000352.VvYA3ME4	0
+m109observation	default rodada 53	run-20261207-000353.8pQ2XJiz	0
+m109observation	default rodada 54	run-20261207-000354.3YTrmj3d	0
+m109observation	default rodada 55	run-20261207-000356.QW0f0v85	0
+m109observation	default rodada 56	run-20261207-000357.PXmuiAGx	0
+m109observation	default rodada 57	run-20261207-000358.asXyxAfR	0
+m109observation	default rodada 58	run-20261207-000359.qOZNkfmt	0
+m109observation	default rodada 59	run-20261207-000401.35GaTeTY	0
+m109observation	default rodada 60	run-20261207-000402.bAnU935F	0
+m109observation	default rodada 61	run-20261207-000403.MsIjUJNb	0
+m109observation	default rodada 62	run-20261207-000404.WgUeZZOd	0
+m109observation	default rodada 63	run-20261207-000406.c2Hv77wS	0
+m109observation	default rodada 64	run-20261207-000407.mtMw7WWw	0
+m109observation	default rodada 65	run-20261207-000408.Vr7xsxA9	0
+m109observation	default rodada 66	run-20261207-000409.dSvwUQdA	0
+m109observation	default rodada 67	run-20261207-000411.rycWdbh8	0
+m109observation	default rodada 68	run-20261207-000412.phMpYf0Z	0
+m109observation	default rodada 69	run-20261207-000413.2d0CqmWu	0
+m109observation	default rodada 70	run-20261207-000414.bfvzj1c2	0
+m109observation	default rodada 71	run-20261207-000416.AFLQIEQ5	0
+m109observation	default rodada 72	run-20261207-000417.WHWOg242	0
+m109observation	default rodada 73	run-20261207-000418.5HfBxhy0	0
+m109observation	default rodada 74	run-20261207-000419.ANstG81P	0
+m109observation	default rodada 75	run-20261207-000421.raIAcfMX	0
+m109observation	default rodada 76	run-20261207-000422.YjhLiRyB	0
+m109observation	default rodada 77	run-20261207-000423.rsgJdTPq	0
+m109observation	default rodada 78	run-20261207-000424.Aq6vaOem	0
+m109observation	default rodada 79	run-20261207-000426.UMk3KjXm	0
+m109observation	default rodada 80	run-20261207-000427.vwzxAffp	0
+m109observation	default rodada 81	run-20261207-000428.H9a4oNXs	0
+m109observation	default rodada 82	run-20261207-000429.b6Pc2Aqj	0
+m109observation	default rodada 83	run-20261207-000431.VWNYu5EP	0
+m109observation	default rodada 84	run-20261207-000432.GFpaASVx	0
+m109observation	default rodada 85	run-20261207-000433.ds1t4ijC	0
+m109observation	default rodada 86	run-20261207-000434.uWUCqGGj	0
+m109observation	default rodada 87	run-20261207-000436.wEKZAwO8	0
+m109observation	default rodada 88	run-20261207-000437.SAs9AEQs	0
+m109observation	default rodada 89	run-20261207-000438.CQgSvwaV	0
+m109observation	default rodada 90	run-20261207-000439.HoiCzClr	0
+m109observation	default rodada 91	run-20261207-000441.CVmYUwh5	0
+m109observation	default rodada 92	run-20261207-000442.4Ledpkxz	0
+m109observation	default rodada 93	run-20261207-000443.GUXG8vmT	0
+m109observation	default rodada 94	run-20261207-000444.ZEDbWtpN	0
+m109observation	default rodada 95	run-20261207-000446.it43qb47	0
+m109observation	default rodada 96	run-20261207-000447.xMHKpgje	0
+m109observation	default rodada 97	run-20261207-000448.ODj0l90y	0
+m109observation	default rodada 98	run-20261207-000449.uhCwGm60	0
+m109observation	default rodada 99	run-20261207-000451.nGbREFCJ	0
+m109observation	default rodada 100	run-20261207-000452.Svfx9MAi	0
+m109observation	jit rodada 1	run-20261207-000453.OYFm3Nbq	0
+m109observation	jit rodada 2	run-20261207-000454.ZFMycH3H	0
+m109observation	jit rodada 3	run-20261207-000456.Mlu3Od6a	0
+m109observation	jit rodada 4	run-20261207-000457.cKPty7pA	0
+m109observation	jit rodada 5	run-20261207-000459.Tu11rvzn	0
+m109observation	jit rodada 6	run-20261207-000500.foCQ4Uu0	0
+m109observation	jit rodada 7	run-20261207-000502.VQl9EOnc	0
+m109observation	jit rodada 8	run-20261207-000503.aBRqVBoH	0
+m109observation	jit rodada 9	run-20261207-000505.zhSJjQ1f	0
+m109observation	jit rodada 10	run-20261207-000506.UDLJVlX3	0
+m109observation	jit rodada 11	run-20261207-000508.D493cmMA	0
+m109observation	jit rodada 12	run-20261207-000510.wMlib8P6	0
+m109observation	jit rodada 13	run-20261207-000511.KzCnGgw5	0
+m109observation	jit rodada 14	run-20261207-000513.DiNgCppH	0
+m109observation	jit rodada 15	run-20261207-000514.NkNxsUSO	0
+m109observation	jit rodada 16	run-20261207-000516.OAvIf2HG	0
+m109observation	jit rodada 17	run-20261207-000518.QYnMKqxn	0
+m109observation	jit rodada 18	run-20261207-000519.0akVVNvo	0
+m109observation	jit rodada 19	run-20261207-000521.0SxR1zkK	0
+m109observation	jit rodada 20	run-20261207-000523.dhSyhE7H	0
+m109observation	jit rodada 21	run-20261207-000524.IHBxM9Az	0
+m109observation	jit rodada 22	run-20261207-000526.VOlpDBQB	0
+m109observation	jit rodada 23	run-20261207-000528.5Ikb1fsa	0
+m109observation	jit rodada 24	run-20261207-000529.tXpCwHIT	0
+m109observation	jit rodada 25	run-20261207-000531.u9wZFlyU	0
+m109observation	jit rodada 26	run-20261207-000533.hSxMvksm	0
+m109observation	jit rodada 27	run-20261207-000534.kqhAZW5Q	0
+m109observation	jit rodada 28	run-20261207-000536.Tz8kZArc	0
+m109observation	jit rodada 29	run-20261207-000538.8YvCEn5s	0
+m109observation	jit rodada 30	run-20261207-000540.LnrDeLOf	0
+m109observation	jit rodada 31	run-20261207-000541.bXX3aIqh	0
+m109observation	jit rodada 32	run-20261207-000543.M2dqHepf	0
+m109observation	jit rodada 33	run-20261207-000545.NjYzSS2U	0
+m109observation	jit rodada 34	run-20261207-000547.4G1hHdx7	0
+m109observation	jit rodada 35	run-20261207-000549.nRdPPUyb	0
+m109observation	jit rodada 36	run-20261207-000550.hYTYdhc7	0
+m109observation	jit rodada 37	run-20261207-000552.JHxaDorr	0
+m109observation	jit rodada 38	run-20261207-000554.voIcMs2P	0
+m109observation	jit rodada 39	run-20261207-000555.iHqn3a8j	0
+m109observation	jit rodada 40	run-20261207-000557.RtbC2CEh	0
+m109observation	jit rodada 41	run-20261207-000559.wt72RrwD	0
+m109observation	jit rodada 42	run-20261207-000601.otWeAsvj	0
+m109observation	jit rodada 43	run-20261207-000602.HmCfLeVd	0
+m109observation	jit rodada 44	run-20261207-000604.7i1jVMxP	0
+m109observation	jit rodada 45	run-20261207-000606.3aJoVTAl	0
+m109observation	jit rodada 46	run-20261207-000607.UeQxaQPv	0
+m109observation	jit rodada 47	run-20261207-000609.tSOX41i1	0
+m109observation	jit rodada 48	run-20261207-000611.JgxuSgHA	0
+m109observation	jit rodada 49	run-20261207-000612.BaalinSJ	0
+m109observation	jit rodada 50	run-20261207-000614.ITTE3Gsx	0
+m109observation	jit rodada 51	run-20261207-000615.cvdwwsAL	0
+m109observation	jit rodada 52	run-20261207-000617.NIci45eP	0
+m109observation	jit rodada 53	run-20261207-000619.PFSwCSaB	0
+m109observation	jit rodada 54	run-20261207-000620.dY5dRv3s	0
+m109observation	jit rodada 55	run-20261207-000622.VO33IDTd	0
+m109observation	jit rodada 56	run-20261207-000623.ZFV0WZOz	0
+m109observation	jit rodada 57	run-20261207-000625.9ANWzO8O	0
+m109observation	jit rodada 58	run-20261207-000627.jxmmraNl	0
+m109observation	jit rodada 59	run-20261207-000628.WuEUX8Tc	0
+m109observation	jit rodada 60	run-20261207-000630.0QYWHAMj	0
+m109observation	jit rodada 61	run-20261207-000631.uzIb2uXq	0
+m109observation	jit rodada 62	run-20261207-000633.SE5UWw6p	0
+m109observation	jit rodada 63	run-20261207-000635.WG9KjbvG	0
+m109observation	jit rodada 64	run-20261207-000636.8ZmHN17f	0
+m109observation	jit rodada 65	run-20261207-000638.ImOi6Bat	0
+m109observation	jit rodada 66	run-20261207-000639.4h2RhLpV	0
+m109observation	jit rodada 67	run-20261207-000641.sFFD8RAc	0
+m109observation	jit rodada 68	run-20261207-000642.fXQ8pp5v	0
+m109observation	jit rodada 69	run-20261207-000644.t2b9BA0F	0
+m109observation	jit rodada 70	run-20261207-000646.OQtbWwq1	0
+m109observation	jit rodada 71	run-20261207-000647.fKfn9WHJ	0
+m109observation	jit rodada 72	run-20261207-000649.iwAmv8SP	0
+m109observation	jit rodada 73	run-20261207-000650.IQwfn6LN	0
+m109observation	jit rodada 74	run-20261207-000652.oJ42dulU	0
+m109observation	jit rodada 75	run-20261207-000653.KdcLi7OP	0
+m109observation	jit rodada 76	run-20261207-000655.gIMpZKHw	0
+m109observation	jit rodada 77	run-20261207-000656.R6Bn0b5N	0
+m109observation	jit rodada 78	run-20261207-000658.FcFhZksM	0
+m109observation	jit rodada 79	run-20261207-000700.gdlbnQ9z	0
+m109observation	jit rodada 80	run-20261207-000701.8vNj8RIT	0
+m109observation	jit rodada 81	run-20261207-000703.hLru4EBd	0
+m109observation	jit rodada 82	run-20261207-000704.3aaeInrf	0
+m109observation	jit rodada 83	run-20261207-000706.v1chEHe1	0
+m109observation	jit rodada 84	run-20261207-000707.miGQE1Wr	0
+m109observation	jit rodada 85	run-20261207-000709.Jt3yIKbp	0
+m109observation	jit rodada 86	run-20261207-000710.oQOzKETf	0
+m109observation	jit rodada 87	run-20261207-000712.RWcWcHrP	0
+m109observation	jit rodada 88	run-20261207-000714.ClKPFRRH	0
+m109observation	jit rodada 89	run-20261207-000715.l0ddwKhY	0
+m109observation	jit rodada 90	run-20261207-000717.JOsDaVM2	0
+m109observation	jit rodada 91	run-20261207-000718.1VEdpZk7	0
+m109observation	jit rodada 92	run-20261207-000720.zS07JnN7	0
+m109observation	jit rodada 93	run-20261207-000721.VWxtjZ74	0
+m109observation	jit rodada 94	run-20261207-000723.mvKYCbZ1	0
+m109observation	jit rodada 95	run-20261207-000725.drOIBGQi	0
+m109observation	jit rodada 96	run-20261207-000726.WLULqn6z	0
+m109observation	jit rodada 97	run-20261207-000728.zsEoidDv	0
+m109observation	jit rodada 98	run-20261207-000729.82f9dKLE	0
+m109observation	jit rodada 99	run-20261207-000731.yz37Vggm	0
+m109observation	jit rodada 100	run-20261207-000733.Fm6NChtU	0
+m109observation	API, inventário e símbolos	run-20261206-234634.lkFCxhlx	0

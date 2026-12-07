@@ -1,6 +1,6 @@
 # AET-112 — Separar estaticamente a integração ARM64/Linux
 
-**Estado** — Planejada. Execução aguarda autorização própria.
+**Estado** — Autorizada na sequência AET-109 a AET-114, após aceite de AET-108 em `de3b2a4`.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-110](110-responsabilidades-linux.md), [AET-111](111-contexto-sinais-vm.md)
 

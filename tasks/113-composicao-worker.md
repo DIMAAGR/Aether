@@ -1,6 +1,6 @@
 # AET-113 — Compor o bootstrap do worker no QuickCore
 
-**Estado** — Planejada. Execução aguarda autorização própria.
+**Estado** — Autorizada na sequência AET-109 a AET-114, após aceite de AET-108 em `de3b2a4`.
 
 **Dependências** — [AET-108](108-entrada-processo-offset.md), [AET-109](109-ownership-memoria-observacao.md)
 
