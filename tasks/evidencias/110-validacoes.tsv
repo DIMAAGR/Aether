@@ -1,0 +1,315 @@
+etapa	verificação	log bruto	status
+m110dispatch	fmt	run-20261207-000837.VMjm1r8G	0
+m110dispatch	clippy-default	run-20261207-000838.7k8qO4vm	101
+m110dispatch	fmt	run-20261207-000859.69OAI0Ew	0
+m110dispatch	clippy-default	run-20261207-000900.KsM7LdEo	0
+m110dispatch	test-default	run-20261207-000901.CSBWyR7W	0
+m110dispatch	list-default	run-20261207-000908.1QZSKV3O	0
+m110dispatch	clippy-jit	run-20261207-000908.nHiqTt3q	0
+m110dispatch	test-jit	run-20261207-000909.u6nai8Vh	0
+m110dispatch	list-jit	run-20261207-000915.efUMwp6o	0
+m110dispatch	all-features	run-20261207-000915.yYafiDXh	0
+m110dispatch	driver-default	run-20261207-000916.Eq2nIoE2	0
+m110dispatch	abi-default	run-20261207-000919.jq0q3sOW	0
+m110dispatch	driver-jit	run-20261207-000919.FNdAS8Av	0
+m110dispatch	abi-jit	run-20261207-000923.kcOrDKRU	0
+m110dispatch	M00	run-20261207-000923.A4m4ta9z	0
+m110dispatch	integridade	run-20261207-000931.uHrV2HTN	0
+m110dispatch	api	run-20261207-000931.8Yhfmydl	0
+m110exports	fmt	run-20261207-000935.bPZRgaQq	0
+m110exports	clippy-default	run-20261207-000935.iMwOhd1a	0
+m110exports	test-default	run-20261207-000936.jDl1Gzyt	0
+m110exports	list-default	run-20261207-000941.ce8u1fYK	0
+m110exports	clippy-jit	run-20261207-000942.2zAIWOww	0
+m110exports	test-jit	run-20261207-000942.VTCRlDOd	0
+m110exports	list-jit	run-20261207-000948.vGBXOe2n	0
+m110exports	all-features	run-20261207-000948.DjohMFiA	0
+m110exports	driver-default	run-20261207-000948.IPx7vyVv	0
+m110exports	abi-default	run-20261207-000952.nPWI8VMD	0
+m110exports	driver-jit	run-20261207-000953.QIdPCKtk	0
+m110exports	abi-jit	run-20261207-000959.Xm5UrsFR	0
+m110exports	M00	run-20261207-000959.Gu454Xwr	0
+m110exports	integridade	run-20261207-001010.VqcbEbPX	0
+m110exports	api	run-20261207-001011.Xg5MVp5j	0
+m110identity	fmt	run-20261207-001017.lXEAWj88	0
+m110identity	clippy-default	run-20261207-001017.6aQH20Lj	0
+m110identity	test-default	run-20261207-001019.lEes5KQe	0
+m110identity	list-default	run-20261207-001028.2ajqvFZ7	0
+m110identity	clippy-jit	run-20261207-001028.DNvxvP7j	0
+m110identity	test-jit	run-20261207-001030.00lpKmWx	0
+m110identity	list-jit	run-20261207-001040.ETeczrYp	0
+m110identity	all-features	run-20261207-001040.Bdy7ALwR	0
+m110identity	driver-default	run-20261207-001042.P8U5Ic4I	0
+m110identity	abi-default	run-20261207-001050.0QIhZdMt	0
+m110identity	driver-jit	run-20261207-001051.CaeGWFbS	0
+m110identity	abi-jit	run-20261207-001058.9LZJeoy3	0
+m110identity	M00	run-20261207-001059.k5kzOmJj	0
+m110identity	integridade	run-20261207-001110.tAE5y9kY	0
+m110identity	api	run-20261207-001110.phgguaZT	0
+m110futex	fmt	run-20261207-001115.95gB8cbm	0
+m110futex	clippy-default	run-20261207-001116.a8KO4JeP	0
+m110futex	test-default	run-20261207-001117.c9DFdafz	0
+m110futex	list-default	run-20261207-001124.g9yQFxwj	0
+m110futex	clippy-jit	run-20261207-001125.y0FaJECl	0
+m110futex	test-jit	run-20261207-001126.hureFSqi	0
+m110futex	list-jit	run-20261207-001133.0K268n46	0
+m110futex	all-features	run-20261207-001133.vz9410lh	0
+m110futex	driver-default	run-20261207-001134.B4U3OTM1	0
+m110futex	abi-default	run-20261207-001140.J4U4ddbo	0
+m110futex	driver-jit	run-20261207-001140.cOoFND1V	0
+m110futex	abi-jit	run-20261207-001146.GiNFPMiH	0
+m110futex	M00	run-20261207-001146.vPdF3WLz	0
+m110futex	integridade	run-20261207-001156.9i0Mm9Nh	0
+m110futex	api	run-20261207-001156.A7e5iGj5	0
+m110clone	fmt	run-20261207-001202.q8OLOHlk	0
+m110clone	clippy-default	run-20261207-001203.oX6xXISt	0
+m110clone	test-default	run-20261207-001204.lJgxQ5pb	0
+m110clone	list-default	run-20261207-001213.LkZ0Eb7W	0
+m110clone	clippy-jit	run-20261207-001213.KPYCuu9A	0
+m110clone	test-jit	run-20261207-001214.y91sKQS1	0
+m110clone	list-jit	run-20261207-001220.CeGM77dw	0
+m110clone	all-features	run-20261207-001221.2quiOCwB	0
+m110clone	driver-default	run-20261207-001221.ybVrxhYH	0
+m110clone	abi-default	run-20261207-001229.71IsWWJ7	0
+m110clone	driver-jit	run-20261207-001229.YdD52Prv	0
+m110clone	abi-jit	run-20261207-001235.1dyvsETW	0
+m110clone	M00	run-20261207-001235.rVtqjCFj	0
+m110clone	integridade	run-20261207-001244.yasAiM0H	0
+m110clone	api	run-20261207-001245.S3G4xjVJ	0
+m110errno	fmt	run-20261207-001249.xDcLnSUc	0
+m110errno	clippy-default	run-20261207-001249.s92YXUCA	0
+m110errno	test-default	run-20261207-001251.Qf1h04eK	0
+m110errno	list-default	run-20261207-001258.5l6duwX3	0
+m110errno	clippy-jit	run-20261207-001258.wg4qjG9Y	0
+m110errno	test-jit	run-20261207-001300.JMl1HW0y	0
+m110errno	list-jit	run-20261207-001308.Cr3xKBbZ	0
+m110errno	all-features	run-20261207-001308.z66x9qV9	0
+m110errno	driver-default	run-20261207-001309.xLB3a38I	0
+m110errno	abi-default	run-20261207-001315.5cHNtYVA	0
+m110errno	driver-jit	run-20261207-001315.OZauzdCM	0
+m110errno	abi-jit	run-20261207-001321.7lxn2BCQ	0
+m110errno	M00	run-20261207-001321.nzCeogg8	0
+m110errno	integridade	run-20261207-001330.CIBFIcQD	0
+m110errno	api	run-20261207-001331.T1E4oq1K	0
+m110errno	ambiente-antes-svc	run-20261207-001347.gWfJVvzQ	0
+m110errno	pares-SVC	run-20261207-001347.dnBRg3oj	0
+m110errno	ambiente-depois-svc	run-20261207-001350.dGOw1NvD	0
+m110errno	M00-Android	run-20261207-001350.pvIijUxL	0
+m110errno	Android-JIT	run-20261207-001442.OB3T8ccF	0
+m110errno	Bionic	run-20261207-001513.cvjIkQQi	0
+m110errno	TLS	run-20261207-001513.sYaqNVE1	0
+m110errno	AET042	run-20261207-001523.as6OKXui	0
+m110errno	ProcFS	run-20261207-001526.19d4fZcc	0
+m110errno	ProcFS-memoria	run-20261207-001527.bYRtbbpo	0
+m110errno	arena	run-20261207-001528.RpDthzdX	0
+m110errno	DEX	run-20261207-001642.fkApTkrC	0
+m110errno	DEX-memory	run-20261207-001645.65BePkHe	0
+m110errno	DEX-references	run-20261207-001648.zIAtAdTm	0
+m110errno	DEX-barriers	run-20261207-001650.xNfSpFCI	0
+m110errno	APEX	run-20261207-001652.Ehbn5NO7	0
+m110errno	ART-bench	run-20261207-001721.M7blZdJH	0
+m110errno	diferencial-e-ART	run-20261207-001748.ERd6nDGB	0
+m110errno	ambiente-antes-pares	run-20261207-001748.tl7IdCt1	0
+m110errno	pares-ART	run-20261207-001748.H32pYcY6	0
+m110errno	ambiente-depois-pares	run-20261207-001816.rWc56iq9	0
+m110errno	M00	run-20261207-002325.NvgaDis1	0
+m110errno	default rodada 1	run-20261207-001816.vep2TzFw	0
+m110errno	default rodada 2	run-20261207-001817.vxeZ3tFV	0
+m110errno	default rodada 3	run-20261207-001818.egObuKd5	0
+m110errno	default rodada 4	run-20261207-001820.fis2kSAo	0
+m110errno	default rodada 5	run-20261207-001821.EmDGRKis	0
+m110errno	default rodada 6	run-20261207-001822.cVQKslzt	0
+m110errno	default rodada 7	run-20261207-001823.AcPMGUBU	0
+m110errno	default rodada 8	run-20261207-001825.udHnGI2o	0
+m110errno	default rodada 9	run-20261207-001826.O4DKB22B	0
+m110errno	default rodada 10	run-20261207-001827.VbcLSFP5	0
+m110errno	default rodada 11	run-20261207-001829.MBRL15IR	0
+m110errno	default rodada 12	run-20261207-001830.j2hZy3xm	0
+m110errno	default rodada 13	run-20261207-001831.1HyiTZYq	0
+m110errno	default rodada 14	run-20261207-001833.xZVunpc8	0
+m110errno	default rodada 15	run-20261207-001834.CWB4fGEw	0
+m110errno	default rodada 16	run-20261207-001836.akflj26n	0
+m110errno	default rodada 17	run-20261207-001837.DzlnR21s	0
+m110errno	default rodada 18	run-20261207-001838.wbc2xGC0	0
+m110errno	default rodada 19	run-20261207-001840.5f8oDzn9	0
+m110errno	default rodada 20	run-20261207-001841.bJ0mz4xq	0
+m110errno	default rodada 21	run-20261207-001842.1MHK99sJ	0
+m110errno	default rodada 22	run-20261207-001844.G9rYzEGc	0
+m110errno	default rodada 23	run-20261207-001845.iEcXp9dq	0
+m110errno	default rodada 24	run-20261207-001848.ZSwenaH8	0
+m110errno	default rodada 25	run-20261207-001849.B0chxXAx	0
+m110errno	default rodada 26	run-20261207-001851.SQ02JvaW	0
+m110errno	default rodada 27	run-20261207-001852.OqbrklJc	0
+m110errno	default rodada 28	run-20261207-001854.YaKrLRyV	0
+m110errno	default rodada 29	run-20261207-001855.4K4YSCIG	0
+m110errno	default rodada 30	run-20261207-001857.ZlHCPdM4	0
+m110errno	default rodada 31	run-20261207-001858.6XcZ1K7l	0
+m110errno	default rodada 32	run-20261207-001900.57ewADva	0
+m110errno	default rodada 33	run-20261207-001901.N9wgKH28	0
+m110errno	default rodada 34	run-20261207-001903.S3b5rg7E	0
+m110errno	default rodada 35	run-20261207-001904.4cAncnzf	0
+m110errno	default rodada 36	run-20261207-001906.cAwddWUx	0
+m110errno	default rodada 37	run-20261207-001907.A2wsJ3Oa	0
+m110errno	default rodada 38	run-20261207-001909.z1cOApnj	0
+m110errno	default rodada 39	run-20261207-001910.XDqK6pT2	0
+m110errno	default rodada 40	run-20261207-001912.F1qQcmu1	0
+m110errno	default rodada 41	run-20261207-001913.oaw6PNzm	0
+m110errno	default rodada 42	run-20261207-001915.iT13Uytb	0
+m110errno	default rodada 43	run-20261207-001917.5hgq90WR	0
+m110errno	default rodada 44	run-20261207-001918.WubIKe9r	0
+m110errno	default rodada 45	run-20261207-001920.jABOpRXJ	0
+m110errno	default rodada 46	run-20261207-001921.NSb0Ra1n	0
+m110errno	default rodada 47	run-20261207-001923.oGKQ3at1	0
+m110errno	default rodada 48	run-20261207-001924.UE5PCMiV	0
+m110errno	default rodada 49	run-20261207-001926.2g8nmDod	0
+m110errno	default rodada 50	run-20261207-001928.ejjtoxFB	0
+m110errno	default rodada 51	run-20261207-001929.iGIPMZ0x	0
+m110errno	default rodada 52	run-20261207-001931.g4zHjr6k	0
+m110errno	default rodada 53	run-20261207-001933.voDcNVJO	0
+m110errno	default rodada 54	run-20261207-001934.zCs65kjI	0
+m110errno	default rodada 55	run-20261207-001936.91BqEvTi	0
+m110errno	default rodada 56	run-20261207-001937.YjGl4ymo	0
+m110errno	default rodada 57	run-20261207-001939.UPR85Mm6	0
+m110errno	default rodada 58	run-20261207-001940.xMAoGcU5	0
+m110errno	default rodada 59	run-20261207-001942.GJtbECey	0
+m110errno	default rodada 60	run-20261207-001944.jSOKIetx	0
+m110errno	default rodada 61	run-20261207-001945.OhTz0aMp	0
+m110errno	default rodada 62	run-20261207-001947.vn3RHnKp	0
+m110errno	default rodada 63	run-20261207-001948.h8ZbvKp5	0
+m110errno	default rodada 64	run-20261207-001950.Gpt0Fhdb	0
+m110errno	default rodada 65	run-20261207-001952.F8c7DELU	0
+m110errno	default rodada 66	run-20261207-001953.LGwd9GaU	0
+m110errno	default rodada 67	run-20261207-001955.NPNpyoiT	0
+m110errno	default rodada 68	run-20261207-001957.jVn4u7o6	0
+m110errno	default rodada 69	run-20261207-001958.FbXkhoyd	0
+m110errno	default rodada 70	run-20261207-002000.LnnqxVPe	0
+m110errno	default rodada 71	run-20261207-002001.R4RrRfJE	0
+m110errno	default rodada 72	run-20261207-002003.hOc9XaKN	0
+m110errno	default rodada 73	run-20261207-002005.jzKrkd9Z	0
+m110errno	default rodada 74	run-20261207-002006.sn2FKg3L	0
+m110errno	default rodada 75	run-20261207-002008.bfisvrbB	0
+m110errno	default rodada 76	run-20261207-002010.SEbTYGVh	0
+m110errno	default rodada 77	run-20261207-002011.EP99aaau	0
+m110errno	default rodada 78	run-20261207-002013.zmoZ7tEB	0
+m110errno	default rodada 79	run-20261207-002015.b6fOUyC7	0
+m110errno	default rodada 80	run-20261207-002016.G96ZFmge	0
+m110errno	default rodada 81	run-20261207-002018.SK2O6Cwv	0
+m110errno	default rodada 82	run-20261207-002019.Nw0G0jMQ	0
+m110errno	default rodada 83	run-20261207-002021.1rMbty0U	0
+m110errno	default rodada 84	run-20261207-002022.xiJL9lRw	0
+m110errno	default rodada 85	run-20261207-002024.3P5Lg9Iz	0
+m110errno	default rodada 86	run-20261207-002025.TAZAYdQZ	0
+m110errno	default rodada 87	run-20261207-002027.A5Wtj794	0
+m110errno	default rodada 88	run-20261207-002028.iZR6lSwy	0
+m110errno	default rodada 89	run-20261207-002030.OUWZKZ43	0
+m110errno	default rodada 90	run-20261207-002031.s6wDieYL	0
+m110errno	default rodada 91	run-20261207-002033.b97klZ0x	0
+m110errno	default rodada 92	run-20261207-002034.kQtCr1Jw	0
+m110errno	default rodada 93	run-20261207-002036.wFm4d7NN	0
+m110errno	default rodada 94	run-20261207-002037.7lreX4Xs	0
+m110errno	default rodada 95	run-20261207-002039.7yoghRwZ	0
+m110errno	default rodada 96	run-20261207-002040.Gwe7ibx2	0
+m110errno	default rodada 97	run-20261207-002042.gzv3bGh4	0
+m110errno	default rodada 98	run-20261207-002043.pPOKk5jZ	0
+m110errno	default rodada 99	run-20261207-002045.iWMyLEtH	0
+m110errno	default rodada 100	run-20261207-002046.32xz3TiP	0
+m110errno	jit rodada 1	run-20261207-002048.irKrbLCQ	0
+m110errno	jit rodada 2	run-20261207-002049.VQuf5Mzq	0
+m110errno	jit rodada 3	run-20261207-002051.yGgFT2ik	0
+m110errno	jit rodada 4	run-20261207-002053.xQKynkL2	0
+m110errno	jit rodada 5	run-20261207-002054.0f4YN2pS	0
+m110errno	jit rodada 6	run-20261207-002056.11tAhYFQ	0
+m110errno	jit rodada 7	run-20261207-002057.ZuDrho3O	0
+m110errno	jit rodada 8	run-20261207-002059.74qsu9Cf	0
+m110errno	jit rodada 9	run-20261207-002100.lzi1Y1PA	0
+m110errno	jit rodada 10	run-20261207-002102.YS1l7yXw	0
+m110errno	jit rodada 11	run-20261207-002103.VN1Tp1Z2	0
+m110errno	jit rodada 12	run-20261207-002105.jdjtKNQR	0
+m110errno	jit rodada 13	run-20261207-002107.eDcjuUjN	0
+m110errno	jit rodada 14	run-20261207-002108.95XbxqSR	0
+m110errno	jit rodada 15	run-20261207-002110.TNvqIjls	0
+m110errno	jit rodada 16	run-20261207-002111.cdM74IYl	0
+m110errno	jit rodada 17	run-20261207-002113.G34qxvqR	0
+m110errno	jit rodada 18	run-20261207-002114.4jsdsviQ	0
+m110errno	jit rodada 19	run-20261207-002116.HCuMRoSA	0
+m110errno	jit rodada 20	run-20261207-002117.ADq6ZKuS	0
+m110errno	jit rodada 21	run-20261207-002119.EYsQN6Jg	0
+m110errno	jit rodada 22	run-20261207-002120.Thyo5zDc	0
+m110errno	jit rodada 23	run-20261207-002122.EEJftdTz	0
+m110errno	jit rodada 24	run-20261207-002123.51o1PIaN	0
+m110errno	jit rodada 25	run-20261207-002125.b4oJNiX8	0
+m110errno	jit rodada 26	run-20261207-002126.ATU1eYwx	0
+m110errno	jit rodada 27	run-20261207-002128.jzePofMr	0
+m110errno	jit rodada 28	run-20261207-002130.XmGT4CB9	0
+m110errno	jit rodada 29	run-20261207-002131.NdZkTjuU	0
+m110errno	jit rodada 30	run-20261207-002133.Y4Ac0WDM	0
+m110errno	jit rodada 31	run-20261207-002134.o9CSLH6R	0
+m110errno	jit rodada 32	run-20261207-002136.01FlNQH8	0
+m110errno	jit rodada 33	run-20261207-002137.1WYmKEzL	0
+m110errno	jit rodada 34	run-20261207-002139.dR5FReXd	0
+m110errno	jit rodada 35	run-20261207-002141.TAlslzDj	0
+m110errno	jit rodada 36	run-20261207-002143.svCWKPiv	0
+m110errno	jit rodada 37	run-20261207-002145.al8linzF	0
+m110errno	jit rodada 38	run-20261207-002147.AqmRCiqu	0
+m110errno	jit rodada 39	run-20261207-002148.kIf8Iqar	0
+m110errno	jit rodada 40	run-20261207-002150.dnnEbqGI	0
+m110errno	jit rodada 41	run-20261207-002151.0QSHZeHo	0
+m110errno	jit rodada 42	run-20261207-002153.lVGJusOd	0
+m110errno	jit rodada 43	run-20261207-002154.J9dhXFjY	0
+m110errno	jit rodada 44	run-20261207-002156.UdR71HIK	0
+m110errno	jit rodada 45	run-20261207-002158.gpPIFROR	0
+m110errno	jit rodada 46	run-20261207-002159.Rk0uvc8y	0
+m110errno	jit rodada 47	run-20261207-002201.3fa9XngT	0
+m110errno	jit rodada 48	run-20261207-002202.Ee5kNDQ8	0
+m110errno	jit rodada 49	run-20261207-002204.UwzoxSaE	0
+m110errno	jit rodada 50	run-20261207-002205.WR79pK0A	0
+m110errno	jit rodada 51	run-20261207-002207.Lh8tpd2j	0
+m110errno	jit rodada 52	run-20261207-002209.9PC7PhKQ	0
+m110errno	jit rodada 53	run-20261207-002210.qhNrJz9s	0
+m110errno	jit rodada 54	run-20261207-002212.tRIXN3u1	0
+m110errno	jit rodada 55	run-20261207-002213.LttBjSeh	0
+m110errno	jit rodada 56	run-20261207-002215.ZwIHL8U0	0
+m110errno	jit rodada 57	run-20261207-002216.cMqt2D5t	0
+m110errno	jit rodada 58	run-20261207-002218.xEg3TDbt	0
+m110errno	jit rodada 59	run-20261207-002219.pPwCQRsh	0
+m110errno	jit rodada 60	run-20261207-002221.LpTUDLyd	0
+m110errno	jit rodada 61	run-20261207-002222.kF04e8aI	0
+m110errno	jit rodada 62	run-20261207-002224.CqsgFRVA	0
+m110errno	jit rodada 63	run-20261207-002225.qczlSYxo	0
+m110errno	jit rodada 64	run-20261207-002227.GrpYZIOW	0
+m110errno	jit rodada 65	run-20261207-002229.yPdQqqHn	0
+m110errno	jit rodada 66	run-20261207-002230.2E8WqOWQ	0
+m110errno	jit rodada 67	run-20261207-002232.y46EOFTq	0
+m110errno	jit rodada 68	run-20261207-002233.B0Mp6AsK	0
+m110errno	jit rodada 69	run-20261207-002235.PgTXyDm9	0
+m110errno	jit rodada 70	run-20261207-002236.wHdHnT9G	0
+m110errno	jit rodada 71	run-20261207-002238.iQ4LHp5N	0
+m110errno	jit rodada 72	run-20261207-002239.CZwKtlEA	0
+m110errno	jit rodada 73	run-20261207-002241.h2esUd8r	0
+m110errno	jit rodada 74	run-20261207-002242.VpUId6i5	0
+m110errno	jit rodada 75	run-20261207-002244.qfVAf7DB	0
+m110errno	jit rodada 76	run-20261207-002246.egVa5Xc7	0
+m110errno	jit rodada 77	run-20261207-002247.jU4i768r	0
+m110errno	jit rodada 78	run-20261207-002249.s2q73etU	0
+m110errno	jit rodada 79	run-20261207-002250.S0M8ObHB	0
+m110errno	jit rodada 80	run-20261207-002252.DmrNJ4uI	0
+m110errno	jit rodada 81	run-20261207-002253.LftLWcWk	0
+m110errno	jit rodada 82	run-20261207-002255.9Eo1SUGO	0
+m110errno	jit rodada 83	run-20261207-002256.Dxdl72gG	0
+m110errno	jit rodada 84	run-20261207-002258.ofFdhSnm	0
+m110errno	jit rodada 85	run-20261207-002259.JZg5vtnI	0
+m110errno	jit rodada 86	run-20261207-002301.kDC2DUae	0
+m110errno	jit rodada 87	run-20261207-002303.BYxPNiYw	0
+m110errno	jit rodada 88	run-20261207-002304.WXTUhzmo	0
+m110errno	jit rodada 89	run-20261207-002306.Paa7u6uE	0
+m110errno	jit rodada 90	run-20261207-002307.ow4EwgiY	0
+m110errno	jit rodada 91	run-20261207-002309.8XAnVp7M	0
+m110errno	jit rodada 92	run-20261207-002311.LAjvmLf3	0
+m110errno	jit rodada 93	run-20261207-002312.qjsQtO8M	0
+m110errno	jit rodada 94	run-20261207-002314.8yGrb5WG	0
+m110errno	jit rodada 95	run-20261207-002315.cwyNCrIv	0
+m110errno	jit rodada 96	run-20261207-002317.JmTvzEeG	0
+m110errno	jit rodada 97	run-20261207-002318.Xdjf40da	0
+m110errno	jit rodada 98	run-20261207-002320.rwrqk1T9	0
+m110errno	jit rodada 99	run-20261207-002321.gE7FGq18	0
+m110errno	jit rodada 100	run-20261207-002323.1G5PS07o	0
