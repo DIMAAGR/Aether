@@ -70,8 +70,8 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Planejada | [AET-020](020-inventario-apk.md) |
-| AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
+| AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Concluída | [AET-020](020-inventario-apk.md) |
+| AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Em investigação | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
 | AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
 | AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Planejada | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md) |
 | AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Planejada | [AET-030](030-inicializacao-sessao.md) |

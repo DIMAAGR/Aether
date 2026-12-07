@@ -1,0 +1,6 @@
+verificação	log bruto	status	artefato local
+Primeiro build, D8 rejeitou o diretório de classes como argumento	run-20261207-114241.asmzdA1v	1	—
+Instalação convencional após recusa incremental, callbacks observados, diff com cabeçalho extra do logcat	run-20261207-114303.2cYB7jZ4	1	target/differential/activity-probe-attempt-1
+APK com hash fixo, assinatura descartável, instalação, sete eventos esperados e remoção	run-20261207-114330.G0GuBkLS	0	target/differential/activity-probe
+Encerramento do emulador de referência	run-20261207-114334.JPVdSj3y	0	—
+M00 e Clippy com o emulador encerrado	run-20261207-114334.waBgCWou	0	target/differential/correctness.json
