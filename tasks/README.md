@@ -201,7 +201,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-104 | [Fixar a ABI e o ciclo de vida do worker](104-contratos-origem-worker.md) | Planejada | Inventário da árvore de origem e ADR 017. |
+| AET-104 | [Fixar a ABI e o ciclo de vida do worker](104-contratos-origem-worker.md) | Concluída | Inventário da árvore de origem e ADR 017. |
 | AET-105 | [Materializar interfaces e platforms](105-pilares-fisicos.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
 | AET-106 | [Encapsular os contratos de supervisão e diagnóstico](106-contratos-supervisao-diagnostico.md) | Planejada | [AET-105](105-pilares-fisicos.md) |
 | AET-107 | [Separar responsabilidades do loader e do runner](107-estrutura-loader-runner.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
@@ -220,6 +220,8 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 Confira os critérios, registre o resultado e a evidência no arquivo da tarefa e atualize o quadro e o [README do projeto](../README.md) na mesma entrega. Depois de mudar o estado de uma tarefa ou as tarefas de um marco no roadmap, rode `tasks/marcos.sh` para regenerar o [quadro de marcos](../MARCOS.md); `tasks/marcos.sh --check` falha se ele estiver desatualizado. Quando houver uma capacidade nova demonstrada, atualize também a [matriz de compatibilidade](../docs/compatibility/matriz.md). [Orientações do repositório](../AGENTS.md)
 
 ## Entregas concluídas
+
+- [AET-104](104-contratos-origem-worker.md#vida-dos-recursos-e-resultados). ABI de origem fixada nos dois perfis, ciclo do worker documentado e provas M00, Android, Bionic e ART verificadas.
 
 Em 6 dez. 2026, a auditoria documental do QuickCore em `main@577c10c` cobriu os 79 arquivos de `src`, confirmou cinco ligações diretas do Assembly a Linux e documentou a posse das páginas no worker descartável. M00 passou com 133 testes Rust e 30 da receita ART. A revisão 2 foi aprovada como direção oficial no ADR 017. [Auditoria](../docs/research/architecture-audit.md) · [Proposta](../docs/research/architecture-proposal.md) · [Etapas sugeridas](../docs/research/architecture-migration.md)
 
