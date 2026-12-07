@@ -1,0 +1,130 @@
+jit-publication · run-20261207-075359.pcZPvcV4
+DRIVER target/quickcore/migration/m111alt/release-jit 2a4b83896e5bf6f173bb7f4a2be16d11b1d44e8bfe7acf865abeb47518fb5768
+GUEST CALLBACK 1000738d4:	blr	x26
+DIRECT X18 ACCESSOR
+100073950:	str	x8, [x22, #0xa0]
+100073954:	ldr	x19, [sp, #0x1b8]
+100073958:	sub	x0, x29, #0x80
+10007395c:	bl	__RNvYNCNKNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_
+100073960:	str	x19, [x0]
+10005cd94:	stp	x29, x30, [sp, #-0x10]!
+10005cd98:	mov	x29, sp
+10005cd9c:	adrp	x0, 161 ; 0x1000fd000
+10005cda0:	add	x0, x0, #0x68
+10005cda4:	ldr	x8, [x0]
+10005cda8:	blr	x8
+10005cdac:	ldp	x29, x30, [sp], #0x10
+10005cdb0:	ret
+CALLBACK SLOT 0x1000f79b8 -> 0x100074d20 __RNvYNCNKNvNtNtNtCsg2xIozyrqDP_6aether10subsystems5linux7signals4MASK0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1f_6option6OptionQIB1U_INtNtB1f_4cell4CellyEEEEE9call_onceBe_
+DRIVER target/quickcore/migration/m111actions/release-jit c26a45a4f0bca89e47bc8435cbce5b25905e795c2e32d6f16d725c3b606c7ffa
+GUEST CALLBACK 100054c58:	blr	x26
+CALLBACK SLOT 0x1000f68f0 -> 0x1000552e4 __RNvYNCNKNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_
+INDIRECT X18 ACCESSOR
+100054cd4:	str	x8, [x22, #0xa0]
+100054cd8:	ldr	x1, [sp, #0x198]
+100054cdc:	adrp	x0, 162 ; 0x1000f6000
+100054ce0:	add	x0, x0, #0x8f0
+100054ce4:	bl	__RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellyEE15initialize_withNCNvMs3_B6_BF_3set0uECsg2xIozyrqDP_6aether
+100054ce8:	ldr	x8, [sp, #0x1f0]
+10006aa6c:	sub	sp, sp, #0x20
+10006aa70:	stp	x29, x30, [sp, #0x10]
+10006aa74:	add	x29, sp, #0x10
+10006aa78:	mov	w8, #0x1
+10006aa7c:	stp	x8, x1, [sp]
+10006aa80:	ldr	x8, [x0]
+10006aa84:	mov	x0, sp
+10006aa88:	blr	x8
+10006aa8c:	cbz	x0, 0x10006aaac
+10006aa90:	ldr	x8, [sp]
+10006aa94:	cbz	x8, 0x10006aaa0
+10006aa98:	ldr	x8, [sp, #0x8]
+10006aa9c:	str	x8, [x0]
+10006aaa0:	ldp	x29, x30, [sp, #0x10]
+10006aaa4:	add	sp, sp, #0x20
+10006aaa8:	ret
+10006aaac:	adrp	x0, 141 ; 0x1000f7000
+10006aab0:	add	x0, x0, #0x548
+10006aab4:	bl	__RNvNtNtCslElat0oqjV8_3std6thread5local18panic_access_error
+1000552e4:	stp	x29, x30, [sp, #-0x10]!
+1000552e8:	mov	x29, sp
+1000552ec:	adrp	x0, 168 ; 0x1000fd000
+1000552f0:	add	x0, x0, #0x50
+1000552f4:	ldr	x8, [x0]
+1000552f8:	blr	x8
+1000552fc:	ldp	x29, x30, [sp], #0x10
+100055300:	ret
+CALLBACK SLOT 0x1000f68e8 -> 0x1000552c4 __RNvYNCNKNvNtNtNtNtCsg2xIozyrqDP_6aether10subsystems5linux7signals7actions4MASK0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1p_6option6OptionQIB24_INtNtB1p_4cell4CellyEEEEE9call_onceBg_
+DRIVER target/quickcore/migration/m111actions/rebuild/release/build/aether/da305f77093beebe/out/differential-da305f77093beebe a06fc8fcaa4bd981027d97865df72af74a4b71174e0f24bf5b55fcb09e947df3
+GUEST CALLBACK 100054c58:	blr	x26
+CALLBACK SLOT 0x1000f68f0 -> 0x1000552e4 __RNvYNCNKNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_
+INDIRECT X18 ACCESSOR
+100054cd4:	str	x8, [x22, #0xa0]
+100054cd8:	ldr	x1, [sp, #0x198]
+100054cdc:	adrp	x0, 162 ; 0x1000f6000
+100054ce0:	add	x0, x0, #0x8f0
+100054ce4:	bl	__RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellyEE15initialize_withNCNvMs3_B6_BF_3set0uECsg2xIozyrqDP_6aether
+100054ce8:	ldr	x8, [sp, #0x1f0]
+10006aa6c:	sub	sp, sp, #0x20
+10006aa70:	stp	x29, x30, [sp, #0x10]
+10006aa74:	add	x29, sp, #0x10
+10006aa78:	mov	w8, #0x1
+10006aa7c:	stp	x8, x1, [sp]
+10006aa80:	ldr	x8, [x0]
+10006aa84:	mov	x0, sp
+10006aa88:	blr	x8
+10006aa8c:	cbz	x0, 0x10006aaac
+10006aa90:	ldr	x8, [sp]
+10006aa94:	cbz	x8, 0x10006aaa0
+10006aa98:	ldr	x8, [sp, #0x8]
+10006aa9c:	str	x8, [x0]
+10006aaa0:	ldp	x29, x30, [sp, #0x10]
+10006aaa4:	add	sp, sp, #0x20
+10006aaa8:	ret
+10006aaac:	adrp	x0, 141 ; 0x1000f7000
+10006aab0:	add	x0, x0, #0x548
+10006aab4:	bl	__RNvNtNtCslElat0oqjV8_3std6thread5local18panic_access_error
+1000552e4:	stp	x29, x30, [sp, #-0x10]!
+1000552e8:	mov	x29, sp
+1000552ec:	adrp	x0, 168 ; 0x1000fd000
+1000552f0:	add	x0, x0, #0x50
+1000552f4:	ldr	x8, [x0]
+1000552f8:	blr	x8
+1000552fc:	ldp	x29, x30, [sp], #0x10
+100055300:	ret
+CALLBACK SLOT 0x1000f68e8 -> 0x1000552c4 __RNvYNCNKNvNtNtNtNtCsg2xIozyrqDP_6aether10subsystems5linux7signals7actions4MASK0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1p_6option6OptionQIB24_INtNtB1p_4cell4CellyEEEEE9call_onceBg_
+
+convencional · run-20261207-075400.DWztB9df
+DRIVER target/quickcore/migration/m111alt/release-default 34e538b17a21cafadbe9b5061278691bb671c715ee8e93c27904ac2dd983ceb6
+GUEST CALLBACK 100049418:	blr	x26
+DIRECT X18 ACCESSOR
+100049494:	str	x8, [x22, #0xa0]
+100049498:	ldr	x19, [sp, #0x198]
+10004949c:	sub	x0, x29, #0x80
+1000494a0:	bl	__RNvYNCNKNvNtNtNtNtCsbHWpgwXEEMx_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_
+1000494a4:	str	x19, [x0]
+100060b30:	stp	x29, x30, [sp, #-0x10]!
+100060b34:	mov	x29, sp
+100060b38:	adrp	x0, 157 ; 0x1000fd000
+100060b3c:	add	x0, x0, #0xa8
+100060b40:	ldr	x8, [x0]
+100060b44:	blr	x8
+100060b48:	ldp	x29, x30, [sp], #0x10
+100060b4c:	ret
+CALLBACK SLOT 0x1000f6670 -> 0x10004a6b4 __RNvYNCNKNvNtNtNtCsbHWpgwXEEMx_6aether10subsystems5linux7signals4MASK0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1f_6option6OptionQIB1U_INtNtB1f_4cell4CellyEEEEE9call_onceBe_
+DRIVER target/quickcore/migration/m111actions/release-default 36f7fee706c9de8eb1d24b27edaecad4fcd441b6197ff11fab341645c0c8044a
+GUEST CALLBACK 10005f4f0:	blr	x26
+DIRECT X18 ACCESSOR
+10005f56c:	str	x8, [x22, #0xa0]
+10005f570:	ldr	x19, [sp, #0x198]
+10005f574:	sub	x0, x29, #0x80
+10005f578:	bl	__RNvYNCNKNvNtNtNtNtCsbHWpgwXEEMx_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_
+10005f57c:	str	x19, [x0]
+10006ff8c:	stp	x29, x30, [sp, #-0x10]!
+10006ff90:	mov	x29, sp
+10006ff94:	adrp	x0, 142 ; 0x1000fd000
+10006ff98:	add	x0, x0, #0xf0
+10006ff9c:	ldr	x8, [x0]
+10006ffa0:	blr	x8
+10006ffa4:	ldp	x29, x30, [sp], #0x10
+10006ffa8:	ret
+CALLBACK SLOT 0x1000f72c0 -> 0x100060728 __RNvYNCNKNvNtNtNtNtCsbHWpgwXEEMx_6aether10subsystems5linux7signals7actions4MASK0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1p_6option6OptionQIB24_INtNtB1p_4cell4CellyEEEEE9call_onceBg_

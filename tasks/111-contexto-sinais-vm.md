@@ -1,6 +1,6 @@
 # AET-111 — Isolar a projeção Darwin e o dono da reserva
 
-**Estado** — Em andamento. O delimitador da AET-104 foi verificado no candidato preservado e nos controles.
+**Estado** — Bloqueada na extração de ações e máscaras. A restauração do x18 lógico passou a usar uma chamada indireta adicional no release JIT do candidato. [Subpasso e evidências](#restauração-do-x18-após-o-handler-convidado)
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md)
 
@@ -20,7 +20,7 @@ Separar reserva, proteção, pilha alternativa, ações e projeção de contexto
 
 ## Bloqueio do primeiro subpasso
 
-A revisão de controle é `da164c5`, conclusão da AET-110. O candidato `818c8fa` move a reserva com `release`, `unmap`, `Drop` e seus testes para `memory/reservation.rs`. A branch local `investigacao/aet-111-abi-reserva` conserva esse candidato. A implementação da reserva na `main` continua na revisão aceita.
+A revisão de controle é `da164c5`, conclusão da AET-110. O candidato `818c8fa` move a reserva com `release`, `unmap`, `Drop` e seus testes para `memory/reservation.rs`. A branch local `investigacao/aet-111-abi-reserva` conserva esse candidato. Na ocasião do primeiro bloqueio, a implementação da reserva na `main` permanecia em `da164c5`.
 
 O verificador versionado compara o número de instruções, a desmontagem normalizada e os destinos de chamadas de cada um dos cinco quadros. Em release convencional, os cinco coincidem. No perfil experimental, quatro coincidem e o último, `_aether_linux_leave_thread`, tem 31 linhas no relatório. O valor de referência é 16. O comando documentado retornou 1 tanto na compilação inicial quanto na reconstrução com diretório Cargo vazio. [Critério da AET-104](104-contratos-origem-worker.md) · [Referência](evidencias/104-quadros-arm64.tsv) · [Execuções e status](evidencias/111-validacoes.tsv)
 
@@ -35,8 +35,35 @@ O objeto contém o quadro no intervalo `[0x608, 0x648)`, termina em `ret` a `0x6
 
 O SHA-256 dos 64 bytes executados até `ret` é `388e58e78564a15b970136528f14f6a63be7f85ba80184f04894f04605a1b849` nos três drivers inspecionados e na reconstrução. O digest histórico da **desmontagem normalizada** é `1e1a5069c160a654be1a24c41510ae671328db8b5999755cbe6806631c2cab0a`. O coletor produziu `ba0ecf8f8fbdcf6d6a59e97226987ab419dd0ad89642c6dc68342d71154e5fd7` ao incluir o preenchimento. Os cinco destinos C-ABI e os 20 símbolos preservaram ligação e identidade.
 
-**Verificações independentes.** Passaram a formatação, os dois Clippy, a compilação com todas as features, a M00 e os inventários de 134 e 140 testes. As 62 páginas públicas por perfil mantiveram suas 491 declarações. A reserva conservou as fixtures e as referências versionadas. A comparação do handler de sinais manteve as contagens de chamada indireta e de cópia. A transferência Bionic e a entrada cooperativa passaram nos dois perfis. Os resultados do gate JIT continuam registrados como falhas. Os subpassos seguintes aguardam a resolução do bloqueio.
+**Verificações independentes.** Passaram a formatação, os dois Clippy, a compilação com todas as features, a M00 e os inventários de 134 e 140 testes. As 62 páginas públicas por perfil mantiveram suas 491 declarações. A reserva conservou as fixtures e as referências versionadas. A comparação do handler de sinais manteve as contagens de chamada indireta e de cópia. A transferência Bionic e a entrada cooperativa passaram nos dois perfis. Os resultados do gate JIT continuam registrados como falhas. O avanço ficou suspenso até a correção do delimitador.
 
 **Condição de retomada.** Validar separadamente um método que determine a extensão do quadro por uma fonte independente do código esperado, confira cada instrução e cada destino no executável ligado e identifique qualquer preenchimento entre símbolos. Conservar as cinco contagens e os cinco digests da AET-104. Uma regra que simplesmente descarta tudo após o primeiro `ret` poderia ocultar outro bloco de código. A pendência diz respeito à leitura do Mach-O e é independente da proteção MAP_JIT acompanhada na AET-117.
 
 **Retomada autorizada.** O gate corrigido identificou os 60 bytes de preenchimento e aprovou os cinco quadros originais. Os status 1 do primeiro verificador continuam no registro histórico. [Correção, critérios e execuções](104-contratos-origem-worker.md#delimitação-dos-quadros-no-mach-o)
+
+## Subpassos integrados
+
+| Commit local | Escopo | Verificação |
+| --- | --- | --- |
+| `94611ff` | Delimitação do verificador da AET-104 | Sete testes, oito drivers preservados, os 20 símbolos e as cinco assinaturas. No segundo build JIT de `818c8fa`, o objeto da rlib também confirmou o preenchimento. |
+| `b4179c9` | Reserva Darwin, liberação e destrutor | Conteúdo de `818c8fa` retomado. M00, as duas ABIs e testes de liberação explícita, em falha e no Drop passaram. |
+| `90b868d` | Proteções solicitadas e observadas, geometria de página | M00, inventários, API, os cinco quadros e comparação do handler passaram nos dois perfis. |
+| `7c0e589` | Pilha alternativa e pinagem por thread | A primeira extração deslocou duas consultas da pilha para uma função auxiliar. Com o acesso ao intervalo marcado para inlining, as contagens do handler coincidiram nos dois perfis. M00 aprovada. |
+
+As verificações por subpasso mantiveram 134 testes convencionais, 140 experimentais e 491 declarações em 62 páginas públicas por perfil. [Execuções e ocorrências desde o primeiro candidato](evidencias/111-validacoes.tsv)
+
+## Restauração do x18 após o handler convidado
+
+A branch local `investigacao/aet-111-acoes-x18` preserva o candidato `269efce`. Seu único delta de produção em relação ao controle imediato `7c0e589` é a extração das ações e máscaras para `signals/actions.rs` e a composição correspondente na fachada Linux. As operações Rust que restauram x18 continuam as mesmas. A compilação release produziu um caminho de chamadas diferente no perfil experimental.
+
+| Artefato | Restauração da célula lógica após a volta do convidado | Chamadas indiretas nesse acesso |
+| --- | --- | ---: |
+| Controle convencional e JIT | Chamada direta ao acessor de `x18::VALUE`, seguida da gravação. O acessor chama o thunk TLV Darwin. | 1 |
+| Candidato convencional | Mesmo caminho do controle. | 1 |
+| Candidato JIT, build original e build limpo | `LocalKey::initialize_with` carrega o ponteiro do acessor e o chama com `blr`. O acessor chama o thunk TLV Darwin. | 2 |
+
+No primeiro executável JIT do candidato, o endereço em `__DATA_CONST,__const` a `0x1000f68f0` contém `0x1000552e4`. O símbolo nesse endereço é o acessor de `x18::VALUE`. A desmontagem mostra a chamada indireta desse acessor em `initialize_with` e a chamada TLV existente dentro do acessor. Essa conferência distingue a restauração de x18 das duas atualizações da máscara de sinais, que também usam `LocalKey`. O segundo build usou um diretório Cargo vazio e reproduziu o caminho. Para inspecionar, usar `xcrun llvm-objdump --macho --disassemble` no driver release e resolver o endereço do acessor com `xcrun otool -s __DATA_CONST __const` e `xcrun nm -n`. [Trechos dos drivers, endereços e identidades](evidencias/111-restauracao-x18.txt)
+
+**Resultado funcional.** O candidato passou na M00, nos dois Clippy, na API, nos inventários e nos cinco quadros da AET-104. Os 72 casos e os 11 controles de segurança mantiveram os resultados em ambos os perfis da referência Android, inclusive retorno zero e classificação equivalente em `signal_context`. O bootstrap Bionic, o ensaio TLS e a AET-042 passaram. A regressão confirmada é uma indireção adicional no caminho de restauração. O seu custo em nanossegundos permanece sem medição.
+
+**Retomada.** O ponto de partida na `main` é a pilha alternativa validada. Uma nova extração de ações e máscaras precisa preservar a chamada direta ao acessor, comprovar a sequência até o thunk TLV nos dois perfis e repetir os gates do subpasso. A investigação da AET-117 continua independente. A projeção de contexto, o fechamento da AET-111, as tarefas 112–114 e a bateria final seguem pendentes.
