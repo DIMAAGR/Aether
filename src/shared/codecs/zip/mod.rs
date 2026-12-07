@@ -9,11 +9,9 @@
 //! Fora do recorte: ZIP64, arquivos em vários discos, criptografia e
 //! métodos diferentes de `stored` (0) e `deflate` (8).
 
-use std::borrow::Cow;
 mod directory;
+mod extraction;
 use std::fmt;
-
-use crate::shared::algorithms::checksum::crc32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ZipErrorKind {
@@ -93,74 +91,13 @@ pub(crate) struct ZipArchive<'a> {
     entries: Vec<Entry>,
 }
 
-impl<'a> ZipArchive<'a> {
-    /// Conteúdo descompactado de `entry`, com no máximo `limit` bytes.
-    /// Confere o tamanho declarado e o CRC-32.
-    pub(crate) fn read(&self, entry: &Entry, limit: u64) -> Result<Cow<'a, [u8]>, ZipError> {
-        if entry.size > limit {
-            return Err(ZipError::new(
-                ZipErrorKind::Limit,
-                format!(
-                    "`{}` declara {} bytes; limite de extração {limit}",
-                    entry.name, entry.size
-                ),
-            ));
-        }
-        // Limites conferidos em `parse_central`.
-        let start = entry.data_offset as usize;
-        let raw = &self.bytes[start..start + entry.compressed_size as usize];
-        let data: Cow<'a, [u8]> = match entry.method {
-            Method::Stored => Cow::Borrowed(raw),
-            Method::Deflated => {
-                // O limite usa o tamanho declarado: uma bomba que tente
-                // produzir mais é interrompida pela descompressão.
-                let inflated =
-                    miniz_oxide::inflate::decompress_to_vec_with_limit(raw, entry.size as usize)
-                        .map_err(|e| {
-                            ZipError::new(
-                                ZipErrorKind::Checksum,
-                                format!(
-                                    "`{}`: deflate inválido ou maior que o declarado ({:?})",
-                                    entry.name, e.status
-                                ),
-                            )
-                        })?;
-                Cow::Owned(inflated)
-            }
-        };
-        if data.len() as u64 != entry.size {
-            return Err(ZipError::new(
-                ZipErrorKind::Checksum,
-                format!(
-                    "`{}`: {} bytes extraídos, {} declarados",
-                    entry.name,
-                    data.len(),
-                    entry.size
-                ),
-            ));
-        }
-        let actual = crc32(&data);
-        if actual != entry.crc32 {
-            return Err(ZipError::new(
-                ZipErrorKind::Checksum,
-                format!(
-                    "`{}`: CRC-32 {actual:#010x}, declarado {:#010x}",
-                    entry.name, entry.crc32
-                ),
-            ));
-        }
-        Ok(data)
-    }
-}
-
-/// Procura o fim do diretório central, que precisa terminar exatamente no
-/// fim do arquivo (o comentário é o único conteúdo permitido depois dele).
 #[cfg(test)]
 pub(crate) mod tests {
     use super::directory::{
         CENTRAL_SIGNATURE, EOCD_SIGNATURE, FLAG_ENCRYPTED, LOCAL_SIGNATURE, LOCAL_SIZE,
     };
     use super::*;
+    use crate::shared::algorithms::checksum::crc32;
     use crate::shared::codecs::binary::little_endian::u32_at;
 
     /// Monta um ZIP com as entradas dadas; `deflate` comprime o conteúdo.

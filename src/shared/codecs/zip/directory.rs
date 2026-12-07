@@ -76,6 +76,8 @@ impl<'a> ZipArchive<'a> {
     }
 }
 
+/// Procura o fim do diretório central, que precisa terminar exatamente no
+/// fim do arquivo (o comentário é o único conteúdo permitido depois dele).
 fn find_eocd(bytes: &[u8]) -> Result<usize, ZipError> {
     if bytes.len() < EOCD_SIZE {
         return Err(truncated(format!(
