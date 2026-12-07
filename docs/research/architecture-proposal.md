@@ -249,7 +249,7 @@ Os caminhos nos links seguintes apontam para a árvore **auditada**. Os nomes da
 
 ### Linux, dados autorizados e recursos de processo
 
-O estado que serializa operações é parte do contrato. Dividir os métodos privados de `AddressSpace` entre arquivos permite preservar um único `SPACE` e a mesma seção crítica. A autorização de uma página, a posse do backing e a residência observada são propriedades diferentes. [Estado e operações de memória](../../src/subsystems/linux/memory.rs) · [Fachada e locks](../../src/subsystems/linux/mod.rs)
+O estado que serializa operações é parte do contrato. Dividir os métodos privados de `AddressSpace` entre arquivos permite preservar um único `SPACE` e a mesma seção crítica. A autorização de uma página, a posse do backing e a residência observada são propriedades diferentes. [Estado e operações de memória](../../src/subsystems/linux/memory/mod.rs) · [Fachada e locks](../../src/subsystems/linux/mod.rs)
 
 | Unidades de origem | Destino e responsabilidade | Limite de posse ou observação |
 | --- | --- | --- |
@@ -303,7 +303,7 @@ Há uma restrição de visibilidade na extração de `library.rs`. Hoje `Reserva
 | Extensão de um tipo externo | `[u8]` é um receptor concreto para um possível `LittleEndianExt` privado em `shared/codecs/binary`. Os leitores ELF, AXML e ZIP já têm funções com a mesma operação. Adotar a extensão somente se tornar mais claro onde a fatia foi validada e mantiver as regras atuais de bounds e erros. Uma migração de acesso assumidamente validado para `Option` no parser exigiria rever truncamento e mensagens em cada formato. As funções atuais atendem enquanto esse ganho não aparecer. |
 | Extensões existentes e métodos inerentes | `FileExt::read_at` no caminho de descritores e `OpenOptionsExt` no carregamento de provedor já exprimem capacidades do sistema. Evitar um trait privado que apenas as repita. `NativeLibrary::page_aligned`, `Region::effective_protection` e `AddressSpace::accessible` dependem das invariantes do próprio tipo e permanecem métodos inerentes. Uma seleção de estratégia como `Plan::resolve` ocorre no preparo e produz um valor concreto. |
 
-Para aceitar um newtype no caminho quente, verificar layout onde houver contrato externo, comparar a conversão no release e executar o mesmo ensaio antes/depois. Opções e erros internos conservam a distinção entre ausência de símbolo, falha de admissão, falha de host e retorno Linux. [Loader](../../src/subsystems/execution/loader/mod.rs) · [Cópias e pins da sessão](../../src/subsystems/linux/memory.rs) · [Leitura little-endian](../../src/shared/codecs/binary/little_endian.rs)
+Para aceitar um newtype no caminho quente, verificar layout onde houver contrato externo, comparar a conversão no release e executar o mesmo ensaio antes/depois. Opções e erros internos conservam a distinção entre ausência de símbolo, falha de admissão, falha de host e retorno Linux. [Loader](../../src/subsystems/execution/loader/mod.rs) · [Cópias e pins da sessão](../../src/subsystems/linux/memory/mod.rs) · [Leitura little-endian](../../src/shared/codecs/binary/little_endian.rs)
 
 Exemplo de uma fronteira local de conversão no carregador. Os tipos representam **endereço virtual ELF** e **deslocamento na reserva**. A reserva entrega a base hospedeira e continua responsável por tamanho, validade e liberação. O exemplo ilustra a tradução do endereço de símbolo verificado. Para RELA, `relocated_value` precisa conservar a semântica módulo 2⁶⁴ do addend assinado.
 

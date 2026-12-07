@@ -1,0 +1,136 @@
+use super::AddressSpace;
+use crate::platforms::memory::Reservation;
+use std::{fs::File, ops::Range, sync::Arc};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Backing {
+    Anonymous,
+    PrivateFile,
+    SharedReadOnlyFile,
+    ExecutableFile,
+    Relro { sealed: bool },
+}
+
+pub(in crate::subsystems::linux) struct FileMapping {
+    pub file: std::sync::Arc<File>,
+    pub relro: Option<Range<u64>>,
+    pub name: Arc<[u8]>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct FileView {
+    pub(super) name: Arc<[u8]>,
+    pub(super) offset: u64,
+    pub(super) file: Arc<File>,
+}
+
+#[derive(Debug)]
+pub(super) struct Mapping {
+    pub(super) range: Range<usize>,
+    pub(super) backing: Backing,
+    aux: Option<std::sync::Arc<Reservation>>,
+    pub(super) file: Option<FileView>,
+}
+
+impl AddressSpace {
+    pub(super) fn overlaps_immutable_file(&self, range: &Range<usize>) -> bool {
+        self.owned.iter().any(|m| {
+            m.range.start < range.end
+                && m.range.end > range.start
+                && matches!(
+                    m.backing,
+                    Backing::ExecutableFile | Backing::Relro { sealed: true }
+                )
+        })
+    }
+
+    pub(super) fn remove(&mut self, range: &Range<usize>) {
+        let mut kept = Vec::with_capacity(self.owned.len() + 1);
+        for Mapping {
+            range: owned,
+            backing,
+            aux,
+            file,
+        } in self.owned.drain(..)
+        {
+            if owned.end <= range.start || owned.start >= range.end {
+                kept.push(Mapping {
+                    range: owned,
+                    backing,
+                    aux,
+                    file,
+                });
+                continue;
+            }
+            if owned.start < range.start {
+                kept.push(Mapping {
+                    range: owned.start..range.start,
+                    backing,
+                    aux: aux.clone(),
+                    file: file.clone(),
+                });
+            }
+            if owned.end > range.end {
+                kept.push(Mapping {
+                    range: range.end..owned.end,
+                    backing,
+                    aux,
+                    file: file.map(|mut f| {
+                        f.offset += (range.end - owned.start) as u64;
+                        f
+                    }),
+                });
+            }
+        }
+        self.owned = kept;
+        self.clear_names(range);
+    }
+
+    pub(super) fn clear_names(&mut self, range: &Range<usize>) {
+        let mut kept = Vec::with_capacity(self.names.len());
+        for (named, name) in self.names.drain(..) {
+            if named.end <= range.start || named.start >= range.end {
+                kept.push((named, name));
+                continue;
+            }
+            if named.start < range.start {
+                kept.push((named.start..range.start, name.clone()));
+            }
+            if named.end > range.end {
+                kept.push((range.end..named.end, name));
+            }
+        }
+        self.names = kept;
+    }
+
+    pub(super) fn insert(
+        &mut self,
+        range: Range<usize>,
+        backing: Backing,
+        aux: Option<std::sync::Arc<Reservation>>,
+        file: Option<FileView>,
+    ) {
+        self.remove(&range);
+        let at = self.owned.partition_point(|r| r.range.start < range.start);
+        self.owned.insert(
+            at,
+            Mapping {
+                range,
+                backing,
+                aux,
+                file,
+            },
+        );
+    }
+
+    /// Fim do trecho contínuo do convidado que começa em `range.start`.
+    pub(super) fn mapped_prefix(&self, range: &Range<usize>) -> usize {
+        let mut end = range.start;
+        for Mapping { range: owned, .. } in &self.owned {
+            if owned.start <= end && owned.end > end {
+                end = owned.end.min(range.end);
+            }
+        }
+        end
+    }
+}

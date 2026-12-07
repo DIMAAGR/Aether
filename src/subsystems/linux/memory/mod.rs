@@ -10,16 +10,19 @@
 //! (`arch/arm64/kernel/sys.c`, `mm/mmap.c`, `mm/mprotect.c`, `mm/madvise.c`).
 //! `PROT_EXEC` em memória anônima é negado com `EACCES` para preservar W^X:
 //! é diferença registrada, porque o Android de referência aceita.
+
 use super::Pending;
-use crate::platforms::memory::{
-    Protection, Reservation, anonymous, file, protection_at, residency::ResidentPages,
-};
+use crate::platforms::memory::residency::ResidentPages;
+use crate::platforms::memory::{Protection, file};
+use crate::platforms::memory::{anonymous, protection_at};
 use crate::platforms::thread_pointer::publish_fixed_code;
-use std::fs::File;
 use std::ops::Range;
-use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
-use std::sync::Arc;
+use std::{os::fd::AsFd, sync::Arc};
+
+mod mapping;
+pub(super) use mapping::FileMapping;
+use mapping::{Backing, FileView, Mapping};
 
 /// Página que o Bionic recebe em `AT_PAGESZ` e que estas operações aplicam.
 pub const PAGE_SIZE: usize = 16384;
@@ -71,36 +74,6 @@ pub(super) struct AddressSpace {
     check_art_address_space: bool,
     initial_sp: usize,
     observed_rss_peak: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Backing {
-    Anonymous,
-    PrivateFile,
-    SharedReadOnlyFile,
-    ExecutableFile,
-    Relro { sealed: bool },
-}
-
-pub(super) struct FileMapping {
-    pub file: std::sync::Arc<File>,
-    pub relro: Option<Range<u64>>,
-    pub name: Arc<[u8]>,
-}
-
-#[derive(Clone, Debug)]
-struct FileView {
-    name: Arc<[u8]>,
-    offset: u64,
-    file: Arc<File>,
-}
-
-#[derive(Debug)]
-struct Mapping {
-    range: Range<usize>,
-    backing: Backing,
-    aux: Option<std::sync::Arc<Reservation>>,
-    file: Option<FileView>,
 }
 
 /// O loader mantém a posse. O convidado só recebe autorização sobre
@@ -403,17 +376,6 @@ impl AddressSpace {
         }
     }
 
-    fn overlaps_immutable_file(&self, range: &Range<usize>) -> bool {
-        self.owned.iter().any(|m| {
-            m.range.start < range.end
-                && m.range.end > range.start
-                && matches!(
-                    m.backing,
-                    Backing::ExecutableFile | Backing::Relro { sealed: true }
-                )
-        })
-    }
-
     fn image_pages(&self, range: &Range<usize>) -> Range<usize> {
         self.image.partition_point(|p| p.address < range.start)
             ..self.image.partition_point(|p| p.address < range.end)
@@ -505,85 +467,6 @@ impl AddressSpace {
             }
         }
         Ok(Outside::Unmapped)
-    }
-
-    fn remove(&mut self, range: &Range<usize>) {
-        let mut kept = Vec::with_capacity(self.owned.len() + 1);
-        for Mapping {
-            range: owned,
-            backing,
-            aux,
-            file,
-        } in self.owned.drain(..)
-        {
-            if owned.end <= range.start || owned.start >= range.end {
-                kept.push(Mapping {
-                    range: owned,
-                    backing,
-                    aux,
-                    file,
-                });
-                continue;
-            }
-            if owned.start < range.start {
-                kept.push(Mapping {
-                    range: owned.start..range.start,
-                    backing,
-                    aux: aux.clone(),
-                    file: file.clone(),
-                });
-            }
-            if owned.end > range.end {
-                kept.push(Mapping {
-                    range: range.end..owned.end,
-                    backing,
-                    aux,
-                    file: file.map(|mut f| {
-                        f.offset += (range.end - owned.start) as u64;
-                        f
-                    }),
-                });
-            }
-        }
-        self.owned = kept;
-        self.clear_names(range);
-    }
-
-    fn clear_names(&mut self, range: &Range<usize>) {
-        let mut kept = Vec::with_capacity(self.names.len());
-        for (named, name) in self.names.drain(..) {
-            if named.end <= range.start || named.start >= range.end {
-                kept.push((named, name));
-                continue;
-            }
-            if named.start < range.start {
-                kept.push((named.start..range.start, name.clone()));
-            }
-            if named.end > range.end {
-                kept.push((range.end..named.end, name));
-            }
-        }
-        self.names = kept;
-    }
-
-    fn insert(
-        &mut self,
-        range: Range<usize>,
-        backing: Backing,
-        aux: Option<std::sync::Arc<Reservation>>,
-        file: Option<FileView>,
-    ) {
-        self.remove(&range);
-        let at = self.owned.partition_point(|r| r.range.start < range.start);
-        self.owned.insert(
-            at,
-            Mapping {
-                range,
-                backing,
-                aux,
-                file,
-            },
-        );
     }
 
     #[cfg(test)]
@@ -1004,17 +887,6 @@ impl AddressSpace {
             }
         }
         Ok(0)
-    }
-
-    /// Fim do trecho contínuo do convidado que começa em `range.start`.
-    fn mapped_prefix(&self, range: &Range<usize>) -> usize {
-        let mut end = range.start;
-        for Mapping { range: owned, .. } in &self.owned {
-            if owned.start <= end && owned.end > end {
-                end = owned.end.min(range.end);
-            }
-        }
-        end
     }
 
     pub(super) fn munmap(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
