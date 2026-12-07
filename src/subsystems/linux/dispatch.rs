@@ -140,10 +140,18 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         48 => faccessat(args),
         56 => openat(args),
         59 => super::fd_events::pipe(args),
-        57 => Ok(FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .close(args[0] as i32)),
+        57 => {
+            let descriptor = FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .unlink(args[0] as i32);
+            // Drop outside FILES: a Binder lease forwards release to its supervisor.
+            Ok(if descriptor.is_some() {
+                0
+            } else {
+                -super::errno::EBADF
+            })
+        }
         64 if !matches!(args[0] as i32, 1 | 2) => {
             let [fd, address, count, ..] = args;
             super::binder_policy::try_write(fd as i32, address as usize, count)

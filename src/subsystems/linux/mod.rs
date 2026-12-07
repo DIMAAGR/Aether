@@ -147,15 +147,40 @@ pub fn admit_binder_context_fixture(
         .attach_binder_domain(domain)
 }
 
+/// Binds one worker to the private context authority owned by its supervisor.
+#[doc(hidden)]
+pub fn admit_binder_remote_fixture(
+    endpoint: std::os::unix::net::UnixStream,
+    principal: BinderFixturePrincipal,
+) -> std::io::Result<()> {
+    let domain = crate::subsystems::android::binder::Domain::remote(endpoint, principal)?;
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .attach_binder_domain(domain)
+}
+
+#[doc(hidden)]
+pub fn supervise_binder_context_fixture(
+    policy: std::os::unix::net::UnixStream,
+    participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
+) -> std::io::Result<()> {
+    crate::subsystems::android::binder::supervise(policy, participants)
+}
+
 /// Installs the manager admission only after its policy authority answers.
 #[doc(hidden)]
 pub fn admit_binder_service_manager_fixture(
     policy: std::os::unix::net::UnixStream,
+    remote: bool,
 ) -> std::io::Result<()> {
-    let domain = crate::subsystems::android::binder::Domain::new(
-        policy,
-        BinderFixturePrincipal::ServiceManager,
-    )?;
+    use crate::subsystems::android::binder::Domain;
+    let identity = BinderFixturePrincipal::ServiceManager;
+    let domain = if remote {
+        Domain::remote(policy, identity)?
+    } else {
+        Domain::new(policy, identity)?
+    };
     domain.require_manager_policy()?;
     FILES
         .lock()

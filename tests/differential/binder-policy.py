@@ -111,12 +111,16 @@ def observe_manager(command, fd, logs):
                         manager.kill()
 
 
-def start_manager(logs):
-    driver = runpy.run_path(str(ROOT / "tests/differential/art-high-heap-bench.py"))["driver"]()
+def prepare_status():
     mount = WORK.parent / "selinux-projection/sys/fs/selinux"
     # Status format v1. The authority uses this enforcing, immutable policy.
     payload = struct.pack("<5I", 1, 0, 1, 0, 1)
     (mount / "status").write_bytes(payload.ljust(16384, b"\0"))
+
+
+def start_manager(logs):
+    driver = runpy.run_path(str(ROOT / "tests/differential/art-high-heap-bench.py"))["driver"]()
+    prepare_status()
     with authority() as (channel, _):
         fd = channel.fileno()
         command = [driver, "linux-launch", "binder-service-manager", str(fd)]

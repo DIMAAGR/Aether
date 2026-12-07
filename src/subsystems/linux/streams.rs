@@ -1,7 +1,10 @@
 //! Escrita nas streams explicitamente herdadas pelo processo convidado.
 
 use crate::subsystems::linux::errno::{EBADF, EFAULT};
-use std::io::{IoSlice, Write};
+use std::{
+    fs::File,
+    io::{IoSlice, Read, Write},
+};
 
 use super::{FILES, Pending, SPACE};
 use crate::platforms::memory::copy;
@@ -100,4 +103,28 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
             _ => Err(Pending("escrita em stream recusada pelo host")),
         },
     }
+}
+
+/// The supervisor's inherited stream follows the native open file description.
+pub(super) fn read_stdin(mut stream: &File, address: usize, size: usize) -> Result<i64, Pending> {
+    let mut bytes = vec![0; size];
+    let count = match stream.read(&mut bytes) {
+        Ok(count) => count,
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(-11),
+        Err(_) => return Err(Pending("leitura da entrada herdada recusada pelo host")),
+    };
+    if count == 0 {
+        return Ok(0);
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, count, true)? {
+        return Ok(-EFAULT);
+    }
+    // SAFETY: SPACE keeps the confirmed writable range valid through the copy.
+    Ok(if unsafe { copy::write(address, &bytes[..count]) } {
+        count as i64
+    } else {
+        -EFAULT
+    })
 }

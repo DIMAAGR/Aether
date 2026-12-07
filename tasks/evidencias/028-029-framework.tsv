@@ -80,3 +80,5 @@ Mesmo ELF no Android, eventos, bootstrap e recusa de gerenciador concorrente	run
 Service Manager original, autorização real do registro manager, contexto e temporizador do Looper	run-20261207-154622.ed9PjYfQ	0	target/differential/aet-029/manager-loop
 Regressão do Binder RPC, bootstrap UAPI e registros com política ativa no Aether	run-20261207-154657.TXX7zlEz	101	target/differential/aet-029/rpc-regression-selinux
 M00 após contexto Binder autorizado, SELinux e Looper, com correção do lint	run-20261207-154800.lT7GFP3g	0	target/differential/correctness.json
+Domínio Binder compartilhado, três workers e dois domínios sobrepostos, revogação normal e abrupta	run-20261207-155452.xCAMr0oX	0	target/differential/aet-029/shared-context-isolated
+M00 após autoridade Binder compartilhada	run-20261207-155434.qn1fNSAt	0	target/differential/correctness.json

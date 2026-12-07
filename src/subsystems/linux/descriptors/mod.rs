@@ -66,7 +66,7 @@ impl AsFd for PollDescriptor {
     }
 }
 
-struct Descriptor {
+pub(super) struct Descriptor {
     content: Content,
     name: Vec<u8>,
     offset: u64,
@@ -689,7 +689,7 @@ impl Descriptors {
         ))
     }
 
-    pub(super) fn close(&mut self, number: i32) -> i64 {
+    pub(super) fn unlink(&mut self, number: i32) -> Option<Descriptor> {
         if self.epoll_count != 0
             && let Ok(Some(target)) = self.pollable(number)
         {
@@ -699,16 +699,19 @@ impl Descriptors {
                 }
             }
         }
-        match self.opened.remove(&number) {
-            Some(Descriptor {
-                content: Content::Epoll(_),
-                ..
-            }) => {
-                self.epoll_count -= 1;
-                0
-            }
-            Some(_) => 0,
-            None => -EBADF,
+        let descriptor = self.opened.remove(&number)?;
+        if matches!(descriptor.content, Content::Epoll(..)) {
+            self.epoll_count -= 1;
+        }
+        Some(descriptor)
+    }
+
+    // Rollback of locally created pipes and sockets.
+    pub(super) fn close(&mut self, number: i32) -> i64 {
+        if self.unlink(number).is_some() {
+            0
+        } else {
+            -EBADF
         }
     }
 
@@ -896,16 +899,18 @@ impl Descriptors {
             Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
                 return Err(super::Pending("read de socket ou pipe fora do perfil"));
             }
-            Content::File(file) => match if file.transferable && offset.is_none() {
-                (&*file.file).read(bytes)
-            } else {
-                file.file.read_at(bytes, at)
-            } {
-                Ok(n) => n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
-                Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => return Ok(-21),
-                Err(_) => return Err(super::Pending("leitura: operação recusada pelo host")),
-            },
+            Content::File(file) => {
+                match if file.transferable && offset.is_none() {
+                    (&*file.file).read(bytes)
+                } else {
+                    file.file.read_at(bytes, at)
+                } {
+                    Ok(n) => n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
+                    Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => return Ok(-21),
+                    Err(_) => return Err(super::Pending("leitura: operação recusada pelo host")),
+                }
+            }
             Content::Proc(_, data) => {
                 let data = data
                     .as_ref()

@@ -75,8 +75,17 @@ static int check_context(const char *expected) {
     if (ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, (void *)0) != -1 || errno != EINVAL) return 21;
     struct flat_binder_object object = {.flags = FLAT_BINDER_FLAG_TXN_SECURITY_CTX};
     int result = ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, &object);
+    if (strcmp(expected, "hold") == 0) {
+        if (result != 0 || getuid() != 1000) return 28;
+        puts("binder-uapi: context=held");
+        fflush(stdout);
+        char command;
+        if (read(STDIN_FILENO, &command, 1) != 1 || close(fd) != 0) return 29;
+        puts("binder-uapi: context=released");
+        return 0;
+    }
     if (strcmp(expected, "allow") == 0) {
-        if (result != 0) return 22;
+        if (result != 0 || getuid() != 1000) return 22;
         int other = check_open();
         if (other < 0) return 23;
         if (ioctl(other, BINDER_SET_CONTEXT_MGR_EXT, &object) != -1 || errno != EBUSY) return 24;
@@ -128,6 +137,13 @@ static int check_events(void) {
 
 int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "events") == 0) return check_events();
+    if (argc == 2 && strcmp(argv[1], "armed") == 0) {
+        puts("binder-uapi: context=waiting");
+        fflush(stdout);
+        char command;
+        if (read(STDIN_FILENO, &command, 1) != 1) return 39;
+        return check_context("allow");
+    }
     if (argc == 2) return check_context(argv[1]);
     if (argc != 1) return 27;
     int fd = check_open();

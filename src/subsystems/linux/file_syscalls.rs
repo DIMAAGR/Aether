@@ -303,6 +303,14 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     if !space.accessible(at as usize, len as usize, true)? {
         return Ok(-EFAULT);
     }
+    if fd as i32 == 0
+        && !positional
+        && let Some(stream) = files.resolve_io(0)
+    {
+        drop(files);
+        drop(space);
+        return super::streams::read_stdin(&stream, at as usize, len as usize);
+    }
     files.materialize(fd as i32, |node| node.render(&mut space))?;
     let mut bytes = vec![0; len as usize];
     files.read(

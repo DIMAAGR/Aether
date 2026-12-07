@@ -1017,6 +1017,9 @@ fn main() -> ExitCode {
     ) {
         return process_entry::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref() == Some("binder-domain") {
+        return m03::broker(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     if std::env::args().nth(1).as_deref() == Some("linux-launch") {
         return m03::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }

@@ -33,6 +33,50 @@ const ART_ENV: &[&str] = &[
     "ANDROID_DATA=/data",
 ];
 
+fn binder_fixture_principal(
+    value: &str,
+) -> Result<aether::linux::BinderFixturePrincipal, Box<dyn std::error::Error>> {
+    match value {
+        "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
+        "servicemanager" => Ok(aether::linux::BinderFixturePrincipal::ServiceManager),
+        _ => Err("identidade Binder não admitida".into()),
+    }
+}
+
+pub(super) fn broker(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [policy, participants @ ..] = args else {
+            return Err("canal da política Binder ausente".into());
+        };
+        let mut descriptors = std::collections::BTreeSet::new();
+        descriptors.insert(policy.parse::<i32>()?);
+        let mut admitted = Vec::new();
+        for participant in participants {
+            let (fd, role) = participant
+                .split_once(':')
+                .ok_or("participante Binder inválido")?;
+            if !descriptors.insert(fd.parse::<i32>()?) {
+                return Err("descritor Binder repetido".into());
+            }
+            admitted.push((
+                inherited_policy_stream(fd)?,
+                binder_fixture_principal(role)?,
+            ));
+        }
+        aether::linux::supervise_binder_context_fixture(
+            inherited_policy_stream(policy)?,
+            admitted,
+        )?;
+        Ok(())
+    };
+    if let Err(error) = run() {
+        eprintln!("erro: domínio Binder: {error}");
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 fn inherited_policy_stream(
     value: &str,
 ) -> Result<std::os::unix::net::UnixStream, Box<dyn std::error::Error>> {
@@ -359,7 +403,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "binder-service-manager" if args.len() <= 1 => {
+        "binder-service-manager" if args.len() <= 2 => {
             let system_snapshot = artifacts.join("art/high-heap-apex/files");
             bionic_resources::publish_snapshot(&system_snapshot)?;
             let system_fs =
@@ -389,11 +433,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(guest_path.as_bytes(), system_fs)?;
                 aether::linux::publish_file_relro(guest_path.as_bytes(), relro)?;
             }
-            if let [fd] = args {
-                aether::linux::admit_binder_service_manager_fixture(inherited_policy_stream(fd)?)?;
-                publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
-            } else {
-                aether::linux::admit_binder_bootstrap_fixture();
+            match args {
+                [fd] => {
+                    aether::linux::admit_binder_service_manager_fixture(
+                        inherited_policy_stream(fd)?,
+                        false,
+                    )?;
+                    publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+                }
+                [flag, fd] if flag == "remote" => {
+                    aether::linux::admit_binder_service_manager_fixture(
+                        inherited_policy_stream(fd)?,
+                        true,
+                    )?;
+                    publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+                }
+                [] => aether::linux::admit_binder_bootstrap_fixture(),
+                _ => return Err("modo de contexto Binder inválido".into()),
             }
             (
                 BINDER_MANAGER_ENTRY,
@@ -412,17 +468,15 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "binder-context" if args.len() == 3 => {
+        "binder-context" | "binder-remote-context" if args.len() == 3 => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
-            let principal = match args[0].as_str() {
-                "shell" => aether::linux::BinderFixturePrincipal::Shell,
-                "servicemanager" => aether::linux::BinderFixturePrincipal::ServiceManager,
-                _ => return Err("identidade Binder não admitida".into()),
-            };
-            aether::linux::admit_binder_context_fixture(
-                inherited_policy_stream(&args[1])?,
-                principal,
-            )?;
+            let principal = binder_fixture_principal(&args[0])?;
+            let stream = inherited_policy_stream(&args[1])?;
+            if profile == "binder-context" {
+                aether::linux::admit_binder_context_fixture(stream, principal)?;
+            } else {
+                aether::linux::admit_binder_remote_fixture(stream, principal)?;
+            }
             binder_rpc_argv = vec![BINDER_UAPI_ENTRY, args[2].as_str()];
             (
                 BINDER_UAPI_ENTRY,

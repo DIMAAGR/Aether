@@ -209,3 +209,12 @@ python3 tests/differential/binder-policy.py --service-manager --observe-loop tar
 ```
 
 A primeira prova passa por `BINDER_SET_CONTEXT_MGR_EXT` com a política ativa, permissões diferentes e revogação. A segunda acompanha o binário original até o primeiro evento do temporizador e preserva os logs brutos no diretório escolhido. O controle exige que o endpoint de propriedades continue ausente. A variante `--events` de `binder-uapi.py` compara os descritores do Looper, e `--context-busy` confere no Android a recusa de registrar outro gerenciador de contexto.
+
+### Contexto Binder compartilhado
+
+Prepare o Service Manager, a projeção SELinux e o avaliador conforme a seção anterior. A prova abre dois domínios concorrentes, com três workers em cada um, e verifica ocupação, revogação por fechamento ou morte abrupta e reaquisição. O emulador pode permanecer desligado.
+
+```sh
+sh tests/fixtures/binder-uapi/build.sh
+python3 tests/differential/binder-domain.py --logs target/differential/aet-029/shared-context
+```
