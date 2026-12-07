@@ -19,6 +19,7 @@ pub(crate) struct Received {
     pub count: usize,
     pub control_truncated: bool,
     pub truncated: bool,
+    pub files: Vec<std::fs::File>,
 }
 
 impl Connected {
@@ -90,7 +91,25 @@ impl Connected {
         }
     }
 
-    pub(crate) fn receive(&self, bytes: &mut [u8], peek: bool) -> io::Result<Received> {
+    pub(crate) fn send_files(&self, bytes: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<usize> {
+        if files.is_empty() {
+            self.send(bytes)
+        } else {
+            super::unix_rights::send(self.as_fd(), bytes, files)
+        }
+    }
+
+    pub(crate) fn receive(
+        &self,
+        bytes: &mut [u8],
+        peek: bool,
+        rights: bool,
+    ) -> io::Result<Received> {
+        let mut control = if rights {
+            super::unix_rights::buffer()
+        } else {
+            Vec::new()
+        };
         let mut vector = libc::iovec {
             iov_base: bytes.as_mut_ptr().cast(),
             iov_len: bytes.len(),
@@ -100,21 +119,31 @@ impl Connected {
             msg_namelen: 0,
             msg_iov: &mut vector,
             msg_iovlen: 1,
-            msg_control: std::ptr::null_mut(),
-            msg_controllen: 0,
+            msg_control: if rights {
+                control.as_mut_ptr().cast()
+            } else {
+                std::ptr::null_mut()
+            },
+            msg_controllen: std::mem::size_of_val(control.as_slice()) as libc::socklen_t,
             msg_flags: 0,
         };
         let flags = libc::MSG_DONTWAIT | if peek { libc::MSG_PEEK } else { 0 };
-        // SAFETY: the message can only write to the given slice. No ancillary FD
-        // buffer is provided, so any sent capabilities stay outside the guest.
+        // SAFETY: the message can only write to the payload slice and owned native control buffer.
         let result = unsafe { libc::recvmsg(self.0.as_raw_fd(), &mut message, flags) };
         if result < 0 {
             return Err(io::Error::last_os_error());
         }
+        let files = if rights {
+            // SAFETY: a successful recvmsg filled the message and ancillary data in control.
+            unsafe { super::unix_rights::received(&message)? }
+        } else {
+            Vec::new()
+        };
         Ok(Received {
             count: result as usize,
             control_truncated: message.msg_flags & libc::MSG_CTRUNC != 0,
             truncated: message.msg_flags & libc::MSG_TRUNC != 0,
+            files,
         })
     }
 }

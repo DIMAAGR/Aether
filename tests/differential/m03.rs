@@ -257,10 +257,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "unix-stream" if args.len() == 1 => {
+        "unix-stream" if args.len() == 2 => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             let stream = std::os::unix::net::UnixStream::connect(&args[0])?;
-            transport_fd = aether::linux::publish_connected_unix_stream(stream)?.to_string();
+            let grant = fs::File::open(&args[1])?;
+            transport_fd =
+                aether::linux::publish_connected_unix_stream_with_files(stream, vec![grant])?
+                    .to_string();
             transport_argv = [UNIX_STREAM_ENTRY, transport_fd.as_str()];
             (
                 UNIX_STREAM_ENTRY,

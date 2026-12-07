@@ -1,9 +1,11 @@
 //! Disponibilidade de famílias de socket no perfil de execução convidado.
 
 use super::{AddressSpace, FILES, Pending, SPACE};
-use crate::platforms::{memory::copy, unix_stream::Connected};
-use crate::subsystems::linux::errno::{EBADF, EFAULT, EINVAL};
-use std::{io, sync::Arc};
+use crate::platforms::memory::copy;
+use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT, EINVAL};
+use std::{io, os::fd::AsFd, sync::Arc};
+mod rights;
+pub(super) use rights::Endpoint;
 
 const AF_UNIX: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
@@ -20,7 +22,7 @@ const MAX_IOVECS: usize = 1024;
 const MSGHDR_SIZE: usize = 56;
 const IOVEC_SIZE: usize = 16;
 
-fn endpoint(fd: i32) -> Result<Arc<Connected>, i64> {
+fn endpoint(fd: i32) -> Result<Arc<Endpoint>, i64> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     files.unix_stream(fd).ok_or_else(|| {
         if files.fcntl(fd, 1) == Ok(-EBADF) {
@@ -85,9 +87,16 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
     if !read_guest(&space, at, &mut header)? {
         return Ok(-EFAULT);
     }
-    if read_u64(&header, 0) != 0 || read_u64(&header, 40) != 0 {
+    if read_u64(&header, 0) != 0 {
         return Err(Pending(
-            "mensagem Unix com endereço ou capacidades auxiliares",
+            "mensagem Unix com endereço fora do perfil conectado",
+        ));
+    }
+    let control_at = read_u64(&header, 32) as usize;
+    let control_len = read_u64(&header, 40) as usize;
+    if receiving && flags & MSG_PEEK != 0 && control_len != 0 {
+        return Err(Pending(
+            "MSG_PEEK com capacidades auxiliares fora do perfil",
         ));
     }
     if receiving && !space.accessible(at, MSGHDR_SIZE, true)? {
@@ -123,9 +132,41 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
             }
             offset += len;
         }
+        let mut resources = Vec::new();
+        if control_len != 0 {
+            if control_len > rights::MAX_CONTROL || total == 0 {
+                return Ok(-EINVAL);
+            }
+            let mut control = vec![0; control_len];
+            if !read_guest(&space, control_at, &mut control)? {
+                return Ok(-EFAULT);
+            }
+            let Some(fds) = rights::decode(&control) else {
+                return Ok(-EINVAL);
+            };
+            let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            for fd in fds {
+                let Some(file) = files.transferable_file(fd) else {
+                    return Ok(if files.fcntl(fd, 1) == Ok(-EBADF) {
+                        -EBADF
+                    } else {
+                        -EACCES
+                    });
+                };
+                if !stream
+                    .authorizes(&file)
+                    .map_err(|_| Pending("identidade do descritor indisponível"))?
+                {
+                    return Ok(-EACCES);
+                }
+                resources.push(file);
+            }
+        }
         drop(space);
+        let handles: Vec<_> = resources.iter().map(|file| file.as_fd()).collect();
         return stream
-            .send(&payload)
+            .connected
+            .send_files(&payload, &handles)
             .map(|n| n as i64)
             .or_else(transport_error);
     }
@@ -134,7 +175,15 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
             return Ok(-EFAULT);
         }
     }
-    let received = match stream.receive(&mut payload, flags & MSG_PEEK != 0) {
+    let capacity = control_len.min(rights::MAX_CONTROL);
+    if capacity != 0 && !space.accessible(control_at, capacity, true)? {
+        return Ok(-EFAULT);
+    }
+    let slots = capacity.saturating_sub(rights::HEADER) / 4;
+    let received = match stream
+        .connected
+        .receive(&mut payload, flags & MSG_PEEK != 0, slots > 0)
+    {
         Ok(received) => received,
         Err(error) => return transport_error(error),
     };
@@ -146,13 +195,41 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
         }
         offset += len;
     }
-    let flags =
-        (u32::from(received.control_truncated) * 0x08) | (u32::from(received.truncated) * 0x20);
-    // The data-only profile returns no source address or control buffer.
-    if !write_guest(&space, at + 8, &0u32.to_le_bytes())?
-        || !write_guest(&space, at + 48, &flags.to_le_bytes())?
-    {
-        return Ok(-EFAULT);
+    let mut truncated = received.control_truncated;
+    let mut authorized = Vec::new();
+    for file in received.files {
+        if authorized.len() < slots
+            && stream
+                .authorizes(&file)
+                .map_err(|_| Pending("identidade do descritor indisponível"))?
+        {
+            authorized.push(file);
+        } else {
+            truncated = true;
+        }
+    }
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let fds = match files.publish_transferred(authorized, flags & MSG_CMSG_CLOEXEC != 0) {
+        Some(fds) => fds,
+        None => {
+            truncated = true;
+            Vec::new()
+        }
+    };
+    let control = rights::encode(&fds, capacity);
+    let flags = (u32::from(truncated) * 0x08) | (u32::from(received.truncated) * 0x20);
+    // Roll back the guest descriptor table even if guest copyout fails.
+    let output = (|| -> Result<bool, Pending> {
+        Ok(write_guest(&space, at + 8, &0u32.to_le_bytes())?
+            && write_guest(&space, at + 40, &(control.len() as u64).to_le_bytes())?
+            && write_guest(&space, at + 48, &flags.to_le_bytes())?
+            && write_guest(&space, control_at, &control)?)
+    })();
+    if output != Ok(true) {
+        for fd in fds {
+            files.close(fd);
+        }
+        return output.map(|_| -EFAULT);
     }
     Ok(received.count as i64)
 }
@@ -175,7 +252,10 @@ pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-EFAULT);
     }
     let mut payload = vec![0; len as usize];
-    let result = match stream.receive(&mut payload, flags & MSG_PEEK != 0) {
+    let result = match stream
+        .connected
+        .receive(&mut payload, flags & MSG_PEEK != 0, false)
+    {
         Ok(result) => result,
         Err(error) => return transport_error(error),
     };

@@ -55,6 +55,7 @@ impl Descriptors {
             FileResource {
                 file: Arc::new(file),
                 owner,
+                transferable: false,
             },
         );
         Ok(())

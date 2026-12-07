@@ -132,7 +132,18 @@ pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Resul
 pub fn publish_connected_unix_stream(
     stream: std::os::unix::net::UnixStream,
 ) -> std::io::Result<i32> {
+    publish_connected_unix_stream_with_files(stream, Vec::new())
+}
+
+/// Transfers a connection and pins the authorized read-only regular file identities.
+/// The trusted caller must authenticate the peer and supply only session capabilities.
+#[doc(hidden)]
+pub fn publish_connected_unix_stream_with_files(
+    stream: std::os::unix::net::UnixStream,
+    files: Vec<std::fs::File>,
+) -> std::io::Result<i32> {
     let stream = crate::platforms::unix_stream::Connected::new(stream)?;
+    let stream = sockets::Endpoint::new(stream, files)?;
     FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())

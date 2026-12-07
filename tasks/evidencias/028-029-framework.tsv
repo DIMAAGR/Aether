@@ -39,3 +39,5 @@ ELF c8a359fe… com espera sem prazo, timeout, POLLNVAL, dados e cancelamento eq
 Encerramento do emulador após a comparação de cancelamento	run-20261207-133035.OTYBW5Dx	0	—
 Repetição host-only com o recorte final de pontas de leitura de pipe	run-20261207-133121.0glm6gGW	0	target/differential/aet-029/unix-cancel-host-final
 M00 após espera cancelável, 139 casos Rust e 30 testes da receita ART	run-20261207-133121.vxfde2XQ	0	target/differential/correctness.json
+SCM_RIGHTS, offset compartilhado no Android e Aether e rejeição de arquivo sem concessão no Aether	run-20261207-133812.HXnokRB4	0	target/differential/aet-029/unix-rights-1
+M00 após habilitar SCM_RIGHTS no recorte autorizado	run-20261207-134001.JXJmNDi2	0	target/differential/correctness.json

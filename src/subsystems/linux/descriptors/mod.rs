@@ -1,10 +1,11 @@
 //! Descritores convidados do perfil de arquivos regulares somente leitura.
-use crate::platforms::unix_stream::Connected;
+use super::sockets::Endpoint;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod exports;
 
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
@@ -21,17 +22,18 @@ const O_DIRECTORY: u32 = 0o40000;
 pub(super) struct FileResource {
     pub(super) file: Arc<File>,
     pub(super) owner: Option<(u32, u32)>,
+    transferable: bool,
 }
 
 enum Content {
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
-    UnixStream(Arc<Connected>),
+    UnixStream(Arc<Endpoint>),
     Pipe(Arc<OwnedFd>),
 }
 
 pub(super) enum PollDescriptor {
-    UnixStream(Arc<Connected>),
+    UnixStream(Arc<Endpoint>),
     Pipe(Arc<OwnedFd>),
 }
 
@@ -100,6 +102,7 @@ impl Descriptors {
                     content: Content::File(FileResource {
                         file: Arc::new(stream.file),
                         owner: None,
+                        transferable: false,
                     }),
                     name: format!("/dev/fd/{fd}").into_bytes(),
                     offset: 0,
@@ -194,7 +197,7 @@ impl Descriptors {
         Some(number)
     }
 
-    pub(super) fn publish_unix_stream(&mut self, stream: Connected) -> std::io::Result<i32> {
+    pub(super) fn publish_unix_stream(&mut self, stream: Endpoint) -> std::io::Result<i32> {
         let number = self
             .next_fd()
             .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))?;
@@ -211,11 +214,49 @@ impl Descriptors {
         Ok(number)
     }
 
-    pub(super) fn unix_stream(&self, number: i32) -> Option<Arc<Connected>> {
+    pub(super) fn unix_stream(&self, number: i32) -> Option<Arc<Endpoint>> {
         match &self.opened.get(&number)?.content {
             Content::UnixStream(stream) => Some(Arc::clone(stream)),
             _ => None,
         }
+    }
+
+    pub(super) fn transferable_file(&self, number: i32) -> Option<Arc<File>> {
+        self.resource(number)
+            .filter(|file| file.transferable)
+            .map(|file| Arc::clone(&file.file))
+    }
+
+    pub(super) fn publish_transferred(
+        &mut self,
+        files: Vec<File>,
+        cloexec: bool,
+    ) -> Option<Vec<i32>> {
+        let mut result = Vec::with_capacity(files.len());
+        for file in files {
+            let Some(fd) = self.next_fd() else {
+                for fd in result {
+                    self.close(fd);
+                }
+                return None;
+            };
+            self.opened.insert(
+                fd,
+                Descriptor {
+                    content: Content::File(FileResource {
+                        file: Arc::new(file),
+                        owner: None,
+                        transferable: true,
+                    }),
+                    name: format!("fd:[{fd}]").into_bytes(),
+                    offset: 0,
+                    cloexec,
+                    status_flags: O_LARGEFILE,
+                },
+            );
+            result.push(fd);
+        }
+        Some(result)
     }
 
     pub(super) fn publish_pipe(
@@ -375,7 +416,13 @@ impl Descriptors {
             }
         };
         // Linux escreve a diferença no tipo int, inclusive quando f_pos > i_size.
-        Ok(Ok(size.wrapping_sub(entry.offset) as i32))
+        let offset = match &entry.content {
+            Content::File(file) if file.transferable => (&*file.file)
+                .stream_position()
+                .map_err(|_| super::Pending("posição do descritor transferido indisponível"))?,
+            _ => entry.offset,
+        };
+        Ok(Ok(size.wrapping_sub(offset) as i32))
     }
 
     pub(super) fn seek(
@@ -391,6 +438,21 @@ impl Descriptors {
         else {
             return Ok(-EBADF);
         };
+        if let Content::File(file) = &entry.content
+            && file.transferable
+        {
+            let origin = match how {
+                0 if offset >= 0 => SeekFrom::Start(offset as u64),
+                1 => SeekFrom::Current(offset),
+                2 => SeekFrom::End(offset),
+                _ => return Ok(-22),
+            };
+            return match (&*file.file).seek(origin) {
+                Ok(at) => Ok(at as i64),
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => Ok(-22),
+                Err(_) => Err(super::Pending("lseek de descritor transferido recusado")),
+            };
+        }
         let end = match &entry.content {
             Content::UnixStream(..) | Content::Pipe(..) => return Ok(-29), // ESPIPE
             Content::File(file) => {
@@ -453,7 +515,11 @@ impl Descriptors {
             Content::UnixStream(..) | Content::Pipe(..) => {
                 return Err(super::Pending("read de socket ou pipe fora do perfil"));
             }
-            Content::File(file) => match file.file.read_at(bytes, at) {
+            Content::File(file) => match if file.transferable && offset.is_none() {
+                (&*file.file).read(bytes)
+            } else {
+                file.file.read_at(bytes, at)
+            } {
                 Ok(n) => n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
                 Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => return Ok(-21),

@@ -2,7 +2,9 @@
 """Exercise the Linux socket ABI over one host-admitted connection."""
 
 import argparse
+import array
 import hashlib
+import os
 from pathlib import Path
 import runpy
 import socket
@@ -13,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
 GUEST = "/data/local/tmp/aether-diff/unix-stream-probe"
 PROBE = ROOT / "target/differential/aet-029/unix-stream-probe"
-ORACLE = b"unix-stream: data=matched peek=preserved faults=matched close=eof+epipe timeout=ok cancel=hup"
+ORACLE = b"unix-stream: data=matched peek=preserved faults=matched close=eof+epipe timeout=ok cancel=hup rights=shared-offset"
+DENIED = b"unix-stream: ungranted-right=truncated"
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
 
 
@@ -51,10 +54,14 @@ def aether(logs, digest):
             socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener, \
             stdout.open("wb") as out, stderr.open("wb") as err:
         endpoint = str(Path(temporary) / "socket")
+        grant = Path(temporary) / "grant"
+        other = Path(temporary) / "ungranted"
+        grant.write_bytes(b"abc")
+        other.write_bytes(b"xyz")
         listener.bind(endpoint)
         listener.listen(1)
         listener.settimeout(10)
-        with subprocess.Popen([driver, "linux-launch", "unix-stream", endpoint],
+        with subprocess.Popen([driver, "linux-launch", "unix-stream", endpoint, grant],
                               cwd=ROOT, stdout=out, stderr=err) as worker:
             try:
                 connection, _ = listener.accept()
@@ -69,12 +76,30 @@ def aether(logs, digest):
                         request.extend(chunk)
                     assert request == b"request"
                     connection.sendall(b"response")
+                    with grant.open("rb", buffering=0) as resource:
+                        resource.seek(1)
+                        assert connection.sendmsg([b"f"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                                              array.array("i", [resource.fileno()]))]) == 1
+                        byte, controls, flags, _ = connection.recvmsg(1, socket.CMSG_SPACE(array.array("i").itemsize))
+                        returned = []
+                        try:
+                            for level, kind, data in controls:
+                                if (level, kind) == (socket.SOL_SOCKET, socket.SCM_RIGHTS):
+                                    returned.extend(array.array("i", data))
+                            assert byte == b"r" and len(returned) == 1 and not (flags & socket.MSG_CTRUNC)
+                            assert os.read(returned[0], 1) == b"c" and resource.tell() == 3
+                        finally:
+                            for fd in returned:
+                                os.close(fd)
+                    with other.open("rb") as resource:
+                        assert connection.sendmsg([b"x"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                                              array.array("i", [resource.fileno()]))]) == 1
                 status = worker.wait(timeout=8)
             finally:
                 if worker.poll() is None:
                     worker.kill()
                 (logs / "aether.status").write_text(f"{worker.wait()}\n")
-    assert status == 0 and ORACLE in stdout.read_bytes().splitlines()
+    assert status == 0 and ORACLE in stdout.read_bytes().splitlines() and DENIED in stdout.read_bytes().splitlines()
     assert f"sha256: {digest}".encode() in stdout.read_bytes().splitlines()
     assert b"linux: exit_group=0\n" in stderr.read_bytes()
     print("Aether: matched; native peer PID checked", flush=True)
