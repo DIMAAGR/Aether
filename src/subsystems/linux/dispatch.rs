@@ -1,0 +1,183 @@
+use super::clock::{clock_gettime, gettimeofday};
+use super::file_syscalls::{
+    available, faccessat, fstat, fstatat, fstatfs, openat, read, readlinkat, statfs,
+};
+use super::{
+    AddressSpace, FILES, GETPID, GETTID, GUEST_UID, MMAP, MPROTECT, MREMAP, MUNMAP, PRCTL, Pending,
+    SET_TID_ADDRESS, SPACE, runtime, signals, sockets, streams, threads,
+};
+use crate::platforms::{memory::copy, process};
+
+fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
+    let [at, len, flags, ..] = args;
+    if flags & !7 != 0 || flags & 6 == 6 {
+        return Ok(-22);
+    }
+    if flags & !1 != 0 || len > 256 {
+        return Err(Pending("getrandom fora do perfil"));
+    }
+    if len == 0 {
+        return Ok(0);
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let at = at as usize;
+    let mut bytes = [0u8; 256];
+    let bytes = &mut bytes[..len as usize];
+    if !space.accessible(at, bytes.len(), true)? {
+        return Ok(-14);
+    }
+    process::entropy(bytes).map_err(|_| Pending("entropia do host indisponível"))?;
+    // SAFETY: faixa RW do convidado, mantida pelo lock durante a cópia.
+    if !unsafe { copy::write(at, bytes) } {
+        return Ok(-14);
+    }
+    Ok(len as i64)
+}
+
+fn scheduler(tid: i32) -> Result<i64, Pending> {
+    if tid < 0 {
+        return Ok(-22);
+    }
+    if tid != 0 && i64::from(tid) != threads::tid()? {
+        return Err(Pending("sched_getscheduler para outra thread"));
+    }
+    Ok(
+        match process::scheduling().map_err(|_| Pending("classe de escalonamento indisponível"))? {
+            process::Scheduling::Other => 0,
+            process::Scheduling::Fifo => 1,
+            process::Scheduling::RoundRobin => 2,
+        },
+    )
+}
+
+fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
+    let [tid, size, address, ..] = args;
+    if tid as i32 != 0 && i64::from(tid as i32) != threads::tid()? {
+        return Err(Pending("afinidade de outra thread fora do perfil"));
+    }
+    let cpus = std::thread::available_parallelism()
+        .map_err(|_| Pending("CPUs do hospedeiro indisponíveis"))?
+        .get();
+    let length = cpus.div_ceil(64) * 8;
+    if size < length as u64 || size % 8 != 0 {
+        return Ok(-22);
+    }
+    let address = address as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, length, true)? {
+        return Ok(-14);
+    }
+    let mut mask = vec![0; length];
+    for cpu in 0..cpus {
+        mask[cpu / 8] |= 1 << (cpu % 8);
+    }
+    // SAFETY: buffer RW do convidado, protegido pelo lock.
+    Ok(if unsafe { copy::write(address, &mask) } {
+        length as i64
+    } else {
+        -14
+    })
+}
+
+/// Executa a syscall Linux `number` com os argumentos x0..x5 e devolve o valor
+/// de x0 visto pelo convidado: resultado ou `-errno`.
+pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
+    let memory = |op: fn(&mut AddressSpace, [u64; 6]) -> Result<i64, Pending>| {
+        let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        op(&mut space, args)
+    };
+    match number {
+        SET_TID_ADDRESS => threads::set_tid_address(args[0] as usize),
+        GETPID => Ok(i64::from(process::pid())),
+        GETTID => threads::tid(),
+        29 if args[1] == 0x541b => available(args[0] as i32, args[2] as usize), // FIONREAD
+        17 => runtime::getcwd(args[0] as usize, args[1]),
+        98 => threads::futex(args),
+        113 => clock_gettime(args),
+        131 => signals::tgkill(args),
+        132 => signals::sigaltstack(args),
+        134 => signals::sigaction(args),
+        135 => signals::sigprocmask(args),
+        137 => signals::sigtimedwait(args),
+        141 if args[0] == 0 && (args[1] == 0 || args[1] as i64 == threads::tid()?) => {
+            let nice = process::process_nice()
+                .map_err(|_| Pending("prioridade do worker indisponível"))?;
+            Ok(i64::from(20 - nice.clamp(-20, 19)))
+        }
+        140 if args[0] == 0 && (args[1] == 0 || args[1] as i64 == threads::tid()?) => {
+            // Darwin nice tem escopo de processo. Não mudamos a prioridade das
+            // outras threads para atender ao pedido Linux de uma única thread.
+            Ok(-13)
+        }
+
+        120 => scheduler(args[0] as i32),
+        123 => affinity(args),
+        124 => {
+            std::thread::yield_now();
+            Ok(0)
+        }
+        278 => getrandom(args),
+        25 => {
+            let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let fd = args[0] as i32;
+            let cmd = args[1] as u32;
+            if cmd == 2 {
+                Ok(files.set_fd_flags(fd, args[2]))
+            } else {
+                files.fcntl(fd, cmd)
+            }
+        }
+        44 => fstatfs(args[0] as i32, args[1] as usize),
+        43 => statfs(args[0] as usize, args[1] as usize),
+        48 => faccessat(args),
+        56 => openat(args),
+        57 => Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .close(args[0] as i32)),
+        64 | 66 => streams::write(args, number == 66),
+        62 => FILES.lock().unwrap_or_else(|e| e.into_inner()).seek(
+            args[0] as i32,
+            args[1] as i64,
+            args[2] as u32,
+        ),
+        63 | 67 => read(args, number == 67),
+        78 => readlinkat(args),
+        79 => fstatat(args),
+        80 => fstat(args[0] as i32, args[1] as usize),
+        MMAP => {
+            let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+            space.map(args, |fd| {
+                FILES
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .mapping_file(fd)
+            })
+        }
+        MPROTECT => memory(AddressSpace::mprotect),
+        MUNMAP => memory(AddressSpace::munmap),
+        MREMAP => memory(AddressSpace::mremap),
+        233 => memory(AddressSpace::madvise),
+        227 => memory(AddressSpace::msync_probe),
+        // PR_GET_DUMPABLE: o perfil de prova não executa imagens set-ID.
+        // Esta é a disposição Linux inicial, independente de core dumps Darwin.
+        PRCTL if args[0] == 3 => Ok(1),
+        // Nenhum PR_SET_NO_NEW_PRIVS foi aplicado nesta sessão descartável.
+        // O perfil limita a execução pelo Gate In e não implementa execve.
+        PRCTL if args[0] == 39 => Ok(0),
+        PRCTL if matches!(args[0], 15 | 16) => runtime::thread_name(args),
+        PRCTL if args[0] == 54 => Ok(-22), // PAC do Linux não é disponibilizado ao convidado.
+        PRCTL if args[0] == 56 => Ok(0),   // Tagged addresses estão desativados.
+        160 => runtime::uname(args[0] as usize),
+        163 => runtime::getrlimit(args[0], args[1] as usize),
+        282 => Ok(-38), // O backend não fornece userfaultfd.
+        // O perfil não aceita endereços etiquetados cruzando a fronteira.
+        PRCTL if args[0] == 55 => Ok(-22),
+        169 => gettimeofday(args),
+        174 => Ok(i64::from(GUEST_UID)), // Credencial virtual do perfil shell Android de referência.
+        198 => sockets::create(args),
+        209 => sockets::get_option(args),
+        PRCTL => memory(AddressSpace::name),
+        _ => Err(Pending("syscall fora do contrato")),
+    }
+}

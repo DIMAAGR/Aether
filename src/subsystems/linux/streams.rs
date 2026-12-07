@@ -2,7 +2,8 @@
 
 use std::io::{IoSlice, Write};
 
-use super::{FILES, Pending, SPACE, copy};
+use super::{FILES, Pending, SPACE};
+use crate::platforms::memory::copy;
 
 const MAX_IOVECS: u64 = 1024;
 const MAX_WRITE_SIZE: usize = 1024 * 1024;

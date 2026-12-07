@@ -1,0 +1,61 @@
+use super::{Pending, SPACE};
+use crate::platforms::{memory::copy, process};
+
+pub(super) fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
+    let [clock, address, ..] = args;
+    let source = match clock {
+        0 => process::Clock::Realtime,
+        1 | 6 => process::Clock::Monotonic,
+        2 => process::Clock::ProcessCpuTime,
+        3 => process::Clock::ThreadCpuTime,
+        7 => process::Clock::BootTime,
+        _ => return Err(Pending("clock_gettime fora dos relógios do perfil")),
+    };
+    let address = address as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, 16, true)? {
+        return Ok(-14);
+    }
+    let (seconds, nanos) =
+        process::clock_time(source).map_err(|_| Pending("relógio Darwin indisponível"))?;
+    let nanos = if clock == 6 {
+        nanos / 1_000_000 * 1_000_000
+    } else {
+        nanos
+    };
+    let mut data = [0; 16];
+    data[..8].copy_from_slice(&seconds.to_le_bytes());
+    data[8..].copy_from_slice(&nanos.to_le_bytes());
+    // SAFETY: o intervalo de saída é válido e gravável sob o lock.
+    Ok(if unsafe { copy::write(address, &data) } {
+        0
+    } else {
+        -14
+    })
+}
+
+pub(super) fn gettimeofday(args: [u64; 6]) -> Result<i64, Pending> {
+    let [address, timezone, ..] = args;
+    if timezone != 0 {
+        return Err(Pending("gettimeofday com timezone fora do perfil"));
+    }
+    if address == 0 {
+        return Ok(0);
+    }
+    let address = address as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, 16, true)? {
+        return Ok(-14);
+    }
+    let (seconds, nanos) = process::clock_time(process::Clock::Realtime)
+        .map_err(|_| Pending("relógio de tempo real Darwin indisponível"))?;
+    let mut data = [0; 16];
+    data[..8].copy_from_slice(&seconds.to_le_bytes());
+    data[8..].copy_from_slice(&(nanos / 1000).to_le_bytes());
+    // SAFETY: a faixa de saída permanece gravável no espaço convidado sob o lock.
+    Ok(if unsafe { copy::write(address, &data) } {
+        0
+    } else {
+        -14
+    })
+}

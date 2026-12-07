@@ -1,0 +1,272 @@
+use super::{FILES, PAGE_SIZE, Pending, SPACE, procfs};
+use crate::platforms::memory::copy;
+
+fn with_path(
+    at: usize,
+    dir: i32,
+    use_path: impl FnOnce(&[u8]) -> Result<i64, Pending>,
+) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut name = Vec::new();
+    // PATH_MAX do Linux. Cada bloco fica em uma única página e a leitura
+    // termina no primeiro NUL, inclusive no último byte de uma página.
+    while name.len() < 4096 {
+        let Some(next) = at.checked_add(name.len()) else {
+            return Ok(-14);
+        };
+        let len = (PAGE_SIZE - next % PAGE_SIZE).min(4096 - name.len());
+        let mut block = [0u8; 4096];
+        let block = &mut block[..len];
+        if !space.accessible(next, len, false)? || !copy::read(next, block) {
+            return Ok(-14);
+        }
+        if let Some(n) = block.iter().position(|&b| b == 0) {
+            name.extend_from_slice(&block[..n]);
+            if !name.is_empty() && name.first() != Some(&b'/') && dir != -100 {
+                return Err(Pending(
+                    "caminho relativo a descritor de diretório fora do perfil",
+                ));
+            }
+            drop(space);
+            return use_path(&name);
+        }
+        name.extend_from_slice(block);
+    }
+    Ok(-36)
+}
+
+pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        match procfs::Node::at(name) {
+            Some(node) => files.open_proc(node, args[2] as u32),
+            None => files.open(name, args[2] as u32),
+        }
+    })
+}
+
+pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
+    let mode = args[2] as u32;
+    if mode & !7 != 0 {
+        return Ok(-22);
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        // O dispositivo virtual corresponde ao gerador que atende getrandom.
+        let exists = name == b"/dev/urandom"
+            || procfs::Node::at(name).is_some()
+            || FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .has_path(name);
+        if !exists {
+            return Ok(-2);
+        }
+        Ok(if mode & 3 == 0 { 0 } else { -13 })
+    })
+}
+
+pub(super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(node) = files.proc_node(fd) {
+        drop(files);
+        return write_stat_bytes(&node.metadata(), address);
+    }
+    let file = files.resolve(fd);
+    drop(files);
+    let Some(file) = file else { return Ok(-9) };
+    write_stat(&file, address)
+}
+
+pub(super) fn fstatfs(fd: i32, address: usize) -> Result<i64, Pending> {
+    let info = FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .filesystem(fd)?;
+    let Some(info) = info else { return Ok(-9) };
+    write_filesystem(address, &info)
+}
+
+pub(super) fn statfs(path: usize, address: usize) -> Result<i64, Pending> {
+    with_path(path, -100, |name| {
+        let info = FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .filesystem_by_path(name)?;
+        let Some(info) = info else { return Ok(-2) };
+        write_filesystem(address, &info)
+    })
+}
+
+fn write_filesystem(address: usize, info: &[u8; 120]) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, info.len(), true)? {
+        return Ok(-14);
+    }
+    // SAFETY: buffer do convidado validado e mantido pelo lock.
+    Ok(if unsafe { copy::write(address, info) } {
+        0
+    } else {
+        -14
+    })
+}
+
+pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
+    let flags = args[3] as u32;
+    if flags & !(0x100 | 0x1000) != 0 {
+        return Ok(-22);
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        if name.is_empty() && flags & 0x1000 != 0 {
+            return fstat(args[0] as i32, args[2] as usize);
+        }
+        if let Some(node) = procfs::Node::at(name) {
+            return write_stat_bytes(&node.metadata(), args[2] as usize);
+        }
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if flags & 0x100 != 0 && files.link(name).is_some() {
+            return Err(Pending("metadados do próprio link fora do perfil"));
+        }
+        let file = files.by_path(name);
+        drop(files);
+        let Some(file) = file else { return Ok(-2) };
+        write_stat(&file, args[2] as usize)
+    })
+}
+
+pub(super) fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
+    let len = args[3] as i32;
+    if len <= 0 {
+        return Ok(-22);
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(link) = files.link(name) else {
+            return Ok(
+                if files.has_path(name) || procfs::Node::at(name).is_some() {
+                    -22
+                } else {
+                    -2
+                },
+            );
+        };
+        let link = link[..link.len().min(len as usize)].to_vec();
+        drop(files);
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(args[2] as usize, link.len(), true)? {
+            return Ok(-14);
+        }
+        // SAFETY: buffer de dados RW publicado, mantido pelo lock durante a cópia.
+        Ok(if unsafe { copy::write(args[2] as usize, &link) } {
+            link.len() as i64
+        } else {
+            -14
+        })
+    })
+}
+
+fn write_stat(file: &std::fs::File, address: usize) -> Result<i64, Pending> {
+    use std::os::unix::fs::MetadataExt;
+    let stat = file
+        .metadata()
+        .map_err(|_| Pending("metadados do arquivo indisponíveis"))?;
+    let mut result = [0u8; 128];
+    // ABI asm-generic stat de 64 bits. Campos e padding são serializados
+    // explicitamente. A identidade vem do mesmo arquivo aberto usado em mmap.
+    for (offset, value) in [
+        (0, stat.dev()),
+        (8, stat.ino()),
+        (32, stat.rdev()),
+        (48, stat.size()),
+        (64, stat.blocks()),
+        (72, stat.atime() as u64),
+        (80, stat.atime_nsec() as u64),
+        (88, stat.mtime() as u64),
+        (96, stat.mtime_nsec() as u64),
+        (104, stat.ctime() as u64),
+        (112, stat.ctime_nsec() as u64),
+    ] {
+        result[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    for (offset, value) in [
+        (
+            16,
+            if stat.is_dir() {
+                0o40555u32
+            } else {
+                0o100444u32
+            },
+        ),
+        (20, stat.nlink() as u32),
+        (24, stat.uid()),
+        (28, stat.gid()),
+        (56, stat.blksize() as u32),
+    ] {
+        result[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    write_stat_bytes(&result, address)
+}
+
+fn write_stat_bytes(result: &[u8; 128], address: usize) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, result.len(), true)? {
+        return Ok(-14);
+    }
+    // SAFETY: o destino é uma faixa RW do convidado e permanece mapeado
+    // sob o lock até a conclusão da cópia Mach.
+    Ok(if unsafe { copy::write(address, result) } {
+        0
+    } else {
+        -14
+    })
+}
+
+pub(super) fn available(fd: i32, address: usize) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let value = match files.available(fd)? {
+        Ok(value) => value.to_le_bytes(),
+        Err(errno) => return Ok(errno),
+    };
+    if !space.accessible(address, value.len(), true)? {
+        return Ok(-14);
+    }
+    // SAFETY: escrita na faixa RW de quatro bytes enquanto SPACE mantém a posse.
+    Ok(if unsafe { copy::write(address, &value) } {
+        0
+    } else {
+        -14
+    })
+}
+
+pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
+    let [fd, at, len, offset, ..] = args;
+    if positional && (offset as i64) < 0 {
+        return Ok(-22);
+    }
+    if len > 1024 * 1024 {
+        return Err(Pending("leitura acima do limite do perfil"));
+    }
+    let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if !files.readable(fd as i32) {
+        return Ok(-9);
+    }
+    if len == 0 {
+        return Ok(0);
+    }
+    if !space.accessible(at as usize, len as usize, true)? {
+        return Ok(-14);
+    }
+    files.materialize(fd as i32, |node| node.render(&mut space))?;
+    let mut bytes = vec![0; len as usize];
+    files.read(
+        fd as i32,
+        &mut bytes,
+        positional.then_some(offset),
+        |bytes| {
+            // SAFETY: somente páginas RW publicadas para dados do convidado.
+            // O lock impede desmapeamento durante a cópia.
+            unsafe { copy::write(at as usize, bytes) }
+        },
+    )
+}
