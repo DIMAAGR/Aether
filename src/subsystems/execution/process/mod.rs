@@ -161,6 +161,140 @@ pub unsafe fn launch_worker(
     }
 }
 
+/// Forma de carregar o intérprete depois da seleção do perfil.
+enum InterpreterLoad {
+    Original,
+    Tls,
+    Linux(Strategy),
+}
+
+/// As reservas permanecem vivas até a volta cooperativa ou o término do filho.
+/// Em falha, a ordem dos campos preserva a ordem inversa de aquisição.
+struct PreparedProcess {
+    stack: crate::platforms::memory::Reservation,
+    interpreter: LoadedImage,
+    pie: LoadedImage,
+    sp: usize,
+    entry: usize,
+}
+
+impl PreparedProcess {
+    fn load(
+        main: &ProcessImage<'_>,
+        interp: &ProcessImage<'_>,
+        invocation: &Invocation<'_>,
+        cooperative: bool,
+        is_art: bool,
+        mode: InterpreterLoad,
+        out: &mut impl Write,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let app = if is_art {
+            let tail = main
+                .segments
+                .last()
+                .expect("PT_LOAD admitido")
+                .page_range()
+                .1 as usize;
+            let code = crate::platforms::thread_pointer::prepare_dalvikvm(main.bytes, tail)?;
+            writeln!(
+                out,
+                "processo: {} acessos TLS de dalvikvm64 adaptados na carga",
+                code.sites
+            )?;
+            LoadedImage::map_segments_with_code(&main.segments, &code.file, &code.stubs)?
+        } else {
+            LoadedImage::map_segments(&main.segments, main.bytes)?
+        };
+        let load_start = std::time::Instant::now();
+        let ld = if matches!(mode, InterpreterLoad::Original) {
+            LoadedImage::map_segments(&interp.segments, interp.bytes)?
+        } else {
+            let tail = interp
+                .segments
+                .last()
+                .expect("PT_LOAD admitido")
+                .page_range()
+                .1 as usize;
+            let mut code = if let InterpreterLoad::Linux(tls) = mode {
+                crate::platforms::thread_pointer::prepare_with(tls, interp.bytes, tail)?
+            } else {
+                crate::platforms::thread_pointer::prepare(interp.bytes, tail)?
+            };
+            if matches!(mode, InterpreterLoad::Linux(_)) {
+                crate::platforms::thread_pointer::add_linux_gates(interp.bytes, &mut code, tail)?;
+            }
+            writeln!(
+                out,
+                "processo: {} acessos TLS adaptados na carga",
+                code.sites
+            )?;
+            LoadedImage::map_segments_with_code(&interp.segments, &code.file, &code.stubs)?
+        };
+        if !cooperative {
+            writeln!(
+                out,
+                "medição: carga do intérprete ns {}",
+                load_start.elapsed().as_nanos()
+            )?;
+        }
+        let (stack, sp) =
+            initial_stack::build(main, app.base(), ld.base(), invocation, cooperative)?;
+        for (label, regions) in [
+            ("PIE", app.regions()?),
+            ("intérprete", ld.regions()?),
+            ("pilha", stack.regions()?),
+        ] {
+            if label == "pilha" {
+                let page = PAGE_SIZE as usize;
+                // A pilha nunca é MAP_JIT, então a efetiva coincide com a crua.
+                let layout: Vec<_> = regions
+                    .iter()
+                    .map(|r| (r.range.clone(), r.effective_protection().to_string()))
+                    .collect();
+                if layout
+                    != [
+                        (0..page, "---".into()),
+                        (page..(1 + invocation.stack_pages) * page, "rw-".into()),
+                        (
+                            (1 + invocation.stack_pages) * page
+                                ..(2 + invocation.stack_pages) * page,
+                            "---".into(),
+                        ),
+                    ]
+                {
+                    return Err("pilha ou guardas com proteção inesperada".into());
+                }
+            }
+            // O PIE e o intérprete podem ter código em MAP_JIT (kernel rwx): a
+            // verificação é sobre a proteção efetiva por thread.
+            if regions.is_empty()
+                || regions.iter().any(|r| {
+                    let effective = r.effective_protection();
+                    effective.violates_wx() || (label == "pilha" && effective.execute)
+                })
+            {
+                return Err("proteções do processo incompatíveis".into());
+            }
+            writeln!(out, "processo: {label} mapeado, W^X verificado")?;
+        }
+        let entry = ld.base() + interp.entry;
+        Ok(Self {
+            stack,
+            interpreter: ld,
+            pie: app,
+            sp,
+            entry,
+        })
+    }
+
+    fn release(self) -> Result<(), Box<dyn std::error::Error>> {
+        self.pie.release()?;
+        self.interpreter.release()?;
+        self.stack.release()?;
+        Ok(())
+    }
+}
+
 unsafe fn probe_impl(
     bytes: &[u8],
     profile: Profile,
@@ -194,101 +328,23 @@ unsafe fn probe_impl(
         return Err("intérprete fora da prova".into());
     }
     let is_art = identity.as_deref() == Some(crate::platforms::thread_pointer::DALVIKVM);
-    let app = if is_art {
-        let tail = main
-            .segments
-            .last()
-            .expect("PT_LOAD admitido")
-            .page_range()
-            .1 as usize;
-        let code = crate::platforms::thread_pointer::prepare_dalvikvm(bytes, tail)?;
-        writeln!(
-            out,
-            "processo: {} acessos TLS de dalvikvm64 adaptados na carga",
-            code.sites
-        )?;
-        LoadedImage::map_segments_with_code(&main.segments, &code.file, &code.stubs)?
-    } else {
-        LoadedImage::map_segments(&main.segments, main.bytes)?
-    };
     let cooperative = name == PROBE_INTERP;
-    let load_start = std::time::Instant::now();
-    let ld = if cooperative || !adapt_tls {
-        LoadedImage::map_segments(&interp.segments, interp.bytes)?
-    } else {
-        let tail = interp
-            .segments
-            .last()
-            .expect("PT_LOAD admitido")
-            .page_range()
-            .1 as usize;
-        let mut code = if let Profile::LinuxWorker { tls, .. } = profile {
-            crate::platforms::thread_pointer::prepare_with(tls, interp.bytes, tail)?
-        } else {
-            crate::platforms::thread_pointer::prepare(interp.bytes, tail)?
-        };
-        if matches!(profile, Profile::LinuxWorker { .. }) {
-            crate::platforms::thread_pointer::add_linux_gates(interp.bytes, &mut code, tail)?;
-        }
-        writeln!(
-            out,
-            "processo: {} acessos TLS adaptados na carga",
-            code.sites
-        )?;
-        LoadedImage::map_segments_with_code(&interp.segments, &code.file, &code.stubs)?
+    let mode = match profile {
+        _ if cooperative => InterpreterLoad::Original,
+        Profile::Original => InterpreterLoad::Original,
+        Profile::Tls => InterpreterLoad::Tls,
+        Profile::LinuxWorker { tls, .. } => InterpreterLoad::Linux(tls),
     };
-    if !cooperative {
-        writeln!(
-            out,
-            "medição: carga do intérprete ns {}",
-            load_start.elapsed().as_nanos()
-        )?;
-    }
-    let (stack, sp) = initial_stack::build(&main, app.base(), ld.base(), &invocation, cooperative)?;
-    for (label, regions) in [
-        ("PIE", app.regions()?),
-        ("intérprete", ld.regions()?),
-        ("pilha", stack.regions()?),
-    ] {
-        if label == "pilha" {
-            let page = PAGE_SIZE as usize;
-            // A pilha nunca é MAP_JIT, então a efetiva coincide com a crua.
-            let layout: Vec<_> = regions
-                .iter()
-                .map(|r| (r.range.clone(), r.effective_protection().to_string()))
-                .collect();
-            if layout
-                != [
-                    (0..page, "---".into()),
-                    (page..(1 + invocation.stack_pages) * page, "rw-".into()),
-                    (
-                        (1 + invocation.stack_pages) * page..(2 + invocation.stack_pages) * page,
-                        "---".into(),
-                    ),
-                ]
-            {
-                return Err("pilha ou guardas com proteção inesperada".into());
-            }
-        }
-        // O PIE e o intérprete podem ter código em MAP_JIT (kernel rwx): a
-        // verificação é sobre a proteção efetiva por thread.
-        if regions.is_empty()
-            || regions.iter().any(|r| {
-                let effective = r.effective_protection();
-                effective.violates_wx() || (label == "pilha" && effective.execute)
-            })
-        {
-            return Err("proteções do processo incompatíveis".into());
-        }
-        writeln!(out, "processo: {label} mapeado, W^X verificado")?;
-    }
-    let entry = ld.base() + interp.entry;
+    let prepared =
+        PreparedProcess::load(&main, &interp, &invocation, cooperative, is_art, mode, out)?;
+    let entry = prepared.entry;
+    let sp = prepared.sp;
     if let Profile::LinuxWorker { trace, .. } = profile {
         use crate::subsystems::linux::{ImagePage, ImagePurpose};
         let mut pages = Vec::new();
         for (image, base, path) in [
-            (&main, app.base(), invocation.argv[0]),
-            (&interp, ld.base(), name),
+            (&main, prepared.pie.base(), invocation.argv[0]),
+            (&interp, prepared.interpreter.base(), name),
         ] {
             let path: std::sync::Arc<str> = path.into();
             let relro = image.relro.map(|r| r.page_range());
@@ -322,13 +378,17 @@ unsafe fn probe_impl(
         }
         let page = PAGE_SIZE as usize;
         pages.extend((1..=invocation.stack_pages).map(|index| ImagePage {
-            address: stack.base() + index * page,
+            address: prepared.stack.base() + index * page,
             purpose: ImagePurpose::Stack,
             bss: false,
             image: None,
         }));
         pages.sort_unstable_by_key(|p| p.address);
-        writeln!(out, "processo: base do intérprete {:#x}", ld.base())?;
+        writeln!(
+            out,
+            "processo: base do intérprete {:#x}",
+            prepared.interpreter.base()
+        )?;
         out.flush()?;
         crate::subsystems::linux::inherit_streams()?;
         return crate::subsystems::linux::run_thread(|| {
@@ -365,9 +425,7 @@ unsafe fn probe_impl(
             )
         }))
     };
-    app.release()?;
-    ld.release()?;
-    stack.release()?;
+    prepared.release()?;
     writeln!(out, "processo: três reservas liberadas e conferidas")?;
     Ok(result?)
 }
