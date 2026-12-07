@@ -1,6 +1,6 @@
 //! Visão do processo Linux convidado. Nenhum caminho é aberto no host.
 use super::{Pending, memory::AddressSpace, runtime, threads};
-use std::{io::Write, ops::Range};
+use std::io::Write;
 
 #[derive(Clone, Copy)]
 pub(super) enum Node {
@@ -132,31 +132,6 @@ fn stat(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
     }
     line.push(b'\n');
     Ok(line)
-}
-
-#[derive(Clone)]
-pub(super) struct Map {
-    pub range: Range<usize>,
-    pub protection: String,
-    pub name: Vec<u8>,
-    pub offset: u64,
-    dev: u64,
-    inode: u64,
-    shared: bool,
-}
-
-impl Map {
-    pub(super) fn new(name: &[u8], offset: u64, dev: u64, inode: u64, shared: bool) -> Self {
-        Self {
-            range: 0..0,
-            protection: String::new(),
-            name: name.to_vec(),
-            offset,
-            dev,
-            inode,
-            shared,
-        }
-    }
 }
 
 fn maps(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
