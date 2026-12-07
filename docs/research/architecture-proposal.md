@@ -283,6 +283,8 @@ A AET-111 demonstrou uma exceção física à distribuição das máscaras previ
 
 Há uma restrição de visibilidade na extração de `library.rs`. Hoje `Reservation::with_hint` é `pub(super)` no módulo de memória e o publicador é seu vizinho dentro de `macos`. No destino, manter a escolha e a reserva de uma área auxiliar próxima em uma operação interna de plataforma acessível à integração. Essa operação devolve uma reserva com dono, valida a geometria e conserva a confirmação de alcance do ramo no emissor. `linux/memory` fornece a autorização do destino fixo. O catálogo por SHA, a política SVC e os critérios de aceitação do arquivo pertencem à integração. Isso evita tornar pública toda a API de VM apenas para mover um arquivo. [Reserva com indicação de endereço](../../src/platforms/macos/memory/mod.rs#L180) · [Uso no publicador](../../src/platforms/macos/thread_pointer/library.rs#L47)
 
+A AET-112 materializou a separação da janela, do emissor, do catálogo canônico e das pontes Linux. A admissão Rust e a publicação permaneceram agrupadas no módulo original após a comparação da retomada de x18. [Fronteira validada](../../tasks/112-integracao-estatica-arm64.md#retomada-e-fronteira-aceita)
+
 ### APK, ZIP e ferramentas independentes
 
 | Unidades de origem | Destino proposto e fronteira de validação |

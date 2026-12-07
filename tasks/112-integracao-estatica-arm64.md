@@ -1,6 +1,6 @@
 # AET-112 — Separar estaticamente a integração ARM64/Linux
 
-**Estado** — Bloqueada em 9b. A extração do inventário reintroduziu uma chamada indireta na restauração de x18 no release convencional.
+**Estado** — Concluída com a fronteira de admissão documentada.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-110](110-responsabilidades-linux.md), [AET-111](111-contexto-sinais-vm.md)
 
@@ -34,4 +34,20 @@ O candidato `a0d1b01` está na branch local `investigacao/aet-112-admissao-x18`.
 
 O perfil convencional repetiu a indireção adicional com diretório Cargo vazio. A chave no endereço `0x1000f7110` aponta para o acessor de `x18::VALUE` em `0x100067d48`. A chave da máscara ocupa outro slot e tem outro alvo. No JIT, o descritor `0x1000fd080` é passado ao thunk em `0x100069f10`. O retorno é salvo em `[sp, #0x10]` antes do callback e recarregado para a gravação em `0x10006a094`. O gate exige a rota direta de restauração após o callback nos dois perfis. A diferença no JIT não acrescenta outra chamada indireta. [Desmontagem e identidades dos drivers](evidencias/112-restauracao-x18.txt) · [Builds e códigos de saída](evidencias/112-validacoes.tsv)
 
-A regressão no convencional é estrutural. O custo temporal não foi medido neste candidato. O corpo Rust da escrita de x18 e o código de sinais são iguais aos do controle. A extração de 9b permanece na branch de investigação. O avanço de 9c, AET-113 e AET-114 depende de uma variante que passe o gate nos dois perfis.
+A regressão no convencional é estrutural. O custo temporal não foi medido neste candidato. O corpo Rust da escrita de x18 e o código de sinais são iguais aos do controle. A extração de 9b permanece na branch de investigação. A retomada preserva os resultados dessa investigação.
+
+## Retomada e fronteira aceita
+
+Separar toda a admissão reproduziu a reprovação nos dois perfis mesmo quando as constantes de x18 ficaram junto ao emissor. Em `69b9f43`, o catálogo canônico passou a morar na integração ARM64/Linux. A leitura por identidade, a seleção de sítios e a publicação continuam agrupadas no módulo original. O backend lê a tabela como dado embutido. O script APEX usa o mesmo arquivo e o mesmo SHA-256. Esta exceção mantém a composição de Rust que passou no gate de sinais e evita uma dependência Rust do backend para Linux.
+
+Em `b93de61`, as pontes Linux passaram a `linux_entry.S`. O quadro compartilhado tem uma definição de montagem. O acoplamento TLS e a resolução estática dos destinos durante a preparação preservam as chamadas existentes. O verificador usa os arquivos de montagem da revisão, com as mesmas instruções, destinos, digests e checagens de delimitação. Os drivers convencional e experimental conservaram os vinte símbolos, os cinco quadros e o caminho de x18. A M00, os diferenciais, Bionic, TLS, SVC, AET-042, a matriz de publicação e APEX 0004 passaram. [Execuções](evidencias/112-validacoes.tsv)
+
+### Reuso da célula após o callback
+
+No candidato convencional, `initialize_with` acrescenta um quadro auxiliar de 32 bytes, checagens condicionais e uma chamada indireta ao acessor. No JIT do mesmo candidato, a célula volta do thunk na leitura anterior ao callback e seu endereço fica em `[sp, #0x10]`. O retorno reutiliza esse endereço. A inspeção não mede a latência e a hipótese de reduzir uma resolução TLV deve ser avaliada na trilha existente de x18. Ela exige comprovar a validade do endereço ao longo do callback e sob reentrância e sinais aninhados, além de mostrar ganho em comparação alternada. A refatoração aceita preserva a segunda resolução. [Trilha de x18](091-x18-e-shadow-call-stack.md) · [Desmontagem](evidencias/112-restauracao-x18.txt)
+
+GETPID, m111contextfix: 96 amostras aquecidas, p50 18.09 ns e p95 25.42 ns por chamada.
+
+GETPID, m112assembly: 96 amostras aquecidas, p50 17.40 ns e p95 25.97 ns por chamada.
+
+TLS AET-090: medianas de 14.1 ns na janela e 1.93792 ns no cenário dependente. A janela TLS e a entrega de sinal são medições distintas.
