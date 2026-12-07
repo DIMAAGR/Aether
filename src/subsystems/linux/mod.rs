@@ -4,6 +4,7 @@ use crate::platforms::process;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod arch;
 mod clock;
 mod descriptors;
 mod dispatch;

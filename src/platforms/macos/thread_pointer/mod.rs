@@ -25,7 +25,7 @@ use encoding::{NOP, branch};
 use strategy::{MRS, MSR, Plan, Site};
 
 std::arch::global_asm!(include_str!("cell.S"));
-std::arch::global_asm!(include_str!("slot.S"));
+std::arch::global_asm!(include_str!("bridge_frame.S"), include_str!("slot.S"));
 unsafe extern "C" {
     fn aether_tls_slot_bridge();
     // Definida em cell.S. AAPCS64; devolve a célula da thread chamadora.

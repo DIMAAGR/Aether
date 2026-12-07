@@ -17,7 +17,9 @@ CALLS = {
     "_aether_linux_enter_thread": ["_aether_linux_set_thread_frame"],
     "_aether_linux_leave_thread": [],
 }
-ASSEMBLY = Path(__file__).resolve().parents[3] / "src/platforms/macos/thread_pointer/slot.S"
+ROOT = Path(__file__).resolve().parents[3]
+FRAME = ROOT / "src/platforms/macos/thread_pointer/bridge_frame.S"
+ASSEMBLY = ROOT / "src/subsystems/linux/arch/aarch64_darwin/linux_entry.S"
 
 
 def xcrun(*args):
@@ -153,7 +155,7 @@ if __name__ == "__main__":
                 # For a binary from this checkout, assemble its actual production
                 # input on its own, with no code or boundary labels appended.
                 obj = Path(tmp) / "worker.o"
-                xcrun("clang", "-arch", "arm64", "-c", ASSEMBLY, "-o", obj)
+                xcrun("clang", "-arch", "arm64", "-include", FRAME, "-c", ASSEMBLY, "-o", obj)
             report = inspect(args.binary, obj)
         print(report, end="")
         if args.expect:
