@@ -20,7 +20,7 @@ A native Android compatibility layer for desktop operating systems.
 ![Rust](https://img.shields.io/badge/Rust-orange?style=flat-square&logo=rust)
 ![Assembly](https://img.shields.io/badge/Assembly-ARM64-6366f1?style=flat-square)
 
-[Overview](#overview) • [Compatibility](#compatibility) • [Getting Started](#getting-started) • [Architecture](#architecture) • [Roadmap](#roadmap) • [Contributing](#contributing)
+[Overview](#overview) • [Compatibility](#compatibility) • [Getting Started](#getting-started) • [Architecture](#architecture) • [Desktop Integration](#desktop-integration-vision) • [Roadmap](#roadmap) • [Contributing](#contributing)
 
 </div>
 
@@ -163,34 +163,13 @@ The diagnostic checks package structure, the DEX header, and the ARM64 library l
 
 ## Architecture
 
-The source tree has five physical pillars. The CLI enters through `interfaces/cli`, `core/app` composes operations, `subsystems` owns guest contracts, `platforms/macos` implements host primitives, and `shared` holds domain-independent code. The ARM64 worker bridges call their Linux targets directly. [ADR 017](docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore) · [Migration evidence](tasks/105-pilares-fisicos.md)
+AET-104 through AET-114 completed the QuickCore migration defined by ADR 017. The diagram shows the five source areas, with Services as a conceptual group within QuickCore. AET-112 verified the five direct calls from the ARM64 worker bridges to Linux. [Migration results](docs/engineering/quickcore-migration-results.md) · [ARM64 bridge evidence](tasks/112-integracao-estatica-arm64.md)
 
-```text
-                 ANDROID APPLICATION
-                         │
-                Android Framework
-                         │
-                    ART / JNI
-                         │
-                  Bionic / Linux
-                         │
-        ┌────────────────────────────────┐
-        │        AETHER RUNTIME          │
-        │                                │
-        │   ELF Loading                  │
-        │   ABI Adaptation               │
-        │   Syscall Mediation            │
-        │   Thread & Memory Context      │
-        │   Compatibility Services       │
-        │                                │
-        └────────────────────────────────┘
-                         │
-              Host Platform Abstraction
-                         │
-                macOS / Apple Silicon
-```
-
-This diagram illustrates the intended architecture. ART, framework and application services are not yet implemented.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/diagrams/architecture-light.svg">
+  <img alt="Aether source architecture. The CLI enters through Interfaces. QuickCore composes guest Subsystems and uses Shared and macOS Platforms. Services is a conceptual QuickCore group. ARM64 worker bridges call Linux directly." src="assets/diagrams/architecture-light.svg" width="920">
+</picture>
 
 ### Core principles
 
@@ -417,20 +396,29 @@ The complete milestone progress is maintained separately from this README.
 
 ---
 
-## More than running Android applications
+## Desktop integration vision
 
-Aether also aims to become a native development environment for Android and Flutter applications.
+The proposed desktop experience includes installing original APKs, macOS launchers, persistent app data and portable application containers.
 
-### For desktop users
+### Independent application sessions
 
-The planned application management experience includes:
+Each app would have a native window and an independent worker. The proposed isolation would let other sessions keep running if one worker crashes. WhatsApp, Minecraft and Mercado Livre are illustrative examples with unverified compatibility.
 
-- Opening and installing original APKs.
-- Native desktop windows.
-- Application launchers integrated with macOS.
-- Persistent application data.
-- Isolated application environments.
-- Portable application containers.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/multi-session-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/diagrams/multi-session-light.svg">
+  <img alt="Proposed independent app sessions on macOS. Three illustrative apps have separate windows, worker processes and app resources. Each worker uses shared host infrastructure within its permissions." src="assets/diagrams/multi-session-light.svg" width="920">
+</picture>
+
+### Native host integration
+
+In the proposed file picker flow, an Android document request opens a native macOS picker. Aether would grant access only to the selected document and return its content URI. Canceling would grant no new access.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/native-file-picker-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/diagrams/native-file-picker-light.svg">
+  <img alt="Proposed macOS file picker flow. An Android PDF request opens NSOpenPanel. Selecting a file returns a content URI with a scoped grant. Canceling returns RESULT_CANCELED." src="assets/diagrams/native-file-picker-light.svg" width="920">
+</picture>
 
 ### For developers
 
