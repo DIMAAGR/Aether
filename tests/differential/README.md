@@ -294,3 +294,18 @@ O mesmo caso confirma que o `PathClassLoader` do APK resolve as classes da Activ
 Compile também `sh tests/fixtures/framework-probe/build-queue.sh binder "$AETHER_FRAMEWORK_ASSETS"` para executar `--binder` ou `--dispatch` no harness. O primeiro valida o round-trip de um objeto Binder local por `Parcel` e a restauração da identidade. O segundo carrega também o JNI da fila e valida o despacho imediato e agendado no Looper original. Ambos os casos reutilizam a APEX 0004. Use um diretório novo de logs para cada execução.
 
 Após compilar o módulo Binder, execute `sh tests/fixtures/framework-probe/build-queue.sh asset-manager "$AETHER_FRAMEWORK_ASSETS"`. Use `--manifest` nos dois ambientes para conferir a leitura do manifesto AXML original pelo JNI de `XmlBlock`. Use `--asset-manager` para reproduzir a tentativa de inicialização completa de `Resources`. Esse caso mantém a falha observável e guarda os códigos de saída e logs de cada processo. No recorte atual, o Aether para no autoteste FIPS do Conscrypt e o Android com o mesmo recorte para na entrada JNI de `OverlayConfig.createIdmap`. [Evidência e escopo](../../tasks/031-activity-headless.md#manifesto-compilado-e-recursos-de-sistema)
+
+### Conscrypt e integridade do BoringSSL
+
+Monte um diretório de trabalho com `boringssl` no commit AOSP `23a87e389eb925678c6766f7d0fcd189c2f9303c`, `boringssl-upstream` no commit `4d50a595b49a2e7b7017060a4d402c4ee9fe28a2` e o Go 1.26.4 para Darwin ARM64 em `go/bin/go`. O SHA-256 do arquivo oficial do Go é `b62ad2b6d7d2464f12a5bcad7ff47f19d08325773b5efd21610e445a05a9bf53`. O build foi verificado com CMake 4.4.2 e NDK r28c. [AOSP](https://android.googlesource.com/platform/external/boringssl/+/23a87e389eb925678c6766f7d0fcd189c2f9303c) · [BoringSSL](https://boringssl.googlesource.com/boringssl/+/4d50a595b49a2e7b7017060a4d402c4ee9fe28a2) · [Go](https://go.dev/dl/)
+
+```sh
+sh tests/fixtures/framework-probe/build-fips.sh "$AETHER_FIPS_WORK"
+cp "$AETHER_FIPS_WORK/hosted-libcrypto.so" "$AETHER_FRAMEWORK_ASSETS/"
+sh tests/fixtures/framework-probe/build.sh
+sh tests/differential/framework-fips.sh "$AETHER_FIPS_WORK" target/differential/fips-native-reference
+python3 tests/differential/framework-probe.py --side android --crypto --assets "$AETHER_FRAMEWORK_ASSETS" --logs target/differential/conscrypt-android
+python3 tests/differential/framework-probe.py --side aether --crypto --assets "$AETHER_FRAMEWORK_ASSETS" --logs target/differential/conscrypt-aether
+```
+
+O teste nativo usa a referência Android ativa e remove os arquivos temporários do convidado. Ele executa os módulos original e reconstruído e exige que o autoteste aborte para uma cópia alterada pela ferramenta upstream. O teste Java usa o Conscrypt original no Android e o módulo reconstruído no Aether. O modo `--asset-manager-hosted` permite repetir no Aether o diagnóstico de `Resources` com a variante reconstruída.

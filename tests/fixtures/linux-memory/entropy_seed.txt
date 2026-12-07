@@ -1,0 +1,7 @@
+buffer mmap 0 16384 3 0x22 -1 0
+semente rng @buffer 496 0
+outra rng @buffer+512 496 0
+amostras entropia @buffer @buffer+512
+amostras_finais entropia @buffer+456 @buffer+968
+invalida rng 1 496 0
+libera munmap @buffer 16384

@@ -1,0 +1,3 @@
+pagina mmap 0 16384 3 0x22 -1 0
+invalido madvise @pagina 16384 0xffffffff
+libera munmap @pagina 16384

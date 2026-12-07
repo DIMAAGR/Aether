@@ -10,11 +10,12 @@ use crate::platforms::{memory::copy, process};
 use crate::subsystems::linux::errno::{EACCES, EFAULT};
 
 fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
+    const MAX_ENTROPY_REQUEST: u64 = 4096;
     let [at, len, flags, ..] = args;
     if flags & !7 != 0 || flags & 6 == 6 {
         return Ok(-22);
     }
-    if flags & !1 != 0 || len > 256 {
+    if flags & !1 != 0 || len > MAX_ENTROPY_REQUEST {
         return Err(Pending("getrandom fora do perfil"));
     }
     if len == 0 {
@@ -22,14 +23,14 @@ fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
     }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let at = at as usize;
-    let mut bytes = [0u8; 256];
-    let bytes = &mut bytes[..len as usize];
-    if !space.accessible(at, bytes.len(), true)? {
+    let len = len as usize;
+    if !space.accessible(at, len, true)? {
         return Ok(-EFAULT);
     }
-    process::entropy(bytes).map_err(|_| Pending("entropia do host indisponível"))?;
+    let mut bytes = vec![0u8; len];
+    process::entropy(&mut bytes).map_err(|_| Pending("entropia do host indisponível"))?;
     // SAFETY: faixa RW do convidado, mantida pelo lock durante a cópia.
-    if !unsafe { copy::write(at, bytes) } {
+    if !unsafe { copy::write(at, &bytes) } {
         return Ok(-EFAULT);
     }
     Ok(len as i64)

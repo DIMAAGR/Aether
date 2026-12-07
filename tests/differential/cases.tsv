@@ -84,3 +84,5 @@ signal_context	AET-017	linux-memory/signal_context.txt	-	linux-memory	-	-	equiva
 resource_concurrent	AET-067	linux-memory/file_concurrent.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
 art_runtime_contracts	AET-018	linux-memory/art_runtime.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
 resource_file_advice	AET-031	linux-memory/file_advice.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+memory_advice_invalid	AET-031	linux-memory/advice_invalid.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+memory_entropy_seed	AET-031	linux-memory/entropy_seed.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao

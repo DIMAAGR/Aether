@@ -126,12 +126,13 @@ pub(crate) fn arguments() -> (i32, *const *const libc::c_char, *const *const lib
 }
 
 pub(crate) fn entropy(dst: &mut [u8]) -> std::io::Result<()> {
-    // SAFETY: o slice é exclusivo e o tamanho passado é o seu tamanho real.
-    if unsafe { libc::getentropy(dst.as_mut_ptr().cast(), dst.len()) } == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
+    for chunk in dst.chunks_mut(256) {
+        // SAFETY: o slice é exclusivo, e Darwin aceita até 256 bytes por chamada.
+        if unsafe { libc::getentropy(chunk.as_mut_ptr().cast(), chunk.len()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
     }
+    Ok(())
 }
 
 pub(crate) enum Clock {

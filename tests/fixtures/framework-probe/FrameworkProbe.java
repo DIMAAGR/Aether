@@ -13,8 +13,28 @@ import dalvik.system.PathClassLoader;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
 
 public final class FrameworkProbe {
+    private static void checkCrypto() throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        if (!"AndroidOpenSSL".equals(digest.getProvider().getName())) {
+            throw new AssertionError("unexpected JCA digest provider: " + digest.getProvider());
+        }
+        byte[] expected = {
+            (byte) 0xba, 0x78, 0x16, (byte) 0xbf, (byte) 0x8f, 0x01, (byte) 0xcf, (byte) 0xea,
+            0x41, 0x41, 0x40, (byte) 0xde, 0x5d, (byte) 0xae, 0x22, 0x23,
+            (byte) 0xb0, 0x03, 0x61, (byte) 0xa3, (byte) 0x96, 0x17, 0x7a, (byte) 0x9c,
+            (byte) 0xb4, 0x10, (byte) 0xff, 0x61, (byte) 0xf2, 0x00, 0x15, (byte) 0xad,
+        };
+        if (!Arrays.equals(expected, digest.digest("abc".getBytes(StandardCharsets.US_ASCII)))) {
+            throw new AssertionError("Conscrypt SHA-256 vector diverged");
+        }
+        System.out.println("framework: Conscrypt matched the SHA-256 vector");
+    }
+
     private static Class<?> resolve(String name) throws ClassNotFoundException {
         Class<?> type = Class.forName(name, false, null);
         if (!type.getName().equals(name) || type.getClassLoader() != Object.class.getClassLoader()) {
@@ -203,7 +223,9 @@ public final class FrameworkProbe {
         resolve("android.os.Looper");
         resolve("android.os.MessageQueue");
         System.out.println("framework: boot classes and context hierarchy resolved");
-        if (args.length == 2 && args[0].equals("queue")) {
+        if (args.length == 1 && args[0].equals("crypto")) {
+            checkCrypto();
+        } else if (args.length == 2 && args[0].equals("queue")) {
             System.load(args[1]);
             Looper.prepare();
             Looper looper = Looper.myLooper();

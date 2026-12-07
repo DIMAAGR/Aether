@@ -71,3 +71,5 @@ ART, libcore, o boot class path e o linker Bionic já executam nas fixtures e ma
 4. Registrar dono do contrato, backend, versão, parâmetros, artefatos, observações, limites e encaminhamento de falha. A capacidade só recebe status de suporte após integrar a matriz de compatibilidade e passar na M00. Provas futuras em Windows devem reaproveitar os oráculos, com limites de versão e de hardware próprios.
 
 Os lotes imediatos são o inventário do Activity Probe, a primeira transação Binder e a sessão headless no M05, seguidos do frame real e da entrada no M06. As demais linhas orientam escolhas quando um marco precisar da capacidade. [Prioridades](../roadmap/roadmap.md#prioridade-atual) · [Método de validação](../engineering/validacao.md)
+
+Após M05 e M06, a auditoria Host Native First deve avaliar um provedor JCA apoiado nas capacidades criptográficas nativas do macOS. Compare seleção de algoritmos e provedores, erros, interoperabilidade, escopo de chaves e requisitos de segurança com o Conscrypt de referência antes de propor integração. [Prova do Conscrypt em M05](../../tasks/031-activity-headless.md#build-upstream-com-verificação-de-integridade)

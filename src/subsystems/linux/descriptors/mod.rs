@@ -178,8 +178,7 @@ impl Descriptors {
         }
     }
 
-    pub(super) fn publish_unconnected_unix(&mut self) -> Option<i32> {
-        self.binder_domain.as_ref()?;
+    pub(super) fn publish_unconnected_unix(&mut self, cloexec: bool) -> Option<i32> {
         let fd = self.next_fd()?;
         self.opened.insert(
             fd,
@@ -187,7 +186,7 @@ impl Descriptors {
                 content: Content::UnconnectedUnix,
                 name: format!("socket:[{fd}]").into_bytes(),
                 offset: 0,
-                cloexec: true,
+                cloexec,
                 status_flags: 2,
             },
         );

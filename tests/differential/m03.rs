@@ -255,6 +255,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         matches!(args, [case, _, mode] if case == "framework" && mode == "assets-original");
     let asset_manager_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "asset-manager");
+    let hosted_resources_probe =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "asset-manager-hosted");
+    let asset_manager_probe = asset_manager_probe || hosted_resources_probe;
+    let crypto_probe = matches!(args, [case, _, mode] if case == "framework" && mode == "crypto");
     let manifest_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "manifest");
     let assets_probe = original_incfs
@@ -304,7 +308,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
     let boot_class_path = if class == "FrameworkProbe" {
-        framework_bcp = if asset_manager_probe {
+        framework_bcp = if asset_manager_probe || crypto_probe {
             format!("{BCP}:{FRAMEWORK_JAR}:{CONSCRYPT_JAR}:{FRAMEWORK_ENTRY}")
         } else if queue_probe || assets_probe || binder_probe || dispatch_probe {
             format!("{BCP}:{FRAMEWORK_JAR}:{FRAMEWORK_ENTRY}")
@@ -346,6 +350,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [_, _, _] if dispatch_probe => {
                 art_argv.extend(["dispatch", FRAMEWORK_BINDER, FRAMEWORK_QUEUE]);
             }
+            [_, _, _] if crypto_probe => art_argv.push("crypto"),
             [_, _, _] if asset_manager_probe => {
                 art_argv.extend([
                     "asset-manager",
@@ -496,7 +501,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "3ca9d3f125c8a168d70f92cd179f2b01436fd24ca001661e4395b1f09bdf600d"
+                    != "f945918c3276de9203980a1e5892bf59edffcb552f0eb88fb2013bf4f7c9e9ac"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }
@@ -546,6 +551,70 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
                     }
                 }
+                if asset_manager_probe || crypto_probe {
+                    let staged = std::path::Path::new(&args[1]);
+                    // The directory and libart.so share the same APEX mount in the reference.
+                    let art_fs = bionic_resources::filesystem(
+                        &snapshot,
+                        "/apex/com.android.art/lib64/libart.so",
+                    )?;
+                    aether::linux::publish_filesystem(b"/apex/com.android.art", art_fs)?;
+                    let conscrypt = staged.join("conscrypt.jar");
+                    if sha256(&fs::read(&conscrypt)?)
+                        != "c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c"
+                    {
+                        return Err("Conscrypt fora da referência fixada".into());
+                    }
+                    let guest = CONSCRYPT_JAR.as_bytes();
+                    aether::linux::publish_readonly_file(guest, fs::File::open(conscrypt)?)?;
+                    aether::linux::publish_filesystem(guest, system_fs)?;
+                    let (crypto, digest) = if crypto_probe || hosted_resources_probe {
+                        (
+                            "hosted-libcrypto.so",
+                            "ae1759307daad92c033b8301842c882485f984e2dcbc0db86f9036d1b24cd3d8",
+                        )
+                    } else {
+                        (
+                            "conscrypt-libcrypto.so",
+                            "654113409f07ae7001fa7ded248282e424b11d6068ba08cd4255d141717405f3",
+                        )
+                    };
+                    for (guest, host, digest) in [
+                        (
+                            "/apex/com.android.conscrypt/lib64/libc++.so",
+                            snapshot.join("system/lib64/libc++.so"),
+                            "794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195",
+                        ),
+                        (
+                            "/apex/com.android.conscrypt/lib64/libjavacrypto.so",
+                            staged.join("libjavacrypto.so"),
+                            "1413f4f88202dd7d5492d4ed570e8d21ea271624393e4087ef2068de9a57b503",
+                        ),
+                        (
+                            "/apex/com.android.conscrypt/lib64/libcrypto.so",
+                            staged.join(crypto),
+                            digest,
+                        ),
+                        (
+                            "/apex/com.android.conscrypt/lib64/libssl.so",
+                            staged.join("libssl.so"),
+                            "d8a2b5e2a39235ed5fc2c72268d2f9cc065ad14ccbe7dabe5b0ffa9087cf28e9",
+                        ),
+                    ] {
+                        if sha256(&fs::read(&host)?) != digest {
+                            return Err(format!(
+                                "biblioteca Conscrypt fora da prova fixada: {guest}"
+                            )
+                            .into());
+                        }
+                        let relro =
+                            process::art_file_relro(digest).ok_or("RELRO do Conscrypt ausente")?;
+                        let guest = guest.as_bytes();
+                        aether::linux::publish_readonly_file(guest, fs::File::open(host)?)?;
+                        aether::linux::publish_filesystem(guest, system_fs)?;
+                        aether::linux::publish_file_relro(guest, relro)?;
+                    }
+                }
                 if assets_probe {
                     let native = artifacts.join("framework-probe");
                     let staged = std::path::Path::new(&args[1]);
@@ -558,15 +627,6 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         }
                         let guest = FRAMEWORK_RESOURCES.as_bytes();
                         aether::linux::publish_readonly_file(guest, fs::File::open(archive)?)?;
-                        aether::linux::publish_filesystem(guest, system_fs)?;
-                        let conscrypt = staged.join("conscrypt.jar");
-                        if sha256(&fs::read(&conscrypt)?)
-                            != "c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c"
-                        {
-                            return Err("Conscrypt fora da referência fixada".into());
-                        }
-                        let guest = CONSCRYPT_JAR.as_bytes();
-                        aether::linux::publish_readonly_file(guest, fs::File::open(conscrypt)?)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
                     }
                     let asset_component = if asset_manager_probe || manifest_probe {
@@ -616,30 +676,6 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 "/system/lib64/libaconfig_storage_read_api_cc.so",
                                 staged.join("libaconfig_storage_read_api_cc.so"),
                                 "701f167d92e0dc39e6db91ee613f5279b8d3331946797df8a8ab990596a93d8d",
-                            ),
-                        ]);
-                    }
-                    if asset_manager_probe {
-                        components.extend([
-                            (
-                                "/apex/com.android.conscrypt/lib64/libc++.so",
-                                snapshot.join("system/lib64/libc++.so"),
-                                "794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195",
-                            ),
-                            (
-                                "/apex/com.android.conscrypt/lib64/libjavacrypto.so",
-                                staged.join("libjavacrypto.so"),
-                                "1413f4f88202dd7d5492d4ed570e8d21ea271624393e4087ef2068de9a57b503",
-                            ),
-                            (
-                                "/apex/com.android.conscrypt/lib64/libcrypto.so",
-                                staged.join("conscrypt-libcrypto.so"),
-                                "654113409f07ae7001fa7ded248282e424b11d6068ba08cd4255d141717405f3",
-                            ),
-                            (
-                                "/apex/com.android.conscrypt/lib64/libssl.so",
-                                staged.join("libssl.so"),
-                                "d8a2b5e2a39235ed5fc2c72268d2f9cc065ad14ccbe7dabe5b0ffa9087cf28e9",
                             ),
                         ]);
                     }

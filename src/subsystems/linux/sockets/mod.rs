@@ -8,11 +8,13 @@ mod rights;
 pub(super) use rights::Endpoint;
 
 const AF_UNIX: u64 = 1;
+const SOCK_STREAM: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
 const SOCK_NONBLOCK: u64 = 0o4000;
 const SOCK_CLOEXEC: u64 = 0o2000000;
 const EAFNOSUPPORT: i64 = 97;
 const ENOTSOCK: i64 = 88;
+const ENOENT: i64 = 2;
 const MSG_PEEK: u64 = 2;
 const MSG_DONTWAIT: u64 = 0x40;
 const MSG_NOSIGNAL: u64 = 0x4000;
@@ -303,14 +305,13 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
         // Bionic pode continuar pelo fallback sem reservar um descritor.
         return Ok(-EAFNOSUPPORT);
     }
-    if family == AF_UNIX && kind == (1 | SOCK_CLOEXEC) && protocol == 0 {
+    if family == AF_UNIX && kind & !SOCK_CLOEXEC == SOCK_STREAM && protocol == 0 {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        if files.binder_domain().is_some() {
-            return Ok(files
-                .publish_unconnected_unix()
-                .map(i64::from)
-                .unwrap_or(-24));
-        }
+        // Reservar um descritor desconectado não abre um socket no host.
+        return Ok(files
+            .publish_unconnected_unix(kind & SOCK_CLOEXEC != 0)
+            .map(i64::from)
+            .unwrap_or(-24));
     }
     Err(Pending(
         "família, tipo ou protocolo de socket fora do perfil",
@@ -340,8 +341,15 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     }
     let path = &packed[2..];
     let end = path.iter().position(|&b| b == 0).unwrap_or(path.len());
-    if &path[..end] != b"/dev/socket/property_service" {
-        return Err(Pending("endpoint Unix fora da projeção de propriedades"));
+    let endpoint = &path[..end];
+    let Some(name) = endpoint
+        .strip_prefix(b"/dev/socket/")
+        .filter(|name| !name.is_empty() && !name.contains(&b'/') && !matches!(*name, b"." | b".."))
+    else {
+        return Err(Pending("endpoint Unix fora do namespace projetado"));
+    };
+    if name != b"property_service" {
+        return Ok(-ENOENT);
     }
     drop(space);
     // The peer is inherited from the supervisor. No guest path reaches the host.

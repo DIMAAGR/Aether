@@ -37,6 +37,7 @@ const MREMAP_DONTUNMAP: u64 = 0x4;
 
 pub(super) const PR_SET_VMA: u64 = 0x5356_4d41;
 const PR_SET_VMA_ANON_NAME: u64 = 0;
+const MADV_WIPEONFORK: i32 = 18;
 
 fn page_align(len: u64) -> Option<usize> {
     usize::try_from(len)
@@ -388,6 +389,12 @@ impl AddressSpace {
 
     pub(in crate::subsystems::linux) fn madvise(&mut self, args: [u64; 6]) -> Result<i64, Pending> {
         let [address, length, advice, ..] = args;
+        let advice = advice as i32;
+        // A ABI usa um int. O perfil recusa conselhos negativos e não
+        // anuncia WIPEONFORK enquanto não oferece duplicação do processo.
+        if advice < 0 || advice == MADV_WIPEONFORK {
+            return Ok(-EINVAL);
+        }
         if address % PAGE_SIZE as u64 != 0 {
             return Ok(-EINVAL);
         }

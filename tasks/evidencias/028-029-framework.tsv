@@ -129,3 +129,9 @@ Recorte seletivo no Android leu o manifesto e chegou à chamada JNI OverlayConfi
 Conscrypt original no Aether falhou no autoteste FIPS, e o caminho de abort alcançou tgkill pendente	run-20261207-181652.EcYk5j5S	1	target/differential/framework-final-resources.3c3CC6bc/aether-full
 M00 e manifesto compilado verificados no Aether e Android, após corrigir o intervalo RELRO do Binder Java	run-20261207-181745.A9eklLm7	0	target/differential/framework-manifest-confirmed.oD0LckjX
 Controle de compilador NDK em função avulsa preservou stack protector com __stack_chk_guard global, sem TPIDR_EL0	run-20261207-181804.PUPPsbGr	0	target/differential/canary-control.jHH9TyAQ
+Oráculo original do Activity Probe repetido no Android de referência	run-20261207-181913.bS7HU7Y8	0	target/differential/activity-oracle-recheck.pVycDJET/reference
+Controle nativo de TPIDR_EL0 em duas threads Darwin	run-20261207-182013.jx3sP8pD	0	target/differential/darwin-tls-registers.0tQLTkfb
+Cópias do build upstream em diretórios distintos produziram o mesmo módulo protegido	run-20261207-183119.XSSpVT98	0	target/differential/aet-031-fips
+Módulos original e recompilado aprovados no autoteste, cópia corrompida abortada e diferencial de entropia no Android 16 KiB	run-20261207-183234.TtK690NH	0	target/differential/fips-entropy-reference.ceVz72vR
+Conscrypt com o módulo reconstruído passou no SHA-256 via JCA e Resources avançou até Build no Aether	run-20261207-183149.b4vj1ELS	1	target/differential/framework-hosted-crypto.S7DlTeTN
+Controle de admissão do ELF corrompido, M00 e regressão da supervisão Binder	run-20261207-183434.pyMjLSKz	0	target/differential/framework-crypto-final.n9ICuztM
