@@ -1,6 +1,7 @@
 //! Pilha e transferência de controle da prova de entrada ELF ARM64.
 //! O mapeamento inicial pertence ao carregador de processo. Relocações,
 //! dependências e RELRO são responsabilidade do intérprete selecionado.
+mod entry;
 mod initial_stack;
 
 use super::{
@@ -9,27 +10,6 @@ use super::{
 };
 use crate::platforms::thread_pointer::Strategy;
 use std::{io, io::Write};
-
-std::arch::global_asm!(
-    r#"
-.text
-.p2align 2
-.private_extern _aether_enter_fixture
-_aether_enter_fixture:
-    stp x29, x30, [sp, #-32]!
-    mov x29, sp
-    stp x19, x20, [sp, #16]
-    mov sp, x1
-    blr x0
-    mov sp, x29
-    ldp x19, x20, [sp, #16]
-    ldp x29, x30, [sp], #32
-    ret
-"#
-);
-unsafe extern "C" {
-    fn aether_enter_fixture(entry: usize, sp: usize) -> i64;
-}
 
 struct Invocation<'a> {
     argv: &'a [&'a str],
@@ -368,15 +348,13 @@ unsafe fn probe_impl(
                 crate::subsystems::linux::start_bootstrap_timer();
                 // SAFETY: ELF aprovado, SVC fechados, SP convidado e reservas vivas.
                 // _start do linker não retorna pelo ABI de chamada Darwin.
-                unsafe {
-                    std::arch::asm!("mov sp,{s}", "br {e}", s=in(reg)sp,e=in(reg)entry,options(noreturn))
-                }
+                unsafe { entry::enter_bionic(entry, sp) }
             })
         })?;
     }
     let result = if cooperative {
         // SAFETY: contrato documentado acima; as três reservas ficam vivas.
-        Ok(unsafe { aether_enter_fixture(entry, sp) })
+        Ok(unsafe { entry::aether_enter_fixture(entry, sp) })
     } else {
         Err(crate::platforms::thread_pointer::in_session(|| {
             bionic_boundary(
