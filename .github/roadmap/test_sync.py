@@ -1,0 +1,125 @@
+import unittest
+from unittest.mock import patch
+
+import catalog
+import sync
+
+
+def issue(number, title, body=None, state="open", labels=()):
+    return {"number": number, "title": title, "body": body, "state": state,
+            "node_id": f"I_{number}", "labels": [{"name": label} for label in labels]}
+
+
+class CatalogueTests(unittest.TestCase):
+    def test_sources_and_dashboard(self):
+        tasks, names = catalog.load()
+        self.assertEqual(len(tasks), len(list((catalog.ROOT / "tasks").glob("[0-9][0-9][0-9]-*.md"))))
+        rendered = catalog.block(tasks, names, {"AET-001": 27})
+        self.assertIn("/issues/27", rendered)
+        for key, task in tasks.items():
+            self.assertIn(f"[{key}]({task['path']})", rendered)
+            self.assertTrue(task["criteria"]["text"] or task["criteria"]["summary"])
+        self.assertEqual(tasks["AET-057"]["status"], "Deferred")
+        self.assertEqual(tasks["AET-096"]["status"], "In progress")
+        self.assertEqual(tasks["AET-095"]["status"], "Completed")
+
+
+class IssueTests(unittest.TestCase):
+    def setUp(self):
+        self.tasks, _ = catalog.load()
+        self.wanted = sync.desired_issues(self.tasks)
+
+    def test_pull_requests_do_not_match(self):
+        pr = issue(1, "AET-024: close high heap") | {"pull_request": {}}
+        self.assertEqual(sync.issue_index([pr]), {})
+
+    def test_legacy_title_is_never_overwritten(self):
+        existing = issue(7, "Aet 093 experimental", "Community context")
+        actions, reviews, links = sync.issue_plan(self.tasks, [existing], [])
+        self.assertEqual(links, {"AET-093": 7})
+        self.assertEqual(reviews[0]["numbers"], [7])
+        self.assertFalse(any(action.get("id") == "AET-093" for action in actions))
+
+    def test_duplicate_and_broken_markers_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            sync.issue_index([issue(1, "AET-001: one"), issue(2, "AET-001: two")])
+        with self.assertRaisesRegex(ValueError, "Malformed"):
+            sync.issue_plan(self.tasks, [issue(1, "AET-001: one", sync.markers("AET-001")[0])], [])
+
+    def test_existing_managed_text_preserves_community_content(self):
+        want = self.wanted["AET-001"]
+        old = "Maintainer intro\n" + sync.managed_block("AET-001", "old") + "\nDiscussion link"
+        current = issue(1, "AET-001: existing title", old, labels=("community-label",))
+        actions, _, _ = sync.issue_plan(self.tasks, [current], [])
+        update = next(action for action in actions if action.get("id") == "AET-001")
+        self.assertEqual(update["change"]["body"], "Maintainer intro\n" + want["body"] + "\nDiscussion link")
+        self.assertNotIn("title", update["change"])
+        self.assertNotIn("community-label", update["remove_labels"])
+
+    def test_repeat_after_application_is_empty(self):
+        issues = [issue(i, want["title"], want["body"], want["state"], want["labels"])
+                  for i, want in enumerate(self.wanted.values(), 1)]
+        labels = [{"name": label} for label in {label for want in self.wanted.values()
+                                               for label in want["labels"]}]
+        actions, reviews, links = sync.issue_plan(self.tasks, issues, labels)
+        self.assertEqual((actions, reviews), ([], []))
+        self.assertEqual(len(links), len(self.tasks))
+
+    def test_write_stops_on_concurrent_edit(self):
+        before = sync.digest(["Original", "open", []])
+        action = {"op": "update_issue", "id": "AET-001", "number": 1, "before": before,
+                  "change": {"state": "closed"}, "add_labels": [], "remove_labels": []}
+        with patch.object(sync, "request", return_value=issue(1, "AET-001: task", "New notes")) as api:
+            with self.assertRaisesRegex(ValueError, "changed"):
+                sync.apply_issues([action], "test")
+            api.assert_called_once_with(sync.ISSUES + "/1", "test")
+
+
+class ProjectTests(unittest.TestCase):
+    def test_no_project_requires_no_graphql(self):
+        with patch.object(sync, "graphql") as api:
+            self.assertFalse(sync.project_plan(catalog.load()[0], [], None, None)["ready"])
+            api.assert_not_called()
+
+    def test_project_plans_missing_item_and_detects_reconciled_fields(self):
+        tasks, _ = catalog.load()
+        fields = [
+            {"id": f"F{number}", "name": name,
+             "options": [{"id": f"{number}-{index}", "name": option}
+                         for index, option in enumerate(options)]}
+            for number, (name, options) in enumerate(sync.project_schema(tasks).items())
+        ]
+        project = {"id": "P", "title": "Aether Roadmap", "public": True, "closed": False,
+                   "url": "https://example.invalid/project", "viewerCanUpdate": True,
+                   "fields": {"nodes": fields},
+                   "views": {"nodes": [{"name": name, "layout": spec["layout"]}
+                                       for name, spec in catalog.CONFIG["views"].items()]},
+                   "items": {"nodes": [], "pageInfo": {"hasNextPage": False}}}
+        data = {"viewer": {"login": "owner"}, "user": {"projectV2": project}}
+        current = issue(1, "AET-001: first", state="closed")
+        with patch.object(sync, "graphql", return_value=data):
+            plan = sync.project_plan(tasks, [current], 1, "test")
+            self.assertTrue(plan["ready"])
+            self.assertEqual(plan["actions"][0]["changes"]["Roadmap status"][2], "Completed")
+            self.assertIsNone(plan["actions"][0]["item"])
+            changes = plan["actions"][0]["changes"]
+            project["items"]["nodes"] = [
+                {"id": "PI_1", "isArchived": False, "content": {"id": "I_1"},
+                 "fieldValues": {"nodes": [
+                     {"field": {"id": field}, "optionId": option}
+                     for field, option, _ in changes.values()],
+                     "pageInfo": {"hasNextPage": False}}}
+            ]
+            self.assertEqual(sync.project_plan(tasks, [current], 1, "test")["actions"], [])
+            project["viewerCanUpdate"] = False
+            blocked = sync.project_plan(tasks, [current], 1, "test")
+            self.assertFalse(blocked["ready"])
+            self.assertEqual(blocked["actions"], [])
+
+    def test_apply_sets_only_changed_fields(self):
+        plan = {"id": "P", "actions": [{"id": "AET-001", "issue": "I_1", "item": "PI_1",
+                                        "changes": {"Roadmap status": ["F", "O", "Completed"]}}]}
+        with patch.object(sync, "graphql") as api:
+            sync.apply_project(plan, "test")
+            self.assertEqual(api.call_count, 1)
+            self.assertEqual(api.call_args.args[1]["input"]["value"], {"singleSelectOptionId": "O"})

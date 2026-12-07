@@ -1,0 +1,21 @@
+name: Roadmap or contribution proposal
+description: Propose a task or a small contribution to an existing one.
+labels: [enhancement]
+body:
+  - type: input
+    id: task
+    attributes:
+      label: Related AET task or ADR
+      description: Link the task or identify the area that owns the work.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and completion criteria
+      description: Describe the outcome and the smallest reproducible check.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and existing evidence
+      description: Include fixtures, prerequisites and blockers.

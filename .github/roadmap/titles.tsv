@@ -1,0 +1,117 @@
+001	Prepare the ELF fixture and reference
+002	Load and call an ARM64 function from the CLI
+003	Verify diagnostics and fault containment
+004	Pin the 16 KiB Android reference
+005	Compare the ELF fixture with Android
+006	Verify ELF data, BSS and segment protections
+007	Verify relative relocations and RELRO
+008	Resolve the first ELF import
+009	Exercise the Android–Darwin ABI boundary
+010	Make the Rust and ELF proofs reproducible
+011	Verify dynamic ELF process entry
+012	Validate Bionic and the Android linker
+013	Test linker namespaces and symbol visibility
+014	Verify guest TLS and registers
+015	Compare Linux memory contracts
+016	Compare thread identity and synchronization
+017	Verify signal delivery and context resumption
+018	Inventory syscalls required by the first real workload
+019	Verify a required direct syscall contract
+020	Inspect APK manifest, DEX and ABIs
+021	Distinguish static inspection from runtime diagnostics
+022	Pin compatible ART and libcore artifacts
+023	Run a DEX class with interpreted ART
+024	Compare an alternative ART or DEX route
+025	Verify the first JNI call
+026	Verify JIT code publication and W^X
+027	Prepare the first Activity APK
+028	Trace the first APK's runtime contracts
+029	Verify the first service transaction
+030	Compose a minimal Android session
+031	Verify the headless Activity lifecycle
+032	Display a 2D surface in a Mac window
+033	Deliver clicks, focus and close events to an Activity
+034	Evaluate an accelerated EGL and GLES path
+035	Evaluate an initial Vulkan path on macOS
+036	Verify cross-process buffers and synchronization
+037	Define and test the runner isolation profile
+038	Verify file and network isolation
+039	Verify identity and isolation between sessions
+040	Verify resource limits and session revocation
+041	Select differential cases from ART, Bionic and CTS
+042	Measure direct ARM64 execution on macOS
+043	Measure startup, memory, CPU, IPC and frames
+044	Evaluate on-demand activation and caching
+045	Expand the reference APK set
+046	Expose session logs, reset and state in the CLI
+047	Verify ADB discovery and authorization
+048	Install and launch the fixture via ADB
+049	Verify Logcat and authorized forwarding
+050	Run the first owned Flutter APK in release mode
+051	Verify Flutter Tools, hot reload and DevTools
+052	Verify JDWP and native debugging
+053	Evaluate profiling and Network Inspector
+054	Verify device profiles and headless automation
+055	Verify integration with an external development tool
+056	Evaluate audio and on-demand device access
+057	Scope the first Windows profile
+058	Run the first headless Windows proof
+059	Evaluate a Flutter desktop launcher
+060	Evaluate a daemon for concrete consumers
+061	Investigate a real 4 KiB-only ELF
+062	Verify third-party APK admission
+063	Record provenance of integrated components
+064	Compare equivalent scenarios across runtimes
+065	Run the Native Probe and verify return value 42
+066	Extract and run the Native Probe from an APK
+067	Compare resources and environment with the System Probe
+068	Verify ELF library initialization and finalization
+069	Prepare the Kotlin Visual Probe
+070	Verify real Android application flows
+071	Reuse APK analysis between inventory and extraction
+072	Specify the AET v1 container
+073	Verify APK signatures and extract signer identity
+074	Install, list and remove an owned APK in an AET container
+075	Update an installed application atomically
+076	Run an installed application from its container
+077	Associate APK and AET files on macOS and confirm installs
+078	Run an AET container by double-clicking
+079	Generate an optional macOS app launcher
+080	Export and import AET containers
+081	Migrate containers between schema versions
+082	Compose disposable, reusable and persistent environments
+083	Define authorization by usage mode
+084	Inventory ADB and commands used by flutter run
+085	Support shell commands required by developer tools
+086	Reuse validation and extraction across deployments
+087	Verify Flutter workflows in VS Code and Android Studio
+088	Measure the development cycle against Android Emulator
+089	Run Flutter and Aether tests in CI
+090	Optimize the guest TLS hot path
+091	Preserve guest x18 and ShadowCallStack behavior
+092	Investigate code publication under Hardened Runtime
+093	Publish code through experimental MAP_JIT
+094	Stabilize unit tests that depend on address ranges
+095	Make runner tracing configurable and measure its cost
+096	Measure and improve guest clock_gettime
+097	Measure sustained interpreted ART throughput
+098	Specialize the syscall bridge if measurements justify it
+099	Optimize runner initialization if measurements justify it
+100	Evaluate caching ELF preparation
+101	Share immutable segments and reduce loader copies
+102	Investigate synchronization, locks and the reference codec
+103	Compare ARM64 code publication with Android 15/16 KiB
+104	Pin the worker ABI and lifecycle
+105	Establish the interfaces and platforms source areas
+106	Encapsulate supervision and diagnostic contracts
+107	Separate loader and runner responsibilities
+108	Separate process entry and type image offsets
+109	Organize memory ownership, authorization and observation
+110	Organize Linux handlers and resources
+111	Isolate Darwin projection and reservation ownership
+112	Separate static ARM64 and Linux integration
+113	Compose worker bootstrap in QuickCore
+114	Organize ZIP codecs and Android package handling
+115	Evaluate recoverable publication and worker reuse
+116	Coordinate measured optimizations in existing work
+117	Clarify child exit status in the MAP_JIT protection test

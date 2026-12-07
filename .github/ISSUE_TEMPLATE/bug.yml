@@ -1,0 +1,25 @@
+name: Bug or compatibility report
+description: Report a runtime or tooling problem with a reproducible fixture.
+labels: [bug]
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed behavior
+      description: Include the failing command, exit status and first relevant diagnostic.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps and fixture
+      description: Use a project-owned fixture where possible. Include its revision and hash. Remove credentials and private paths.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS build, architecture, toolchain and guest reference or page size.
+    validations:
+      required: true

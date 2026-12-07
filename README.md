@@ -377,6 +377,217 @@ tests/verify.sh --android
 
 ## Roadmap
 
+<!-- aether-roadmap:start -->
+### Task progress
+
+Percentages show the share of tracked roadmap tasks completed. They measure the planned work in this catalogue and do not measure product completion or Android compatibility coverage.
+
+| Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 117 | 50 | 2 | 2 | 28 | 34 | 0 | 3 |
+
+Overall `█████████░░░░░░░░░░░` 43% (50/117)
+
+[GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects) · [Contributing](CONTRIBUTING.md)
+
+The Projects link opens the owner’s Projects list until the public board is provisioned.
+
+| Milestone or area | Planned-task progress |
+| --- | --- |
+| M00 · Native Execution | `████████████████████` 100% (4/4) |
+| M01 · Native Compatibility | `████████████████████` 100% (6/6) |
+| M02 · System Compatibility | `████████████████████` 100% (6/6) |
+| M03 · Managed Runtime | `████████████████████` 100% (3/3) |
+| M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
+| M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% (1/4) |
+| M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
+| M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
+| M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
+| M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
+| M10 · Developer Workflow | `░░░░░░░░░░░░░░░░░░░░` 0% (0/12) |
+| Android Runtime | `██████░░░░░░░░░░░░░░` 29% (5/17) |
+| Architecture | `████████████████████` 100% (11/11) |
+| Compatibility | `██████████████████░░` 92% (24/26) |
+| Desktop Integration | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
+| Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/14) |
+| Performance | `████░░░░░░░░░░░░░░░░` 21% (4/19) |
+| Security | `██████████░░░░░░░░░░` 50% (5/10) |
+
+<details>
+<summary>Android Runtime · 17 tasks</summary>
+
+| AET | Scope | Status |
+| --- | --- | --- |
+| [AET-020](tasks/020-inventario-apk.md) | Inspect APK manifest, DEX and ABIs | Completed |
+| [AET-021](tasks/021-diagnostico-doctor.md) | Distinguish static inspection from runtime diagnostics | Completed |
+| [AET-022](tasks/022-artefatos-art.md) | Pin compatible ART and libcore artifacts | Completed |
+| [AET-023](tasks/023-dex-interpretado.md) | Run a DEX class with interpreted ART | Completed |
+| [AET-024](tasks/024-alternativas-art.md) | Compare an alternative ART or DEX route | Completed |
+| [AET-025](tasks/025-jni-minimo.md) | Verify the first JNI call | Planned |
+| [AET-026](tasks/026-jit-memoria-executavel.md) | Verify JIT code publication and W^X | Conditional |
+| [AET-027](tasks/027-fixture-activity.md) | Prepare the first Activity APK | Planned |
+| [AET-028](tasks/028-inventario-framework.md) | Trace the first APK's runtime contracts | Planned |
+| [AET-029](tasks/029-binder-transacao.md) | Verify the first service transaction | Planned |
+| [AET-030](tasks/030-inicializacao-sessao.md) | Compose a minimal Android session | Planned |
+| [AET-031](tasks/031-activity-headless.md) | Verify the headless Activity lifecycle | Planned |
+| [AET-032](tasks/032-superficie-2d-macos.md) | Display a 2D surface in a Mac window | Planned |
+| [AET-033](tasks/033-entrada-e-foco.md) | Deliver clicks, focus and close events to an Activity | Planned |
+| [AET-034](tasks/034-graficos-gles.md) | Evaluate an accelerated EGL and GLES path | Conditional |
+| [AET-035](tasks/035-graficos-vulkan.md) | Evaluate an initial Vulkan path on macOS | Conditional |
+| [AET-036](tasks/036-buffers-compartilhados.md) | Verify cross-process buffers and synchronization | Conditional |
+
+</details>
+
+<details>
+<summary>Architecture · 11 tasks</summary>
+
+| AET | Scope | Status |
+| --- | --- | --- |
+| [AET-104](tasks/104-contratos-origem-worker.md) | Pin the worker ABI and lifecycle | Completed |
+| [AET-105](tasks/105-pilares-fisicos.md) | Establish the interfaces and platforms source areas | Completed |
+| [AET-106](tasks/106-contratos-supervisao-diagnostico.md) | Encapsulate supervision and diagnostic contracts | Completed |
+| [AET-107](tasks/107-estrutura-loader-runner.md) | Separate loader and runner responsibilities | Completed |
+| [AET-108](tasks/108-entrada-processo-offset.md) | Separate process entry and type image offsets | Completed |
+| [AET-109](tasks/109-ownership-memoria-observacao.md) | Organize memory ownership, authorization and observation | Completed |
+| [AET-110](tasks/110-responsabilidades-linux.md) | Organize Linux handlers and resources | Completed |
+| [AET-111](tasks/111-contexto-sinais-vm.md) | Isolate Darwin projection and reservation ownership | Completed |
+| [AET-112](tasks/112-integracao-estatica-arm64.md) | Separate static ARM64 and Linux integration | Completed |
+| [AET-113](tasks/113-composicao-worker.md) | Compose worker bootstrap in QuickCore | Completed |
+| [AET-114](tasks/114-estrutura-zip-pacote.md) | Organize ZIP codecs and Android package handling | Completed |
+
+</details>
+
+<details>
+<summary>Compatibility · 26 tasks</summary>
+
+| AET | Scope | Status |
+| --- | --- | --- |
+| [AET-001](tasks/001-fixture-elf-arm64.md) | Prepare the ELF fixture and reference | Completed |
+| [AET-002](tasks/002-execucao-elf-minima.md) | Load and call an ARM64 function from the CLI | Completed |
+| [AET-003](tasks/003-validacao-cli.md) | Verify diagnostics and fault containment | Completed |
+| [AET-004](tasks/004-referencia-android-16k.md) | Pin the 16 KiB Android reference | Completed |
+| [AET-005](tasks/005-suite-diferencial.md) | Compare the ELF fixture with Android | Completed |
+| [AET-006](tasks/006-segmentos-e-protecoes.md) | Verify ELF data, BSS and segment protections | Completed |
+| [AET-007](tasks/007-relocacao-e-relro.md) | Verify relative relocations and RELRO | Completed |
+| [AET-008](tasks/008-importacao-elf.md) | Resolve the first ELF import | Completed |
+| [AET-009](tasks/009-abi-arm64.md) | Exercise the Android–Darwin ABI boundary | Completed |
+| [AET-010](tasks/010-toolchain-e-regressao.md) | Make the Rust and ELF proofs reproducible | Completed |
+| [AET-011](tasks/011-entrada-processo-elf.md) | Verify dynamic ELF process entry | Completed |
+| [AET-012](tasks/012-bionic-e-linker.md) | Validate Bionic and the Android linker | Completed |
+| [AET-013](tasks/013-namespaces-linker.md) | Test linker namespaces and symbol visibility | Completed |
+| [AET-014](tasks/014-tls-e-registros.md) | Verify guest TLS and registers | Completed |
+| [AET-015](tasks/015-contratos-linux-memoria.md) | Compare Linux memory contracts | Completed |
+| [AET-016](tasks/016-sincronizacao-e-identidade.md) | Compare thread identity and synchronization | Completed |
+| [AET-017](tasks/017-sinais-e-contexto.md) | Verify signal delivery and context resumption | Completed |
+| [AET-018](tasks/018-dependencias-de-syscall.md) | Inventory syscalls required by the first real workload | Completed |
+| [AET-019](tasks/019-syscall-direta.md) | Verify a required direct syscall contract | Completed |
+| [AET-065](tasks/065-native-probe-42.md) | Run the Native Probe and verify return value 42 | Completed |
+| [AET-066](tasks/066-native-probe-apk.md) | Extract and run the Native Probe from an APK | Completed |
+| [AET-067](tasks/067-system-probe-recursos.md) | Compare resources and environment with the System Probe | Completed |
+| [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) | Verify ELF library initialization and finalization | Completed |
+| [AET-069](tasks/069-fixture-visual-probe.md) | Prepare the Kotlin Visual Probe | Planned |
+| [AET-070](tasks/070-compatibilidade-apps-reais.md) | Verify real Android application flows | Conditional |
+| [AET-091](tasks/091-x18-e-shadow-call-stack.md) | Preserve guest x18 and ShadowCallStack behavior | Completed |
+
+</details>
+
+<details>
+<summary>Desktop Integration · 20 tasks</summary>
+
+| AET | Scope | Status |
+| --- | --- | --- |
+| [AET-056](tasks/056-audio-dispositivos.md) | Evaluate audio and on-demand device access | Conditional |
+| [AET-057](tasks/057-windows-arquitetura.md) | Scope the first Windows profile | Deferred |
+| [AET-058](tasks/058-windows-primeira-prova.md) | Run the first headless Windows proof | Deferred |
+| [AET-059](tasks/059-launcher-flutter-desktop.md) | Evaluate a Flutter desktop launcher | Deferred |
+| [AET-060](tasks/060-processo-de-servicos.md) | Evaluate a daemon for concrete consumers | Conditional |
+| [AET-061](tasks/061-compatibilidade-4k.md) | Investigate a real 4 KiB-only ELF | Conditional |
+| [AET-062](tasks/062-admissao-apks-terceiros.md) | Verify third-party APK admission | Conditional |
+| [AET-063](tasks/063-proveniencia-upstream.md) | Record provenance of integrated components | Completed |
+| [AET-072](tasks/072-especificacao-aet.md) | Specify the AET v1 container | Planned |
+| [AET-073](tasks/073-assinatura-apk.md) | Verify APK signatures and extract signer identity | Planned |
+| [AET-074](tasks/074-instalacao-aet.md) | Install, list and remove an owned APK in an AET container | Planned |
+| [AET-075](tasks/075-atualizacao-aet.md) | Update an installed application atomically | Planned |
+| [AET-076](tasks/076-execucao-instalada.md) | Run an installed application from its container | Planned |
+| [AET-077](tasks/077-tipos-e-instalador-macos.md) | Associate APK and AET files on macOS and confirm installs | Planned |
+| [AET-078](tasks/078-abertura-aet.md) | Run an AET container by double-clicking | Planned |
+| [AET-079](tasks/079-launcher-macos.md) | Generate an optional macOS app launcher | Planned |
+| [AET-080](tasks/080-exportacao-importacao-aet.md) | Export and import AET containers | Planned |
+| [AET-081](tasks/081-migracao-aet.md) | Migrate containers between schema versions | Conditional |
+| [AET-082](tasks/082-ambientes-de-execucao.md) | Compose disposable, reusable and persistent environments | Planned |
+| [AET-083](tasks/083-politica-de-modos.md) | Define authorization by usage mode | Planned |
+
+</details>
+
+<details>
+<summary>Developer Tools · 14 tasks</summary>
+
+| AET | Scope | Status |
+| --- | --- | --- |
+| [AET-046](tasks/046-logs-reset-e-estados.md) | Expose session logs, reset and state in the CLI | Planned |
+| [AET-047](tasks/047-descoberta-adb.md) | Verify ADB discovery and authorization | Conditional |
+| [AET-048](tasks/048-instalacao-adb.md) | Install and launch the fixture via ADB | Conditional |
+| [AET-049](tasks/049-logcat-e-portas.md) | Verify Logcat and authorized forwarding | Conditional |
+| [AET-050](tasks/050-flutter-apk-release.md) | Run the first owned Flutter APK in release mode | Conditional |
+| [AET-051](tasks/051-flutter-debug.md) | Verify Flutter Tools, hot reload and DevTools | Conditional |
+| [AET-052](tasks/052-jdwp-e-debug-nativo.md) | Verify JDWP and native debugging | Conditional |
+| [AET-053](tasks/053-profiling-e-inspecao.md) | Evaluate profiling and Network Inspector | Conditional |
+| [AET-054](tasks/054-perfis-e-automacao.md) | Verify device profiles and headless automation | Conditional |
+| [AET-055](tasks/055-integracao-externa.md) | Verify integration with an external development tool | Conditional |
+| [AET-084](tasks/084-inventario-adb-flutter.md) | Inventory ADB and commands used by flutter run | Planned |
+| [AET-085](tasks/085-comandos-de-shell.md) | Support shell commands required by developer tools | Conditional |
+| [AET-087](tasks/087-ides.md) | Verify Flutter workflows in VS Code and Android Studio | Conditional |
+| [AET-089](tasks/089-testes-flutter-e-ci.md) | Run Flutter and Aether tests in CI | Conditional |
+
+</details>
+
+<details>
+<summary>Performance · 19 tasks</summary>
+
+| AET | Scope | Status |
+| --- | --- | --- |
+| [AET-042](tasks/042-bench-arm64.md) | Measure direct ARM64 execution on macOS | Completed |
+| [AET-043](tasks/043-bench-sessao.md) | Measure startup, memory, CPU, IPC and frames | Planned |
+| [AET-044](tasks/044-ativacao-e-cache.md) | Evaluate on-demand activation and caching | Conditional |
+| [AET-064](tasks/064-bench-comparativo.md) | Compare equivalent scenarios across runtimes | Conditional |
+| [AET-071](tasks/071-reuso-analise-apk.md) | Reuse APK analysis between inventory and extraction | Planned |
+| [AET-086](tasks/086-deploy-incremental.md) | Reuse validation and extraction across deployments | Conditional |
+| [AET-088](tasks/088-bench-ciclo-dev.md) | Measure the development cycle against Android Emulator | Conditional |
+| [AET-090](tasks/090-otimizacao-tls.md) | Optimize the guest TLS hot path | Completed |
+| [AET-095](tasks/095-trace-configuravel.md) | Make runner tracing configurable and measure its cost | Completed |
+| [AET-096](tasks/096-clock-gettime.md) | Measure and improve guest clock_gettime | In progress |
+| [AET-097](tasks/097-throughput-art.md) | Measure sustained interpreted ART throughput | In progress |
+| [AET-098](tasks/098-ponte-de-syscalls.md) | Specialize the syscall bridge if measurements justify it | Conditional |
+| [AET-099](tasks/099-inicializacao-runner.md) | Optimize runner initialization if measurements justify it | Conditional |
+| [AET-100](tasks/100-cache-preparacao-elf.md) | Evaluate caching ELF preparation | Conditional |
+| [AET-101](tasks/101-segmentos-compartilhados.md) | Share immutable segments and reduce loader copies | Conditional |
+| [AET-102](tasks/102-sincronizacao-e-codec.md) | Investigate synchronization, locks and the reference codec | Conditional |
+| [AET-103](tasks/103-publicacao-codigo-arm64.md) | Compare ARM64 code publication with Android 15/16 KiB | Completed |
+| [AET-115](tasks/115-publicacao-recuperavel.md) | Evaluate recoverable publication and worker reuse | Conditional |
+| [AET-116](tasks/116-coordenacao-otimizacoes.md) | Coordinate measured optimizations in existing work | Conditional |
+
+</details>
+
+<details>
+<summary>Security · 10 tasks</summary>
+
+| AET | Scope | Status |
+| --- | --- | --- |
+| [AET-037](tasks/037-perfil-runner-macos.md) | Define and test the runner isolation profile | Completed |
+| [AET-038](tasks/038-isolamento-arquivos-e-rede.md) | Verify file and network isolation | Planned |
+| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) | Verify identity and isolation between sessions | Planned |
+| [AET-040](tasks/040-perfis-e-limites.md) | Verify resource limits and session revocation | Planned |
+| [AET-041](tasks/041-conformance-upstream.md) | Select differential cases from ART, Bionic and CTS | Planned |
+| [AET-045](tasks/045-expansao-apks-proprios.md) | Expand the reference APK set | Conditional |
+| [AET-092](tasks/092-publicacao-codigo-hardened-runtime.md) | Investigate code publication under Hardened Runtime | Completed |
+| [AET-093](tasks/093-publicacao-jit-experimental.md) | Publish code through experimental MAP_JIT | Completed |
+| [AET-094](tasks/094-testes-instaveis-intervalo.md) | Stabilize unit tests that depend on address ranges | Completed |
+| [AET-117](tasks/117-diagnostico-teste-map-jit.md) | Clarify child exit status in the MAP_JIT protection test | Completed |
+
+</details>
+
+<!-- aether-roadmap:end -->
+
 M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](tasks/012-bionic-e-linker.md#resultado-do-m02)
 
 M03 has verified original Bionic namespaces, the APK compatibility diagnostic, and the first interpreted DEX on macOS ARM64. With the standard loader and original Bionic, the audited high-heap ART APEX runs DexProbe and matches the Android reference for return, exceptions and exit codes. Guest ProcFS and Bionic thread creation passed a separate differential fixture. Guest `status` and `smaps_rollup` now report scoped memory measurements. Every garbage-collector consumer of the large-object bitmap was audited. The fix passed an isolated test with the same ELF on the Android reference and on macOS. The incremental Colab build changed only the two `libart.so` files in the APEX. On macOS, the rebuilt APEX matches Android for roots, write barriers across five moving collections, heap verification before and after each collection, and recovery of a 64 MiB large object. Collection counts and the Java heap match the same binary running on the emulator. GC pauses are 1.7–1.9× longer. Host-process time also includes the runner, its syscall trace and mediated `clock_gettime`. AET-024 is complete. ADR 015 consolidates the high-heap variant as the route for the conventional runner. The Wine-inspired provisioned low-heap layout remains an independent, optional route. All three M03 tasks are done. Closing the milestone still requires the roadmap's comparison of DEX resolution failures, which no fixture covers yet. [AET-024 limits](tasks/024-alternativas-art.md#limites-atuais) · [Rebuilt APEX results](tasks/evidencias/023-apex-0004.txt) · [Bitmap audit](tasks/evidencias/023-bitmap-consumidores.txt) [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md)
@@ -543,29 +754,16 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Executable code on macOS | [Code publication under Hardened Runtime](docs/research/codigo-executavel-macos.md), [experimental MAP_JIT](tasks/093-publicacao-jit-experimental.md) and [Android/Mac performance comparison](tasks/103-publicacao-codigo-arm64.md) |
 | Risks | [Research and risk register](docs/research/registro.md) |
 | Development | [Task board](tasks/README.md) |
+| Public collaboration | [Inventory and rollout preview](docs/engineering/public-collaboration.md) · [Roadmap synchronization](.github/roadmap/README.md) |
 | Engineering | [Repository rules](RULES.md) |
 
 ---
 
 ## Contributing
 
-Aether welcomes contributions from developers interested in:
+Start with a documentation or fixture contribution. The initial proposals cover a 16 KiB ELF preflight and one upstream Bionic test inventory entry. For deeper work, browse the roadmap and the help wanted list.
 
-- ARM64 and low-level systems programming.
-- Rust and Assembly.
-- Android internals and AOSP.
-- ELF loading and ABI compatibility.
-- Bionic and ART.
-- Operating system interfaces.
-- Graphics and rendering.
-- Flutter and Android development tooling.
-- Security and performance engineering.
-
-Before submitting architectural changes, please review the existing decisions, compatibility contracts and engineering guidelines.
-
-Bug reports and compatibility investigations should include reproducible evidence whenever possible.
-
-[Open an issue](https://github.com/DIMAAGR/Aether/issues) · [Development tasks](tasks/README.md) · [Contributor guidelines](AGENTS.md)
+[Contributor guide](CONTRIBUTING.md) · [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [Help wanted](https://github.com/DIMAAGR/Aether/labels/help%20wanted) · [Engineering rules](AGENTS.md)
 
 ---
 
