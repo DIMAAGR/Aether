@@ -1,7 +1,14 @@
 //! Adaptação da UAPI Linux. Ponteiros convidados nunca atravessam o subsistema.
-use super::errno::{EBADF, EINVAL};
-use super::{FILES, Pending, SPACE};
-use crate::{platforms::memory::copy, subsystems::android::binder::VERSION};
+use super::errno::{EBADF, EFAULT, EINVAL};
+use super::{AddressSpace, FILES, Pending, SPACE, threads};
+use crate::platforms::memory::copy;
+use crate::subsystems::android::binder::{LooperCommand, OpenFile, VERSION};
+
+const BINDER_WRITE_READ: u32 = 0xc030_6201;
+const BINDER_THREAD_EXIT: u32 = 0x4004_6208;
+const BC_ENTER_LOOPER: u32 = 0x630c;
+const BC_EXIT_LOOPER: u32 = 0x630d;
+const BC_ACQUIRE_RESULT: u32 = 0x4004_6302;
 
 // linux/android/binder.h e asm-generic/ioctl.h, ARM64.
 const BINDER_VERSION: u32 = 0xc004_6209;
@@ -14,7 +21,12 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(binder) = files.binder(fd as i32) else {
         // Preserve o diagnóstico de outros ioctls fora do perfil.
-        if !files.binder_admitted() || !matches!(request, BINDER_VERSION | BINDER_SET_MAX_THREADS) {
+        if !files.binder_admitted()
+            || !matches!(
+                request,
+                BINDER_VERSION | BINDER_SET_MAX_THREADS | BINDER_WRITE_READ | BINDER_THREAD_EXIT
+            )
+        {
             return Err(Pending("ioctl fora do contrato"));
         }
         return Ok(if files.fcntl(fd as i32, 1) == Ok(-EBADF) {
@@ -52,6 +64,87 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                 .set_max_threads(u32::from_le_bytes(limit));
             Ok(0)
         }
+        BINDER_WRITE_READ => write_read(
+            &space,
+            address,
+            &mut binder.lock().unwrap_or_else(|e| e.into_inner()),
+        ),
+        BINDER_THREAD_EXIT => {
+            drop(space);
+            binder
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .thread_exit(threads::tid()?);
+            Ok(0)
+        }
         _ => Err(Pending("ioctl Binder fora do recorte experimental")),
     }
+}
+
+fn u64_field(data: &[u8; 48], field: usize) -> u64 {
+    let offset = 8 * field;
+    u64::from_le_bytes(
+        data[offset..offset + 8]
+            .try_into()
+            .expect("campo Binder de 64 bits"),
+    )
+}
+
+fn write_read(space: &AddressSpace, address: usize, binder: &mut OpenFile) -> Result<i64, Pending> {
+    // binder_write_read consiste em seis campos ARM64, sempre em little-endian.
+    let mut header = [0; 48];
+    if !space.accessible(address, header.len(), false)?
+        || !space.accessible(address, header.len(), true)?
+        || !copy::read(address, &mut header)
+    {
+        return Ok(-EFAULT);
+    }
+    let size = u64_field(&header, 0);
+    let mut consumed = u64_field(&header, 1);
+    let buffer = u64_field(&header, 2);
+    if u64_field(&header, 3) != 0 {
+        return Err(Pending("fila de recepção Binder fora do recorte"));
+    }
+    if size.saturating_sub(consumed) > super::PAGE_SIZE as u64 {
+        return Err(Pending(
+            "buffer de comandos Binder acima do limite do perfil",
+        ));
+    }
+    let tid = threads::tid()?;
+    let mut status = 0;
+    while consumed < size {
+        let Some(command_address) = buffer.checked_add(consumed) else {
+            status = -EFAULT;
+            break;
+        };
+        let mut command = [0; 4];
+        if size - consumed < command.len() as u64
+            || !space.accessible(command_address as usize, command.len(), false)?
+            || !copy::read(command_address as usize, &mut command)
+        {
+            status = -EFAULT;
+            break;
+        }
+        match u32::from_le_bytes(command) {
+            BC_ENTER_LOOPER => binder.looper_command(tid, LooperCommand::Enter),
+            BC_EXIT_LOOPER => binder.looper_command(tid, LooperCommand::Exit),
+            // Este opcode histórico está definido na ABI; o driver Android o recusa.
+            BC_ACQUIRE_RESULT => {
+                status = -EINVAL;
+                break;
+            }
+            _ => return Err(Pending("comando de transação Binder fora do recorte")),
+        }
+        consumed += command.len() as u64;
+    }
+    header[8..16].copy_from_slice(&consumed.to_le_bytes());
+    if status < 0 {
+        header[32..40].fill(0); // read_consumed após falha na escrita.
+    }
+    // SAFETY: SPACE conserva os 48 bytes graváveis validados acima.
+    Ok(if unsafe { copy::write(address, &header) } {
+        status
+    } else {
+        -EFAULT
+    })
 }

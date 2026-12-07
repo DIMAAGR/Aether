@@ -150,7 +150,7 @@ Os dois lados conferem a descoberta da raiz, o ping, a resposta da transação, 
 
 ### Bootstrap da UAPI Binder
 
-Com o NDK r28c e o snapshot Bionic do Android de referência já preparados, compile o ELF da prova. O harness usa o mesmo SHA-256 nas duas plataformas, preserva stdout e stderr em diretórios próprios e inclui o controle sem admissão no Aether. O teste não depende da recompilação do ART nem altera o gerenciador de contexto da referência.
+Com o NDK r28c e o snapshot Bionic do Android de referência já preparados, compile o ELF da prova. O harness usa o mesmo SHA-256 nas duas plataformas, preserva stdout e stderr em diretórios próprios e inclui o controle sem admissão no Aether. O teste não depende da recompilação do ART nem altera o gerenciador de contexto da referência. A prova verifica também consumo parcial, retomada e falha de ponteiro no fluxo de comandos do looper.
 
 ```sh
 sh tests/fixtures/binder-uapi/build.sh

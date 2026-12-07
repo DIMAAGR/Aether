@@ -9,7 +9,8 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PROBE = ROOT / "target/differential/aet-029/uapi/probe"
-ORACLE = "binder-uapi: protocol=8 flags=ok pointers=EINVAL closed=EBADF reopen=ok"
+ORACLE = ("binder-uapi: protocol=8 flags=ok pointers=EINVAL closed=EBADF reopen=ok "
+          "looper=ok partial=4 stream-fault=EFAULT")
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
 
 
