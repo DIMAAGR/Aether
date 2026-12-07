@@ -1,6 +1,6 @@
 # AET-111 — Isolar a projeção Darwin e o dono da reserva
 
-**Estado** — Bloqueada no primeiro subpasso pelo gate de ABI release com `jit-publication` da AET-104.
+**Estado** — Em andamento. O delimitador da AET-104 foi verificado no candidato preservado e nos controles.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md)
 
@@ -38,3 +38,5 @@ O SHA-256 dos 64 bytes executados até `ret` é `388e58e78564a15b970136528f14f6a
 **Verificações independentes.** Passaram a formatação, os dois Clippy, a compilação com todas as features, a M00 e os inventários de 134 e 140 testes. As 62 páginas públicas por perfil mantiveram suas 491 declarações. A reserva conservou as fixtures e as referências versionadas. A comparação do handler de sinais manteve as contagens de chamada indireta e de cópia. A transferência Bionic e a entrada cooperativa passaram nos dois perfis. Os resultados do gate JIT continuam registrados como falhas. Os subpassos seguintes aguardam a resolução do bloqueio.
 
 **Condição de retomada.** Validar separadamente um método que determine a extensão do quadro por uma fonte independente do código esperado, confira cada instrução e cada destino no executável ligado e identifique qualquer preenchimento entre símbolos. Conservar as cinco contagens e os cinco digests da AET-104. Uma regra que simplesmente descarta tudo após o primeiro `ret` poderia ocultar outro bloco de código. A pendência diz respeito à leitura do Mach-O e é independente da proteção MAP_JIT acompanhada na AET-117.
+
+**Retomada autorizada.** O gate corrigido identificou os 60 bytes de preenchimento e aprovou os cinco quadros originais. Os status 1 do primeiro verificador continuam no registro histórico. [Correção, critérios e execuções](104-contratos-origem-worker.md#delimitação-dos-quadros-no-mach-o)

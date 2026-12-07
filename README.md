@@ -524,7 +524,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | ELF loader and runner | [Segment mapping, binding, bounded inputs and streamed reports](tasks/107-estrutura-loader-runner.md) |
 | ARM64 process entry | [Initial stack, entry ABI and checked image offsets](tasks/108-entrada-processo-offset.md) |
 | Linux guest address space | [Mapping ownership, image authorization, pins and ProcFS](tasks/109-ownership-memoria-observacao.md) |
-| Darwin VM migration | [AET-111 paused at the experimental release ABI check](tasks/111-contexto-sinais-vm.md#bloqueio-do-primeiro-subpasso) |
+| Darwin VM migration | [Verified pre-link frame bounds and linked padding](tasks/104-contratos-origem-worker.md#delimitação-dos-quadros-no-mach-o) |
 | Linux runtime | [Static dispatch, file descriptors, clocks, thread identity and synchronization](tasks/110-responsabilidades-linux.md) |
 | QuickCore · ADR 017 | [Audit of 79 source files and the ARM64 worker ABI](docs/research/architecture-audit.md) · [Approved target structure and ownership](docs/research/architecture-proposal.md) · [Incremental migration and acceptance criteria](docs/research/architecture-migration.md) |
 | QGK | [Architectural principles](docs/architecture/qgk.md) |
