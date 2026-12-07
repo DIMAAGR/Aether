@@ -210,7 +210,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-110 | [Organizar handlers e recursos Linux](110-responsabilidades-linux.md) | Concluída | [AET-104](104-contratos-origem-worker.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-111 | [Isolar a projeção Darwin e o dono da reserva](111-contexto-sinais-vm.md) | Concluída | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-112 | [Separar estaticamente a integração ARM64/Linux](112-integracao-estatica-arm64.md) | Concluída | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-110](110-responsabilidades-linux.md), [AET-111](111-contexto-sinais-vm.md) |
-| AET-113 | [Compor o bootstrap do worker no QuickCore](113-composicao-worker.md) | Planejada | [AET-108](108-entrada-processo-offset.md), [AET-109](109-ownership-memoria-observacao.md) |
+| AET-113 | [Compor o bootstrap do worker no QuickCore](113-composicao-worker.md) | Concluída | [AET-108](108-entrada-processo-offset.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-114 | [Organizar o codec ZIP e o pacote Android](114-estrutura-zip-pacote.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
 | AET-115 | [Avaliar publicação recuperável e reúso do worker](115-publicacao-recuperavel.md) | Condicional | [AET-109](109-ownership-memoria-observacao.md), [AET-111](111-contexto-sinais-vm.md), [AET-113](113-composicao-worker.md) |
 | AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Condicional | [AET-071](071-reuso-analise-apk.md) e [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art), conforme a hipótese |
