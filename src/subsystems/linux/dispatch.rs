@@ -184,9 +184,11 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         169 => gettimeofday(args),
         174 => Ok(i64::from(GUEST_UID)), // Credencial virtual do perfil shell Android de referência.
         198 => sockets::create(args),
+        205 => sockets::get_peer_name(args),
         207 => sockets::receive_from(args),
         209 => sockets::get_option(args),
         211 | 212 => sockets::message(args, number == 212),
+        242 => sockets::accept(args),
         PRCTL => memory(AddressSpace::name),
         _ => Err(Pending("syscall fora do contrato")),
     }

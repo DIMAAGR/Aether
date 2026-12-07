@@ -41,3 +41,7 @@ Repetição host-only com o recorte final de pontas de leitura de pipe	run-20261
 M00 após espera cancelável, 139 casos Rust e 30 testes da receita ART	run-20261207-133121.vxfde2XQ	0	target/differential/correctness.json
 SCM_RIGHTS, offset compartilhado no Android e Aether e rejeição de arquivo sem concessão no Aether	run-20261207-133812.HXnokRB4	0	target/differential/aet-029/unix-rights-1
 M00 após habilitar SCM_RIGHTS no recorte autorizado	run-20261207-134001.JXJmNDi2	0	target/differential/correctness.json
+Binder RPC, cliente Aether e servidor Android de referência em loopback com relay ADB	run-20261207-134235.D8yqtCfs	0	target/differential/aet-029/rpc-aether-1
+Binder RPC, duas instâncias Android, raiz, ping, 42, one-way e encerramento	run-20261207-143549.gPz3w0NT	0	target/differential/aet-029/rpc-verified-android
+Binder RPC, dois workers Aether sem emulador e rejeição de PID não admitido	run-20261207-143540.jU7duK3n	0	target/differential/aet-029/rpc-verified-host
+M00 após listener Unix e bootstrap Binder RPC, 139 casos Rust e 30 testes da receita ART	run-20261207-143635.ZpaYpHdL	0	target/differential/correctness.json

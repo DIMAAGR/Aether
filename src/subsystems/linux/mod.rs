@@ -150,6 +150,20 @@ pub fn publish_connected_unix_stream_with_files(
         .publish_unix_stream(stream)
 }
 
+/// Transfers a private listening Unix socket scoped to a live supervised peer.
+/// The caller must keep the selected peer's process identity live during admission.
+#[doc(hidden)]
+pub fn publish_unix_listener(
+    listener: std::os::unix::net::UnixListener,
+    peer_pid: i32,
+) -> std::io::Result<i32> {
+    let listener = crate::platforms::unix_stream::Listener::new(listener, peer_pid)?;
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_unix_listener(listener)
+}
+
 /// Publishes an admitted read-only resource with ownership from its guest namespace.
 /// The trusted publisher supplies the Android IDs alongside the open file. These IDs
 /// affect guest stat metadata only and grant no host or guest access by themselves.

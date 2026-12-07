@@ -12,6 +12,7 @@ const PROCFS_MEMORY_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-memory-pro
 const CLOCK_BENCH_ENTRY: &str = "/data/local/tmp/aether-diff/clock-bench";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const UNIX_STREAM_ENTRY: &str = "/data/local/tmp/aether-diff/unix-stream-probe";
+const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
     "/apex/com.android.art/javalib/core-oj.jar:",
@@ -34,6 +35,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let artifacts = root.join("target/differential");
     let transport_fd;
     let transport_argv;
+    let binder_rpc_argv;
     let high_heap = profile == "dex-high-heap";
     // `verify` ao final confere todas as referências do heap antes e depois
     // de cada coleta. Fica fora das medições, porque prolonga as pausas.
@@ -272,6 +274,40 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "binder-rpc" if args.len() == 1 || (args.len() == 3 && args[0] == "listener") => {
+            bionic_resources::publish_snapshot(&artifacts.join("art/high-heap-apex/files"))?;
+            let (mode, fd) = if let [endpoint] = args {
+                let stream = std::os::unix::net::UnixStream::connect(endpoint)?;
+                (
+                    "connected",
+                    aether::linux::publish_connected_unix_stream(stream)?,
+                )
+            } else {
+                use std::os::{fd::FromRawFd, unix::net::UnixListener};
+                let fd: i32 = args[1].parse()?;
+                let peer = args[2].parse()?;
+                // SAFETY: F_GETFD only checks whether the supplied descriptor is open.
+                if fd < 3 || unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
+                    return Err("descritor nativo inválido".into());
+                }
+                // SAFETY: only the differential supervisor passes this inherited socket.
+                let listener = unsafe { UnixListener::from_raw_fd(fd) };
+                (
+                    "listener",
+                    aether::linux::publish_unix_listener(listener, peer)?,
+                )
+            };
+            transport_fd = fd.to_string();
+            let argv = [BINDER_RPC_ENTRY, mode, transport_fd.as_str()];
+            // Keep argv alive through the worker invocation below.
+            binder_rpc_argv = argv;
+            (
+                BINDER_RPC_ENTRY,
+                artifacts.join("aet-029/upstream/binder-rpc"),
+                binder_rpc_argv.as_slice(),
+                &[][..],
+            )
+        }
         "clock-bench" if args.is_empty() || args == ["invalid"] || args == ["pending"] => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             let argv: &[&str] = if args.is_empty() {
@@ -308,7 +344,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     bionic_resources::publish_executable(&path, entry)?;
     let resolve = |name: &str| {
         if name == process::BIONIC_INTERP {
-            let file = if matches!(profile, "dex" | "dex-high-heap" | "art-bitmap") {
+            let file = if matches!(
+                profile,
+                "dex" | "dex-high-heap" | "art-bitmap" | "binder-rpc"
+            ) {
                 "art/upstream/linker64"
             } else {
                 "bionic/linker64"

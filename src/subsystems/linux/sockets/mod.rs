@@ -280,6 +280,73 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     ))
 }
 
+pub(super) fn accept(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, address, _, flags, ..] = args;
+    if address != 0 || flags != (SOCK_CLOEXEC | SOCK_NONBLOCK) {
+        return Err(Pending("accept4 fora do perfil de listener Unix concedido"));
+    }
+    let listener = {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(listener) = files.unix_listener(fd as i32) else {
+            return Ok(if files.fcntl(fd as i32, 1) == Ok(-EBADF) {
+                -EBADF
+            } else {
+                -ENOTSOCK
+            });
+        };
+        listener
+    };
+    let connection = match listener.accept() {
+        Ok(connection) => connection,
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(-EACCES),
+        Err(error) => return transport_error(error),
+    };
+    let endpoint = Endpoint::new(connection, Vec::new())
+        .map_err(|_| Pending("endpoint recebido indisponível"))?;
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(files
+        .publish_unix_stream(endpoint)
+        .map(i64::from)
+        .unwrap_or(-24))
+}
+
+pub(super) fn get_peer_name(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, output, length, ..] = args;
+    let stream = match endpoint(fd as i32) {
+        Ok(stream) => stream,
+        Err(errno) => return Ok(errno),
+    };
+    match stream.connected.has_unnamed_peer() {
+        Ok(true) => {}
+        Ok(false) => return Err(Pending("getpeername: endereço não projetado no convidado")),
+        Err(error) => return transport_error(error),
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut count = [0; 4];
+    if !read_guest(&space, length as usize, &mut count)?
+        || !space.accessible(length as usize, count.len(), true)?
+    {
+        return Ok(-EFAULT);
+    }
+    let count = i32::from_le_bytes(count);
+    if count < 0 {
+        return Ok(-EINVAL);
+    }
+    // The Linux address for an unnamed AF_UNIX peer contains just sa_family.
+    let address = (AF_UNIX as u16).to_le_bytes();
+    let written = (count as usize).min(address.len());
+    if !write_guest(&space, output as usize, &address[..written])?
+        || !write_guest(
+            &space,
+            length as usize,
+            &(address.len() as u32).to_le_bytes(),
+        )?
+    {
+        return Ok(-EFAULT);
+    }
+    Ok(0)
+}
+
 pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     const SOL_SOCKET: u64 = 1;
     const SO_TYPE: u64 = 3;

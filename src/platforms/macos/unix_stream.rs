@@ -3,11 +3,77 @@ use std::{
     io,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd},
-        unix::net::UnixStream,
+        unix::net::{UnixListener, UnixStream},
     },
 };
 
 pub(crate) struct Connected(UnixStream);
+
+pub(crate) struct Listener {
+    socket: UnixListener,
+    peer_pid: libc::pid_t,
+}
+
+impl AsFd for Listener {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.socket.as_fd()
+    }
+}
+
+impl Listener {
+    pub(crate) fn new(socket: UnixListener, peer_pid: i32) -> io::Result<Self> {
+        // The supervisor owns bind/listen. Darwin does not provide SO_ACCEPTCONN
+        // on AF_UNIX, so validate the type and require a named Unix socket here.
+        if peer_pid <= 0
+            || socket.local_addr()?.as_pathname().is_none()
+            || integer_option(socket.as_fd(), libc::SOL_SOCKET, libc::SO_TYPE)? != libc::SOCK_STREAM
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        cloexec(socket.as_fd())?;
+        socket.set_nonblocking(true)?;
+        Ok(Self { socket, peer_pid })
+    }
+
+    pub(crate) fn accept(&self) -> io::Result<Connected> {
+        let (socket, _) = self.socket.accept()?;
+        // SOL_LOCAL and LOCAL_PEERPID, from the public Darwin sys/un.h ABI.
+        if integer_option(socket.as_fd(), 0, 2)? != self.peer_pid {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Connected::new(socket)
+    }
+}
+
+fn cloexec(fd: BorrowedFd<'_>) -> io::Result<()> {
+    // SAFETY: the worker owns the live descriptor for this call.
+    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn integer_option(fd: BorrowedFd<'_>, level: i32, option: i32) -> io::Result<i32> {
+    let mut value = 0i32;
+    let mut size = size_of::<i32>() as libc::socklen_t;
+    // SAFETY: a valid integer and socklen are writable for the duration of getsockopt.
+    if unsafe {
+        libc::getsockopt(
+            fd.as_raw_fd(),
+            level,
+            option,
+            (&mut value as *mut i32).cast(),
+            &mut size,
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    if size as usize != size_of::<i32>() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(value)
+}
 
 impl AsFd for Connected {
     fn as_fd(&self) -> BorrowedFd<'_> {
@@ -31,31 +97,14 @@ impl Connected {
         if unsafe { libc::getpeername(fd, address.as_mut_ptr().cast(), &mut address_len) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        let mut kind: libc::c_int = 0;
-        let mut kind_len = size_of::<libc::c_int>() as libc::socklen_t;
-        // SAFETY: the output integer and length are writable and valid for SO_TYPE.
-        if unsafe {
-            libc::getsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                libc::SO_TYPE,
-                (&mut kind as *mut libc::c_int).cast(),
-                &mut kind_len,
-            )
-        } < 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        let kind = integer_option(stream.as_fd(), libc::SOL_SOCKET, libc::SO_TYPE)?;
         // SAFETY: storage was zeroed before getpeername filled its address.
         if unsafe { address.assume_init() }.ss_family as i32 != libc::AF_UNIX
             || kind != libc::SOCK_STREAM
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        // SAFETY: the worker owns this live descriptor and transfers no host FDs on exec.
-        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        cloexec(stream.as_fd())?;
         stream.set_nonblocking(true)?;
         let enabled: libc::c_int = 1;
         // SAFETY: socket is live and the option reads only the supplied integer.
@@ -72,6 +121,10 @@ impl Connected {
             return Err(io::Error::last_os_error());
         }
         Ok(Self(stream))
+    }
+
+    pub(crate) fn has_unnamed_peer(&self) -> io::Result<bool> {
+        Ok(self.0.peer_addr()?.as_pathname().is_none())
     }
 
     pub(crate) fn send(&self, bytes: &[u8]) -> io::Result<usize> {

@@ -132,3 +132,18 @@ python3 tests/differential/managed-probes.py properties --publication \
 Execute `python3 tests/differential/unix-stream.py --logs target/differential/aet-029/unix-check` para comparar o contrato de dados e espera cancelável de um socket Unix de stream com o mesmo ELF de 16 KiB. A prova host usa um servidor nativo e concede um descritor conectado ao worker. Outra thread fecha a ponta de escrita do pipe e o leitor recebe `POLLHUP` numa espera sem prazo. `--host-only` repete esse cenário com o emulador encerrado. [Resultados](../../tasks/029-binder-transacao.md#espera-cancelável-do-transporte)
 
 Para testar Hello, Counter, Input e Layout, use `python3 tests/differential/visual-probes.py --output target/differential/visual-probes/reference-check`. O harness gera e assina os APKs de teste, guarda imagens e hierarquias da UI e remove os pacotes que instalou. A troca entre tarefas do mesmo Counter na referência Android fornece o oráculo de estado. O isolamento entre workers e janelas no Aether tem uma prova separada no M06. [Evidências](../../tasks/evidencias/069-visual.tsv)
+
+### Bootstrap Binder RPC
+
+Prepare o snapshot de bibliotecas do Android de referência usado pela APEX 0004 e o arquivo `libbase-pin.tar.gz` da receita de ART existente. A prova reutiliza a APEX e não recompila o ART. Em `target/differential/aet-029/upstream`, disponibilize os checkouts AOSP da tag `android-15.0.0_r1` dos projetos `platform/frameworks/native`, `platform/system/core` e `platform/system/logging` nos diretórios `frameworks-native`, `system-core` e `system-logging`, respectivamente. O script confere as revisões e os hashes das bibliotecas de link, compila o ELF com o NDK r28c e imprime seu SHA-256.
+
+```sh
+sh tests/fixtures/binder-rpc/build.sh
+tests/differential/reference.sh start
+tests/differential/reference.sh check
+python3 tests/differential/binder-rpc.py --side android --logs target/differential/aet-029/rpc-android
+tests/differential/reference.sh stop
+python3 tests/differential/binder-rpc.py --side aether --logs target/differential/aet-029/rpc-host
+```
+
+Os dois lados conferem a descoberta da raiz, o ping, a resposta da transação e o encerramento. A prova host também exige a recusa do PID não admitido no listener. Ambos preservam stdout e stderr brutos de cliente e servidor no diretório de logs. Use um diretório novo a cada execução. [Resultados e limites](../../tasks/029-binder-transacao.md#bootstrap-binder-rpc-entre-dois-workers)

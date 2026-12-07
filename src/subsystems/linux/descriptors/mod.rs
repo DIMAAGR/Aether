@@ -1,5 +1,6 @@
 //! Descritores convidados do perfil de arquivos regulares somente leitura.
 use super::sockets::Endpoint;
+use crate::platforms::unix_stream::Listener;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod exports;
 
@@ -26,14 +27,17 @@ pub(super) struct FileResource {
 }
 
 enum Content {
+    Entropy,
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
     UnixStream(Arc<Endpoint>),
+    UnixListener(Arc<Listener>),
     Pipe(Arc<OwnedFd>),
 }
 
 pub(super) enum PollDescriptor {
     UnixStream(Arc<Endpoint>),
+    UnixListener(Arc<Listener>),
     Pipe(Arc<OwnedFd>),
 }
 
@@ -41,6 +45,7 @@ impl AsFd for PollDescriptor {
     fn as_fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::UnixStream(stream) => stream.as_fd(),
+            Self::UnixListener(listener) => listener.as_fd(),
             Self::Pipe(pipe) => pipe.as_fd(),
         }
     }
@@ -115,7 +120,8 @@ impl Descriptors {
     }
 
     pub(super) fn open(&mut self, path: &[u8], flags: u32) -> Result<i64, super::Pending> {
-        self.open_inner(path, flags, None)
+        let device = (path == b"/dev/urandom").then_some(Content::Entropy);
+        self.open_inner(path, flags, device)
     }
 
     pub(super) fn open_proc(
@@ -221,6 +227,30 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn publish_unix_listener(&mut self, listener: Listener) -> std::io::Result<i32> {
+        let number = self
+            .next_fd()
+            .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))?;
+        self.opened.insert(
+            number,
+            Descriptor {
+                content: Content::UnixListener(Arc::new(listener)),
+                name: format!("socket:[{number}]").into_bytes(),
+                offset: 0,
+                cloexec: true,
+                status_flags: 0o4000 | 2,
+            },
+        );
+        Ok(number)
+    }
+
+    pub(super) fn unix_listener(&self, number: i32) -> Option<Arc<Listener>> {
+        match &self.opened.get(&number)?.content {
+            Content::UnixListener(listener) => Some(Arc::clone(listener)),
+            _ => None,
+        }
+    }
+
     pub(super) fn transferable_file(&self, number: i32) -> Option<Arc<File>> {
         self.resource(number)
             .filter(|file| file.transferable)
@@ -292,6 +322,9 @@ impl Descriptors {
         };
         match &entry.content {
             Content::UnixStream(stream) => Ok(Some(PollDescriptor::UnixStream(Arc::clone(stream)))),
+            Content::UnixListener(listener) => {
+                Ok(Some(PollDescriptor::UnixListener(Arc::clone(listener))))
+            }
             Content::Pipe(pipe) if entry.status_flags & 3 == 0 => {
                 Ok(Some(PollDescriptor::Pipe(Arc::clone(pipe))))
             }
@@ -304,7 +337,11 @@ impl Descriptors {
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::Proc(..) | Content::UnixStream(..) | Content::Pipe(..) => None,
+            Content::Entropy
+            | Content::Proc(..)
+            | Content::UnixStream(..)
+            | Content::UnixListener(..)
+            | Content::Pipe(..) => None,
         }
     }
 
@@ -330,7 +367,11 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::File(..) | Content::UnixStream(..) | Content::Pipe(..) => None,
+            Content::Entropy
+            | Content::File(..)
+            | Content::UnixStream(..)
+            | Content::UnixListener(..)
+            | Content::Pipe(..) => None,
         }
     }
 
@@ -401,7 +442,8 @@ impl Descriptors {
         };
         let size = match &entry.content {
             Content::Proc(..) => 0,
-            Content::UnixStream(..) | Content::Pipe(..) => {
+            Content::Entropy => return Ok(Err(-25)), // ENOTTY
+            Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
                 return Err(super::Pending("FIONREAD de socket ou pipe fora do perfil"));
             }
             Content::File(file) => {
@@ -454,7 +496,10 @@ impl Descriptors {
             };
         }
         let end = match &entry.content {
-            Content::UnixStream(..) | Content::Pipe(..) => return Ok(-29), // ESPIPE
+            Content::Entropy => return Err(super::Pending("lseek em dispositivo de entropia")),
+            Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
+                return Ok(-29);
+            } // ESPIPE
             Content::File(file) => {
                 let stat = file
                     .file
@@ -511,8 +556,27 @@ impl Descriptors {
         };
         let at = offset.unwrap_or(entry.offset);
         let consumed = match &entry.content {
-            Content::UnixStream(..) | Content::Pipe(..) if offset.is_some() => return Ok(-29),
-            Content::UnixStream(..) | Content::Pipe(..) => {
+            Content::Entropy if offset.is_some() => {
+                return Err(super::Pending(
+                    "leitura posicional em dispositivo de entropia",
+                ));
+            }
+            Content::Entropy => {
+                for chunk in bytes.chunks_mut(256) {
+                    crate::platforms::process::entropy(chunk)
+                        .map_err(|_| super::Pending("entropia do host indisponível"))?;
+                }
+                if !bytes.is_empty() && !copy_out(bytes) {
+                    return Ok(-EFAULT);
+                }
+                return Ok(bytes.len() as i64);
+            }
+            Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..)
+                if offset.is_some() =>
+            {
+                return Ok(-29);
+            }
+            Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
                 return Err(super::Pending("read de socket ou pipe fora do perfil"));
             }
             Content::File(file) => match if file.transferable && offset.is_none() {
