@@ -3,10 +3,10 @@
 //! O relatório vai para `stdout`, uma linha por etapa, para que o pai
 //! preserve o que aconteceu antes de uma eventual falha do código convidado.
 
+mod input;
+
 use std::fmt;
-use std::fs::File;
-use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::{self, Write};
 use std::path::Path;
 
 use super::abi::{ArityError, Invocation, ProcessArguments};
@@ -78,7 +78,7 @@ pub fn call(
     out: &mut impl Write,
 ) -> Result<i64, RunnerError> {
     invocation.check().map_err(RunnerError::Arity)?;
-    let bytes = read_limited(path)?;
+    let bytes = input::read_limited(path)?;
     execute(
         &path.display().to_string(),
         path.parent(),
@@ -184,7 +184,7 @@ fn execute(
 
     let provider_bytes = image
         .needed()
-        .map(|name| read_provider(directory, name, out))
+        .map(|name| input::read_provider(directory, name, out))
         .transpose()?;
     let provider = provider_bytes
         .as_deref()
@@ -355,48 +355,4 @@ fn execute(
     )
     .ok();
     Ok(result)
-}
-
-fn read_provider(
-    directory: Option<&Path>,
-    name: &str,
-    out: &mut impl Write,
-) -> Result<Vec<u8>, RunnerError> {
-    let dir = directory.ok_or_else(|| {
-        RunnerError::Dependency(format!("{name}: origem sem diretório de bibliotecas"))
-    })?;
-    let path = dir.join(name);
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(&path)
-        .map_err(|e| RunnerError::Dependency(format!("DT_NEEDED {name}: {e}")))?;
-    if !file.metadata().map_err(RunnerError::Read)?.is_file() {
-        return Err(RunnerError::Dependency(format!(
-            "{name}: provedor não é arquivo regular"
-        )));
-    }
-    let bytes = read_file(file)?;
-    writeln!(out, "provedor: {name} sha256 {}", sha256_hex(&bytes)).ok();
-    Ok(bytes)
-}
-
-fn read_limited(path: &Path) -> Result<Vec<u8>, RunnerError> {
-    let file = File::open(path).map_err(RunnerError::Read)?;
-    read_file(file)
-}
-
-fn read_file(file: File) -> Result<Vec<u8>, RunnerError> {
-    let size = file.metadata().map_err(RunnerError::Read)?.len();
-    if size > MAX_FILE_SIZE {
-        return Err(RunnerError::TooLarge(size));
-    }
-    let mut bytes = Vec::with_capacity(size as usize);
-    file.take(MAX_FILE_SIZE + 1)
-        .read_to_end(&mut bytes)
-        .map_err(RunnerError::Read)?;
-    if bytes.len() as u64 > MAX_FILE_SIZE {
-        return Err(RunnerError::TooLarge(bytes.len() as u64));
-    }
-    Ok(bytes)
 }
