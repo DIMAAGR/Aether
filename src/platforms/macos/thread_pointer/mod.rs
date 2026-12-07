@@ -8,7 +8,9 @@
 use crate::shared::algorithms::digest::sha256_hex;
 use std::{io, ops::Range};
 
+mod adaptation;
 mod encoding;
+use adaptation::{Adapted, encode, stub};
 mod window;
 pub(crate) use window::{measure_window, measure_window_threads, measure_window_with};
 mod strategy;
@@ -41,52 +43,12 @@ fn cell() -> *mut usize {
     unsafe { aether_current_tls_cell() }
 }
 
-pub(crate) struct Adapted {
-    pub file: Vec<u8>,
-    pub stubs: Vec<u8>,
-    pub sites: usize,
-}
-
 const LINKER: &str = "3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790";
 const LINKER_SITES: &str = "cb086e7ba6ae6070343fbbe01d56644fef2c5a656539b0e54a53fa8cd2eab2ad";
 pub(crate) const DALVIKVM: &str =
     "25d6cfdb0c6fd92d3076df03ec969bebeade7e6e59519501e937c8590a543d47";
 const HOT: &str = "f06030745444e452989bc3f1c8984357ae2fb6715a3d2c1b716322b6e54b6593";
 const WINDOW: &str = "3f454d526e6b96bd4b84e4fc19695042e16d73fa0d442b8d5f302964ff302b06";
-
-// Referência da AET-014. Salva x16/LR, resolve a célula Darwin e efetua a única
-// operação convidada. O destino pode ser o próprio LR. Nenhuma instrução do
-// stub altera NZCV.
-fn stub(op: u32, pc: usize, resume: usize) -> io::Result<Vec<u8>> {
-    let reg = op & 31;
-    let read = op & !31 == MRS;
-    let mut words = [
-        0xa9bf7bf0, // stp x16,x30,[sp,#-16]!
-        0x580000f0, // ldr x16, literal em +32
-        0xd63f0200, // blr x16
-        NOP,
-        NOP,
-        0xa8c17bf0, // ldp x16,x30,[sp],#16
-        branch(pc + 24, resume)?,
-        NOP,
-    ];
-    let saved = matches!(reg, 16 | 30);
-    let stack_slot = if reg == 30 { 1 << 10 } else { 0 };
-    if read {
-        words[3] = 0xf9400200 | if saved { 30 } else { reg }; // ldr Xt,[x16]
-        if saved {
-            words[4] = 0xf90003fe | stack_slot;
-        } // str x30,[sp,#slot]
-    } else {
-        if saved {
-            words[3] = 0xf94003fe | stack_slot;
-        }
-        words[4] = 0xf9000200 | if saved { 30 } else { reg }; // str Xt,[x16]
-    }
-    let mut out: Vec<_> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-    out.extend((aether_tls_slot_bridge as *const () as usize).to_le_bytes());
-    Ok(out)
-}
 
 /// Adapta o artefato com a estratégia de produção.
 pub(crate) fn prepare(file: &[u8], tail: usize) -> io::Result<Adapted> {
@@ -116,74 +78,6 @@ pub(crate) fn prepare_dalvikvm(file: &[u8], tail: usize) -> io::Result<Adapted> 
     let mut code = adapt(&identity, Strategy::PRODUCTION, file, tail)?;
     add_svc(file, 0x4000..0x4ee0, &mut code, tail, None, None)?;
     Ok(code)
-}
-
-fn encode(
-    file: &[u8],
-    text: Range<usize>,
-    tail: usize,
-    expected_sites: Option<&str>,
-    plan: &Plan,
-) -> io::Result<Adapted> {
-    if text.end > file.len()
-        || text.end > tail
-        || text.start % 4 != 0
-        || text.end % 4 != 0
-        || tail % 8 != 0
-    {
-        return Err(io::Error::other("layout do código TLS inválido"));
-    }
-    // Nos perfis admitidos os offsets de .text coincidem com os endereços virtuais.
-    let mut output = file.to_vec();
-    // Área auxiliar dimensionada para o inventário conhecido do linker auditado.
-    let mut stubs = Vec::with_capacity(if expected_sites.is_some() {
-        48 << 10
-    } else {
-        4 << 10
-    });
-    stubs.extend(plan.pool());
-    let pool = tail;
-    let mut inventory = Vec::with_capacity(8 << 10);
-    let mut sites = 0;
-    let words = file[text.clone()]
-        .chunks_exact(4)
-        .map(|w| u32::from_le_bytes(w.try_into().unwrap()));
-    for (pc, op) in text.clone().step_by(4).zip(words) {
-        if !matches!(op & !31, MRS | MSR) {
-            continue;
-        }
-        inventory.extend((pc as u32).to_le_bytes());
-        inventory.extend(op.to_le_bytes());
-        sites += 1;
-        let location = tail
-            .checked_add(stubs.len())
-            .ok_or_else(|| io::Error::other("offset TLS inválido"))?;
-        let word = match plan.site(op, pc, location, pool)? {
-            Site::Rewrite(word) => word,
-            Site::Stub(code) => {
-                stubs.extend(code);
-                branch(pc, location)?
-            }
-            Site::Code(code) => {
-                stubs.extend(code.bytes());
-                branch(pc, location)?
-            }
-        };
-        output[pc..pc + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    // A área termina alinhada em 8 bytes: quem acrescentar trechos com
-    // literais de 64 bits depois dela os mantém alinhados.
-    while stubs.len() % 8 != 0 {
-        stubs.extend(NOP.to_le_bytes());
-    }
-    if expected_sites.is_some_and(|expected| expected != sha256_hex(&inventory)) {
-        return Err(io::Error::other("sítios TLS divergem do inventário LLVM"));
-    }
-    Ok(Adapted {
-        file: output,
-        sites,
-        stubs,
-    })
 }
 
 pub(crate) fn current_cell() -> usize {
