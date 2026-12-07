@@ -16,7 +16,10 @@ use crate::shared::codecs::zip::{Entry, Method, ZipArchive, ZipError, ZipErrorKi
 
 mod axml;
 mod dex;
+mod inventory;
 mod manifest;
+pub use inventory::{DexFile, Inventory, NativeLibrary};
+use inventory::{KNOWN_ABIS, dex_order, native_abi};
 
 pub use dex::DexHeader;
 pub use manifest::Manifest;
@@ -35,18 +38,6 @@ pub const MAX_TOTAL_EXTRACTED: u64 = 256 * MIB;
 pub const LIBRARY_ALIGNMENT: u64 = 16 * 1024;
 
 const MANIFEST: &str = "AndroidManifest.xml";
-
-/// ABIs do NDK. Outras pastas em `lib/` são relatadas como desconhecidas.
-const KNOWN_ABIS: &[&str] = &[
-    "arm64-v8a",
-    "armeabi-v7a",
-    "x86",
-    "x86_64",
-    "riscv64",
-    "armeabi",
-    "mips",
-    "mips64",
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -104,52 +95,6 @@ impl From<ZipError> for ApkError {
             ZipErrorKind::Checksum => "integridade",
         };
         Self::new(ErrorKind::Archive, format!("{detail}: {}", error.message))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DexFile {
-    pub name: String,
-    pub header: DexHeader,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NativeLibrary {
-    pub abi: String,
-    pub known_abi: bool,
-    pub path: String,
-    pub size: u64,
-    /// Sem compressão no APK.
-    pub stored: bool,
-    /// Offset dos dados no APK.
-    pub data_offset: u64,
-    pub sha256: String,
-}
-
-impl NativeLibrary {
-    /// Pode ser mapeada diretamente do APK em páginas de 16 KiB.
-    pub fn page_aligned(&self) -> bool {
-        self.stored && self.data_offset % LIBRARY_ALIGNMENT == 0
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Inventory {
-    pub size: u64,
-    pub sha256: String,
-    pub entries: usize,
-    pub manifest: Manifest,
-    pub dex: Vec<DexFile>,
-    pub native: Vec<NativeLibrary>,
-}
-
-impl Inventory {
-    /// ABIs com bibliotecas, em ordem alfabética.
-    pub fn abis(&self) -> Vec<&str> {
-        let mut abis: Vec<&str> = self.native.iter().map(|l| l.abi.as_str()).collect();
-        abis.sort_unstable();
-        abis.dedup();
-        abis
     }
 }
 
@@ -267,23 +212,6 @@ pub(crate) fn inspect_with_native(
         dex,
         native,
     })
-}
-
-/// `lib/<abi>/<nome>.so`, exatamente três componentes.
-fn native_abi(name: &str) -> Option<&str> {
-    let mut parts = name.split('/');
-    match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some("lib"), Some(abi), Some(file), None) if file.ends_with(".so") => Some(abi),
-        _ => None,
-    }
-}
-
-/// `classes.dex` primeiro, depois `classes2.dex`, `classes3.dex`...
-fn dex_order(name: &str) -> u64 {
-    name.trim_start_matches("classes")
-        .trim_end_matches(".dex")
-        .parse()
-        .unwrap_or(1)
 }
 
 /// Orçamento total de extração da inspeção.
