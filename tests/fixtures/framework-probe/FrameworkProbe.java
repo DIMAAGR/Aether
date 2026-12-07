@@ -1,9 +1,14 @@
+import android.content.res.AssetManager;
+import android.content.res.Configuration;
+import android.content.res.Resources;
+import android.content.res.XmlResourceParser;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.MessageQueue;
 import android.os.Parcel;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import dalvik.system.PathClassLoader;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -63,6 +68,69 @@ public final class FrameworkProbe {
             throw new AssertionError("APK classes have the wrong loader or framework parent");
         }
         System.out.println("framework: APK classes resolved in their own application loader");
+    }
+
+    private static void checkManifest(XmlResourceParser parser) throws Exception {
+        String android = "http://schemas.android.com/apk/res/android";
+        boolean manifest = false;
+        boolean application = false;
+        boolean activity = false;
+        for (int event = parser.next(); event != XmlResourceParser.END_DOCUMENT;
+                event = parser.next()) {
+            if (event != XmlResourceParser.START_TAG) {
+                continue;
+            }
+            if (parser.getDepth() == 1 && "manifest".equals(parser.getName())) {
+                manifest = "dev.aether.activityprobe".equals(parser.getAttributeValue(null, "package"));
+            } else if (parser.getDepth() == 2 && "application".equals(parser.getName())) {
+                application = ".ProbeApplication".equals(parser.getAttributeValue(android, "name"));
+            } else if (parser.getDepth() == 3 && "activity".equals(parser.getName())) {
+                activity = ".ProbeActivity".equals(parser.getAttributeValue(android, "name"))
+                        && parser.getAttributeBooleanValue(android, "exported", false);
+            }
+        }
+        if (!manifest || !application || !activity) {
+            throw new AssertionError("compiled APK manifest diverged");
+        }
+        System.out.println("framework: XmlBlock resolved the manifest and exported activity");
+    }
+
+    private static void checkApplicationResources(
+            String binderLibrary, String library, String apk, boolean manifestOnly) throws Exception {
+        System.load(binderLibrary);
+        System.load(library);
+        Class<?> apkAssets = resolve("android.content.res.ApkAssets");
+        Object loaded = apkAssets.getMethod("loadFromPath", String.class).invoke(null, apk);
+        try {
+            try (XmlResourceParser parser = (XmlResourceParser) apkAssets
+                    .getMethod("openXml", String.class).invoke(loaded, "AndroidManifest.xml")) {
+                checkManifest(parser);
+            }
+            if (manifestOnly) {
+                return;
+            }
+            Class<?> builderType = resolve("android.content.res.AssetManager$Builder");
+            Object builder = builderType.getConstructor().newInstance();
+            builderType.getMethod("addApkAssets", apkAssets).invoke(builder, loaded);
+            try (AssetManager manager = (AssetManager) builderType.getMethod("build").invoke(builder)) {
+                DisplayMetrics metrics = new DisplayMetrics();
+                metrics.setToDefaults();
+                Configuration config = new Configuration();
+                config.setToDefaults();
+                Resources resources = new Resources(manager, metrics, config);
+                int id = resources.getIdentifier("oracle", "string", "dev.aether.activityprobe");
+                if (id == 0 || !"activity-probe-v1".contentEquals(resources.getText(id))
+                        || resources.getIdentifier("missing", "string", "dev.aether.activityprobe") != 0) {
+                    throw new AssertionError("application resource lookup diverged");
+                }
+                if (!"android".equals(resources.getResourcePackageName(android.R.string.ok))) {
+                    throw new AssertionError("system resource table was not loaded");
+                }
+            }
+        } finally {
+            apkAssets.getMethod("close").invoke(loaded);
+        }
+        System.out.println("framework: Resources resolved application and system tables");
     }
 
     private static void checkBinder(String library) {
@@ -153,6 +221,8 @@ public final class FrameworkProbe {
             checkBinder(args[1]);
         } else if (args.length == 3 && args[0].equals("dispatch")) {
             checkDispatch(args[1], args[2]);
+        } else if (args.length == 4 && (args[0].equals("asset-manager") || args[0].equals("manifest"))) {
+            checkApplicationResources(args[1], args[2], args[3], args[0].equals("manifest"));
         } else if (args.length != 0) {
             throw new IllegalArgumentException("unknown framework probe case");
         }

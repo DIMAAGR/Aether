@@ -17,7 +17,7 @@ mkdir -p "$out/directories/system/bin"
 fetch() {
     path=$1
     pin=${2:-}
-    name=$(basename "$path")
+    name=${3:-$(basename "$path")}
     before=$("$adb" -s "$serial" shell sha256sum "$path" | cut -d" " -f1)
     "$adb" -s "$serial" pull "$path" "$out/$name"
     host=$(shasum -a 256 "$out/$name" | cut -d" " -f1)
@@ -40,3 +40,9 @@ while read -r digest path _start _end; do
     case "$digest" in ''|'#'*) continue ;; esac
     fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-runtime-native.lock
+fetch /system/lib64/android.os.flags-aconfig-cc-host.so 22366a227e035d8334eb6de725441d01f6849c632c10ab8d9d973b693d749c1c
+fetch /system/lib64/libaconfig_storage_read_api_cc.so 701f167d92e0dc39e6db91ee613f5279b8d3331946797df8a8ab990596a93d8d
+fetch /apex/com.android.conscrypt/javalib/conscrypt.jar c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c
+fetch /apex/com.android.conscrypt/lib64/libjavacrypto.so 1413f4f88202dd7d5492d4ed570e8d21ea271624393e4087ef2068de9a57b503
+fetch /apex/com.android.conscrypt/lib64/libcrypto.so 654113409f07ae7001fa7ded248282e424b11d6068ba08cd4255d141717405f3 conscrypt-libcrypto.so
+fetch /apex/com.android.conscrypt/lib64/libssl.so d8a2b5e2a39235ed5fc2c72268d2f9cc065ad14ccbe7dabe5b0ffa9087cf28e9

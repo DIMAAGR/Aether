@@ -10,7 +10,7 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
-case "$mode" in queue|assets|binder) ;; *) exit 2 ;; esac
+case "$mode" in queue|assets|binder|asset-manager) ;; *) exit 2 ;; esac
 
 fetch() {
     repository=$1
@@ -67,7 +67,7 @@ if [ "$mode" != queue ]; then
     fetch libnativehelper header_only_include/nativehelper/scoped_utf_chars.h header_only_include/nativehelper/scoped_utf_chars.h 14b61cedec183ed2da45bd44ddd186885916be9329e9fbbae6feff356b67a779
     fetch libnativehelper header_only_include/nativehelper/nativehelper_utils.h header_only_include/nativehelper/nativehelper_utils.h e216014aef0ba4c7c889009a75e2fbcbcc33cc6ba8c2e98af42021d51da9dc8d
 fi
-if [ "$mode" = assets ]; then
+if [ "$mode" = assets ] || [ "$mode" = asset-manager ]; then
     fetch frameworks/base core/jni/android_content_res_ApkAssets.cpp android_content_res_ApkAssets.cpp 07b1fd4ef11d142254661ec9fe442212372f6af940753e644049163f2d8e5bf9
     fetch frameworks/base core/jni/android_content_res_ApkAssets.h android_content_res_ApkAssets.h b91f6796b7c4d2f0fb48459c0712d2fc11631ddab32d639cc4c8eda57cc02ef8
     fetch frameworks/base core/jni/android_util_StringBlock.cpp android_util_StringBlock.cpp 43f90676bae3258fab90745aadd6f508346a0653a00d21b1ad06db5bcbff57fa
@@ -103,6 +103,37 @@ if [ "$mode" = assets ]; then
         -DFMT_HEADER_ONLY -I"$base" -I"$upstream/include_platform" -I"$upstream/header_only_include" \
         -Itests/fixtures/framework-probe "$asset_libs/libandroidfw.so" \
         "$inputs/system/lib64/libbase.so" "$inputs/system/lib64/libcutils.so"
+    if [ "$mode" = asset-manager ]; then
+        mkdir -p "$upstream/android_runtime"
+        fetch frameworks/base core/jni/android_util_AssetManager.cpp android_util_AssetManager.cpp e06a754a4d04743a8a6306dd554862052c1786848c9fd0472fbe59e12b0183b9
+        fetch frameworks/base core/jni/include/android_runtime/android_util_AssetManager.h android_runtime/android_util_AssetManager.h 3367feafe4a8e6f5713b7c06e5acd7f1cd7646d725d01b6717fb23041164596c
+        fetch frameworks/base core/jni/android_util_Binder.h android_util_Binder.h 6c4e6a63e7ca429cd2c26a075efdebb662f17d018b076263b71903ef09d32c2f
+        fetch frameworks/base core/jni/android_util_XmlBlock.cpp android_util_XmlBlock.cpp 61bb68be07c1e2c7da4f7c666326c9a8583f7ef5e6b33f777218d0a46660e78b
+        fetch frameworks/base core/jni/core_jni_helpers.h core_jni_helpers.h 434429b82ba1aa40153adb964e941a5a1ac394bca52437d4bf6d619749a3d98b
+        fetch libnativehelper header_only_include/nativehelper/scoped_local_ref.h header_only_include/nativehelper/scoped_local_ref.h d3cfeaedca89015cc1c1f24ad5e874d4eb838985b335e8cf2378b2e9d02ae723
+        fetch libnativehelper include/nativehelper/ScopedPrimitiveArray.h include/nativehelper/ScopedPrimitiveArray.h bc9823a53b83bfd1f9975ea600679e62f6cc4094279cc4c4d3d40d1b4ee5eccf
+        fetch libnativehelper header_only_include/nativehelper/scoped_primitive_array.h header_only_include/nativehelper/scoped_primitive_array.h aaad3bf20fc5849efdd738f8cb0f4c7d809890e8bb0b96e86aa38af03d8ff2ce
+        fetch libnativehelper include/nativehelper/ScopedStringChars.h include/nativehelper/ScopedStringChars.h 16c45e6ea42f6b7f5f98d91786d394851d011c2cc5ca63c8bf372ada7a0231ad
+        fetch libnativehelper header_only_include/nativehelper/scoped_string_chars.h header_only_include/nativehelper/scoped_string_chars.h 65ffd365f6a8a0195c72a81140288201e04c0295d5c80c7b33b428ad479c9de5
+        fetch frameworks/base core/jni/android_os_Trace.cpp android_os_Trace.cpp be10ed937d852c1e920ce5165ebbbc9f80b98e229f037ec9f5955d37866f46d4
+        fetch frameworks/native libs/tracing_perfetto/include/tracing_perfetto.h tracing_perfetto.h 88ff41e14b212e3c0b5cb187d2daec4d2d40b6a8822f6fd41f7cfe97a7a7e528
+        fetch frameworks/native libs/tracing_perfetto/include/trace_result.h trace_result.h 945d05f558ae2827d145813642df6967ea2809c4840634ffed49831ae27fe15c
+        sed -e '/^#include "android_runtime\/AndroidRuntime.h"/d' \
+            -e 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"|' \
+            "$upstream/android_util_AssetManager.cpp" > "$work/asset_manager.cpp"
+        sed '/^#include <android_runtime\/AndroidRuntime.h>/d' \
+            "$upstream/core_jni_helpers.h" > "$work/core_jni_helpers.h"
+        sed 's|^#include <core_jni_helpers.h>|#include <string>\n#include "core_jni_helpers.h"|' \
+            "$upstream/android_util_XmlBlock.cpp" > "$work/xml_block.cpp"
+        binder_library="$work/libaether_framework_binder.so"
+        test "$(shasum -a 256 "$binder_library" | cut -d ' ' -f 1)" = 1430106663315d175e47742793320b45208e2d3e3f99e2b9c42f7003da3833f7
+        tracing_library="$asset_libs/libtracing_perfetto.so"
+        test "$(shasum -a 256 "$tracing_library" | cut -d ' ' -f 1)" = b24d5fe54078538018c4e455b6fd37f458b6805090173bc4b16bfa7900e3d7f1
+        library=libaether_framework_asset_manager.so
+        set -- "$@" "$work/asset_manager.cpp" "$work/xml_block.cpp" "$upstream/android_os_Trace.cpp" \
+            -DAETHER_FRAMEWORK_ASSET_MANAGER -I"$headers/frameworks-native/libs/binder/include" \
+            "$binder_library" "$tracing_library"
+    fi
 elif [ "$mode" = binder ]; then
     fetch frameworks/base core/jni/android_util_Binder.cpp android_util_Binder.cpp 1687a2559380f18ba0bb0f53b6ffe0ffe8bdc758d5129d460e48794406c93b4c
     fetch frameworks/base core/jni/android_util_Binder.h android_util_Binder.h 6c4e6a63e7ca429cd2c26a075efdebb662f17d018b076263b71903ef09d32c2f

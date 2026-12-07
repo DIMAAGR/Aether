@@ -22,6 +22,9 @@ const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
 const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
 const FRAMEWORK_QUEUE: &str = "/system/lib64/libaether_framework_queue.so";
 const FRAMEWORK_ASSETS: &str = "/system/lib64/libaether_framework_assets.so";
+const FRAMEWORK_ASSET_MANAGER: &str = "/system/lib64/libaether_framework_asset_manager.so";
+const FRAMEWORK_RESOURCES: &str = "/system/framework/framework-res.apk";
+const CONSCRYPT_JAR: &str = "/apex/com.android.conscrypt/javalib/conscrypt.jar";
 const FRAMEWORK_BINDER: &str = "/system/lib64/libaether_framework_binder.so";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
@@ -250,7 +253,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         matches!(args, [case, _, mode] if case == "framework" && mode == "dispatch");
     let original_incfs =
         matches!(args, [case, _, mode] if case == "framework" && mode == "assets-original");
+    let asset_manager_probe =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "asset-manager");
+    let manifest_probe =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "manifest");
     let assets_probe = original_incfs
+        || asset_manager_probe
+        || manifest_probe
         || matches!(args, [case, _, mode] if case == "framework" && mode == "assets");
     let (dex, class) = match (profile, args) {
         ("dex-high-heap", [argument, ..])
@@ -295,7 +304,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
     let boot_class_path = if class == "FrameworkProbe" {
-        framework_bcp = if queue_probe || assets_probe || binder_probe || dispatch_probe {
+        framework_bcp = if asset_manager_probe {
+            format!("{BCP}:{FRAMEWORK_JAR}:{CONSCRYPT_JAR}:{FRAMEWORK_ENTRY}")
+        } else if queue_probe || assets_probe || binder_probe || dispatch_probe {
             format!("{BCP}:{FRAMEWORK_JAR}:{FRAMEWORK_ENTRY}")
         } else {
             format!("{BCP}:{FRAMEWORK_JAR}")
@@ -334,6 +345,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [_, _, _] if binder_probe => art_argv.extend(["binder", FRAMEWORK_BINDER]),
             [_, _, _] if dispatch_probe => {
                 art_argv.extend(["dispatch", FRAMEWORK_BINDER, FRAMEWORK_QUEUE]);
+            }
+            [_, _, _] if asset_manager_probe => {
+                art_argv.extend([
+                    "asset-manager",
+                    FRAMEWORK_BINDER,
+                    FRAMEWORK_ASSET_MANAGER,
+                    ACTIVITY_APK,
+                ]);
+            }
+            [_, _, _] if manifest_probe => {
+                art_argv.extend([
+                    "manifest",
+                    FRAMEWORK_BINDER,
+                    FRAMEWORK_ASSET_MANAGER,
+                    ACTIVITY_APK,
+                ]);
             }
             [_, _, _] if assets_probe => {
                 art_argv.extend(["assets", FRAMEWORK_ASSETS, ACTIVITY_APK]);
@@ -469,7 +496,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "a23060e378d72efd83b1ff9fcd8768fe8847d6cb299e08f7d82ba041323e422e"
+                    != "3ca9d3f125c8a168d70f92cd179f2b01436fd24ca001661e4395b1f09bdf600d"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }
@@ -489,7 +516,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_filesystem(queue, system_fs)?;
                     aether::linux::publish_file_relro(queue, 0x4000..0x8000)?;
                 }
-                if binder_probe || dispatch_probe {
+                if binder_probe || dispatch_probe || asset_manager_probe || manifest_probe {
                     aether::linux::admit_binder_bootstrap_fixture();
                     let staged = std::path::Path::new(&args[1]);
                     for (guest, host, digest) in [
@@ -522,18 +549,100 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 if assets_probe {
                     let native = artifacts.join("framework-probe");
                     let staged = std::path::Path::new(&args[1]);
-                    let mut components = vec![
+                    if asset_manager_probe {
+                        let archive = staged.join("framework-res.apk");
+                        if sha256(&fs::read(&archive)?)
+                            != "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"
+                        {
+                            return Err("framework-res.apk fora da referência fixada".into());
+                        }
+                        let guest = FRAMEWORK_RESOURCES.as_bytes();
+                        aether::linux::publish_readonly_file(guest, fs::File::open(archive)?)?;
+                        aether::linux::publish_filesystem(guest, system_fs)?;
+                        let conscrypt = staged.join("conscrypt.jar");
+                        if sha256(&fs::read(&conscrypt)?)
+                            != "c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c"
+                        {
+                            return Err("Conscrypt fora da referência fixada".into());
+                        }
+                        let guest = CONSCRYPT_JAR.as_bytes();
+                        aether::linux::publish_readonly_file(guest, fs::File::open(conscrypt)?)?;
+                        aether::linux::publish_filesystem(guest, system_fs)?;
+                    }
+                    let asset_component = if asset_manager_probe || manifest_probe {
+                        (
+                            FRAMEWORK_ASSET_MANAGER,
+                            native.join("libaether_framework_asset_manager.so"),
+                            "eea30ea4bb83633ff9aa300e838553a75cb5ce28106490d67a89caaae8344947",
+                        )
+                    } else {
                         (
                             FRAMEWORK_ASSETS,
                             native.join("libaether_framework_assets.so"),
                             "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0",
-                        ),
+                        )
+                    };
+                    let mut components = vec![
+                        asset_component,
                         (
                             "/system/lib64/libandroidfw.so",
                             staged.join("libandroidfw.so"),
                             "531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced",
                         ),
                     ];
+                    if asset_manager_probe || manifest_probe {
+                        components.extend([
+                            (
+                                "/system/lib64/libtracing_perfetto.so",
+                                staged.join("libtracing_perfetto.so"),
+                                "b24d5fe54078538018c4e455b6fd37f458b6805090173bc4b16bfa7900e3d7f1",
+                            ),
+                            (
+                                "/system/lib64/libperfetto_c.so",
+                                staged.join("libperfetto_c.so"),
+                                "4dd18bcac478466c816e09f14fa5ecf7fe9d66d61d5b9552bc29300a8890cfe2",
+                            ),
+                            (
+                                "/system/lib64/android.os.flags-aconfig-cc-host.so",
+                                staged.join("android.os.flags-aconfig-cc-host.so"),
+                                "22366a227e035d8334eb6de725441d01f6849c632c10ab8d9d973b693d749c1c",
+                            ),
+                            (
+                                "/system/lib64/server_configurable_flags.so",
+                                staged.join("server_configurable_flags.so"),
+                                "134d84b23c968a242240e78a2a53d767b757c882bde42ecce24d260d96004cdb",
+                            ),
+                            (
+                                "/system/lib64/libaconfig_storage_read_api_cc.so",
+                                staged.join("libaconfig_storage_read_api_cc.so"),
+                                "701f167d92e0dc39e6db91ee613f5279b8d3331946797df8a8ab990596a93d8d",
+                            ),
+                        ]);
+                    }
+                    if asset_manager_probe {
+                        components.extend([
+                            (
+                                "/apex/com.android.conscrypt/lib64/libc++.so",
+                                snapshot.join("system/lib64/libc++.so"),
+                                "794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195",
+                            ),
+                            (
+                                "/apex/com.android.conscrypt/lib64/libjavacrypto.so",
+                                staged.join("libjavacrypto.so"),
+                                "1413f4f88202dd7d5492d4ed570e8d21ea271624393e4087ef2068de9a57b503",
+                            ),
+                            (
+                                "/apex/com.android.conscrypt/lib64/libcrypto.so",
+                                staged.join("conscrypt-libcrypto.so"),
+                                "654113409f07ae7001fa7ded248282e424b11d6068ba08cd4255d141717405f3",
+                            ),
+                            (
+                                "/apex/com.android.conscrypt/lib64/libssl.so",
+                                staged.join("libssl.so"),
+                                "d8a2b5e2a39235ed5fc2c72268d2f9cc065ad14ccbe7dabe5b0ffa9087cf28e9",
+                            ),
+                        ]);
+                    }
                     if original_incfs {
                         components.extend([
                             (

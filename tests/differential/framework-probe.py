@@ -13,12 +13,22 @@ MANAGED = runpy.run_path(str(HERE / "managed-probes.py"))
 ROOT = HERE.parents[1]
 FIXTURE = ROOT / "target/differential/framework-probe"
 FRAMEWORK = "/system/framework/framework.jar"
-DEX = "a23060e378d72efd83b1ff9fcd8768fe8847d6cb299e08f7d82ba041323e422e"
+DEX = "3ca9d3f125c8a168d70f92cd179f2b01436fd24ca001661e4395b1f09bdf600d"
 QUEUE = "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
 ASSETS = "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0"
 BINDER = "1430106663315d175e47742793320b45208e2d3e3f99e2b9c42f7003da3833f7"
-LIBRARIES = {"queue": QUEUE, "assets": ASSETS, "binder": BINDER}
+ASSET_MANAGER = "eea30ea4bb83633ff9aa300e838553a75cb5ce28106490d67a89caaae8344947"
+LIBRARIES = {"queue": QUEUE, "assets": ASSETS, "binder": BINDER, "asset-manager": ASSET_MANAGER}
+COMPONENTS = {
+    "dispatch": ("binder", "queue"),
+    "asset-manager": ("binder", "asset-manager"),
+    "manifest": ("binder", "asset-manager"),
+}
 JAR = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
+SYSTEM_APK = "/system/framework/framework-res.apk"
+SYSTEM_APK_SHA = "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"
+CONSCRYPT = "/apex/com.android.conscrypt/javalib/conscrypt.jar"
+CONSCRYPT_SHA = "c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c"
 APK = ROOT / "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk"
 APK_SHA = "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3"
 
@@ -28,18 +38,27 @@ def check_file(file, digest):
         raise RuntimeError(f"unexpected SHA-256: {file}")
     print(f"{digest} {file.name}", flush=True)
 
+def library_name(component):
+    return f"libaether_framework_{component.replace('-', '_')}.so"
+
 
 def android(logs, mode):
     subprocess.run([HERE / "reference.sh", "check"], check=True, timeout=30)
     device = ART["Device"]()
     if device.digests([FRAMEWORK]).get(FRAMEWORK) != JAR:
         raise RuntimeError("reference framework.jar differs")
+    if mode == "asset-manager" and device.digests([SYSTEM_APK]).get(SYSTEM_APK) != SYSTEM_APK_SHA:
+        raise RuntimeError("reference framework-res.apk differs")
     ART["stage_variant"](device)
     directory = device.shell("mktemp -d /data/local/tmp/aether-framework.XXXXXXXX").strip()
     variant = ART["VARIANT"]
     remote_dex = f"{directory}/classes.dex"
     parts = [f"{variant}/javalib/{name}.jar" for name in ART["JARS"]]
     parts.extend(("/apex/com.android.i18n/javalib/core-icu4j.jar", FRAMEWORK))
+    if mode == "asset-manager":
+        if device.digests([CONSCRYPT]).get(CONSCRYPT) != CONSCRYPT_SHA:
+            raise RuntimeError("reference Conscrypt differs")
+        parts.append(CONSCRYPT)
     try:
         device.push(FIXTURE / "classes.dex", remote_dex)
         expected = {remote_dex: DEX}
@@ -47,13 +66,13 @@ def android(logs, mode):
         if mode:
             parts.append(remote_dex)
             parameters.append(mode)
-            for component in ("binder", "queue") if mode == "dispatch" else (mode,):
-                library = f"libaether_framework_{component}.so"
+            for component in COMPONENTS.get(mode, (mode,)):
+                library = library_name(component)
                 native = f"{directory}/{library}"
                 device.push(FIXTURE / library, native)
                 expected[native] = LIBRARIES[component]
                 parameters.append(native)
-            if mode == "assets":
+            if mode in ("assets", "asset-manager", "manifest"):
                 apk = f"{directory}/activity-probe.apk"
                 device.push(APK, apk)
                 expected[apk] = APK_SHA
@@ -84,19 +103,23 @@ def main():
     probe.add_argument("--resources", action="store_true")
     probe.add_argument("--binder", action="store_true")
     probe.add_argument("--dispatch", action="store_true")
+    probe.add_argument("--asset-manager", action="store_true")
+    probe.add_argument("--manifest", action="store_true")
     args = parser.parse_args()
     check_file(FIXTURE / "classes.dex", DEX)
     check_file(args.assets / "framework.jar", JAR)
-    if args.queue or args.dispatch:
-        check_file(FIXTURE / "libaether_framework_queue.so", QUEUE)
-    if args.resources:
-        check_file(FIXTURE / "libaether_framework_assets.so", ASSETS)
-        check_file(APK, APK_SHA)
-    if args.binder or args.dispatch:
-        check_file(FIXTURE / "libaether_framework_binder.so", BINDER)
     modes = (("queue", args.queue), ("assets", args.resources), ("binder", args.binder),
-             ("dispatch", args.dispatch))
+             ("dispatch", args.dispatch), ("asset-manager", args.asset_manager),
+             ("manifest", args.manifest))
     mode = next((name for name, requested in modes if requested), None)
+    if mode:
+        for component in COMPONENTS.get(mode, (mode,)):
+            check_file(FIXTURE / library_name(component), LIBRARIES[component])
+    if mode in ("assets", "asset-manager", "manifest"):
+        check_file(APK, APK_SHA)
+    if mode == "asset-manager":
+        check_file(args.assets / "framework-res.apk", SYSTEM_APK_SHA)
+        check_file(args.assets / "conscrypt.jar", CONSCRYPT_SHA)
     logs = args.logs.resolve()
     logs.mkdir(parents=True)
     if args.side == "android":
@@ -119,6 +142,10 @@ def main():
         expected.append("framework: upstream Binder and Parcel preserved the object and identity")
     if args.dispatch:
         expected.append("framework: upstream Looper dispatched ordered callbacks and quit")
+    if args.asset_manager or args.manifest:
+        expected.append("framework: XmlBlock resolved the manifest and exported activity")
+    if args.asset_manager:
+        expected.append("framework: Resources resolved application and system tables")
     if run.returncode != 0 or observed != expected:
         raise RuntimeError(f"{args.side}: status={run.returncode}; see {logs}")
     for line in observed:

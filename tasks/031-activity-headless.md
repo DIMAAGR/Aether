@@ -1,6 +1,7 @@
 # AET-031 — Conferir o ciclo de vida da Activity sem janela
 
-**Estado** — Planejada.  
+**Estado** — Em andamento.
+
 **Dependências** — [AET-030](030-inicializacao-sessao.md).
 
 ## Entrega
@@ -51,4 +52,14 @@ O mesmo DEX e os mesmos módulos ELF conservaram os dados e a identidade de um o
 
 ### Contrato de leitura antecipada para recursos
 
-O carregamento de `framework-res.apk` pelo AndroidFW chamou `madvise(MADV_WILLNEED)`. A mediação Linux delega o conselho ao Darwin depois de validar alinhamento, extensão e posse integral do intervalo convidado. A operação mantém a proteção e o conteúdo do mapeamento. O diferencial em arquivo somente leitura também comparou os erros para endereço desalinhado e página já liberada. A Fixture do AndroidFW motivou a implementação de compatibilidade. [Caso diferencial](../tests/fixtures/linux-memory/file_advice.txt)
+O carregamento de `framework-res.apk` pelo AndroidFW chamou `madvise(MADV_WILLNEED)`. A mediação Linux delega o conselho ao Darwin depois de validar alinhamento, extensão e posse integral do intervalo convidado. A operação mantém a proteção e o conteúdo do mapeamento. O diferencial em arquivo somente leitura também comparou os erros para endereço desalinhado e página já liberada. A execução do AndroidFW motivou a implementação de compatibilidade. [Caso diferencial](../tests/fixtures/linux-memory/file_advice.txt)
+
+### Manifesto compilado e recursos de sistema
+
+O JNI upstream de `XmlBlock` leu o manifesto binário do APK no Aether e no Android de 16 KiB. A prova verificou pacote, classe da Application, classe da Activity e sinalizador `exported`. O caso usa o APK fixado da AET-027 e mantém os controles anteriores de recursos e classloaders.
+
+O caso diagnóstico de `Resources` usa esse JNI, `AssetManager`, `Trace` e o APK original de recursos de sistema. O vínculo com Binder preserva a criação upstream de `ParcelFileDescriptor`. Perfetto e as bibliotecas de configuração são dependências transitivas do Trace de referência. Na inicialização real, `OverlayConfig` lê o fingerprint das partições por meio de `SystemProperties.digestOf`, que inicializa os provedores JCA.
+
+No Aether, o namespace original da APEX carregou o Conscrypt e a BoringSSL da referência. O autoteste de integridade interrompeu o processo. O ELF da APEX tem 165 instruções de leitura de `TPIDR_EL0` entre `BORINGSSL_bcm_text_start` e `BORINGSSL_bcm_text_end`. A publicação RX do Aether adapta essas instruções ao TLS convidado antes de selar a imagem, alterando os bytes que o autoteste compara. O log também registra a recusa de `mprotect` sobre o segmento executável. O autoteste calcula o hash mesmo após essa recusa. As proteções de memória e a verificação de integridade continuam em vigor.
+
+O mesmo bootstrap seletivo no Android passou dessa inicialização e chegou a `OverlayConfig.createIdmap`, cujo JNI ainda falta naquele recorte de diagnóstico. A prova de lifecycle da AET-027 mantém o bootstrap Android original e seu oráculo de sete eventos. Uma variante criptográfica construída para a ABI hospedada exige decisão explícita sobre a fronteira de confiança e validação própria antes de entrar na sessão. [Implementação do autoteste](https://android.googlesource.com/platform/external/boringssl/+/android-15.0.0_r1/src/crypto/fipsmodule/bcm.c) · [Reprodução](../tests/differential/README.md#registro-seletivo-do-framework)

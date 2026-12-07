@@ -3,6 +3,11 @@
 #include <cstdlib>
 
 namespace android {
+#ifdef AETHER_FRAMEWORK_ASSET_MANAGER
+int register_android_content_AssetManager(JNIEnv* env);
+int register_android_content_XmlBlock(JNIEnv* env);
+int register_android_os_Trace(JNIEnv* env);
+#endif
 int register_android_content_res_ApkAssets(JNIEnv* env);
 int register_android_content_StringBlock(JNIEnv* env);
 
@@ -27,9 +32,26 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         return JNI_ERR;
     }
     android::frameworkVm = vm;
-    if (android::register_android_content_StringBlock(env) != 0 || env->ExceptionCheck() ||
-        android::register_android_content_res_ApkAssets(env) != 0 || env->ExceptionCheck()) {
+#ifdef AETHER_FRAMEWORK_ASSET_MANAGER
+    if (android::register_android_content_AssetManager(env) != 0 || env->ExceptionCheck()) {
         return JNI_ERR;
     }
+#endif
+    if (android::register_android_content_StringBlock(env) != 0 || env->ExceptionCheck()) {
+        return JNI_ERR;
+    }
+#ifdef AETHER_FRAMEWORK_ASSET_MANAGER
+    if (android::register_android_content_XmlBlock(env) != 0 || env->ExceptionCheck()) {
+        return JNI_ERR;
+    }
+#endif
+    if (android::register_android_content_res_ApkAssets(env) != 0 || env->ExceptionCheck()) {
+        return JNI_ERR;
+    }
+#ifdef AETHER_FRAMEWORK_ASSET_MANAGER
+    if (android::register_android_os_Trace(env) != 0 || env->ExceptionCheck()) {
+        return JNI_ERR;
+    }
+#endif
     return JNI_VERSION_1_6;
 }

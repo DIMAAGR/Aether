@@ -74,7 +74,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-028](tasks/028-inventario-framework.md) · Rastrear os contratos do primeiro APK | Em investigação | — |
 | [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Concluída | — |
 | [AET-030](tasks/030-inicializacao-sessao.md) · Compor uma sessão Android mínima | Em andamento | [AET-028](tasks/028-inventario-framework.md) |
-| [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Planejada | [AET-030](tasks/030-inicializacao-sessao.md) |
+| [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Em andamento | [AET-030](tasks/030-inicializacao-sessao.md) |
 
 ## M06 · Graphical Application · 0%
 
