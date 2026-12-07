@@ -13,7 +13,7 @@ MANAGED = runpy.run_path(str(HERE / "managed-probes.py"))
 ROOT = HERE.parents[1]
 FIXTURE = ROOT / "target/differential/framework-probe"
 FRAMEWORK = "/system/framework/framework.jar"
-DEX = "b27876a7d08b44c82b4663d7181ba6c544bc21234c7cbd31cd17bd5081ceb976"
+DEX = "a23060e378d72efd83b1ff9fcd8768fe8847d6cb299e08f7d82ba041323e422e"
 QUEUE = "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
 ASSETS = "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0"
 BINDER = "1430106663315d175e47742793320b45208e2d3e3f99e2b9c42f7003da3833f7"
@@ -114,6 +114,7 @@ def main():
         expected.append("framework: upstream MessageQueue initialized and woken on quit")
     if args.resources:
         expected.append("framework: APK resource strings decoded and missing APK rejected")
+        expected.append("framework: APK classes resolved in their own application loader")
     if args.binder or args.dispatch:
         expected.append("framework: upstream Binder and Parcel preserved the object and identity")
     if args.dispatch:

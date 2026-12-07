@@ -4,6 +4,7 @@ import android.os.Looper;
 import android.os.MessageQueue;
 import android.os.Parcel;
 import android.os.SystemClock;
+import dalvik.system.PathClassLoader;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -41,6 +42,27 @@ public final class FrameworkProbe {
             }
         }
         System.out.println("framework: APK resource strings decoded and missing APK rejected");
+    }
+
+    private static void checkApkClasses(String apk) throws ClassNotFoundException {
+        ClassLoader boot = Object.class.getClassLoader();
+        PathClassLoader loader = new PathClassLoader(apk, boot);
+        String activityName = "dev.aether.activityprobe.ProbeActivity";
+        try {
+            Class.forName(activityName, false, boot);
+            throw new AssertionError("APK classes leaked into the boot class path");
+        } catch (ClassNotFoundException expected) {
+            // The guest APK belongs to its own application loader.
+        }
+        Class<?> activity = Class.forName(activityName, false, loader);
+        Class<?> application = Class.forName(
+                "dev.aether.activityprobe.ProbeApplication", false, loader);
+        if (activity.getClassLoader() != loader || application.getClassLoader() != loader
+                || activity.getSuperclass() != resolve("android.app.Activity")
+                || application.getSuperclass() != resolve("android.app.Application")) {
+            throw new AssertionError("APK classes have the wrong loader or framework parent");
+        }
+        System.out.println("framework: APK classes resolved in their own application loader");
     }
 
     private static void checkBinder(String library) {
@@ -126,6 +148,7 @@ public final class FrameworkProbe {
             System.out.println("framework: upstream MessageQueue initialized and woken on quit");
         } else if (args.length == 3 && args[0].equals("assets")) {
             checkAssets(args[1], args[2]);
+            checkApkClasses(args[2]);
         } else if (args.length == 2 && args[0].equals("binder")) {
             checkBinder(args[1]);
         } else if (args.length == 3 && args[0].equals("dispatch")) {

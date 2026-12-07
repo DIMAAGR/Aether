@@ -469,7 +469,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "b27876a7d08b44c82b4663d7181ba6c544bc21234c7cbd31cd17bd5081ceb976"
+                    != "a23060e378d72efd83b1ff9fcd8768fe8847d6cb299e08f7d82ba041323e422e"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }

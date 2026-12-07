@@ -36,3 +36,7 @@ O trace da AET-028 mede 6.332 bytes de dados e 21 offsets em `bindApplication`. 
 ## Buffers Binder simultâneos
 
 O controle reentrante agora mantém o parcel externo durante a transação aninhada. O retorno chega em outra página da arena. Depois de liberar o retorno, o servidor confere que o primeiro parcel continua íntegro e só então libera a referência externa. Um ponteiro interno de liberação foi recusado. Os bindings de referência permanecem associados a cada parcel até sua liberação. A prova conserva arena somente leitura e verifica o mapeamento da página antes de entregar bytes. [Prova reentrante](../tests/differential/README.md#transações-e-referências-binder)
+
+## Admissão do APK e separação de classloaders
+
+O recorte seletivo abriu o APK original da AET-027 por um `PathClassLoader` upstream. Aether e Android de referência resolveram `ProbeActivity` e `ProbeApplication` no classloader dedicado, herdando as respectivas classes do framework do boot classpath. A tentativa de resolver `ProbeActivity` pelo classloader de boot produziu `ClassNotFoundException`. O Aether confere o SHA-256 do APK e projeta o arquivo somente para leitura. O carregamento não inicializa a Activity nem a Application. Ainda falta acoplar a admissão do APK à mesma sessão que possui o domínio Binder e os serviços do ciclo de vida. [Reprodução](../tests/differential/README.md#registro-seletivo-do-framework)

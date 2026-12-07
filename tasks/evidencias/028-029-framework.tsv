@@ -117,3 +117,5 @@ StrictMode interrompe registro de Binder Java devido a Log.isLoggable sem JNI	ru
 Binder e Parcel upstream preservaram objeto e identidade no Android 16 KiB e no Aether	run-20261207-175838.BdSezJbN	0	target/differential/framework-binder.0hihARf9
 Despacho e encerramento do Looper upstream, fila nativa e regressão de recursos em ambos os ambientes	run-20261207-175939.74dNjCKY	0	target/differential/framework-dispatch.0g0pqjgi
 M00 após registrar o Binder Java e provar despacho do Looper	run-20261207-180059.4qswa675	0	target/differential/correctness.json
+Classes do APK original resolvidas no PathClassLoader dedicado no Aether e no Android 16 KiB	run-20261207-180203.VtTLBRvp	0	target/differential/framework-apk-loader.ove9uBUZ
+M00 após validar separação do classloader de aplicação	run-20261207-180306.E2ZIuN0i	0	target/differential/correctness.json
