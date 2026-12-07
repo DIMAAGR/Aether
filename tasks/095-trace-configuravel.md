@@ -11,7 +11,7 @@ Tornar o trace de syscalls do runner uma escolha explícita do perfil de execuç
 
 ## Fatos medidos
 
-- `launch_worker` fixa `trace: true` em `Profile::LinuxWorker` (`src/subsystems/execution/process.rs`). `bootstrap_worker` já recebe o valor do chamador.
+- `launch_worker` fixa `trace: true` em `Profile::LinuxWorker` ([`execution/process`](../src/subsystems/execution/process/mod.rs)). `bootstrap_worker` já recebe o valor do chamador.
 - Uma execução de `references` emite cerca de 20,7 mil linhas `linux: nr=…`, cada uma um `write` não bufferizado em stderr.
 - Numa build temporária e não versionada sem trace, o trecho do convidado caiu de cerca de 165 ms para 112–118 ms. O tempo de sistema caiu de 0,08 para 0,04 s, e as saídas ficaram iguais. [Evidência](evidencias/023-apex-0004.txt)
 - Há oráculos que leem o trace: `process_entry.rs` confere as linhas de `getpid`, `gettid`, `mmap` e outras do bootstrap.

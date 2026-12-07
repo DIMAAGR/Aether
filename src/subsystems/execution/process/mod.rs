@@ -1,13 +1,14 @@
 //! Pilha e transferência de controle da prova de entrada ELF ARM64.
 //! O mapeamento inicial pertence ao carregador de processo. Relocações,
 //! dependências e RELRO são responsabilidade do intérprete selecionado.
+mod initial_stack;
+
 use super::{
     elf::{PAGE_SIZE, ProcessImage},
     loader::LoadedImage,
 };
-use crate::platforms::memory::{Protection, Reservation};
 use crate::platforms::thread_pointer::Strategy;
-use std::{ffi::CString, io, io::Write};
+use std::{io, io::Write};
 
 std::arch::global_asm!(
     r#"
@@ -30,87 +31,11 @@ unsafe extern "C" {
     fn aether_enter_fixture(entry: usize, sp: usize) -> i64;
 }
 
-// A ABI privada do intérprete da fixture conserva x29 e retorna via LR.
-// Este marcador nunca é oferecido ao linker Bionic.
-const AT_AETHER_TEST_RETURN: usize = 0x6a11;
-
 struct Invocation<'a> {
     argv: &'a [&'a str],
     env: &'a [&'a str],
     stack_pages: usize,
     cwd: &'a str,
-}
-
-fn initial_stack(
-    main: &ProcessImage<'_>,
-    base: usize,
-    interp: usize,
-    invocation: &Invocation<'_>,
-    cooperative: bool,
-) -> io::Result<(Reservation, usize)> {
-    let page = PAGE_SIZE as usize;
-    let stack_end = (invocation.stack_pages + 1) * page;
-    let mut stack = Reservation::new(stack_end + page)?;
-    let mut aux = vec![
-        (3, base + main.phdr),
-        (4, 56),
-        (5, usize::from(main.phnum)),
-        (6, page),
-        (7, interp),
-        (9, base + main.entry),
-    ];
-    if cooperative {
-        aux.push((AT_AETHER_TEST_RETURN, 1));
-    } else {
-        // A sessão não executa imagens set-ID nem promove credenciais.
-        aux.push((23, 0)); // AT_SECURE
-        aux.push((25, 0)); // AT_RANDOM
-    }
-    aux.push((0, 0));
-    // argc, argv[], NULL, envp[], NULL, auxv e as strings.
-    let argc = invocation.argv.len();
-    let env_start = argc + 2;
-    let mut words = vec![0usize; env_start + invocation.env.len() + 1];
-    words[0] = argc;
-    let aux_start = words.len();
-    for (key, value) in aux {
-        words.extend([key, value]);
-    }
-    let slots = (1..=argc).chain(env_start..env_start + invocation.env.len());
-    let args = invocation.argv.iter().chain(invocation.env);
-    let mut data = vec![0; words.len() * 8];
-    for (slot, string) in slots.clone().zip(args) {
-        words[slot] = data.len();
-        data.extend_from_slice(
-            CString::new(*string)
-                .map_err(io::Error::other)?
-                .as_bytes_with_nul(),
-        );
-    }
-    let random_offset = data.len();
-    if !cooperative {
-        let mut random = [0; 16];
-        crate::platforms::process::entropy(&mut random)?;
-        data.extend(random);
-    }
-    if data.len() > page {
-        return Err(io::Error::other("argumentos excedem uma página"));
-    }
-    let offset = stack_end - data.len().next_multiple_of(16);
-    let sp = stack.base() + offset;
-    for slot in slots {
-        words[slot] += sp;
-    }
-    for entry in words[aux_start..].chunks_exact_mut(2) {
-        if entry[0] == 25 {
-            entry[1] = sp + random_offset;
-        }
-    }
-    for (dst, value) in data.chunks_exact_mut(8).zip(words) {
-        dst.copy_from_slice(&value.to_le_bytes());
-    }
-    stack.load(page..stack_end, offset, &data, Protection::ReadWrite)?;
-    Ok((stack, sp))
 }
 
 pub const PROBE_INTERP: &str = "/data/local/tmp/aether-diff/aether-interp";
@@ -339,7 +264,7 @@ unsafe fn probe_impl(
             load_start.elapsed().as_nanos()
         )?;
     }
-    let (stack, sp) = initial_stack(&main, app.base(), ld.base(), &invocation, cooperative)?;
+    let (stack, sp) = initial_stack::build(&main, app.base(), ld.base(), &invocation, cooperative)?;
     for (label, regions) in [
         ("PIE", app.regions()?),
         ("intérprete", ld.regions()?),
