@@ -1,6 +1,6 @@
 # AET-111 — Isolar a projeção Darwin e o dono da reserva
 
-**Estado** — Em andamento. A extração das ações preserva o acesso direto a x18 nos dois releases quando a máscara por thread permanece na fachada Linux. [Subpasso e evidências](#restauração-do-x18-após-o-handler-convidado)
+**Estado** — Concluída. A fachada preserva a restauração direta de x18 nos dois releases.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md)
 
@@ -66,7 +66,7 @@ No primeiro executável JIT do candidato, o endereço em `__DATA_CONST,__const` 
 
 **Resultado funcional.** O candidato passou na M00, nos dois Clippy, na API, nos inventários e nos cinco quadros da AET-104. Os 72 casos e os 11 controles de segurança mantiveram os resultados em ambos os perfis da referência Android, inclusive retorno zero e classificação equivalente em `signal_context`. O bootstrap Bionic, o ensaio TLS e a AET-042 passaram. A regressão confirmada é uma indireção adicional no caminho de restauração. O seu custo em nanossegundos permanece sem medição.
 
-**Retomada.** O ponto de partida na `main` é a pilha alternativa validada. Uma nova extração de ações e máscaras precisa preservar a chamada direta ao acessor, comprovar a sequência até o thunk TLV nos dois perfis e repetir os gates do subpasso. A investigação da AET-117 continua independente. A projeção de contexto, o fechamento da AET-111, as tarefas 112–114 e a bateria final seguem pendentes.
+**Condição registrada no primeiro candidato.** O ponto de partida na `main` era a pilha alternativa validada. Uma nova extração de ações e máscaras precisa preservar a chamada direta ao acessor, comprovar a sequência até o thunk TLV nos dois perfis e repetir os gates do subpasso. A investigação da AET-117 continua independente. A retomada e os resultados aparecem abaixo.
 
 ## Extração das ações preservando o acesso a x18
 
@@ -95,3 +95,20 @@ Em cada perfil executamos primeiro 12 pares controle/controle, depois 12 pares e
 ### Posição do handler e do layout Linux
 
 Mover `deliver` junto com os tipos do frame para `signals/frame.rs` reintroduziu o setter compartilhado no release convencional. Em `317f3db`, o arquivo possui o layout C de `GuestContext` e `FpContext` com alinhamento de 16 bytes. A construção, a chamada e a retomada ficam no handler original da fachada, junto às operações da máscara. A consulta das faixas e as operações de inscrição e remoção estão isoladas em `code_ranges.rs` desde `a9fb491`. Ambas as revisões passaram pelos cinco quadros, M00, integridade de API e caminho de x18 nos dois perfis.
+
+## Fechamento do lote 8
+
+A projeção Darwin em `0c9ec9d` empresta os campos de máscara, estado ARM64 e siginfo pelo tempo de uma entrega. Linux continua a validar PC, SP e faixas, construir o frame, preservar a célula lógica de x18 e calcular a máscara restaurada. Na primeira projeção, a atribuição de um array SIMD emprestado emitiu uma chamada a memmove na restauração dos 512 bytes. A versão aceita expressa a cópia entre as fatias disjuntas por `copy_from_slice`. Os dois releases voltaram a emitir as duas chamadas a memcpy e uma a bzero do controle. Todos os acessores da projeção desapareceram do caminho ligado. O proprietário Darwin continua a preservar x18 físico, FPCR, FPSR e os bits de PSTATE fora de NZCV.
+
+O fechamento passou nos 72 casos de cada diferencial Android, incluindo 11 controles de segurança e retorno de sinal, na M00, na arena ART, na receita APEX 0004, em DEX, referências, barreiras, GC, heap de 64 MiB, ProcFS e bootstrap Bionic. A série ART contém 90 amostras válidas. Os inventários de testes são 134 e 140, a API manteve 491 declarações e cada perfil completou 100 rodadas consecutivas com paralelismo padrão. Os 20 símbolos e cinco quadros preservaram a ABI da AET-104. O ensaio alternado de GETPID, as medidas de ART, memória e a publicação possuem registros próprios. Os resultados de liberação da AET-103 continuam observacionais. [Execuções e ocorrências](evidencias/111-validacoes.tsv) · [Comparações de desempenho e memória](evidencias/111-desempenho.tsv)
+
+### Liberação de 16 KiB na AET-103
+
+Na matriz completa, o p95 de release passou de 3.458 a 10.541 ns em lote e de 3.667 a 10.792 ns por página, entre a série histórica da AET-109 e a AET-111. A confirmação usou o benchmark original, assinatura e imagem idênticas, 31 rodadas por processo e oito pares alternados por modo. O controle imediato foi `da164c5`. Cada p95 por processo usa 30 amostras aquecidas. A tabela mostra as diferenças pareadas do p95 em nanossegundos.
+
+| Modo | Mediana candidato − controle | P95 absoluto entre dois controles |
+| --- | ---: | ---: |
+| batch | 500 | 6000 |
+| individual_page_calls | -21 | 2250 |
+
+Cada amostra preserva o status do processo e seu log bruto. [Pares de liberação e dispersão](evidencias/111-liberacao-pareada.tsv)
