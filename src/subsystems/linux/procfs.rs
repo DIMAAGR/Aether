@@ -73,7 +73,7 @@ impl Node {
                     byte => out.push(byte),
                 }
             }
-            let pid = crate::platform::process::pid();
+            let pid = crate::platforms::process::pid();
             writeln!(out, "\nTgid:\t{pid}\nPid:\t{pid}").unwrap();
             for (field, value) in [
                 ("VmSize", space.virtual_size() / 1024),
@@ -122,7 +122,7 @@ fn stat(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
     fields[23 - 4] = space.virtual_size() as u64;
     fields[25 - 4] = u64::MAX; // o perfil não impõe RLIMIT_RSS.
     fields[28 - 4] = sp as u64;
-    let pid = crate::platform::process::pid();
+    let pid = crate::platforms::process::pid();
     let name = runtime::process_name();
     let mut line = format!("{pid} (").into_bytes();
     line.extend(name.into_iter().take_while(|&byte| byte != 0));

@@ -105,7 +105,7 @@ impl Descriptors {
     }
 
     pub(super) fn inherit_streams(&mut self) -> std::io::Result<()> {
-        for stream in crate::platform::process::inherited_streams()? {
+        for stream in crate::platforms::process::inherited_streams()? {
             let fd = stream.number;
             let access = match (stream.readable, stream.writable) {
                 (true, true) => 2,

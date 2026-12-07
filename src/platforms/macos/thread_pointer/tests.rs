@@ -1,5 +1,5 @@
 use super::*;
-use crate::platform::memory::{Protection, Reservation, page_size};
+use crate::platforms::memory::{Protection, Reservation, page_size};
 use crate::shared::testing::isolated;
 std::arch::global_asm!(include_str!("check.S"));
 std::arch::global_asm!(include_str!("probe.S"));

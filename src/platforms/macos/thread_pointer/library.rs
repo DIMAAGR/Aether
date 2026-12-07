@@ -1,6 +1,6 @@
 //! Admite janelas RX auditadas e instala seus stubs próximos ao destino.
 use super::{MRS, MSR, Plan, Strategy, add_svc, encode, sha256_hex};
-use crate::platform::memory::{Protection, Reservation, anonymous, page_size};
+use crate::platforms::memory::{Protection, Reservation, anonymous, page_size};
 use std::{fs::File, io, os::unix::fs::FileExt};
 
 fn art_image(hash: &str) -> Option<[usize; 4]> {

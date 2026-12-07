@@ -1,12 +1,12 @@
 //! Medição das estratégias de TLS do convidado (AET-090). A estratégia é
 //! escolhida antes da publicação RX; a padrão é [`Strategy::PRODUCTION`].
 use super::{elf::ProcessImage, loader::LoadedImage};
-use crate::platform::thread_pointer;
+use crate::platforms::thread_pointer;
 use std::{io, time::Instant};
 
-pub use crate::platform::thread_pointer::Strategy;
+pub use crate::platforms::thread_pointer::Strategy;
 #[cfg(feature = "tls-variants")]
-pub use crate::platform::thread_pointer::{Component, measure_component};
+pub use crate::platforms::thread_pointer::{Component, measure_component};
 
 /// Executa `run` com a janela ARM64 fixada, adaptada pela estratégia. O
 /// endereço emprestado só é executável durante o callback.

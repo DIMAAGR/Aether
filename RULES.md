@@ -23,7 +23,7 @@ O core tem seis grupos conceituais. A árvore física aprovada e as decisões in
 
 ## Shared
 
-`shared` reúne ferramentas independentes do domínio. Os grupos conceituais são `collections`, `extensions`, `algorithms`, `codecs`, `validation` e `formatting`. Este código deve funcionar sem depender de `core`, `subsystems` ou `platform`. Prefira a biblioteca padrão e mova funções para `shared` quando houver reúso com a mesma semântica.
+`shared` reúne ferramentas independentes do domínio. Os grupos conceituais são `collections`, `extensions`, `algorithms`, `codecs`, `validation` e `formatting`. Este código deve funcionar sem depender de `core`, `subsystems` ou `platforms`. Prefira a biblioteca padrão e mova funções para `shared` quando houver reúso com a mesma semântica.
 
 A decodificação de inteiros little-endian serve aos leitores de ELF sem conhecer seus offsets, erros ou regras de validação. Uma operação genérica sobre inteiros cabe em `shared` quando houver reúso. Uma operação sobre endereços do Aether fica com o tipo que preserva suas invariantes.
 
@@ -33,7 +33,7 @@ A decodificação de inteiros little-endian serve aos leitores de ELF sem conhec
 
 Em `execution`, o loader mapeia a imagem admitida, o módulo `abi` invoca código com a convenção de chamada suportada e o runner coordena esse fluxo no processo filho. A supervisão pertence à aplicação e a tradução de resultados para o terminal pertence à CLI.
 
-`platform` oferece operações do hospedeiro. O backend macOS consulta a granularidade real das páginas, reserva e protege memória e interpreta o status nativo de processos. A semântica de memória visível ao convidado permanece com o subsistema que a oferece. Use uma interface de plataforma independente de um sistema operacional quando houver uma fronteira concreta de teste ou de implementação.
+`platforms` oferece operações do hospedeiro. O backend macOS consulta a granularidade real das páginas, reserva e protege memória e interpreta o status nativo de processos. A semântica de memória visível ao convidado permanece com o subsistema que a oferece. Use uma interface de plataforma independente de um sistema operacional quando houver uma fronteira concreta de teste ou de implementação.
 
 ## Direção das dependências
 
@@ -47,10 +47,10 @@ Em `execution`, o loader mapeia a imagem admitida, o módulo `abi` invoca códig
 | `core/services` | `contracts`, `foundation` e `shared`. |
 | `core/app` | Componentes que precisa compor e supervisionar. |
 | `subsystems` | Fundamentos do core, `shared`, APIs públicas de outros subsistemas e fronteiras de plataforma por capacidade. |
-| `platform` | Contratos e fundamentos do core, `shared` e APIs do host dentro do backend. |
+| `platforms` | Contratos e fundamentos do core, `shared` e APIs do host dentro do backend. |
 | CLI | API pública da biblioteca e sua composição. |
 
-O loader usa `platform::memory`. A plataforma seleciona o backend concreto em tempo de compilação. O supervisor interpreta resultados nativos por meio do backend, e os demais grupos do core ficam independentes da aplicação. Extraia contratos ou tipos de memória compartilhados quando unidade, invariantes, posse e direção das dependências justificarem a mesma semântica.
+O loader usa `platforms::memory`. A plataforma seleciona o backend concreto em tempo de compilação. O supervisor interpreta resultados nativos por meio do backend, e os demais grupos do core ficam independentes da aplicação. Extraia contratos ou tipos de memória compartilhados quando unidade, invariantes, posse e direção das dependências justificarem a mesma semântica.
 
 ## Rust e revisão de mudanças
 

@@ -63,7 +63,7 @@ O app Android nunca é recompilado como app do host. O `.app` só integra e inic
 | Pacote Android | Identidade (pacote, versão, signatário), verificação de assinatura, inventário, splits, resolução de componentes | `subsystems/android/package` (já existe o inventário) |
 | Ambiente | Ambientes descartáveis, reutilizáveis e persistentes, layout e schema do container, índice de apps instalados, transações, migrações | `subsystems/environment`, criado com a primeira tarefa que precisar dele |
 | Composição | Fluxos de instalar, atualizar, executar, parar, remover, exportar e importar. Política por modo e decisão de autorização | `core/app` |
-| Plataforma | Tipos de arquivo, eventos de abertura, launchers, bookmarks, troca atômica de diretórios, travas, janela do instalador | `platform/macos`, e depois `platform/windows` |
+| Plataforma | Tipos de arquivo, eventos de abertura, launchers, bookmarks, troca atômica de diretórios, travas, janela do instalador | `platforms/macos`, e depois `platforms/windows` |
 | Ferramentas genéricas | Codecs (ZIP, JSON), somas e hashes | `shared` |
 | Pontos de entrada | CLI, Aether.app (GUI e receptor de eventos) e endpoint de ferramentas Android | `src/interfaces/cli` e novos pontos de entrada conforme as tarefas |
 

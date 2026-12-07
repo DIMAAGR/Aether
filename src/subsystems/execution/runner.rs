@@ -13,7 +13,7 @@ use super::abi::{ArityError, Invocation, ProcessArguments};
 use super::elf::{AddressPlace, ElfError, ElfImage, MAX_FILE_SIZE, RelocationSource};
 use super::loader::{LoadError, LoadedImage};
 use crate::core::foundation::FailureClass;
-use crate::platform::memory;
+use crate::platforms::memory;
 use crate::shared::algorithms::digest::sha256_hex;
 
 /// Relocações listadas uma a uma no relatório; as demais são contadas.
@@ -307,7 +307,7 @@ fn execute(
         return Err(RunnerError::ExecutableStack);
     }
 
-    let (argc, argv, envp) = crate::platform::process::arguments();
+    let (argc, argv, envp) = crate::platforms::process::arguments();
     // SAFETY: os inicializadores vêm de arrays validados no parse e rodam
     // sob o mesmo contrato da chamada abaixo, depois da relocação e de RELRO.
     let (own, dependency) = unsafe { loaded.initialize(ProcessArguments { argc, argv, envp }) };

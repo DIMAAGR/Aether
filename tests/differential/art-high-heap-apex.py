@@ -56,7 +56,7 @@ PINS = {
 }
 RECIPE = ROOT / "tests/fixtures/dex-probe/art_high_heap"
 PROFILE = b"High heap requires the image-free C++ interpreter profile"
-RX_TABLE = ROOT / "src/platform/macos/thread_pointer/art-images.tsv"
+RX_TABLE = ROOT / "src/platforms/macos/thread_pointer/art-images.tsv"
 
 
 def require(condition, message):

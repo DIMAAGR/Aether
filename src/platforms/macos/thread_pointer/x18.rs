@@ -88,7 +88,7 @@ pub(super) fn patch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::memory::{Protection, Reservation, page_size};
+    use crate::platforms::memory::{Protection, Reservation, page_size};
     use std::sync::Barrier;
 
     #[test]

@@ -16,7 +16,7 @@ O macOS precisa saber que o Aether abre `.apk` e `.aet`; o `.aet` não é um `.a
 
 - **Ponto de entrada GUI:** o bundle Aether.app.
 - **Info.plist:** tipo exportado `.aet` conforme a `com.apple.package` e tipo importado `.apk`.
-- **Eventos:** recebimento das aberturas na camada `platform/macos`, encaminhadas a `core/app`.
+- **Eventos:** recebimento das aberturas na camada `platforms/macos`, encaminhadas a `core/app`.
 - **Janela de confirmação:** identidade, versão, assinatura, ABIs, compatibilidade e situação da autorização. Ela chama a mesma instalação da [AET-074](074-instalacao-aet.md).
 - **Abertura de `.aet` nesta tarefa:** valida e relata, e a execução fica com a [AET-078](078-abertura-aet.md).
 - **Handler padrão:** oferecido pela API com consentimento do usuário.

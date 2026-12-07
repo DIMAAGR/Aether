@@ -1,6 +1,6 @@
 //! ABI Linux AArch64 da thread inicial do processo de prova.
 //! Números Linux só são interpretados aqui. O backend fornece os efeitos no host.
-use crate::platform::process;
+use crate::platforms::process;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,7 +12,7 @@ mod signals;
 mod sockets;
 mod streams;
 mod threads;
-use crate::platform::memory::copy;
+use crate::platforms::memory::copy;
 use descriptors::Descriptors;
 pub use threads::run as run_thread;
 
@@ -99,7 +99,7 @@ pub(crate) fn check_art_address_space() {
 #[doc(hidden)]
 pub unsafe fn signal_fixture(code: [std::ops::Range<usize>; 2]) -> Result<(), Pending> {
     signals::worker();
-    crate::platform::thread_pointer::reset_x18();
+    crate::platforms::thread_pointer::reset_x18();
     for range in code {
         signals::add_code(range)?;
     }
@@ -645,7 +645,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
 /// Proteção efetiva no host da página que contém `address`, no formato
 /// `rwx` de `/proc/self/maps`, ou `None` se ela não estiver mapeada.
 pub fn effective_protection(address: usize) -> std::io::Result<Option<String>> {
-    Ok(crate::platform::memory::protection_at(address)?.map(|p| p.to_string()))
+    Ok(crate::platforms::memory::protection_at(address)?.map(|p| p.to_string()))
 }
 
 // SAFETY: símbolo chamado exclusivamente pela ponte ARM64 com x0..x8 salvos

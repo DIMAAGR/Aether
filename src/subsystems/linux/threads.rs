@@ -1,6 +1,6 @@
 //! Identidades e esperas no único espaço de endereços convidado deste perfil.
 use super::{Pending, SPACE};
-use crate::platform::{memory::copy, process};
+use crate::platforms::{memory::copy, process};
 use std::{
     cell::Cell,
     collections::{BTreeMap, VecDeque},
@@ -191,7 +191,7 @@ pub(super) fn clone_bionic(regs: &[u64; 9], resume: usize) -> Result<i64, Pendin
         super::runtime::set_name(&name);
         // SAFETY: o gate fornece a continuação auditada e a reserva
         // permanece presa até o retorno à pilha Darwin do filho.
-        unsafe { crate::platform::thread_pointer::enter_guest_thread(sp, resume, tls) };
+        unsafe { crate::platforms::thread_pointer::enter_guest_thread(sp, resume, tls) };
     });
     if task.is_err() {
         SPACE

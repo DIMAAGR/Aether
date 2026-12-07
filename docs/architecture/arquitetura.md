@@ -20,9 +20,9 @@ Uma função ARM64 pode executar diretamente enquanto cruza uma bridge de ABI pa
 
 ## Módulos e dependências
 
-**Proposta.** Começar com um pacote Cargo, usando módulos para cada responsabilidade à medida que o código existir. Um monólito modular de código é compatível com vários processos em execução. A inspiração no QuickGate Kernel está no núcleo pequeno e nas responsabilidades explícitas. O Aether opera em espaço de usuário, com composição estática e chamadas tipadas. [QGK no Aether](qgk.md) · [ADR 002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo)
+**Decisão aprovada.** O Aether usa um pacote Cargo com cinco pilares físicos e composição estática. Cada novo módulo recebe uma responsabilidade identificada na árvore de destino. Um monólito modular de código é compatível com vários processos em execução. A inspiração no QuickGate Kernel está no núcleo pequeno e nas responsabilidades explícitas. O Aether opera em espaço de usuário, com composição estática e chamadas tipadas. [QGK no Aether](qgk.md) · [ADR 002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo)
 
-Estrutura da primeira prova:
+Recorte da estrutura implementada nos lotes iniciais do [ADR 017](../decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore). A [árvore completa de destino](../research/architecture-proposal.md#árvore-proposta-e-destinos) orienta as próximas tarefas.
 
 ```text
 Cargo.toml
@@ -41,17 +41,20 @@ src/
   subsystems/
     android/
       package/              # inventário de APK: XML binário, manifesto e DEX
+    linux/                  # syscalls, threads, sinais, descritores e autorização de memória
     execution/
       elf/                  # cabeçalhos, seção dinâmica, símbolos e erros
       loader.rs             # layout, mapeamento e endereço da função
       abi.rs                # invocação ARM64 no recorte atual
       runner.rs             # leitura, validação e execução no filho
-  platform/
+  platforms/
     macos/
       memory/
         mod.rs              # reserva, proteção, cache e liberação
         regions.rs          # consulta de proteções reais via Mach VM
-      process.rs            # sinais e status nativo
+      thread_pointer/       # célula TLV e integração ARM64 atual
+      signals.rs            # operações nativas de sinal
+      process.rs            # estado nativo de processos e threads
 tests/
   fixtures/                 # fontes e instruções de build dos binários de teste
 ```
@@ -64,7 +67,7 @@ tests/
 | Código compartilhado | Ferramentas genéricas reutilizáveis, independentes de núcleo, subsistemas e plataforma. |
 | Pontos de entrada | CLI e runner compõem módulos. O Aether.app, o endpoint para ferramentas (ADB) e os launchers `.app` são interfaces planejadas sobre a mesma composição ([Aplicativos](aplicativos.md)). Daemon e launcher Flutter são possibilidades futuras. Uma divisão em `apps/` ou crates precisa justificar build, distribuição ou independência de consumidores. |
 
-O executável chama a biblioteca. O supervisor em `core/app` gerencia o processo filho e o runner em `execution` coordena a carga e a chamada nesse processo. Quando o ELF vem de um APK, `core/app/probe` compõe a extração em `android::package` com o runner, e `execution` continua sem depender de `android`. O loader usa `platform::memory`, que seleciona o backend macOS em tempo de compilação. Quando houver importações, sua resolução usará uma fronteira fornecida na composição. Os subsistemas Android e Linux usarão as interfaces de execução, gráficos ou plataforma conforme os contratos exigirem. Dependências devem ser explícitas e acíclicas. Um contrato comum fica com seu consumidor ou com uma fronteira de responsabilidade definida. [Regras de organização](../../RULES.md) · [Revisão da execução nativa](../engineering/revisao-execucao.md)
+O executável chama a biblioteca. O supervisor em `core/app` gerencia o processo filho e o runner em `execution` coordena a carga e a chamada nesse processo. Quando o ELF vem de um APK, `core/app/probe` compõe a extração em `android::package` com o runner, e `execution` continua sem depender de `android`. O loader usa `platforms::memory`, que seleciona o backend macOS em tempo de compilação. Quando houver importações, sua resolução usará uma fronteira fornecida na composição. Os subsistemas Android e Linux usarão as interfaces de execução, gráficos ou plataforma conforme os contratos exigirem. Dependências devem ser explícitas e acíclicas. Um contrato comum fica com seu consumidor ou com uma fronteira de responsabilidade definida. [Regras de organização](../../RULES.md) · [Revisão da execução nativa](../engineering/revisao-execucao.md)
 
 ## Fronteira de memória
 
@@ -94,7 +97,7 @@ Depois de medir a primeira sessão, avaliar inicialização no primeiro uso, map
 
 **Proposta.** Manter a CLI como primeiro ponto de composição e automação. Extrair uma interface estável de ciclo de vida e eventos quando ferramentas externas tiverem um fluxo real a integrar. Uma API ou um transporte ADB futuro deve usar o mesmo caminho de autorização, execução e limpeza da CLI. [Ferramentas Android](../research/ferramentas-android.md)
 
-**Decisão aprovada.** Os modos Consumer, Developer e Automation são interfaces sobre um único runtime. O container `.aet`, o instalador, a integração com o Finder e o ADB não são dependências da sessão. A integração com o host fica em `platform`, e a instalação e a execução ficam em `subsystems` e `core/app`. [Aplicativos e modos de uso](aplicativos.md) · [ADR 009](../decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host) · [ADR 010](../decisions/decisoes.md#adr-010--modos-de-uso-sobre-um-único-runtime)
+**Decisão aprovada.** Os modos Consumer, Developer e Automation são interfaces sobre um único runtime. O container `.aet`, o instalador, a integração com o Finder e o ADB não são dependências da sessão. A integração com o host fica em `platforms`, e a instalação e a execução ficam em `subsystems` e `core/app`. [Aplicativos e modos de uso](aplicativos.md) · [ADR 009](../decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host) · [ADR 010](../decisions/decisoes.md#adr-010--modos-de-uso-sobre-um-único-runtime)
 
 Ao ganhar janela, o app continua sendo aberto pela CLI. Um backend no host apresenta a saída gráfica e envia eventos de entrada de volta à sessão. A execução headless continua sendo necessária para testes e para cargas sem exibição. O isolamento obtido com processo filho é de falhas. A restrição de acesso a arquivos e outros recursos depende de um mecanismo imposto pelo host e validado separadamente. [ADR 003](../decisions/decisoes.md#adr-003--cli-supervisora-e-runner-em-processo-filho) · [Modelo de segurança](../engineering/engenharia.md#segurança-e-recursos)
 

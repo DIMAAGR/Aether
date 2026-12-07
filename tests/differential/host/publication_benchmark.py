@@ -632,7 +632,7 @@ def main():
             "macho_runner_source_sha256": hashlib.sha256(MACHO_SOURCE.read_bytes()).hexdigest(),
             "harness_source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             "aether_benchmark_source_sha256": hashlib.sha256(
-                (ROOT / "src/platform/macos/memory/publication_benchmark.rs").read_bytes()
+                (ROOT / "src/platforms/macos/memory/publication_benchmark.rs").read_bytes()
             ).hexdigest(),
             "aether_copy_test_binary_sha256": hashlib.sha256(default_binary.read_bytes()).hexdigest(),
             "aether_map_jit_test_binary_sha256": hashlib.sha256(jit_binary.read_bytes()).hexdigest(),

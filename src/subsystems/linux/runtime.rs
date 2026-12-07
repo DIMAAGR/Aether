@@ -1,6 +1,6 @@
 //! Estado Linux observado pelo ART durante a inicialização.
 use super::{Pending, SPACE};
-use crate::platform::memory::copy;
+use crate::platforms::memory::copy;
 use std::{
     cell::Cell,
     sync::{Mutex, OnceLock},
@@ -48,7 +48,7 @@ pub(super) fn set_name(name: &[u8]) {
     let length = name.len().min(15);
     value[..length].copy_from_slice(&name[..length]);
     NAME.set(value);
-    if crate::platform::process::is_initial_thread() {
+    if crate::platforms::process::is_initial_thread() {
         *PROCESS_NAME.lock().unwrap_or_else(|e| e.into_inner()) = value;
     }
 }

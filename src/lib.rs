@@ -7,7 +7,7 @@
 compile_error!("o primeiro marco do Aether suporta apenas macOS ARM64");
 
 mod core;
-mod platform;
+mod platforms;
 mod shared;
 mod subsystems;
 

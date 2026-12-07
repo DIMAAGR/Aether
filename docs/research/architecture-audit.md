@@ -25,17 +25,17 @@ Na execução final em `main`, o verificador terminou com status 0 e reproduziu 
 | --- | --- |
 | Alta para a próxima mudança de ABI · dependência comprovada | O grafo de imports Rust esconde cinco chamadas do assembly de plataforma para definições Linux. Renomear símbolos ou dividir a unidade de link pode quebrar o worker mesmo com visibilidade Rust válida. O link release e a inspeção abaixo delimitam o contrato. |
 | Alta antes de reutilizar workers · hipótese condicionada a uma mudança de modelo | Autorizar páginas, inscrevê-las para sinais e manter as reservas vivas são efeitos distintos. Há falhas intermediárias que terminam o processo hoje. Reaproveitar o mesmo espaço após elas requer retirada explícita e coordenação de threads. [Publicação](../../src/subsystems/linux/mod.rs#L24) · [Worker](../../src/subsystems/execution/process.rs#L382) |
-| Alta para portabilidade · acoplamento comprovado | O handler Linux constrói o frame AArch64 e lê/escreve `libc::ucontext_t`, `__ss`, `__ns`, `__es` do Darwin. O backend já cuida de `sigaction` e altstack. Uma futura mudança de layout do host alcança hoje o módulo que define a ABI convidada. [Linux](../../src/subsystems/linux/signals.rs#L453) · [Darwin](../../src/platform/macos/signals.rs#L64) |
+| Alta para portabilidade · acoplamento comprovado | O handler Linux constrói o frame AArch64 e lê/escreve `libc::ucontext_t`, `__ss`, `__ns`, `__es` do Darwin. O backend já cuida de `sigaction` e altstack. Uma futura mudança de layout do host alcança hoje o módulo que define a ABI convidada. [Linux](../../src/subsystems/linux/signals.rs#L453) · [Darwin](../../src/platforms/macos/signals.rs#L64) |
 | Média · coesão | `linux::syscall` tem um discriminante estático apropriado. No mesmo arquivo, `write_stat` codifica offsets de stat, `clock_gettime` prepara timestamps, `read` coordena dois locks e os handlers C cobrem saída do worker. Cada grupo tem oráculos e motivos diferentes para mudar. [Relógio](../../src/subsystems/linux/mod.rs#L277) · [Metadados](../../src/subsystems/linux/mod.rs#L435) · [Dispatcher](../../src/subsystems/linux/mod.rs#L544) |
 | Média · fronteira comprovada | `AddressSpace` contém o mapa de posse e pinagem, mas `views` produz diretamente `procfs::Map` e `Node::render` recebe `AddressSpace`. Há dependência nos dois sentidos entre módulos irmãos. O pico RSS é estado mutável até durante diagnóstico. [Produtor](../../src/subsystems/linux/memory.rs#L184) · [Consumidor](../../src/subsystems/linux/procfs.rs#L50) |
-| Média · tipos e identidade | `ImagePage.address` e o SP são `usize`, os endereços ELF e offsets de arquivo usam `u64`, e `Reservation::load` recebe intervalos relativos à reserva. O contrato de `LoadedImage::call` exige que o símbolo venha da mesma imagem. Tipos que indiquem a unidade ajudam na conversão. Por si sós, eles não comprovam proveniência, posse nem permissões. [ELF](../../src/subsystems/execution/elf/mod.rs#L67) · [Loader](../../src/subsystems/execution/loader.rs#L276) · [Reserva](../../src/platform/macos/memory/mod.rs#L226) |
+| Média · tipos e identidade | `ImagePage.address` e o SP são `usize`, os endereços ELF e offsets de arquivo usam `u64`, e `Reservation::load` recebe intervalos relativos à reserva. O contrato de `LoadedImage::call` exige que o símbolo venha da mesma imagem. Tipos que indiquem a unidade ajudam na conversão. Por si sós, eles não comprovam proveniência, posse nem permissões. [ELF](../../src/subsystems/execution/elf/mod.rs#L67) · [Loader](../../src/subsystems/execution/loader.rs#L276) · [Reserva](../../src/platforms/macos/memory/mod.rs#L226) |
 | Média · trabalho duplicado comprovado | `probe_apk` chama `inspect` e depois `extract_native_library`, que reconstrói o diretório ZIP e lê a entrada de novo. Para conteúdo armazenado, `Cow` pode emprestar os bytes, mas a validação/CRC volta a ocorrer. Entrada deflacionada pode ser descomprimida duas vezes. `doctor` já usa o visitante na inspeção. A economia de tempo e o custo de reter um buffer exigem medida. [Probe](../../src/core/app/probe.rs#L70) · [Pacote](../../src/subsystems/android/package/mod.rs#L180) · [ZIP](../../src/shared/codecs/zip/mod.rs#L172) |
 | Média · fronteira de compatibilidade pública | A biblioteca reexporta módulos inteiros; o driver externo importa `linux::syscall`, `execution::process`, estratégias TLS e entradas de fixture, inclusive `#[doc(hidden)]`. Um nome oculto do rustdoc continua chamável. A CLI é apenas um dos consumidores. [Fachada](../../src/lib.rs#L14) · [Driver](../../tests/differential/process_entry.rs#L62) · [Syscalls diferenciais](../../tests/differential/linux_memory.rs#L1) |
 | Baixa · preferência de organização | Trocar `cli` por `interfaces/cli` ou pluralizar `platform` tem pouco efeito no acoplamento. Há caminhos físicos usados por scripts de certificação e benchmarks. [Inventário ART no harness](../../tests/differential/art-high-heap-apex.py#L59) · [Hash do fonte do benchmark](../../tests/differential/host/publication_benchmark.py#L635) |
 
 ## A ponte estática ARM64 → Linux
 
-Existem três direções. **Na compilação Rust**, Linux consome primitivas de plataforma. **No link Mach-O**, `global_asm!` incorpora `slot.S` no backend e o montador emite referências a funções C-ABI definidas em módulos privados de Linux. **Na execução**, a preparação escolhe uma ponte para o sítio admitido e grava seu endereço no literal do stub. O caminho contém um ramo do sítio ao stub, a chamada pelo literal já resolvido e, na ponte, um `bl` para a definição ligada. É importante contar a indireção que já faz parte da ABI para detectar qualquer indireção adicional. [Inclusão e declarações](../../src/platform/macos/thread_pointer/mod.rs#L23) · [Stub](../../src/platform/macos/thread_pointer/mod.rs#L58) · [Seleção antes de RX](../../src/platform/macos/thread_pointer/mod.rs#L322)
+Existem três direções. **Na compilação Rust**, Linux consome primitivas de plataforma. **No link Mach-O**, `global_asm!` incorpora `slot.S` no backend e o montador emite referências a funções C-ABI definidas em módulos privados de Linux. **Na execução**, a preparação escolhe uma ponte para o sítio admitido e grava seu endereço no literal do stub. O caminho contém um ramo do sítio ao stub, a chamada pelo literal já resolvido e, na ponte, um `bl` para a definição ligada. É importante contar a indireção que já faz parte da ABI para detectar qualquer indireção adicional. [Inclusão e declarações](../../src/platforms/macos/thread_pointer/mod.rs#L23) · [Stub](../../src/platforms/macos/thread_pointer/mod.rs#L58) · [Seleção antes de RX](../../src/platforms/macos/thread_pointer/mod.rs#L322)
 
 | Chamador em `slot.S` | Definição Rust, ABI C no host | Contrato observável |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Existem três direções. **Na compilação Rust**, Linux consome primitivas de 
 | `_aether_linux_teardown_bridge`, linha 64 | `aether_linux_teardown_frame(*const [u64; 9]) -> usize`, [threads, linha 225](../../src/subsystems/linux/threads.rs#L225) | Consome o frame salvo e registra a faixa de pilha para liberar depois da restauração do SP Darwin. A saída exige identidade da faixa da própria thread. |
 | `_aether_linux_enter_thread`, linha 133 | `aether_linux_set_thread_frame(usize)`, [threads, linha 220](../../src/subsystems/linux/threads.rs#L220) | Registra o frame da thread hospedeira antes da troca de SP. A saída restaura o estado salvo e retorna à closure Rust que detém `Attachment`. |
 
-O quadro comum reserva 688 bytes além do par x29/LR, com SP alinhado a 16. O stub cuida de x16 e LR originais. A ponte conserva os registradores que salva, Q0…Q31, NZCV, FPCR e FPSR. O frame de entrada da thread tem 176 bytes, incluindo x19…x28 e d8…d15. O x18 físico é reservado ao Darwin; as operações convidadas autorizadas usam a célula lógica. A mesma macro gera a ponte TLS de referência e a de x18. `_aether_current_tls_cell` vem de `cell.S` e `_aether_x18_cell` de `x18.rs`; esses dois símbolos pertencem ao backend. O TLS de produção usa o thunk TLV selecionado na carga. [Quadros e retornos](../../src/platform/macos/thread_pointer/slot.S#L5) · [Célula TLS](../../src/platform/macos/thread_pointer/cell.S#L19) · [x18](../../src/platform/macos/thread_pointer/x18.rs#L7) · [Estratégia](../../src/platform/macos/thread_pointer/strategy.rs#L37)
+O quadro comum reserva 688 bytes além do par x29/LR, com SP alinhado a 16. O stub cuida de x16 e LR originais. A ponte conserva os registradores que salva, Q0…Q31, NZCV, FPCR e FPSR. O frame de entrada da thread tem 176 bytes, incluindo x19…x28 e d8…d15. O x18 físico é reservado ao Darwin; as operações convidadas autorizadas usam a célula lógica. A mesma macro gera a ponte TLS de referência e a de x18. `_aether_current_tls_cell` vem de `cell.S` e `_aether_x18_cell` de `x18.rs`; esses dois símbolos pertencem ao backend. O TLS de produção usa o thunk TLV selecionado na carga. [Quadros e retornos](../../src/platforms/macos/thread_pointer/slot.S#L5) · [Célula TLS](../../src/platforms/macos/thread_pointer/cell.S#L19) · [x18](../../src/platforms/macos/thread_pointer/x18.rs#L7) · [Estratégia](../../src/platforms/macos/thread_pointer/strategy.rs#L37)
 
 **Verificação binária.** No driver próprio de `cargo test --locked --release --test differential --no-run`, `nm -m` encontrou os cinco destinos em `(__TEXT,__text) external`, as três pontes e a entrada de thread como antigos `private external`, e o retorno comum como símbolo local. A desmontagem confirmou `bl` direto nos cinco pontos. Registros locais de build, símbolos e desmontagem sob `~/.local/share/aether-context-tools/logs/`: `run-20261206-212732.2EcyMjPQ`, `run-20261206-212749.LQxqF7qW` e `run-20261206-212750.nCyHVh3U`. Essa evidência corresponde ao driver que realmente usa as pontes. Otimização e remoção de código sem uso podem produzir outra tabela na CLI.
 
@@ -55,21 +55,21 @@ O prefixo `_` pertence à grafia Mach-O do símbolo C. Cada definição Rust usa
 
 | Caminho | Quem possui o recurso | Como termina ou falha |
 | --- | --- | --- |
-| `call` / Native Probe | `LoadedImage` possui `Reservation` e, quando aplicável, o provedor folha. A imagem validada empresta os bytes durante a carga. | Relocações em RW, selamento RELRO, inicializadores em ordem, chamada, finalizadores em ordem inversa e `release(self)`. Em erro de binding há liberação observável. `Reservation::unmap` marca sucesso antes de consultar a VM, evitando liberação dupla se a consulta posterior falhar. `Drop` tenta liberar e aborta diante de falha irrecuperável. [Loader](../../src/subsystems/execution/loader.rs#L68) · [Reserva](../../src/platform/macos/memory/mod.rs#L367) |
-| Imagem inicial do PIE/intérprete e pilha no bootstrap | `probe_impl` mantém as reservas de app, linker e pilha. Linux recebe `Vec<ImagePage>` com endereços, propósito, dados de backing e SP, sob contrato `unsafe` de validade até o fim da sessão. Os metadados descrevem páginas autorizadas; não transferem a propriedade dos mapeamentos. | Caminho cooperativo retorna e libera três reservas. O worker Bionic publica metadados e salta para o linker com `options(noreturn)`. `_exit`, sinal fatal ou encerramento pelo supervisor fazem o kernel recolher os recursos do processo. Os destrutores Rust desse caminho não participam dessa garantia. [Entrada](../../src/subsystems/execution/process.rs#L428) · [Contrato](../../src/subsystems/linux/mod.rs#L24) · [Saída](../../src/platform/macos/process.rs#L66) |
-| `mmap` de arquivo executável pelo linker | `AddressSpace.owned` registra o destino fixo autorizado; `publish_fixed_code` prepara uma imagem temporária e devolve a reserva opcional de stubs. `Mapping.aux` retém essa reserva via `Arc`. Na divisão de uma faixa, os fragmentos sobreviventes retêm o backing necessário. | Após instalar a janela, o código atualiza o mapa e as faixas de sinais. O caminho de `munmap` autorizado desmapeia trechos, retira metadados e inscrições. A thread precisa terminar de usar a região antes da retirada. [Publicador](../../src/platform/macos/thread_pointer/library.rs#L49) · [Registro](../../src/subsystems/linux/memory.rs#L659) · [Divisão](../../src/subsystems/linux/memory.rs#L510) · [Liberação](../../src/subsystems/linux/memory.rs#L1020) |
-| VM do host e `MAP_JIT` experimental | A reserva possui o destino. Na variante experimental, `Source` possui a origem temporária, o callback recebe pedido armado por thread e o remapeamento produz uma cópia. | A publicação valida a proteção do destino e invalida o cache de instruções. Inconsistência após substituir o destino é fatal. O guard da origem libera sua própria região. Código já em execução e revogação de gerações exigiriam um protocolo adicional. [Implementação](../../src/platform/macos/memory/jit.rs#L37) · [Contrato de remapeamento](../../src/platform/macos/memory/anonymous.rs#L175) |
+| `call` / Native Probe | `LoadedImage` possui `Reservation` e, quando aplicável, o provedor folha. A imagem validada empresta os bytes durante a carga. | Relocações em RW, selamento RELRO, inicializadores em ordem, chamada, finalizadores em ordem inversa e `release(self)`. Em erro de binding há liberação observável. `Reservation::unmap` marca sucesso antes de consultar a VM, evitando liberação dupla se a consulta posterior falhar. `Drop` tenta liberar e aborta diante de falha irrecuperável. [Loader](../../src/subsystems/execution/loader.rs#L68) · [Reserva](../../src/platforms/macos/memory/mod.rs#L367) |
+| Imagem inicial do PIE/intérprete e pilha no bootstrap | `probe_impl` mantém as reservas de app, linker e pilha. Linux recebe `Vec<ImagePage>` com endereços, propósito, dados de backing e SP, sob contrato `unsafe` de validade até o fim da sessão. Os metadados descrevem páginas autorizadas; não transferem a propriedade dos mapeamentos. | Caminho cooperativo retorna e libera três reservas. O worker Bionic publica metadados e salta para o linker com `options(noreturn)`. `_exit`, sinal fatal ou encerramento pelo supervisor fazem o kernel recolher os recursos do processo. Os destrutores Rust desse caminho não participam dessa garantia. [Entrada](../../src/subsystems/execution/process.rs#L428) · [Contrato](../../src/subsystems/linux/mod.rs#L24) · [Saída](../../src/platforms/macos/process.rs#L66) |
+| `mmap` de arquivo executável pelo linker | `AddressSpace.owned` registra o destino fixo autorizado; `publish_fixed_code` prepara uma imagem temporária e devolve a reserva opcional de stubs. `Mapping.aux` retém essa reserva via `Arc`. Na divisão de uma faixa, os fragmentos sobreviventes retêm o backing necessário. | Após instalar a janela, o código atualiza o mapa e as faixas de sinais. O caminho de `munmap` autorizado desmapeia trechos, retira metadados e inscrições. A thread precisa terminar de usar a região antes da retirada. [Publicador](../../src/platforms/macos/thread_pointer/library.rs#L49) · [Registro](../../src/subsystems/linux/memory.rs#L659) · [Divisão](../../src/subsystems/linux/memory.rs#L510) · [Liberação](../../src/subsystems/linux/memory.rs#L1020) |
+| VM do host e `MAP_JIT` experimental | A reserva possui o destino. Na variante experimental, `Source` possui a origem temporária, o callback recebe pedido armado por thread e o remapeamento produz uma cópia. | A publicação valida a proteção do destino e invalida o cache de instruções. Inconsistência após substituir o destino é fatal. O guard da origem libera sua própria região. Código já em execução e revogação de gerações exigiriam um protocolo adicional. [Implementação](../../src/platforms/macos/memory/jit.rs#L37) · [Contrato de remapeamento](../../src/platforms/macos/memory/anonymous.rs#L175) |
 
 **Falha parcial comprovável por leitura do fluxo.** `AddressSpace::publish_image` chama `signals::add_code` para cada grupo contíguo e só depois instala `self.image`. A tabela admite 128 faixas. Uma falha posterior no laço pode deixar grupos anteriores inscritos. A fachada instala a imagem antes de validar o SP. No caminho RX fixo, o registro de sinais vem depois de instalar o destino e alterar `owned`. Nenhuma dessas três sequências fornece rollback completo para uma tentativa subsequente no mesmo processo. A auditoria verificou a ordem e os retornos no código. Não observou falha de uma fixture suportada nem reproduziu uma sessão persistente. [Publicação e SP](../../src/subsystems/linux/mod.rs#L27) · [Laço](../../src/subsystems/linux/memory.rs#L305) · [Capacidade e retirada](../../src/subsystems/linux/signals.rs#L160) · [RX fixo](../../src/subsystems/linux/memory.rs#L665)
 
-**Publicação física e observação.** O backend convencional usa páginas temporariamente RW e depois RX. Com a feature experimental, a tag e as proteções brutas alimentam `Region::effective_protection`; o texto `r-x` é uma interpretação do mecanismo por thread. O sucesso dessa consulta e dos seis testes adicionais da feature não estabelece segurança diante de código nativo não confiável. `Source::drop` recolhe a origem temporária e a reserva continua dona do destino. Nenhuma das duas operações retira a autorização Linux ou constitui um protocolo para substituir código que outra thread pode estar executando. [Proteções observadas](../../src/platform/macos/memory/mod.rs#L89) · [Teste experimental](../../tasks/093-publicacao-jit-experimental.md)
+**Publicação física e observação.** O backend convencional usa páginas temporariamente RW e depois RX. Com a feature experimental, a tag e as proteções brutas alimentam `Region::effective_protection`; o texto `r-x` é uma interpretação do mecanismo por thread. O sucesso dessa consulta e dos seis testes adicionais da feature não estabelece segurança diante de código nativo não confiável. `Source::drop` recolhe a origem temporária e a reserva continua dona do destino. Nenhuma das duas operações retira a autorização Linux ou constitui um protocolo para substituir código que outra thread pode estar executando. [Proteções observadas](../../src/platforms/macos/memory/mod.rs#L89) · [Teste experimental](../../tasks/093-publicacao-jit-experimental.md)
 
-**Isolamento e reúso.** Um convidado por worker é o escopo intencional. O bootstrap exige entrada em filho dedicado inicialmente com uma thread; o perfil Bionic pode criar outras durante a execução. `Attachment::drop` desfaz associação, pinagem, clear_child_tid e wake nos caminhos previstos. O frame permite retirar a pilha convidada depois de voltar à pilha Darwin. `SPACE`, `FILES`, ações, filas de espera e o cwd pertencem ao processo ou às threads. Restaurar a célula TLV de uma thread não reinicializa esses recursos. O supervisor mata e recolhe o filho no timeout, o que contém falhas. Uma sessão lógica dentro de um worker compartilhado precisaria provar parada de threads, retirada das faixas que o handler lê sem locks, fechamento de descritores e restauração de todas as visões antes de reutilizar endereços. Essa capacidade tem custo e autorização próprios. [Threads](../../src/subsystems/linux/threads.rs#L93) · [TLV](../../src/platform/macos/thread_pointer/mod.rs#L273) · [Estado do processo](../../src/subsystems/linux/runtime.rs#L9) · [Supervisor](../../src/core/app/supervisor.rs#L76) · [Alternativas](architecture-proposal.md#ciclo-de-vida-das-páginas)
+**Isolamento e reúso.** Um convidado por worker é o escopo intencional. O bootstrap exige entrada em filho dedicado inicialmente com uma thread; o perfil Bionic pode criar outras durante a execução. `Attachment::drop` desfaz associação, pinagem, clear_child_tid e wake nos caminhos previstos. O frame permite retirar a pilha convidada depois de voltar à pilha Darwin. `SPACE`, `FILES`, ações, filas de espera e o cwd pertencem ao processo ou às threads. Restaurar a célula TLV de uma thread não reinicializa esses recursos. O supervisor mata e recolhe o filho no timeout, o que contém falhas. Uma sessão lógica dentro de um worker compartilhado precisaria provar parada de threads, retirada das faixas que o handler lê sem locks, fechamento de descritores e restauração de todas as visões antes de reutilizar endereços. Essa capacidade tem custo e autorização próprios. [Threads](../../src/subsystems/linux/threads.rs#L93) · [TLV](../../src/platforms/macos/thread_pointer/mod.rs#L273) · [Estado do processo](../../src/subsystems/linux/runtime.rs#L9) · [Supervisor](../../src/core/app/supervisor.rs#L76) · [Alternativas](architecture-proposal.md#ciclo-de-vida-das-páginas)
 
 ## Contratos que orientam a decisão
 
 - **Erros.** `ElfError`, `ApkError`, `LoadError`, `RunnerError` e `ProbeError` conservam o contexto até a classificação da CLI. `FailureClass` é uma projeção pequena. `Ok(-errno)` representa resultado que o convidado pode consumir. `Err(Pending)` interrompe um caminho fora do contrato. Em memória, `host(io::Error)` registra a causa no stderr, mas entrega um `Pending` estático; o chamador perde o erro estruturado. `abort` indica invariante irrecuperável em caminhos de VM. Uma mudança nessa política exige tarefa comportamental e comparação dos status e diagnósticos. [Linux](../../src/subsystems/linux/memory.rs#L153) · [Runner](../../src/subsystems/execution/runner.rs#L23) · [CLI](../../src/interfaces/cli/exit.rs#L8)
-- **Constantes.** KiB/MiB são unidades globais. A página ELF de 16 KiB governa admissão; a página Linux governa syscalls e auxv; alinhamento de biblioteca no APK governa offsets ZIP; `page_size()` consulta o host. Podem coincidir em valor e divergir em evolução. Tags ELF, precedência de flags Linux, índices auxv, IDs de recursos AXML, opcodes, offsets dos frames, sabores Mach e a marca JIT pertencem ao contrato que os interpreta. Nomear números de syscall e offsets repetidos no dono melhora revisão; a lista de constantes por arquivo está no inventário. [ELF](../../src/subsystems/execution/elf/mod.rs#L29) · [Linux](../../src/subsystems/linux/memory.rs#L23) · [APK](../../src/subsystems/android/package/mod.rs#L35) · [Host](../../src/platform/macos/memory/mod.rs#L129)
+- **Constantes.** KiB/MiB são unidades globais. A página ELF de 16 KiB governa admissão; a página Linux governa syscalls e auxv; alinhamento de biblioteca no APK governa offsets ZIP; `page_size()` consulta o host. Podem coincidir em valor e divergir em evolução. Tags ELF, precedência de flags Linux, índices auxv, IDs de recursos AXML, opcodes, offsets dos frames, sabores Mach e a marca JIT pertencem ao contrato que os interpreta. Nomear números de syscall e offsets repetidos no dono melhora revisão; a lista de constantes por arquivo está no inventário. [ELF](../../src/subsystems/execution/elf/mod.rs#L29) · [Linux](../../src/subsystems/linux/memory.rs#L23) · [APK](../../src/subsystems/android/package/mod.rs#L35) · [Host](../../src/platforms/macos/memory/mod.rs#L129)
 - **Custos.** O dispatcher usa `match`, mas `read` segura `SPACE` e `FILES` durante a materialização do ProcFS e a cópia; `streams::write` libera os guards antes da escrita no host. `residency` ordena faixas e aloca buffer por snapshot. Há custos observáveis no código e uma hipótese de contenção, ainda sem atribuição temporal. O ELF já resolve e liga antes da chamada. Uma consulta central, contador de referência ou lock por acesso TLS contraria a estratégia medida na AET-090. [Leitura](../../src/subsystems/linux/mod.rs#L509) · [Streams](../../src/subsystems/linux/streams.rs#L11) · [TLS](../../tasks/090-otimizacao-tls.md#resultados)
 - **Cobertura e limites.** O ART interpretado de heap alto, as referências comprimidas, as barreiras, o GC móvel e a recuperação de objetos grandes têm seu código e evidências no componente ART, nos patches 0001…0004, na receita e nas provas DEX. O Rust fornece carregamento, recursos e observação necessários. AET-091 cobre x18 lógico em sítios auditados e a recusa da sequência SCS fora do perfil. AET-092/093 tratam dos mecanismos de publicação e dos limites de segurança. AET-103 mede publicação sintética, inclusive sob AVD/HVF. [ART](../../tasks/023-dex-interpretado.md) · [Heap](../engineering/baseline-heap-art.md) · [x18](../../tasks/091-x18-e-shadow-call-stack.md) · [Publicação](../../tasks/103-publicacao-codigo-arm64.md)
 - **Documentos e oráculos.** ADRs 001, 004–006 e 008–010 delimitam upstream, perfil e interfaces. ADRs 002, 003 e 007 contêm propostas parcialmente materializadas. ADRs 011–016 registram TLS, RELRO, x18/sinais, SVC, heap e ProcFS/threads. A seção histórica do QGK cita linhas de M00; hoje o supervisor usa a fachada de plataforma, ELF possui ciclo init/fini e `release` usa `mapped`. A matriz, o grafo e R01/R02/R03/R04/R06/R08/R12/R13 delimitam as conclusões. [ADRs](../decisions/decisoes.md) · [Matriz](../compatibility/matriz.md) · [Grafo](../compatibility/componentes.md) · [Riscos](registro.md)
@@ -229,19 +229,19 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 
 | Arquivo | Responsabilidade, posse e caminho de execução | Cobertura relacionada |
 | --- | --- | --- |
-| [platform/macos/memory/anonymous.rs](../../src/platform/macos/memory/anonymous.rs) | Envolve mmap e VM Mach para dados anônimos, proteção, unmap, movimento e instalação RX a partir de origem verificada. Destino fixo requer posse do chamador. | M00, linux_memory, procura de regiões e AET-094 |
-| [platform/macos/memory/copy.rs](../../src/platform/macos/memory/copy.rs) | Lê/escreve via Mach no processo corrente. A escrita requer autorização e ausência de alias Rust vivo à região de destino. O chamador mantém a guarda durante a cópia. | M00, linux_memory, procura de regiões e AET-094 |
-| [platform/macos/memory/file.rs](../../src/platform/macos/memory/file.rs) | Mapeia dados de arquivo aberto por BorrowedFd. Verifica alinhamento/proteção e entrega endereço ao chamador que administra o intervalo. | M00, linux_memory, procura de regiões e AET-094 |
-| [platform/macos/memory/jit.rs](../../src/platform/macos/memory/jit.rs) | Publicação opt-in. Source detém origem temporária, ARMED vale na thread e ALLOWED ocupa seção Mach-O. Remapeia ao destino, confere resultado, invalida I-cache e desfaz a origem. | AET-092/093/103, variantes de publicação |
-| [platform/macos/memory/mod.rs](../../src/platform/macos/memory/mod.rs) | Reservation possui base/len, páginas carregadas e estado de unmap. Define Protection, proteções observadas e Region. Distingue VM crua/efetiva, verificação explícita, Drop e Send/Sync justificados. | M00, linux_memory, procura de regiões e AET-094 |
-| [platform/macos/memory/publication_benchmark.rs](../../src/platform/macos/memory/publication_benchmark.rs) | Benchmark opt-in sob cfg(test). Cronometra reserva/publicação/execução/liberação e concorrência com barreiras. Usa o mesmo Reservation do produto e distingue estratégias na compilação. | AET-092/093/103, variantes de publicação |
-| [platform/macos/memory/regions.rs](../../src/platform/macos/memory/regions.rs) | Consulta mach_vm_region e normaliza offsets, preservando a proteção reportada e, sob a feature, a marca do JIT. Tipos locais repr(C, packed(4)) têm verificações de tamanho. | M00, linux_memory, procura de regiões e AET-094 |
-| [platform/macos/memory/residency.rs](../../src/platform/macos/memory/residency.rs) | Conta páginas internas, externas e sujas via Mach em lotes num buffer do chamador. Exige faixa viva e protegida durante a observação. | m03, ProcFS e high-heap APEX com 0004 |
+| [platform/macos/memory/anonymous.rs](../../src/platforms/macos/memory/anonymous.rs) | Envolve mmap e VM Mach para dados anônimos, proteção, unmap, movimento e instalação RX a partir de origem verificada. Destino fixo requer posse do chamador. | M00, linux_memory, procura de regiões e AET-094 |
+| [platform/macos/memory/copy.rs](../../src/platforms/macos/memory/copy.rs) | Lê/escreve via Mach no processo corrente. A escrita requer autorização e ausência de alias Rust vivo à região de destino. O chamador mantém a guarda durante a cópia. | M00, linux_memory, procura de regiões e AET-094 |
+| [platform/macos/memory/file.rs](../../src/platforms/macos/memory/file.rs) | Mapeia dados de arquivo aberto por BorrowedFd. Verifica alinhamento/proteção e entrega endereço ao chamador que administra o intervalo. | M00, linux_memory, procura de regiões e AET-094 |
+| [platform/macos/memory/jit.rs](../../src/platforms/macos/memory/jit.rs) | Publicação opt-in. Source detém origem temporária, ARMED vale na thread e ALLOWED ocupa seção Mach-O. Remapeia ao destino, confere resultado, invalida I-cache e desfaz a origem. | AET-092/093/103, variantes de publicação |
+| [platform/macos/memory/mod.rs](../../src/platforms/macos/memory/mod.rs) | Reservation possui base/len, páginas carregadas e estado de unmap. Define Protection, proteções observadas e Region. Distingue VM crua/efetiva, verificação explícita, Drop e Send/Sync justificados. | M00, linux_memory, procura de regiões e AET-094 |
+| [platform/macos/memory/publication_benchmark.rs](../../src/platforms/macos/memory/publication_benchmark.rs) | Benchmark opt-in sob cfg(test). Cronometra reserva/publicação/execução/liberação e concorrência com barreiras. Usa o mesmo Reservation do produto e distingue estratégias na compilação. | AET-092/093/103, variantes de publicação |
+| [platform/macos/memory/regions.rs](../../src/platforms/macos/memory/regions.rs) | Consulta mach_vm_region e normaliza offsets, preservando a proteção reportada e, sob a feature, a marca do JIT. Tipos locais repr(C, packed(4)) têm verificações de tamanho. | M00, linux_memory, procura de regiões e AET-094 |
+| [platform/macos/memory/residency.rs](../../src/platforms/macos/memory/residency.rs) | Conta páginas internas, externas e sujas via Mach em lotes num buffer do chamador. Exige faixa viva e protegida durante a observação. | m03, ProcFS e high-heap APEX com 0004 |
 
 <details>
 <summary>Declarações, dependências e fronteiras por arquivo</summary>
 
-**[platform/macos/memory/anonymous.rs](../../src/platform/macos/memory/anonymous.rs)**
+**[platform/macos/memory/anonymous.rs](../../src/platforms/macos/memory/anonymous.rs)**
 
 - **Módulos** `tests` L259.
 - **Funções, métodos e declarações importadas** `native` L11, `check` L21, `~map` L38, `~hint` L48, `map_with_placement` L53, `~protect` L87, `~unmap` L100, `~move_pages` L115, `~install_rx` L146, `~remap` L182, `~is_free` L217, `mach_vm_remap` L232, `~advise_random` L249.
@@ -254,7 +254,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **Locais com unsafe** 38, 44, 50, 53, 63, 87, 90, 100, 103, 115, 127, 134, 146, 160, 182, 192, 227, 249, 251, 270, 293, 314.
 - **ABI C explícita** 227.
 
-**[platform/macos/memory/copy.rs](../../src/platform/macos/memory/copy.rs)**
+**[platform/macos/memory/copy.rs](../../src/platforms/macos/memory/copy.rs)**
 
 - **Funções, métodos e declarações importadas** `mach_vm_read_overwrite` L4, `mach_vm_write` L5, `~read` L8, `~write` L25.
 - **Estáticos, TLS e símbolos de dados** `mach_task_self_` L3.
@@ -262,14 +262,14 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **Locais com unsafe** 2, 11, 25, 30.
 - **ABI C explícita** 2.
 
-**[platform/macos/memory/file.rs](../../src/platform/macos/memory/file.rs)**
+**[platform/macos/memory/file.rs](../../src/platforms/macos/memory/file.rs)**
 
 - **Funções, métodos e declarações importadas** `~map` L8.
 - **Imports e reexports** `super::{Protection, page_size}`, `std::io`, `std::os::fd::{AsRawFd, BorrowedFd}`.
 - **Dependências qualificadas externas** `libc::MAP_FAILED`, `libc::MAP_FIXED`, `libc::MAP_PRIVATE`, `libc::MAP_SHARED`, `libc::mmap`.
 - **Locais com unsafe** 8, 37.
 
-**[platform/macos/memory/jit.rs](../../src/platform/macos/memory/jit.rs)**
+**[platform/macos/memory/jit.rs](../../src/platforms/macos/memory/jit.rs)**
 
 - **Módulos** `tests` L189.
 - **Tipos** `Source` L69, `Write` L116, `Callback` L129.
@@ -285,7 +285,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **ABI C explícita** 129, 165, 180, 199.
 - **Assembly, dados incluídos ou macros de estado/geração** 122.
 
-**[platform/macos/memory/mod.rs](../../src/platform/macos/memory/mod.rs)**
+**[platform/macos/memory/mod.rs](../../src/platforms/macos/memory/mod.rs)**
 
 - **Módulos** `~anonymous` L17, `~copy` L18, `~file` L19, `jit` L21, `regions` L22, `~residency` L23, `publication_benchmark` L420, `tests` L423, `isolated` L711.
 - **Tipos** `+Protection` L27, `+ObservedProtection` L47, `+Region` L78, `+Reservation` L160, `MallocStatistics` L765.
@@ -301,7 +301,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **Locais com unsafe** 131, 171, 173, 190, 258, 273, 284, 308, 344, 389, 414, 732, 747, 759, 777.
 - **ABI C explícita** 414, 777.
 
-**[platform/macos/memory/publication_benchmark.rs](../../src/platform/macos/memory/publication_benchmark.rs)**
+**[platform/macos/memory/publication_benchmark.rs](../../src/platforms/macos/memory/publication_benchmark.rs)**
 
 - **Tipos** `Sample` L48.
 - **Funções, métodos e declarações importadas** `cpu_time` L22, `code_image` L33, `call` L41, `emit` L59, `benchmark` L74.
@@ -312,7 +312,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **Locais com unsafe** 25, 28, 44.
 - **ABI C explícita** 44.
 
-**[platform/macos/memory/regions.rs](../../src/platform/macos/memory/regions.rs)**
+**[platform/macos/memory/regions.rs](../../src/platforms/macos/memory/regions.rs)**
 
 - **Tipos** `VmRegionBasicInfo64` L113, `VmRegionExtendedInfo` L136.
 - **Funções, métodos e declarações importadas** `~query` L7, `published_jit` L72, `published_jit` L99, `mach_vm_region` L157.
@@ -323,7 +323,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **Locais com unsafe** 23, 80, 153.
 - **ABI C explícita** 153.
 
-**[platform/macos/memory/residency.rs](../../src/platform/macos/memory/residency.rs)**
+**[platform/macos/memory/residency.rs](../../src/platforms/macos/memory/residency.rs)**
 
 - **Tipos** `~ResidentPages` L6.
 - **Implementações** `ResidentPages` L12.
@@ -342,19 +342,19 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 
 | Arquivo | Responsabilidade, posse e caminho de execução | Cobertura relacionada |
 | --- | --- | --- |
-| [platform/macos/mod.rs](../../src/platform/macos/mod.rs) | Agrupa capacidades Darwin por operação. Não possui estado nem despacha dinamicamente. | compilação da biblioteca, CLI e driver diferencial |
-| [platform/macos/process.rs](../../src/platform/macos/process.rs) | Fornece sinais de término, PID, chave de pthread, saída imediata, streams herdadas, argumentos, entropia, relógios e scheduling. O chamador controla a validade da thread alvo ou do arquivo. | linux_memory, linux_threads e bootstrap Bionic |
-| [platform/macos/signals.rs](../../src/platform/macos/signals.rs) | Envolve sigaltstack, sigaction, máscara, espera e entrega padrão do host. AltStack guarda o estado anterior e sua restauração tem afinidade com a thread. | signal_context, SCS e bootstrap com x18 auditado |
-| [platform/mod.rs](../../src/platform/mod.rs) | Seleciona o backend na compilação e reexporta quatro capacidades concretas com alcance de crate. | compilação da biblioteca, CLI e driver diferencial |
+| [platform/macos/mod.rs](../../src/platforms/macos/mod.rs) | Agrupa capacidades Darwin por operação. Não possui estado nem despacha dinamicamente. | compilação da biblioteca, CLI e driver diferencial |
+| [platform/macos/process.rs](../../src/platforms/macos/process.rs) | Fornece sinais de término, PID, chave de pthread, saída imediata, streams herdadas, argumentos, entropia, relógios e scheduling. O chamador controla a validade da thread alvo ou do arquivo. | linux_memory, linux_threads e bootstrap Bionic |
+| [platform/macos/signals.rs](../../src/platforms/macos/signals.rs) | Envolve sigaltstack, sigaction, máscara, espera e entrega padrão do host. AltStack guarda o estado anterior e sua restauração tem afinidade com a thread. | signal_context, SCS e bootstrap com x18 auditado |
+| [platform/mod.rs](../../src/platforms/mod.rs) | Seleciona o backend na compilação e reexporta quatro capacidades concretas com alcance de crate. | compilação da biblioteca, CLI e driver diferencial |
 
 <details>
 <summary>Declarações, dependências e fronteiras por arquivo</summary>
 
-**[platform/macos/mod.rs](../../src/platform/macos/mod.rs)**
+**[platform/macos/mod.rs](../../src/platforms/macos/mod.rs)**
 
 - **Módulos** `+memory` L3, `~process` L4, `~signals` L5, `~thread_pointer` L6.
 
-**[platform/macos/process.rs](../../src/platform/macos/process.rs)**
+**[platform/macos/process.rs](../../src/platforms/macos/process.rs)**
 
 - **Tipos** `~Stream` L71, `~Clock` L137, `~Scheduling` L184.
 - **Campos com visibilidade declarada** `+number` L72, `+file` L73, `+readable` L74, `+writable` L75, `+nonblocking` L76, `+append` L77.
@@ -363,7 +363,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **Dependências qualificadas externas** `libc::CLOCK_MONOTONIC`, `libc::CLOCK_MONOTONIC_RAW`, `libc::CLOCK_PROCESS_CPUTIME_ID`, `libc::CLOCK_REALTIME`, `libc::CLOCK_THREAD_CPUTIME_ID`, `libc::EBADF`, `libc::F_DUPFD_CLOEXEC`, `libc::F_GETFL`, `libc::O_ACCMODE`, `libc::O_APPEND`, `libc::O_NONBLOCK`, `libc::O_RDONLY`, `libc::O_WRONLY`, `libc::PRIO_PROCESS`, `libc::SCHED_FIFO`, `libc::SCHED_OTHER`, `libc::SCHED_RR`, `libc::SIGABRT`, `libc::SIGBUS`, `libc::SIGFPE`, `libc::SIGILL`, `libc::SIGKILL`, `libc::SIGSEGV`, `libc::SIGSYS`, `libc::SIGTERM`, `libc::SIGTRAP`, `libc::_NSGetArgc`, `libc::_NSGetArgv`, `libc::_NSGetEnviron`, `libc::__error`, `libc::_exit`, `libc::c_char`, `libc::clock_gettime`, `libc::fcntl`, `libc::getentropy`, `libc::getpid`, `libc::getpriority`, `libc::pthread_getschedparam`, `libc::pthread_kill`, `libc::pthread_main_np`, `libc::pthread_self`, `libc::pthread_t`, `libc::sched_param`, `libc::timespec`.
 - **Locais com unsafe** 28, 33, 46, 51, 53, 63, 68, 86, 95, 100, 119, 130, 155, 159, 168.
 
-**[platform/macos/signals.rs](../../src/platform/macos/signals.rs)**
+**[platform/macos/signals.rs](../../src/platforms/macos/signals.rs)**
 
 - **Tipos** `~AltStack` L4, `~Handler` L61.
 - **Implementações** `AltStack` L6.
@@ -373,7 +373,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **Locais com unsafe** 10, 15, 21, 35, 46, 48, 79, 87, 98, 107.
 - **ABI C explícita** 61.
 
-**[platform/mod.rs](../../src/platform/mod.rs)**
+**[platform/mod.rs](../../src/platforms/mod.rs)**
 
 - **Módulos** `macos` L3.
 - **Imports e reexports** `macos::{memory, process, signals, thread_pointer}`.
@@ -384,36 +384,36 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 
 | Arquivo | Responsabilidade, posse e caminho de execução | Cobertura relacionada |
 | --- | --- | --- |
-| [platform/macos/thread_pointer/art-images.tsv](../../src/platform/macos/thread_pointer/art-images.tsv) | Dados fixados por identidade de artefato, intervalo RX e RELRO. Consumidos pelo backend via include_str e pelo auditor de APEX via caminho físico. O arquivo é parte da reprodução. | m03, ProcFS e high-heap APEX com 0004 |
-| [platform/macos/thread_pointer/cell.S](../../src/platform/macos/thread_pointer/cell.S) | Define célula TLV Mach-O, descritor e acessores pela ABI do dyld. A célula vive por thread. A medição separa primeiro acesso e caminho quente. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/check.S](../../src/platform/macos/thread_pointer/check.S) | Fixture de registradores vivos e snapshots antes/depois dos acessos. Incluída pelo módulo de testes; fornece símbolos de início e fim. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/encoding.rs](../../src/platform/macos/thread_pointer/encoding.rs) | Codifica operandos A64 e verifica alcance/alinhamento. Code fornece buffer de palavras e iteração de bytes. Custo na preparação e impacto indireto nas instruções geradas. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/library.rs](../../src/platform/macos/thread_pointer/library.rs) | Une catálogo por hash, offsets RX/RELRO, adaptação TLS/SVC/x18 e instalação próxima dos stubs. O chamador deve manter a reserva auxiliar; o custo de leitura, cópia e hash ocorre na publicação. | process_entry, bionic_resources, bootstrap e threads Bionic |
-| [platform/macos/thread_pointer/mod.rs](../../src/platform/macos/thread_pointer/mod.rs) | Resolve identidade, seleciona plano, prepara stubs, mede janelas e acopla célula por thread com Restore. Emite também os destinos Linux antes da publicação. Separar política de perfil do mecanismo merece prova de link. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/probe.S](../../src/platform/macos/thread_pointer/probe.S) | Fixtures de acesso com estado de registradores conhecido e caminhos concorrentes; suas janelas são copiadas para a reserva de teste. Montado só pelo módulo de testes. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/slot.S](../../src/platform/macos/thread_pointer/slot.S) | Macro de ponte e entrada/retorno de thread. Salva estado do convidado, chama cinco símbolos Linux distintos e restaura o frame apropriado. Dependências binárias e frequências estão descritas acima. | process_entry, bionic_resources, bootstrap e threads Bionic |
-| [platform/macos/thread_pointer/strategy.rs](../../src/platform/macos/thread_pointer/strategy.rs) | Resolve Strategy em Plan uma vez, prepara pool e emite o Site adequado. A constante associada PRODUCTION escolhe TLV. O stub de produção não relê a estratégia a cada acesso. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/tests.rs](../../src/platform/macos/thread_pointer/tests.rs) | Carrega as janelas Assembly próprias e confere GPR, SIMD, flags, isolamento entre threads e rejeições de identidade/alcance. Depende dos nomes de símbolos e da execução isolada. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/variants.S](../../src/platform/macos/thread_pointer/variants.S) | Rotinas da ponte pthread e medições isoladas de frame, acessor e thunk. Entra na imagem por variants.rs, sob feature experimental. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/variants.rs](../../src/platform/macos/thread_pointer/variants.rs) | Experimentos A/B/C e medições de componentes dependentes de tls-variants. Estado de pthread e pressupostos da ABI privada são exclusivos das variantes identificadas. | thread_pointer/tests, tls_window e AET-090 |
-| [platform/macos/thread_pointer/x18.rs](../../src/platform/macos/thread_pointer/x18.rs) | Célula lógica por thread e tabela de sítios auditados para acesso a x18. Compara posição e palavra esperada antes de reescrever a cópia. A recusa de SCS fora do perfil é parte do oráculo. | signal_context, SCS e bootstrap com x18 auditado |
+| [platform/macos/thread_pointer/art-images.tsv](../../src/platforms/macos/thread_pointer/art-images.tsv) | Dados fixados por identidade de artefato, intervalo RX e RELRO. Consumidos pelo backend via include_str e pelo auditor de APEX via caminho físico. O arquivo é parte da reprodução. | m03, ProcFS e high-heap APEX com 0004 |
+| [platform/macos/thread_pointer/cell.S](../../src/platforms/macos/thread_pointer/cell.S) | Define célula TLV Mach-O, descritor e acessores pela ABI do dyld. A célula vive por thread. A medição separa primeiro acesso e caminho quente. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/check.S](../../src/platforms/macos/thread_pointer/check.S) | Fixture de registradores vivos e snapshots antes/depois dos acessos. Incluída pelo módulo de testes; fornece símbolos de início e fim. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/encoding.rs](../../src/platforms/macos/thread_pointer/encoding.rs) | Codifica operandos A64 e verifica alcance/alinhamento. Code fornece buffer de palavras e iteração de bytes. Custo na preparação e impacto indireto nas instruções geradas. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/library.rs](../../src/platforms/macos/thread_pointer/library.rs) | Une catálogo por hash, offsets RX/RELRO, adaptação TLS/SVC/x18 e instalação próxima dos stubs. O chamador deve manter a reserva auxiliar; o custo de leitura, cópia e hash ocorre na publicação. | process_entry, bionic_resources, bootstrap e threads Bionic |
+| [platform/macos/thread_pointer/mod.rs](../../src/platforms/macos/thread_pointer/mod.rs) | Resolve identidade, seleciona plano, prepara stubs, mede janelas e acopla célula por thread com Restore. Emite também os destinos Linux antes da publicação. Separar política de perfil do mecanismo merece prova de link. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/probe.S](../../src/platforms/macos/thread_pointer/probe.S) | Fixtures de acesso com estado de registradores conhecido e caminhos concorrentes; suas janelas são copiadas para a reserva de teste. Montado só pelo módulo de testes. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/slot.S](../../src/platforms/macos/thread_pointer/slot.S) | Macro de ponte e entrada/retorno de thread. Salva estado do convidado, chama cinco símbolos Linux distintos e restaura o frame apropriado. Dependências binárias e frequências estão descritas acima. | process_entry, bionic_resources, bootstrap e threads Bionic |
+| [platform/macos/thread_pointer/strategy.rs](../../src/platforms/macos/thread_pointer/strategy.rs) | Resolve Strategy em Plan uma vez, prepara pool e emite o Site adequado. A constante associada PRODUCTION escolhe TLV. O stub de produção não relê a estratégia a cada acesso. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/tests.rs](../../src/platforms/macos/thread_pointer/tests.rs) | Carrega as janelas Assembly próprias e confere GPR, SIMD, flags, isolamento entre threads e rejeições de identidade/alcance. Depende dos nomes de símbolos e da execução isolada. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/variants.S](../../src/platforms/macos/thread_pointer/variants.S) | Rotinas da ponte pthread e medições isoladas de frame, acessor e thunk. Entra na imagem por variants.rs, sob feature experimental. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/variants.rs](../../src/platforms/macos/thread_pointer/variants.rs) | Experimentos A/B/C e medições de componentes dependentes de tls-variants. Estado de pthread e pressupostos da ABI privada são exclusivos das variantes identificadas. | thread_pointer/tests, tls_window e AET-090 |
+| [platform/macos/thread_pointer/x18.rs](../../src/platforms/macos/thread_pointer/x18.rs) | Célula lógica por thread e tabela de sítios auditados para acesso a x18. Compara posição e palavra esperada antes de reescrever a cópia. A recusa de SCS fora do perfil é parte do oráculo. | signal_context, SCS e bootstrap com x18 auditado |
 
 <details>
 <summary>Declarações, dependências e fronteiras por arquivo</summary>
 
-**[platform/macos/thread_pointer/art-images.tsv](../../src/platform/macos/thread_pointer/art-images.tsv)**
+**[platform/macos/thread_pointer/art-images.tsv](../../src/platforms/macos/thread_pointer/art-images.tsv)**
 
 Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções, estado mutável ou FFI próprios.
 
-**[platform/macos/thread_pointer/cell.S](../../src/platform/macos/thread_pointer/cell.S)**
+**[platform/macos/thread_pointer/cell.S](../../src/platforms/macos/thread_pointer/cell.S)**
 
 - **Rótulos, macros e entradas nomeadas** `_aether_guest_tp` L7, `_aether_current_tls_cell` L18, `_aether_guest_tp_descriptor` L31.
 
-**[platform/macos/thread_pointer/check.S](../../src/platform/macos/thread_pointer/check.S)**
+**[platform/macos/thread_pointer/check.S](../../src/platforms/macos/thread_pointer/check.S)**
 
 - **Rótulos, macros e entradas nomeadas** `_aether_tls_check` L4, `_aether_tls_check_end` L23, `tls_snapshot` L27, `_aether_tls_snapshot` L84, `_aether_tls_snapshot_end` L160.
 
-**[platform/macos/thread_pointer/encoding.rs](../../src/platform/macos/thread_pointer/encoding.rs)**
+**[platform/macos/thread_pointer/encoding.rs](../../src/platforms/macos/thread_pointer/encoding.rs)**
 
 - **Módulos** `tests` L158.
 - **Tipos** `~Code` L9, `Target` L37.
@@ -423,14 +423,14 @@ Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções,
 - **Constantes** `~NOP` L49, `~SP` L51, `~ZR` L52, `~LR` L53.
 - **Imports e reexports** `std::{io, ops::{Deref, DerefMut}}`, `super::*`.
 
-**[platform/macos/thread_pointer/library.rs](../../src/platform/macos/thread_pointer/library.rs)**
+**[platform/macos/thread_pointer/library.rs](../../src/platforms/macos/thread_pointer/library.rs)**
 
 - **Funções, métodos e declarações importadas** `art_image` L6, `~art_relro` L18, `executable_segment` L25, `~publish_fixed_code` L47, `x18_sites` L121.
 - **Imports e reexports** `super::{MRS, MSR, Plan, Strategy, add_svc, encode, sha256_hex}`, `crate::platform::memory::{Protection, Reservation, anonymous, page_size}`, `std::{fs::File, io, os::unix::fs::FileExt}`.
 - **Locais com unsafe** 47, 117.
 - **Assembly, dados incluídos ou macros de estado/geração** 7.
 
-**[platform/macos/thread_pointer/mod.rs](../../src/platform/macos/thread_pointer/mod.rs)**
+**[platform/macos/thread_pointer/mod.rs](../../src/platforms/macos/thread_pointer/mod.rs)**
 
 - **Módulos** `encoding` L11, `strategy` L12, `variants` L14, `tests` L374, `library` L376, `x18` L377.
 - **Tipos** `~Adapted` L42, `Window` L188, `Restore` L273.
@@ -443,16 +443,16 @@ Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções,
 - **ABI C explícita** 25.
 - **Assembly, dados incluídos ou macros de estado/geração** 23, 24.
 
-**[platform/macos/thread_pointer/probe.S](../../src/platform/macos/thread_pointer/probe.S)**
+**[platform/macos/thread_pointer/probe.S](../../src/platforms/macos/thread_pointer/probe.S)**
 
 - **Rótulos, macros e entradas nomeadas** `tls_snap` L7, `tls_case` L54, `_aether_probe_` L55, `_aether_probe_spin` L200, `_aether_probe_spin_end` L211.
 
-**[platform/macos/thread_pointer/slot.S](../../src/platform/macos/thread_pointer/slot.S)**
+**[platform/macos/thread_pointer/slot.S](../../src/platforms/macos/thread_pointer/slot.S)**
 
 - **Rótulos, macros e entradas nomeadas** `aether_bridge` L5, `_aether_tls_slot_bridge` L107, `_aether_linux_svc_bridge` L108, `_aether_x18_bridge` L109, `_aether_linux_clone_bridge` L110, `_aether_linux_teardown_bridge` L111, `_aether_linux_enter_thread` L113.
 - **Chamadas ou desvios simbólicos** `_aether_linux_svc` L45, `_aether_linux_exit_thread_frame` L50, `_aether_linux_leave_thread` L51, `_aether_linux_clone` L60, `_aether_linux_teardown_frame` L64, `_aether_linux_leave_thread` L65, `_aether_x18_cell` L67, `_aether_current_tls_cell` L70, `_aether_linux_set_thread_frame` L133.
 
-**[platform/macos/thread_pointer/strategy.rs](../../src/platform/macos/thread_pointer/strategy.rs)**
+**[platform/macos/thread_pointer/strategy.rs](../../src/platforms/macos/thread_pointer/strategy.rs)**
 
 - **Módulos** `tests` L204.
 - **Tipos** `+Strategy` L19, `~Plan` L72, `~Site` L83.
@@ -464,7 +464,7 @@ Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções,
 - **Locais com unsafe** 13, 99, 102.
 - **ABI C explícita** 13.
 
-**[platform/macos/thread_pointer/tests.rs](../../src/platform/macos/thread_pointer/tests.rs)**
+**[platform/macos/thread_pointer/tests.rs](../../src/platforms/macos/thread_pointer/tests.rs)**
 
 - **Módulos** `ends` L136.
 - **Funções, métodos e declarações importadas** `aether_tls_check` L7, `aether_tls_snapshot` L9, `aether_probe_spin` L11, `function` L16, `publish` L26, `set_cell` L48, `get_cell` L53, `probes` L135.
@@ -476,12 +476,12 @@ Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções,
 - **ABI C explícita** 6, 78, 112, 130, 137, 194, 246.
 - **Assembly, dados incluídos ou macros de estado/geração** 4, 5, 128.
 
-**[platform/macos/thread_pointer/variants.S](../../src/platform/macos/thread_pointer/variants.S)**
+**[platform/macos/thread_pointer/variants.S](../../src/platforms/macos/thread_pointer/variants.S)**
 
 - **Rótulos, macros e entradas nomeadas** `frame_save` L3, `frame_restore` L37, `_aether_tls_pthread_bridge` L74, `_aether_bench_frame` L91, `_aether_bench_accessor` L103, `_aether_bench_thunk` L117.
 - **Chamadas ou desvios simbólicos** `_pthread_getspecific` L81, `_aether_current_tls_cell` L84.
 
-**[platform/macos/thread_pointer/variants.rs](../../src/platform/macos/thread_pointer/variants.rs)**
+**[platform/macos/thread_pointer/variants.rs](../../src/platforms/macos/thread_pointer/variants.rs)**
 
 - **Módulos** `tests` L278.
 - **Tipos** `~Plan` L68, `+Component` L251.
@@ -496,7 +496,7 @@ Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções,
 - **ABI C explícita** 18.
 - **Assembly, dados incluídos ou macros de estado/geração** 17, 106.
 
-**[platform/macos/thread_pointer/x18.rs](../../src/platform/macos/thread_pointer/x18.rs)**
+**[platform/macos/thread_pointer/x18.rs](../../src/platforms/macos/thread_pointer/x18.rs)**
 
 - **Módulos** `tests` L89.
 - **Funções, métodos e declarações importadas** `aether_x18_bridge` L8, `aether_x18_cell` L12, `~reset` L16, `~read` L20, `~write` L24, `~patch` L38.

@@ -7,7 +7,7 @@
 - [x] Executar a mesma importação no Aether e no Android de referência, com controles positivo, negativo, de símbolo ausente e de biblioteca ausente.
 - [x] Registrar o caminho de resolução, a fronteira ABI, a propriedade do provedor e a evidência de liberação parcial.
 
-A consolidação publicada em `b3f0e55` corrigiu a transição de propriedade da reserva. O teste de erro real de munmap confere que a reserva continua ocupada e que Drop a libera. Outro teste ocupa novamente o endereço após uma liberação bem-sucedida e verifica que Drop preserva o novo mapeamento. [Testes do backend](../src/platform/macos/memory/mod.rs)
+A consolidação publicada em `b3f0e55` corrigiu a transição de propriedade da reserva. O teste de erro real de munmap confere que a reserva continua ocupada e que Drop a libera. Outro teste ocupa novamente o endereço após uma liberação bem-sucedida e verifica que Drop preserva o novo mapeamento. [Testes do backend](../src/platforms/macos/memory/mod.rs)
 
 ## Contrato demonstrado
 

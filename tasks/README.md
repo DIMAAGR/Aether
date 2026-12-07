@@ -202,7 +202,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-104 | [Fixar a ABI e o ciclo de vida do worker](104-contratos-origem-worker.md) | Concluída | Inventário da árvore de origem e ADR 017. |
-| AET-105 | [Materializar interfaces e platforms](105-pilares-fisicos.md) | Em andamento | [AET-104](104-contratos-origem-worker.md) |
+| AET-105 | [Materializar interfaces e platforms](105-pilares-fisicos.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
 | AET-106 | [Encapsular os contratos de supervisão e diagnóstico](106-contratos-supervisao-diagnostico.md) | Planejada | [AET-105](105-pilares-fisicos.md) |
 | AET-107 | [Separar responsabilidades do loader e do runner](107-estrutura-loader-runner.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
 | AET-108 | [Separar entrada de processo e tipar o offset da imagem](108-entrada-processo-offset.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-107](107-estrutura-loader-runner.md) |
@@ -221,9 +221,10 @@ Confira os critérios, registre o resultado e a evidência no arquivo da tarefa 
 
 ## Entregas concluídas
 
+- [AET-105](105-pilares-fisicos.md#movimento-do-backend). CLI e backend materializados nos cinco pilares. ABI release, APEX 0004 e M00 conferidos. A tarefa registra as séries de estabilidade, a ocorrência intermitente da CLI e as medidas pareadas.
 - [AET-104](104-contratos-origem-worker.md#vida-dos-recursos-e-resultados). ABI de origem fixada nos dois perfis, ciclo do worker documentado e provas M00, Android, Bionic e ART verificadas.
 
-Em 6 dez. 2026, a auditoria documental do QuickCore em `main@577c10c` cobriu os 79 arquivos de `src`, confirmou cinco ligações diretas do Assembly a Linux e documentou a posse das páginas no worker descartável. M00 passou com 133 testes Rust e 30 da receita ART. A revisão 2 foi aprovada como direção oficial no ADR 017. [Auditoria](../docs/research/architecture-audit.md) · [Proposta](../docs/research/architecture-proposal.md) · [Etapas sugeridas](../docs/research/architecture-migration.md)
+Em 6 dez. 2026, a auditoria documental do QuickCore em `main@577c10c` cobriu os 79 arquivos de `src`, confirmou cinco ligações diretas do Assembly a Linux e documentou a posse das páginas no worker descartável. M00 passou com 133 testes Rust e 30 da receita ART. A revisão 2 foi aprovada como direção oficial no ADR 017. [Auditoria](../docs/research/architecture-audit.md) · [Proposta](../docs/research/architecture-proposal.md) · [Plano aprovado](../docs/research/architecture-migration.md)
 
 - [AET-007](007-relocacao-e-relro.md#resultado). A fixture `elf-reloc` recebeu seis `R_AARCH64_RELATIVE`. O ponteiro relocado menos a base é o addend (`0x4538` e `0x4530`), e as páginas do RELRO passaram de `rw-` durante a relocação a `r--`, conferido pelo kernel e por falta de escrita. Relocações fora do recorte, destinos inválidos e RELRO fora de um segmento gravável são rejeitados antes do mapeamento. No Android de referência, 9 casos são equivalentes e 4 são diferenças conhecidas.
 - [AET-005](005-suite-diferencial.md#resultado). A suíte diferencial executou 24 casos do M00 e da AET-006 no Aether e no Android de referência, com o mesmo SHA-256 nos dois lados: 18 equivalentes, 4 diferenças conhecidas (`SIGBUS` contra `SIGSEGV` e segmento sem leitura), 1 divergência (`PT_GNU_STACK` executável aceito pelo Android) e 1 caso não executado (carga a partir do APK).

@@ -5,8 +5,8 @@ use super::{
     elf::{PAGE_SIZE, ProcessImage},
     loader::LoadedImage,
 };
-use crate::platform::memory::{Protection, Reservation};
-use crate::platform::thread_pointer::Strategy;
+use crate::platforms::memory::{Protection, Reservation};
+use crate::platforms::thread_pointer::Strategy;
 use std::{ffi::CString, io, io::Write};
 
 std::arch::global_asm!(
@@ -90,7 +90,7 @@ fn initial_stack(
     let random_offset = data.len();
     if !cooperative {
         let mut random = [0; 16];
-        crate::platform::process::entropy(&mut random)?;
+        crate::platforms::process::entropy(&mut random)?;
         data.extend(random);
     }
     if data.len() > page {
@@ -119,7 +119,7 @@ pub const BIONIC_INTERP: &str = "/system/bin/linker64";
 /// Intervalo do RELRO no arquivo da revisão auditada do ART.
 #[doc(hidden)]
 pub fn art_file_relro(sha256: &str) -> Option<std::ops::Range<u64>> {
-    crate::platform::thread_pointer::art_relro(sha256)
+    crate::platforms::thread_pointer::art_relro(sha256)
 }
 
 /// Mede apenas as imagens próprias da prova e o bootstrap upstream identificado.
@@ -288,7 +288,7 @@ unsafe fn probe_impl(
     if interp.interpreter.is_some() || !matches!(name, PROBE_INTERP | BIONIC_INTERP) {
         return Err("intérprete fora da prova".into());
     }
-    let is_art = identity.as_deref() == Some(crate::platform::thread_pointer::DALVIKVM);
+    let is_art = identity.as_deref() == Some(crate::platforms::thread_pointer::DALVIKVM);
     let app = if is_art {
         let tail = main
             .segments
@@ -296,7 +296,7 @@ unsafe fn probe_impl(
             .expect("PT_LOAD admitido")
             .page_range()
             .1 as usize;
-        let code = crate::platform::thread_pointer::prepare_dalvikvm(bytes, tail)?;
+        let code = crate::platforms::thread_pointer::prepare_dalvikvm(bytes, tail)?;
         writeln!(
             out,
             "processo: {} acessos TLS de dalvikvm64 adaptados na carga",
@@ -318,12 +318,12 @@ unsafe fn probe_impl(
             .page_range()
             .1 as usize;
         let mut code = if let Profile::LinuxWorker { tls, .. } = profile {
-            crate::platform::thread_pointer::prepare_with(tls, interp.bytes, tail)?
+            crate::platforms::thread_pointer::prepare_with(tls, interp.bytes, tail)?
         } else {
-            crate::platform::thread_pointer::prepare(interp.bytes, tail)?
+            crate::platforms::thread_pointer::prepare(interp.bytes, tail)?
         };
         if matches!(profile, Profile::LinuxWorker { .. }) {
-            crate::platform::thread_pointer::add_linux_gates(interp.bytes, &mut code, tail)?;
+            crate::platforms::thread_pointer::add_linux_gates(interp.bytes, &mut code, tail)?;
         }
         writeln!(
             out,
@@ -427,7 +427,7 @@ unsafe fn probe_impl(
         out.flush()?;
         crate::subsystems::linux::inherit_streams()?;
         return crate::subsystems::linux::run_thread(|| {
-            crate::platform::thread_pointer::in_session(|| {
+            crate::platforms::thread_pointer::in_session(|| {
                 crate::subsystems::linux::prepare_signals();
                 crate::subsystems::linux::set_guest_name(invocation.argv[0]);
                 crate::subsystems::linux::set_guest_cwd(invocation.cwd)?;
@@ -438,7 +438,7 @@ unsafe fn probe_impl(
                 // SAFETY: PT_LOAD e pilha publicados, fora guardas e stubs.
                 // Não há saída que libere as reservas depois da publicação.
                 unsafe { crate::subsystems::linux::publish_image(pages, sp)? };
-                crate::platform::thread_pointer::reset_x18();
+                crate::platforms::thread_pointer::reset_x18();
                 bionic_worker_boundary(entry);
                 crate::subsystems::linux::start_bootstrap_timer();
                 // SAFETY: ELF aprovado, SVC fechados, SP convidado e reservas vivas.
@@ -453,11 +453,11 @@ unsafe fn probe_impl(
         // SAFETY: contrato documentado acima; as três reservas ficam vivas.
         Ok(unsafe { aether_enter_fixture(entry, sp) })
     } else {
-        Err(crate::platform::thread_pointer::in_session(|| {
+        Err(crate::platforms::thread_pointer::in_session(|| {
             bionic_boundary(
                 entry,
                 sp,
-                crate::platform::thread_pointer::current_cell(),
+                crate::platforms::thread_pointer::current_cell(),
                 adapt_tls,
             )
         }))
@@ -488,5 +488,5 @@ fn bionic_boundary(entry: usize, sp: usize, cell: usize, adapted: bool) -> Strin
 /// Driver de conformidade da janela ARM64 fixada pelo backend. O endereço
 /// emprestado só é executável durante o callback e exige a assinatura da fixture.
 pub fn measure_thread_pointer<T>(bytes: &[u8], run: impl FnOnce(*const u8) -> T) -> io::Result<T> {
-    crate::platform::thread_pointer::measure_window(bytes, run)
+    crate::platforms::thread_pointer::measure_window(bytes, run)
 }

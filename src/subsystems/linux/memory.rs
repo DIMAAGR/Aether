@@ -11,10 +11,10 @@
 //! `PROT_EXEC` em memória anônima é negado com `EACCES` para preservar W^X:
 //! é diferença registrada, porque o Android de referência aceita.
 use super::Pending;
-use crate::platform::memory::{
+use crate::platforms::memory::{
     Protection, Reservation, anonymous, file, protection_at, residency::ResidentPages,
 };
-use crate::platform::thread_pointer::publish_fixed_code;
+use crate::platforms::thread_pointer::publish_fixed_code;
 use std::fs::File;
 use std::ops::Range;
 use std::os::fd::AsFd;
@@ -265,7 +265,7 @@ impl AddressSpace {
     ) -> Result<(), Pending> {
         // Mach VM só é consultado dentro dos intervalos publicados. A resposta
         // já vem recortada ao intervalo e não leva nomes nem endereços do host.
-        for region in crate::platform::memory::protections(range.clone()).map_err(host)? {
+        for region in crate::platforms::memory::protections(range.clone()).map_err(host)? {
             let start = range.start + region.range.start;
             let end = range.start + region.range.end;
             let mut points = vec![start, end];
@@ -937,7 +937,7 @@ impl AddressSpace {
                 || !self.image[pages]
                     .iter()
                     .all(|page| page.purpose == ImagePurpose::Stack)
-                || !crate::platform::process::is_initial_thread()
+                || !crate::platforms::process::is_initial_thread()
                 || end > frame / PAGE_SIZE * PAGE_SIZE
             {
                 return Err(Pending(
@@ -949,7 +949,7 @@ impl AddressSpace {
         // SemiSpace tem 256 MiB. Toda página precisa estar mapeada.
         let mut runs: Vec<(Range<usize>, Protection)> = Vec::new();
         let mut cursor = start;
-        for region in crate::platform::memory::protections(range.clone()).map_err(host)? {
+        for region in crate::platforms::memory::protections(range.clone()).map_err(host)? {
             let run = start + region.range.start..start + region.range.end;
             if run.start != cursor {
                 return Err(Pending("página ausente durante MADV_DONTNEED"));
@@ -1147,7 +1147,7 @@ impl AddressSpace {
                 };
                 let mut byte = [0];
                 if !self.accessible(at, 1, false)?
-                    || !crate::platform::memory::copy::read(at, &mut byte)
+                    || !crate::platforms::memory::copy::read(at, &mut byte)
                 {
                     return Ok(-14);
                 }
@@ -1256,7 +1256,7 @@ mod tests {
                     -ENOMEM
                 );
                 let observed = |at: u64| {
-                    crate::platform::memory::protection_at(at as usize)
+                    crate::platforms::memory::protection_at(at as usize)
                         .unwrap()
                         .unwrap()
                         .to_string()
@@ -1294,7 +1294,7 @@ mod tests {
         assert_eq!(call(AddressSpace::mprotect, &mut s, &[a + 2 * p, p, 0]), 0);
         assert_eq!(call(AddressSpace::madvise, &mut s, &[a, 4 * p, 4]), 0);
         let observed = |at: u64| {
-            crate::platform::memory::protection_at(at as usize)
+            crate::platforms::memory::protection_at(at as usize)
                 .unwrap()
                 .unwrap()
                 .to_string()
@@ -1429,7 +1429,7 @@ mod tests {
 #[cfg(test)]
 mod image_tests {
     use super::*;
-    use crate::platform::memory::{Reservation, protection_at};
+    use crate::platforms::memory::{Reservation, protection_at};
 
     #[test]
     fn procfs_only_observes_authorized_guest_regions() {

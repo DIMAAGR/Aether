@@ -22,7 +22,7 @@ use std::io;
 
 use super::abi::{ArityError, Invocation, ProcessArguments};
 use super::elf::{ElfImage, LoadSegment, PAGE_SIZE, RelocationSource, Symbol};
-use crate::platform::memory::{self, Protection, Region, Reservation};
+use crate::platforms::memory::{self, Protection, Region, Reservation};
 
 #[derive(Debug)]
 pub enum LoadError {

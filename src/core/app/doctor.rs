@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::platform::memory;
+use crate::platforms::memory;
 use crate::subsystems::android::package::{self, ApkError};
 use crate::subsystems::execution::elf::{self, ErrorKind};
 

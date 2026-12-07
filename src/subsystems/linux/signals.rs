@@ -1,6 +1,6 @@
 //! ABI Linux da pilha alternativa AArch64 e sua reserva por thread.
 use super::{Pending, SPACE};
-use crate::platform::{memory::copy, signals::AltStack};
+use crate::platforms::{memory::copy, signals::AltStack};
 use std::{cell::RefCell, ops::Range};
 
 const ONSTACK: i32 = 1;
@@ -319,10 +319,10 @@ pub(super) fn sigaction(args: [u64; 6]) -> Result<i64, Pending> {
             let handler = if action.handler < 2 {
                 action.handler as usize
             } else {
-                let trampoline: crate::platform::signals::Handler = deliver;
+                let trampoline: crate::platforms::signals::Handler = deliver;
                 trampoline as usize
             };
-            if crate::platform::signals::action(
+            if crate::platforms::signals::action(
                 host,
                 handler,
                 host_mask(action.mask),
@@ -355,7 +355,7 @@ pub(super) fn tgkill(args: [u64; 6]) -> Result<i64, Pending> {
     if tgid <= 0 || tid <= 0 || signal > 64 {
         return Ok(-22);
     }
-    if tgid != crate::platform::process::pid() {
+    if tgid != crate::platforms::process::pid() {
         return Ok(-3);
     }
     let host = if signal == 0 {
@@ -398,7 +398,7 @@ pub(super) fn sigtimedwait(args: [u64; 6]) -> Result<i64, Pending> {
             "sigtimedwait exige sinais bloqueados e representáveis no convidado",
         ));
     }
-    let got = crate::platform::signals::wait(translated)
+    let got = crate::platforms::signals::wait(translated)
         .map_err(|_| Pending("Darwin recusou a espera por sinal"))?;
     (1..=31)
         .find(|n| host_signal(*n as usize) == Some(got))
@@ -441,7 +441,7 @@ pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {
     drop(space);
     if new != 0 {
         MASK.set(next);
-        if crate::platform::signals::set_mask(host_mask(next)).is_err() {
+        if crate::platforms::signals::set_mask(host_mask(next)).is_err() {
             MASK.set(previous);
             return Err(Pending("Darwin recusou máscara de sinais"));
         }
@@ -472,7 +472,7 @@ struct FpContext {
 
 extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
     let Some(signal) = (1..=31).find(|n| host_signal(*n) == Some(host)) else {
-        return crate::platform::signals::default_delivery(host);
+        return crate::platforms::signals::default_delivery(host);
     };
     // SAFETY: o Darwin chamou o trampoline SA_SIGINFO com um ucontext e uma
     // estrutura siginfo vivos até a volta pelo trampoline do sistema.
@@ -482,7 +482,7 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
     let state = &mut machine.__ss;
     let original_pc = state.__pc;
     let Some(range) = code_range(original_pc as usize) else {
-        return crate::platform::signals::default_delivery(host);
+        return crate::platforms::signals::default_delivery(host);
     };
     let action = ACTIONS[signal - 1].load();
     let stack = STACK_START.get()..STACK_END.get();
@@ -491,11 +491,11 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
         || action.flags & SA_ONSTACK == 0
         || stack.len() < 2 * super::PAGE_SIZE
     {
-        return crate::platform::signals::default_delivery(host);
+        return crate::platforms::signals::default_delivery(host);
     }
     let frame_address = std::ptr::addr_of!(stack) as usize;
     if !stack.contains(&frame_address) {
-        return crate::platform::signals::default_delivery(host);
+        return crate::platforms::signals::default_delivery(host);
     }
     let previous = MASK.get();
     let effective = guest_mask(uc.uc_sigmask) | (previous & !guest_mask(u32::MAX));
@@ -507,7 +507,7 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
     header[5] = effective;
     let mut registers = [0; 31];
     registers[..29].copy_from_slice(&state.__x);
-    registers[18] = crate::platform::thread_pointer::read_x18();
+    registers[18] = crate::platforms::thread_pointer::read_x18();
     registers[29] = state.__fp;
     registers[30] = state.__lr;
     let fault = machine.__es.__far;
@@ -543,12 +543,12 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
     // SAFETY: as estruturas da ABI permanecem vivas durante o handler.
     unsafe { function(signal as i32, linux_info.as_mut_ptr(), &mut guest) };
     if guest.sp != state.__sp || guest.pc % 4 != 0 || !range.contains(&(guest.pc as usize)) {
-        return crate::platform::signals::default_delivery(host);
+        return crate::platforms::signals::default_delivery(host);
     }
     let darwin_x18 = state.__x[18];
     state.__x.copy_from_slice(&guest.registers[..29]);
     state.__x[18] = darwin_x18;
-    crate::platform::thread_pointer::write_x18(guest.registers[18]);
+    crate::platforms::thread_pointer::write_x18(guest.registers[18]);
     state.__fp = guest.registers[29];
     state.__lr = guest.registers[30];
     state.__pc = guest.pc;

@@ -163,7 +163,7 @@ The diagnostic checks package structure, the DEX header, and the ARM64 library l
 
 ## Architecture
 
-Aether is built around independent subsystems, explicit compatibility contracts and native execution.
+The source tree has five physical pillars. The CLI enters through `interfaces/cli`, `core/app` composes operations, `subsystems` owns guest contracts, `platforms/macos` implements host primitives, and `shared` holds domain-independent code. The ARM64 worker bridges call their Linux targets directly. [ADR 017](docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore) · [Migration evidence](tasks/105-pilares-fisicos.md)
 
 ```text
                  ANDROID APPLICATION
