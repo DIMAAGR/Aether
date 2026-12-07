@@ -1,6 +1,6 @@
 # AET-111 — Isolar a projeção Darwin e o dono da reserva
 
-**Estado** — Bloqueada na extração de ações e máscaras. A restauração do x18 lógico passou a usar uma chamada indireta adicional no release JIT do candidato. [Subpasso e evidências](#restauração-do-x18-após-o-handler-convidado)
+**Estado** — Em andamento. A extração das ações preserva o acesso direto a x18 nos dois releases quando a máscara por thread permanece na fachada Linux. [Subpasso e evidências](#restauração-do-x18-após-o-handler-convidado)
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md)
 
@@ -67,3 +67,17 @@ No primeiro executável JIT do candidato, o endereço em `__DATA_CONST,__const` 
 **Resultado funcional.** O candidato passou na M00, nos dois Clippy, na API, nos inventários e nos cinco quadros da AET-104. Os 72 casos e os 11 controles de segurança mantiveram os resultados em ambos os perfis da referência Android, inclusive retorno zero e classificação equivalente em `signal_context`. O bootstrap Bionic, o ensaio TLS e a AET-042 passaram. A regressão confirmada é uma indireção adicional no caminho de restauração. O seu custo em nanossegundos permanece sem medição.
 
 **Retomada.** O ponto de partida na `main` é a pilha alternativa validada. Uma nova extração de ações e máscaras precisa preservar a chamada direta ao acessor, comprovar a sequência até o thunk TLV nos dois perfis e repetir os gates do subpasso. A investigação da AET-117 continua independente. A projeção de contexto, o fechamento da AET-111, as tarefas 112–114 e a bateria final seguem pendentes.
+
+## Extração das ações preservando o acesso a x18
+
+No controle `7c0e589`, o compilador especializou a escrita no corpo de `deliver`. A chamada direta ao acessor monomorfizado de `x18::VALUE` devolve em x0 o endereço da célula. A instrução seguinte grava o x18 lógico nesse endereço. O acessor usa o descritor de `VALUE` na seção Mach-O `__DATA,__thread_vars` e invoca seu thunk uma vez. Em `269efce` experimental a especialização da operação de escrita ficou fora do chamador. A implementação compartilhada de `LocalKey<Cell<u64>>::initialize_with` recebe a chave por endereço e chama o ponteiro nela armazenado. O alvo concreto é o mesmo acessor. As consultas de máscara chegam a outro símbolo. Essa distinção foi conferida no executável ligado. As emissões auxiliares de LLVM IR para a biblioteca isolada geraram outra forma de código e não permitem atribuir a decisão a um limiar específico de custo do LLVM.
+
+| Variação local sobre a extração | Observação nos executáveis |
+| --- | --- |
+| `#[inline]` em `x18::write` | A escrita usa a indireção adicional nos dois perfis. |
+| `VALUE.with` na escrita | O compilador reutilizou o endereço da célula obtido antes da chamada ao convidado. |
+| Somente a declaração de `MASK` na fachada | Recupera a chamada direta apenas no convencional. |
+| `#[inline(never)]` em `x18::write` | A chamada direta à escrita resolve o descritor com um thunk. A contagem local de chamadas indiretas em `deliver` muda no experimental, na leitura anterior ao callback. |
+| Declaração **e operações** da máscara na fachada, acessor x18 original | Chamada direta ao acessor de `VALUE`, um thunk e gravação imediata nos dois perfis. As contagens de cópias e chamadas indiretas em `deliver` coincidem com as do controle. |
+
+A divisão escolhida mantém em `actions.rs` a tabela atômica, as disposições, a tradução do número de sinal, a espera e a entrega por TID. A fachada possui a célula da máscara, a herança, a tradução dos bits e `sigprocmask`. O acesso a x18 conserva o corpo Rust, a visibilidade e os atributos do controle. No convencional, o descritor resolvido foi `0x1000fd108` e no experimental `0x1000fd110`. O teste local confere o símbolo em cada executável, pois o endereço pode variar entre links. [Desmontagem dos dois perfis](evidencias/111-x18-acoes.txt)

@@ -1,0 +1,45 @@
+DRIVER target/quickcore/migration/m111actionsfix/release-default a6ccc13c0ae9bf3b6a169f63ff69c7adc848184813a71b1e4ac6f9c6d56a8fcb
+GUEST CALLBACK 100060aa8:	blr	x26
+DIRECT X18 ACCESSOR
+100060b24:	str	x8, [x22, #0xa0]
+100060b28:	ldr	x19, [sp, #0x198]
+100060b2c:	sub	x0, x29, #0x80
+100060b30:	bl	__RNvYNCNKNvNtNtNtNtCsbHWpgwXEEMx_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_
+100060b34:	str	x19, [x0]
+100070b44:	stp	x29, x30, [sp, #-0x10]!
+100070b48:	mov	x29, sp
+100070b4c:	adrp	x0, 141 ; 0x1000fd000
+100070b50:	add	x0, x0, #0x108
+100070b54:	ldr	x8, [x0]
+100070b58:	blr	x8
+100070b5c:	ldp	x29, x30, [sp], #0x10
+100070b60:	ret
+CALLBACK SLOT 0x1000f6f30 -> 0x10006187c __RNvYNCNKNvNtNtNtCsbHWpgwXEEMx_6aether10subsystems5linux7signals4MASK0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1f_6option6OptionQIB1U_INtNtB1f_4cell4CellyEEEEE9call_onceBe_
+
+DRIVER target/quickcore/migration/m111actionsfix/release-default a6ccc13c0ae9bf3b6a169f63ff69c7adc848184813a71b1e4ac6f9c6d56a8fcb descriptor 00000001000fd108 callback 100060aa8:	blr	x26
+DIRECT 100060b30:	bl	__RNvYNCNKNvNtNtNtNtCsbHWpgwXEEMx_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_  ; NEXT  ['100060b34:\tstr\tx19, [x0]']
+  THUNK 100070b58:	blr	x8  ; NEXT  ['100070b5c:\tldp\tx29, x30, [sp], #0x10', '100070b60:\tret']
+CHECK 100060b94:	bl	__RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellyEE15initialize_withNCNvMs3_B6_BF_3set0uECsbHWpgwXEEMx_6aether
+
+DRIVER target/quickcore/migration/m111actionsfix/release-jit 9500d10b919a13a8f12b9404dd0d5e2b9892386477b08256f40d0e24f68667f4
+GUEST CALLBACK 100049c8c:	blr	x26
+DIRECT X18 ACCESSOR
+100049d08:	str	x8, [x22, #0xa0]
+100049d0c:	ldr	x19, [sp, #0x198]
+100049d10:	sub	x0, x29, #0x80
+100049d14:	bl	__RNvYNCNKNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_
+100049d18:	str	x19, [x0]
+100074cbc:	stp	x29, x30, [sp, #-0x10]!
+100074cc0:	mov	x29, sp
+100074cc4:	adrp	x0, 137 ; 0x1000fd000
+100074cc8:	add	x0, x0, #0x110
+100074ccc:	ldr	x8, [x0]
+100074cd0:	blr	x8
+100074cd4:	ldp	x29, x30, [sp], #0x10
+100074cd8:	ret
+CALLBACK SLOT 0x1000f66e0 -> 0x10004ac10 __RNvYNCNKNvNtNtNtCsg2xIozyrqDP_6aether10subsystems5linux7signals4MASK0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1f_6option6OptionQIB1U_INtNtB1f_4cell4CellyEEEEE9call_onceBe_
+
+DRIVER target/quickcore/migration/m111actionsfix/release-jit 9500d10b919a13a8f12b9404dd0d5e2b9892386477b08256f40d0e24f68667f4 descriptor 00000001000fd110 callback 100049c8c:	blr	x26
+DIRECT 100049d14:	bl	__RNvYNCNKNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185VALUE0s_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceTINtNtB1s_6option6OptionQIB27_INtNtB1s_4cell4CellyEEEEE9call_onceBg_  ; NEXT  ['100049d18:\tstr\tx19, [x0]']
+  THUNK 100074cd0:	blr	x8  ; NEXT  ['100074cd4:\tldp\tx29, x30, [sp], #0x10', '100074cd8:\tret']
+CHECK 100049d78:	bl	__RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellyEE15initialize_withNCNvMs3_B6_BF_3set0uECsg2xIozyrqDP_6aether

@@ -524,7 +524,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | ELF loader and runner | [Segment mapping, binding, bounded inputs and streamed reports](tasks/107-estrutura-loader-runner.md) |
 | ARM64 process entry | [Initial stack, entry ABI and checked image offsets](tasks/108-entrada-processo-offset.md) |
 | Linux guest address space | [Mapping ownership, image authorization, pins and ProcFS](tasks/109-ownership-memoria-observacao.md) |
-| Darwin VM and signals | [Reservation, protection and alternate stack verified. Signal action extraction paused at the JIT x18 restore](tasks/111-contexto-sinais-vm.md#restauração-do-x18-após-o-handler-convidado) |
+| Darwin VM and signals | [Reservation, protection and alternate stack verified. Signal action extraction preserves the direct x18 restore](tasks/111-contexto-sinais-vm.md#extração-das-ações-preservando-o-acesso-a-x18) |
 | Linux runtime | [Static dispatch, file descriptors, clocks, thread identity and synchronization](tasks/110-responsabilidades-linux.md) |
 | QuickCore · ADR 017 | [Audit of 79 source files and the ARM64 worker ABI](docs/research/architecture-audit.md) · [Approved target structure and ownership](docs/research/architecture-proposal.md) · [Incremental migration and acceptance criteria](docs/research/architecture-migration.md) |
 | QGK | [Architectural principles](docs/architecture/qgk.md) |

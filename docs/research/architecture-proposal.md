@@ -269,6 +269,8 @@ O estado que serializa operações é parte do contrato. Dividir os métodos pri
 
 O candidato a conceito do QuickCore aqui é **o término da operação que instalou a imagem**. O ponto de composição sabe se uma saída é cooperativa ou exige recolher o processo. `Backing`, pins, máscaras e autorização de acesso têm semântica Linux, e `Reservation` exige VM do host. Promover esses tipos a um serviço global perderia a informação que permite liberar cada recurso com segurança.
 
+A AET-111 demonstrou uma exceção física à distribuição das máscaras prevista acima. A fachada Linux possui a célula por thread e suas operações. A tabela de ações continua separada. Essa distribuição preservou a ligação direta da restauração de x18 nos dois releases. [Ensaio das cinco variantes](../../tasks/111-contexto-sinais-vm.md#extração-das-ações-preservando-o-acesso-a-x18)
+
 ### Darwin e integração ARM64
 
 | Unidades de origem | Destino proposto e condição técnica |
