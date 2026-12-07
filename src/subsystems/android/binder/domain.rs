@@ -2,6 +2,7 @@
 
 use super::{
     context_transport::RemoteContext,
+    parcel::{Endpoint, Incoming, Message, Parcel, ReceivedParcel},
     policy::{FixturePrincipal, Policy},
 };
 use std::{
@@ -26,6 +27,7 @@ pub(crate) enum ContextError {
 struct Context {
     last_uid: Option<u32>,
     node: Weak<ContextNode>,
+    endpoint: Weak<Endpoint>,
 }
 
 enum ContextOwner {
@@ -59,6 +61,7 @@ impl Authority {
             context: Mutex::new(Context {
                 last_uid: None,
                 node: Weak::new(),
+                endpoint: Weak::new(),
             }),
         })
     }
@@ -105,14 +108,48 @@ impl Domain {
 
     pub(crate) fn compute_access(&self, request: &[u8]) -> std::io::Result<Vec<u8>> {
         match &self.owner {
-            ContextOwner::Local(local) => local.compute_access(request, self.principal),
+            ContextOwner::Local(local) => local.compute_access(request, self.principal, None),
             ContextOwner::Remote(remote) => remote.compute_access(request),
         }
     }
 
+    pub(crate) fn submit_parcel(
+        &self,
+        reply: bool,
+        handle: u32,
+        code: u32,
+        parcel: &Parcel,
+    ) -> std::io::Result<()> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.submit_parcel(reply, handle, code, parcel)
+    }
+
+    pub(crate) fn free_buffer(&self) -> std::io::Result<()> {
+        match &self.owner {
+            ContextOwner::Remote(remote) => remote.free_buffer(),
+            ContextOwner::Local(_) => Ok(()),
+        }
+    }
+
+    pub(crate) fn change_reference(&self, handle: u32, operation: u8) -> std::io::Result<()> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.change_reference(handle, operation)
+    }
+
+    pub(crate) fn receive_parcel(&self) -> std::io::Result<Option<ReceivedParcel>> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.receive_parcel()
+    }
+
     pub(crate) fn install_context(&self, node: ContextNode) -> Result<Lease, ContextError> {
         match &self.owner {
-            ContextOwner::Local(authority) => authority.install_context(node, self.principal),
+            ContextOwner::Local(authority) => authority.install_context(node, self.principal, None),
             ContextOwner::Remote(remote) => {
                 remote.install(node)?;
                 Ok(Lease::Remote {
@@ -141,14 +178,12 @@ impl Authority {
         &self,
         request: &[u8],
         principal: FixturePrincipal,
+        delegated: Option<FixturePrincipal>,
     ) -> std::io::Result<Vec<u8>> {
         use std::io::ErrorKind;
         let request = std::str::from_utf8(request).map_err(|_| ErrorKind::InvalidInput)?;
         let mut tokens = request.split_ascii_whitespace();
         let source = tokens.next().ok_or(ErrorKind::InvalidInput)?;
-        if source != principal.context() {
-            return Err(ErrorKind::PermissionDenied.into());
-        }
         let target = tokens.next().ok_or(ErrorKind::InvalidInput)?;
         let class = tokens
             .next()
@@ -164,6 +199,15 @@ impl Authority {
                 .all(|b| b.is_ascii_alphanumeric() || b"_:-,.".contains(&b))
         {
             return Err(ErrorKind::InvalidInput.into());
+        }
+        // Only the admitted Service Manager may evaluate the authenticated
+        // caller of its active transaction against the service_manager class.
+        if source != principal.context()
+            && !(matches!(principal, FixturePrincipal::ServiceManager)
+                && class == 100
+                && delegated.is_some_and(|caller| source == caller.context()))
+        {
+            return Err(ErrorKind::PermissionDenied.into());
         }
         let query = format!("av {source} {target} {class} {requested:x}");
         let [allowed, decided, auditallow, auditdeny, seqno, flags] = self
@@ -182,6 +226,7 @@ impl Authority {
         &self,
         node: ContextNode,
         principal: FixturePrincipal,
+        endpoint: Option<&Arc<Endpoint>>,
     ) -> Result<Lease, ContextError> {
         let mut context = self
             .context
@@ -206,6 +251,72 @@ impl Authority {
         let node = Arc::new(node);
         context.last_uid = Some(uid);
         context.node = Arc::downgrade(&node);
+        context.endpoint = endpoint.map_or_else(Weak::new, Arc::downgrade);
         Ok(Lease::Local { _node: node })
+    }
+
+    pub(super) fn revoke(&self, lease: Option<Lease>) {
+        let _context = self.context.lock().unwrap_or_else(|e| e.into_inner());
+        drop(lease);
+    }
+
+    pub(super) fn send_call(
+        &self,
+        endpoint: &Arc<Endpoint>,
+        handle: u32,
+        code: u32,
+        mut parcel: Parcel,
+    ) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        let context = self.context.lock().map_err(|_| ErrorKind::Other)?;
+        let (node, target) = if handle == 0 {
+            let node = context.node.upgrade().ok_or(ErrorKind::NotConnected)?;
+            (
+                *node,
+                context.endpoint.upgrade().ok_or(ErrorKind::NotConnected)?,
+            )
+        } else {
+            let object = endpoint.object(handle)?;
+            (
+                object.node,
+                object.owner.upgrade().ok_or(ErrorKind::NotConnected)?,
+            )
+        };
+        let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
+        if !policy.binder_call(endpoint.principal, target.principal)? {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        parcel.transfer(endpoint, &target, || {
+            policy.binder_transfer(endpoint.principal, target.principal)
+        })?;
+        let reference = parcel.reference;
+        let result = target.post(Message::Call(Incoming {
+            code,
+            parcel,
+            target: node,
+            reply: Arc::clone(endpoint),
+        }));
+        if result.is_err() {
+            target.drop_buffer_reference(reference);
+        }
+        result
+    }
+
+    pub(super) fn send_reply(
+        &self,
+        endpoint: &Arc<Endpoint>,
+        recipient: &Arc<Endpoint>,
+        mut parcel: Parcel,
+    ) -> std::io::Result<()> {
+        let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
+        parcel.transfer(endpoint, recipient, || {
+            policy.binder_transfer(endpoint.principal, recipient.principal)
+        })?;
+        let reference = parcel.reference;
+        let result = recipient.post(Message::Reply(parcel));
+        if result.is_err() {
+            recipient.drop_buffer_reference(reference);
+        }
+        result
     }
 }

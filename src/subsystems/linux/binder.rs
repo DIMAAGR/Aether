@@ -1,15 +1,29 @@
 //! Adaptação da UAPI Linux. Ponteiros convidados nunca atravessam o subsistema.
 use super::errno::{EACCES, EBADF, EFAULT, EINVAL};
-use super::{AddressSpace, FILES, Pending, SPACE, threads};
+use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
-    ContextError, ContextNode, LooperCommand, OpenFile, VERSION,
+    ContextError, ContextNode, Domain, LooperCommand, MAX_PARCEL, OpenFile, Parcel, VERSION,
 };
+use std::sync::Mutex;
 
 const BINDER_WRITE_READ: u32 = 0xc030_6201;
 const BINDER_THREAD_EXIT: u32 = 0x4004_6208;
 const BINDER_ENABLE_ONEWAY_SPAM_DETECTION: u32 = 0x4004_6210;
 const BC_ENTER_LOOPER: u32 = 0x630c;
+const BC_TRANSACTION: u32 = 0x4040_6300;
+const BC_REPLY: u32 = 0x4040_6301;
+const BC_FREE_BUFFER: u32 = 0x4008_6303;
+const BC_INCREFS: u32 = 0x4004_6304;
+const BC_ACQUIRE: u32 = 0x4004_6305;
+const BC_RELEASE: u32 = 0x4004_6306;
+const BC_DECREFS: u32 = 0x4004_6307;
+const BR_NOOP: u32 = 0x720c;
+const BR_DEAD_REPLY: u32 = 0x7205;
+const BR_TRANSACTION_COMPLETE: u32 = 0x7206;
+const BR_TRANSACTION: u32 = 0x8040_7202;
+const BR_TRANSACTION_SEC_CTX: u32 = 0x8048_7202;
+const BR_REPLY: u32 = 0x8040_7203;
 const BC_EXIT_LOOPER: u32 = 0x630d;
 const BC_ACQUIRE_RESULT: u32 = 0x4004_6302;
 
@@ -47,7 +61,7 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
             -ENOTTY
         });
     };
-    let domain = if request == BINDER_SET_CONTEXT_MGR_EXT {
+    let domain = if matches!(request, BINDER_SET_CONTEXT_MGR_EXT | BINDER_WRITE_READ) {
         files.binder_domain()
     } else {
         None
@@ -117,11 +131,10 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                 Err(ContextError::PolicyUnavailable) => Ok(-EIO),
             }
         }
-        BINDER_WRITE_READ => write_read(
-            &space,
-            address,
-            &mut binder.lock().unwrap_or_else(|e| e.into_inner()),
-        ),
+        BINDER_WRITE_READ => {
+            drop(space);
+            write_read(address, &binder, domain.as_deref())
+        }
         BINDER_THREAD_EXIT => {
             drop(space);
             binder
@@ -134,7 +147,7 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
     }
 }
 
-fn u64_field(data: &[u8; 48], field: usize) -> u64 {
+fn u64_field(data: &[u8], field: usize) -> u64 {
     let offset = 8 * field;
     u64::from_le_bytes(
         data[offset..offset + 8]
@@ -143,21 +156,39 @@ fn u64_field(data: &[u8; 48], field: usize) -> u64 {
     )
 }
 
-fn write_read(space: &AddressSpace, address: usize, binder: &mut OpenFile) -> Result<i64, Pending> {
-    // binder_write_read consiste em seis campos ARM64, sempre em little-endian.
+fn read_bytes(address: usize, bytes: &mut [u8]) -> Result<bool, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(bytes.is_empty()
+        || (space.accessible(address, bytes.len(), false)? && copy::read(address, bytes)))
+}
+
+fn write_bytes(address: usize, bytes: &[u8]) -> Result<bool, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, bytes.len(), true)? {
+        return Ok(false);
+    }
+    // SAFETY: SPACE preserves the validated writable guest range.
+    Ok(unsafe { copy::write(address, bytes) })
+}
+
+fn write_read(
+    address: usize,
+    binder: &Mutex<OpenFile>,
+    domain: Option<&Domain>,
+) -> Result<i64, Pending> {
     let mut header = [0; 48];
-    if !space.accessible(address, header.len(), false)?
-        || !space.accessible(address, header.len(), true)?
-        || !copy::read(address, &mut header)
+    if !read_bytes(address, &mut header)?
+        || !SPACE.lock().unwrap_or_else(|e| e.into_inner()).accessible(
+            address,
+            header.len(),
+            true,
+        )?
     {
         return Ok(-EFAULT);
     }
     let size = u64_field(&header, 0);
     let mut consumed = u64_field(&header, 1);
     let buffer = u64_field(&header, 2);
-    if u64_field(&header, 3) != 0 {
-        return Err(Pending("fila de recepção Binder fora do recorte"));
-    }
     if size.saturating_sub(consumed) > super::PAGE_SIZE as u64 {
         return Err(Pending(
             "buffer de comandos Binder acima do limite do perfil",
@@ -171,33 +202,266 @@ fn write_read(space: &AddressSpace, address: usize, binder: &mut OpenFile) -> Re
             break;
         };
         let mut command = [0; 4];
-        if size - consumed < command.len() as u64
-            || !space.accessible(command_address as usize, command.len(), false)?
-            || !copy::read(command_address as usize, &mut command)
-        {
+        if size - consumed < 4 || !read_bytes(command_address as usize, &mut command)? {
             status = -EFAULT;
             break;
         }
-        match u32::from_le_bytes(command) {
-            BC_ENTER_LOOPER => binder.looper_command(tid, LooperCommand::Enter),
-            BC_EXIT_LOOPER => binder.looper_command(tid, LooperCommand::Exit),
-            // Este opcode histórico está definido na ABI; o driver Android o recusa.
+        let command = u32::from_le_bytes(command);
+        let Some(next) = (command_address as usize).checked_add(4) else {
+            status = -EFAULT;
+            break;
+        };
+        let payload = match command {
+            BC_ENTER_LOOPER | BC_EXIT_LOOPER => {
+                let operation = if command == BC_ENTER_LOOPER {
+                    LooperCommand::Enter
+                } else {
+                    LooperCommand::Exit
+                };
+                binder
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .looper_command(tid, operation);
+                0
+            }
             BC_ACQUIRE_RESULT => {
                 status = -EINVAL;
                 break;
             }
+            BC_TRANSACTION | BC_REPLY if size - consumed >= 68 => {
+                let Some(domain) = domain else {
+                    return Err(Pending("transação Binder exige domínio admitido"));
+                };
+                status = submit_parcel(domain, next, command == BC_REPLY)?;
+                if status != 0 {
+                    break;
+                }
+                *binder
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .completions
+                    .entry(tid)
+                    .or_default() += 1;
+                64
+            }
+            BC_FREE_BUFFER if size - consumed >= 12 => {
+                let mut ptr = [0; 8];
+                if !read_bytes(next, &mut ptr)? {
+                    status = -EFAULT;
+                    break;
+                }
+                let mut binder = binder.lock().unwrap_or_else(|e| e.into_inner());
+                let receiver = binder.receiver().ok_or(Pending("arena Binder ausente"))?;
+                if u64::from_le_bytes(ptr) as usize != receiver.base || receiver.clear().is_err() {
+                    status = -EINVAL;
+                    break;
+                }
+                drop(binder);
+                if let Some(domain) = domain
+                    && domain.free_buffer().is_err()
+                {
+                    status = -EIO;
+                    break;
+                }
+                8
+            }
+            BC_INCREFS | BC_ACQUIRE | BC_RELEASE | BC_DECREFS if size - consumed >= 8 => {
+                let Some(domain) = domain else {
+                    return Err(Pending("referência Binder exige domínio admitido"));
+                };
+                let mut handle = [0; 4];
+                if !read_bytes(next, &mut handle)? {
+                    status = -EFAULT;
+                    break;
+                }
+                let operation = (command - BC_INCREFS + 1) as u8;
+                let handle = u32::from_le_bytes(handle);
+                if let Err(error) = domain.change_reference(handle, operation) {
+                    status = if error.kind() == std::io::ErrorKind::InvalidInput {
+                        -EINVAL
+                    } else {
+                        -EIO
+                    };
+                    break;
+                }
+                4
+            }
             _ => return Err(Pending("comando de transação Binder fora do recorte")),
-        }
-        consumed += command.len() as u64;
+        };
+        consumed += 4 + payload;
     }
     header[8..16].copy_from_slice(&consumed.to_le_bytes());
     if status < 0 {
-        header[32..40].fill(0); // read_consumed após falha na escrita.
+        header[32..40].fill(0);
+    } else if u64_field(&header, 3) != 0 {
+        let Some(domain) = domain else {
+            return Err(Pending("fila de recepção Binder fora do recorte"));
+        };
+        let size = u64_field(&header, 3);
+        let consumed = u64_field(&header, 4);
+        let buffer = u64_field(&header, 5);
+        match receive_parcel(binder, domain, tid, buffer, size, consumed)? {
+            Ok(count) => header[32..40].copy_from_slice(&count.to_le_bytes()),
+            Err(errno) => status = errno,
+        }
     }
-    // SAFETY: SPACE conserva os 48 bytes graváveis validados acima.
-    Ok(if unsafe { copy::write(address, &header) } {
+    Ok(if write_bytes(address, &header)? {
         status
     } else {
         -EFAULT
+    })
+}
+
+fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pending> {
+    let mut transaction = [0; 64];
+    if !read_bytes(address, &mut transaction)? {
+        return Ok(-EFAULT);
+    }
+    let code = u32::from_le_bytes(transaction[16..20].try_into().expect("código Binder"));
+    let flags = u32::from_le_bytes(transaction[20..24].try_into().expect("flags Binder"));
+    let data_size = u64_field(&transaction, 4);
+    let handle = u32::from_le_bytes(transaction[..4].try_into().expect("handle Binder"));
+    let offsets_size = u64_field(&transaction, 5);
+    if flags & !0x10 != 0 || !matches!(offsets_size, 0 | 8) || data_size > MAX_PARCEL as u64 {
+        return Err(Pending(
+            "parcel, flags ou alvo Binder fora do recorte síncrono",
+        ));
+    }
+    let mut bytes = vec![0; data_size as usize];
+    if !read_bytes(u64_field(&transaction, 6) as usize, &mut bytes)? {
+        return Ok(-EFAULT);
+    }
+    let object = if offsets_size == 8 {
+        let mut offset = [0; 8];
+        if !read_bytes(u64_field(&transaction, 7) as usize, &mut offset)? {
+            return Ok(-EFAULT);
+        }
+        Some(u64::from_le_bytes(offset))
+    } else {
+        None
+    };
+    let parcel = Parcel {
+        bytes,
+        object,
+        reference: None,
+    };
+    use std::io::ErrorKind;
+    Ok(domain
+        .submit_parcel(reply, handle, code, &parcel)
+        .map_or_else(
+            |error| match error.kind() {
+                ErrorKind::PermissionDenied => -EACCES,
+                ErrorKind::InvalidInput => -EINVAL,
+                ErrorKind::WouldBlock => -11,
+                _ => -EIO,
+            },
+            |()| 0,
+        ))
+}
+
+fn receive_parcel(
+    binder: &Mutex<OpenFile>,
+    domain: &Domain,
+    tid: i64,
+    buffer: u64,
+    size: u64,
+    offset: u64,
+) -> Result<Result<u64, i64>, Pending> {
+    const RECORD_SIZE: u64 = 76;
+    let prefix = if offset == 0 { 4 } else { 0 };
+    if size.saturating_sub(offset) < prefix + RECORD_SIZE {
+        return Err(Pending(
+            "buffer de recepção Binder abaixo do mínimo do recorte",
+        ));
+    }
+    let Some(address) = buffer.checked_add(offset) else {
+        return Ok(Err(-EFAULT));
+    };
+    {
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(address as usize, (prefix + RECORD_SIZE) as usize, true)? {
+            return Ok(Err(-EFAULT));
+        }
+    }
+    let mut output = Vec::with_capacity((prefix + RECORD_SIZE) as usize);
+    if prefix != 0 {
+        output.extend_from_slice(&BR_NOOP.to_le_bytes());
+    }
+    let completion = {
+        let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
+        let count = file.completions.entry(tid).or_default();
+        let pending = *count != 0;
+        if pending {
+            *count -= 1;
+        }
+        pending
+    };
+    if completion {
+        output.extend_from_slice(&BR_TRANSACTION_COMPLETE.to_le_bytes());
+    } else {
+        let parcel = loop {
+            match domain.receive_parcel() {
+                Ok(Some(parcel)) => break parcel,
+                Ok(None) => {}
+                Err(_) => return Ok(Err(-EIO)),
+            }
+        };
+        if parcel.dead {
+            output.extend_from_slice(&BR_DEAD_REPLY.to_le_bytes());
+        } else {
+            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+            let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
+            let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
+            if !space.binder_receiver_at(receiver.base, &receiver.file) {
+                return Ok(Err(-EFAULT));
+            }
+            let payload_len = parcel.parcel.bytes.len();
+            let mut payload = parcel.parcel.bytes;
+            let offsets_at = if let Some(offset) = parcel.parcel.object {
+                let offset_at = payload_len.next_multiple_of(8);
+                payload.resize(offset_at, 0);
+                payload.extend_from_slice(&offset.to_le_bytes());
+                offset_at
+            } else {
+                0
+            };
+            let context_at = payload.len();
+            payload.extend_from_slice(&parcel.security_context);
+            receiver
+                .publish(&payload)
+                .map_err(|_| Pending("publicação do parcel indisponível"))?;
+            let command = if parcel.reply {
+                BR_REPLY
+            } else if parcel.security_context.is_empty() {
+                BR_TRANSACTION
+            } else {
+                BR_TRANSACTION_SEC_CTX
+            };
+            output.extend_from_slice(&command.to_le_bytes());
+            output.extend_from_slice(&parcel.binder.to_le_bytes());
+            output.extend_from_slice(&parcel.cookie.to_le_bytes());
+            output.extend_from_slice(&parcel.code.to_le_bytes());
+            output.extend_from_slice(&0u32.to_le_bytes()); // Sem flags adicionais neste recorte.
+            output.extend_from_slice(&parcel.pid.to_le_bytes());
+            output.extend_from_slice(&parcel.uid.to_le_bytes());
+            output.extend_from_slice(&(payload_len as u64).to_le_bytes());
+            let offset_size = if offsets_at == 0 { 0u64 } else { 8 };
+            output.extend_from_slice(&offset_size.to_le_bytes());
+            output.extend_from_slice(&(receiver.base as u64).to_le_bytes());
+            let offsets_ptr = if offsets_at == 0 {
+                0
+            } else {
+                (receiver.base + offsets_at) as u64
+            };
+            output.extend_from_slice(&offsets_ptr.to_le_bytes());
+            if command == BR_TRANSACTION_SEC_CTX {
+                output.extend_from_slice(&((receiver.base + context_at) as u64).to_le_bytes());
+            }
+        }
+    }
+    Ok(if write_bytes(address as usize, &output)? {
+        Ok(offset + output.len() as u64)
+    } else {
+        Err(-EFAULT)
     })
 }

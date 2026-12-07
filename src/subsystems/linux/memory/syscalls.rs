@@ -261,13 +261,23 @@ impl AddressSpace {
         };
         // The device owns no receive buffers yet. The empty host file maps
         // the virtual range but access to an unpopulated page faults with SIGBUS.
-        let backing = file::empty_backing().map_err(host)?;
+        let backing = Arc::new(file::empty_backing().map_err(host)?);
         let protection = protection(prot).expect("proteção Binder validada");
         // SAFETY: no fixed address; Darwin reserves a new virtual range.
         let start =
-            unsafe { file::map(backing.as_fd(), None, len, 0, false, protection) }.map_err(host)?;
-        self.insert(start..start + len, Backing::BinderReceiver, None, None);
-        binder.register_receiver_mapping();
+            unsafe { file::map(backing.as_fd(), None, len, 0, true, protection) }.map_err(host)?;
+        let view = FileView {
+            name: Arc::from(crate::subsystems::android::binder::DEVICE),
+            offset: 0,
+            file: Arc::clone(&backing),
+        };
+        self.insert(
+            start..start + len,
+            Backing::BinderReceiver,
+            None,
+            Some(view),
+        );
+        binder.register_receiver_mapping(start, backing);
         Ok(start as i64)
     }
 

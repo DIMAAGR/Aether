@@ -105,6 +105,22 @@ impl AddressSpace {
 
     // Valida a origem e a proteção efetiva enquanto SPACE impede alterações
     // concorrentes no mapa. Imagens publicadas têm vida útil da sessão.
+    pub(super) fn binder_receiver_at(
+        &self,
+        address: usize,
+        file: &std::sync::Arc<std::fs::File>,
+    ) -> bool {
+        self.owned.iter().any(|mapping| {
+            mapping.range.start == address
+                && mapping.range.len() >= PAGE_SIZE
+                && mapping.backing == Backing::BinderReceiver
+                && mapping
+                    .file
+                    .as_ref()
+                    .is_some_and(|view| std::sync::Arc::ptr_eq(&view.file, file))
+        })
+    }
+
     pub(super) fn accessible(&self, at: usize, len: usize, write: bool) -> Result<bool, Pending> {
         let Some(end) = at.checked_add(len) else {
             return Ok(false);

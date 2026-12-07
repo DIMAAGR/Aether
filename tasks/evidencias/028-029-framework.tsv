@@ -82,3 +82,6 @@ Regressão do Binder RPC, bootstrap UAPI e registros com política ativa no Aeth
 M00 após contexto Binder autorizado, SELinux e Looper, com correção do lint	run-20261207-154800.lT7GFP3g	0	target/differential/correctness.json
 Domínio Binder compartilhado, três workers e dois domínios sobrepostos, revogação normal e abrupta	run-20261207-155452.xCAMr0oX	0	target/differential/aet-029/shared-context-isolated
 M00 após autoridade Binder compartilhada	run-20261207-155434.qn1fNSAt	0	target/differential/correctness.json
+Consulta AIDL e ping do Service Manager no Android de referência 16 KiB com aquisição explícita de referência	run-20261207-161601.E8j8tFSX	0	target/differential/aet-029/manager-lookup-android-strong
+Objeto Binder entre três processos, consulta AIDL no Aether, chamadas síncronas, morte e regressão Binder RPC	run-20261207-161826.hpRRyGh2	0	target/differential/aet-029/verified.4mqmWGDe
+M00 após entrega síncrona e referências Binder	run-20261207-161859.N0ZjPz2T	0	target/differential/correctness.json

@@ -135,7 +135,279 @@ static int check_events(void) {
     return 0;
 }
 
+static int binder_write(int fd, uint32_t command, const void *payload, size_t len) {
+    unsigned char packet[sizeof(command) + sizeof(struct binder_transaction_data)];
+    memcpy(packet, &command, sizeof(command));
+    memcpy(packet + sizeof(command), payload, len);
+    struct binder_write_read bwr = {
+        .write_size = sizeof(command) + len,
+        .write_buffer = (binder_uintptr_t)packet,
+    };
+    if (ioctl(fd, BINDER_WRITE_READ, &bwr) != 0 || bwr.write_consumed != bwr.write_size) return -1;
+    return 0;
+}
+
+static int binder_read(int fd, uint32_t expected, struct binder_transaction_data *transaction) {
+    unsigned char packet[256];
+    for (unsigned int attempt = 0; attempt < 3; ++attempt) {
+        struct binder_write_read bwr = {.read_size = sizeof(packet), .read_buffer = (binder_uintptr_t)packet};
+        if (ioctl(fd, BINDER_WRITE_READ, &bwr) != 0) return -1;
+        size_t offset = 0;
+        while (offset + sizeof(uint32_t) <= bwr.read_consumed) {
+            uint32_t code;
+            memcpy(&code, packet + offset, sizeof(code));
+            offset += sizeof(code);
+            if (code == BR_NOOP || code == BR_TRANSACTION_COMPLETE) continue;
+            if (code != expected) return -1;
+            if (code == BR_DEAD_REPLY) return 0;
+            if (offset + sizeof(*transaction) > bwr.read_consumed) return -1;
+            memcpy(transaction, packet + offset, sizeof(*transaction));
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int read_int_and_free(int fd, const struct binder_transaction_data *data,
+                             const void *arena, size_t size, uint32_t *value) {
+    uintptr_t start = (uintptr_t)arena;
+    uintptr_t location = data->data.ptr.buffer;
+    if (data->data_size != sizeof(*value) || data->offsets_size != 0 ||
+        location < start || location - start > size - sizeof(*value)) return -1;
+    memcpy(value, (const void *)location, sizeof(*value));
+    return binder_write(fd, BC_FREE_BUFFER, &data->data.ptr.buffer, sizeof(binder_uintptr_t));
+}
+
+static int parcel_fixture(int server, uint32_t value, int expect_death) {
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 40;
+    void *arena = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (arena == MAP_FAILED) return 41;
+    if (server) {
+        struct flat_binder_object node = {
+            .binder = (binder_uintptr_t)&fd, .cookie = (binder_uintptr_t)&arena,
+        };
+        if (ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, &node) != 0) return 42;
+        puts("binder-uapi: parcel server ready");
+        fflush(stdout);
+        for (unsigned int i = 0; i < 2; ++i) {
+            struct binder_transaction_data incoming = {0};
+            uint32_t input;
+            if (binder_read(fd, BR_TRANSACTION, &incoming) != 0 ||
+                incoming.target.ptr != node.binder || incoming.cookie != node.cookie ||
+                incoming.code != 1 || incoming.sender_euid != 2000 || incoming.sender_pid <= 0 ||
+                read_int_and_free(fd, &incoming, arena, size, &input) != 0) return 43;
+            printf("binder-uapi: transaction pid=%d uid=%u value=%u\n",
+                   incoming.sender_pid, incoming.sender_euid, input);
+            if (expect_death) {
+                fflush(stdout);
+                char command;
+                return read(STDIN_FILENO, &command, 1) == 1 && close(fd) == 0 ? 0 : 47;
+            }
+            uint32_t answer = input * 2;
+            struct binder_transaction_data reply = {.data_size = sizeof(answer), .data.ptr.buffer = (binder_uintptr_t)&answer};
+            if (binder_write(fd, BC_REPLY, &reply, sizeof(reply)) != 0) return 44;
+        }
+    } else {
+        struct binder_transaction_data request = {
+            .target.handle = 0, .code = 1, .data_size = sizeof(value), .data.ptr.buffer = (binder_uintptr_t)&value,
+        };
+        struct binder_transaction_data reply = {0};
+        uint32_t answer;
+        if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) != 0) return 45;
+        if (expect_death) {
+            puts("binder-uapi: parcel submitted");
+            fflush(stdout);
+            if (binder_read(fd, BR_DEAD_REPLY, &reply) != 0) return 48;
+            puts("binder-uapi: parcel dead reply");
+        } else {
+            if (binder_read(fd, BR_REPLY, &reply) != 0 ||
+                read_int_and_free(fd, &reply, arena, size, &answer) != 0 || answer != value * 2) return 45;
+            printf("binder-uapi: parcel reply=%u\n", answer);
+        }
+    }
+    return munmap(arena, size) != 0 || close(fd) != 0 ? 46 : 0;
+}
+
+static int manager_ping(void) {
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 49;
+    void *arena = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (arena == MAP_FAILED) return 50;
+    struct binder_transaction_data request = {.target.handle = 0, .code = 0x5f504e47};
+    struct binder_transaction_data response = {0};
+    if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) != 0 ||
+        binder_read(fd, BR_REPLY, &response) != 0 || response.data_size != 0 ||
+        response.offsets_size != 0 || (response.flags & TF_STATUS_CODE) != 0) return 51;
+    if (binder_write(fd, BC_FREE_BUFFER, &response.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0 ||
+        munmap(arena, size) != 0 || close(fd) != 0) return 52;
+    puts("binder-uapi: original manager ping=ok");
+    return 0;
+}
+
+static size_t encode_utf16(unsigned char *parcel, const char *name) {
+    uint32_t length = (uint32_t)strlen(name);
+    memcpy(parcel, &length, sizeof(length));
+    for (uint32_t i = 0; i < length; ++i) {
+        parcel[4 + 2 * i] = (unsigned char)name[i];
+    }
+    return (4 + 2 * ((size_t)length + 1) + 3) & ~(size_t)3;
+}
+
+static int lookup_service(int fd, uintptr_t arena, size_t arena_size, const char *name, int found,
+                          uint32_t *handle) {
+    unsigned char request_data[160] = {0};
+    const uint32_t header[] = {0x80000000, UINT32_MAX, 0x53595354}; // Parcel kernel header.
+    memcpy(request_data, header, sizeof(header));
+    size_t length = sizeof(header);
+    length += encode_utf16(request_data + length, "android.os.IServiceManager");
+    length += encode_utf16(request_data + length, name);
+    struct binder_transaction_data request = {
+        .target.handle = 0, .code = 2, .flags = TF_ACCEPT_FDS,
+        .data_size = length, .data.ptr.buffer = (binder_uintptr_t)request_data,
+    };
+    struct binder_transaction_data reply = {0};
+    if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) != 0 ||
+        binder_read(fd, BR_REPLY, &reply) != 0 || (reply.flags & TF_STATUS_CODE) != 0) return -1;
+    uintptr_t pointer = reply.data.ptr.buffer;
+    if (pointer < arena || reply.data_size > arena_size || pointer - arena > arena_size - reply.data_size ||
+        reply.data_size < sizeof(uint32_t) + sizeof(struct flat_binder_object)) return -1;
+    uint32_t status;
+    memcpy(&status, (const void *)pointer, sizeof(status));
+    if (status != 0) return -1;
+    struct flat_binder_object object;
+    memcpy(&object, (const void *)(pointer + sizeof(status)), sizeof(object));
+    if (found) {
+        uintptr_t offset_ptr = reply.data.ptr.offsets;
+        if (object.hdr.type != BINDER_TYPE_HANDLE || reply.offsets_size != sizeof(binder_size_t) ||
+            offset_ptr < arena || offset_ptr - arena > arena_size - sizeof(binder_size_t)) return -1;
+        binder_size_t offset;
+        memcpy(&offset, (const void *)offset_ptr, sizeof(offset));
+        if (offset != sizeof(status)) return -1;
+        *handle = object.handle;
+        if (binder_write(fd, BC_ACQUIRE, handle, sizeof(*handle)) != 0) return -1;
+    } else if (object.hdr.type != BINDER_TYPE_BINDER || object.binder != 0 || object.cookie != 0) {
+        return -1;
+    }
+    return binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t));
+}
+
+static int manager_lookup(void) {
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 53;
+    void *area = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (area == MAP_FAILED) return 54;
+    uint32_t handle = UINT32_MAX;
+    if (lookup_service(fd, (uintptr_t)area, size, "aether.fixture.nonexistent", 0, &handle) != 0) return 55;
+    if (lookup_service(fd, (uintptr_t)area, size, "manager", 1, &handle) != 0) return 56;
+    struct binder_transaction_data ping = {.target.handle = handle, .code = 0x5f504e47};
+    struct binder_transaction_data reply = {0};
+    if (binder_write(fd, BC_TRANSACTION, &ping, sizeof(ping)) != 0 || binder_read(fd, BR_REPLY, &reply) != 0 ||
+        (reply.flags & TF_STATUS_CODE) != 0 || reply.data_size != 0 ||
+        binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0) return 57;
+    if (binder_write(fd, BC_RELEASE, &handle, sizeof(handle)) != 0) return 59;
+    if (munmap(area, size) != 0 || close(fd) != 0) return 58;
+    puts("binder-uapi: checkService absent=null manager=handle ping=ok");
+    return 0;
+}
+
+static int read_object_and_free(int fd, const struct binder_transaction_data *message,
+                                const void *arena, size_t size, struct flat_binder_object *object) {
+    uintptr_t start = (uintptr_t)arena, pointer = message->data.ptr.buffer;
+    uintptr_t offsets = message->data.ptr.offsets;
+    if (message->data_size != sizeof(*object) || message->offsets_size != sizeof(binder_size_t) ||
+        pointer < start || pointer - start > size - sizeof(*object) ||
+        offsets < start || offsets - start > size - sizeof(binder_size_t)) return -1;
+    binder_size_t offset;
+    memcpy(&offset, (const void *)offsets, sizeof(offset));
+    if (offset != 0) return -1;
+    memcpy(object, (const void *)pointer, sizeof(*object));
+    if (object->hdr.type != BINDER_TYPE_HANDLE || object->handle == 0 ||
+        binder_write(fd, BC_ACQUIRE, &object->handle, sizeof(object->handle)) != 0) return -1;
+    return binder_write(fd, BC_FREE_BUFFER, &message->data.ptr.buffer, sizeof(binder_uintptr_t));
+}
+
+static int send_object(int fd, uint32_t command, uint32_t code, struct flat_binder_object *object) {
+    binder_size_t offset = 0;
+    struct binder_transaction_data message = {
+        .code = code, .data_size = sizeof(*object), .offsets_size = sizeof(offset),
+        .data.ptr.buffer = (binder_uintptr_t)object, .data.ptr.offsets = (binder_uintptr_t)&offset,
+    };
+    return binder_write(fd, command, &message, sizeof(message));
+}
+
+static int transfer_fixture(const char *mode) {
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 60;
+    void *arena = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (arena == MAP_FAILED) return 61;
+    struct binder_transaction_data message = {0};
+    struct flat_binder_object object = {0};
+    if (strcmp(mode, "transfer-owner") == 0) {
+        object.hdr.type = BINDER_TYPE_BINDER;
+        object.binder = (binder_uintptr_t)&fd;
+        object.cookie = (binder_uintptr_t)&arena;
+        if (send_object(fd, BC_TRANSACTION, 2, &object) != 0 ||
+            binder_read(fd, BR_REPLY, &message) != 0 || message.data_size != 0 ||
+            binder_write(fd, BC_FREE_BUFFER, &message.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0) return 62;
+        puts("binder-uapi: owner object registered");
+        fflush(stdout);
+        if (binder_read(fd, BR_TRANSACTION, &message) != 0 ||
+            message.target.ptr != object.binder || message.cookie != object.cookie || message.code != 1) return 63;
+        uint32_t value;
+        if (read_int_and_free(fd, &message, arena, size, &value) != 0) return 64;
+        printf("binder-uapi: original object invoked pid=%d uid=%u value=%u\n",
+               message.sender_pid, message.sender_euid, value);
+        value *= 2;
+        struct binder_transaction_data reply = {.data_size = sizeof(value), .data.ptr.buffer = (binder_uintptr_t)&value};
+        if (binder_write(fd, BC_REPLY, &reply, sizeof(reply)) != 0) return 65;
+    } else if (strcmp(mode, "transfer-context") == 0) {
+        if (ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, &object) != 0) return 66;
+        puts("binder-uapi: transfer context ready");
+        fflush(stdout);
+        if (binder_read(fd, BR_TRANSACTION, &message) != 0 || message.code != 2 ||
+            read_object_and_free(fd, &message, arena, size, &object) != 0) return 67;
+        struct binder_transaction_data reply = {0};
+        if (binder_write(fd, BC_REPLY, &reply, sizeof(reply)) != 0) return 68;
+        if (binder_read(fd, BR_TRANSACTION, &message) != 0 || message.code != 3 ||
+            message.data_size != 0 ||
+            binder_write(fd, BC_FREE_BUFFER, &message.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0 ||
+            send_object(fd, BC_REPLY, 0, &object) != 0) return 69;
+        if (binder_write(fd, BC_RELEASE, &object.handle, sizeof(object.handle)) != 0) return 73;
+        puts("binder-uapi: context forwarded imported handle");
+    } else {
+        struct binder_transaction_data request = {.code = 3};
+        if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) != 0 ||
+            binder_read(fd, BR_REPLY, &message) != 0 ||
+            read_object_and_free(fd, &message, arena, size, &object) != 0) return 70;
+        uint32_t value = 39;
+        request = (struct binder_transaction_data){
+            .target.handle = object.handle, .code = 1, .data_size = sizeof(value),
+            .data.ptr.buffer = (binder_uintptr_t)&value,
+        };
+        if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) != 0 ||
+            binder_read(fd, BR_REPLY, &message) != 0 ||
+            read_int_and_free(fd, &message, arena, size, &value) != 0 || value != 78) return 71;
+        if (binder_write(fd, BC_RELEASE, &object.handle, sizeof(object.handle)) != 0) return 74;
+        puts("binder-uapi: transferred object reply=78");
+    }
+    return munmap(arena, size) != 0 || close(fd) != 0 ? 72 : 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && strncmp(argv[1], "transfer-", 9) == 0) return transfer_fixture(argv[1]);
+    if (argc == 2 && strcmp(argv[1], "manager-lookup") == 0) return manager_lookup();
+    if (argc == 2 && strcmp(argv[1], "manager-ping") == 0) return manager_ping();
+    if (argc == 2 && strcmp(argv[1], "parcel-hold") == 0) return parcel_fixture(1, 0, 1);
+    if (argc == 2 && strcmp(argv[1], "parcel-death-a") == 0) return parcel_fixture(0, 21, 1);
+    if (argc == 2 && strcmp(argv[1], "parcel-death-b") == 0) return parcel_fixture(0, 32, 1);
+    if (argc == 2 && strcmp(argv[1], "parcel-server") == 0) return parcel_fixture(1, 0, 0);
+    if (argc == 2 && strcmp(argv[1], "parcel-client-a") == 0) return parcel_fixture(0, 21, 0);
+    if (argc == 2 && strcmp(argv[1], "parcel-client-b") == 0) return parcel_fixture(0, 32, 0);
     if (argc == 2 && strcmp(argv[1], "events") == 0) return check_events();
     if (argc == 2 && strcmp(argv[1], "armed") == 0) {
         puts("binder-uapi: context=waiting");

@@ -163,7 +163,11 @@ pub fn admit_binder_remote_fixture(
 #[doc(hidden)]
 pub fn supervise_binder_context_fixture(
     policy: std::os::unix::net::UnixStream,
-    participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
+    participants: Vec<(
+        std::os::unix::net::UnixStream,
+        BinderFixturePrincipal,
+        Option<[std::os::fd::OwnedFd; 2]>,
+    )>,
 ) -> std::io::Result<()> {
     crate::subsystems::android::binder::supervise(policy, participants)
 }
@@ -172,20 +176,20 @@ pub fn supervise_binder_context_fixture(
 #[doc(hidden)]
 pub fn admit_binder_service_manager_fixture(
     policy: std::os::unix::net::UnixStream,
-    remote: bool,
+    notification: Option<std::os::fd::OwnedFd>,
 ) -> std::io::Result<()> {
     use crate::subsystems::android::binder::Domain;
     let identity = BinderFixturePrincipal::ServiceManager;
-    let domain = if remote {
+    let domain = if notification.is_some() {
         Domain::remote(policy, identity)?
     } else {
         Domain::new(policy, identity)?
     };
     domain.require_manager_policy()?;
-    FILES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .attach_binder_domain(domain)
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    files.attach_binder_domain(domain)?;
+    files.set_binder_notification(notification);
+    Ok(())
 }
 
 /// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.

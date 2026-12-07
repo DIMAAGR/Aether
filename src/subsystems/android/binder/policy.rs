@@ -53,6 +53,30 @@ impl Policy {
         self.query(&format!("{context} {context} binder set_context_mgr"))
     }
 
+    pub(super) fn binder_call(
+        &mut self,
+        caller: FixturePrincipal,
+        target: FixturePrincipal,
+    ) -> std::io::Result<bool> {
+        self.query(&format!(
+            "{} {} binder call",
+            caller.context(),
+            target.context()
+        ))
+    }
+
+    pub(super) fn binder_transfer(
+        &mut self,
+        caller: FixturePrincipal,
+        target: FixturePrincipal,
+    ) -> std::io::Result<bool> {
+        self.query(&format!(
+            "{} {} binder transfer",
+            caller.context(),
+            target.context()
+        ))
+    }
+
     pub(super) fn access_vector(&mut self, query: &str) -> std::io::Result<Option<[u32; 6]>> {
         self.exchange(query, |channel, code| match code {
             2 => Ok(None),

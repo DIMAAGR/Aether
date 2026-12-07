@@ -78,6 +78,7 @@ pub(super) struct Descriptors {
     binder_admitted: bool,
     epoll_count: usize,
     binder_domain: Option<Arc<binder::Domain>>,
+    binder_notification: Option<Arc<OwnedFd>>,
     exports: BTreeMap<Vec<u8>, FileResource>,
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -91,6 +92,7 @@ impl Descriptors {
             binder_admitted: false,
             epoll_count: 0,
             binder_domain: None,
+            binder_notification: None,
             exports: BTreeMap::new(),
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
@@ -151,6 +153,10 @@ impl Descriptors {
         self.binder_domain = Some(Arc::new(domain));
         self.binder_admitted = true;
         Ok(())
+    }
+
+    pub(super) fn set_binder_notification(&mut self, notification: Option<OwnedFd>) {
+        self.binder_notification = notification.map(Arc::new);
     }
 
     pub(super) fn binder_domain(&self) -> Option<Arc<binder::Domain>> {
@@ -560,6 +566,10 @@ impl Descriptors {
             return Ok(None);
         };
         match &entry.content {
+            Content::Binder(..) if self.binder_notification.is_some() => Ok(self
+                .binder_notification
+                .as_ref()
+                .map(|fd| PollDescriptor::Pipe(Arc::clone(fd)))),
             Content::Binder(_, Some(counter)) => {
                 Ok(Some(PollDescriptor::EventCounter(Arc::clone(counter))))
             }

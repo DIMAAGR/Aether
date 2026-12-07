@@ -196,7 +196,7 @@ unsafe fn probe_impl(
             | "30ec7f07bd46f5bcae3c1e9af9a0748a8f274d55f35902cfb74b17bcb8dc9b11" // Unix Stream Probe
             | SERVICE_MANAGER // Binder Service Manager bootstrap control
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
-            | "aa995174316c90ad51ef6cf32aaa880c1ead26f8bca30fdea639022d921afadf" // Binder UAPI bootstrap
+            | "f6406a473f134fa9d034444e225c266214547f74af63e023e736f62c80c5c6b3" // Binder UAPI bootstrap
             | "d865fbfefd7130ed300bf4f9262e94080deb431038138c8e4c176fb2e1822b4d" // Binder RPC control
         )
     }) {

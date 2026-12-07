@@ -58,6 +58,8 @@ def main():
     mode.add_argument("--process-state", action="store_true")
     mode.add_argument("--events", action="store_true")
     mode.add_argument("--context-busy", action="store_true")
+    mode.add_argument("--manager-ping", action="store_true")
+    mode.add_argument("--manager-lookup", action="store_true")
     parser.add_argument("--service-manager", action="store_true",
                         help="capture startup of the pinned Service Manager on Aether")
     args = parser.parse_args()
@@ -82,6 +84,16 @@ def main():
             parser.error("--context-busy exercises the Android reference's existing context")
         guest_arg = "busy"
         oracle = "binder-uapi: context=busy"
+    if args.manager_ping:
+        if args.side != "android":
+            parser.error("use binder-domain.py to provide the Aether Service Manager")
+        guest_arg = "manager-ping"
+        oracle = "binder-uapi: original manager ping=ok"
+    if args.manager_lookup:
+        if args.side != "android":
+            parser.error("use binder-domain.py to provide the Aether Service Manager")
+        guest_arg = "manager-lookup"
+        oracle = "binder-uapi: checkService absent=null manager=handle ping=ok"
     status = (android(logs, probe, digest, guest_arg) if args.side == "android"
               else aether(logs, args.process_state, args.events))
     if status != 0 or oracle not in (logs / "probe.stdout").read_text().splitlines():

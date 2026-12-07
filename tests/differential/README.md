@@ -218,3 +218,14 @@ Prepare o Service Manager, a projeção SELinux e o avaliador conforme a seção
 sh tests/fixtures/binder-uapi/build.sh
 python3 tests/differential/binder-domain.py --logs target/differential/aet-029/shared-context
 ```
+
+### Transações e referências Binder
+
+Com os pré-requisitos do contexto compartilhado, use um diretório de logs novo para cada execução. Os controles do Aether usam somente workers locais. O controle do Android usa o mesmo ELF no dispositivo de referência de 16 KiB.
+
+```sh
+python3 tests/differential/binder-domain.py --manager-lookup --logs target/differential/aet-029/manager-lookup
+python3 tests/differential/binder-domain.py --transfer --logs target/differential/aet-029/three-workers
+python3 tests/differential/binder-domain.py --parcels --logs target/differential/aet-029/parcel-and-death
+python3 tests/differential/binder-uapi.py --side android --manager-lookup --logs target/differential/aet-029/lookup-reference
+```

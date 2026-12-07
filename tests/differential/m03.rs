@@ -52,15 +52,30 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
         descriptors.insert(policy.parse::<i32>()?);
         let mut admitted = Vec::new();
         for participant in participants {
-            let (fd, role) = participant
-                .split_once(':')
-                .ok_or("participante Binder inválido")?;
+            let fields: Vec<_> = participant.split(':').collect();
+            let (fd, role, notify) = match fields.as_slice() {
+                [fd, role] => (*fd, *role, None),
+                [fd, role, read, write] => {
+                    for endpoint in [read, write] {
+                        if !descriptors.insert(endpoint.parse::<i32>()?) {
+                            return Err("descritor Binder repetido".into());
+                        }
+                    }
+                    (
+                        *fd,
+                        *role,
+                        Some([inherited_binder_fd(read)?, inherited_binder_fd(write)?]),
+                    )
+                }
+                _ => return Err("participante Binder inválido".into()),
+            };
             if !descriptors.insert(fd.parse::<i32>()?) {
                 return Err("descritor Binder repetido".into());
             }
             admitted.push((
                 inherited_policy_stream(fd)?,
                 binder_fixture_principal(role)?,
+                notify,
             ));
         }
         aether::linux::supervise_binder_context_fixture(
@@ -77,17 +92,21 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
     }
 }
 
-fn inherited_policy_stream(
-    value: &str,
-) -> Result<std::os::unix::net::UnixStream, Box<dyn std::error::Error>> {
-    use std::os::{fd::FromRawFd, unix::net::UnixStream};
+fn inherited_binder_fd(value: &str) -> Result<std::os::fd::OwnedFd, Box<dyn std::error::Error>> {
+    use std::os::fd::FromRawFd;
     let fd: i32 = value.parse()?;
     // SAFETY: F_GETFD validates the supervisor's inherited descriptor.
     if fd < 3 || unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
-        return Err("canal de política inválido".into());
+        return Err("canal Binder inválido".into());
     }
-    // SAFETY: the fixture supervisor transfers ownership of this private stream.
-    Ok(unsafe { UnixStream::from_raw_fd(fd) })
+    // SAFETY: the fixture supervisor transfers ownership of this private descriptor once.
+    Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+}
+
+fn inherited_policy_stream(
+    value: &str,
+) -> Result<std::os::unix::net::UnixStream, Box<dyn std::error::Error>> {
+    Ok(inherited_binder_fd(value)?.into())
 }
 
 fn publish_selinux_projection(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -403,7 +422,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "binder-service-manager" if args.len() <= 2 => {
+        "binder-service-manager" if args.len() <= 3 => {
             let system_snapshot = artifacts.join("art/high-heap-apex/files");
             bionic_resources::publish_snapshot(&system_snapshot)?;
             let system_fs =
@@ -437,14 +456,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 [fd] => {
                     aether::linux::admit_binder_service_manager_fixture(
                         inherited_policy_stream(fd)?,
-                        false,
+                        None,
                     )?;
                     publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
                 }
-                [flag, fd] if flag == "remote" => {
+                [flag, fd, notify] if flag == "remote" => {
                     aether::linux::admit_binder_service_manager_fixture(
                         inherited_policy_stream(fd)?,
-                        true,
+                        Some(inherited_binder_fd(notify)?),
                     )?;
                     publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
                 }
