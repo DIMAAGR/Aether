@@ -1,0 +1,151 @@
+use super::inventory::{KNOWN_ABIS, dex_order, native_abi};
+use super::{
+    ApkError, DexFile, ErrorKind, Inventory, MAX_APK_SIZE, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE,
+    MAX_TOTAL_EXTRACTED, NativeLibrary, dex, manifest,
+};
+use crate::shared::algorithms::digest::sha256_hex;
+use crate::shared::codecs::zip::{Entry, Method, ZipArchive};
+use std::{fs::File, io::Read, path::Path};
+
+const MANIFEST: &str = "AndroidManifest.xml";
+
+/// Lê `path` com limite de tamanho e faz o inventário.
+pub fn inspect_file(path: &Path) -> Result<Inventory, ApkError> {
+    inspect(&read_file(path)?)
+}
+
+/// Lê um APK inteiro, até [`MAX_APK_SIZE`] bytes.
+pub fn read_file(path: &Path) -> Result<Vec<u8>, ApkError> {
+    let read_error = |e: std::io::Error| ApkError::new(ErrorKind::Read, e.to_string());
+    let file = File::open(path).map_err(read_error)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_APK_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(read_error)?;
+    if bytes.len() as u64 > MAX_APK_SIZE {
+        return Err(ApkError::new(
+            ErrorKind::Read,
+            format!("arquivo maior que {MAX_APK_SIZE} bytes"),
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Extrai em memória a biblioteca nativa `path` (`lib/<abi>/<nome>.so`),
+/// com o ZIP validado e o limite de [`MAX_ENTRY_SIZE`].
+pub fn extract_native_library<'a>(
+    bytes: &'a [u8],
+    path: &str,
+) -> Result<std::borrow::Cow<'a, [u8]>, ApkError> {
+    let abi = native_abi(path).ok_or_else(|| {
+        ApkError::new(
+            ErrorKind::Library,
+            format!("`{path}` não é lib/<abi>/<nome>.so"),
+        )
+    })?;
+    let archive = ZipArchive::parse(bytes)?;
+    let entry = archive.find(path).ok_or_else(|| {
+        let mut abis: Vec<&str> = archive
+            .entries()
+            .iter()
+            .filter_map(|e| native_abi(&e.name))
+            .collect();
+        abis.sort_unstable();
+        abis.dedup();
+        let present = if abis.is_empty() {
+            "nenhuma".to_owned()
+        } else {
+            abis.join(", ")
+        };
+        ApkError::new(
+            ErrorKind::Library,
+            format!("`{path}` ausente no APK (ABI {abi}); ABIs presentes: {present}"),
+        )
+    })?;
+    Ok(archive.read(entry, MAX_ENTRY_SIZE)?)
+}
+
+/// Inventário estático dos bytes de um APK.
+pub fn inspect(bytes: &[u8]) -> Result<Inventory, ApkError> {
+    inspect_with_native(bytes, |_, _| {})
+}
+
+/// Permite verificar o conteúdo ELF no mesmo passo em que ele é extraído
+/// para o inventário, respeitando o mesmo orçamento de leitura.
+pub(crate) fn inspect_with_native(
+    bytes: &[u8],
+    mut inspect_native: impl FnMut(&NativeLibrary, &[u8]),
+) -> Result<Inventory, ApkError> {
+    let archive = ZipArchive::parse(bytes)?;
+    let mut budget = Budget(MAX_TOTAL_EXTRACTED);
+
+    let manifest_entry = archive
+        .find(MANIFEST)
+        .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
+    let manifest_bytes = budget.read(&archive, manifest_entry, MAX_MANIFEST_SIZE)?;
+    let manifest =
+        manifest::parse(&manifest_bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
+
+    let mut dex = Vec::new();
+    let mut native = Vec::new();
+    for entry in archive.entries() {
+        if dex::is_dex_entry(&entry.name) {
+            let data = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
+            let header = dex::parse(&data)
+                .map_err(|e| ApkError::new(ErrorKind::Dex, format!("`{}`: {e}", entry.name)))?;
+            dex.push(DexFile {
+                name: entry.name.clone(),
+                header,
+            });
+        } else if let Some(abi) = native_abi(&entry.name) {
+            let data = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
+            let library = NativeLibrary {
+                abi: abi.to_owned(),
+                known_abi: KNOWN_ABIS.contains(&abi),
+                path: entry.name.clone(),
+                size: entry.size,
+                stored: entry.method == Method::Stored,
+                data_offset: entry.data_offset,
+                sha256: sha256_hex(&data),
+            };
+            inspect_native(&library, &data);
+            native.push(library);
+        }
+    }
+    dex.sort_by_key(|d| dex_order(&d.name));
+    native.sort_by(|a, b| a.path.cmp(&b.path));
+
+    Ok(Inventory {
+        size: bytes.len() as u64,
+        sha256: sha256_hex(bytes),
+        entries: archive.entries().len(),
+        manifest,
+        dex,
+        native,
+    })
+}
+
+/// Orçamento total de extração da inspeção.
+struct Budget(u64);
+
+impl Budget {
+    fn read<'a>(
+        &mut self,
+        archive: &ZipArchive<'a>,
+        entry: &Entry,
+        limit: u64,
+    ) -> Result<std::borrow::Cow<'a, [u8]>, ApkError> {
+        if entry.size > self.0 {
+            return Err(ApkError::new(
+                ErrorKind::Archive,
+                format!(
+                    "limite: extrair `{}` excederia o total de {MAX_TOTAL_EXTRACTED} bytes",
+                    entry.name
+                ),
+            ));
+        }
+        let data = archive.read(entry, limit)?;
+        self.0 -= data.len() as u64;
+        Ok(data)
+    }
+}
