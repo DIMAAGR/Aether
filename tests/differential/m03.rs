@@ -402,8 +402,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ),
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
+    const SYSTEM_SERVER_CLASSPATH: &str = include_str!("activity-system-server-classpath.lock");
     let boot_class_path = if class == "FrameworkProbe" {
-        framework_bcp = if activity_thread_probe || server_bootstrap_probe {
+        framework_bcp = if system_server_launcher {
+            let class_path = SYSTEM_SERVER_CLASSPATH
+                .lines()
+                .map(|entry| entry.split_once(' ').expect("digest and path").1)
+                .collect::<Vec<_>>()
+                .join(":");
+            format!("-Xbootclasspath:{class_path}:{FRAMEWORK_ENTRY}")
+        } else if activity_thread_probe || server_bootstrap_probe {
             let class_path = ACTIVITY_MAINLINE
                 .lines()
                 .map(|entry| entry.split_once(' ').expect("hash e JAR").1)
@@ -699,9 +707,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
                 if activity_thread_probe || server_bootstrap_probe {
                     let staged = std::path::Path::new(&args[1]);
-                    for entry in ACTIVITY_MAINLINE.lines() {
+                    let manifest = if system_server_launcher {
+                        SYSTEM_SERVER_CLASSPATH
+                    } else {
+                        ACTIVITY_MAINLINE
+                    };
+                    for entry in manifest.lines() {
                         let (digest, guest) =
                             entry.split_once(' ').ok_or("entrada Mainline inválida")?;
+                        if digest == "-" {
+                            continue; // Validated by the base ART, Conscrypt, or framework profile.
+                        }
                         let name = guest.rsplit('/').next().ok_or("nome de JAR ausente")?;
                         let host = staged.join(name);
                         if sha256(&fs::read(&host)?) != digest {

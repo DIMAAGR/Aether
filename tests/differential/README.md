@@ -360,3 +360,5 @@ O ELF SHA-256 `f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576`
 O recorte do SystemServer também projeta somente para leitura a área `fingerprint_prop` capturada por `activity-runtime-assets.sh`. O lock da imagem em `reference.lock` continua aplicável.
 
 O perfil de propriedades com SystemServer usa também o launcher seletivo de prioridade. Execute `sh tests/fixtures/framework-probe/build-queue.sh system-server` para construí-lo. O trace confirma a escrita Linux de prioridade e a leitura do valor aplicado pelo Mach. No Android de referência, `ps -p "$(pidof system_server)" -o PID,TID,NI,NAME` mostra o nice da thread principal.
+
+Para o registro Java original do SystemServer, `activity-runtime-assets.sh` captura os JARs adicionais do classpath fixado. O arquivo `activity-system-server-classpath.lock` conserva a ordem dos JARs. Entradas marcadas com `-` usam as verificações já existentes dos perfis ART, framework e Conscrypt. O primeiro erro esperado após o registro Java é relatado separadamente da prova de propriedades.

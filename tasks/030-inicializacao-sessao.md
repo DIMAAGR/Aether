@@ -80,3 +80,13 @@ O Android 16 KiB mostrou nice `-2` na thread principal do SystemServer. No Aethe
 O próximo limite observado é `NoClassDefFoundError` durante a inicialização estática de `android.app.SystemServiceRegistry`. O snapshot reduzido antecede as chamadas eager de registro Java da classe original. A execução ainda está antes do carregamento de `libandroid_servers.so` e da criação dos serviços de Activity e pacote.
 
 Evidência local de 7 dez. 2026: `run-20261207-194156.Lgo9EUUN` (controle Mach), `run-20261207-194701.n1qNAq34` (SystemServer), `run-20261207-194710.rMhi53EX` (referência Android) e `run-20261207-194815.j9RWzKfn` (M00 saída 0, 142/142 casos de correção e 30 provas da receita ART).
+
+## Registro Java de serviços do framework
+
+O `SystemServiceRegistry` original registra wrappers de vários módulos na inicialização estática. O classpath inicial resolvia classes da Activity, mas falhava nessa inicialização. O controle completo usou a ordem dos 40 JARs do boot classpath de referência. Sete JARs foram excluídos em grupos e no controle combinado. A inicialização real do registro passou com os 33 JARs resultantes. Essa é a composição reduzida verificada neste recorte. A prova de remoção também mostrou falha ao retirar o grupo de gráficos, localização e extensões, o grupo de permissões ou o JAR de tethering. O classpath preserva o conteúdo dos JARs e a ordem observada. As classes de wrapper não dão por si só suporte aos serviços nem ao hardware correspondente.
+
+O SystemServer passou ao `System.loadLibrary("android_servers")`. O ELF original da referência tem 109 entradas DT_NEEDED diretas e seu `JNI_OnLoad` registra serviços de hardware e outras capacidades fora do headless. O próximo recorte precisa selecionar as funções nativas realmente chamadas e conservar a admissão restrita do classloader de plataforma. O carregamento nativo e o ciclo de vida seguem abertos.
+
+Evidência local de 7 dez. 2026: `run-20261207-195018.u1Zro9qQ` (classpath completo), `run-20261207-195058.acKvRMKQ` (remoções por grupo), `run-20261207-195158.uBCUVqKu` (controle combinado), `run-20261207-195251.wXu2Aw19` (composição fixada). [SystemServiceRegistry upstream](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/java/android/app/SystemServiceRegistry.java)
+
+M00 da composição Java: `run-20261207-195325.jusLw4iP`, saída 0, 142/142 casos de correção e 30 provas da receita ART.

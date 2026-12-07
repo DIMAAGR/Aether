@@ -53,3 +53,11 @@ while read -r digest path _start _end; do
     fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-system-server-native.lock
 fetch /dev/__properties__/u:object_r:fingerprint_prop:s0 544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6 fingerprint_prop
+while read -r digest path; do
+    case "$digest" in -|'') continue ;; esac
+    if [ -f "$out/$(basename "$path")" ]; then
+        test "$(shasum -a 256 "$out/$(basename "$path")" | cut -d" " -f1)" = "$digest"
+    else
+        fetch "$path" "$digest" </dev/null
+    fi
+done < tests/differential/activity-system-server-classpath.lock
