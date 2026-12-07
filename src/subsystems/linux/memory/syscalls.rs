@@ -402,15 +402,20 @@ impl AddressSpace {
             return Ok(0);
         }
         let range = start..end;
-        if advice == 1 {
+        let access_pattern = match advice {
+            1 => Some(anonymous::Advice::Random),
+            3 => Some(anonymous::Advice::WillNeed),
+            _ => None,
+        };
+        if let Some(access_pattern) = access_pattern {
             return match self.outside(&range)? {
                 Outside::Nothing => {
                     // SAFETY: a consulta acima confirmou a posse integral do intervalo.
-                    unsafe { anonymous::advise_random(start, length) }.map_err(host)?;
+                    unsafe { anonymous::advise(start, length, access_pattern) }.map_err(host)?;
                     Ok(0)
                 }
                 Outside::Unmapped => Ok(-ENOMEM),
-                Outside::Host => Err(Pending("MADV_RANDOM fora do espaço do convidado")),
+                Outside::Host => Err(Pending("madvise fora do espaço do convidado")),
             };
         }
         if advice != 4 {

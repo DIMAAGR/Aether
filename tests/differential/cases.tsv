@@ -83,3 +83,4 @@ memory_file_rx	AET-015	linux-memory/file_rx.txt	-	linux-memory	-	-	equivalente	-
 signal_context	AET-017	linux-memory/signal_context.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
 resource_concurrent	AET-067	linux-memory/file_concurrent.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
 art_runtime_contracts	AET-018	linux-memory/art_runtime.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao
+resource_file_advice	AET-031	linux-memory/file_advice.txt	-	linux-memory	-	-	equivalente	-	retorno:0	sim	nao

@@ -244,11 +244,25 @@ unsafe extern "C" {
     ) -> libc::c_int;
 }
 
+pub(crate) enum Advice {
+    Random,
+    WillNeed,
+}
+
+impl Advice {
+    fn darwin(&self) -> libc::c_int {
+        match self {
+            Self::Random => libc::MADV_RANDOM,
+            Self::WillNeed => libc::MADV_WILLNEED,
+        }
+    }
+}
+
 /// # Safety
 /// O intervalo inteiro permanece mapeado e sob posse do chamador.
-pub(crate) unsafe fn advise_random(at: usize, len: usize) -> io::Result<()> {
+pub(crate) unsafe fn advise(at: usize, len: usize, advice: Advice) -> io::Result<()> {
     // SAFETY: o chamador confirmou a posse e validou o intervalo.
-    if unsafe { libc::madvise(at as *mut libc::c_void, len, libc::MADV_RANDOM) } == 0 {
+    if unsafe { libc::madvise(at as *mut libc::c_void, len, advice.darwin()) } == 0 {
         Ok(())
     } else {
         Err(io::Error::last_os_error())

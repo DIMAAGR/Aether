@@ -1,0 +1,13 @@
+# ABC. O runner mapeia uma cópia alinhada do roteiro.
+buffer mmap 0 16384 3 0x22 -1 0
+arquivo abre @buffer
+somente mmap 0 16384 1 2 @arquivo 0
+conteudo le @somente+2
+parcial madvise @somente 1 3
+inalterado le @somente+2
+permissoes protecao @somente
+desalinhado madvise @somente+1 16384 3
+fecha fecha @arquivo
+solta munmap @somente 16384
+ausente madvise @somente 16384 3
+limpa munmap @buffer 16384

@@ -119,3 +119,6 @@ Despacho e encerramento do Looper upstream, fila nativa e regressão de recursos
 M00 após registrar o Binder Java e provar despacho do Looper	run-20261207-180059.4qswa675	0	target/differential/correctness.json
 Classes do APK original resolvidas no PathClassLoader dedicado no Aether e no Android 16 KiB	run-20261207-180203.VtTLBRvp	0	target/differential/framework-apk-loader.ove9uBUZ
 M00 após validar separação do classloader de aplicação	run-20261207-180306.E2ZIuN0i	0	target/differential/correctness.json
+AndroidFW pediu MADV_WILLNEED ao carregar framework-res.apk	run-20261207-180459.YfrT8qqz	1	target/differential/framework-asset-manager.b5Ytqai2
+Conselho de leitura antecipada do Darwin equivalente em arquivo somente leitura, desalinhamento e página liberada	run-20261207-180648.5uRaGYrh	0	target/differential/framework-trace-dependencies.ACcJHRCQ/file-advice.json
+M00 após admitir MADV_WILLNEED no espaço do convidado	run-20261207-180736.tVx7xMDQ	0	target/differential/correctness.json
