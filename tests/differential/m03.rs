@@ -575,54 +575,31 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 )?;
             }
             let system_fs = bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
-            for (name, digest, relro) in [
-                (
-                    "libandroid_runtime.so",
-                    "92d438da7bf79d8a4c4bdf2088e6edd8a42db44cf50cc77afbfb752028f82afe",
-                    0x250000..0x270000,
-                ),
-                (
-                    "libhidlbase.so",
-                    "3749b3a70dd373017203027a7b84fd61001dc9a19cc3e14682d139720ee29802",
-                    0x98000..0xa4000,
-                ),
-                (
-                    "libwilhelm.so",
-                    "590a8b134ad8ebe2dedb2bd2ba68889952c5e6fe80b54a4f9a594e3352d21e6c",
-                    0x40000..0x48000,
-                ),
-                (
-                    "libharfbuzz_ng.so",
-                    "19470ac3c02077341e0252326344ecbac52a92e3ac489012d2287bd30236455b",
-                    0xf0000..0xf4000,
-                ),
-                (
-                    "libminikin.so",
-                    "b3268dac20f90ed321319dbfc3b28636f33fc20dd32adc11545457e0dab43a4b",
-                    0x90000..0x98000,
-                ),
-                (
-                    "libandroidfw.so",
-                    "531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced",
-                    0xd0000..0xd4000,
-                ),
-                (
-                    "libjpeg.so",
-                    "fac2980aba6be5f4782dda4806061411b7fd4bbb36ddcbb23271335052468278",
-                    0x58000..0x5c000,
-                ),
-            ] {
+            for row in include_str!("activity-runtime-native.lock").lines() {
+                if row.starts_with('#') || row.is_empty() {
+                    continue;
+                }
+                let mut columns = row.split_ascii_whitespace();
+                let (Some(digest), Some(path), Some(start), Some(end), None) = (
+                    columns.next(),
+                    columns.next(),
+                    columns.next(),
+                    columns.next(),
+                    columns.next(),
+                ) else {
+                    return Err("manifesto de dependências do framework inválido".into());
+                };
+                let relro = u64::from_str_radix(start, 16)?..u64::from_str_radix(end, 16)?;
+                let name = path
+                    .strip_prefix("/system/lib64/")
+                    .ok_or("caminho de biblioteca do framework fora do perfil")?;
                 let host_path = framework.join(name);
                 if sha256(&fs::read(&host_path)?) != digest {
                     return Err(format!("biblioteca fora da referência fixada: {name}").into());
                 }
-                let guest_path = format!("/system/lib64/{name}");
-                aether::linux::publish_readonly_file(
-                    guest_path.as_bytes(),
-                    fs::File::open(host_path)?,
-                )?;
-                aether::linux::publish_filesystem(guest_path.as_bytes(), system_fs)?;
-                aether::linux::publish_file_relro(guest_path.as_bytes(), relro)?;
+                aether::linux::publish_readonly_file(path.as_bytes(), fs::File::open(host_path)?)?;
+                aether::linux::publish_filesystem(path.as_bytes(), system_fs)?;
+                aether::linux::publish_file_relro(path.as_bytes(), relro)?;
             }
             activity_env_storage = fs::read_to_string(framework.join("classpaths.txt"))?
                 .lines()

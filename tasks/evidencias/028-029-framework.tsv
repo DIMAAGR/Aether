@@ -103,3 +103,7 @@ App_process64 com HarfBuzz original, ligação avança até libminikin.so	run-20
 M00 após ampliar a geometria dos parcels e adicionar a prova do linker de app_process	run-20261207-170620.22n7LXp3	0	target/differential/correctness.json
 Callback com dois buffers simultâneos, recusa de ponteiro interno, regressões Binder, supervisão e M00	run-20261207-171210.GIoWZMGX	0	target/differential/aet-030-arena-final.cxu1XpcP
 Bootstrap avançou depois de Minikin, AndroidFW e JPEG até android.database.sqlite-aconfig-cc.so	run-20261207-171156.xhf5bgLs	1	target/differential/aet-031-runtime.Dnl6l2Ib
+Linker Android original resolveu 229 caminhos únicos de dependências ELF do app_process64, excluindo VDSO	run-20261207-171459.VjZ1Yvl3	0	target/differential/aet-031-linker-closure.e2TICOaj
+Captura verificada das 61 bibliotecas diretas adicionais, somadas a sete bibliotecas nativas já coletadas	run-20261207-171231.wgsFO33i	0	target/differential/aet-031-direct.M34IPUvG/direct.tsv
+Bootstrap com os 68 arquivos nativos adicionais alcança a dependência transitiva framework-permission-aidl-cpp.so	run-20261207-171413.oYZy7aBP	1	target/differential/aet-031-direct-bootstrap.jovEjUmb
+M00 após fixar o conjunto diagnóstico de dependências nativas do bootstrap	run-20261207-171507.pTM5x284	0	target/differential/correctness.json

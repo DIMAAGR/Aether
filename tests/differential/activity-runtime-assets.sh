@@ -11,27 +11,32 @@ sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 adb="$sdk/platform-tools/adb"
 "$adb" -s "$serial" shell "test -d /system/bin"
 mkdir -p "$out/directories/system/bin"
+"$adb" -s "$serial" shell /system/bin/linker64 --list /system/bin/app_process64 \
+    > "$out/reference-linker.stdout" 2> "$out/reference-linker.stderr"
 "$adb" -s "$serial" shell "printenv BOOTCLASSPATH SYSTEMSERVERCLASSPATH" > "$out/classpaths.txt"
-for path in /system/bin/app_process64 \
-            /linkerconfig/ld.config.txt \
-            /system/lib64/libandroid_runtime.so \
-            /system/lib64/libhidlbase.so \
-            /system/lib64/libwilhelm.so \
-            /system/lib64/libharfbuzz_ng.so \
-            /system/lib64/libminikin.so \
-            /system/lib64/libandroidfw.so \
-            /system/lib64/libjpeg.so \
-            /system/framework/framework.jar \
-            /system/framework/framework-res.apk \
-            /system/framework/services.jar; do
+fetch() {
+    path=$1
+    pin=${2:-}
     name=$(basename "$path")
     before=$("$adb" -s "$serial" shell sha256sum "$path" | cut -d" " -f1)
     "$adb" -s "$serial" pull "$path" "$out/$name"
     host=$(shasum -a 256 "$out/$name" | cut -d" " -f1)
     after=$("$adb" -s "$serial" shell sha256sum "$path" | cut -d" " -f1)
-    [ "$before" = "$host" ] && [ "$after" = "$host" ] || {
+    [ "$before" = "$host" ] && [ "$after" = "$host" ] &&
+        { [ -z "$pin" ] || [ "$pin" = "$host" ]; } || {
         echo "reference asset changed: $path" >&2
         exit 1
     }
     printf "%s  %s\n" "$host" "$path" >> "$out/input.sha256"
+}
+for path in /system/bin/app_process64 \
+            /linkerconfig/ld.config.txt \
+            /system/framework/framework.jar \
+            /system/framework/framework-res.apk \
+            /system/framework/services.jar; do
+    fetch "$path"
 done
+while read -r digest path _start _end; do
+    case "$digest" in ''|'#'*) continue ;; esac
+    fetch "$path" "$digest"
+done < tests/differential/activity-runtime-native.lock
