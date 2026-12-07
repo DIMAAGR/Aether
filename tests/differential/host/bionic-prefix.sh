@@ -33,7 +33,7 @@ esac
 local_log=$(mktemp "${log}.XXXXXX")
 trap 'rm -f "$local_log"' EXIT
 python3 -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[1:],timeout=90).returncode)' \
-    xcrun lldb -b -o "breakpoint set -r 'process::$breakpoint'" -o run \
+    xcrun lldb -b -o "breakpoint set -r 'worker::$breakpoint'" -o run \
     -o 'command script import tests/differential/host/bionic_prefix.py' \
     -o "script bionic_prefix.$observer" -- "$driver" "$mode" \
     "${AETHER_OBSERVED_PIE:-tests/fixtures/process-entry/build/bionic-entry}" 1 AETHER_PROBE=5 > "$local_log" 2>&1

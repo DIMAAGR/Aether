@@ -14,6 +14,19 @@ mod subsystems;
 pub use core::app::{doctor, probe, supervisor};
 pub use core::foundation::FailureClass;
 pub use subsystems::android;
-pub use subsystems::execution;
+/// Capacidades de execução e entradas públicas do processo convidado.
+pub mod execution {
+    pub use crate::subsystems::execution::{abi, runner, tls};
+
+    /// Preparação, medição e execução do processo de prova.
+    pub mod process {
+        pub use crate::core::app::worker::{
+            bootstrap_worker, launch_worker, measure_original_prefix, probe,
+        };
+        pub use crate::subsystems::execution::process::{
+            BIONIC_INTERP, PROBE_INTERP, art_file_relro, measure_thread_pointer,
+        };
+    }
+}
 pub use subsystems::execution::runner;
 pub use subsystems::linux;

@@ -3,3 +3,4 @@
 pub mod doctor;
 pub mod probe;
 pub mod supervisor;
+pub(crate) mod worker;
