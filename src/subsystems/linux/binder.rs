@@ -1,8 +1,10 @@
 //! Adaptação da UAPI Linux. Ponteiros convidados nunca atravessam o subsistema.
-use super::errno::{EBADF, EFAULT, EINVAL};
+use super::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use super::{AddressSpace, FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
-use crate::subsystems::android::binder::{LooperCommand, OpenFile, VERSION};
+use crate::subsystems::android::binder::{
+    ContextError, ContextNode, LooperCommand, OpenFile, VERSION,
+};
 
 const BINDER_WRITE_READ: u32 = 0xc030_6201;
 const BINDER_THREAD_EXIT: u32 = 0x4004_6208;
@@ -14,7 +16,11 @@ const BC_ACQUIRE_RESULT: u32 = 0x4004_6302;
 // linux/android/binder.h e asm-generic/ioctl.h, ARM64.
 const BINDER_VERSION: u32 = 0xc004_6209;
 const BINDER_SET_MAX_THREADS: u32 = 0x4004_6205;
+const BINDER_SET_CONTEXT_MGR_EXT: u32 = 0x4018_620d;
 const ENOTTY: i64 = 25;
+const EBUSY: i64 = 16;
+const EPERM: i64 = 1;
+const EIO: i64 = 5;
 
 pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, request, address, ..] = args;
@@ -30,6 +36,7 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                     | BINDER_WRITE_READ
                     | BINDER_THREAD_EXIT
                     | BINDER_ENABLE_ONEWAY_SPAM_DETECTION
+                    | BINDER_SET_CONTEXT_MGR_EXT
             )
         {
             return Err(Pending("ioctl fora do contrato"));
@@ -39,6 +46,11 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
         } else {
             -ENOTTY
         });
+    };
+    let domain = if request == BINDER_SET_CONTEXT_MGR_EXT {
+        files.binder_domain()
+    } else {
+        None
     };
     drop(files);
 
@@ -75,6 +87,35 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                 binder.set_oneway_spam_detection(value != 0);
             }
             Ok(0)
+        }
+        BINDER_SET_CONTEXT_MGR_EXT => {
+            let mut object = [0; 24];
+            if !space.accessible(address, object.len(), false)? || !copy::read(address, &mut object)
+            {
+                return Ok(-EINVAL);
+            }
+            drop(space);
+            let Some(domain) = domain else {
+                return Ok(-EACCES);
+            };
+            let node = ContextNode {
+                flags: u32::from_le_bytes(object[4..8].try_into().expect("flags Binder")),
+                binder: u64::from_le_bytes(object[8..16].try_into().expect("ponteiro Binder")),
+                cookie: u64::from_le_bytes(object[16..].try_into().expect("cookie Binder")),
+            };
+            match domain.install_context(node) {
+                Ok(manager) => {
+                    binder
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .hold_context(manager);
+                    Ok(0)
+                }
+                Err(ContextError::Busy) => Ok(-EBUSY),
+                Err(ContextError::Denied) => Ok(-EACCES),
+                Err(ContextError::DifferentUid) => Ok(-EPERM),
+                Err(ContextError::PolicyUnavailable) => Ok(-EIO),
+            }
         }
         BINDER_WRITE_READ => write_read(
             &space,

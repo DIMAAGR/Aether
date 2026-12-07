@@ -275,9 +275,49 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
         // Bionic pode continuar pelo fallback sem reservar um descritor.
         return Ok(-EAFNOSUPPORT);
     }
+    if family == AF_UNIX && kind == (1 | SOCK_CLOEXEC) && protocol == 0 {
+        let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if files.binder_domain().is_some() {
+            return Ok(files
+                .publish_unconnected_unix()
+                .map(i64::from)
+                .unwrap_or(-24));
+        }
+    }
     Err(Pending(
         "família, tipo ou protocolo de socket fora do perfil",
     ))
+}
+
+pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, address, len, ..] = args;
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if !files.unconnected_unix(fd as i32) {
+        return Err(Pending("connect fora do namespace Unix admitido"));
+    }
+    drop(files);
+    if !(3..=110).contains(&len) {
+        return Ok(-EINVAL);
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut packed = [0; 110];
+    let packed = &mut packed[..len as usize];
+    if !space.accessible(address as usize, packed.len(), false)?
+        || !copy::read(address as usize, packed)
+    {
+        return Ok(-EFAULT);
+    }
+    if u16::from_le_bytes([packed[0], packed[1]]) != AF_UNIX as u16 {
+        return Ok(-EAFNOSUPPORT);
+    }
+    let path = &packed[2..];
+    let end = path.iter().position(|&b| b == 0).unwrap_or(path.len());
+    if &path[..end] != b"/dev/socket/property_service" {
+        return Err(Pending("endpoint Unix fora da projeção de propriedades"));
+    }
+    // There is no property-service listener in this diagnostic namespace.
+    // No guest pathname is ever looked up in the host filesystem.
+    Ok(-2) // ENOENT
 }
 
 pub(super) fn accept(args: [u64; 6]) -> Result<i64, Pending> {

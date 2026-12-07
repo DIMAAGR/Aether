@@ -28,7 +28,16 @@ pub(super) struct FileResource {
 }
 
 enum Content {
-    Binder(Arc<Mutex<binder::OpenFile>>),
+    Binder(
+        Arc<Mutex<binder::OpenFile>>,
+        Option<Arc<super::eventfd::Counter>>,
+    ),
+    Epoll(Arc<super::epoll::Epoll>),
+    Timer(Arc<super::timerfd::Timer>),
+    UnconnectedUnix,
+    EventCounter(Arc<super::eventfd::Counter>),
+    SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
+    SelinuxContext(Vec<u8>),
     Entropy,
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
@@ -38,6 +47,8 @@ enum Content {
 }
 
 pub(super) enum PollDescriptor {
+    EventCounter(Arc<super::eventfd::Counter>),
+    Timer(Arc<super::timerfd::Timer>),
     UnixStream(Arc<Endpoint>),
     UnixListener(Arc<Listener>),
     Pipe(Arc<OwnedFd>),
@@ -46,6 +57,8 @@ pub(super) enum PollDescriptor {
 impl AsFd for PollDescriptor {
     fn as_fd(&self) -> BorrowedFd<'_> {
         match self {
+            Self::EventCounter(counter) => counter.as_fd(),
+            Self::Timer(timer) => timer.as_fd(),
             Self::UnixStream(stream) => stream.as_fd(),
             Self::UnixListener(listener) => listener.as_fd(),
             Self::Pipe(pipe) => pipe.as_fd(),
@@ -63,6 +76,8 @@ struct Descriptor {
 
 pub(super) struct Descriptors {
     binder_admitted: bool,
+    epoll_count: usize,
+    binder_domain: Option<Arc<binder::Domain>>,
     exports: BTreeMap<Vec<u8>, FileResource>,
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -74,6 +89,8 @@ impl Descriptors {
     pub(super) const fn new() -> Self {
         Self {
             binder_admitted: false,
+            epoll_count: 0,
+            binder_domain: None,
             exports: BTreeMap::new(),
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
@@ -127,13 +144,140 @@ impl Descriptors {
         self.binder_admitted = true;
     }
 
+    pub(super) fn attach_binder_domain(&mut self, domain: binder::Domain) -> std::io::Result<()> {
+        if self.binder_admitted {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        self.binder_domain = Some(Arc::new(domain));
+        self.binder_admitted = true;
+        Ok(())
+    }
+
+    pub(super) fn binder_domain(&self) -> Option<Arc<binder::Domain>> {
+        self.binder_domain.clone()
+    }
+
     pub(super) fn binder_admitted(&self) -> bool {
         self.binder_admitted
     }
 
     pub(super) fn binder(&self, number: i32) -> Option<Arc<Mutex<binder::OpenFile>>> {
         match &self.opened.get(&number)?.content {
-            Content::Binder(file) => Some(Arc::clone(file)),
+            Content::Binder(file, _) => Some(Arc::clone(file)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn publish_unconnected_unix(&mut self) -> Option<i32> {
+        self.binder_domain.as_ref()?;
+        let fd = self.next_fd()?;
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: Content::UnconnectedUnix,
+                name: format!("socket:[{fd}]").into_bytes(),
+                offset: 0,
+                cloexec: true,
+                status_flags: 2,
+            },
+        );
+        Some(fd)
+    }
+
+    pub(super) fn unconnected_unix(&self, number: i32) -> bool {
+        matches!(
+            self.opened.get(&number).map(|d| &d.content),
+            Some(Content::UnconnectedUnix)
+        )
+    }
+
+    pub(super) fn publish_timer(
+        &mut self,
+        timer: super::timerfd::Timer,
+        flags: u32,
+    ) -> Option<i32> {
+        let fd = self.next_fd()?;
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: Content::Timer(Arc::new(timer)),
+                name: b"anon_inode:[timerfd]".to_vec(),
+                offset: 0,
+                cloexec: flags & super::timerfd::CLOEXEC != 0,
+                status_flags: 2 | (flags & !super::timerfd::CLOEXEC),
+            },
+        );
+        Some(fd)
+    }
+
+    pub(super) fn timer(&self, number: i32) -> Option<Arc<super::timerfd::Timer>> {
+        match &self.opened.get(&number)?.content {
+            Content::Timer(timer) => Some(Arc::clone(timer)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn publish_epoll(&mut self, epoll: super::epoll::Epoll, flags: u32) -> Option<i32> {
+        let fd = self.next_fd()?;
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: Content::Epoll(Arc::new(epoll)),
+                name: b"anon_inode:[eventpoll]".to_vec(),
+                offset: 0,
+                cloexec: flags & 0x80000 != 0,
+                status_flags: 2,
+            },
+        );
+        self.epoll_count += 1;
+        Some(fd)
+    }
+
+    pub(super) fn epoll(&self, number: i32) -> Option<Arc<super::epoll::Epoll>> {
+        match &self.opened.get(&number)?.content {
+            Content::Epoll(epoll) => Some(Arc::clone(epoll)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn publish_event_counter(
+        &mut self,
+        counter: super::eventfd::Counter,
+        flags: u32,
+    ) -> Option<i32> {
+        let fd = self.next_fd()?;
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: Content::EventCounter(Arc::new(counter)),
+                name: b"anon_inode:[eventfd]".to_vec(),
+                offset: 0,
+                cloexec: flags & super::eventfd::CLOEXEC != 0,
+                status_flags: super::eventfd::NONBLOCK | 2,
+            },
+        );
+        Some(fd)
+    }
+
+    pub(super) fn event_counter(&self, number: i32) -> Option<Arc<super::eventfd::Counter>> {
+        match &self.opened.get(&number)?.content {
+            Content::EventCounter(file) => Some(Arc::clone(file)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn selinux_permissions_offset(&mut self, fd: i32) -> Option<&mut u64> {
+        self.binder_domain.as_ref()?;
+        let descriptor = self.opened.get_mut(&fd)?;
+        (descriptor.name == super::binder_policy::PERMISSIONS).then_some(&mut descriptor.offset)
+    }
+
+    pub(super) fn selinux_access(
+        &self,
+        number: i32,
+    ) -> Option<Arc<Mutex<super::binder_policy::Access>>> {
+        match &self.opened.get(&number)?.content {
+            Content::SelinuxAccess(file) => Some(Arc::clone(file)),
             _ => None,
         }
     }
@@ -146,10 +290,21 @@ impl Descriptors {
         let Some(number) = self.next_fd() else {
             return Ok(-EMFILE);
         };
+        let readiness = if self.binder_domain.is_some() {
+            match super::eventfd::Counter::empty() {
+                Ok(counter) => Some(Arc::new(counter)),
+                Err(_) => return Err(super::Pending("canal de eventos Binder indisponível")),
+            }
+        } else {
+            None
+        };
         self.opened.insert(
             number,
             Descriptor {
-                content: Content::Binder(Arc::new(Mutex::new(binder::OpenFile::default()))),
+                content: Content::Binder(
+                    Arc::new(Mutex::new(binder::OpenFile::default())),
+                    readiness,
+                ),
                 name: binder::DEVICE.to_vec(),
                 offset: 0,
                 cloexec: true,
@@ -163,6 +318,47 @@ impl Descriptors {
         if self.binder_admitted && path == binder::DEVICE {
             return self.open_binder(flags);
         }
+        if self.binder_domain.is_some() && path == super::binder_policy::ACCESS {
+            if flags != (2 | O_CLOEXEC) {
+                return Ok(-EACCES);
+            }
+            let Some(number) = self.next_fd() else {
+                return Ok(-EMFILE);
+            };
+            self.opened.insert(
+                number,
+                Descriptor {
+                    content: Content::SelinuxAccess(Arc::new(Mutex::new(
+                        super::binder_policy::Access::default(),
+                    ))),
+                    name: path.to_vec(),
+                    offset: 0,
+                    cloexec: true,
+                    status_flags: 2 | O_LARGEFILE,
+                },
+            );
+            return Ok(i64::from(number));
+        }
+        if let Some(domain) = self.binder_domain.as_ref()
+            && super::binder_policy::self_context_path(path)
+        {
+            let mut context = domain.security_context().as_bytes().to_vec();
+            context.push(0);
+            return self.open_inner(path, flags, Some(Content::SelinuxContext(context)));
+        }
+        let path = if self.binder_domain.is_some() {
+            match path {
+                b"/sys/fs/selinux/class/service_manager/perms/." => {
+                    super::binder_policy::PERMISSIONS
+                }
+                b"/sys/fs/selinux/class/service_manager/perms/.." => {
+                    b"/sys/fs/selinux/class/service_manager"
+                }
+                _ => path,
+            }
+        } else {
+            path
+        };
         let device = (path == b"/dev/urandom").then_some(Content::Entropy);
         self.open_inner(path, flags, device)
     }
@@ -364,6 +560,13 @@ impl Descriptors {
             return Ok(None);
         };
         match &entry.content {
+            Content::Binder(_, Some(counter)) => {
+                Ok(Some(PollDescriptor::EventCounter(Arc::clone(counter))))
+            }
+            Content::Timer(timer) => Ok(Some(PollDescriptor::Timer(Arc::clone(timer)))),
+            Content::EventCounter(counter) => {
+                Ok(Some(PollDescriptor::EventCounter(Arc::clone(counter))))
+            }
             Content::UnixStream(stream) => Ok(Some(PollDescriptor::UnixStream(Arc::clone(stream)))),
             Content::UnixListener(listener) => {
                 Ok(Some(PollDescriptor::UnixListener(Arc::clone(listener))))
@@ -380,7 +583,13 @@ impl Descriptors {
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::Binder(..)
+            Content::UnconnectedUnix
+            | Content::Timer(..)
+            | Content::Epoll(..)
+            | Content::EventCounter(..)
+            | Content::SelinuxContext(..)
+            | Content::SelinuxAccess(..)
+            | Content::Binder(..)
             | Content::Entropy
             | Content::Proc(..)
             | Content::UnixStream(..)
@@ -411,7 +620,13 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::Binder(..)
+            Content::UnconnectedUnix
+            | Content::Timer(..)
+            | Content::Epoll(..)
+            | Content::EventCounter(..)
+            | Content::SelinuxContext(..)
+            | Content::SelinuxAccess(..)
+            | Content::Binder(..)
             | Content::Entropy
             | Content::File(..)
             | Content::UnixStream(..)
@@ -429,7 +644,7 @@ impl Descriptors {
 
     pub(super) fn mapping_source(&self, number: i32) -> Option<super::memory::MappingSource> {
         let descriptor = self.opened.get(&number)?;
-        if let Content::Binder(binder) = &descriptor.content {
+        if let Content::Binder(binder, _) = &descriptor.content {
             return Some(super::memory::MappingSource::Binder(Arc::clone(binder)));
         }
         let file = self.resolve_io(number)?;
@@ -475,10 +690,25 @@ impl Descriptors {
     }
 
     pub(super) fn close(&mut self, number: i32) -> i64 {
-        if self.opened.remove(&number).is_some() {
-            0
-        } else {
-            -EBADF
+        if self.epoll_count != 0
+            && let Ok(Some(target)) = self.pollable(number)
+        {
+            for descriptor in self.opened.values() {
+                if let Content::Epoll(epoll) = &descriptor.content {
+                    epoll.forget(number, &target);
+                }
+            }
+        }
+        match self.opened.remove(&number) {
+            Some(Descriptor {
+                content: Content::Epoll(_),
+                ..
+            }) => {
+                self.epoll_count -= 1;
+                0
+            }
+            Some(_) => 0,
+            None => -EBADF,
         }
     }
 
@@ -492,7 +722,16 @@ impl Descriptors {
         };
         let size = match &entry.content {
             Content::Proc(..) => 0,
-            Content::Binder(..) | Content::Entropy => return Ok(Err(-25)), // ENOTTY
+            Content::UnconnectedUnix
+            | Content::Timer(..)
+            | Content::Epoll(..)
+            | Content::EventCounter(..)
+            | Content::SelinuxContext(..)
+            | Content::SelinuxAccess(..)
+            | Content::Binder(..)
+            | Content::Entropy => {
+                return Ok(Err(-25));
+            } // ENOTTY
             Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
                 return Err(super::Pending("FIONREAD de socket ou pipe fora do perfil"));
             }
@@ -546,7 +785,15 @@ impl Descriptors {
             };
         }
         let end = match &entry.content {
-            Content::Binder(..) => return Err(super::Pending("lseek em Binder fora do perfil")),
+            Content::UnconnectedUnix
+            | Content::Timer(..)
+            | Content::Epoll(..)
+            | Content::EventCounter(..) => {
+                return Err(super::Pending("lseek de eventfd fora do perfil"));
+            }
+            Content::SelinuxContext(..) | Content::SelinuxAccess(..) | Content::Binder(..) => {
+                return Err(super::Pending("lseek em Binder fora do perfil"));
+            }
             Content::Entropy => return Err(super::Pending("lseek em dispositivo de entropia")),
             Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
                 return Ok(-29);
@@ -607,7 +854,25 @@ impl Descriptors {
         };
         let at = offset.unwrap_or(entry.offset);
         let consumed = match &entry.content {
-            Content::Binder(..) => return Err(super::Pending("read em Binder fora do perfil")),
+            Content::UnconnectedUnix => return Ok(-107), // ENOTCONN
+            Content::EventCounter(counter) if offset.is_none() => match counter.read(bytes) {
+                Ok(count) => count,
+                Err(errno) => return Ok(errno),
+            },
+            Content::EventCounter(..) => return Ok(-29),
+            Content::SelinuxContext(context) => {
+                let start = (at as usize).min(context.len());
+                let count = bytes.len().min(context.len() - start);
+                bytes[..count].copy_from_slice(&context[start..start + count]);
+                count
+            }
+            Content::SelinuxAccess(access) => access
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .read_at(at, bytes),
+            Content::Binder(..) | Content::Epoll(..) | Content::Timer(..) => {
+                return Err(super::Pending("read em Binder ou epoll fora do perfil"));
+            }
             Content::Entropy if offset.is_some() => {
                 return Err(super::Pending(
                     "leitura posicional em dispositivo de entropia",

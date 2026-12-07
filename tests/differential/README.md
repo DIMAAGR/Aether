@@ -195,3 +195,17 @@ Use a imagem Linux Android de 16 KiB conferida por `reference.lock`, o snapshot 
 sh tests/differential/extract-service-manager.sh
 python3 tests/differential/binder-uapi.py --side aether --service-manager --logs target/differential/aet-029/manager-startup
 ```
+
+### Service Manager com política ativa
+
+Prepare a extração acima, o avaliador pinado e o snapshot de bibliotecas existente. Com a referência ligada e o auxiliar `aether-ref` da suíte diferencial instalado, capture os arquivos da projeção e depois desligue a referência.
+
+```sh
+sh tests/differential/capture-binder-selinux.sh
+tests/differential/reference.sh stop
+sh tests/fixtures/binder-uapi/check-policy.sh
+python3 tests/differential/binder-policy.py
+python3 tests/differential/binder-policy.py --service-manager --observe-loop target/differential/aet-029/manager-loop
+```
+
+A primeira prova passa por `BINDER_SET_CONTEXT_MGR_EXT` com a política ativa, permissões diferentes e revogação. A segunda acompanha o binário original até o primeiro evento do temporizador e preserva os logs brutos no diretório escolhido. O controle exige que o endpoint de propriedades continue ausente. A variante `--events` de `binder-uapi.py` compara os descritores do Looper, e `--context-busy` confere no Android a recusa de registrar outro gerenciador de contexto.

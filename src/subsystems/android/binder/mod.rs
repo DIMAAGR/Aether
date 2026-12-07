@@ -1,6 +1,12 @@
 //! Binder Android. A descrição aberta pertence ao processo convidado.
 
-use std::collections::BTreeMap;
+mod domain;
+mod policy;
+
+pub(crate) use domain::{ContextError, ContextNode, Domain};
+pub use policy::FixturePrincipal;
+
+use std::{collections::BTreeMap, sync::Arc};
 
 pub(crate) const DEVICE: &[u8] = b"/dev/binder";
 pub(crate) const VERSION: u32 = 8; // binder_uintptr_t de 64 bits.
@@ -22,9 +28,14 @@ pub(crate) struct OpenFile {
     oneway_spam_detection: bool,
     loopers: BTreeMap<i64, Looper>,
     receiver_mapped: bool,
+    context_manager: Option<Arc<ContextNode>>,
 }
 
 impl OpenFile {
+    pub(crate) fn hold_context(&mut self, manager: Arc<ContextNode>) {
+        self.context_manager = Some(manager);
+    }
+
     pub(crate) fn looper_command(&mut self, tid: i64, command: LooperCommand) {
         let looper = self.loopers.entry(tid).or_default();
         match command {

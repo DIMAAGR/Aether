@@ -2,6 +2,11 @@
 #include <fcntl.h>
 #include <linux/android/binder.h>
 #include <stdio.h>
+#include <stdint.h>
+#include <sys/eventfd.h>
+#include <sys/epoll.h>
+#include <sys/timerfd.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -64,7 +69,67 @@ static int check_mapping(int fd) {
     return 0;
 }
 
-int main(void) {
+static int check_context(const char *expected) {
+    int fd = check_open();
+    if (fd < 0) return 20;
+    if (ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, (void *)0) != -1 || errno != EINVAL) return 21;
+    struct flat_binder_object object = {.flags = FLAT_BINDER_FLAG_TXN_SECURITY_CTX};
+    int result = ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, &object);
+    if (strcmp(expected, "allow") == 0) {
+        if (result != 0) return 22;
+        int other = check_open();
+        if (other < 0) return 23;
+        if (ioctl(other, BINDER_SET_CONTEXT_MGR_EXT, &object) != -1 || errno != EBUSY) return 24;
+        if (close(fd) != 0 || ioctl(other, BINDER_SET_CONTEXT_MGR_EXT, &object) != 0 ||
+            close(other) != 0) return 25;
+    } else {
+        int expected_errno = strcmp(expected, "deny") == 0 ? EACCES :
+                             strcmp(expected, "busy") == 0 ? EBUSY : EIO;
+        if (result != -1 || errno != expected_errno || close(fd) != 0) return 26;
+    }
+    printf("binder-uapi: context=%s\n", expected);
+    return 0;
+}
+
+static int check_events(void) {
+    _Static_assert(sizeof(struct epoll_event) == 16, "ARM64 epoll_event ABI");
+    int counter = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    int queue = epoll_create1(EPOLL_CLOEXEC);
+    if (counter < 0 || queue < 0) return 30;
+    struct epoll_event input = {.events = EPOLLIN, .data.u64 = UINT64_C(0xfeed0123456789ab)};
+    struct epoll_event output = {0};
+    if (epoll_ctl(queue, EPOLL_CTL_ADD, counter, &input) != 0 ||
+        epoll_wait(queue, &output, 1, 0) != 0) return 31;
+    uint64_t value = 4;
+    if (write(counter, &value, sizeof(value)) != sizeof(value) ||
+        write(counter, &value, sizeof(value)) != sizeof(value)) return 32;
+    for (int i = 0; i < 2; ++i) {
+        if (epoll_wait(queue, &output, 1, 1000) != 1 ||
+            output.events != EPOLLIN || output.data.u64 != input.data.u64) return 33;
+    }
+    if (read(counter, &value, sizeof(value)) != sizeof(value) || value != 8 ||
+        read(counter, &value, sizeof(value)) != -1 || errno != EAGAIN ||
+        epoll_wait(queue, &output, 1, 0) != 0) return 34;
+    value = 1;
+    if (write(counter, &value, sizeof(value)) != sizeof(value) || close(counter) != 0 ||
+        epoll_wait(queue, &output, 1, 0) != 0) return 35;
+    int timer = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+    if (timer < 0 || epoll_ctl(queue, EPOLL_CTL_ADD, timer, &input) != 0 ||
+        read(timer, &value, sizeof(value)) != -1 || errno != EAGAIN) return 36;
+    struct itimerspec spec = {.it_value.tv_nsec = 20000000};
+    if (timerfd_settime(timer, 0, &spec, NULL) != 0 ||
+        epoll_wait(queue, &output, 1, 1000) != 1 || output.events != EPOLLIN ||
+        read(timer, &value, sizeof(value)) != sizeof(value) || value != 1 ||
+        epoll_wait(queue, &output, 1, 0) != 0) return 37;
+    if (close(timer) != 0 || close(queue) != 0) return 38;
+    puts("binder-uapi: eventfd=counter epoll=level-and-close timerfd=one-expiration");
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "events") == 0) return check_events();
+    if (argc == 2) return check_context(argv[1]);
+    if (argc != 1) return 27;
     int fd = check_open();
     if (fd < 0) return 1;
     if (ioctl(fd, BINDER_VERSION, (void *)0) != -1 || errno != EINVAL) return 2;

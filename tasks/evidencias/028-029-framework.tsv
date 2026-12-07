@@ -73,3 +73,10 @@ Libsepol no macOS distingue servicemanager e shell em binder:set_context_mgr	run
 M00 após startup do Service Manager original e área Binder protegida	run-20261207-152409.Y5ET3rX9	0	target/differential/correctness.json
 Dois avaliadores de política via sockets privados, recusa, entradas inválidas, falha isolada e encerramento	run-20261207-152710.l3NYFeqd	0	target/differential/aet-029/uapi/source/check-policy
 M00 após a prova de transporte privado do avaliador	run-20261207-152653.ZyveXFyl	0	target/differential/correctness.json
+Ioctl Binder mediado, registro admitido, EACCES, EBUSY, fechamento da descrição proprietária e EIO	run-20261207-153219.sXvDsYtH	0	target/differential/aet-029/uapi
+Metadados de filesystem SELinux e arquivos de rótulos conferidos na referência	run-20261207-153604.9kuuSUx7	0	target/differential/aet-029/uapi/selinux-projection
+Diferencial Looper no Aether, contador, dados epoll, close e timer monotônico	run-20261207-154411.vdQ2MRLL	0	target/differential/aet-029/uapi-events-host
+Mesmo ELF no Android, eventos, bootstrap e recusa de gerenciador concorrente	run-20261207-154423.yTdQcomZ	0	target/differential/aet-029/uapi-events-android
+Service Manager original, autorização real do registro manager, contexto e temporizador do Looper	run-20261207-154622.ed9PjYfQ	0	target/differential/aet-029/manager-loop
+Regressão do Binder RPC, bootstrap UAPI e registros com política ativa no Aether	run-20261207-154657.TXX7zlEz	101	target/differential/aet-029/rpc-regression-selinux
+M00 após contexto Binder autorizado, SELinux e Looper, com correção do lint	run-20261207-154800.lT7GFP3g	0	target/differential/correctness.json

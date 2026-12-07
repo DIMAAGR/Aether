@@ -33,6 +33,87 @@ const ART_ENV: &[&str] = &[
     "ANDROID_DATA=/data",
 ];
 
+fn inherited_policy_stream(
+    value: &str,
+) -> Result<std::os::unix::net::UnixStream, Box<dyn std::error::Error>> {
+    use std::os::{fd::FromRawFd, unix::net::UnixStream};
+    let fd: i32 = value.parse()?;
+    // SAFETY: F_GETFD validates the supervisor's inherited descriptor.
+    if fd < 3 || unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
+        return Err("canal de política inválido".into());
+    }
+    // SAFETY: the fixture supervisor transfers ownership of this private stream.
+    Ok(unsafe { UnixStream::from_raw_fd(fd) })
+}
+
+fn publish_selinux_projection(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use aether::linux::{publish_filesystem, publish_readonly_file};
+
+    let mount = "/sys/fs/selinux";
+    let permissions = "/sys/fs/selinux/class/service_manager/perms";
+    let files = [
+        (mount, None),
+        ("/sys/fs/selinux/class/service_manager", None),
+        (permissions, None),
+        ("/sys/fs/selinux/status", None),
+        ("/sys/fs/selinux/enforce", Some("1")),
+        ("/sys/fs/selinux/deny_unknown", Some("1")),
+        ("/sys/fs/selinux/mls", Some("1")),
+        ("/sys/fs/selinux/class/service_manager/index", Some("100")),
+        ("/sys/fs/selinux/class/service_manager/perms/add", Some("1")),
+        (
+            "/sys/fs/selinux/class/service_manager/perms/find",
+            Some("2"),
+        ),
+        (
+            "/sys/fs/selinux/class/service_manager/perms/list",
+            Some("3"),
+        ),
+    ];
+    let fs_info =
+        bionic_resources::decode_filesystem(fs::read_to_string(root.join("statfs.hex"))?.trim())?;
+    if u64::from_le_bytes(fs_info[..8].try_into()?) != 0xf97cff8c {
+        return Err("tipo de filesystem SELinux divergente".into());
+    }
+    let status = root.join("sys/fs/selinux/status");
+    let bytes = fs::read(&status)?;
+    let fields: Vec<_> = bytes
+        .chunks_exact(4)
+        .take(5)
+        .map(|field| u32::from_le_bytes(field.try_into().unwrap()))
+        .collect();
+    if bytes.len() != aether::linux::PAGE_SIZE || fields != [1, 0, 1, 0, 1] {
+        return Err("página de estado SELinux divergente".into());
+    }
+    for (path, expected) in files {
+        let host = root.join(path.trim_start_matches('/'));
+        if let Some(expected) = expected
+            && fs::read_to_string(&host)?.trim() != expected
+        {
+            return Err(format!("snapshot SELinux divergente: {path}").into());
+        }
+        publish_readonly_file(path.as_bytes(), fs::File::open(host)?)?;
+        publish_filesystem(path.as_bytes(), fs_info)?;
+    }
+    for (path, digest) in [
+        (
+            "/system/etc/selinux/plat_service_contexts",
+            "59ed05aad51dc3d792f032532f9f1ab6e3e6cd652ad4f9f54d33d40795d45fc3",
+        ),
+        (
+            "/system_ext/etc/selinux/system_ext_service_contexts",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+    ] {
+        let host = root.join(path.trim_start_matches('/'));
+        if sha256(&fs::read(&host)?) != digest {
+            return Err(format!("snapshot SELinux divergente: {path}").into());
+        }
+        publish_readonly_file(path.as_bytes(), fs::File::open(host)?)?;
+    }
+    Ok(())
+}
+
 fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn std::error::Error>> {
     let root = root();
     let artifacts = root.join("target/differential");
@@ -278,7 +359,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "binder-service-manager" if args.is_empty() => {
+        "binder-service-manager" if args.len() <= 1 => {
             let system_snapshot = artifacts.join("art/high-heap-apex/files");
             bionic_resources::publish_snapshot(&system_snapshot)?;
             let system_fs =
@@ -308,7 +389,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(guest_path.as_bytes(), system_fs)?;
                 aether::linux::publish_file_relro(guest_path.as_bytes(), relro)?;
             }
-            aether::linux::admit_binder_bootstrap_fixture();
+            if let [fd] = args {
+                aether::linux::admit_binder_service_manager_fixture(inherited_policy_stream(fd)?)?;
+                publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+            } else {
+                aether::linux::admit_binder_bootstrap_fixture();
+            }
             (
                 BINDER_MANAGER_ENTRY,
                 manager.join("servicemanager"),
@@ -323,6 +409,34 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 BINDER_PROCESS_STATE_ENTRY,
                 artifacts.join("aet-029/uapi/process-state"),
                 &[BINDER_PROCESS_STATE_ENTRY][..],
+                &[][..],
+            )
+        }
+        "binder-context" if args.len() == 3 => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            let principal = match args[0].as_str() {
+                "shell" => aether::linux::BinderFixturePrincipal::Shell,
+                "servicemanager" => aether::linux::BinderFixturePrincipal::ServiceManager,
+                _ => return Err("identidade Binder não admitida".into()),
+            };
+            aether::linux::admit_binder_context_fixture(
+                inherited_policy_stream(&args[1])?,
+                principal,
+            )?;
+            binder_rpc_argv = vec![BINDER_UAPI_ENTRY, args[2].as_str()];
+            (
+                BINDER_UAPI_ENTRY,
+                artifacts.join("aet-029/uapi/probe"),
+                binder_rpc_argv.as_slice(),
+                &[][..],
+            )
+        }
+        "binder-events" if args.is_empty() => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            (
+                BINDER_UAPI_ENTRY,
+                artifacts.join("aet-029/uapi/probe"),
+                &[BINDER_UAPI_ENTRY, "events"][..],
                 &[][..],
             )
         }

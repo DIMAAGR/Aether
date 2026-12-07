@@ -93,6 +93,10 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         GETTID => threads::tid(),
         29 if args[1] == 0x541b => available(args[0] as i32, args[2] as usize), // FIONREAD
         29 => super::binder::ioctl(args),
+        19 => super::eventfd::create(args),
+        20 => super::epoll::create(args),
+        21 => super::epoll::control(args),
+        22 => super::epoll::wait(args),
         17 => runtime::getcwd(args[0] as usize, args[1]),
         98 => threads::futex(args),
         113 => clock_gettime(args),
@@ -140,17 +144,26 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .close(args[0] as i32)),
+        64 if !matches!(args[0] as i32, 1 | 2) => {
+            let [fd, address, count, ..] = args;
+            super::binder_policy::try_write(fd as i32, address as usize, count)
+                .or_else(|| super::eventfd::try_write(fd as i32, address as usize, count))
+                .unwrap_or(Ok(-super::errno::EBADF))
+        }
         64 | 66 => streams::write(args, number == 66),
         62 => FILES.lock().unwrap_or_else(|e| e.into_inner()).seek(
             args[0] as i32,
             args[1] as i64,
             args[2] as u32,
         ),
+        61 => super::binder_policy::getdents(args),
         63 | 67 => read(args, number == 67),
         73 => super::fd_events::poll(args),
         78 => readlinkat(args),
         79 => fstatat(args),
         80 => fstat(args[0] as i32, args[1] as usize),
+        85 => super::timerfd::create(args),
+        86 => super::timerfd::set_time(args),
         MMAP => {
             let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             space.map(args, |fd| {
@@ -183,8 +196,15 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         // O perfil não aceita endereços etiquetados cruzando a fronteira.
         PRCTL if args[0] == 55 => Ok(-22),
         169 => gettimeofday(args),
-        174 => Ok(i64::from(GUEST_UID)), // Credencial virtual do perfil shell Android de referência.
+        174 | 175 => {
+            let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let uid = files
+                .binder_domain()
+                .map_or(GUEST_UID, |domain| domain.uid());
+            Ok(i64::from(uid))
+        }
         198 => sockets::create(args),
+        203 => sockets::connect(args),
         205 => sockets::get_peer_name(args),
         207 => sockets::receive_from(args),
         209 => sockets::get_option(args),

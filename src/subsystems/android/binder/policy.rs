@@ -1,0 +1,104 @@
+//! Consultas ao avaliador da política Android em um canal entregue pelo supervisor.
+
+use std::{
+    io::{ErrorKind, Read, Write},
+    net::Shutdown,
+    os::unix::net::UnixStream,
+    time::Duration,
+};
+
+/// A escolha pertence ao compositor da prova, antes da entrada do convidado.
+#[derive(Clone, Copy)]
+pub enum FixturePrincipal {
+    Shell,
+    ServiceManager,
+}
+
+impl FixturePrincipal {
+    pub(super) fn context(self) -> &'static str {
+        match self {
+            Self::Shell => "u:r:shell:s0",
+            Self::ServiceManager => "u:r:servicemanager:s0",
+        }
+    }
+
+    pub(super) fn uid(self) -> u32 {
+        match self {
+            Self::Shell => 2000,
+            Self::ServiceManager => 1000,
+        }
+    }
+}
+
+pub(super) struct Policy {
+    channel: UnixStream,
+    usable: bool,
+}
+
+impl Policy {
+    pub(super) fn new(channel: UnixStream) -> std::io::Result<Self> {
+        channel.peer_addr()?;
+        channel.set_nonblocking(false)?;
+        let timeout = Some(Duration::from_secs(2));
+        channel.set_read_timeout(timeout)?;
+        channel.set_write_timeout(timeout)?;
+        Ok(Self {
+            channel,
+            usable: true,
+        })
+    }
+
+    pub(super) fn context_manager(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
+        let context = principal.context();
+        self.query(&format!("{context} {context} binder set_context_mgr"))
+    }
+
+    pub(super) fn access_vector(&mut self, query: &str) -> std::io::Result<Option<[u32; 6]>> {
+        self.exchange(query, |channel, code| match code {
+            2 => Ok(None),
+            3 => {
+                let mut payload = [0; 24];
+                channel.read_exact(&mut payload)?;
+                Ok(Some(std::array::from_fn(|i| {
+                    let start = i * 4;
+                    u32::from_le_bytes(payload[start..start + 4].try_into().expect("vetor SELinux"))
+                })))
+            }
+            _ => Err(ErrorKind::InvalidData.into()),
+        })
+    }
+
+    fn query(&mut self, query: &str) -> std::io::Result<bool> {
+        self.exchange(query, |_, code| match code {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(ErrorKind::InvalidData.into()),
+        })
+    }
+
+    fn exchange<T>(
+        &mut self,
+        query: &str,
+        read_response: impl FnOnce(&mut UnixStream, u8) -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        if !self.usable {
+            return Err(ErrorKind::NotConnected.into());
+        }
+        if query.len() >= 1024 {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let mut frame = Vec::with_capacity(query.len() + 2);
+        frame.extend_from_slice(&(query.len() as u16).to_le_bytes());
+        frame.extend_from_slice(query.as_bytes());
+        let mut code = [0];
+        let result = self.channel.write_all(&frame).and_then(|()| {
+            self.channel.read_exact(&mut code)?;
+            read_response(&mut self.channel, code[0])
+        });
+        if result.is_err() {
+            self.usable = false;
+            let _ = self.channel.shutdown(Shutdown::Both);
+        }
+        result
+    }
+}

@@ -1,7 +1,7 @@
 //! Owned native pipes and descriptor readiness on Darwin.
 use std::{
     io,
-    os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
     sync::OnceLock,
     time::Duration,
 };
@@ -88,4 +88,213 @@ pub(crate) fn poll(
             invalid: item.revents & libc::POLLNVAL != 0,
         })
         .collect())
+}
+
+/// A one-byte marker on an owned nonblocking pipe.
+pub(crate) fn write_marker(fd: BorrowedFd<'_>) -> io::Result<()> {
+    let marker = 1u8;
+    // SAFETY: the borrowed descriptor and one-byte input live through write.
+    let result = unsafe { libc::write(fd.as_raw_fd(), (&marker as *const u8).cast(), 1) };
+    if result == 1 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+pub(crate) fn read_marker(fd: BorrowedFd<'_>) -> io::Result<()> {
+    let mut marker = 0u8;
+    // SAFETY: the descriptor and one-byte output live through read.
+    let result = unsafe { libc::read(fd.as_raw_fd(), (&mut marker as *mut u8).cast(), 1) };
+    match result {
+        1 => Ok(()),
+        0 => Err(io::ErrorKind::UnexpectedEof.into()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Level-triggered read observation for Linux descriptors admitted to a looper.
+pub(crate) struct ReadQueue(OwnedFd);
+
+pub(crate) struct QueueEvent {
+    pub token: usize,
+    pub hangup: bool,
+    pub error: bool,
+}
+
+impl ReadQueue {
+    pub(crate) fn new() -> io::Result<Self> {
+        // SAFETY: kqueue returns a newly owned descriptor on success.
+        let fd = unsafe { libc::kqueue() };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: kqueue transferred ownership to the caller.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: the descriptor is live and owned here.
+        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(fd))
+    }
+
+    pub(crate) fn change(&self, fd: BorrowedFd<'_>, token: Option<usize>) -> io::Result<()> {
+        self.change_raw(fd.as_raw_fd(), token)
+    }
+
+    pub(crate) fn forget(&self, fd: BorrowedFd<'_>) {
+        let _ = self.change(fd, None);
+    }
+
+    fn change_raw(&self, fd: i32, token: Option<usize>) -> io::Result<()> {
+        let change = libc::kevent {
+            ident: fd as _,
+            filter: libc::EVFILT_READ,
+            flags: if token.is_some() {
+                libc::EV_ADD | libc::EV_ENABLE
+            } else {
+                libc::EV_DELETE
+            },
+            fflags: 0,
+            data: 0,
+            udata: token.unwrap_or(0) as *mut libc::c_void,
+        };
+        // SAFETY: the descriptor is borrowed from the caller for this operation,
+        // and the initialized changelist is live until kevent returns.
+        if unsafe {
+            libc::kevent(
+                self.0.as_raw_fd(),
+                &change,
+                1,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn wait(
+        &self,
+        capacity: usize,
+        timeout: Option<Duration>,
+    ) -> io::Result<Vec<QueueEvent>> {
+        let timeout = timeout.map(|d| libc::timespec {
+            tv_sec: d.as_secs() as _,
+            tv_nsec: d.subsec_nanos() as _,
+        });
+        let mut output = vec![std::mem::MaybeUninit::<libc::kevent>::uninit(); capacity];
+        // SAFETY: kevent initializes the reported prefix of the owned output.
+        let count = unsafe {
+            libc::kevent(
+                self.0.as_raw_fd(),
+                std::ptr::null(),
+                0,
+                output.as_mut_ptr().cast(),
+                capacity as i32,
+                timeout.as_ref().map_or(std::ptr::null(), |t| t),
+            )
+        };
+        if count < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(output
+            .into_iter()
+            .take(count as usize)
+            .map(|entry| {
+                // SAFETY: elements before the reported count were initialized by kevent.
+                let event = unsafe { entry.assume_init() };
+                QueueEvent {
+                    token: event.udata as usize,
+                    hangup: event.flags & libc::EV_EOF != 0,
+                    error: event.flags & libc::EV_ERROR != 0,
+                }
+            })
+            .collect())
+    }
+}
+
+impl AsFd for ReadQueue {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+impl ReadQueue {
+    pub(crate) fn arm_timer(&self, nanos: i64, repeating: bool) -> io::Result<()> {
+        let flags = if nanos == 0 {
+            libc::EV_DELETE
+        } else {
+            libc::EV_ADD | libc::EV_ENABLE | if repeating { 0 } else { libc::EV_ONESHOT }
+        };
+        let change = libc::kevent {
+            ident: 1,
+            filter: libc::EVFILT_TIMER,
+            flags,
+            fflags: libc::NOTE_NSECONDS,
+            data: nanos as _,
+            udata: std::ptr::null_mut(),
+        };
+        // SAFETY: the queue is live and the initialized timer change is borrowed
+        // for exactly one kevent call.
+        if unsafe {
+            libc::kevent(
+                self.0.as_raw_fd(),
+                &change,
+                1,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
+            )
+        } < 0
+        {
+            let error = io::Error::last_os_error();
+            if nanos == 0 && error.kind() == io::ErrorKind::NotFound {
+                return Ok(());
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read_timer(&self, nonblocking: bool) -> io::Result<u64> {
+        let timeout = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let mut event = std::mem::MaybeUninit::<libc::kevent>::uninit();
+        // SAFETY: there is one writable event slot, initialized on return count 1.
+        let count = unsafe {
+            libc::kevent(
+                self.0.as_raw_fd(),
+                std::ptr::null(),
+                0,
+                event.as_mut_ptr(),
+                1,
+                if nonblocking {
+                    &timeout
+                } else {
+                    std::ptr::null()
+                },
+            )
+        };
+        if count < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if count == 0 {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        // SAFETY: count 1 initialized the event slot.
+        let event = unsafe { event.assume_init() };
+        if event.filter != libc::EVFILT_TIMER
+            || event.data <= 0
+            || event.flags & libc::EV_ERROR != 0
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(event.data as u64)
+    }
 }

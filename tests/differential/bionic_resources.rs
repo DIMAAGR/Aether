@@ -111,7 +111,7 @@ pub(super) fn publish(pie: &Path) -> Result<(), Box<dyn std::error::Error>> {
     publish_executable(pie, &exe)
 }
 
-fn decode_filesystem(bytes: &str) -> Result<[u8; 120], Box<dyn std::error::Error>> {
+pub(super) fn decode_filesystem(bytes: &str) -> Result<[u8; 120], Box<dyn std::error::Error>> {
     if bytes.len() != 240 || !bytes.is_ascii() {
         return Err("metadados de filesystem inválidos no snapshot Bionic".into());
     }

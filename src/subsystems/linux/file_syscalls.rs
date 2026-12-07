@@ -275,6 +275,28 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     if !files.readable(fd as i32) {
         return Ok(-EBADF);
     }
+    if let Some(timer) = files.timer(fd as i32) {
+        if positional {
+            return Ok(-29);
+        }
+        if len < 8 {
+            return Ok(-22);
+        }
+        if !space.accessible(at as usize, 8, true)? {
+            return Ok(-EFAULT);
+        }
+        drop(files);
+        drop(space);
+        return timer.read(at as usize);
+    }
+    if files.event_counter(fd as i32).is_some() {
+        if positional {
+            return Ok(-29); // ESPIPE
+        }
+        if len < 8 {
+            return Ok(-22);
+        }
+    }
     if len == 0 {
         return Ok(0);
     }

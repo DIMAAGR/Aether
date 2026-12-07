@@ -6,12 +6,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod arch;
 mod binder;
+mod binder_policy;
 mod clock;
 mod descriptors;
 #[cfg(feature = "runner-diagnostics")]
 mod diagnostics;
 mod dispatch;
+mod epoll;
 mod errno;
+mod eventfd;
 mod fd_events;
 mod file_syscalls;
 mod memory;
@@ -21,6 +24,7 @@ mod signals;
 mod sockets;
 mod streams;
 mod threads;
+mod timerfd;
 use descriptors::Descriptors;
 pub use dispatch::syscall;
 pub use threads::run as run_thread;
@@ -124,6 +128,39 @@ pub fn admit_binder_bootstrap_fixture() {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .admit_binder();
+}
+
+#[doc(hidden)]
+pub use crate::subsystems::android::binder::FixturePrincipal as BinderFixturePrincipal;
+
+/// Admite um worker de prova com a identidade escolhida e o avaliador
+/// fornecido pelo compositor confiável. O canal nunca vira descritor convidado.
+#[doc(hidden)]
+pub fn admit_binder_context_fixture(
+    policy: std::os::unix::net::UnixStream,
+    principal: BinderFixturePrincipal,
+) -> std::io::Result<()> {
+    let domain = crate::subsystems::android::binder::Domain::new(policy, principal)?;
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .attach_binder_domain(domain)
+}
+
+/// Installs the manager admission only after its policy authority answers.
+#[doc(hidden)]
+pub fn admit_binder_service_manager_fixture(
+    policy: std::os::unix::net::UnixStream,
+) -> std::io::Result<()> {
+    let domain = crate::subsystems::android::binder::Domain::new(
+        policy,
+        BinderFixturePrincipal::ServiceManager,
+    )?;
+    domain.require_manager_policy()?;
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .attach_binder_domain(domain)
 }
 
 /// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.

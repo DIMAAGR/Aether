@@ -20,7 +20,7 @@ def run(args, logs, name):
         return subprocess.run(args, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=15).returncode
 
 
-def android(logs, probe, digest):
+def android(logs, probe, digest, guest_arg):
     device = ART["Device"]()
     directory = device.shell("mktemp -d /data/local/tmp/aether-uapi.XXXXXXXX").strip()
     if not directory.startswith("/data/local/tmp/aether-uapi.") or not directory.rsplit(".", 1)[1].isalnum():
@@ -31,13 +31,15 @@ def android(logs, probe, digest):
         if device.digests([binary])[binary] != digest:
             raise RuntimeError("Android fixture digest differs from the local ELF")
         device.shell(f"chmod 755 {binary}")
-        return run([*device.adb, "shell", "-T", f"timeout -k 1 10 {binary}"], logs, "probe")
+        return run([*device.adb, "shell", "-T", f"timeout -k 1 10 {binary} {guest_arg}"], logs, "probe")
     finally:
         device.shell(f"rm -rf -- {directory}", check=False)
 
 
-def aether(logs, process_state):
+def aether(logs, process_state, events):
     driver = ART["driver"]()
+    if events:
+        return run([driver, "linux-launch", "binder-events"], logs, "probe")
     if process_state:
         return run([driver, "linux-launch", "binder-process-state"], logs, "probe")
     command = [driver, "linux-launch", "binder-uapi"]
@@ -52,7 +54,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--side", required=True, choices=("android", "aether"))
     parser.add_argument("--logs", type=Path, required=True)
-    parser.add_argument("--process-state", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--process-state", action="store_true")
+    mode.add_argument("--events", action="store_true")
+    mode.add_argument("--context-busy", action="store_true")
     parser.add_argument("--service-manager", action="store_true",
                         help="capture startup of the pinned Service Manager on Aether")
     args = parser.parse_args()
@@ -68,7 +73,17 @@ def main():
     digest = hashlib.sha256(probe.read_bytes()).hexdigest()
     (logs / "probe.sha256").write_text(digest + "\n")
     print(f"ELF sha256={digest}", flush=True)
-    status = android(logs, probe, digest) if args.side == "android" else aether(logs, args.process_state)
+    guest_arg = ""
+    if args.events:
+        guest_arg = "events"
+        oracle = "binder-uapi: eventfd=counter epoll=level-and-close timerfd=one-expiration"
+    if args.context_busy:
+        if args.side != "android":
+            parser.error("--context-busy exercises the Android reference's existing context")
+        guest_arg = "busy"
+        oracle = "binder-uapi: context=busy"
+    status = (android(logs, probe, digest, guest_arg) if args.side == "android"
+              else aether(logs, args.process_state, args.events))
     if status != 0 or oracle not in (logs / "probe.stdout").read_text().splitlines():
         raise RuntimeError(f"unexpected {args.side} result (exit={status}); see {logs}")
     print(f"{args.side}: {oracle}")

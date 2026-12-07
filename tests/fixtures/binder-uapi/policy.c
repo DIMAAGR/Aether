@@ -62,6 +62,44 @@ static ssize_t read_exact(int fd, void *buffer, size_t size) {
     return (ssize_t)offset;
 }
 
+static size_t vector_response(char *tokens[], unsigned char response[25]) {
+    char *end;
+    unsigned long class_id = strtoul(tokens[3], &end, 10);
+    if (*end || class_id == 0 || class_id > UINT16_MAX) return 1;
+    unsigned long requested = strtoul(tokens[4], &end, 16);
+    if (*end || requested > UINT32_MAX) return 1;
+    sepol_security_id_t caller, object;
+    struct sepol_av_decision decision = {0};
+    if (sepol_context_to_sid(tokens[1], strlen(tokens[1]) + 1, &caller) != 0 ||
+        sepol_context_to_sid(tokens[2], strlen(tokens[2]) + 1, &object) != 0 ||
+        sepol_compute_av(caller, object, (sepol_security_class_t)class_id,
+                         (sepol_access_vector_t)requested, &decision) != 0) return 1;
+    uint32_t fields[] = {
+        decision.allowed, decision.decided, decision.auditallow,
+        decision.auditdeny, decision.seqno, 0, // SELinux enforcing, no permissive-domain flag.
+    };
+    fprintf(stderr, "policy av: %s %s %lu requested=%lx allowed=%x\n",
+            tokens[1], tokens[2], class_id, requested, decision.allowed);
+    response[0] = 3;
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+        for (size_t j = 0; j < 4; ++j) {
+            response[1 + 4 * i + j] = (unsigned char)(fields[i] >> (8 * j));
+        }
+    }
+    return 25;
+}
+
+static int write_exact(int fd, const unsigned char *data, size_t size) {
+    size_t offset = 0;
+    while (offset < size) {
+        ssize_t count = write(fd, data + offset, size - offset);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return -1;
+        offset += (size_t)count;
+    }
+    return 0;
+}
+
 static int serve(int fd) {
     // Only the compositor's private socketpair is passed to this process.
     // A length prefix keeps malformed requests from growing without bound.
@@ -75,24 +113,26 @@ static int serve(int fd) {
         if (size == 0 || size >= sizeof(request) ||
             read_exact(fd, request, size) != (ssize_t)size) return 9;
         request[size] = '\0';
-        unsigned char result = 2; // Invalid policy request.
+        unsigned char response[25] = {2}; // Invalid policy request.
+        size_t reply_size = 1;
         if (memchr(request, '\0', size) == NULL) {
-            char *tokens[4] = {0};
-            char *next = request;
-            for (size_t i = 0; i < 4; ++i) {
-                tokens[i] = next;
-                next = strpbrk(next, " ");
-                if (next) *next++ = '\0';
-                if (!tokens[i][0] || (i < 3 && !next)) break;
+            char *tokens[5] = {0};
+            char *cursor = request;
+            size_t count = 0;
+            while (cursor && count < 5) {
+                tokens[count++] = cursor;
+                cursor = strchr(cursor, ' ');
+                if (cursor) *cursor++ = '\0';
+                if (!tokens[count - 1][0]) break;
             }
-            if (tokens[3] && tokens[3][0] && !next) {
+            if (!cursor && count == 5 && strcmp(tokens[0], "av") == 0) {
+                reply_size = vector_response(tokens, response);
+            } else if (!cursor && count == 4) {
                 int outcome = decide(tokens[0], tokens[1], tokens[2], tokens[3]);
-                if (outcome >= 0) result = (unsigned char)outcome;
+                if (outcome >= 0) response[0] = (unsigned char)outcome;
             }
         }
-        ssize_t sent;
-        do { sent = write(fd, &result, sizeof(result)); } while (sent < 0 && errno == EINTR);
-        if (sent != sizeof(result)) return 10;
+        if (write_exact(fd, response, reply_size) != 0) return 10;
     }
 }
 
