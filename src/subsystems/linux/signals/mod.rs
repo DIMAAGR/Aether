@@ -1,42 +1,14 @@
 //! Sinais e contexto do convidado Linux AArch64.
 mod alt_stack;
-use super::{Pending, SPACE, errno::EFAULT};
 use crate::platforms::memory::copy;
+use crate::subsystems::linux::{Pending, SPACE, errno::EFAULT};
 pub(super) use alt_stack::{detach, sigaltstack};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
-const SA_SIGINFO: u64 = 4;
-const SA_UNSUPPORTED: u64 = 0x400;
-const SA_EXPOSE_TAGBITS: u64 = 0x800;
-const SA_ONSTACK: u64 = 0x08000000;
-const SA_RESTART: u64 = 0x10000000;
-const UNCATCHABLE: u64 = (1 << 8) | (1 << 18);
-
-#[derive(Clone, Copy, Default)]
-struct Action {
-    handler: u64,
-    flags: u64,
-    mask: u64,
-}
-
-struct ActionSlot {
-    handler: AtomicU64,
-    flags: AtomicU64,
-    mask: AtomicU64,
-}
-static ACTIONS: [ActionSlot; 64] = [const {
-    ActionSlot {
-        handler: AtomicU64::new(0),
-        flags: AtomicU64::new(0),
-        mask: AtomicU64::new(0),
-    }
-}; 64];
-static SIGNAL_WORKER: AtomicBool = AtomicBool::new(false);
-const MAX_CODE_RANGES: usize = 128;
-static EXECUTABLE: [(AtomicUsize, AtomicUsize); MAX_CODE_RANGES] =
-    [const { (AtomicUsize::new(0), AtomicUsize::new(0)) }; MAX_CODE_RANGES];
-
+mod actions;
+use actions::{ACTIONS, SA_ONSTACK, UNCATCHABLE, host_signal};
+pub(super) use actions::{sigaction, sigtimedwait, tgkill};
 thread_local! {
     static MASK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -51,76 +23,6 @@ pub(super) fn initialize_inherited_mask(mask: u64) {
     MASK.set(mask);
 }
 
-pub(super) fn worker() {
-    SIGNAL_WORKER.store(true, Relaxed);
-    MASK.set(0);
-}
-
-pub(super) fn add_code(range: Range<usize>) -> Result<(), Pending> {
-    if !SIGNAL_WORKER.load(Relaxed) {
-        return Ok(());
-    }
-    for (start, end) in &EXECUTABLE {
-        if start.load(Relaxed) == 0 {
-            end.store(range.end, Relaxed);
-            start.store(range.start, std::sync::atomic::Ordering::Release);
-            return Ok(());
-        }
-    }
-    Err(Pending("limite de janelas executáveis para sinais"))
-}
-
-pub(super) fn remove_code(range: &Range<usize>) {
-    for (start, end) in &EXECUTABLE {
-        if start.load(Relaxed) < range.end && end.load(Relaxed) > range.start {
-            start.store(0, std::sync::atomic::Ordering::Release);
-        }
-    }
-}
-
-fn code_range(pc: usize) -> Option<Range<usize>> {
-    EXECUTABLE.iter().find_map(|(start, end)| {
-        let start = start.load(std::sync::atomic::Ordering::Acquire);
-        let end = end.load(Relaxed);
-        (start != 0 && (start..end).contains(&pc)).then_some(start..end)
-    })
-}
-
-fn host_signal(n: usize) -> Option<i32> {
-    Some(match n {
-        1 => libc::SIGHUP,
-        2 => libc::SIGINT,
-        3 => libc::SIGQUIT,
-        4 => libc::SIGILL,
-        5 => libc::SIGTRAP,
-        6 => libc::SIGABRT,
-        7 => libc::SIGBUS,
-        8 => libc::SIGFPE,
-        9 => libc::SIGKILL,
-        10 => libc::SIGUSR1,
-        11 => libc::SIGSEGV,
-        12 => libc::SIGUSR2,
-        13 => libc::SIGPIPE,
-        14 => libc::SIGALRM,
-        15 => libc::SIGTERM,
-        17 => libc::SIGCHLD,
-        18 => libc::SIGCONT,
-        19 => libc::SIGSTOP,
-        20 => libc::SIGTSTP,
-        21 => libc::SIGTTIN,
-        22 => libc::SIGTTOU,
-        23 => libc::SIGURG,
-        24 => libc::SIGXCPU,
-        25 => libc::SIGXFSZ,
-        26 => libc::SIGVTALRM,
-        27 => libc::SIGPROF,
-        28 => libc::SIGWINCH,
-        29 => libc::SIGIO,
-        31 => libc::SIGSYS,
-        _ => return None,
-    })
-}
-
 fn host_mask(mask: u64) -> libc::sigset_t {
     (1..=31)
         .filter(|n| mask & (1 << (n - 1)) != 0)
@@ -132,151 +34,6 @@ fn guest_mask(mask: libc::sigset_t) -> u64 {
     (1..=31)
         .filter(|n| host_signal(*n).is_some_and(|s| mask & (1 << (s - 1)) != 0))
         .fold(0, |bits, n| bits | (1 << (n - 1)))
-}
-
-impl ActionSlot {
-    fn load(&self) -> Action {
-        Action {
-            handler: self.handler.load(std::sync::atomic::Ordering::Acquire),
-            flags: self.flags.load(Relaxed),
-            mask: self.mask.load(Relaxed),
-        }
-    }
-
-    fn store(&self, action: Action) {
-        self.flags.store(action.flags, Relaxed);
-        self.mask.store(action.mask, Relaxed);
-        self.handler
-            .store(action.handler, std::sync::atomic::Ordering::Release);
-    }
-}
-
-pub(super) fn sigaction(args: [u64; 6]) -> Result<i64, Pending> {
-    let [signal, new, old, size, ..] = args;
-    if size != 8 || signal == 0 || signal > 64 || (new != 0 && matches!(signal, 9 | 19)) {
-        return Ok(-22);
-    }
-    if !SIGNAL_WORKER.load(Relaxed) {
-        return Err(Pending("sigaction exige worker descartável"));
-    }
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut data = [0; 32];
-    let slot = &ACTIONS[signal as usize - 1];
-    let previous = slot.load();
-    if old != 0 && !space.accessible(old as usize, data.len(), true)? {
-        return Ok(-EFAULT);
-    }
-    if new != 0 {
-        if !space.accessible(new as usize, data.len(), false)?
-            || !copy::read(new as usize, &mut data)
-        {
-            return Ok(-EFAULT);
-        }
-        let action = Action {
-            handler: u64::from_le_bytes(data[0..8].try_into().unwrap()),
-            // Linux usa o bit na consulta de suporte e o limpa no readback.
-            flags: u64::from_le_bytes(data[8..16].try_into().unwrap()) & !SA_UNSUPPORTED,
-            mask: u64::from_le_bytes(data[24..32].try_into().unwrap()) & !UNCATCHABLE,
-        };
-        if action.flags & !(SA_SIGINFO | SA_EXPOSE_TAGBITS | SA_ONSTACK | SA_RESTART) != 0
-            || data[16..24] != [0; 8]
-        {
-            return Err(Pending("sigaction: flags ou restorer fora do perfil"));
-        }
-        if action.handler > 1
-            && (action.handler % 4 != 0 || code_range(action.handler as usize).is_none())
-        {
-            return Err(Pending("sigaction: handler fora do código publicado"));
-        }
-        slot.store(action);
-        if let Some(host) = host_signal(signal as usize) {
-            let handler = if action.handler < 2 {
-                action.handler as usize
-            } else {
-                let trampoline: crate::platforms::signals::Handler = deliver;
-                trampoline as usize
-            };
-            if crate::platforms::signals::action(
-                host,
-                handler,
-                host_mask(action.mask),
-                action.flags & SA_ONSTACK != 0,
-                action.flags & SA_RESTART != 0,
-            )
-            .is_err()
-            {
-                slot.store(previous);
-                return Err(Pending("Darwin recusou sigaction"));
-            }
-        }
-    }
-    if old != 0 {
-        data.fill(0);
-        data[0..8].copy_from_slice(&previous.handler.to_le_bytes());
-        data[8..16].copy_from_slice(&previous.flags.to_le_bytes());
-        data[24..32].copy_from_slice(&previous.mask.to_le_bytes());
-        // SAFETY: a faixa permanece autorizada pelo lock.
-        if !unsafe { copy::write(old as usize, &data) } {
-            return Ok(-EFAULT);
-        }
-    }
-    Ok(0)
-}
-
-pub(super) fn tgkill(args: [u64; 6]) -> Result<i64, Pending> {
-    let [tgid, tid, signal, ..] = args;
-    let (tgid, tid) = (tgid as i32, tid as i32);
-    if tgid <= 0 || tid <= 0 || signal > 64 {
-        return Ok(-22);
-    }
-    if tgid != crate::platforms::process::pid() {
-        return Ok(-3);
-    }
-    let host = if signal == 0 {
-        0
-    } else {
-        host_signal(signal as usize).ok_or(Pending("tgkill: sinal sem equivalente Darwin"))?
-    };
-    super::threads::signal(tid, host)
-}
-
-pub(super) fn sigtimedwait(args: [u64; 6]) -> Result<i64, Pending> {
-    let [set, info, timeout, size, ..] = args;
-    if size != 8 {
-        return Ok(-22);
-    }
-    if info != 0 || timeout != 0 {
-        return Err(Pending("sigtimedwait com siginfo ou prazo fora do perfil"));
-    }
-    let mut data = [0; 8];
-    {
-        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-        if !space.accessible(set as usize, data.len(), false)?
-            || !copy::read(set as usize, &mut data)
-        {
-            return Ok(-EFAULT);
-        }
-    }
-    let requested = u64::from_le_bytes(data);
-    let translated = host_mask(requested);
-    // O convidado pode manter sinais sem equivalente Darwin bloqueados. O
-    // perfil não oferece um emissor para eles.
-    if translated == 0 || MASK.get() & requested != requested {
-        if super::trace_enabled() {
-            eprintln!(
-                "linux: sigtimedwait conjunto={requested:#x} máscara={:#x}",
-                MASK.get()
-            );
-        }
-        return Err(Pending(
-            "sigtimedwait exige sinais bloqueados e representáveis no convidado",
-        ));
-    }
-    let got = crate::platforms::signals::wait(translated)
-        .map_err(|_| Pending("Darwin recusou a espera por sinal"))?;
-    (1..=31)
-        .find(|n| host_signal(*n as usize) == Some(got))
-        .ok_or(Pending("sinal recebido sem número Linux"))
 }
 
 pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {
@@ -321,6 +78,46 @@ pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {
         }
     }
     Ok(if valid_out { 0 } else { -EFAULT })
+}
+
+static SIGNAL_WORKER: AtomicBool = AtomicBool::new(false);
+const MAX_CODE_RANGES: usize = 128;
+static EXECUTABLE: [(AtomicUsize, AtomicUsize); MAX_CODE_RANGES] =
+    [const { (AtomicUsize::new(0), AtomicUsize::new(0)) }; MAX_CODE_RANGES];
+
+pub(super) fn worker() {
+    SIGNAL_WORKER.store(true, Relaxed);
+    MASK.set(0);
+}
+
+pub(super) fn add_code(range: Range<usize>) -> Result<(), Pending> {
+    if !SIGNAL_WORKER.load(Relaxed) {
+        return Ok(());
+    }
+    for (start, end) in &EXECUTABLE {
+        if start.load(Relaxed) == 0 {
+            end.store(range.end, Relaxed);
+            start.store(range.start, std::sync::atomic::Ordering::Release);
+            return Ok(());
+        }
+    }
+    Err(Pending("limite de janelas executáveis para sinais"))
+}
+
+pub(super) fn remove_code(range: &Range<usize>) {
+    for (start, end) in &EXECUTABLE {
+        if start.load(Relaxed) < range.end && end.load(Relaxed) > range.start {
+            start.store(0, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+fn code_range(pc: usize) -> Option<Range<usize>> {
+    EXECUTABLE.iter().find_map(|(start, end)| {
+        let start = start.load(std::sync::atomic::Ordering::Acquire);
+        let end = end.load(Relaxed);
+        (start != 0 && (start..end).contains(&pc)).then_some(start..end)
+    })
 }
 
 #[repr(C, align(16))]
