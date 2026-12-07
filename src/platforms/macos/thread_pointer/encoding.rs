@@ -52,7 +52,7 @@ pub(super) const SP: u32 = 31;
 pub(super) const ZR: u32 = 31;
 pub(super) const LR: u32 = 30;
 
-pub(super) fn branch(from: usize, to: usize) -> io::Result<u32> {
+pub(crate) fn branch(from: usize, to: usize) -> io::Result<u32> {
     let delta = (to as i128) - (from as i128);
     if delta % 4 != 0 || !(-(1 << 27)..(1 << 27)).contains(&delta) {
         return Err(io::Error::other("destino de B fora do alcance"));

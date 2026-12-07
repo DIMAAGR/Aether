@@ -36,7 +36,7 @@ impl Reservation {
         Self::with_hint(len, 0)
     }
 
-    pub(in crate::platforms::macos) fn with_hint(len: usize, hint: usize) -> io::Result<Self> {
+    pub(crate) fn with_hint(len: usize, hint: usize) -> io::Result<Self> {
         let page = page_size();
         if len == 0 || len % page != 0 {
             return Err(io::Error::new(

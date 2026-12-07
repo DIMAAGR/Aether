@@ -1,4 +1,4 @@
-use super::{HOT, Strategy, WINDOW, adapt, in_session, sha256_hex};
+use super::{HOT, Strategy, WINDOW, adapt_image, in_session, sha256_hex};
 use std::io;
 
 /// Janela própria publicada em RX com a estratégia pedida.
@@ -14,7 +14,7 @@ impl Window {
             return Err(io::Error::other("janela ARM64 desconhecida"));
         }
         let page = page_size();
-        let adapted = adapt(&identity, strategy, bytes, page)?;
+        let adapted = adapt_image(bytes, 0..bytes.len(), page, None, strategy)?;
         let mut memory = Reservation::new(2 * page)?;
         memory.load(0..page, 0, &adapted.file, Protection::ReadExecute)?;
         memory.load(

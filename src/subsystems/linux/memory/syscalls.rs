@@ -1,7 +1,7 @@
 use super::mapping::{Backing, FileMapping, FileView};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at};
-use crate::platforms::thread_pointer::publish_fixed_code;
+use crate::subsystems::linux::arch::aarch64_darwin::publish_fixed_code;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 use std::{ops::Range, os::fd::AsFd, sync::Arc};
 

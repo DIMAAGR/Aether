@@ -7,8 +7,8 @@ use super::encoding::{
 };
 use std::io;
 
-pub(super) const MRS: u32 = 0xd53bd040;
-pub(super) const MSR: u32 = 0xd51bd040;
+pub(crate) const MRS: u32 = 0xd53bd040;
+pub(crate) const MSR: u32 = 0xd51bd040;
 
 unsafe extern "C" {
     fn aether_guest_tp_descriptor() -> *const usize;

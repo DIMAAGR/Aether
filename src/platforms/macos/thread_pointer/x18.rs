@@ -25,17 +25,7 @@ pub(crate) fn write(value: u64) {
     VALUE.set(value);
 }
 
-pub(super) const LINKER_X18: &[(usize, u32)] = &[(0x9fe54, 0xaa1303f2), (0xf0bb4, 0xa9094c12)];
-pub(super) const LIBC_X18: &[(usize, u32)] = &[
-    (0x6b970, 0xaa1303f2),
-    (0x8113c, 0x92403643),
-    (0x81444, 0x9272c652),
-    (0x81448, 0xaa120072),
-    (0xcaf08, 0xa9494c12),
-    (0xcafa0, 0xa9094c12),
-];
-
-pub(super) fn patch(
+pub(crate) fn patch(
     original: &[u8],
     code: &mut Adapted,
     tail: usize,

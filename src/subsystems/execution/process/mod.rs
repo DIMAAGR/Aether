@@ -24,7 +24,7 @@ pub const BIONIC_INTERP: &str = "/system/bin/linker64";
 /// Intervalo do RELRO no arquivo da revisão auditada do ART.
 #[doc(hidden)]
 pub fn art_file_relro(sha256: &str) -> Option<std::ops::Range<u64>> {
-    crate::platforms::thread_pointer::art_relro(sha256)
+    crate::subsystems::linux::arch::aarch64_darwin::art_relro(sha256)
 }
 
 /// Mede apenas as imagens próprias da prova e o bootstrap upstream identificado.
@@ -193,7 +193,8 @@ unsafe fn probe_impl(
     if interp.interpreter.is_some() || !matches!(name, PROBE_INTERP | BIONIC_INTERP) {
         return Err("intérprete fora da prova".into());
     }
-    let is_art = identity.as_deref() == Some(crate::platforms::thread_pointer::DALVIKVM);
+    let is_art =
+        identity.as_deref() == Some(crate::subsystems::linux::arch::aarch64_darwin::DALVIKVM);
     let app = if is_art {
         let tail = main
             .segments
@@ -201,7 +202,7 @@ unsafe fn probe_impl(
             .expect("PT_LOAD admitido")
             .page_range()
             .1 as usize;
-        let code = crate::platforms::thread_pointer::prepare_dalvikvm(bytes, tail)?;
+        let code = crate::subsystems::linux::arch::aarch64_darwin::prepare_dalvikvm(bytes, tail)?;
         writeln!(
             out,
             "processo: {} acessos TLS de dalvikvm64 adaptados na carga",
@@ -223,12 +224,16 @@ unsafe fn probe_impl(
             .page_range()
             .1 as usize;
         let mut code = if let Profile::LinuxWorker { tls, .. } = profile {
-            crate::platforms::thread_pointer::prepare_with(tls, interp.bytes, tail)?
+            crate::subsystems::linux::arch::aarch64_darwin::prepare_with(tls, interp.bytes, tail)?
         } else {
-            crate::platforms::thread_pointer::prepare(interp.bytes, tail)?
+            crate::subsystems::linux::arch::aarch64_darwin::prepare(interp.bytes, tail)?
         };
         if matches!(profile, Profile::LinuxWorker { .. }) {
-            crate::platforms::thread_pointer::add_linux_gates(interp.bytes, &mut code, tail)?;
+            crate::subsystems::linux::arch::aarch64_darwin::add_linux_gates(
+                interp.bytes,
+                &mut code,
+                tail,
+            )?;
         }
         writeln!(
             out,

@@ -264,13 +264,6 @@ fn concurrent_threads_read_only_their_own_cell() {
 }
 
 #[test]
-fn refuses_unknown_images_and_unreachable_stubs() {
-    assert!(prepare(&MRS.to_le_bytes(), 16384).is_err());
-    assert!(branch(0, 1 << 27).is_err());
-    assert!(branch(0, 3).is_err());
-}
-
-#[test]
 fn production_strategy_rewrites_mrs_xzr_without_a_stub() {
     let plan = Plan::resolve(Strategy::PRODUCTION).unwrap();
     let code = [MRS | 31, NOP].map(u32::to_le_bytes).concat();

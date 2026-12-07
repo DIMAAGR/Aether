@@ -61,7 +61,11 @@ pub fn measure_load(strategy: Option<Strategy>, linker: &[u8]) -> io::Result<Loa
                 .ok_or_else(|| io::Error::other("linker sem PT_LOAD"))?
                 .page_range()
                 .1 as usize;
-            let code = thread_pointer::prepare_with(strategy, image.bytes, tail)?;
+            let code = crate::subsystems::linux::arch::aarch64_darwin::prepare_with(
+                strategy,
+                image.bytes,
+                tail,
+            )?;
             let loaded =
                 LoadedImage::map_segments_with_code(&image.segments, &code.file, &code.stubs)
                     .map_err(io::Error::other)?;
