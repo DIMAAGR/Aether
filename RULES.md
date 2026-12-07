@@ -4,7 +4,7 @@ O Aether usa um pacote Cargo com biblioteca e CLI. Escolha o destino de cada imp
 
 ## Pontos de entrada
 
-`src/main.rs` entra na CLI. Os módulos em `src/cli` interpretam argumentos, acionam a biblioteca e convertem resultados em saída e status. O modo interno do executável entra no fluxo do runner. Daemon, launcher ou outro binário ganham entrada própria quando houver uma necessidade de execução ou distribuição.
+`src/main.rs` entra na CLI. Os módulos em `src/interfaces/cli` interpretam argumentos, acionam a biblioteca e convertem resultados em saída e status. O modo interno do executável entra no fluxo do runner. Daemon, launcher ou outro binário ganham entrada própria quando houver uma necessidade de execução ou distribuição.
 
 ## Core
 

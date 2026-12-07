@@ -2,6 +2,8 @@
 
 **Base de decisão — `main` em `577c10cd18510dde23d3d1bd210734626765726c`, 6 dez. 2026.** A composição do probe e a supervisão já têm dono em `core/app`. As duas fronteiras que mais limitam a evolução são o contrato binário entre as pontes ARM64 e Linux e o ciclo de vida das páginas que Linux pode observar e proteger. A primeira já funciona com ligação direta. A segunda usa o término do worker como parte do contrato. Criar um serviço central para qualquer delas mudaria o custo ou a responsabilidade antes de resolver o problema identificado. [Proposta](architecture-proposal.md) · [Migração](architecture-migration.md)
 
+As localizações e conclusões referem-se à revisão de origem. Links relativos de módulos movidos acompanham o caminho atual do mesmo fonte. A direção adotada depois da auditoria está no [ADR 017](../decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore).
+
 ## Base, método e alcance
 
 A inspeção começou na branch experimental limpa em `04c3bc0`. A pedido do mantenedor, a base final é `main`, alinhada à referência local `origin/main`. Os commits têm a **mesma árvore** `b64a8b4130bdd0761100793aebb6c6ae38b89053`. Por isso as linhas, símbolos, fixtures e configuração de compilação abaixo são os mesmos. A unidade de análise é cada um dos 79 arquivos rastreados sob `src/` (72 Rust, seis Assembly e uma tabela). A leitura cruzou corpos de funções, pontos de chamada, condições de compilação, símbolos de link, oráculos e consumidores em outros crates de teste. O inventário ao fim inclui também o código sob `cfg(test)`. As medições de desempenho citadas são históricas. [Taxonomia](../../RULES.md) · [QGK, incluindo o diagnóstico histórico de M00](../architecture/qgk.md) · [Arquitetura](../architecture/arquitetura.md)
@@ -66,7 +68,7 @@ O prefixo `_` pertence à grafia Mach-O do símbolo C. Cada definição Rust usa
 
 ## Contratos que orientam a decisão
 
-- **Erros.** `ElfError`, `ApkError`, `LoadError`, `RunnerError` e `ProbeError` conservam o contexto até a classificação da CLI. `FailureClass` é uma projeção pequena. `Ok(-errno)` representa resultado que o convidado pode consumir. `Err(Pending)` interrompe um caminho fora do contrato. Em memória, `host(io::Error)` registra a causa no stderr, mas entrega um `Pending` estático; o chamador perde o erro estruturado. `abort` indica invariante irrecuperável em caminhos de VM. Uma mudança nessa política exige tarefa comportamental e comparação dos status e diagnósticos. [Linux](../../src/subsystems/linux/memory.rs#L153) · [Runner](../../src/subsystems/execution/runner.rs#L23) · [CLI](../../src/cli/exit.rs#L8)
+- **Erros.** `ElfError`, `ApkError`, `LoadError`, `RunnerError` e `ProbeError` conservam o contexto até a classificação da CLI. `FailureClass` é uma projeção pequena. `Ok(-errno)` representa resultado que o convidado pode consumir. `Err(Pending)` interrompe um caminho fora do contrato. Em memória, `host(io::Error)` registra a causa no stderr, mas entrega um `Pending` estático; o chamador perde o erro estruturado. `abort` indica invariante irrecuperável em caminhos de VM. Uma mudança nessa política exige tarefa comportamental e comparação dos status e diagnósticos. [Linux](../../src/subsystems/linux/memory.rs#L153) · [Runner](../../src/subsystems/execution/runner.rs#L23) · [CLI](../../src/interfaces/cli/exit.rs#L8)
 - **Constantes.** KiB/MiB são unidades globais. A página ELF de 16 KiB governa admissão; a página Linux governa syscalls e auxv; alinhamento de biblioteca no APK governa offsets ZIP; `page_size()` consulta o host. Podem coincidir em valor e divergir em evolução. Tags ELF, precedência de flags Linux, índices auxv, IDs de recursos AXML, opcodes, offsets dos frames, sabores Mach e a marca JIT pertencem ao contrato que os interpreta. Nomear números de syscall e offsets repetidos no dono melhora revisão; a lista de constantes por arquivo está no inventário. [ELF](../../src/subsystems/execution/elf/mod.rs#L29) · [Linux](../../src/subsystems/linux/memory.rs#L23) · [APK](../../src/subsystems/android/package/mod.rs#L35) · [Host](../../src/platform/macos/memory/mod.rs#L129)
 - **Custos.** O dispatcher usa `match`, mas `read` segura `SPACE` e `FILES` durante a materialização do ProcFS e a cópia; `streams::write` libera os guards antes da escrita no host. `residency` ordena faixas e aloca buffer por snapshot. Há custos observáveis no código e uma hipótese de contenção, ainda sem atribuição temporal. O ELF já resolve e liga antes da chamada. Uma consulta central, contador de referência ou lock por acesso TLS contraria a estratégia medida na AET-090. [Leitura](../../src/subsystems/linux/mod.rs#L509) · [Streams](../../src/subsystems/linux/streams.rs#L11) · [TLS](../../tasks/090-otimizacao-tls.md#resultados)
 - **Cobertura e limites.** O ART interpretado de heap alto, as referências comprimidas, as barreiras, o GC móvel e a recuperação de objetos grandes têm seu código e evidências no componente ART, nos patches 0001…0004, na receita e nas provas DEX. O Rust fornece carregamento, recursos e observação necessários. AET-091 cobre x18 lógico em sítios auditados e a recusa da sequência SCS fora do perfil. AET-092/093 tratam dos mecanismos de publicação e dos limites de segurança. AET-103 mede publicação sintética, inclusive sob AVD/HVF. [ART](../../tasks/023-dex-interpretado.md) · [Heap](../engineering/baseline-heap-art.md) · [x18](../../tasks/091-x18-e-shadow-call-stack.md) · [Publicação](../../tasks/103-publicacao-codigo-arm64.md)
@@ -90,19 +92,19 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 
 | Arquivo | Responsabilidade, posse e caminho de execução | Cobertura relacionada |
 | --- | --- | --- |
-| [cli/args.rs](../../src/cli/args.rs) | Converte argumentos, timeout e alvo nos valores de Request. Aplica o limite de aridade da ABI e rejeita uso inválido antes de criar o filho. | CLI, probe, supervisor e comparador |
-| [cli/call.rs](../../src/cli/call.rs) | Transforma Request na invocação do executável e interpreta Termination no pai. No filho, trava stdout e encaminha a Invocation ao runner/probe. A saída parcial cruza um pipe. | CLI, probe, supervisor e comparador |
-| [cli/doctor.rs](../../src/cli/doctor.rs) | Traduz Check/State e ApkError em mensagens e status, inclusive indeterminado. O diagnóstico pode terminar em 7 após inspeção válida. | inspect, doctor, probe e fixtures APK/DEX |
-| [cli/exit.rs](../../src/cli/exit.rs) | Projeta FailureClass e eventos do supervisor para os números públicos da CLI. Constantes locais e classificação exaustiva, sem recurso vivo. | CLI, probe, supervisor e comparador |
-| [cli/inspect.rs](../../src/cli/inspect.rs) | Obtém Inventory pela API de pacote e converte as informações em texto. Custo de formatação apenas no comando de inspeção. | inspect, doctor, probe e fixtures APK/DEX |
-| [cli/mod.rs](../../src/cli/mod.rs) | Seleciona comandos e modo interno, ajuda e versão. Possui o vetor de argumentos do processo. Códigos e textos são consumidos pelo harness. | CLI, probe, supervisor e comparador |
+| [cli/args.rs](../../src/interfaces/cli/args.rs) | Converte argumentos, timeout e alvo nos valores de Request. Aplica o limite de aridade da ABI e rejeita uso inválido antes de criar o filho. | CLI, probe, supervisor e comparador |
+| [cli/call.rs](../../src/interfaces/cli/call.rs) | Transforma Request na invocação do executável e interpreta Termination no pai. No filho, trava stdout e encaminha a Invocation ao runner/probe. A saída parcial cruza um pipe. | CLI, probe, supervisor e comparador |
+| [cli/doctor.rs](../../src/interfaces/cli/doctor.rs) | Traduz Check/State e ApkError em mensagens e status, inclusive indeterminado. O diagnóstico pode terminar em 7 após inspeção válida. | inspect, doctor, probe e fixtures APK/DEX |
+| [cli/exit.rs](../../src/interfaces/cli/exit.rs) | Projeta FailureClass e eventos do supervisor para os números públicos da CLI. Constantes locais e classificação exaustiva, sem recurso vivo. | CLI, probe, supervisor e comparador |
+| [cli/inspect.rs](../../src/interfaces/cli/inspect.rs) | Obtém Inventory pela API de pacote e converte as informações em texto. Custo de formatação apenas no comando de inspeção. | inspect, doctor, probe e fixtures APK/DEX |
+| [cli/mod.rs](../../src/interfaces/cli/mod.rs) | Seleciona comandos e modo interno, ajuda e versão. Possui o vetor de argumentos do processo. Códigos e textos são consumidos pelo harness. | CLI, probe, supervisor e comparador |
 | [lib.rs](../../src/lib.rs) | Aplica a restrição de alvo na compilação e constrói os caminhos públicos de app, execução, Android e Linux. A visibilidade no arquivo de origem pode ser mais ampla que a API atingível. | compilação da biblioteca, CLI e driver diferencial |
 | [main.rs](../../src/main.rs) | Entra por cli::run e devolve ExitCode. O executável seleciona o papel de pai ou filho nos argumentos. Sem estado próprio. | CLI, probe, supervisor e comparador |
 
 <details>
 <summary>Declarações, dependências e fronteiras por arquivo</summary>
 
-**[cli/args.rs](../../src/cli/args.rs)**
+**[cli/args.rs](../../src/interfaces/cli/args.rs)**
 
 - **Tipos** `~Target` L11, `~Request` L18.
 - **Campos com visibilidade declarada** `~timeout` L19, `~library` L20, `~target` L21.
@@ -110,28 +112,28 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 - **Constantes** `DEFAULT_TIMEOUT` L8.
 - **Imports e reexports** `std::path::PathBuf`, `std::time::Duration`, `aether::execution::abi::MAX_ARGS`.
 
-**[cli/call.rs](../../src/cli/call.rs)**
+**[cli/call.rs](../../src/interfaces/cli/call.rs)**
 
 - **Funções, métodos e declarações importadas** `~supervise` L15, `~run_as_runner` L81.
 - **Imports e reexports** `std::path::Path`, `aether::execution::abi::Invocation`, `aether::probe`, `aether::runner`, `aether::supervisor::{self, Termination}`, `super::RUNNER_MODE`, `super::args::{Request, Target}`, `super::exit`.
 
-**[cli/doctor.rs](../../src/cli/doctor.rs)**
+**[cli/doctor.rs](../../src/interfaces/cli/doctor.rs)**
 
 - **Funções, métodos e declarações importadas** `label` L10, `~run` L18.
 - **Imports e reexports** `std::path::Path`, `aether::android::package::ErrorKind`, `aether::doctor::{self, State}`, `super::exit`.
 
-**[cli/exit.rs](../../src/cli/exit.rs)**
+**[cli/exit.rs](../../src/interfaces/cli/exit.rs)**
 
 - **Funções, métodos e declarações importadas** `~for_failure` L16.
 - **Constantes** `~OK` L8, `~USAGE` L9, `~REJECTED` L10, `~HOST` L11, `~CHILD_FAILED` L12, `~TIMEOUT` L13, `~INDETERMINATE` L14.
 - **Imports e reexports** `aether::FailureClass`.
 
-**[cli/inspect.rs](../../src/cli/inspect.rs)**
+**[cli/inspect.rs](../../src/interfaces/cli/inspect.rs)**
 
 - **Funções, métodos e declarações importadas** `~run` L9, `render` L22.
 - **Imports e reexports** `std::path::Path`, `aether::android::package::{self, Inventory, LIBRARY_ALIGNMENT}`, `super::exit`.
 
-**[cli/mod.rs](../../src/cli/mod.rs)**
+**[cli/mod.rs](../../src/interfaces/cli/mod.rs)**
 
 - **Módulos** `args` L5, `call` L6, `doctor` L7, `exit` L8, `inspect` L9.
 - **Funções, métodos e declarações importadas** `~run` L40, `usage_error` L74.

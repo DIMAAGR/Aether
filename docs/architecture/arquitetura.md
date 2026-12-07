@@ -28,7 +28,7 @@ Estrutura da primeira prova:
 Cargo.toml
 src/
   main.rs                   # entrada do executável
-  cli/                      # argumentos, comandos, códigos de saída, apresentação e modo interno
+  interfaces/cli/           # argumentos, comandos, códigos de saída, apresentação e modo interno
   lib.rs                    # superfície da biblioteca
   core/
     app/                    # supervisão do filho e composição do Native Probe (ELF ou APK)

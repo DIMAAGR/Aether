@@ -2,6 +2,8 @@
 
 Esta revisão cobre a primeira prova no macOS ARM64. A CLI, o modo interno `__runner` e os caminhos públicos existentes da biblioteca continuam disponíveis.
 
+Os nomes de diretórios abaixo documentam a revisão da primeira prova. A CLI atual fica em [interfaces/cli](../../src/interfaces/cli/mod.rs).
+
 ## Organização antes e depois
 
 | Antes | Agora | Motivo |

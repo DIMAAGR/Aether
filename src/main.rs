@@ -2,8 +2,8 @@
 
 use std::process::ExitCode;
 
-mod cli;
+mod interfaces;
 
 fn main() -> ExitCode {
-    cli::run()
+    interfaces::cli::run()
 }

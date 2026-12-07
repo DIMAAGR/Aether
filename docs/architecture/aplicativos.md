@@ -65,7 +65,7 @@ O app Android nunca é recompilado como app do host. O `.app` só integra e inic
 | Composição | Fluxos de instalar, atualizar, executar, parar, remover, exportar e importar. Política por modo e decisão de autorização | `core/app` |
 | Plataforma | Tipos de arquivo, eventos de abertura, launchers, bookmarks, troca atômica de diretórios, travas, janela do instalador | `platform/macos`, e depois `platform/windows` |
 | Ferramentas genéricas | Codecs (ZIP, JSON), somas e hashes | `shared` |
-| Pontos de entrada | CLI, Aether.app (GUI e receptor de eventos) e endpoint de ferramentas Android | `src/cli` e novos pontos de entrada conforme as tarefas |
+| Pontos de entrada | CLI, Aether.app (GUI e receptor de eventos) e endpoint de ferramentas Android | `src/interfaces/cli` e novos pontos de entrada conforme as tarefas |
 
 Nenhum subsistema novo é criado antes de uma tarefa precisar dele ([RULES](../../RULES.md#subsistemas-e-plataforma)). Os cinco grupos do core são preservados.
 

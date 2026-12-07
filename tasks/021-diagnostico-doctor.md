@@ -15,7 +15,7 @@ Evoluir os diagnósticos da CLI para um fluxo de inspeção como aether doctor.
 
 ## Resultado
 
-`aether doctor <app.apk>` confere a página Darwin, a estrutura do APK, o cabeçalho e Adler-32 dos DEX e a ABI e os program headers do ELF em `lib/arm64-v8a`. O diagnóstico usa o mesmo orçamento de leitura do inventário e o validador ELF existente. O SHA-256 identifica o APK analisado. Assinatura criptográfica, resolução dinâmica, execução DEX e demais comportamentos do runtime ficam indeterminados nessa inspeção. [Composição](../src/core/app/doctor.rs) · [CLI](../src/cli/doctor.rs)
+`aether doctor <app.apk>` confere a página Darwin, a estrutura do APK, o cabeçalho e Adler-32 dos DEX e a ABI e os program headers do ELF em `lib/arm64-v8a`. O diagnóstico usa o mesmo orçamento de leitura do inventário e o validador ELF existente. O SHA-256 identifica o APK analisado. Assinatura criptográfica, resolução dinâmica, execução DEX e demais comportamentos do runtime ficam indeterminados nessa inspeção. [Composição](../src/core/app/doctor.rs) · [CLI](../src/interfaces/cli/doctor.rs)
 
 | Condição | Exemplo |
 | --- | --- |

@@ -37,7 +37,7 @@ Códigos de saída:
   6  processo filho encerrado por timeout
   7  compatibilidade indeterminada (doctor)";
 
-pub(super) fn run() -> ExitCode {
+pub(crate) fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some(RUNNER_MODE) => call::run_as_runner(&args[1..]),
