@@ -1,6 +1,10 @@
-use crate::platforms::{memory::copy, process};
+use crate::platforms::{
+    memory::copy,
+    process,
+    wait_address::{self, WaitError},
+};
 use crate::subsystems::linux::errno::EFAULT;
-use crate::subsystems::linux::{Pending, SPACE};
+use crate::subsystems::linux::{AddressSpace, Pending, SPACE};
 use std::{
     collections::VecDeque,
     sync::{
@@ -105,6 +109,38 @@ pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending
     };
     if at % 4 != 0 {
         return Ok(-22);
+    }
+    if matches!(op, 0 | 1) && space.shared_file_word(at) {
+        if !space.accessible(at, 4, false)? {
+            return Ok(-EFAULT);
+        }
+        if op == 1 {
+            return Err(Pending(
+                "futex wake compartilhado sem publicador por sessão",
+            ));
+        }
+        let mut word = [0; 4];
+        // Mach carrega a página sem dereferenciar um arquivo que pode ter sido truncado.
+        if !copy::read(at, &mut word) {
+            return Ok(-EFAULT);
+        }
+        if u32::from_le_bytes(word) != value as u32 {
+            return Ok(-11);
+        }
+        let _pin = AddressSpace::pin_shared_wait(space, at);
+        let remaining = deadline.map(|end| end.saturating_duration_since(Instant::now()));
+        // SAFETY: a palavra alinhada e legível continua mapeada enquanto a pinagem existir.
+        let result = unsafe { wait_address::wait_shared(at, value as u32, remaining) };
+        return match result {
+            Ok(()) => Ok(0),
+            Err(WaitError::TimedOut) => Ok(-110),
+            Err(WaitError::Interrupted) => Ok(-4),
+            Err(WaitError::Fault) => Ok(-EFAULT),
+            Err(WaitError::OutOfMemory) => Ok(-12),
+            Err(WaitError::Unsupported) => {
+                Err(Pending("espera futex compartilhada indisponível no host"))
+            }
+        };
     }
     if !waiting {
         if value as i32 <= 0 {

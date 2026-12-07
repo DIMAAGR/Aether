@@ -7,6 +7,6 @@ public final class PropertiesProbe {
         if (status != 0) {
             throw new AssertionError("Bionic property probe status " + status);
         }
-        System.out.println("properties: sdk=35 callback=matched absent=not-found");
+        System.out.println("properties: sdk=35 callback=matched absent=not-found wait=timed-out");
     }
 }

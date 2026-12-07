@@ -36,6 +36,7 @@ pub(super) struct AddressSpace {
     image: Vec<ImagePage>,
     stacks: Vec<Range<usize>>,
     thread_mappings: Vec<Range<usize>>,
+    shared_waits: std::collections::BTreeMap<usize, usize>,
     names: Vec<(Range<usize>, Vec<u8>)>,
     check_art_address_space: bool,
     initial_sp: usize,
@@ -64,6 +65,7 @@ impl AddressSpace {
             image: Vec::new(),
             stacks: Vec::new(),
             thread_mappings: Vec::new(),
+            shared_waits: std::collections::BTreeMap::new(),
             names: Vec::new(),
             check_art_address_space: false,
             initial_sp: 0,
@@ -154,6 +156,12 @@ impl AddressSpace {
                 .is_ok()
     }
 
+    pub(super) fn shared_file_word(&self, at: usize) -> bool {
+        self.owned.iter().any(|mapping| {
+            mapping.range.contains(&at) && mapping.backing == Backing::SharedReadOnlyFile
+        })
+    }
+
     // Futex precisa de uma palavra residente com acesso atômico. Este perfil
     // usa anon e páginas copiadas pelo loader, sem a possibilidade de SIGBUS
     // decorrente de truncar um arquivo mapeado.
@@ -182,6 +190,45 @@ mod tests {
 
     const RW: u64 = PROT_READ | PROT_WRITE;
     const ANON: u64 = MAP_PRIVATE | MAP_ANONYMOUS;
+
+    #[test]
+    fn shared_wait_pins_mapping_until_the_last_wait_exits() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "shared_wait_pins_mapping_until_the_last_wait_exits",
+            || {
+                let space = &crate::subsystems::linux::SPACE;
+                let page = PAGE_SIZE as u64;
+                let address = space
+                    .lock()
+                    .unwrap()
+                    .mmap([0, page, PROT_READ, ANON, u64::MAX, 0])
+                    .unwrap() as u64;
+                let first = AddressSpace::pin_shared_wait(space.lock().unwrap(), address as usize);
+                let second = AddressSpace::pin_shared_wait(space.lock().unwrap(), address as usize);
+                assert!(
+                    space
+                        .lock()
+                        .unwrap()
+                        .mprotect([address, page, RW, 0, 0, 0])
+                        .is_err()
+                );
+                drop(first);
+                assert!(
+                    space
+                        .lock()
+                        .unwrap()
+                        .munmap([address, page, 0, 0, 0, 0])
+                        .is_err()
+                );
+                drop(second);
+                assert_eq!(
+                    space.lock().unwrap().munmap([address, page, 0, 0, 0, 0]),
+                    Ok(0)
+                );
+            },
+        );
+    }
 
     fn call(
         op: fn(&mut AddressSpace, [u64; 6]) -> Result<i64, Pending>,

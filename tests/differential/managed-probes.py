@@ -29,8 +29,8 @@ RESOLUTION_SHA256 = "d2408e5a012203da66a3a1d7ad7746332f8e53a228fa2641c19ea1750b6
 JNI_SHA256 = "fc32833e9c05e81cb9368e7ad4585c4a47a6938a90056f1a990b9ca2c9efa2d3"
 BINDER_DEX_SHA256 = "d80e3fa99a6cce70d9908b569d5c59092a7af8e7c186252d325505c8435f5331"
 BINDER_ELF_SHA256 = "28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0"
-PROPERTIES_DEX_SHA256 = "ea975054f3972ff914b503a778c92def3e5836a2b8973ea9e99331a1beae0592"
-PROPERTIES_ELF_SHA256 = "c7297e0e6584356b159c5f69d3666a384a975135f7908fad51fa2e8ec04d44a6"
+PROPERTIES_DEX_SHA256 = "56502cc7402095fe8333f960c65d316d1cbf5310dec527d23e8c5f2f0d379a11"
+PROPERTIES_ELF_SHA256 = "57cb48a067925808edde7d3710e0082411aee35973fc6ededebc21303db27ec2"
 
 
 def build(probe):
@@ -84,7 +84,7 @@ def verify(run, environment, case):
         "missing-class": [],
         "jni": ["jni: missing-method=java.lang.UnsatisfiedLinkError", "jni: callback=22,-2 local=ok global=ok"],
         "binder": ["binder: activity=present ping=ok absent=not-found"],
-        "properties": ["properties: sdk=35 callback=matched absent=not-found"],
+        "properties": ["properties: sdk=35 callback=matched absent=not-found wait=timed-out"],
     }
     status = int(case == "missing-class")
     assert run.returncode == status, (environment, case, run.returncode, status)

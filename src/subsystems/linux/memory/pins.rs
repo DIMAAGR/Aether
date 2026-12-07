@@ -2,7 +2,33 @@ use super::mapping::Backing;
 use super::{AddressSpace, Pending};
 use std::ops::Range;
 
+pub(in crate::subsystems::linux) struct SharedWaitPin(usize);
+
+impl Drop for SharedWaitPin {
+    fn drop(&mut self) {
+        let mut space = crate::subsystems::linux::SPACE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let count = space
+            .shared_waits
+            .get_mut(&self.0)
+            .expect("shared wait pin");
+        *count -= 1;
+        if *count == 0 {
+            space.shared_waits.remove(&self.0);
+        }
+    }
+}
+
 impl AddressSpace {
+    pub(in crate::subsystems::linux) fn pin_shared_wait(
+        mut space: std::sync::MutexGuard<'static, Self>,
+        at: usize,
+    ) -> SharedWaitPin {
+        *space.shared_waits.entry(at).or_default() += 1;
+        SharedWaitPin(at)
+    }
+
     pub(in crate::subsystems::linux) fn pin_stack(&mut self, range: Range<usize>) {
         self.stacks.push(range);
     }
@@ -81,6 +107,8 @@ impl AddressSpace {
     pub(super) fn check_unpinned(&self, range: &Range<usize>) -> Result<(), Pending> {
         if self.stack_conflicts(range, None) {
             Err(Pending("pilha de sinais ainda registrada"))
+        } else if self.shared_waits.range(range.clone()).next().is_some() {
+            Err(Pending("mapeamento compartilhado com espera futex ativa"))
         } else {
             Ok(())
         }
