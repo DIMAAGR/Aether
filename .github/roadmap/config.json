@@ -2,8 +2,8 @@
   "repository": "DIMAAGR/Aether",
   "project_title": "Aether Roadmap",
   "project_number": null,
-  "help_wanted": ["AET-041", "AET-097"],
-  "priorities": {"AET-041": "Next", "AET-096": "Next", "AET-097": "Next"},
+  "help_wanted": ["AET-041"],
+  "priorities": {"AET-025": "Next", "AET-027": "Next", "AET-028": "Next", "AET-029": "Next", "AET-030": "Next", "AET-031": "Next", "AET-032": "Next", "AET-033": "Next", "AET-069": "Next"},
   "views": {
     "Kanban": {"layout": "BOARD_LAYOUT", "group": "Roadmap status"},
     "Roadmap": {"layout": "ROADMAP_LAYOUT", "group": "Roadmap milestone"},

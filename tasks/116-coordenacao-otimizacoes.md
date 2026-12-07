@@ -1,6 +1,6 @@
 # AET-116 — Coordenar otimizações medidas nas trilhas existentes
 
-**Estado** — Condicional. Fora da refatoração autorizada.
+**Estado** — Condicional. Coordenação adiada durante a retomada funcional de M04 a M06.
 
 **Dependências** — [AET-071](071-reuso-analise-apk.md) e [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art), conforme a hipótese
 

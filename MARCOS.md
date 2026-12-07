@@ -13,7 +13,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M02 · System Compatibility | `████████████████████` 100% | 6 de 6 |
 | M03 · Managed Runtime | `████████████████████` 100% | 3 de 3 |
 | **M04 · JNI Integration** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
-| M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% | 1 de 4 |
+| M05 · Android Application Lifecycle | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
@@ -65,13 +65,15 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Planejada | — |
 
-## M05 · Android Application Lifecycle · 25%
+## M05 · Android Application Lifecycle · 17%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-020](tasks/020-inventario-apk.md) · Inspecionar manifesto, DEX e ABIs de um APK | Concluída | — |
 | [AET-027](tasks/027-fixture-activity.md) · Preparar o primeiro APK de Activity | Planejada | — |
+| [AET-028](tasks/028-inventario-framework.md) · Rastrear os contratos do primeiro APK | Planejada | [AET-027](tasks/027-fixture-activity.md) |
 | [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Planejada | [AET-028](tasks/028-inventario-framework.md) |
+| [AET-030](tasks/030-inicializacao-sessao.md) · Compor uma sessão Android mínima | Planejada | [AET-028](tasks/028-inventario-framework.md), [AET-029](tasks/029-binder-transacao.md) |
 | [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Planejada | [AET-030](tasks/030-inicializacao-sessao.md) |
 
 ## M06 · Graphical Application · 0%

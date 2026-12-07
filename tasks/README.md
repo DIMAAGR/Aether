@@ -2,7 +2,7 @@
 
 **O M02 está concluído.** No M03, a AET-023 e a AET-024 estão concluídas: o componente ELF de referências e arena passou no Aether e no Android; a APEX de heap alto recompilada com os patches 0001 a 0004 executou DEX no Mac. Retorno, exceções, raízes, barreiras, GC móvel com heap verificado e recuperação de objetos grandes equivalem ao Android. CPU, memória e GC foram medidos contra o mesmo binário no emulador. As três tarefas listadas para M03 estão concluídas, mas o fechamento do marco ainda depende da comparação de falhas de resolução DEX, sem fixture, conforme o [roadmap](../docs/roadmap/roadmap.md#ordem-de-entrega-do-m03). [M02](012-bionic-e-linker.md) · [AET-023](023-dex-interpretado.md) · [AET-024](024-alternativas-art.md) · [Evidência final](evidencias/023-apex-0004.txt) · [Prova de arena](evidencias/023-art-high-heap-component.txt)
 
-Com a conclusão da AET-024, estão prontas para começar, pois todas as dependências declaradas estão satisfeitas, a [AET-025](025-jni-minimo.md) e a [AET-041](041-conformance-upstream.md). A [AET-095](095-trace-configuravel.md) já mediu a baseline com trace configurável. A [AET-026](026-jit-memoria-executavel.md) continua condicional: JIT não é requisito do perfil interpretado comprovado. A [AET-028](028-inventario-framework.md) ainda depende da AET-027, e a [AET-097](097-throughput-art.md) ainda depende da AET-095.
+A prioridade é concluir a verificação funcional do M03 e avançar pela AET-025 (JNI), pelo ciclo de vida headless do M05 e pelo Visual Probe no M06. A AET-027 pode avançar em paralelo. A AET-026 fica condicional ao recorte que exigir JIT. [Prioridade atual](../docs/roadmap/roadmap.md#prioridade-atual)
 
 O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. A [AET-004](004-referencia-android-16k.md) fixou o Android 15 de 16 KiB do emulador como referência, e a [AET-005](005-suite-diferencial.md) criou a suíte diferencial contra ele. A [AET-007](007-relocacao-e-relro.md) acrescentou relocações relativas e RELRO. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
 
@@ -104,13 +104,13 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 ## Desempenho do runner e do ART
 
-Esta trilha técnica partiu das medições da AET-023 e corre em paralelo aos marcos. Nenhuma tarefa funcional depende dela. As AET-095 a AET-097 têm prioridade imediata. As demais são condicionais à atribuição de custo feita pela AET-097. Regras comuns: evidência antes da mudança, mesma carga, contratos, W^X e segurança preservados. [Regras e método](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
+Esta trilha técnica partiu das medições da AET-023 e corre em paralelo aos marcos. Nenhuma tarefa funcional depende dela. A trilha está suspensa temporariamente. AET-095 está concluída. As pendências da AET-096 e da AET-097 e a coordenação da AET-116 ficam adiadas. AET-098 a AET-102 permanecem condicionais, sem prioridade imediata. Regras comuns: evidência antes da mudança, mesma carga, contratos, W^X e segurança preservados. [Regras e método](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-095 | [Tornar o trace do runner configurável e medir sem instrumentação](095-trace-configuravel.md) | Concluída. Trace e baseline medidos. | [AET-023](023-dex-interpretado.md) |
-| AET-096 | [Investigar e otimizar `clock_gettime` do convidado](096-clock-gettime.md) | Em investigação. `clockid` inválido corrigido. | [AET-019](019-syscall-direta.md), [AET-095](095-trace-configuravel.md) |
-| AET-097 | [Medir o throughput sustentado do ART interpretado](097-throughput-art.md) | Em investigação. Fases separadas no Aether. | [AET-023](023-dex-interpretado.md), [AET-095](095-trace-configuravel.md) |
+| AET-096 | [Investigar e otimizar `clock_gettime` do convidado](096-clock-gettime.md) | Planejada. Pendências adiadas. `clockid` inválido corrigido. | [AET-019](019-syscall-direta.md), [AET-095](095-trace-configuravel.md) |
+| AET-097 | [Medir o throughput sustentado do ART interpretado](097-throughput-art.md) | Planejada. Pendências adiadas. Fases separadas no Aether. | [AET-023](023-dex-interpretado.md), [AET-095](095-trace-configuravel.md) |
 | AET-098 | [Especializar a ponte de syscalls](098-ponte-de-syscalls.md) | Condicional | [AET-095](095-trace-configuravel.md), [AET-097](097-throughput-art.md) |
 | AET-099 | [Otimizar a inicialização do runner](099-inicializacao-runner.md) | Condicional | [AET-095](095-trace-configuravel.md), [AET-097](097-throughput-art.md) |
 | AET-100 | [Avaliar um cache da preparação dos ELF](100-cache-preparacao-elf.md) | Condicional | [AET-099](099-inicializacao-runner.md) |
@@ -213,7 +213,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-113 | [Compor o bootstrap do worker no QuickCore](113-composicao-worker.md) | Concluída | [AET-108](108-entrada-processo-offset.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-114 | [Organizar o codec ZIP e o pacote Android](114-estrutura-zip-pacote.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
 | AET-115 | [Avaliar publicação recuperável e reúso do worker](115-publicacao-recuperavel.md) | Condicional | [AET-109](109-ownership-memoria-observacao.md), [AET-111](111-contexto-sinais-vm.md), [AET-113](113-composicao-worker.md) |
-| AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Condicional | [AET-071](071-reuso-analise-apk.md) e [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art), conforme a hipótese |
+| AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Condicional. Coordenação adiada. | [AET-071](071-reuso-analise-apk.md) e [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art), conforme a hipótese |
 
 ## Pendência independente do perfil experimental
 

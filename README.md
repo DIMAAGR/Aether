@@ -240,6 +240,8 @@ QGK is an architectural model, not a guest operating system or kernel.
 
 ## Performance
 
+Optimization work is paused while the project validates JNI integration, the Android Activity lifecycle and graphics with real host input. Regression tests and historical performance baselines remain in use. [Current roadmap priorities](docs/roadmap/roadmap.md#prioridade-atual)
+
 Aether aims to execute applications with as little compatibility overhead as possible.
 
 Instead of treating every guest instruction as an operation that requires translation, Aether focuses on adapting specific incompatibilities between Android and the host.
@@ -384,7 +386,7 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 117 | 50 | 2 | 2 | 28 | 34 | 0 | 3 |
+| 117 | 50 | 0 | 0 | 30 | 34 | 0 | 3 |
 
 Overall `█████████░░░░░░░░░░░` 43% (50/117)
 
@@ -399,7 +401,7 @@ The Projects link opens the owner’s Projects list until the public board is pr
 | M02 · System Compatibility | `████████████████████` 100% (6/6) |
 | M03 · Managed Runtime | `████████████████████` 100% (3/3) |
 | M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
-| M05 · Android Application Lifecycle | `█████░░░░░░░░░░░░░░░` 25% (1/4) |
+| M05 · Android Application Lifecycle | `███░░░░░░░░░░░░░░░░░` 17% (1/6) |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
@@ -555,8 +557,8 @@ The Projects link opens the owner’s Projects list until the public board is pr
 | [AET-088](tasks/088-bench-ciclo-dev.md) | Measure the development cycle against Android Emulator | Conditional |
 | [AET-090](tasks/090-otimizacao-tls.md) | Optimize the guest TLS hot path | Completed |
 | [AET-095](tasks/095-trace-configuravel.md) | Make runner tracing configurable and measure its cost | Completed |
-| [AET-096](tasks/096-clock-gettime.md) | Measure and improve guest clock_gettime | In progress |
-| [AET-097](tasks/097-throughput-art.md) | Measure sustained interpreted ART throughput | In progress |
+| [AET-096](tasks/096-clock-gettime.md) | Measure and improve guest clock_gettime | Planned |
+| [AET-097](tasks/097-throughput-art.md) | Measure sustained interpreted ART throughput | Planned |
 | [AET-098](tasks/098-ponte-de-syscalls.md) | Specialize the syscall bridge if measurements justify it | Conditional |
 | [AET-099](tasks/099-inicializacao-runner.md) | Optimize runner initialization if measurements justify it | Conditional |
 | [AET-100](tasks/100-cache-preparacao-elf.md) | Evaluate caching ELF preparation | Conditional |

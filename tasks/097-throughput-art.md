@@ -1,6 +1,6 @@
 # AET-097 — Medir o throughput sustentado do ART interpretado
 
-**Estado** — Fases separadas no Aether. Atribuição fina dos custos do ART e equivalência das janelas nos controles Android em aberto.
+**Estado** — Adiada. As fases foram separadas no Aether. A atribuição fina dos custos do ART e a equivalência das janelas no Android permanecem abertas.
 
 **Dependências** — [AET-023](023-dex-interpretado.md), [AET-095](095-trace-configuravel.md).
 

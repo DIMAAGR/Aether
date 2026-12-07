@@ -1,6 +1,6 @@
 # AET-096 — Investigar e otimizar `clock_gettime` do convidado
 
-**Estado** — Contrato do identificador inválido corrigido. A avaliação das alternativas de mediação continua aberta.
+**Estado** — Adiada. O identificador inválido foi corrigido. A comparação sob carga estável e a decisão final sobre as alternativas permanecem abertas.
 
 **Dependências** — [AET-019](019-syscall-direta.md), [AET-095](095-trace-configuravel.md).
 
