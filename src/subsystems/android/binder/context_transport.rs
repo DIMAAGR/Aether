@@ -368,7 +368,7 @@ fn serve_endpoint(
 ) -> io::Result<()> {
     let identity = endpoint.principal;
     let mut transactions = Vec::new();
-    let mut received_reference = None;
+    let mut received_references = Vec::new();
     let mut asynchronous_caller = None;
     let mut lease: Option<Lease> = None;
     let mut opcode = [0];
@@ -396,7 +396,7 @@ fn serve_endpoint(
                 }
                 RELEASE => {
                     authority.revoke(lease.take());
-                    endpoint.drop_buffer_reference(received_reference.take());
+                    endpoint.drop_buffer_references(received_references.drain(..));
                     asynchronous_caller = None;
                     notify_dead(endpoint, false, transactions.drain(..));
                     0
@@ -471,8 +471,8 @@ fn serve_endpoint(
                 RECEIVE => match endpoint.take(|message| {
                     eligible_transaction(transactions.last(), transactions.len(), message)
                 })? {
-                    Some(Message::Call(call)) => {
-                        received_reference = call.parcel.reference;
+                    Some(Message::Call(mut call)) => {
+                        received_references = std::mem::take(&mut call.parcel.references);
                         let node = call.target;
                         let one_way = call.flags & ONE_WAY != 0;
                         let record = ReceivedParcel {
@@ -503,9 +503,9 @@ fn serve_endpoint(
                         send_received(&mut channel, &record)?;
                         continue;
                     }
-                    Some(Message::Reply { parcel, .. }) => {
+                    Some(Message::Reply { mut parcel, .. }) => {
                         transactions.pop();
-                        received_reference = parcel.reference;
+                        received_references = std::mem::take(&mut parcel.references);
                         let record = ReceivedParcel {
                             binder: 0,
                             cookie: 0,
@@ -536,7 +536,7 @@ fn serve_endpoint(
                     None => 7,
                 },
                 FREE_BUFFER => {
-                    endpoint.drop_buffer_reference(received_reference.take());
+                    endpoint.drop_buffer_references(received_references.drain(..));
                     asynchronous_caller = None;
                     0
                 }
@@ -574,7 +574,7 @@ fn serve_endpoint(
         eprintln!("binder context authority: owner disconnected");
     }
     authority.revoke(lease.take());
-    endpoint.drop_buffer_reference(received_reference.take());
+    endpoint.drop_buffer_references(received_references.drain(..));
     notify_dead(endpoint, true, transactions.drain(..));
     endpoint.revoke_exports();
     result
@@ -654,12 +654,12 @@ fn notify_dead(
     for message in endpoint.drain(closing) {
         match message {
             Message::Call(call) => {
-                endpoint.drop_buffer_reference(call.parcel.reference);
+                endpoint.drop_buffer_references(call.parcel.references);
                 if call.flags & ONE_WAY == 0 {
                     let _ = call.reply.post(Message::Dead(endpoint.clone()));
                 }
             }
-            Message::Reply { parcel, .. } => endpoint.drop_buffer_reference(parcel.reference),
+            Message::Reply { parcel, .. } => endpoint.drop_buffer_references(parcel.references),
             Message::Dead(_) => {}
             Message::Death(_) | Message::DeathCleared(_) => {}
         }

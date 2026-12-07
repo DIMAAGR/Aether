@@ -276,6 +276,26 @@ def callback(driver, logs):
     print("binder domain: callback reached the original caller before its outer reply")
 
 
+def wide_parcel(driver, logs):
+    logs.mkdir(parents=True)
+    with ExitStack() as stack:
+        roles = ("servicemanager", "shell")
+        broker, (receiver, sender), _ = domain(driver, roles, logs, stack)
+        args, fds = command(driver, receiver, roles[0], "wide-server")
+        server = stack.enter_context(process(args, fds, logs, "receiver"))
+        receiver.close()
+        await_line(server, logs / "receiver.stdout", "wide receiver ready")
+        args, fds = command(driver, sender, roles[1], "wide-client")
+        client = stack.enter_context(process(args, fds, logs, "sender"))
+        sender.close()
+        check_status(client, 0, "wide sender")
+        check_status(server, 0, "wide receiver")
+        check_status(broker, 0, "wide authority")
+        assert "6332 bytes and 21 offsets preserved" in (logs / "receiver.stdout").read_text()
+        assert "overlapping offsets rejected" in (logs / "sender.stdout").read_text()
+    print("binder domain: 6332-byte parcel and 21 offsets survived translation; overlaps rejected")
+
+
 def registered_service(driver, logs, abrupt):
     logs.mkdir(parents=True)
     with ExitStack() as stack:
@@ -483,6 +503,7 @@ def main():
     modes.add_argument("--transfer", action="store_true")
     modes.add_argument("--oneway", action="store_true")
     modes.add_argument("--callback", action="store_true")
+    modes.add_argument("--wide-parcel", action="store_true")
     modes.add_argument("--registered-service", action="store_true")
     modes.add_argument("--files", action="store_true")
     modes.add_argument("--readiness", type=Path, metavar="ANDROID_PROPERTY_AREAS")
@@ -504,6 +525,9 @@ def main():
         return
     if args.callback:
         callback(driver, args.logs)
+        return
+    if args.wide_parcel:
+        wide_parcel(driver, args.logs)
         return
     if args.files:
         binder_files(driver, args.logs / "accept", True)

@@ -413,6 +413,69 @@ static int send_int(int fd, uint32_t command, uint32_t handle, uint32_t code, ui
     return binder_write(fd, command, &message, sizeof(message));
 }
 
+static int wide_parcel(int server) {
+    enum { BYTES = 6332, OFFSETS = 21 };
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 120;
+    void *arena = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (arena == MAP_FAILED) return 121;
+    struct flat_binder_object first = {.hdr.type = BINDER_TYPE_BINDER, .binder = 1, .cookie = 2};
+    struct flat_binder_object second = {.hdr.type = BINDER_TYPE_BINDER, .binder = 3, .cookie = 4};
+    struct binder_transaction_data message;
+    uint32_t value = 0;
+    if (server) {
+        struct flat_binder_object root = {0};
+        if (ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, &root) != 0) return 122;
+        puts("binder-uapi: wide receiver ready");
+        fflush(stdout);
+        if (binder_read(fd, BR_TRANSACTION, &message) != 0 || message.code != 93 ||
+            message.data_size != BYTES || message.offsets_size != OFFSETS * sizeof(binder_size_t))
+            return 123;
+        uintptr_t base = (uintptr_t)arena;
+        uintptr_t parcel = message.data.ptr.buffer, table = message.data.ptr.offsets;
+        if (parcel < base || parcel - base > size - BYTES ||
+            table < base || table - base > size - message.offsets_size) return 124;
+        uint32_t handles[2] = {0};
+        for (unsigned index = 0; index < OFFSETS; ++index) {
+            binder_size_t offset;
+            struct flat_binder_object object;
+            memcpy(&offset, (const void *)(table + index * sizeof(offset)), sizeof(offset));
+            if (offset != index * 32 + 4) return 125;
+            memcpy(&object, (const void *)(parcel + offset), sizeof(object));
+            if (object.hdr.type != BINDER_TYPE_HANDLE || object.handle == 0 ||
+                (index >= 2 && handles[index % 2] != object.handle)) return 126;
+            handles[index % 2] = object.handle;
+        }
+        memcpy(&value, (const void *)(parcel + BYTES - sizeof(value)), sizeof(value));
+        if (handles[0] == handles[1] || value != 37 ||
+            binder_write(fd, BC_FREE_BUFFER, &message.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0 ||
+            send_int(fd, BC_REPLY, 0, 0, value * 2) != 0) return 127;
+        puts("binder-uapi: 6332 bytes and 21 offsets preserved, two object identities translated");
+    } else {
+        uint8_t bytes[BYTES] = {0};
+        binder_size_t offsets[OFFSETS];
+        for (unsigned index = 0; index < OFFSETS; ++index) {
+            offsets[index] = index * 32 + 4;
+            memcpy(bytes + offsets[index], index % 2 ? &second : &first, sizeof(first));
+        }
+        value = 37;
+        memcpy(bytes + BYTES - sizeof(value), &value, sizeof(value));
+        struct binder_transaction_data request = {
+            .code = 93, .data_size = sizeof(bytes), .offsets_size = sizeof(offsets),
+            .data.ptr.buffer = (binder_uintptr_t)bytes, .data.ptr.offsets = (binder_uintptr_t)offsets,
+        };
+        offsets[1] = offsets[0] + 4;
+        if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) == 0 || errno != EINVAL) return 128;
+        offsets[1] = 36;
+        if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) != 0 ||
+            binder_read(fd, BR_REPLY, &message) != 0 ||
+            read_int_and_free(fd, &message, arena, size, &value) != 0 || value != 74) return 129;
+        puts("binder-uapi: overlapping offsets rejected and subsequent wide transaction passed");
+    }
+    return munmap(arena, size) != 0 || close(fd) != 0 ? 130 : 0;
+}
+
 static int send_file(int fd, uint32_t command, int source) {
     struct binder_fd_object object = {.hdr.type = BINDER_TYPE_FD, .fd = (uint32_t)source};
     binder_size_t offset = 0;
@@ -670,6 +733,8 @@ static int transfer_fixture(const char *mode) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "wide-server") == 0) return wide_parcel(1);
+    if (argc == 2 && strcmp(argv[1], "wide-client") == 0) return wide_parcel(0);
     if (argc == 2 && strcmp(argv[1], "readiness") == 0) return readiness_fixture();
     if ((argc == 2 || argc == 3) && strncmp(argv[1], "file-", 5) == 0)
         return binder_file_fixture(argv[1], argc == 3 ? atoi(argv[2]) : -1);

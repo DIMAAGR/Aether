@@ -374,7 +374,7 @@ impl Authority {
                 policy.binder_transfer(endpoint.principal, target.principal)
             }
         })?;
-        let reference = parcel.reference;
+        let references = parcel.references.clone();
         let result = target.post(Message::Call(Incoming {
             code,
             flags,
@@ -385,7 +385,7 @@ impl Authority {
                 && parent.is_some_and(|caller| Arc::ptr_eq(caller, &target)),
         }));
         if result.is_err() {
-            target.drop_buffer_reference(reference);
+            target.drop_buffer_references(references);
         }
         result.map(|()| target)
     }
@@ -408,13 +408,13 @@ impl Authority {
                 policy.binder_transfer(endpoint.principal, recipient.principal)
             }
         })?;
-        let reference = parcel.reference;
+        let references = parcel.references.clone();
         let result = recipient.post(Message::Reply {
             sender: Arc::clone(endpoint),
             parcel,
         });
         if result.is_err() {
-            recipient.drop_buffer_reference(reference);
+            recipient.drop_buffer_references(references);
         }
         result
     }

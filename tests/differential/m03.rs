@@ -16,6 +16,7 @@ const BINDER_MANAGER_ENTRY: &str = "/system/bin/servicemanager";
 const BINDER_PROCESS_STATE_ENTRY: &str = "/data/local/tmp/aether-diff/binder-process-state";
 const BINDER_UAPI_ENTRY: &str = "/data/local/tmp/aether-diff/binder-uapi";
 const BINDER_PROVIDER_ENTRY: &str = "/data/local/tmp/aether-diff/binder-provider";
+const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -227,6 +228,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let binder_rpc_args;
     let binder_rpc_argv;
     let binder_granted_fd;
+    let activity_env_storage;
+    let activity_env;
     let high_heap = profile == "dex-high-heap";
     // `verify` ao final confere todas as referências do heap antes e depois
     // de cada coleta. Fica fora das medições, porque prolonga as pausas.
@@ -549,6 +552,88 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "activity-bootstrap" if args.len() == 1 => {
+            let framework = std::path::Path::new(&args[0]);
+            let snapshot = artifacts.join("art/high-heap-apex/files");
+            bionic_resources::publish_snapshot(&snapshot)?;
+            let config = framework.join("ld.config.txt");
+            if sha256(&fs::read(&config)?)
+                != "63d9b69c7df907bb248a0a3e3406da1fb7c8b954130ccfd968981cc4571f949f"
+            {
+                return Err("configuração do linker fora da referência fixada".into());
+            }
+            aether::linux::publish_readonly_file(
+                b"/linkerconfig/ld.config.txt",
+                fs::File::open(config)?,
+            )?;
+            for path in ["system", "system/bin"] {
+                aether::linux::publish_readonly_file_with_owner(
+                    format!("/{path}").as_bytes(),
+                    fs::File::open(framework.join("directories").join(path))?,
+                    0,
+                    0,
+                )?;
+            }
+            let system_fs = bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
+            for (name, digest, relro) in [
+                (
+                    "libandroid_runtime.so",
+                    "92d438da7bf79d8a4c4bdf2088e6edd8a42db44cf50cc77afbfb752028f82afe",
+                    0x250000..0x270000,
+                ),
+                (
+                    "libhidlbase.so",
+                    "3749b3a70dd373017203027a7b84fd61001dc9a19cc3e14682d139720ee29802",
+                    0x98000..0xa4000,
+                ),
+                (
+                    "libwilhelm.so",
+                    "590a8b134ad8ebe2dedb2bd2ba68889952c5e6fe80b54a4f9a594e3352d21e6c",
+                    0x40000..0x48000,
+                ),
+                (
+                    "libharfbuzz_ng.so",
+                    "19470ac3c02077341e0252326344ecbac52a92e3ac489012d2287bd30236455b",
+                    0xf0000..0xf4000,
+                ),
+            ] {
+                let host_path = framework.join(name);
+                if sha256(&fs::read(&host_path)?) != digest {
+                    return Err(format!("biblioteca fora da referência fixada: {name}").into());
+                }
+                let guest_path = format!("/system/lib64/{name}");
+                aether::linux::publish_readonly_file(
+                    guest_path.as_bytes(),
+                    fs::File::open(host_path)?,
+                )?;
+                aether::linux::publish_filesystem(guest_path.as_bytes(), system_fs)?;
+                aether::linux::publish_file_relro(guest_path.as_bytes(), relro)?;
+            }
+            activity_env_storage = fs::read_to_string(framework.join("classpaths.txt"))?
+                .lines()
+                .next()
+                .map(|line| format!("BOOTCLASSPATH={line}"))
+                .ok_or("BOOTCLASSPATH da referência ausente")?;
+            activity_env = [
+                "ANDROID_ROOT=/system",
+                "ANDROID_ART_ROOT=/apex/com.android.art",
+                "ANDROID_I18N_ROOT=/apex/com.android.i18n",
+                "ANDROID_TZDATA_ROOT=/apex/com.android.tzdata",
+                "ANDROID_DATA=/data",
+                activity_env_storage.as_str(),
+            ];
+            (
+                APP_PROCESS_ENTRY,
+                framework.join("app_process64"),
+                &[
+                    APP_PROCESS_ENTRY,
+                    "-Xint",
+                    "/system/bin",
+                    "android.app.ActivityThread",
+                ][..],
+                &activity_env[..],
+            )
+        }
         "binder-provider" if args.len() == 1 => {
             let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
                 .ok_or("snapshot da sessão Binder ausente")?;
@@ -716,6 +801,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     | "binder-process-state"
                     | "binder-service-manager"
                     | "binder-provider"
+                    | "activity-bootstrap"
             ) {
                 "art/upstream/linker64"
             } else {

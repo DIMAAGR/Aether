@@ -3,8 +3,8 @@ use super::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
-    ACCEPT_FDS, ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_PARCEL, ONE_WAY,
-    OpenFile, Parcel, TYPE_FD, VERSION,
+    ACCEPT_FDS, ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_OFFSETS,
+    MAX_PARCEL, ONE_WAY, OpenFile, Parcel, VERSION,
 };
 use std::sync::Mutex;
 
@@ -376,7 +376,8 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
     let offsets_size = u64_field(&transaction, 5);
     if flags & !(ONE_WAY | ACCEPT_FDS) != 0
         || (reply && flags & ONE_WAY != 0)
-        || !matches!(offsets_size, 0 | 8)
+        || offsets_size % 8 != 0
+        || offsets_size > (MAX_OFFSETS * 8) as u64
         || data_size > MAX_PARCEL as u64
     {
         return Err(Pending("parcel, flags ou alvo Binder fora do recorte"));
@@ -385,37 +386,37 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
     if !read_bytes(u64_field(&transaction, 6) as usize, &mut bytes)? {
         return Ok(-EFAULT);
     }
-    let object = if offsets_size == 8 {
-        let mut offset = [0; 8];
-        if !read_bytes(u64_field(&transaction, 7) as usize, &mut offset)? {
-            return Ok(-EFAULT);
-        }
-        Some(u64::from_le_bytes(offset))
-    } else {
-        None
-    };
-    let mut file = None;
-    if let Some(offset) = object
-        && let Ok(offset) = usize::try_from(offset)
-        && let Some(item) = bytes.get(offset..offset.saturating_add(24))
-        && u32::from_le_bytes(item[..4].try_into().unwrap()) == TYPE_FD
-    {
-        let fd = i32::from_le_bytes(item[8..12].try_into().unwrap());
-        file = FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .binder_file(fd);
-        if file.is_none() {
-            return Ok(-EACCES);
-        }
+    let mut table = vec![0; offsets_size as usize];
+    if !read_bytes(u64_field(&transaction, 7) as usize, &mut table)? {
+        return Ok(-EFAULT);
     }
-    let parcel = Parcel {
+    let mut parcel = Parcel {
         bytes,
-        object,
-        reference: None,
-        file,
+        offsets: table
+            .chunks_exact(8)
+            .map(|offset| u64::from_le_bytes(offset.try_into().unwrap()))
+            .collect(),
+        references: Vec::new(),
+        file: None,
     };
     use std::io::ErrorKind;
+    match parcel.file_offset() {
+        Ok(Some(index)) => {
+            let fd = i32::from_le_bytes(parcel.bytes[index + 8..index + 12].try_into().unwrap());
+            parcel.file = FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .binder_file(fd);
+            if parcel.file.is_none() {
+                return Ok(-EACCES);
+            }
+        }
+        Ok(None) => {}
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            return Err(Pending("tipo de objeto Binder fora do recorte"));
+        }
+        Err(_) => return Ok(-EINVAL),
+    }
     Ok(domain
         .submit_parcel(reply, handle, code, flags, &parcel)
         .map_or_else(
@@ -499,9 +500,9 @@ fn receive_parcel(
                 if let Some(file) = parcel.parcel.file.take() {
                     let index = parcel
                         .parcel
-                        .object
-                        .and_then(|offset| usize::try_from(offset).ok())
-                        .and_then(|offset| offset.checked_add(8))
+                        .file_offset()
+                        .map_err(|_| Pending("tabela de objetos Binder inválida"))?
+                        .map(|offset| offset + 8)
                         .ok_or(Pending("descritor Binder sem offset válido"))?;
                     let field = parcel
                         .parcel
@@ -533,14 +534,14 @@ fn receive_parcel(
                 }
                 let payload_len = parcel.parcel.bytes.len();
                 let mut payload = parcel.parcel.bytes;
-                let offsets_at = if let Some(offset) = parcel.parcel.object {
-                    let offset_at = payload_len.next_multiple_of(8);
-                    payload.resize(offset_at, 0);
-                    payload.extend_from_slice(&offset.to_le_bytes());
-                    offset_at
-                } else {
-                    0
-                };
+                let offsets_at = payload_len.next_multiple_of(8);
+                let offset_size = (parcel.parcel.offsets.len() * 8) as u64;
+                if offset_size != 0 {
+                    payload.resize(offsets_at, 0);
+                    for offset in parcel.parcel.offsets {
+                        payload.extend_from_slice(&offset.to_le_bytes());
+                    }
+                }
                 let context_at = payload.len();
                 payload.extend_from_slice(&parcel.security_context);
                 if receiver.publish(&payload).is_err() {
@@ -566,10 +567,9 @@ fn receive_parcel(
                 output.extend_from_slice(&parcel.pid.to_le_bytes());
                 output.extend_from_slice(&parcel.uid.to_le_bytes());
                 output.extend_from_slice(&(payload_len as u64).to_le_bytes());
-                let offset_size = if offsets_at == 0 { 0u64 } else { 8 };
                 output.extend_from_slice(&offset_size.to_le_bytes());
                 output.extend_from_slice(&(receiver.base as u64).to_le_bytes());
-                let offsets_ptr = if offsets_at == 0 {
+                let offsets_ptr = if offset_size == 0 {
                     0
                 } else {
                     (receiver.base + offsets_at) as u64

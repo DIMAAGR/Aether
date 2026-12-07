@@ -8,7 +8,7 @@ mod policy;
 pub(crate) use context_transport::supervise;
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
-pub(crate) use parcel::{ACCEPT_FDS, Delivery, MAX_PARCEL, ONE_WAY, Parcel, TYPE_FD};
+pub(crate) use parcel::{ACCEPT_FDS, Delivery, MAX_OFFSETS, MAX_PARCEL, ONE_WAY, Parcel};
 pub use policy::FixturePrincipal;
 
 use std::{collections::BTreeMap, fs::File, io, os::unix::fs::FileExt, sync::Arc};

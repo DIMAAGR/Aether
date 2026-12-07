@@ -257,3 +257,18 @@ python3 tests/differential/binder-domain.py --session-lifecycle "$AETHER_PROPERT
 ```
 
 Os três controles preservam separadamente as áreas da sessão, stdout e stderr de cada processo. A fixture executada no caminho de sucesso é o Binder Probe gerenciado.
+
+A geometria de um parcel observada em `bindApplication` pode ser reproduzida com `python3 tests/differential/binder-domain.py --wide-parcel --logs target/differential/aet-030-wide-parcel`. A prova usa objetos Binder planos próprios e uma tabela sobreposta de controle.
+
+### Bootstrap do framework Android
+
+Com a referência de 16 KiB ligada, colete os insumos para um diretório novo e depois encerre o emulador. O runner projeta os artefatos com SHA-256 fixado e executa o `app_process64` original com `-Xint`. O trace local documenta o primeiro erro de ligação.
+
+```sh
+sh tests/differential/activity-runtime-assets.sh target/differential/activity-runtime-assets
+tests/differential/reference.sh stop
+driver=$(python3 -c 'import runpy; print(runpy.run_path("tests/differential/art-high-heap-bench.py")["driver"]())')
+"$driver" linux-launch activity-bootstrap target/differential/activity-runtime-assets
+```
+
+O APK e o oráculo de callbacks permanecem na suíte da Activity. O comando acima mede a inicialização do framework que precede esses callbacks.

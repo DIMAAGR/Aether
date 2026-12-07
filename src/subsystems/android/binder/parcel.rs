@@ -18,18 +18,20 @@ use std::{
     time::Duration,
 };
 
-pub(crate) const MAX_PARCEL: usize = 1024;
+pub(crate) const MAX_PARCEL: usize = 12 * 1024;
+pub(crate) const MAX_OFFSETS: usize = 24;
+const OBJECT_SIZE: usize = 24;
 const TYPE_BINDER: u32 = 0x73622a85;
 const TYPE_HANDLE: u32 = 0x73682a85;
-pub(crate) const TYPE_FD: u32 = 0x66642a85;
+const TYPE_FD: u32 = 0x66642a85;
 pub(super) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
 const MAX_OBJECTS: usize = 1024;
 const MAX_DEATH_SUBSCRIPTIONS: usize = 32;
 
 pub(crate) struct Parcel {
     pub bytes: Vec<u8>,
-    pub object: Option<u64>,
-    pub reference: Option<u32>,
+    pub offsets: Vec<u64>,
+    pub references: Vec<u32>,
     pub file: Option<Arc<File>>,
 }
 
@@ -118,42 +120,74 @@ struct Reference {
 }
 
 impl Parcel {
+    pub(crate) fn file_offset(&self) -> io::Result<Option<usize>> {
+        let mut file = None;
+        let mut end = 0;
+        for &offset in &self.offsets {
+            let offset = usize::try_from(offset).map_err(|_| io::ErrorKind::InvalidInput)?;
+            if offset < end || offset % 4 != 0 {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            end = offset
+                .checked_add(OBJECT_SIZE)
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            let data = self
+                .bytes
+                .get(offset..end)
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            let kind = u32::from_le_bytes(data[..4].try_into().unwrap());
+            match kind {
+                TYPE_FD if file.is_none() => file = Some(offset),
+                TYPE_BINDER | TYPE_HANDLE => {}
+                _ => return Err(io::ErrorKind::Unsupported.into()),
+            }
+        }
+        Ok(file)
+    }
+
     pub(super) fn transfer(
         &mut self,
         sender: &Arc<Endpoint>,
         recipient: &Arc<Endpoint>,
-        authorize: impl FnOnce(bool) -> io::Result<bool>,
+        mut authorize: impl FnMut(bool) -> io::Result<bool>,
     ) -> io::Result<()> {
         use io::ErrorKind;
-        let Some(offset) = self.object else {
-            return Ok(());
-        };
-        let offset = usize::try_from(offset).map_err(|_| ErrorKind::InvalidInput)?;
-        let end = offset.checked_add(24).ok_or(ErrorKind::InvalidInput)?;
-        if offset % 4 != 0 {
-            return Err(ErrorKind::InvalidInput.into());
+        let file = self.file_offset()?;
+        if file.is_some() != self.file.is_some() {
+            return Err(ErrorKind::PermissionDenied.into());
         }
-        let data = self
-            .bytes
-            .get_mut(offset..end)
-            .ok_or(ErrorKind::InvalidInput)?;
-        let word = |at| u32::from_le_bytes(data[at..at + 4].try_into().expect("palavra do objeto"));
-        let long =
-            |at| u64::from_le_bytes(data[at..at + 8].try_into().expect("ponteiro do objeto"));
-        let kind = word(0);
-        if kind == TYPE_FD {
-            if self.file.is_none() || !authorize(true)? {
+        if let Some(offset) = file {
+            if !authorize(true)? {
                 return Err(ErrorKind::PermissionDenied.into());
             }
             // Only the receiving worker can allocate a guest descriptor number.
-            data[4..].fill(0);
-            return Ok(());
+            self.bytes[offset + 4..offset + OBJECT_SIZE].fill(0);
         }
-        if self.file.is_some() {
-            return Err(ErrorKind::InvalidInput.into());
+        let result = self.offsets.iter().try_for_each(|&offset| {
+            let at = offset as usize;
+            let data = &mut self.bytes[at..at + OBJECT_SIZE];
+            Self::translate_object(data, sender, recipient, &mut authorize).map(|handle| {
+                self.references.extend(handle);
+            })
+        });
+        if result.is_err() {
+            recipient.drop_buffer_references(self.references.drain(..));
         }
-        if kind == TYPE_BINDER && long(8) == 0 && long(16) == 0 {
-            return Ok(());
+        result
+    }
+
+    fn translate_object(
+        data: &mut [u8],
+        sender: &Arc<Endpoint>,
+        recipient: &Arc<Endpoint>,
+        authorize: &mut impl FnMut(bool) -> io::Result<bool>,
+    ) -> io::Result<Option<u32>> {
+        use io::ErrorKind;
+        let word = |at| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+        let long = |at| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+        let kind = word(0);
+        if kind == TYPE_FD || (kind == TYPE_BINDER && long(8) == 0 && long(16) == 0) {
+            return Ok(None);
         }
         if !authorize(false)? {
             return Err(ErrorKind::PermissionDenied.into());
@@ -168,17 +202,16 @@ impl Parcel {
             _ => return Err(ErrorKind::Unsupported.into()),
         };
         let owner = object.owner.upgrade().ok_or(ErrorKind::NotConnected)?;
-        let (kind, address, cookie) = if Arc::ptr_eq(&owner, recipient) {
-            (TYPE_BINDER, object.node.binder, object.node.cookie)
+        let (kind, address, cookie, reference) = if Arc::ptr_eq(&owner, recipient) {
+            (TYPE_BINDER, object.node.binder, object.node.cookie, None)
         } else {
             let handle = recipient.import(object)?;
-            self.reference = Some(handle);
-            (TYPE_HANDLE, u64::from(handle), 0)
+            (TYPE_HANDLE, u64::from(handle), 0, Some(handle))
         };
         data[..4].copy_from_slice(&kind.to_le_bytes());
         data[8..16].copy_from_slice(&address.to_le_bytes());
         data[16..].copy_from_slice(&cookie.to_le_bytes());
-        Ok(())
+        Ok(reference)
     }
 }
 
@@ -313,8 +346,8 @@ impl Endpoint {
             .ok_or(io::ErrorKind::InvalidInput.into())
     }
 
-    pub(super) fn drop_buffer_reference(&self, handle: Option<u32>) {
-        if let Some(handle) = handle {
+    pub(super) fn drop_buffer_references(&self, handles: impl IntoIterator<Item = u32>) {
+        for handle in handles {
             let _ = self.update(handle, |reference| {
                 reference.parcels = reference
                     .parcels
@@ -536,11 +569,20 @@ pub(super) fn write_payload(mut stream: impl Write, bytes: &[u8]) -> io::Result<
 }
 
 pub(super) fn read_parcel(mut stream: &UnixStream) -> io::Result<Parcel> {
-    let mut header = [0; 9];
+    let mut header = [0; 2];
     stream.read_exact(&mut header)?;
-    let offset = u64::from_le_bytes(header[..8].try_into().unwrap());
+    let count = usize::from(header[0]);
+    if count > MAX_OFFSETS {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut offsets = Vec::with_capacity(count);
+    for _ in 0..count {
+        let mut offset = [0; 8];
+        stream.read_exact(&mut offset)?;
+        offsets.push(u64::from_le_bytes(offset));
+    }
     let bytes = read_payload(stream)?;
-    let file = match header[8] {
+    let file = match header[1] {
         0 => None,
         1 => Some(Arc::new(
             unix_rights::receive_marked_file(stream.as_fd())
@@ -550,14 +592,19 @@ pub(super) fn read_parcel(mut stream: &UnixStream) -> io::Result<Parcel> {
     };
     Ok(Parcel {
         bytes,
-        object: (offset != u64::MAX).then_some(offset),
-        reference: None,
+        offsets,
+        references: Vec::new(),
         file,
     })
 }
 
 pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Result<()> {
-    stream.write_all(&parcel.object.unwrap_or(u64::MAX).to_le_bytes())?;
-    stream.write_all(&[u8::from(parcel.file.is_some())])?;
+    if parcel.offsets.len() > MAX_OFFSETS {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    stream.write_all(&[parcel.offsets.len() as u8, u8::from(parcel.file.is_some())])?;
+    for offset in &parcel.offsets {
+        stream.write_all(&offset.to_le_bytes())?;
+    }
     write_payload(stream, &parcel.bytes)
 }
