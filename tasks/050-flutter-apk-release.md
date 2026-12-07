@@ -1,7 +1,7 @@
 # AET-050 — Executar o primeiro APK Flutter próprio em release
 
 **Estado** — Condicional.  
-**Dependências** — [AET-025](025-jni-minimo.md), [AET-033](033-entrada-e-foco.md).
+**Dependências** — [AET-025](025-jni-minimo.md), [AET-033](033-entrada-e-foco.md), [AET-118](118-android-native-stabilization.md).
 
 ## Entrega
 

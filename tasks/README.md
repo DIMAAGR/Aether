@@ -2,7 +2,7 @@
 
 **M03 e M04 concluídos.** O diferencial de resolução verificou `ClassNotFoundException`, `NoSuchMethodError`, retorno e status no Aether e no Android de 16 KiB. O JNI Probe verificou carga de ELF pelo carregador de classes, referências e callback com a APEX 0004. [M03](023-dex-interpretado.md#diferencial-de-resolução-e-fechamento-do-m03) · [M04](025-jni-minimo.md)
 
-A prioridade é o ciclo de vida headless do M05, seguido do Visual Probe no M06. A AET-026 fica condicional ao recorte que exigir JIT. [Prioridade atual](../docs/roadmap/roadmap.md#prioridade-atual)
+A prioridade é o ciclo de vida headless do M05, seguido das provas gráficas e de isolamento no M06 e da estabilização nativa na AET-118 antes do M07. A AET-026 fica condicional ao recorte que exigir JIT. [Prioridade atual](../docs/roadmap/roadmap.md#prioridade-atual)
 
 O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. A [AET-004](004-referencia-android-16k.md) fixou o Android 15 de 16 KiB do emulador como referência, e a [AET-005](005-suite-diferencial.md) criou a suíte diferencial contra ele. A [AET-007](007-relocacao-e-relro.md) acrescentou relocações relativas e RELRO. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
 
@@ -74,7 +74,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | --- | --- | --- | --- |
 | AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Concluída | [AET-020](020-inventario-apk.md) |
 | AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Em investigação | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
-| AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Planejada | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
+| AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Em investigação | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
 | AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Planejada | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md) |
 | AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Planejada | [AET-030](030-inicializacao-sessao.md) |
 | AET-032 | [Apresentar uma superfície 2D em janela no Mac](032-superficie-2d-macos.md) | Planejada | [AET-031](031-activity-headless.md), [AET-069](069-fixture-visual-probe.md) |
@@ -129,7 +129,7 @@ Esta trilha técnica partiu das medições da AET-023 e corre em paralelo aos ma
 | AET-047 | [Provar descoberta ADB e autorização](047-descoberta-adb.md) | Condicional | [AET-039](039-identidade-e-isolamento-ipc.md), [AET-046](046-logs-reset-e-estados.md), [AET-083](083-politica-de-modos.md), [AET-084](084-inventario-adb-flutter.md) |
 | AET-048 | [Instalar e iniciar a fixture por ADB](048-instalacao-adb.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-047](047-descoberta-adb.md), [AET-082](082-ambientes-de-execucao.md), [AET-085](085-comandos-de-shell.md) |
 | AET-049 | [Provar Logcat e encaminhamento com autorização](049-logcat-e-portas.md) | Condicional | [AET-048](048-instalacao-adb.md), [AET-039](039-identidade-e-isolamento-ipc.md) |
-| AET-050 | [Executar o primeiro APK Flutter próprio em release](050-flutter-apk-release.md) | Condicional | [AET-025](025-jni-minimo.md), [AET-033](033-entrada-e-foco.md) |
+| AET-050 | [Executar o primeiro APK Flutter próprio em release](050-flutter-apk-release.md) | Condicional | [AET-025](025-jni-minimo.md), [AET-033](033-entrada-e-foco.md), [AET-118](118-android-native-stabilization.md) |
 | AET-051 | [Provar Flutter Tools, hot reload e DevTools](051-flutter-debug.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-050](050-flutter-apk-release.md), [AET-026](026-jit-memoria-executavel.md) |
 | AET-052 | [Provar depuração JDWP e nativa](052-jdwp-e-debug-nativo.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-025](025-jni-minimo.md) |
 | AET-053 | [Avaliar profiling e Network Inspector](053-profiling-e-inspecao.md) | Condicional | [AET-049](049-logcat-e-portas.md), [AET-043](043-bench-sessao.md) |
@@ -192,7 +192,8 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | AET-066 | [Extrair e executar o Native Probe a partir de um APK](066-native-probe-apk.md) | Concluída | [AET-065](065-native-probe-42.md), [AET-020](020-inventario-apk.md) |
 | AET-067 | [Comparar recursos e ambiente com o System Probe](067-system-probe-recursos.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-011](011-entrada-processo-elf.md) |
 | AET-068 | [Validar inicialização e finalização de bibliotecas ELF](068-ciclo-de-bibliotecas-elf.md) | Concluída | [AET-008](008-importacao-elf.md) |
-| AET-069 | [Preparar o Visual Probe em Kotlin](069-fixture-visual-probe.md) | Planejada | [AET-031](031-activity-headless.md) |
+| AET-069 | [Preparar os APKs Android nativos do Visual Probe](069-fixture-visual-probe.md) | Em investigação | [AET-031](031-activity-headless.md) |
+| AET-118 | [Validar e estabilizar aplicações Android nativas antes do Flutter](118-android-native-stabilization.md) | Planejada | [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-069](069-fixture-visual-probe.md) |
 | AET-070 | [Validar fluxos de aplicativos Android reais](070-compatibilidade-apps-reais.md) | Condicional | [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md), [AET-062](062-admissao-apks-terceiros.md) |
 
 [Definição dos Probes](../docs/engineering/aether-probe.md) · [Marcos M00–M10](../docs/roadmap/roadmap.md#provas-incrementais)

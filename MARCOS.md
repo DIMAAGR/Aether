@@ -14,7 +14,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M03 · Managed Runtime | `████████████████████` 100% | 3 de 3 |
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | **M05 · Android Application Lifecycle** ← atual | `███████░░░░░░░░░░░░░` 33% | 2 de 6 |
-| M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
+| M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 4 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 11 |
@@ -72,7 +72,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-020](tasks/020-inventario-apk.md) · Inspecionar manifesto, DEX e ABIs de um APK | Concluída | — |
 | [AET-027](tasks/027-fixture-activity.md) · Preparar o primeiro APK de Activity | Concluída | — |
 | [AET-028](tasks/028-inventario-framework.md) · Rastrear os contratos do primeiro APK | Em investigação | — |
-| [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Planejada | [AET-028](tasks/028-inventario-framework.md) |
+| [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Em investigação | [AET-028](tasks/028-inventario-framework.md) |
 | [AET-030](tasks/030-inicializacao-sessao.md) · Compor uma sessão Android mínima | Planejada | [AET-028](tasks/028-inventario-framework.md), [AET-029](tasks/029-binder-transacao.md) |
 | [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Planejada | [AET-030](tasks/030-inicializacao-sessao.md) |
 
@@ -82,13 +82,14 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-032](tasks/032-superficie-2d-macos.md) · Apresentar uma superfície 2D em janela no Mac | Planejada | [AET-031](tasks/031-activity-headless.md), [AET-069](tasks/069-fixture-visual-probe.md) |
 | [AET-033](tasks/033-entrada-e-foco.md) · Entregar clique, foco e fechamento à Activity | Planejada | [AET-032](tasks/032-superficie-2d-macos.md) |
-| [AET-069](tasks/069-fixture-visual-probe.md) · Preparar o Visual Probe em Kotlin | Planejada | [AET-031](tasks/031-activity-headless.md) |
+| [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Em investigação | [AET-031](tasks/031-activity-headless.md) |
+| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Planejada | [AET-029](tasks/029-binder-transacao.md), [AET-038](tasks/038-isolamento-arquivos-e-rede.md) |
 
 ## M07 · Flutter Compatibility · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional | [AET-033](tasks/033-entrada-e-foco.md) |
+| [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional | [AET-033](tasks/033-entrada-e-foco.md), [AET-118](tasks/118-android-native-stabilization.md) |
 
 ## M08 · Real Application Compatibility · 0%
 

@@ -39,6 +39,20 @@ retorno: 42
 | Visual Probe | APK com Activity Kotlin, texto e contador | O clique altera o estado do app Android e o novo valor aparece na janela do Mac. |
 | Flutter Probe | APK Android ARM64 em release do Flutter Counter App | O engine carrega, Dart AOT executa e um clique no app gera novo frame. Hot reload, DevTools e ADB continuam em provas distintas. |
 
+## Provas gráficas nativas
+
+| Probe | APK ou cenário | Oráculo |
+| --- | --- | --- |
+| 01 · Hello | Activity Java com texto | Primeiro frame, conteúdo, foco e fechamento |
+| 02 · Counter | Activity Java com botão | Clique modifica o estado e o frame Android |
+| 03 · Multi-instance | Mesmo Counter em duas sessões e combinação de APKs distintos | Valores divergentes, foco, estado independente, falha e encerramento de uma sessão sem afetar a outra, incluindo IPC, memória e posse dos buffers |
+| 04 · Input | Activity com campos editáveis | Unicode, inserção via teclado físico, seleção, foco e cancelamento |
+| 05 · Layout | Activity com lista rolável | Layout, scroll, densidade, redimensionamento e clipping |
+
+As fontes dos quatro APKs dependem apenas do SDK Android. A prova Multi-instance acrescenta condições de execução ao Counter. As etapas de referência Android e de execução no Aether têm resultados separados. [AET-069](../../tasks/069-fixture-visual-probe.md)
+
+As próximas provas reaproveitam o Activity Probe para Lifecycle e os testes de recursos e processo existentes onde houver contrato equivalente. Storage, Database, Network, Document e Clipboard dependem da admissão e das operações de sessão correspondentes. Graphics, Animation e Media ampliam as superfícies e codecs sob demanda. Thread, Service, Permission, Crash, Resource e Stress exercitam identidade, concorrência, autorização, contenção de falhas e liberação no recorte implementado.
+
 ## Apps reais após os Probes
 
 Depois dos APKs controlados, priorizar apps open source com builds reproduzíveis. A sequência proposta começa com uma calculadora Android para framework e um editor para teclado e armazenamento. Depois vêm persistência local, networking/TLS, Flutter com navegação, Flutter com REST, plugins nativos, áudio e gráficos 3D. Apps comerciais selecionados entram depois que o perfil de isolamento e a admissão de APKs de terceiros tiverem evidência. [AET-045](../../tasks/045-expansao-apks-proprios.md) · [AET-062](../../tasks/062-admissao-apks-terceiros.md) · [AET-070](../../tasks/070-compatibilidade-apps-reais.md)

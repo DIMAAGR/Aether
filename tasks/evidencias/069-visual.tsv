@@ -1,0 +1,6 @@
+verificação	log bruto	status	artefato local
+Build de Hello, Counter, Input e Layout	run-20261207-120621.Emlu4HSU	0	tests/fixtures/visual-probes/build
+Primeiro harness, pm path retornou 1 para pacote ausente	run-20261207-120809.AabRlm60	1	target/differential/visual-probes/reference-1
+Instalação concluída, referência recusou opção textual de novo documento	run-20261207-120833.sQIPrMAC	1	target/differential/visual-probes/reference-2
+Hello lançou, contador inicial observado, seletor divergiu do texto exibido em maiúsculas	run-20261207-120951.NIUxMosg	1	target/differential/visual-probes/reference-3
+Quatro APKs e retorno entre Activities de Counter e Hello na referência	run-20261207-121049.fSsWV75b	0	target/differential/visual-probes/reference-4

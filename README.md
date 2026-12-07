@@ -390,9 +390,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 117 | 52 | 1 | 1 | 25 | 34 | 0 | 5 |
+| 118 | 52 | 3 | 3 | 24 | 34 | 0 | 5 |
 
-Overall `█████████░░░░░░░░░░░` 44% (52/117)
+Overall `█████████░░░░░░░░░░░` 44% (52/118)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects) · [Contributing](CONTRIBUTING.md)
 
@@ -406,14 +406,14 @@ The Projects link opens the owner’s Projects list until the public board is pr
 | M03 · Managed Runtime | `████████████████████` 100% (3/3) |
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `███████░░░░░░░░░░░░░` 33% (2/6) |
-| M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
+| M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
 | M10 · Developer Workflow | `░░░░░░░░░░░░░░░░░░░░` 0% (0/12) |
 | Android Runtime | `████████░░░░░░░░░░░░` 41% (7/17) |
 | Architecture | `████████████████████` 100% (11/11) |
-| Compatibility | `██████████████████░░` 92% (24/26) |
+| Compatibility | `██████████████████░░` 89% (24/27) |
 | Desktop Integration | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
 | Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/14) |
 | Performance | `████░░░░░░░░░░░░░░░░` 21% (4/19) |
@@ -433,7 +433,7 @@ The Projects link opens the owner’s Projects list until the public board is pr
 | [AET-026](tasks/026-jit-memoria-executavel.md) | Verify JIT code publication and W^X | Conditional |
 | [AET-027](tasks/027-fixture-activity.md) | Prepare the first Activity APK | Completed |
 | [AET-028](tasks/028-inventario-framework.md) | Trace the first APK's runtime contracts | In progress |
-| [AET-029](tasks/029-binder-transacao.md) | Verify the first service transaction | Planned |
+| [AET-029](tasks/029-binder-transacao.md) | Verify the first service transaction | In progress |
 | [AET-030](tasks/030-inicializacao-sessao.md) | Compose a minimal Android session | Planned |
 | [AET-031](tasks/031-activity-headless.md) | Verify the headless Activity lifecycle | Planned |
 | [AET-032](tasks/032-superficie-2d-macos.md) | Display a 2D surface in a Mac window | Planned |
@@ -464,7 +464,7 @@ The Projects link opens the owner’s Projects list until the public board is pr
 </details>
 
 <details>
-<summary>Compatibility · 26 tasks</summary>
+<summary>Compatibility · 27 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -491,9 +491,10 @@ The Projects link opens the owner’s Projects list until the public board is pr
 | [AET-066](tasks/066-native-probe-apk.md) | Extract and run the Native Probe from an APK | Completed |
 | [AET-067](tasks/067-system-probe-recursos.md) | Compare resources and environment with the System Probe | Completed |
 | [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) | Verify ELF library initialization and finalization | Completed |
-| [AET-069](tasks/069-fixture-visual-probe.md) | Prepare the Kotlin Visual Probe | Planned |
+| [AET-069](tasks/069-fixture-visual-probe.md) | Prepare the native Android APKs for Visual Probe | In progress |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) | Verify real Android application flows | Conditional |
 | [AET-091](tasks/091-x18-e-shadow-call-stack.md) | Preserve guest x18 and ShadowCallStack behavior | Completed |
+| [AET-118](tasks/118-android-native-stabilization.md) | Stabilize native Android application compatibility before Flutter | Planned |
 
 </details>
 
@@ -614,12 +615,16 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | M04 | JNI Integration | ✅ Complete |
 | M05 | Android Application Lifecycle | 🚧 Activity Probe verified on Android |
 | M06 | Graphical Application | 📋 Planned |
-| M07 | Flutter Compatibility | 📋 Planned |
+| M07 | Flutter Compatibility | 📋 After Android Native Compatibility & Stabilization |
 | M08 | Real Application Compatibility | 📋 Planned |
 | M09 | Application Management | 📋 Planned |
 | M10 | Developer Workflow | 📋 Planned |
 
 The Activity Probe runs on the Android 15 reference and records Application setup, resources, Intent delivery and the callback sequence through destruction. Aether-side framework and Binder work is in progress. [Activity Probe](tasks/027-fixture-activity.md) · [Framework contract inventory](tasks/028-inventario-framework.md)
+
+The Activity Probe trace identifies the Binder transactions used during launch and teardown. Service lookup and ping pass on the Android reference. The same Binder Probe loads in Aether and then times out without a service response. The Hello, Counter, Input and Layout APKs also passed the initial Android UI checks. Their Aether runtime coverage remains open. [Binder evidence](tasks/evidencias/028-029-framework.tsv) · [Visual Probe results](tasks/069-fixture-visual-probe.md)
+
+After M06, Android Native Compatibility & Stabilization validates native Java/Kotlin apps and concurrent sessions before Flutter integration starts. [Acceptance criteria](tasks/118-android-native-stabilization.md)
 
 The complete milestone progress is maintained separately from this README.
 
