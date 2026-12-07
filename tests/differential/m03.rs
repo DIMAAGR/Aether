@@ -47,6 +47,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "ArtPhaseControls",
             )
         }
+        ("dex-high-heap", [case, ..]) if case == "resolution" => (
+            "/data/local/tmp/aether-diff/m03-resolution.dex",
+            "ResolutionProbe",
+        ),
+        ("dex-high-heap", [case]) if case == "jni" => {
+            ("/data/local/tmp/aether-diff/m04-jni.dex", "JniProbe")
+        }
         ("dex-high-heap", [argument]) if argument == "throughput" => (
             "/data/local/tmp/aether-diff/m03-throughput.dex",
             "ArtThroughputProbe",
@@ -81,6 +88,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     if matches!(profile, "dex" | "dex-high-heap") {
         match args {
             [] => {}
+            [case, mode]
+                if case == "resolution"
+                    && class == "ResolutionProbe"
+                    && matches!(mode.as_str(), "linkage" | "missing-class") =>
+            {
+                art_argv.push(mode);
+            }
+            [case] if case == "jni" && class == "JniProbe" => {}
             [argument] if argument == "throw" => art_argv.push("throw"),
             [argument]
                 if high_heap
@@ -132,6 +147,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "art/files"
             };
             bionic_resources::publish_snapshot(&artifacts.join(snapshot))?;
+            if matches!(class, "ResolutionProbe" | "JniProbe") {
+                let managed = artifacts.join("managed-probes");
+                let fixture = if class == "JniProbe" {
+                    bionic_resources::publish_snapshot(&managed.join("jni/files"))?;
+                    "jni"
+                } else {
+                    "resolution"
+                };
+                aether::linux::publish_readonly_file(
+                    dex.as_bytes(),
+                    fs::File::open(managed.join(fixture).join("classes.dex"))?,
+                )?;
+            }
             if class == "ArtPhaseControls" {
                 aether::linux::publish_readonly_file(
                     dex.as_bytes(),

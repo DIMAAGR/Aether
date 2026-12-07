@@ -4,7 +4,7 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M04 · JNI Integration** — 0% (0 de 1 tarefas)
+**Marco atual: M05 · Android Application Lifecycle** — 17% (1 de 6 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -12,8 +12,8 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M01 · Native Compatibility | `████████████████████` 100% | 6 de 6 |
 | M02 · System Compatibility | `████████████████████` 100% | 6 de 6 |
 | M03 · Managed Runtime | `████████████████████` 100% | 3 de 3 |
-| **M04 · JNI Integration** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
-| M05 · Android Application Lifecycle | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
+| M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
+| **M05 · Android Application Lifecycle** ← atual | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
@@ -59,11 +59,11 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-023](tasks/023-dex-interpretado.md) · Executar uma classe DEX com ART interpretado | Concluída | — |
 | [AET-024](tasks/024-alternativas-art.md) · Comparar uma rota alternativa para ART ou DEX | Concluída | — |
 
-## M04 · JNI Integration · 0%
+## M04 · JNI Integration · 100%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Planejada | — |
+| [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Concluída | — |
 
 ## M05 · Android Application Lifecycle · 17%
 
@@ -88,7 +88,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional | [AET-025](tasks/025-jni-minimo.md), [AET-033](tasks/033-entrada-e-foco.md) |
+| [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional | [AET-033](tasks/033-entrada-e-foco.md) |
 
 ## M08 · Real Application Compatibility · 0%
 

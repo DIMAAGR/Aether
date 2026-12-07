@@ -386,9 +386,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 117 | 50 | 0 | 0 | 30 | 34 | 0 | 3 |
+| 117 | 51 | 0 | 0 | 29 | 34 | 0 | 3 |
 
-Overall `█████████░░░░░░░░░░░` 43% (50/117)
+Overall `█████████░░░░░░░░░░░` 44% (51/117)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects) · [Contributing](CONTRIBUTING.md)
 
@@ -400,14 +400,14 @@ The Projects link opens the owner’s Projects list until the public board is pr
 | M01 · Native Compatibility | `████████████████████` 100% (6/6) |
 | M02 · System Compatibility | `████████████████████` 100% (6/6) |
 | M03 · Managed Runtime | `████████████████████` 100% (3/3) |
-| M04 · JNI Integration | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
+| M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `███░░░░░░░░░░░░░░░░░` 17% (1/6) |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
 | M10 · Developer Workflow | `░░░░░░░░░░░░░░░░░░░░` 0% (0/12) |
-| Android Runtime | `██████░░░░░░░░░░░░░░` 29% (5/17) |
+| Android Runtime | `███████░░░░░░░░░░░░░` 35% (6/17) |
 | Architecture | `████████████████████` 100% (11/11) |
 | Compatibility | `██████████████████░░` 92% (24/26) |
 | Desktop Integration | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
@@ -425,7 +425,7 @@ The Projects link opens the owner’s Projects list until the public board is pr
 | [AET-022](tasks/022-artefatos-art.md) | Pin compatible ART and libcore artifacts | Completed |
 | [AET-023](tasks/023-dex-interpretado.md) | Run a DEX class with interpreted ART | Completed |
 | [AET-024](tasks/024-alternativas-art.md) | Compare an alternative ART or DEX route | Completed |
-| [AET-025](tasks/025-jni-minimo.md) | Verify the first JNI call | Planned |
+| [AET-025](tasks/025-jni-minimo.md) | Verify the first JNI call | Completed |
 | [AET-026](tasks/026-jit-memoria-executavel.md) | Verify JIT code publication and W^X | Conditional |
 | [AET-027](tasks/027-fixture-activity.md) | Prepare the first Activity APK | Planned |
 | [AET-028](tasks/028-inventario-framework.md) | Trace the first APK's runtime contracts | Planned |
@@ -592,10 +592,12 @@ The Projects link opens the owner’s Projects list until the public board is pr
 
 M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](tasks/012-bionic-e-linker.md#resultado-do-m02)
 
-M03 has verified original Bionic namespaces, the APK compatibility diagnostic, and the first interpreted DEX on macOS ARM64. With the standard loader and original Bionic, the audited high-heap ART APEX runs DexProbe and matches the Android reference for return, exceptions and exit codes. Guest ProcFS and Bionic thread creation passed a separate differential fixture. Guest `status` and `smaps_rollup` now report scoped memory measurements. Every garbage-collector consumer of the large-object bitmap was audited. The fix passed an isolated test with the same ELF on the Android reference and on macOS. The incremental Colab build changed only the two `libart.so` files in the APEX. On macOS, the rebuilt APEX matches Android for roots, write barriers across five moving collections, heap verification before and after each collection, and recovery of a 64 MiB large object. Collection counts and the Java heap match the same binary running on the emulator. GC pauses are 1.7–1.9× longer. Host-process time also includes the runner, its syscall trace and mediated `clock_gettime`. AET-024 is complete. ADR 015 consolidates the high-heap variant as the route for the conventional runner. The Wine-inspired provisioned low-heap layout remains an independent, optional route. All three M03 tasks are done. Closing the milestone still requires the roadmap's comparison of DEX resolution failures, which no fixture covers yet. [AET-024 limits](tasks/024-alternativas-art.md#limites-atuais) · [Rebuilt APEX results](tasks/evidencias/023-apex-0004.txt) · [Bitmap audit](tasks/evidencias/023-bitmap-consumidores.txt) [M03 results](tasks/023-dex-interpretado.md) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md)
+M03 has verified original Bionic namespaces, the APK compatibility diagnostic, and the first interpreted DEX on macOS ARM64. With the standard loader and original Bionic, the audited high-heap ART APEX runs DexProbe and matches the Android reference for return, exceptions and exit codes. Guest ProcFS and Bionic thread creation passed a separate differential fixture. Guest `status` and `smaps_rollup` now report scoped memory measurements. Every garbage-collector consumer of the large-object bitmap was audited. The fix passed an isolated test with the same ELF on the Android reference and on macOS. The incremental Colab build changed only the two `libart.so` files in the APEX. On macOS, the rebuilt APEX matches Android for roots, write barriers across five moving collections, heap verification before and after each collection, and recovery of a 64 MiB large object. Collection counts and the Java heap match the same binary running on the emulator. GC pauses are 1.7–1.9× longer. Host-process time also includes the runner, its syscall trace and mediated `clock_gettime`. AET-024 is complete. ADR 015 consolidates the high-heap variant as the route for the conventional runner. The Wine-inspired provisioned low-heap layout remains an independent, optional route. M03 is complete. The same DEX produced matching class and method resolution failures, return values and exit statuses on Aether and Android. [AET-024 limits](tasks/024-alternativas-art.md#limites-atuais) · [Rebuilt APEX results](tasks/evidencias/023-apex-0004.txt) · [Bitmap audit](tasks/evidencias/023-bitmap-consumidores.txt) [M03 results](tasks/023-dex-interpretado.md) · [DEX resolution evidence](tasks/evidencias/023-025-managed.tsv) · [CPU and memory baseline](docs/engineering/baseline-heap-art.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md)
 
 The native regression suite passed 133 conventional tests, 30 Colab recipe tests, and all 72 expected differential classifications, including 61 equivalent outcomes and 11 of 11 security checks. The unit and integration tests that check freed memory intervals were stabilized for parallel execution: 100/100 consecutive `cargo test --all-targets` runs passed, with and without `jit-publication`. [AET-094](tasks/094-testes-instaveis-intervalo.md) · [Conventional results](tasks/evidencias/023-apex-0004.txt) · [Differential results](tests/differential/resultados/m03-native-android15-16k.json)
 
+
+The JNI Probe loaded the same ARM64 library through the class loader on Aether and Android. Both matched native symbol lookup, local and global object references, a callback into Java and the exception for an absent native method. [AET-025](tasks/025-jni-minimo.md)
 
 Aether follows an incremental roadmap, where each milestone establishes new compatibility contracts before expanding application support.
 
@@ -604,8 +606,8 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | M00 | Native Execution | ✅ Complete |
 | M01 | Native Compatibility | ✅ Complete |
 | M02 | System Compatibility | ✅ Complete |
-| M03 | Managed Runtime | 🟡 Tasks done, closure pending |
-| M04 | JNI Integration | 📋 Planned |
+| M03 | Managed Runtime | ✅ Complete |
+| M04 | JNI Integration | ✅ Complete |
 | M05 | Android Application Lifecycle | 🚧 Initial work |
 | M06 | Graphical Application | 📋 Planned |
 | M07 | Flutter Compatibility | 📋 Planned |

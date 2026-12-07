@@ -1,0 +1,8 @@
+verificação	log bruto	status	artefato local
+DEX ausente e resolução de método, primeira execução	run-20261207-113932.1Gsu8OCC	0	target/differential/managed-probes/resolution-1
+Build inicial JNI, compilação rejeitou NULL sem stddef.h	run-20261207-113942.QRyEKIda	1	target/differential/managed-probes/jni-1
+JNI após correção do build, Aether pendente em fstatfs sem metadados	run-20261207-113956.dJFREmVl	1	target/differential/managed-probes/jni-2
+JNI após publicar metadados reais e admitir o ELF por hash	run-20261207-114042.2YV8YqaR	0	target/differential/managed-probes/jni-3
+Diferencial final de resolução DEX	run-20261207-114309.xl0WHzxf	0	target/differential/managed-probes/resolution-final
+Diferencial final JNI com namespace do carregador verificado	run-20261207-114314.oItTq7Ga	0	target/differential/managed-probes/jni-final
+M00 e Clippy após as novas fixtures	run-20261207-114334.waBgCWou	0	target/differential/correctness.json
