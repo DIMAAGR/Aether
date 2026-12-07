@@ -45,6 +45,10 @@ fn reports_package_activity_dex_and_abis() {
     );
     assert_eq!(report_value(&out, "ABIs nativas"), Some("arm64-v8a"));
     assert!(
+        out.lines()
+            .any(|line| line == "  activity: dev.aether.probe.MainActivity")
+    );
+    assert!(
         out.contains("lib/arm64-v8a/libprobe.so: 1960 bytes, sem compressão, dados em 0x4000 (alinhados a 16 KiB)"),
         "{out}"
     );

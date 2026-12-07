@@ -5,7 +5,18 @@ cd "$(dirname "$0")/../.."
 
 fixture=tests/fixtures/activity-probe
 out=target/differential/activity-probe
-mkdir -p "$out"
+trace=
+case "$#" in
+    0) ;;
+    2) [ "$1" = "--trace" ] || exit 2; trace=yes; out=$2 ;;
+    *) echo "usage: $0 [--trace NEW_OUTPUT_DIRECTORY]" >&2; exit 2 ;;
+esac
+if [ -n "$trace" ]; then
+    mkdir -p "$(dirname "$out")"
+    mkdir "$out"
+else
+    mkdir -p "$out"
+fi
 "$fixture/build.sh"
 tests/differential/reference.sh check
 serial=$(tests/differential/reference.sh serial)
@@ -17,7 +28,11 @@ unsigned="$fixture/build/activity-probe-unsigned.apk"
 (cd "$fixture/build" && shasum -a 256 -c ../sha256.lock)
 work=$(mktemp -d "${TMPDIR:-/tmp}/aether-activity-sign.XXXXXXXX")
 installed=
+tracing=
 cleanup() {
+    if [ -n "$tracing" ]; then
+        "$adb" -s "$serial" shell atrace --async_stop > "$out/atrace.partial" || true
+    fi
     if [ -n "$installed" ]; then "$adb" -s "$serial" uninstall "$package" > "$out/uninstall.log"; fi
     rm -rf "$work"
 }
@@ -36,6 +51,14 @@ shasum -a 256 "$out/activity-probe.apk"
 "$tools/aapt2" dump badging "$out/activity-probe.apk" > "$out/badging.txt"
 "$adb" -s "$serial" install --no-incremental "$out/activity-probe.apk"
 installed=yes
+if [ -n "$trace" ]; then
+    tests/differential/reference.sh info > "$out/reference.txt"
+    "$adb" -s "$serial" shell atrace --list_categories > "$out/atrace-categories.txt"
+    "$adb" -s "$serial" shell ps -A -T -o PID,TID,NAME > "$out/threads-before.txt"
+    "$adb" -s "$serial" shell dumpsys package "$package" > "$out/package.txt"
+    tracing=yes
+    "$adb" -s "$serial" shell atrace --async_start -b 8192 -a "$package"         aidl am wm res binder_driver > "$out/atrace-start.stdout" 2> "$out/atrace-start.stderr"
+fi
 start=$("$adb" -s "$serial" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
 "$adb" -s "$serial" shell am start -W -n "$package/.ProbeActivity" \
     -a "$package.RUN" -d 'aether-probe://activity/open' --es probe first \
@@ -48,5 +71,14 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
     if grep -Fxq 'destroy finishing=true' "$out/events.txt"; then break; fi
     sleep 1
 done
+if [ -n "$trace" ]; then
+    "$adb" -s "$serial" shell atrace --async_stop > "$out/atrace.txt" 2> "$out/atrace-stop.stderr"
+    tracing=
+    "$adb" -s "$serial" shell ps -A -T -o PID,TID,NAME > "$out/threads-after.txt"
+    "$adb" -s "$serial" logcat -d -v threadtime -T "$start" 'AetherActivityProbe:I' '*:S'         > "$out/attributed-events.txt"
+fi
 diff -u "$fixture/events.expected" "$out/events.txt"
 cat "$out/events.txt"
+if [ -n "$trace" ]; then
+    python3 tests/differential/activity-binder-trace.py "$out"
+fi

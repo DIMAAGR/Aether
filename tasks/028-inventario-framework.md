@@ -21,3 +21,16 @@ Identificar a cadeia de framework, serviços, recursos e propriedades usada pelo
 O APK da AET-027 demonstrou no Android de referência a resolução do componente no manifesto, inicialização de `Application`, leitura de recurso compilado, entrega de ação, URI e extra do `Intent`, e o fluxo de `finish()` via looper. O processo Android observou `SDK_INT=35`, coerente com a API mínima e alvo da fixture. Esse valor é o oráculo da referência. Para o Aether, a política deve associar a API declarada ao perfil de contratos efetivamente presente.
 
 O diferencial ainda precisa identificar transações, identidade do chamador e respostas de serviços efetivamente usadas. O sucesso de `am start -W` e os callbacks observados delimitam a janela para essa captura. [AET-027](027-fixture-activity.md) · [Grafo](../docs/compatibility/componentes.md)
+
+## Prova AIDL e Binder na referência
+
+O harness coletou eventos de AIDL, Binder, ActivityManager, WindowManager e carregamento de recursos ao lançar o mesmo Activity Probe no Android 15 ARM64 de 16 KiB. A árvore de processos e o log com PID ligam a Activity ao trace. O analisador cruza ID de transação, thread receptora e marcador AIDL do servidor. A captura final observou 113 requisições entre o processo do app e outros processos, com 80 associadas a métodos e 33 sem associação. O `appId` observado foi 10220 naquela instalação. PID e appId variam entre instalações e não são valores exigidos do Aether.
+
+| Operação observada | Código no recorte | Dados e tabela de offsets | Consequência para o Aether |
+| --- | --- | --- | --- |
+| `IActivityManager.attachApplication` | `0x19` | 112 e 8 bytes | Serviço de atividade e objeto Binder do cliente precedem a criação da Activity |
+| `IApplicationThread.bindApplication` | `0x5` | 6.332 e 168 bytes | Callback do serviço para o processo do app, com múltiplos objetos ou descritores no parcel |
+| `IApplicationThread.scheduleTransaction` | Registrado por chamada no JSON | Registrado por chamada | Entrega assíncrona das transições de Activity |
+| `IActivityClientController.finishActivity` | `0xf` | 132 e 8 bytes | Pedido do app ao serviço precede os callbacks de saída |
+
+Pacote, permissões, janela, display e input também aparecem no trace. As chamadas de janela da referência incluem infraestrutura gráfica. O recorte headless ainda exige prova para determinar os contratos mínimos. A captura não lê conteúdo de parcels ou respostas nem demonstra autorização em uma sessão do Aether. O inventário estático agora lista a classe de Activity explícita em `inspect`, inclusive a do Activity Probe, cujo manifesto não declara `MAIN/LAUNCHER`. [Harness](../tests/differential/activity-probe.sh) · [Analisador](../tests/differential/activity-binder-trace.py) · [Manifesto de evidências](evidencias/028-029-framework.tsv)

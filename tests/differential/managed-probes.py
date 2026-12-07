@@ -17,9 +17,13 @@ ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
 OUT = ROOT / "target/differential/managed-probes"
 FIXTURES = ROOT / "tests/fixtures"
 GUEST = ART["GUEST"]
+BINDER_ROOT = f"{GUEST}/binder-root"
 SDK = Path(os.environ.get("ANDROID_HOME", os.environ.get(
     "ANDROID_SDK_ROOT", Path.home() / "Library/Android/sdk")))
-LIBRARY = "libaether_jni_probe.so"
+NATIVE = {
+    "jni": ("JniProbe", "libaether_jni_probe.so", "jni_probe.c", ()),
+    "binder": ("BinderProbe", "libaether_binder_probe.so", "binder_probe.c", ("-lbinder_ndk",)),
+}
 RESOLUTION_SHA256 = "d2408e5a012203da66a3a1d7ad7746332f8e53a228fa2641c19ea1750b628bd4"
 JNI_SHA256 = "fc32833e9c05e81cb9368e7ad4585c4a47a6938a90056f1a990b9ca2c9efa2d3"
 
@@ -27,7 +31,7 @@ JNI_SHA256 = "fc32833e9c05e81cb9368e7ad4585c4a47a6938a90056f1a990b9ca2c9efa2d3"
 def build(probe):
     output = OUT / probe
     output.mkdir(parents=True, exist_ok=True)
-    source = FIXTURES / ("dex-resolution" if probe == "resolution" else "jni-probe")
+    source = FIXTURES / ("dex-resolution" if probe == "resolution" else f"{probe}-probe")
     with tempfile.TemporaryDirectory() as classes:
         if probe == "resolution":
             files = [source / "ResolutionProbe.java", source / "LinkageTarget.java"]
@@ -35,36 +39,45 @@ def build(probe):
             subprocess.run(["javac", "--release", "11", "-d", classes,
                             source / "runtime/LinkageTarget.java"], check=True)
         else:
-            subprocess.run(["javac", "--release", "11", "-d", classes, source / "JniProbe.java"],
+            subprocess.run(["javac", "--release", "11", "-d", classes, source / f"{NATIVE[probe][0]}.java"],
                            check=True)
         subprocess.run([SDK / "build-tools/36.1.0/d8", "--debug", "--min-api", "35",
                         "--output", output, *sorted(Path(classes).glob("*.class"))], check=True)
-    if probe == "jni":
+    if probe in NATIVE:
+        _, library, filename, linker = NATIVE[probe]
         subprocess.run(["/bin/sh", "-ec", """
 . tests/fixtures/ndk.sh
+library=$1; source=$2; output=$3; shift 3
 "$ndk_bin/clang" --target="aarch64-linux-android$API_LEVEL" -O2 -ffreestanding \
     -fPIC -ffixed-x18 -fvisibility=hidden -fno-stack-protector -nostdlib -shared \
     -Wall -Wextra -Werror -Wl,-z,max-page-size=16384,-z,now,-z,defs,--build-id=sha1 \
-    -Wl,-soname,libaether_jni_probe.so tests/fixtures/jni-probe/jni_probe.c -o "$1"
-""", "build-jni", output / LIBRARY], cwd=ROOT, check=True)
+    -Wl,-soname,"$library" "$source" -o "$output" "$@"
+""", "build-native", library, source / filename, output / library, *linker], cwd=ROOT, check=True)
     return output
 
 
-def capture(command, output, name):
-    run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=70)
-    (output / f"{name}.stdout").write_text(run.stdout)
-    (output / f"{name}.stderr").write_text(run.stderr)
-    (output / f"{name}.status").write_text(f"{run.returncode}\n")
-    return run
+def capture(command, output, name, timeout=70):
+    stdout, stderr = output / f"{name}.stdout", output / f"{name}.stderr"
+    with stdout.open("wb") as out, stderr.open("wb") as err:
+        try:
+            status = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err,
+                                    timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            (output / f"{name}.status").write_text(f"timeout ({timeout} s)\n")
+            raise
+    (output / f"{name}.status").write_text(f"{status}\n")
+    return subprocess.CompletedProcess(
+        command, status, stdout.read_text(errors="replace"), stderr.read_text(errors="replace"))
 
 
 def verify(run, environment, case):
-    lines = [line for line in run.stdout.splitlines() if line.startswith(("resolution:", "jni:"))]
+    lines = [line for line in run.stdout.splitlines() if line.startswith(("resolution:", "jni:", "binder:"))]
     expected = {
         "linkage": ["resolution: present=42", "resolution: missing-method=java.lang.NoSuchMethodError",
                     "resolution: resumed=42"],
         "missing-class": [],
         "jni": ["jni: missing-method=java.lang.UnsatisfiedLinkError", "jni: callback=22,-2 local=ok global=ok"],
+        "binder": ["binder: activity=present ping=ok absent=not-found"],
     }
     status = int(case == "missing-class")
     assert run.returncode == status, (environment, case, run.returncode, status)
@@ -84,21 +97,37 @@ def verify(run, environment, case):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("probe", choices=("resolution", "jni"))
+    parser.add_argument("probe", choices=("resolution", *NATIVE))
     parser.add_argument("--logs", type=Path, required=True)
+    parser.add_argument("--trace-aether", action="store_true")
+    parser.add_argument("--host-timeout", type=int, default=70)
     args = parser.parse_args()
+    if args.host_timeout < 1:
+        parser.error("--host-timeout must be positive")
     logs = args.logs.resolve()
     logs.mkdir(parents=True, exist_ok=False)
     fixture = build(args.probe)
-    cases = ("linkage", "missing-class") if args.probe == "resolution" else ("jni",)
-    dex = f"{GUEST}/" + ("m03-resolution.dex" if args.probe == "resolution" else "m04-jni.dex")
+    cases = ("linkage", "missing-class") if args.probe == "resolution" else (args.probe,)
+    dex = f"{GUEST}/" + {"resolution": "m03-resolution.dex", "jni": "m04-jni.dex", "binder": "m05-binder.dex"}[args.probe]
     subprocess.run([HERE / "reference.sh", "check"], check=True, timeout=30)
     device = ART["Device"]()
-    device.shell(f"mkdir -p {GUEST}/art-root/etc")
-    device.push(FIXTURES / "dex-probe/public.libraries.txt",
-                f"{GUEST}/art-root/etc/public.libraries.txt")
-    for source, destination in [(fixture / "classes.dex", dex)] + (
-            [(fixture / LIBRARY, f"{GUEST}/{LIBRARY}")] if args.probe == "jni" else []):
+    art_root = BINDER_ROOT if args.probe == "binder" else f"{GUEST}/art-root"
+    device.shell(f"mkdir -p {art_root}/etc")
+    public = FIXTURES / "dex-probe/public.libraries.txt"
+    if args.probe == "binder":
+        # Use the same public SONAME the locked Android image exposes. Keep
+        # the namespace of the older JNI and resolution fixtures intact.
+        platform_list = device.shell("cat /system/etc/public.libraries.txt")
+        assert "libbinder_ndk.so" in platform_list.splitlines()
+        public = logs / "public.libraries.txt"
+        public.write_text((FIXTURES / "dex-probe/public.libraries.txt").read_text() +
+                          "libbinder_ndk.so\n")
+    device.push(public, f"{art_root}/etc/public.libraries.txt")
+    files = [(fixture / "classes.dex", dex)]
+    if args.probe in NATIVE:
+        library = NATIVE[args.probe][1]
+        files.append((fixture / library, f"{GUEST}/{library}"))
+    for source, destination in files:
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         device.push(source, destination)
         assert device.digests([destination]).get(destination) == digest
@@ -110,37 +139,48 @@ def main():
         helper = f"{GUEST}/managed-ref"
         device.push(HERE / "runner/build/aether-ref", helper)
         device.shell(f"chmod 755 {helper}")
-        native = f"{GUEST}/{LIBRARY}"
-        source = fixture / LIBRARY
-        assert hashlib.sha256(source.read_bytes()).hexdigest() == JNI_SHA256
+        native = f"{GUEST}/{library}"
+        source = fixture / library
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        expected = JNI_SHA256 if args.probe == "jni" else (
+            "28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0")
+        assert digest == expected
         stats = device.shell(f"{helper} fs-info {native}").strip()
         assert re.fullmatch(r"[a-f0-9]{240}", stats), "invalid Android statfs"
         snapshot = fixture / "files"
         target = snapshot / native.lstrip("/")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source.read_bytes())
-        (snapshot / "manifest.txt").write_text(
-            f"file {native} {JNI_SHA256}\nfs {native} {stats}\n")
+        manifest = f"file {native} {digest}\nfs {native} {stats}\n"
+        if args.probe == "binder":
+            config = f"{art_root}/etc/public.libraries.txt"
+            target = snapshot / config.lstrip("/")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(public.read_bytes())
+            manifest += f"dir {art_root}\ndir {art_root}/etc\n"
+            manifest += f"file {config} {hashlib.sha256(target.read_bytes()).hexdigest()}\n"
+        (snapshot / "manifest.txt").write_text(manifest)
         (logs / "statfs.hex").write_text(stats + "\n")
     identity = ART["stage_variant"](device)
     print(identity, flush=True)
     variant = ART["VARIANT"]
     boot = ":".join(f"{variant}/javalib/{jar}.jar" for jar in ART["JARS"])
     boot += ":/apex/com.android.i18n/javalib/core-icu4j.jar"
-    class_name = "ResolutionProbe" if args.probe == "resolution" else "JniProbe"
+    class_name = "ResolutionProbe" if args.probe == "resolution" else NATIVE[args.probe][0]
     command = [f"{variant}/bin/dalvikvm64", "-Xgc:SS", *ART["COMMON"],
                f"-Xbootclasspath:{boot}", *ART["HEAP"], "-Xuse-stderr-logger", "-cp", dex, class_name]
     driver = ART["driver"]()
     for case in cases:
         extra = [case] if args.probe == "resolution" else []
         android = capture([*device.adb, "shell",
-                           f"cd {GUEST} && ANDROID_ROOT={GUEST}/art-root "
+                           f"cd {GUEST} && ANDROID_ROOT={art_root} "
                            f"LD_LIBRARY_PATH={variant}/lib64:/apex/com.android.i18n/lib64 "
                            f"timeout -k 2 60 {shlex.join(command + extra)}"],
                           logs, f"android-{case}")
         verify(android, "android-ss", case)
-        host = capture([driver, "linux-launch", "dex-high-heap", "--no-trace", args.probe, *extra],
-                       logs, f"aether-{case}")
+        trace = [] if args.trace_aether else ["--no-trace"]
+        host = capture([driver, "linux-launch", "dex-high-heap", *trace, args.probe, *extra],
+                       logs, f"aether-{case}", timeout=args.host_timeout)
         verify(host, "aether", case)
 
 

@@ -54,6 +54,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ("dex-high-heap", [case]) if case == "jni" => {
             ("/data/local/tmp/aether-diff/m04-jni.dex", "JniProbe")
         }
+        ("dex-high-heap", [case]) if case == "binder" => {
+            ("/data/local/tmp/aether-diff/m05-binder.dex", "BinderProbe")
+        }
         ("dex-high-heap", [argument]) if argument == "throughput" => (
             "/data/local/tmp/aether-diff/m03-throughput.dex",
             "ArtThroughputProbe",
@@ -96,6 +99,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 art_argv.push(mode);
             }
             [case] if case == "jni" && class == "JniProbe" => {}
+            [case] if case == "binder" && class == "BinderProbe" => {}
             [argument] if argument == "throw" => art_argv.push("throw"),
             [argument]
                 if high_heap
@@ -129,6 +133,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             );
         }
     }
+    let binder_env;
+    let art_env = if class == "BinderProbe" {
+        binder_env = ART_ENV
+            .iter()
+            .copied()
+            .map(|env| {
+                if env.starts_with("ANDROID_ROOT=") {
+                    "ANDROID_ROOT=/data/local/tmp/aether-diff/binder-root"
+                } else {
+                    env
+                }
+            })
+            .collect::<Vec<_>>();
+        binder_env.as_slice()
+    } else {
+        ART_ENV
+    };
     let (entry, path, argv, env) = match profile {
         "namespace" if args.is_empty() => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
@@ -147,17 +168,20 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "art/files"
             };
             bionic_resources::publish_snapshot(&artifacts.join(snapshot))?;
-            if matches!(class, "ResolutionProbe" | "JniProbe") {
+            if matches!(class, "ResolutionProbe" | "JniProbe" | "BinderProbe") {
                 let managed = artifacts.join("managed-probes");
-                let fixture = if class == "JniProbe" {
-                    bionic_resources::publish_snapshot(&managed.join("jni/files"))?;
-                    "jni"
-                } else {
-                    "resolution"
+                let fixture = match class {
+                    "JniProbe" => "jni",
+                    "BinderProbe" => "binder",
+                    _ => "resolution",
                 };
+                let directory = managed.join(fixture);
+                if class != "ResolutionProbe" {
+                    bionic_resources::publish_snapshot(&directory.join("files"))?;
+                }
                 aether::linux::publish_readonly_file(
                     dex.as_bytes(),
-                    fs::File::open(managed.join(fixture).join("classes.dex"))?,
+                    fs::File::open(directory.join("classes.dex"))?,
                 )?;
             }
             if class == "ArtPhaseControls" {
@@ -176,7 +200,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ART_ENTRY,
                 artifacts.join("art/upstream/dalvikvm64"),
                 art_argv.as_slice(),
-                ART_ENV,
+                art_env,
             )
         }
         "art-reference" if args.is_empty() => {

@@ -20,7 +20,7 @@ mod manifest;
 pub use inventory::{DexFile, Inventory, NativeLibrary};
 
 pub use dex::DexHeader;
-pub use manifest::Manifest;
+pub use manifest::{ActivityDeclaration, Manifest};
 
 /// Maior APK lido.
 pub const MAX_APK_SIZE: u64 = 256 * MIB;

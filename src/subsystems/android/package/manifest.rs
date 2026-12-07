@@ -52,6 +52,15 @@ pub struct Manifest {
     pub launcher_activity: Option<String>,
     /// Quantidade de `<activity>` e `<activity-alias>` declaradas.
     pub activities: usize,
+    /// Fully qualified Activity and alias declarations. Resolution and launch
+    /// authorization depend on the session and are outside static inspection.
+    pub activity_declarations: Vec<ActivityDeclaration>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivityDeclaration {
+    pub name: String,
+    pub is_alias: bool,
 }
 
 pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
@@ -59,7 +68,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
     let mut manifest = Manifest::default();
     let mut package = None;
     let mut stack: Vec<String> = Vec::new();
-    let mut activity: Option<String> = None;
+    let mut activity: Option<ActivityDeclaration> = None;
     let mut activity_is_launcher = false;
     let mut filter = (false, false);
 
@@ -81,21 +90,22 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                         manifest.min_sdk = sdk(attributes, MIN_SDK);
                         manifest.target_sdk = sdk(attributes, TARGET_SDK);
                     }
-                    (Some("application"), "activity" | "activity-alias") => {
-                        manifest.activities += 1;
-                        activity = Some(
-                            string(attributes, NAME)
-                                .ok_or_else(|| format!("<{name}> sem android:name"))?,
-                        );
+                    (Some("application"), "activity" | "activity-alias") if stack.len() == 2 => {
+                        let name_attr = string(attributes, NAME)
+                            .ok_or_else(|| format!("<{name}> sem android:name"))?;
+                        activity = Some(ActivityDeclaration {
+                            name: name_attr,
+                            is_alias: name == "activity-alias",
+                        });
                         activity_is_launcher = false;
                     }
-                    (Some("activity" | "activity-alias"), "intent-filter") => {
+                    (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
                         filter = (false, false)
                     }
-                    (Some("intent-filter"), "action") => {
+                    (Some("intent-filter"), "action") if stack.len() == 4 => {
                         filter.0 |= string(attributes, NAME).as_deref() == Some(ACTION_MAIN);
                     }
-                    (Some("intent-filter"), "category") => {
+                    (Some("intent-filter"), "category") if stack.len() == 4 => {
                         filter.1 |= string(attributes, NAME).as_deref() == Some(CATEGORY_LAUNCHER);
                     }
                     _ => {}
@@ -107,12 +117,16 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                     return Err(format!("fechamento de `{name}` fora de ordem"));
                 }
                 match name.as_str() {
-                    "intent-filter" if filter == (true, true) => activity_is_launcher = true,
-                    "activity" | "activity-alias" => {
-                        if activity_is_launcher && manifest.launcher_activity.is_none() {
-                            manifest.launcher_activity = activity.take();
+                    "intent-filter" if stack.len() == 3 && filter == (true, true) => {
+                        activity_is_launcher = true;
+                    }
+                    "activity" | "activity-alias" if stack.len() == 2 => {
+                        if let Some(declaration) = activity.take() {
+                            if activity_is_launcher && manifest.launcher_activity.is_none() {
+                                manifest.launcher_activity = Some(declaration.name.clone());
+                            }
+                            manifest.activity_declarations.push(declaration);
                         }
-                        activity = None;
                     }
                     _ => {}
                 }
@@ -130,6 +144,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
     manifest.launcher_activity = manifest
         .launcher_activity
         .map(|name| qualify(&manifest.package, &name));
+    for activity in &mut manifest.activity_declarations {
+        activity.name = qualify(&manifest.package, &activity.name);
+    }
+    manifest.activities = manifest.activity_declarations.len();
     Ok(manifest)
 }
 

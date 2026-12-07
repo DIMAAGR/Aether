@@ -1,0 +1,9 @@
+verificação	log bruto	status	artefato local
+Activity Probe com trace AIDL e Binder da referência	run-20261207-120258.LuNd91XL	0	target/differential/aet-028/launch-1
+Binder Probe com namespace original, link de libbinder_ndk recusado no Android	run-20261207-120941.SMtDIaIc	1	target/differential/managed-probes/binder-1
+Binder Probe com edição de manifesto de namespace, build do driver rejeitou chamada map sobre slice	run-20261207-121045.7NwvGruQ	1	target/differential/managed-probes/binder-2
+Binder Probe passou no Android; espera sem trace no Aether após carga da biblioteca	run-20261207-121113.KgoKTeZs	1	target/differential/managed-probes/binder-3
+Binder Probe passou no Android; espera de 6 s no Aether, com trace bruto	run-20261207-121245.E5OBv4zB	1	target/differential/managed-probes/binder-4
+Activity Probe final, correlação por ID de transação com AIDL	run-20261207-121257.flNGLkd0	0	target/differential/aet-028/launch-final
+Encerramento do emulador	run-20261207-121304.xIXD6sWv	0	—
+M00 após alterações no inventário APK e preparação do Binder	run-20261207-121304.IIMWKkaG	0	target/differential/correctness.json

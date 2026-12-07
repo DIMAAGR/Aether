@@ -52,6 +52,14 @@ fn render(path: &Path, inv: &Inventory) -> String {
             .unwrap_or("(nenhuma com MAIN e LAUNCHER)")
     ));
     line(format!("Activities declaradas: {}", m.activities));
+    for activity in &m.activity_declarations {
+        let element = if activity.is_alias {
+            "activity-alias"
+        } else {
+            "activity"
+        };
+        line(format!("  {}: {}", element, activity.name.escape_debug()));
+    }
 
     if inv.dex.is_empty() {
         line("DEX: nenhum".into());
