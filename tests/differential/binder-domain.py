@@ -313,6 +313,40 @@ def registered_service(driver, logs, abrupt):
     print(f"binder manager: authorized registration, dispatch, and {'abrupt' if abrupt else 'normal'} service death verified")
 
 
+def binder_files(driver, logs, allow_reply):
+    logs.mkdir(parents=True)
+    source = logs / "fixture.txt"
+    source.write_bytes(b"binder-grant\n")
+    with ExitStack() as stack:
+        roles = ("servicemanager", "shell")
+        broker, (server_end, client_end), _ = domain(driver, roles, logs, stack)
+
+        def launch(endpoint, role, stage):
+            args, fds = command(driver, endpoint, role, stage)
+            with source.open("rb") as file:
+                # Each sender receives its own file description under an explicit grant.
+                number = file.fileno()
+                guest = stack.enter_context(process(
+                    [*args, str(number)], [*fds, number], logs, stage))
+            endpoint.close()
+            return guest
+
+        server = launch(server_end, roles[0], "file-server")
+        await_line(server, logs / "file-server.stdout", "file server ready")
+        stage = "file-client" if allow_reply else "file-no-accept"
+        client = launch(client_end, roles[1], stage)
+        check_status(client, 0, stage)
+        check_status(server, 0, "file server")
+        check_status(broker, 0, "file authority")
+        client_output = (logs / f"{stage}.stdout").read_text()
+        assert "Android fd use denied" in client_output
+        if allow_reply:
+            assert "granted read-only FD received with CLOEXEC" in client_output
+        else:
+            assert "reply FD rejected without opt-in" in (logs / "file-server.stdout").read_text()
+    print(f"binder files: native descriptor grant and policy checked; recipient opted in={allow_reply}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--logs", required=True, type=Path)
@@ -324,6 +358,7 @@ def main():
     modes.add_argument("--oneway", action="store_true")
     modes.add_argument("--callback", action="store_true")
     modes.add_argument("--registered-service", action="store_true")
+    modes.add_argument("--files", action="store_true")
     args = parser.parse_args()
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
@@ -339,6 +374,10 @@ def main():
         return
     if args.callback:
         callback(driver, args.logs)
+        return
+    if args.files:
+        binder_files(driver, args.logs / "accept", True)
+        binder_files(driver, args.logs / "reject", False)
         return
     LOCAL["prepare_status"]()
     if args.registered_service:

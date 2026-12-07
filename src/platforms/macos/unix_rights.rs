@@ -24,6 +24,62 @@ pub(crate) fn read_only_regular(file: &File) -> io::Result<bool> {
     Ok(flags & libc::O_ACCMODE == libc::O_RDONLY && file.metadata()?.is_file())
 }
 
+pub(crate) fn send_marked_file(socket: BorrowedFd<'_>, file: &File) -> io::Result<()> {
+    let enabled: libc::c_int = 1;
+    // SAFETY: socket is live and setsockopt reads only the supplied integer.
+    let status = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_NOSIGPIPE,
+            (&enabled as *const libc::c_int).cast(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if send(socket, &[1], &[file.as_fd()])? == 1 {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::WriteZero.into())
+    }
+}
+
+pub(crate) fn receive_marked_file(socket: BorrowedFd<'_>) -> io::Result<File> {
+    let mut marker = 0u8;
+    let mut vector = libc::iovec {
+        iov_base: (&mut marker as *mut u8).cast(),
+        iov_len: 1,
+    };
+    let mut control = buffer();
+    // SAFETY: zero is a valid initial value for all fields in msghdr.
+    let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+    message.msg_iov = &mut vector;
+    message.msg_iovlen = 1;
+    message.msg_control = control.as_mut_ptr().cast();
+    message.msg_controllen = std::mem::size_of_val(control.as_slice()) as libc::socklen_t;
+    // SAFETY: both buffers are live and own their writable storage.
+    let count = unsafe { libc::recvmsg(socket.as_raw_fd(), &mut message, 0) };
+    if count < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the kernel filled the control data within the live buffer above.
+    let mut files = unsafe { received(&message) }?;
+    if count != 1
+        || marker != 1
+        || message.msg_flags & (libc::MSG_CTRUNC | libc::MSG_TRUNC) != 0
+        || files.len() != 1
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let file = files.pop().expect("um descritor validado");
+    if !read_only_regular(&file)? {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(file)
+}
+
 pub(super) fn send(
     socket: BorrowedFd<'_>,
     bytes: &[u8],

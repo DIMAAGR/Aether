@@ -79,6 +79,18 @@ impl Policy {
         ))
     }
 
+    pub(super) fn fd_use(
+        &mut self,
+        recipient: FixturePrincipal,
+        opener: FixturePrincipal,
+    ) -> std::io::Result<bool> {
+        self.query(&format!(
+            "{} {} fd use",
+            recipient.context(),
+            opener.context()
+        ))
+    }
+
     pub(super) fn access_vector(&mut self, query: &str) -> std::io::Result<Option<[u32; 6]>> {
         self.exchange(query, |channel, code| match code {
             2 => Ok(None),

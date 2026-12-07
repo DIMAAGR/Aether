@@ -4,7 +4,7 @@ use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
     ACCEPT_FDS, ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_PARCEL, ONE_WAY,
-    OpenFile, Parcel, VERSION,
+    OpenFile, Parcel, TYPE_FD, VERSION,
 };
 use std::sync::Mutex;
 
@@ -205,6 +205,7 @@ fn write_read(
         return Ok(-EBUSY);
     }
     let mut status = 0;
+    let mut installed_fd = None;
     while consumed < size {
         let Some(command_address) = buffer.checked_add(consumed) else {
             status = -EFAULT;
@@ -340,15 +341,20 @@ fn write_read(
         let consumed = u64_field(&header, 4);
         let buffer = u64_field(&header, 5);
         match receive_parcel(binder, domain, tid, buffer, size, consumed)? {
-            Ok(count) => header[32..40].copy_from_slice(&count.to_le_bytes()),
+            Ok((count, fd)) => {
+                installed_fd = fd;
+                header[32..40].copy_from_slice(&count.to_le_bytes());
+            }
             Err(errno) => status = errno,
         }
     }
-    Ok(if write_bytes(address, &header)? {
-        status
-    } else {
-        -EFAULT
-    })
+    let written = write_bytes(address, &header);
+    if !matches!(written, Ok(true))
+        && let Some(fd) = installed_fd
+    {
+        close_failed_delivery(binder, domain, fd);
+    }
+    Ok(if written? { status } else { -EFAULT })
 }
 
 fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pending> {
@@ -381,10 +387,26 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
     } else {
         None
     };
+    let mut file = None;
+    if let Some(offset) = object
+        && let Ok(offset) = usize::try_from(offset)
+        && let Some(item) = bytes.get(offset..offset.saturating_add(24))
+        && u32::from_le_bytes(item[..4].try_into().unwrap()) == TYPE_FD
+    {
+        let fd = i32::from_le_bytes(item[8..12].try_into().unwrap());
+        file = FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .binder_file(fd);
+        if file.is_none() {
+            return Ok(-EACCES);
+        }
+    }
     let parcel = Parcel {
         bytes,
         object,
         reference: None,
+        file,
     };
     use std::io::ErrorKind;
     Ok(domain
@@ -407,7 +429,7 @@ fn receive_parcel(
     buffer: u64,
     size: u64,
     offset: u64,
-) -> Result<Result<u64, i64>, Pending> {
+) -> Result<Result<(u64, Option<i32>), i64>, Pending> {
     const RECORD_SIZE: u64 = 76;
     let prefix = if offset == 0 { 4 } else { 0 };
     if size.saturating_sub(offset) < prefix + RECORD_SIZE {
@@ -437,6 +459,7 @@ fn receive_parcel(
         }
         pending
     };
+    let mut installed_fd = None;
     if completion {
         output.extend_from_slice(&BR_TRANSACTION_COMPLETE.to_le_bytes());
     } else {
@@ -465,11 +488,40 @@ fn receive_parcel(
                 output.extend_from_slice(&command.to_le_bytes());
                 output.extend_from_slice(&cookie.to_le_bytes());
             }
-            Delivery::Parcel(parcel) => {
+            Delivery::Parcel(mut parcel) => {
+                if let Some(file) = parcel.parcel.file.take() {
+                    let index = parcel
+                        .parcel
+                        .object
+                        .and_then(|offset| usize::try_from(offset).ok())
+                        .and_then(|offset| offset.checked_add(8))
+                        .ok_or(Pending("descritor Binder sem offset válido"))?;
+                    let field = parcel
+                        .parcel
+                        .bytes
+                        .get_mut(index..index.saturating_add(4))
+                        .ok_or(Pending("descritor Binder fora do parcel"))?;
+                    let native = std::sync::Arc::try_unwrap(file)
+                        .map_err(|_| Pending("descritor Binder sem posse exclusiva"))?;
+                    let fd = FILES
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .publish_transferred(vec![native], true)
+                        .and_then(|fds| fds.first().copied())
+                        .ok_or(Pending("limite de descritores Binder"));
+                    let fd = fd?;
+                    field.copy_from_slice(&fd.to_le_bytes());
+                    installed_fd = Some(fd);
+                }
                 let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
                 let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
                 let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
                 if !space.binder_receiver_at(receiver.base, &receiver.file) {
+                    drop(file);
+                    drop(space);
+                    if let Some(fd) = installed_fd {
+                        close_failed_delivery(binder, Some(domain), fd);
+                    }
                     return Ok(Err(-EFAULT));
                 }
                 let payload_len = parcel.parcel.bytes.len();
@@ -484,9 +536,14 @@ fn receive_parcel(
                 };
                 let context_at = payload.len();
                 payload.extend_from_slice(&parcel.security_context);
-                receiver
-                    .publish(&payload)
-                    .map_err(|_| Pending("publicação do parcel indisponível"))?;
+                if receiver.publish(&payload).is_err() {
+                    drop(file);
+                    drop(space);
+                    if let Some(fd) = installed_fd {
+                        close_failed_delivery(binder, Some(domain), fd);
+                    }
+                    return Err(Pending("publicação do parcel indisponível"));
+                }
                 let command = if parcel.reply {
                     BR_REPLY
                 } else if parcel.security_context.is_empty() {
@@ -517,9 +574,25 @@ fn receive_parcel(
             }
         }
     }
-    Ok(if write_bytes(address as usize, &output)? {
-        Ok(offset + output.len() as u64)
+    let written = write_bytes(address as usize, &output);
+    if !matches!(written, Ok(true))
+        && let Some(fd) = installed_fd
+    {
+        close_failed_delivery(binder, Some(domain), fd);
+    }
+    Ok(if written? {
+        Ok((offset + output.len() as u64, installed_fd))
     } else {
         Err(-EFAULT)
     })
+}
+
+fn close_failed_delivery(binder: &Mutex<OpenFile>, domain: Option<&Domain>, fd: i32) {
+    FILES.lock().unwrap_or_else(|e| e.into_inner()).close(fd);
+    if let Some(receiver) = binder.lock().unwrap_or_else(|e| e.into_inner()).receiver() {
+        let _ = receiver.clear();
+    }
+    if let Some(domain) = domain {
+        let _ = domain.free_buffer();
+    }
 }

@@ -89,3 +89,5 @@ Chamadas TF_ONE_WAY ordenadas após saída do remetente, callback reentrante, re
 M00 após suporte UAPI experimental a TF_ONE_WAY e reentrância	run-20261207-162356.H2SPqzHU	0	target/differential/correctness.json
 Registro AIDL autorizado e recusado, invocação em terceiro worker e morte observada pelo Service Manager original	run-20261207-162941.HAND2ujz	0	target/differential/aet-029/registered-verified.OjDEanL7
 M00 após registro de serviço independente e notificações de morte	run-20261207-162941.eYuFS6at	0	target/differential/correctness.json
+Transporte Binder de descritor concedido, recusas por política, ausência de opt-in e regressões do domínio	run-20261207-163502.oiCrqXzQ	0	target/differential/aet-029/files-verified.nWPX1TG8
+M00 após transferência Binder de descritor	run-20261207-163502.Fhaekvac	0	target/differential/correctness.json

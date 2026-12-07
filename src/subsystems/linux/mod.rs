@@ -161,6 +161,14 @@ pub fn admit_binder_remote_fixture(
 }
 
 #[doc(hidden)]
+pub fn grant_binder_fixture_file(file: std::fs::File) -> std::io::Result<i32> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_binder_file(file)
+}
+
+#[doc(hidden)]
 pub fn supervise_binder_context_fixture(
     policy: std::os::unix::net::UnixStream,
     participants: Vec<(

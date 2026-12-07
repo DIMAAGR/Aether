@@ -7,10 +7,12 @@ use super::{
         self, ACCEPT_FDS, Delivery, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel, ReceivedParcel,
     },
 };
+use crate::platforms::unix_rights;
 use std::{
+    fs::File,
     io::{self, Read, Write},
     net::Shutdown,
-    os::fd::OwnedFd,
+    os::fd::{AsFd, OwnedFd},
     os::unix::net::UnixStream,
     sync::Mutex,
     time::Duration,
@@ -99,7 +101,7 @@ impl RemoteContext {
         frame.extend_from_slice(&code.to_le_bytes());
         frame.extend_from_slice(&flags.to_le_bytes());
         parcel::write_parcel(&mut frame, parcel)?;
-        self.exchange(&frame, |_, code| match code {
+        self.exchange_with_file(&frame, parcel.file.as_deref(), |_, code| match code {
             0 => Ok(()),
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             5 => Err(io::ErrorKind::InvalidInput.into()),
@@ -144,7 +146,7 @@ impl RemoteContext {
                 uid: word(24),
                 flags: word(28),
                 reply: kind == 9,
-                parcel: parcel::read_parcel(&mut *channel)?,
+                parcel: parcel::read_parcel(channel)?,
                 security_context: parcel::read_payload(channel)?,
             })))
         })
@@ -209,10 +211,24 @@ impl RemoteContext {
         request: &[u8],
         read_response: impl FnOnce(&mut UnixStream, u8) -> io::Result<T>,
     ) -> io::Result<T> {
+        self.exchange_with_file(request, None, read_response)
+    }
+
+    fn exchange_with_file<T>(
+        &self,
+        request: &[u8],
+        file: Option<&File>,
+        read_response: impl FnOnce(&mut UnixStream, u8) -> io::Result<T>,
+    ) -> io::Result<T> {
         let mut channel = self.channel.lock().map_err(|_| io::ErrorKind::Other)?;
         let mut result = [0];
         if let Err(error) = channel
             .write_all(request)
+            .and_then(|()| {
+                file.map_or(Ok(()), |file| {
+                    unix_rights::send_marked_file(channel.as_fd(), file)
+                })
+            })
             .and_then(|()| channel.read_exact(&mut result))
         {
             // Revokes any lease on the broker side if delivery is ambiguous.
@@ -225,6 +241,8 @@ impl RemoteContext {
                 error.kind(),
                 io::ErrorKind::InvalidInput
                     | io::ErrorKind::PermissionDenied
+                    | io::ErrorKind::NotConnected
+                    | io::ErrorKind::WouldBlock
                     | io::ErrorKind::Other
             )
         }) {
@@ -357,7 +375,7 @@ fn serve(
                     let handle = u32::from_le_bytes(numbers[..4].try_into().unwrap());
                     let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
                     let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
-                    let parcel = parcel::read_parcel(&mut channel)?;
+                    let parcel = parcel::read_parcel(&channel)?;
                     let outcome = if flags & !(ONE_WAY | ACCEPT_FDS) != 0
                         || (opcode[0] == REPLY && flags & ONE_WAY != 0)
                     {
@@ -375,10 +393,14 @@ fn serve(
                                     }
                                 })
                         }
-                    } else if let Some(TransactionFrame::Inbound(reply)) = transactions.last() {
-                        authority.send_reply(&endpoint, reply, parcel).map(|()| {
-                            transactions.pop();
-                        })
+                    } else if let Some(TransactionFrame::Inbound(reply, allows_files)) =
+                        transactions.last()
+                    {
+                        authority
+                            .send_reply(&endpoint, reply, parcel, *allows_files)
+                            .map(|()| {
+                                transactions.pop();
+                            })
                     } else {
                         Err(io::ErrorKind::InvalidInput.into())
                     };
@@ -411,7 +433,10 @@ fn serve(
                         if one_way {
                             asynchronous_caller = Some(call.reply.principal);
                         } else {
-                            transactions.push(TransactionFrame::Inbound(call.reply));
+                            transactions.push(TransactionFrame::Inbound(
+                                call.reply,
+                                call.flags & ACCEPT_FDS != 0,
+                            ));
                         }
                         send_received(&mut channel, &record)?;
                         continue;
@@ -511,6 +536,9 @@ fn send_received(channel: &mut UnixStream, parcel: &ReceivedParcel) -> io::Resul
     header[29..33].copy_from_slice(&parcel.flags.to_le_bytes());
     channel.write_all(&header)?;
     parcel::write_parcel(&mut *channel, &parcel.parcel)?;
+    if let Some(file) = &parcel.parcel.file {
+        unix_rights::send_marked_file(channel.as_fd(), file)?;
+    }
     parcel::write_payload(channel, &parcel.security_context)
 }
 
@@ -519,14 +547,14 @@ fn send_received(channel: &mut UnixStream, parcel: &ReceivedParcel) -> io::Resul
 const MAX_CHAIN_DEPTH: usize = 16;
 
 enum TransactionFrame {
-    Inbound(std::sync::Arc<Endpoint>),
+    Inbound(std::sync::Arc<Endpoint>, bool),
     Outbound(std::sync::Arc<Endpoint>),
 }
 
 impl TransactionFrame {
     fn caller(&self) -> Option<&std::sync::Arc<Endpoint>> {
         match self {
-            Self::Inbound(caller) => Some(caller),
+            Self::Inbound(caller, _) => Some(caller),
             Self::Outbound(_) => None,
         }
     }
@@ -557,7 +585,7 @@ fn notify_dead(
     active: impl Iterator<Item = TransactionFrame>,
 ) {
     for frame in active {
-        if let TransactionFrame::Inbound(caller) = frame {
+        if let TransactionFrame::Inbound(caller, _) = frame {
             let _ = caller.post(Message::Dead(endpoint.clone()));
         }
     }

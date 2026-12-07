@@ -230,5 +230,6 @@ python3 tests/differential/binder-domain.py --parcels --logs target/differential
 python3 tests/differential/binder-domain.py --oneway --logs target/differential/aet-029/oneway
 python3 tests/differential/binder-domain.py --callback --logs target/differential/aet-029/callback
 python3 tests/differential/binder-domain.py --registered-service --logs target/differential/aet-029/registered-service
+python3 tests/differential/binder-domain.py --files --logs target/differential/aet-029/descriptors
 python3 tests/differential/binder-uapi.py --side android --manager-lookup --logs target/differential/aet-029/lookup-reference
 ```

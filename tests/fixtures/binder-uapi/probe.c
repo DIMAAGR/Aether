@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <linux/android/binder.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <sys/eventfd.h>
 #include <sys/epoll.h>
@@ -388,6 +389,73 @@ static int send_int(int fd, uint32_t command, uint32_t handle, uint32_t code, ui
     return binder_write(fd, command, &message, sizeof(message));
 }
 
+static int send_file(int fd, uint32_t command, int source) {
+    struct binder_fd_object object = {.hdr.type = BINDER_TYPE_FD, .fd = (uint32_t)source};
+    binder_size_t offset = 0;
+    struct binder_transaction_data message = {
+        .data_size = sizeof(object), .offsets_size = sizeof(offset),
+        .data.ptr.buffer = (binder_uintptr_t)&object, .data.ptr.offsets = (binder_uintptr_t)&offset,
+    };
+    return binder_write(fd, command, &message, sizeof(message));
+}
+
+static int binder_file_fixture(const char *mode, int granted) {
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 104;
+    void *arena = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (arena == MAP_FAILED) return 105;
+    struct binder_transaction_data message;
+    if (strcmp(mode, "file-server") == 0) {
+        struct flat_binder_object root = {.flags = FLAT_BINDER_FLAG_ACCEPTS_FDS};
+        if (granted < 0 || ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, &root) != 0) return 106;
+        puts("binder-uapi: file server ready");
+        fflush(stdout);
+        if (binder_read(fd, BR_TRANSACTION, &message) != 0 ||
+            binder_write(fd, BC_FREE_BUFFER, &message.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0)
+            return 107;
+        if (send_file(fd, BC_REPLY, STDIN_FILENO) == 0 || errno != EACCES) return 108;
+        if (message.flags & TF_ACCEPT_FDS) {
+            if (send_file(fd, BC_REPLY, granted) != 0) return 109;
+        } else {
+            if (send_file(fd, BC_REPLY, granted) == 0 || errno != EACCES ||
+                send_int(fd, BC_REPLY, 0, 0, 42) != 0) return 110;
+            puts("binder-uapi: reply FD rejected without opt-in");
+        }
+    } else {
+        int receive = strcmp(mode, "file-client") == 0;
+        if (granted >= 0 && (send_file(fd, BC_TRANSACTION, granted) == 0 || errno != EACCES)) return 111;
+        if (granted >= 0) puts("binder-uapi: Android fd use denied");
+        struct binder_transaction_data request = {.flags = receive ? TF_ACCEPT_FDS : 0};
+        if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) != 0 ||
+            binder_read(fd, BR_REPLY, &message) != 0) return 112;
+        if (receive) {
+            uintptr_t start = (uintptr_t)arena;
+            if (message.data_size != sizeof(struct binder_fd_object) || message.offsets_size != sizeof(binder_size_t) ||
+                message.data.ptr.buffer < start || message.data.ptr.buffer - start > size - sizeof(struct binder_fd_object) ||
+                message.data.ptr.offsets < start || message.data.ptr.offsets - start > size - sizeof(binder_size_t))
+                return 113;
+            struct binder_fd_object object;
+            binder_size_t offset;
+            memcpy(&object, (const void *)message.data.ptr.buffer, sizeof(object));
+            memcpy(&offset, (const void *)message.data.ptr.offsets, sizeof(offset));
+            int received = (int)object.fd;
+            char bytes[13];
+            if (object.hdr.type != BINDER_TYPE_FD || offset != 0 ||
+                fcntl(received, F_GETFD) != FD_CLOEXEC || (fcntl(received, F_GETFL) & O_ACCMODE) != O_RDONLY ||
+                read(received, bytes, sizeof(bytes)) != sizeof(bytes) ||
+                memcmp(bytes, "binder-grant\n", sizeof(bytes)) != 0 ||
+                write(received, bytes, sizeof(bytes)) >= 0 || close(received) != 0 ||
+                binder_write(fd, BC_FREE_BUFFER, &message.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0) return 114;
+            puts("binder-uapi: granted read-only FD received with CLOEXEC");
+        } else {
+            uint32_t value;
+            if (read_int_and_free(fd, &message, arena, size, &value) != 0 || value != 42) return 115;
+        }
+    }
+    return munmap(arena, size) != 0 || close(fd) != 0 ? 116 : 0;
+}
+
 static int add_service(int fd, const void *arena, size_t size, struct flat_binder_object object, int deny) {
     unsigned char request[160] = {0};
     const uint32_t header[] = {0x80000000, UINT32_MAX, 0x53595354};
@@ -578,6 +646,8 @@ static int transfer_fixture(const char *mode) {
 }
 
 int main(int argc, char **argv) {
+    if ((argc == 2 || argc == 3) && strncmp(argv[1], "file-", 5) == 0)
+        return binder_file_fixture(argv[1], argc == 3 ? atoi(argv[2]) : -1);
     if (argc == 2 && strncmp(argv[1], "service-", 8) == 0) return registered_service(argv[1]);
     if (argc == 2 && strcmp(argv[1], "callback-server") == 0) return callback_fixture(1);
     if (argc == 2 && strcmp(argv[1], "callback-client") == 0) return callback_fixture(0);

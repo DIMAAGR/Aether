@@ -79,6 +79,7 @@ pub(super) struct Descriptors {
     epoll_count: usize,
     binder_domain: Option<Arc<binder::Domain>>,
     binder_notification: Option<Arc<OwnedFd>>,
+    binder_file: Option<Arc<File>>,
     exports: BTreeMap<Vec<u8>, FileResource>,
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -93,6 +94,7 @@ impl Descriptors {
             epoll_count: 0,
             binder_domain: None,
             binder_notification: None,
+            binder_file: None,
             exports: BTreeMap::new(),
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
@@ -500,6 +502,26 @@ impl Descriptors {
         self.resource(number)
             .filter(|file| file.transferable)
             .map(|file| Arc::clone(&file.file))
+    }
+
+    pub(super) fn grant_binder_file(&mut self, file: File) -> std::io::Result<i32> {
+        if self.binder_file.is_some() || !crate::platforms::unix_rights::read_only_regular(&file)? {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        let number = self
+            .publish_transferred(vec![file], true)
+            .and_then(|fds| fds.first().copied())
+            .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))?;
+        self.binder_file = self.transferable_file(number);
+        Ok(number)
+    }
+
+    pub(super) fn binder_file(&self, number: i32) -> Option<Arc<File>> {
+        let file = self.transferable_file(number)?;
+        self.binder_file
+            .as_ref()
+            .filter(|grant| Arc::ptr_eq(grant, &file))?;
+        Some(file)
     }
 
     pub(super) fn publish_transferred(

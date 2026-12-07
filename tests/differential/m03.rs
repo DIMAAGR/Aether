@@ -185,6 +185,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let transport_argv;
     let binder_rpc_args;
     let binder_rpc_argv;
+    let binder_granted_fd;
     let high_heap = profile == "dex-high-heap";
     // `verify` ao final confere todas as referências do heap antes e depois
     // de cada coleta. Fica fora das medições, porque prolonga as pausas.
@@ -488,7 +489,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "binder-context" | "binder-remote-context" if args.len() == 3 => {
+        "binder-context" | "binder-remote-context"
+            if args.len() == 3 || (profile == "binder-remote-context" && args.len() == 4) =>
+        {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             let principal = binder_fixture_principal(&args[0])?;
             let stream = inherited_policy_stream(&args[1])?;
@@ -497,7 +500,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             } else {
                 aether::linux::admit_binder_remote_fixture(stream, principal)?;
             }
-            binder_rpc_argv = vec![BINDER_UAPI_ENTRY, args[2].as_str()];
+            let mut argv = vec![BINDER_UAPI_ENTRY, args[2].as_str()];
+            if let Some(fd) = args.get(3) {
+                if fd == &args[1] {
+                    return Err("canal Binder não pode ser concedido como arquivo".into());
+                }
+                binder_granted_fd = aether::linux::grant_binder_fixture_file(fs::File::from(
+                    inherited_binder_fd(fd)?,
+                ))?
+                .to_string();
+                argv.push(binder_granted_fd.as_str());
+            }
+            binder_rpc_argv = argv;
             (
                 BINDER_UAPI_ENTRY,
                 artifacts.join("aet-029/uapi/probe"),

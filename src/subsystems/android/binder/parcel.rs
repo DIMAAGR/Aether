@@ -1,11 +1,16 @@
 //! Parcels, referências e filas de entrega do domínio Binder experimental.
 
 use super::{ContextNode, FixturePrincipal};
-use crate::platforms::fd_events::{read_marker, write_marker};
+use crate::platforms::{
+    fd_events::{read_marker, write_marker},
+    unix_rights,
+};
 use std::{
     collections::{BTreeMap, VecDeque},
+    fs::File,
     io::{self, Read, Write},
     os::fd::{AsFd, OwnedFd},
+    os::unix::net::UnixStream,
     sync::{Arc, Condvar, Mutex, Weak},
     time::Duration,
 };
@@ -13,6 +18,8 @@ use std::{
 pub(crate) const MAX_PARCEL: usize = 1024;
 const TYPE_BINDER: u32 = 0x73622a85;
 const TYPE_HANDLE: u32 = 0x73682a85;
+pub(crate) const TYPE_FD: u32 = 0x66642a85;
+pub(super) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
 const MAX_OBJECTS: usize = 1024;
 const MAX_DEATH_SUBSCRIPTIONS: usize = 32;
 
@@ -20,6 +27,7 @@ pub(crate) struct Parcel {
     pub bytes: Vec<u8>,
     pub object: Option<u64>,
     pub reference: Option<u32>,
+    pub file: Option<Arc<File>>,
 }
 
 pub(super) struct Object {
@@ -111,7 +119,7 @@ impl Parcel {
         &mut self,
         sender: &Arc<Endpoint>,
         recipient: &Arc<Endpoint>,
-        authorize: impl FnOnce() -> io::Result<bool>,
+        authorize: impl FnOnce(bool) -> io::Result<bool>,
     ) -> io::Result<()> {
         use io::ErrorKind;
         let Some(offset) = self.object else {
@@ -130,10 +138,21 @@ impl Parcel {
         let long =
             |at| u64::from_le_bytes(data[at..at + 8].try_into().expect("ponteiro do objeto"));
         let kind = word(0);
+        if kind == TYPE_FD {
+            if self.file.is_none() || !authorize(true)? {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            // Only the receiving worker can allocate a guest descriptor number.
+            data[4..].fill(0);
+            return Ok(());
+        }
+        if self.file.is_some() {
+            return Err(ErrorKind::InvalidInput.into());
+        }
         if kind == TYPE_BINDER && long(8) == 0 && long(16) == 0 {
             return Ok(());
         }
-        if !authorize()? {
+        if !authorize(false)? {
             return Err(ErrorKind::PermissionDenied.into());
         }
         let object = match kind {
@@ -503,18 +522,29 @@ pub(super) fn write_payload(mut stream: impl Write, bytes: &[u8]) -> io::Result<
     stream.write_all(bytes)
 }
 
-pub(super) fn read_parcel(mut stream: impl Read) -> io::Result<Parcel> {
-    let mut offset = [0; 8];
-    stream.read_exact(&mut offset)?;
-    let offset = u64::from_le_bytes(offset);
+pub(super) fn read_parcel(mut stream: &UnixStream) -> io::Result<Parcel> {
+    let mut header = [0; 9];
+    stream.read_exact(&mut header)?;
+    let offset = u64::from_le_bytes(header[..8].try_into().unwrap());
+    let bytes = read_payload(stream)?;
+    let file = match header[8] {
+        0 => None,
+        1 => Some(Arc::new(
+            unix_rights::receive_marked_file(stream.as_fd())
+                .map_err(|_| io::ErrorKind::InvalidData)?,
+        )),
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    };
     Ok(Parcel {
-        bytes: read_payload(stream)?,
+        bytes,
         object: (offset != u64::MAX).then_some(offset),
         reference: None,
+        file,
     })
 }
 
 pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Result<()> {
     stream.write_all(&parcel.object.unwrap_or(u64::MAX).to_le_bytes())?;
+    stream.write_all(&[u8::from(parcel.file.is_some())])?;
     write_payload(stream, &parcel.bytes)
 }

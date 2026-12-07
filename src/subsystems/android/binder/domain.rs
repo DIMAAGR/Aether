@@ -2,7 +2,7 @@
 
 use super::{
     context_transport::RemoteContext,
-    parcel::{Delivery, Endpoint, Incoming, Message, Parcel},
+    parcel::{Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
 };
 use std::{
@@ -322,8 +322,15 @@ impl Authority {
         if !policy.binder_call(endpoint.principal, target.principal)? {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        parcel.transfer(endpoint, &target, || {
-            policy.binder_transfer(endpoint.principal, target.principal)
+        parcel.transfer(endpoint, &target, |file| {
+            if file {
+                if node.flags & FLAT_BINDER_FLAG_ACCEPTS_FDS == 0 {
+                    return Ok(false);
+                }
+                policy.fd_use(target.principal, endpoint.principal)
+            } else {
+                policy.binder_transfer(endpoint.principal, target.principal)
+            }
         })?;
         let reference = parcel.reference;
         let result = target.post(Message::Call(Incoming {
@@ -346,10 +353,18 @@ impl Authority {
         endpoint: &Arc<Endpoint>,
         recipient: &Arc<Endpoint>,
         mut parcel: Parcel,
+        allows_files: bool,
     ) -> std::io::Result<()> {
         let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
-        parcel.transfer(endpoint, recipient, || {
-            policy.binder_transfer(endpoint.principal, recipient.principal)
+        parcel.transfer(endpoint, recipient, |file| {
+            if file {
+                if !allows_files {
+                    return Ok(false);
+                }
+                policy.fd_use(recipient.principal, endpoint.principal)
+            } else {
+                policy.binder_transfer(endpoint.principal, recipient.principal)
+            }
         })?;
         let reference = parcel.reference;
         let result = recipient.post(Message::Reply {
