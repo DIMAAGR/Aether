@@ -457,9 +457,7 @@ fn serve_endpoint(
                     let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
                     let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
                     let parcel = parcel::read_parcel(&channel)?;
-                    let outcome = if flags & !(ONE_WAY | ACCEPT_FDS) != 0
-                        || (opcode[0] == REPLY && flags & ONE_WAY != 0)
-                    {
+                    let outcome = if !parcel::valid_transaction_flags(flags, opcode[0] == REPLY) {
                         Err(io::ErrorKind::InvalidInput.into())
                     } else if opcode[0] == CALL {
                         if transactions.len() >= MAX_CHAIN_DEPTH {

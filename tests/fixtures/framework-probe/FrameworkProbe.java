@@ -12,6 +12,8 @@ import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import dalvik.system.PathClassLoader;
 import java.io.IOException;
+import java.io.BufferedReader;
+import java.io.FileReader;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +36,17 @@ public final class FrameworkProbe {
             throw new AssertionError("Conscrypt SHA-256 vector diverged");
         }
         System.out.println("framework: Conscrypt matched the SHA-256 vector");
+    }
+
+    private static void checkProcessName() throws Exception {
+        Method setName = resolve("android.os.Process").getMethod("setArgV0", String.class);
+        setName.invoke(null, "dev.aether.activityprobe");
+        try (BufferedReader stat = new BufferedReader(new FileReader("/proc/self/stat"))) {
+            if (!stat.readLine().contains(" (r.activityprobe) ")) {
+                throw new AssertionError("process comm diverged from Android's 15-byte suffix");
+            }
+        }
+        System.out.println("framework: Process.setArgV0 set the guest task name");
     }
 
     private static Class<?> resolve(String name) throws ClassNotFoundException {
@@ -230,6 +243,8 @@ public final class FrameworkProbe {
         System.out.println("framework: boot classes and context hierarchy resolved");
         if (args.length == 1 && args[0].equals("crypto")) {
             checkCrypto();
+        } else if (args.length == 1 && args[0].equals("process-name")) {
+            checkProcessName();
         } else if (args.length == 2 && args[0].equals("queue")) {
             System.load(args[1]);
             Looper.prepare();
@@ -250,6 +265,14 @@ public final class FrameworkProbe {
             checkDispatch(args[1], args[2]);
         } else if (args.length == 4 && (args[0].equals("asset-manager") || args[0].equals("manifest"))) {
             checkApplicationResources(args[1], args[2], args[3], args[0].equals("manifest"));
+        } else if (args.length == 4 && args[0].equals("activity-thread")) {
+            System.load(args[1]);
+            System.load(args[2]);
+            System.load(args[3]);
+            System.out.println("framework: entering upstream ActivityThread.main");
+            resolve("android.app.ActivityThread").getMethod("main", String[].class)
+                    .invoke(null, (Object) new String[0]);
+            throw new AssertionError("ActivityThread.main returned");
         } else if (args.length != 0) {
             throw new IllegalArgumentException("unknown framework probe case");
         }

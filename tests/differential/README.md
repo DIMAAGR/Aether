@@ -309,3 +309,14 @@ python3 tests/differential/framework-probe.py --side aether --crypto --assets "$
 ```
 
 O teste nativo usa a referência Android ativa e remove os arquivos temporários do convidado. Ele executa os módulos original e reconstruído e exige que o autoteste aborte para uma cópia alterada pela ferramenta upstream. O teste Java usa o Conscrypt original no Android e o módulo reconstruído no Aether. O modo `--asset-manager-hosted` permite repetir no Aether o diagnóstico de `Resources` com a variante reconstruída.
+
+### Entrada do ActivityThread
+
+Compile `sh tests/fixtures/framework-probe/build-queue.sh process` para obter o launcher adaptado do ART e o JNI de nome de processo. Execute `--process-name` no harness dos dois ambientes. O controle compara o nome da tarefa em `/proc/self/stat` depois de chamar `android.os.Process.setArgV0`.
+
+Para observar o `ActivityThread.main` com Service Manager e política ativos, prepare também os JARs capturados por `activity-runtime-assets.sh`, o build hospedado do Conscrypt e as áreas privadas descritas em [supervisão da sessão Binder](#supervisão-da-sessão-binder). O controle exige a resposta de ausência do Service Manager original e a revogação da prontidão ao final.
+
+```sh
+python3 tests/differential/binder-domain.py --activity-thread-no-service "$AETHER_PROPERTY_AREAS" \
+  --framework-assets "$AETHER_FRAMEWORK_ASSETS" --logs target/differential/activity-thread-no-service
+```

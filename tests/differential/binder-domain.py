@@ -373,7 +373,8 @@ def binder_files(driver, logs, allow_reply):
     print(f"binder files: native descriptor grant and policy checked; recipient opted in={allow_reply}")
 
 
-def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None):
+def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
+                       framework=None):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -409,7 +410,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         address, manager_address = socket.socketpair()
         stack.enter_context(address)
         stack.enter_context(manager_address)
-        roles = ("servicemanager", "shell", "shell") if managed else ("servicemanager", "shell")
+        roles = ("servicemanager", "shell", "shell") if managed or framework else ("servicemanager", "shell")
         if provider:
             roles = (*roles, "system_server")
         with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
@@ -472,17 +473,29 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 await_line(service, logs / "provider.stdout", "registered upstream Binder endpoint")
             env = dict(env, AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
                        AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(peer.fileno()))
-            args = [driver, "linux-launch", "dex-high-heap", "binder"]
+            if framework:
+                args = [driver, "linux-launch", "dex-high-heap", "framework",
+                        str(framework.resolve()), "activity-thread"]
+            else:
+                args = [driver, "linux-launch", "dex-high-heap", "binder"]
             probe = stack.enter_context(process(args, [peer.fileno()], logs, "managed", env))
             peer.close()
             status = probe.wait(timeout=12)
-            print(f"binder probe against stock Service Manager with isolated provider={provider}: exit={status}")
-            if provider:
+            if framework:
+                check_status(probe, 1, "ActivityThread without an Activity Manager")
+                with (logs / "managed.stderr").open() as stderr:
+                    if not any("IActivityManager.attachApplication" in line
+                               and "null object reference" in line for line in stderr):
+                        raise RuntimeError(f"unexpected ActivityThread failure; see {logs}")
+                print("ActivityThread found no activity service in the admitted Binder domain")
+            elif provider:
+                print(f"binder probe against stock Service Manager with isolated provider=True: exit={status}")
                 check_status(probe, 0, "managed Binder Probe")
                 assert "binder: activity=present ping=ok absent=not-found" in (logs / "managed.stdout").read_text()
                 service.terminate()
                 check_status(service, -15, "fixture Binder provider")
             else:
+                print(f"binder probe against stock Service Manager with isolated provider=False: exit={status}")
                 check_status(probe, 1, "managed Binder Probe without activity")
                 assert "java.lang.AssertionError: Binder probe status 2" in (logs / "managed.stderr").read_text()
         manager.kill()
@@ -510,6 +523,8 @@ def main():
     modes.add_argument("--managed", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed-with-provider", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--session-lifecycle", type=Path, metavar="ANDROID_PROPERTY_AREAS")
+    modes.add_argument("--activity-thread-no-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
+    parser.add_argument("--framework-assets", type=Path)
     args = parser.parse_args()
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
@@ -548,6 +563,12 @@ def main():
         exercise_readiness(driver, args.logs / "success", artifacts, managed=True, provider=True)
         exercise_readiness(driver, args.logs / "partial", artifacts, failure="partial")
         exercise_readiness(driver, args.logs / "timeout", artifacts, failure="timeout")
+        return
+    if args.activity_thread_no_service:
+        if args.framework_assets is None:
+            parser.error("--activity-thread-no-service requires --framework-assets")
+        exercise_readiness(driver, args.logs, args.activity_thread_no_service,
+                           framework=args.framework_assets)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

@@ -3,8 +3,8 @@ use super::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
-    ACCEPT_FDS, ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_OFFSETS,
-    MAX_PARCEL, ONE_WAY, OpenFile, Parcel, VERSION,
+    ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_OFFSETS, MAX_PARCEL, OpenFile,
+    Parcel, VERSION, valid_transaction_flags,
 };
 use std::sync::Mutex;
 
@@ -377,12 +377,16 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
     let data_size = u64_field(&transaction, 4);
     let handle = u32::from_le_bytes(transaction[..4].try_into().expect("handle Binder"));
     let offsets_size = u64_field(&transaction, 5);
-    if flags & !(ONE_WAY | ACCEPT_FDS) != 0
-        || (reply && flags & ONE_WAY != 0)
+    if !valid_transaction_flags(flags, reply)
         || offsets_size % 8 != 0
         || offsets_size > (MAX_OFFSETS * 8) as u64
         || data_size > MAX_PARCEL as u64
     {
+        if super::trace_enabled() {
+            eprintln!(
+                "binder: parcel refused handle={handle} code={code} flags={flags:#x} bytes={data_size} offsets_bytes={offsets_size} reply={reply}"
+            );
+        }
         return Err(Pending("parcel, flags ou alvo Binder fora do recorte"));
     }
     let mut bytes = vec![0; data_size as usize];

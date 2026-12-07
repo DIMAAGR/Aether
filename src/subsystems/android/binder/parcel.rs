@@ -532,6 +532,18 @@ impl Endpoint {
 pub(crate) const ONE_WAY: u32 = 0x01;
 pub(crate) const ACCEPT_FDS: u32 = 0x10;
 
+pub(crate) fn valid_transaction_flags(flags: u32, reply: bool) -> bool {
+    // The Android Java receiver interprets FLAG_COLLECT_NOTED_APP_OPS.
+    // It travels with a request and never changes the authority checks.
+    const COLLECT_NOTED_APP_OPS: u32 = 0x02;
+    let allowed = if reply {
+        ACCEPT_FDS
+    } else {
+        ONE_WAY | COLLECT_NOTED_APP_OPS | ACCEPT_FDS
+    };
+    flags & !allowed == 0
+}
+
 pub(crate) struct ReceivedParcel {
     pub binder: u64,
     pub cookie: u64,

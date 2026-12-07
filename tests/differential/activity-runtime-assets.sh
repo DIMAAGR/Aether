@@ -46,3 +46,6 @@ fetch /apex/com.android.conscrypt/javalib/conscrypt.jar c498f63443a847805325ff5b
 fetch /apex/com.android.conscrypt/lib64/libjavacrypto.so 1413f4f88202dd7d5492d4ed570e8d21ea271624393e4087ef2068de9a57b503
 fetch /apex/com.android.conscrypt/lib64/libcrypto.so 654113409f07ae7001fa7ded248282e424b11d6068ba08cd4255d141717405f3 conscrypt-libcrypto.so
 fetch /apex/com.android.conscrypt/lib64/libssl.so d8a2b5e2a39235ed5fc2c72268d2f9cc065ad14ccbe7dabe5b0ffa9087cf28e9
+while read -r digest path; do
+    fetch "$path" "$digest" </dev/null
+done < tests/differential/activity-mainline.lock

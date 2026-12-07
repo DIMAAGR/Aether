@@ -10,7 +10,7 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
-case "$mode" in queue|assets|binder|asset-manager) ;; *) exit 2 ;; esac
+case "$mode" in queue|assets|binder|asset-manager|process) ;; *) exit 2 ;; esac
 
 fetch() {
     repository=$1
@@ -128,7 +128,7 @@ if [ "$mode" = assets ] || [ "$mode" = asset-manager ]; then
             "$upstream/android_util_XmlBlock.cpp" > "$work/xml_block.cpp"
         cp "$upstream/com_android_internal_content_om_OverlayConfig.cpp" "$work/overlay_config.cpp"
         binder_library="$work/libaether_framework_binder.so"
-        test "$(shasum -a 256 "$binder_library" | cut -d ' ' -f 1)" = 1430106663315d175e47742793320b45208e2d3e3f99e2b9c42f7003da3833f7
+        test "$(shasum -a 256 "$binder_library" | cut -d ' ' -f 1)" = 60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510
         tracing_library="$asset_libs/libtracing_perfetto.so"
         test "$(shasum -a 256 "$tracing_library" | cut -d ' ' -f 1)" = b24d5fe54078538018c4e455b6fd37f458b6805090173bc4b16bfa7900e3d7f1
         library=libaether_framework_asset_manager.so
@@ -143,6 +143,8 @@ elif [ "$mode" = binder ]; then
     fetch frameworks/base core/jni/android_os_Parcel.cpp android_os_Parcel.cpp bd3c01b26e83f119b99175c90d53dec44677e84d6f1bf1ed927b7c24fe3d3716
     fetch frameworks/base core/jni/android_os_Parcel.h android_os_Parcel.h ec873038e079f985f373e69ab61043f9c93bc86dde426579d79acf1a7752d4fb
     fetch frameworks/base core/jni/android_os_SystemClock.cpp android_os_SystemClock.cpp e123d7ec32927f6ef9d66ad43100c2803b1910fe8ff8c8b29000d8f8b2e3be96
+    fetch frameworks/base core/jni/android_util_EventLog.cpp android_util_EventLog.cpp b014f633a8c9cbf69a991781c96c38ed1aaabccfaa882146b816f18ae02357e1
+    fetch frameworks/base core/jni/eventlog_helper.h eventlog_helper.h f8b7c87bdbbc1cffadf7776a05d2f52c27fbbcc0ffb89fff81c9b8bfc05ed3d3
     fetch frameworks/base core/jni/android_util_Log.cpp android_util_Log.cpp f005e7b0fabc2f09c377ec8db5ab1895480a279c76202a050044ede644cc9bce
     fetch frameworks/base core/jni/android_util_Log.h android_util_Log.h 64f8948789b2ba30f3e89f28cdbbf41546717a471b9b503da94382390be73403
     fetch frameworks/base core/jni/android_os_SystemProperties.cpp android_os_SystemProperties.cpp cd9f6960541f63f70b73ab53613a33c3784ccc5c1467634afa665d88011660b2
@@ -166,6 +168,9 @@ elif [ "$mode" = binder ]; then
     sed '/^#include <android_runtime\/AndroidRuntime.h>/d' \
         "$upstream/core_jni_helpers.h" > "$work/core_jni_helpers.h"
     cp "$upstream/android_os_SystemProperties.cpp" "$work/android_os_SystemProperties.cpp"
+    sed 's|^#include "core_jni_helpers.h"|#include <string>\n#include "core_jni_helpers.h"|' \
+        "$upstream/android_util_EventLog.cpp" > "$work/android_util_EventLog.cpp"
+    cp "$upstream/eventlog_helper.h" "$work/eventlog_helper.h"
     for source_file in android_util_Binder android_os_Parcel android_os_SystemClock android_util_Log; do
         sed -e '/^#include <android_runtime\/AndroidRuntime.h>/d' \
             -e 's|^#include "core_jni_helpers.h"|#include <type_traits>\n#include "register_binder.h"\n#include "jni_wrappers.h"\n#include <nativehelper/JNIPlatformHelp.h>|' \
@@ -181,12 +186,16 @@ elif [ "$mode" = binder ]; then
     done
     library=libaether_framework_binder.so
     set -- "$work/android_util_Binder.cpp" "$work/android_os_Parcel.cpp" "$work/android_os_SystemClock.cpp" \
-        "$work/android_util_Log.cpp" "$work/android_os_SystemProperties.cpp" \
+        "$work/android_util_Log.cpp" "$work/android_util_EventLog.cpp" "$work/android_os_SystemProperties.cpp" \
         tests/fixtures/framework-probe/register_binder.cpp \
         -I"$base" -I"$base/libs/binderthreadstate/include" \
         -I"$native_repo/libs/binder/include" -I"$upstream/include_platform" -I"$upstream/header_only_include" \
         -Itests/fixtures/framework-probe "$binder_libs/libhidlbase.so" \
         "$inputs/system/lib64/libbinder.so" "$inputs/system/lib64/libbase.so" "$inputs/system/lib64/libcutils.so"
+elif [ "$mode" = process ]; then
+    library=libaether_framework_process.so
+    set -- tests/fixtures/framework-probe/register_process.cpp \
+        "$headers/system-core/libutils/binder/Unicode.cpp" -Wl,--as-needed
 else
     library=libaether_framework_queue.so
     set -- "$work/message_queue.cpp" tests/fixtures/framework-probe/register_queue.cpp
@@ -204,6 +213,48 @@ fi
     "$inputs/system/lib64/libc++.so" "$inputs/apex/com.android.art/lib64/libnativehelper.so" \
     -o "$work/$library"
 shasum -a 256 "$work/$library"
+
+if [ "$mode" = process ]; then
+    toolchain=target/differential/art/high-heap/aosp
+    art="$toolchain/art"
+    nativehelper="$toolchain/libnativehelper"
+    test "$(git -C "$art" rev-parse HEAD)" = 6b5169a80473edff9d9fdd6a4bfa299f9c798e63
+    test "$(shasum -a 256 "$art/dalvikvm/dalvikvm.cc" | cut -d ' ' -f 1)" = b685e53f81650df930723193f74e125747801216160fdd527eedb3bb1191a52f
+    mkdir -p "$base/art/base"
+    sed -e 's|^#include <base/macros.h>|#include <unistd.h>|' \
+        -e 's/NO_RETURN inline/[[noreturn]] inline/' \
+        "$art/libartbase/base/fast_exit.h" > "$base/art/base/fast_exit.h"
+    sed \
+        -e '/^namespace art {/i\
+extern "C" bool aether_register_process(JNIEnv*);\
+' \
+        -e '/^  int rc = InvokeMain/i\
+  if (!aether_register_process(env)) {\
+    env->ExceptionDescribe();\
+    vm->DestroyJavaVM();\
+    return EXIT_FAILURE;\
+  }\
+' \
+        -e '/^int main(int argc, char\*\* argv) {/i\
+extern "C" bool aether_capture_launch_arguments(int, char* const[]);\
+' \
+        -e '/^int main(int argc, char\*\* argv) {/a\
+  if (!aether_capture_launch_arguments(argc, argv)) {\
+    fprintf(stderr, "Invalid activity launch argument block\\n");\
+    return EXIT_FAILURE;\
+  }\
+' \
+        "$art/dalvikvm/dalvikvm.cc" > "$work/activity_launch.cpp"
+    "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIE -pie \
+        -ffixed-x18 -fno-rtti -fno-exceptions -nostdlib++ -DNDEBUG \
+        -I"$work/platform-libcxx" -I"$base/art" -I"$nativehelper/include" \
+        -I"$nativehelper/include_platform" -I"$nativehelper/header_only_include" \
+        -Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1 \
+        "$work/activity_launch.cpp" "$work/$library" \
+        "$inputs/system/lib64/libc++.so" "$inputs/apex/com.android.art/lib64/libnativehelper.so" \
+        -o "$work/aether-framework-launch"
+    shasum -a 256 "$work/aether-framework-launch"
+fi
 
 if [ "$mode" = assets ]; then
     "$ndk_bin/clang" --target=aarch64-linux-android35 -O2 -fPIC -shared \

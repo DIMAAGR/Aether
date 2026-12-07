@@ -40,3 +40,7 @@ O controle reentrante agora mantém o parcel externo durante a transação aninh
 ## Admissão do APK e separação de classloaders
 
 O recorte seletivo abriu o APK original da AET-027 por um `PathClassLoader` upstream. Aether e Android de referência resolveram `ProbeActivity` e `ProbeApplication` no classloader dedicado, herdando as respectivas classes do framework do boot classpath. A tentativa de resolver `ProbeActivity` pelo classloader de boot produziu `ClassNotFoundException`. O Aether confere o SHA-256 do APK e projeta o arquivo somente para leitura. O carregamento não inicializa a Activity nem a Application. Ainda falta acoplar a admissão do APK à mesma sessão que possui o domínio Binder e os serviços do ciclo de vida. [Reprodução](../tests/differential/README.md#registro-seletivo-do-framework)
+
+## Controle do ActivityThread com Service Manager
+
+O supervisor iniciou o Service Manager upstream no domínio isolado e verificou a publicação de prontidão antes de liberar o `ActivityThread.main`. O controle usa o principal Android `shell`, correspondente ao launcher de diagnóstico. O Service Manager aplicou a política Android à consulta por `activity` e retornou ausência, como esperado em uma sessão sem Activity Manager. O supervisor retirou a prontidão e recolheu os participantes. Para iniciar a Activity, a sessão ainda precisa admitir o processo do aplicativo com identidade própria e publicar os serviços reais de pacote e lifecycle. [AET-031](031-activity-headless.md#entrada-do-activitythread-e-descoberta-de-serviço)

@@ -8,6 +8,7 @@ namespace android {
 int register_android_os_Parcel(JNIEnv* env);
 int register_android_os_SystemClock(JNIEnv* env);
 int register_android_os_SystemProperties(JNIEnv* env);
+int register_android_util_EventLog(JNIEnv* env);
 int register_android_util_Log(JNIEnv* env);
 
 static JavaVM* binderVm = nullptr;
@@ -29,6 +30,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     }
     android::binderVm = vm;
     if (android::register_android_os_SystemClock(env) != 0 || env->ExceptionCheck() ||
+        android::register_android_util_EventLog(env) != 0 || env->ExceptionCheck() ||
         android::register_android_util_Log(env) != 0 || env->ExceptionCheck() ||
         android::register_android_os_SystemProperties(env) != 0 || env->ExceptionCheck() ||
         register_android_os_Binder(env) != 0 || env->ExceptionCheck() ||
