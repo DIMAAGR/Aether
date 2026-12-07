@@ -45,3 +45,8 @@ Binder RPC, cliente Aether e servidor Android de referência em loopback com rel
 Binder RPC, duas instâncias Android, raiz, ping, 42, one-way e encerramento	run-20261207-143549.gPz3w0NT	0	target/differential/aet-029/rpc-verified-android
 Binder RPC, dois workers Aether sem emulador e rejeição de PID não admitido	run-20261207-143540.jU7duK3n	0	target/differential/aet-029/rpc-verified-host
 M00 após listener Unix e bootstrap Binder RPC, 139 casos Rust e 30 testes da receita ART	run-20261207-143635.ZpaYpHdL	0	target/differential/correctness.json
+Binder RPC, callback reentrante e recusa de handle cruzando sessões no Aether	run-20261207-143825.vbP0Poqu	0	target/differential/aet-029/rpc-reentrant-host
+Binder RPC, mesmo callback reentrante e controle negativo no Android de referência	run-20261207-143848.Z9Pfwk5n	0	target/differential/aet-029/rpc-reentrant-android
+Binder RPC, DeathRecipient e DEAD_OBJECT após encerramento remoto, dois workers Aether	run-20261207-143951.23lsTHsT	0	target/differential/aet-029/rpc-death-host
+Binder RPC, oráculo completo com DeathRecipient no Android de referência e emulador recolhido	run-20261207-144014.wJgmSi6s	0	target/differential/aet-029/rpc-death-android
+M00 após extensão do diferencial Binder RPC, 139 casos Rust e 30 testes da receita ART	run-20261207-144057.YBEvhF1W	0	target/differential/correctness.json

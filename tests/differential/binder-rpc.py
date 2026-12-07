@@ -13,7 +13,7 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PROBE = ROOT / "target/differential/aet-029/upstream/binder-rpc"
-ORACLE = "binder-rpc: root=found ping=ok result=42 shutdown=ok"
+ORACLE = "binder-rpc: root=found ping=ok result=42 callback=43 cross-session=rejected death=notified shutdown=ok"
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
 
 

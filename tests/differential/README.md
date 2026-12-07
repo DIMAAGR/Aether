@@ -146,4 +146,4 @@ tests/differential/reference.sh stop
 python3 tests/differential/binder-rpc.py --side aether --logs target/differential/aet-029/rpc-host
 ```
 
-Os dois lados conferem a descoberta da raiz, o ping, a resposta da transação e o encerramento. A prova host também exige a recusa do PID não admitido no listener. Ambos preservam stdout e stderr brutos de cliente e servidor no diretório de logs. Use um diretório novo a cada execução. [Resultados e limites](../../tasks/029-binder-transacao.md#bootstrap-binder-rpc-entre-dois-workers)
+Os dois lados conferem a descoberta da raiz, o ping, a resposta da transação, o callback reentrante e a recusa de escrever um handle de uma sessão na outra. Após a chamada one-way e o encerramento remoto, o cliente exige que o `DeathRecipient` upstream seja notificado e que `pingBinder` devolva `DEAD_OBJECT`. A prova host também exige a recusa do PID não admitido no listener. Ambos preservam stdout e stderr brutos de cliente e servidor no diretório de logs. Use um diretório novo a cada execução. [Resultados e limites](../../tasks/029-binder-transacao.md#bootstrap-binder-rpc-entre-dois-workers)

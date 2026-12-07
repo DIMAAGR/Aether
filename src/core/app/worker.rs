@@ -192,7 +192,7 @@ unsafe fn probe_impl(
             | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
             | "7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448" // ProcFS Memory Probe
             | "30ec7f07bd46f5bcae3c1e9af9a0748a8f274d55f35902cfb74b17bcb8dc9b11" // Unix Stream Probe
-            | "044361749d3359e399382bb7ef5488d1ae937f0338cac2d4a1f63731e0cfe3a2" // Binder RPC control
+            | "d865fbfefd7130ed300bf4f9262e94080deb431038138c8e4c176fb2e1822b4d" // Binder RPC control
         )
     }) {
         return Err("PIE fora da prova de bootstrap".into());

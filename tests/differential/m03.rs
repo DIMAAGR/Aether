@@ -35,6 +35,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let artifacts = root.join("target/differential");
     let transport_fd;
     let transport_argv;
+    let binder_rpc_args;
     let binder_rpc_argv;
     let high_heap = profile == "dex-high-heap";
     // `verify` ao final confere todas as referências do heap antes e depois
@@ -276,12 +277,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         }
         "binder-rpc" if args.len() == 1 || (args.len() == 3 && args[0] == "listener") => {
             bionic_resources::publish_snapshot(&artifacts.join("art/high-heap-apex/files"))?;
-            let (mode, fd) = if let [endpoint] = args {
-                let stream = std::os::unix::net::UnixStream::connect(endpoint)?;
-                (
-                    "connected",
-                    aether::linux::publish_connected_unix_stream(stream)?,
-                )
+            let native_args = if let [endpoint] = args {
+                let mut native_args = vec![BINDER_RPC_ENTRY.to_string(), "connected".to_string()];
+                for _ in 0..3 {
+                    let stream = std::os::unix::net::UnixStream::connect(endpoint)?;
+                    native_args
+                        .push(aether::linux::publish_connected_unix_stream(stream)?.to_string());
+                }
+                native_args
             } else {
                 use std::os::{fd::FromRawFd, unix::net::UnixListener};
                 let fd: i32 = args[1].parse()?;
@@ -292,15 +295,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
                 // SAFETY: only the differential supervisor passes this inherited socket.
                 let listener = unsafe { UnixListener::from_raw_fd(fd) };
-                (
-                    "listener",
-                    aether::linux::publish_unix_listener(listener, peer)?,
-                )
+                let fd = aether::linux::publish_unix_listener(listener, peer)?;
+                vec![
+                    BINDER_RPC_ENTRY.to_string(),
+                    "listener".to_string(),
+                    fd.to_string(),
+                ]
             };
-            transport_fd = fd.to_string();
-            let argv = [BINDER_RPC_ENTRY, mode, transport_fd.as_str()];
-            // Keep argv alive through the worker invocation below.
-            binder_rpc_argv = argv;
+            binder_rpc_args = native_args;
+            binder_rpc_argv = binder_rpc_args
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
             (
                 BINDER_RPC_ENTRY,
                 artifacts.join("aet-029/upstream/binder-rpc"),
