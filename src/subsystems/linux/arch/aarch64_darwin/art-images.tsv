@@ -5,6 +5,7 @@
 4d38aad1fc3a99015467b639a3eabf8e2d9c705f6fd59583b4b6ab38c0163d19 10000 1b590 2c000 30000 /system/lib64/libincfs.so
 de86aed1ec8808fc67e250b73d9f4d2e0a8c1ac574a105d6da741f40137c5a36 6c000 ce3d0 13c000 14c000 /system/lib64/libcrypto.so
 5a166c1eea5ad6b1d0b5d1a9a8f8132b15dcaae5c5df09ee77eacb3d4e076be4 690 160 0 4000 /system/lib64/libincfs.so
+4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02 eb10 d150 18000 20000 /system/lib64/libaether_framework_binder.so
 60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510 e890 c860 18000 20000 /system/lib64/libaether_framework_binder.so
 b2a3d39c8c7bfc88a63c71ac4e57766e6f27376b3a6ba3ce8ea62caad22ee078 c860 113e0 1c000 20000 /system/lib64/libaether_framework_asset_manager.so
 9a517e4cae846ba499c5ace1711d4bfd902fc995fd0c677369c380f2a1213aa1 1bc4 1bec 0 4000 /apex/com.android.art/lib64/libaether_system_server_process.so

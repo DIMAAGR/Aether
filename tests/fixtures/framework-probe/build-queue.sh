@@ -10,7 +10,7 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
-case "$mode" in queue|assets|binder|asset-manager|process|system-server) ;; *) exit 2 ;; esac
+case "$mode" in queue|assets|binder|binder-system-server|asset-manager|process|system-server) ;; *) exit 2 ;; esac
 
 fetch() {
     repository=$1
@@ -137,7 +137,7 @@ if [ "$mode" = assets ] || [ "$mode" = asset-manager ]; then
             -DAETHER_FRAMEWORK_ASSET_MANAGER -I"$headers/frameworks-native/libs/binder/include" \
             "$binder_library" "$tracing_library"
     fi
-elif [ "$mode" = binder ]; then
+elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ]; then
     fetch frameworks/base core/jni/android_util_Binder.cpp android_util_Binder.cpp 1687a2559380f18ba0bb0f53b6ffe0ffe8bdc758d5129d460e48794406c93b4c
     fetch frameworks/base core/jni/android_util_Binder.h android_util_Binder.h 6c4e6a63e7ca429cd2c26a075efdebb662f17d018b076263b71903ef09d32c2f
     fetch frameworks/base core/jni/android_os_Parcel.cpp android_os_Parcel.cpp bd3c01b26e83f119b99175c90d53dec44677e84d6f1bf1ed927b7c24fe3d3716
@@ -192,6 +192,13 @@ elif [ "$mode" = binder ]; then
         -I"$native_repo/libs/binder/include" -I"$upstream/include_platform" -I"$upstream/header_only_include" \
         -Itests/fixtures/framework-probe "$binder_libs/libhidlbase.so" \
         "$inputs/system/lib64/libbinder.so" "$inputs/system/lib64/libbase.so" "$inputs/system/lib64/libcutils.so"
+    if [ "$mode" = binder-system-server ]; then
+        fetch frameworks/base core/jni/android_os_ServiceManager.cpp android_os_ServiceManager.cpp 81051e20fa6d0328045ec161d9e35af4f7f2b063970396105a20d6657d5ed825
+        sed -e 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"|' \
+            "$upstream/android_os_ServiceManager.cpp" > "$work/android_os_ServiceManager.cpp"
+        set -- "$@" -DAETHER_SYSTEM_SERVER_SERVICE_MANAGER "$work/android_os_ServiceManager.cpp"
+        library_output=libaether_system_server_binder.so
+    fi
 elif [ "$mode" = process ] || [ "$mode" = system-server ]; then
     library=libaether_framework_process.so
     set -- tests/fixtures/framework-probe/register_process.cpp \
@@ -237,8 +244,8 @@ fi
     -Wl,-soname,"$library" "$@" \
     "$inputs/system/lib64/libutils.so" "$inputs/system/lib64/liblog.so" \
     "$inputs/system/lib64/libc++.so" "$inputs/apex/com.android.art/lib64/libnativehelper.so" \
-    -o "$work/$library"
-shasum -a 256 "$work/$library"
+    -o "$work/${library_output:-$library}"
+shasum -a 256 "$work/${library_output:-$library}"
 
 if [ "$mode" = process ] || [ "$mode" = system-server ]; then
     launcher=aether-framework-launch

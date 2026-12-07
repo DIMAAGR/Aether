@@ -856,11 +856,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::admit_binder_bootstrap_fixture();
                     }
                     let staged = std::path::Path::new(&args[1]);
+                    let (binder_image, binder_digest) = if server_art_service {
+                        (
+                            "libaether_system_server_binder.so",
+                            "4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02",
+                        )
+                    } else {
+                        (
+                            "libaether_framework_binder.so",
+                            "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
+                        )
+                    };
                     for (guest, host, digest) in [
                         (
                             FRAMEWORK_BINDER,
-                            artifacts.join("framework-probe/libaether_framework_binder.so"),
-                            "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
+                            artifacts.join("framework-probe").join(binder_image),
+                            binder_digest,
                         ),
                         (
                             "/system/lib64/libhidlbase.so",

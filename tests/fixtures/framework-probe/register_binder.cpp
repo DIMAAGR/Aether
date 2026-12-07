@@ -10,6 +10,9 @@ int register_android_os_SystemClock(JNIEnv* env);
 int register_android_os_SystemProperties(JNIEnv* env);
 int register_android_util_EventLog(JNIEnv* env);
 int register_android_util_Log(JNIEnv* env);
+#ifdef AETHER_SYSTEM_SERVER_SERVICE_MANAGER
+int register_android_os_ServiceManager(JNIEnv* env);
+#endif
 
 static JavaVM* binderVm = nullptr;
 
@@ -37,5 +40,10 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         android::register_android_os_Parcel(env) != 0 || env->ExceptionCheck()) {
         return JNI_ERR;
     }
+#ifdef AETHER_SYSTEM_SERVER_SERVICE_MANAGER
+    if (android::register_android_os_ServiceManager(env) != 0 || env->ExceptionCheck()) {
+        return JNI_ERR;
+    }
+#endif
     return JNI_VERSION_1_6;
 }

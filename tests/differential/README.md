@@ -367,7 +367,23 @@ Para o registro Java original do SystemServer, `activity-runtime-assets.sh` capt
 
 Execute `sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS"` depois de preparar os insumos de framework e ART. O controle da captura original usa `--system-server-native stock` junto a `--property-service`; ele verifica o primeiro erro de dependência nativa. O controle `--system-server-native selective` compila e registra a primeira função realmente chamada e verifica o sucesso de carregamento no namespace de plataforma. O processo convidado registra seu próprio resultado do bootstrap.
 
-`sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" hwui-policy` também gera o ELF `target/differential/aet-030/hwui-policy-probe`. Execute-o por ADB na imagem 16 KiB e no driver diferencial com `linux-launch hwui-memory-policy`. O oráculo é `hwui-policy: persistent retention and reversible process policy`. A opção `--system-server-native hwui-policy` registra o setter real e inclui o JAR `service-art.jar` fixado. Acrescente `--expect-ui-thread-timeout` para provar o bloqueio atual do watchdog e o recolhimento da sessão. Essa opção exige o erro de JNI da thread `android.ui` no trace e o desligamento do leitor após a revogação da prontidão.
+`sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" hwui-policy` também gera o ELF `target/differential/aet-030/hwui-policy-probe`. Execute-o por ADB na imagem 16 KiB e no driver diferencial com `linux-launch hwui-memory-policy`. O oráculo é `hwui-policy: persistent retention and reversible process policy`. A opção `--system-server-native hwui-policy` registra o setter real e inclui o JAR `service-art.jar` fixado. O controle histórico `--expect-ui-thread-timeout` exige a falha JNI de `android.ui` anterior ao mediador de escalonamento.
+
+### Descoberta do serviço APEX
+
+Prepare os insumos completos do bootstrap e o ELF com o JNI upstream de Service Manager. Use um diretório novo de logs.
+
+```sh
+sh tests/fixtures/framework-probe/build-queue.sh binder-system-server "$AETHER_FRAMEWORK_ASSETS"
+python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_PROPERTY_AREAS" \
+  --framework-assets "$AETHER_FRAMEWORK_ASSETS" --property-service \
+  --system-server-native hwui-policy --system-server-no-trace --expect-apex-service-timeout \
+  --logs target/differential/system-server-apex-absent
+```
+
+O controle exige a conclusão de `StartWatchdog`, a consulta de `ApexManager` e a espera pelo nome exato `apexservice` no cliente original. Verifica as escritas de início do SystemServer e que o leitor Bionic observa a revogação da prontidão depois do recolhimento. A consulta de pacotes ativos permanece em aberto.
+
+Execute `python3 tests/differential/binder-policy.py --apex-service` para verificar registro, descoberta e permissão de chamada Binder na política fixada. No Android de referência, o principal `shell` recebe `Service apexservice: not found` de `service check apexservice`. A leitura do inventário por `pm list packages --apex-only --show-versioncode -f` é um controle separado.
 
 ### Mediação de perfis de thread
 

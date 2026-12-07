@@ -134,12 +134,30 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--service-manager", action="store_true")
     mode.add_argument("--system-server-properties", action="store_true")
+    mode.add_argument("--apex-service", action="store_true")
     parser.add_argument("--observe-loop", type=Path)
     args = parser.parse_args()
     if args.service_manager:
         raise SystemExit(start_manager(args.observe_loop))
     if args.observe_loop is not None:
         parser.error("--observe-loop requires --service-manager")
+    if args.apex_service:
+        contexts = WORK / "policy/plat_service_contexts"
+        apex = next(line.split()[1] for line in contexts.read_text().splitlines()
+                    if line.split()[:1] == ["apexservice"])
+        with authority() as (channel, worker):
+            for principal, operation, allowed in (
+                ("apexd", "add", 1),
+                ("system_server", "add", 0),
+                ("system_server", "find", 1),
+                ("shell", "find", 0),
+            ):
+                expect(channel, f"u:r:{principal}:s0 {apex} service_manager {operation}", allowed)
+            expect(channel, "u:r:system_server:s0 u:r:apexd:s0 binder call", 1)
+        if worker.returncode != 0:
+            raise RuntimeError("APEX service policy authority failed during cleanup")
+        print("APEX service policy: apexd can register, system_server can find and call, shell cannot find")
+        return
     if args.system_server_properties:
         with authority() as (channel, worker):
             for context in ("system_prop", "dalvik_runtime_prop"):

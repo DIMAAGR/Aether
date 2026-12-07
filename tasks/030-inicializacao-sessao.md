@@ -122,3 +122,15 @@ Evidência local de 7 dez. 2026: `run-20261207-201620.Y69JSA73` (controle de pre
 O SystemServer original passou por `StartWatchdog` e `ReadingSystemConfig` no diagnóstico com prazo ampliado. O próximo limite observado é o JNI upstream `ServiceManager.waitForServiceNative`, chamado por `ApexManager` para consultar o serviço real `apexservice` durante a criação de `PlatformCompat`. Um caminho de diagnóstico em paralelo também encontrou `mkdirat` ausente. Saída 3, com as duas ocorrências gravadas no trace. [Evidência local: `run-20261207-203850.3QnqvHIN`](../tests/differential/README.md#mediação-de-perfis-de-thread)
 
 M00 verificada em `run-20261207-202651.y5Th7oGv`, saída 0, 144/144 casos de correção e 30 provas da receita ART. O timeout de verificação de classes ocorrido sob carga foi preservado nos logs originais.
+
+## Descoberta do serviço APEX
+
+O perfil seletivo do SystemServer registra `ServiceManager.waitForServiceNative` com a implementação do Android 15 r1. A chamada JNI usa a conversão upstream do objeto Binder e o cliente C++ do Service Manager original. O perfil de Binder usado pelas demais provas permanece fixado no ELF anterior.
+
+A execução local completa `StartWatchdog`, entra em `ApexManager.getActiveApexInfos` e aguarda `apexservice` no cliente original. A política Android autoriza a busca em `apex_service`. O serviço ainda não tem um fornecedor na sessão. O controle exige esses marcadores de espera, recolhe o worker e verifica as escritas de início e a revogação da prontidão observada pelo leitor Bionic. O resultado desse controle é distinto do exit `-9` do SystemServer.
+
+Evidência local de 7 dez. 2026: `run-20261207-204328.D3s6gNBO` (build do ELF `4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02`), `run-20261207-204422.pcsy2DDT` (espera no cliente Binder) e `run-20261207-204859.UG44zxCL` (espera confirmada e limpeza verificada). [Reprodução](../tests/differential/README.md#descoberta-do-serviço-apex)
+
+O controle da política de referência verificou que `apexd` pode registrar `apexservice`, que `system_server` pode encontrar o serviço e chamar `apexd` por Binder, e que `system_server` não pode registrá-lo. No Android de 16 KiB, o principal `shell` não encontrou o serviço, de acordo com a decisão do avaliador. A leitura de `/apex/apex-info-list.xml`, dos mounts e de `pm list packages --apex-only` preservou a referência de inventário, sem executar a consulta Binder como UID privilegiado. A referência possui 39 pacotes APEX ativos. O perfil Aether projeta arquivos selecionados e usa a compilação ART 0004. A projeção precisa de uma fonte própria de inventário antes de publicar o serviço e responder `getActivePackages`.
+
+Evidência local: `run-20261207-205037.l3uE4ENv` (Android), `run-20261207-205117.5pIxQKjj` (política) e `run-20261207-204913.4QzxAUfe` (M00, saída 0, 144 casos de correção e 30 provas da receita ART). [Implementação Android do serviço](https://android.googlesource.com/platform/system/apex/+/refs/tags/android-15.0.0_r1/apexd/apexservice.cpp)
