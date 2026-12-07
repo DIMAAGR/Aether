@@ -384,7 +384,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 
 | Arquivo | Responsabilidade, posse e caminho de execução | Cobertura relacionada |
 | --- | --- | --- |
-| [platform/macos/thread_pointer/art-images.tsv](../../src/platforms/macos/thread_pointer/art-images.tsv) | Dados fixados por identidade de artefato, intervalo RX e RELRO. Consumidos pelo backend via include_str e pelo auditor de APEX via caminho físico. O arquivo é parte da reprodução. | m03, ProcFS e high-heap APEX com 0004 |
+| [platform/macos/thread_pointer/art-images.tsv](https://github.com/DIMAAGR/Aether/blob/de3b2a4a5e97e7b94d9a573b142330e766f0f126/src/platforms/macos/thread_pointer/art-images.tsv) | Dados fixados por identidade de artefato, intervalo RX e RELRO. Consumidos pelo backend via include_str e pelo auditor de APEX via caminho físico. O arquivo é parte da reprodução. | m03, ProcFS e high-heap APEX com 0004 |
 | [platform/macos/thread_pointer/cell.S](../../src/platforms/macos/thread_pointer/cell.S) | Define célula TLV Mach-O, descritor e acessores pela ABI do dyld. A célula vive por thread. A medição separa primeiro acesso e caminho quente. | thread_pointer/tests, tls_window e AET-090 |
 | [platform/macos/thread_pointer/check.S](../../src/platforms/macos/thread_pointer/check.S) | Fixture de registradores vivos e snapshots antes/depois dos acessos. Incluída pelo módulo de testes; fornece símbolos de início e fim. | thread_pointer/tests, tls_window e AET-090 |
 | [platform/macos/thread_pointer/encoding.rs](../../src/platforms/macos/thread_pointer/encoding.rs) | Codifica operandos A64 e verifica alcance/alinhamento. Code fornece buffer de palavras e iteração de bytes. Custo na preparação e impacto indireto nas instruções geradas. | thread_pointer/tests, tls_window e AET-090 |
@@ -401,7 +401,7 @@ Os grupos abaixo usam os caminhos da árvore auditada. Cada linha descreve respo
 <details>
 <summary>Declarações, dependências e fronteiras por arquivo</summary>
 
-**[platform/macos/thread_pointer/art-images.tsv](../../src/platforms/macos/thread_pointer/art-images.tsv)**
+**[platform/macos/thread_pointer/art-images.tsv](https://github.com/DIMAAGR/Aether/blob/de3b2a4a5e97e7b94d9a573b142330e766f0f126/src/platforms/macos/thread_pointer/art-images.tsv)**
 
 Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções, estado mutável ou FFI próprios.
 

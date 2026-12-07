@@ -3,11 +3,15 @@ use super::{MRS, MSR, Plan, Strategy, add_svc, encode, sha256_hex};
 use crate::platforms::memory::{Protection, Reservation, anonymous, page_size};
 use std::{fs::File, io, os::unix::fs::FileExt};
 
+// O catálogo é dado imutável da integração Linux. O backend mantém
+// a leitura com a publicação para preservar o caminho ligado de sinais.
 fn art_image(hash: &str) -> Option<[usize; 4]> {
-    let mut fields = include_str!("art-images.tsv").lines().find_map(|line| {
-        let (id, metadata) = line.split_once(' ')?;
-        (id == hash).then(|| metadata.split_whitespace())
-    })?;
+    let mut fields = include_str!("../../../subsystems/linux/arch/aarch64_darwin/art-images.tsv")
+        .lines()
+        .find_map(|line| {
+            let (id, metadata) = line.split_once(' ')?;
+            (id == hash).then(|| metadata.split_whitespace())
+        })?;
     let mut layout = [0; 4];
     for item in &mut layout {
         *item = usize::from_str_radix(fields.next()?, 16).ok()?;
