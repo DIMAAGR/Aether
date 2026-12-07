@@ -1,5 +1,9 @@
+import android.os.Binder;
+import android.os.Handler;
 import android.os.Looper;
 import android.os.MessageQueue;
+import android.os.Parcel;
+import android.os.SystemClock;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -39,6 +43,62 @@ public final class FrameworkProbe {
         System.out.println("framework: APK resource strings decoded and missing APK rejected");
     }
 
+    private static void checkBinder(String library) {
+        System.load(library);
+        long before = SystemClock.uptimeMillis();
+        Binder owner = new Binder();
+        Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeInt(42);
+            parcel.writeString("aether-parcel");
+            parcel.writeStrongBinder(owner);
+            parcel.setDataPosition(0);
+            if (parcel.readInt() != 42 || !"aether-parcel".equals(parcel.readString())
+                    || parcel.readStrongBinder() != owner || parcel.dataAvail() != 0) {
+                throw new AssertionError("Binder parcel round-trip diverged");
+            }
+            long identity = Binder.clearCallingIdentity();
+            Binder.restoreCallingIdentity(identity);
+        } finally {
+            parcel.recycle();
+        }
+        if (SystemClock.uptimeMillis() < before) {
+            throw new AssertionError("Android uptime regressed");
+        }
+        System.out.println("framework: upstream Binder and Parcel preserved the object and identity");
+    }
+
+    private static void checkDispatch(String binderLibrary, String queueLibrary) {
+        checkBinder(binderLibrary);
+        System.load(queueLibrary);
+        Looper.prepare();
+        Looper looper = Looper.myLooper();
+        Handler handler = new Handler(looper);
+        Thread owner = Thread.currentThread();
+        int[] callbacks = {0};
+        long deadline = SystemClock.uptimeMillis() + 20;
+        if (!handler.post(() -> {
+            if (Thread.currentThread() != owner || callbacks[0] != 0) {
+                throw new AssertionError("immediate callback has the wrong order or thread");
+            }
+            callbacks[0]++;
+        }) || !handler.postAtTime(() -> {
+            if (Thread.currentThread() != owner || callbacks[0] != 1
+                    || SystemClock.uptimeMillis() < deadline) {
+                throw new AssertionError("delayed callback has the wrong order, thread or time");
+            }
+            callbacks[0]++;
+            looper.quit();
+        }, deadline)) {
+            throw new AssertionError("Looper refused a callback before quit");
+        }
+        Looper.loop();
+        if (callbacks[0] != 2 || handler.post(() -> {})) {
+            throw new AssertionError("Looper did not finish exactly once and reject new work");
+        }
+        System.out.println("framework: upstream Looper dispatched ordered callbacks and quit");
+    }
+
     public static void main(String[] args) throws Exception {
         Class<?> context = resolve("android.content.Context");
         Class<?> activity = resolve("android.app.Activity");
@@ -66,6 +126,10 @@ public final class FrameworkProbe {
             System.out.println("framework: upstream MessageQueue initialized and woken on quit");
         } else if (args.length == 3 && args[0].equals("assets")) {
             checkAssets(args[1], args[2]);
+        } else if (args.length == 2 && args[0].equals("binder")) {
+            checkBinder(args[1]);
+        } else if (args.length == 3 && args[0].equals("dispatch")) {
+            checkDispatch(args[1], args[2]);
         } else if (args.length != 0) {
             throw new IllegalArgumentException("unknown framework probe case");
         }

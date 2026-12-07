@@ -13,9 +13,11 @@ MANAGED = runpy.run_path(str(HERE / "managed-probes.py"))
 ROOT = HERE.parents[1]
 FIXTURE = ROOT / "target/differential/framework-probe"
 FRAMEWORK = "/system/framework/framework.jar"
-DEX = "6cd1a235298600374d6f26976a4b085bd664ad0eee919a8c6236bc8f38940b94"
+DEX = "b27876a7d08b44c82b4663d7181ba6c544bc21234c7cbd31cd17bd5081ceb976"
 QUEUE = "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
 ASSETS = "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0"
+BINDER = "1430106663315d175e47742793320b45208e2d3e3f99e2b9c42f7003da3833f7"
+LIBRARIES = {"queue": QUEUE, "assets": ASSETS, "binder": BINDER}
 JAR = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
 APK = ROOT / "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk"
 APK_SHA = "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3"
@@ -43,12 +45,14 @@ def android(logs, mode):
         expected = {remote_dex: DEX}
         parameters = []
         if mode:
-            library = f"libaether_framework_{mode}.so"
-            native = f"{directory}/{library}"
-            device.push(FIXTURE / library, native)
-            expected[native] = QUEUE if mode == "queue" else ASSETS
             parts.append(remote_dex)
-            parameters.extend([mode, native])
+            parameters.append(mode)
+            for component in ("binder", "queue") if mode == "dispatch" else (mode,):
+                library = f"libaether_framework_{component}.so"
+                native = f"{directory}/{library}"
+                device.push(FIXTURE / library, native)
+                expected[native] = LIBRARIES[component]
+                parameters.append(native)
             if mode == "assets":
                 apk = f"{directory}/activity-probe.apk"
                 device.push(APK, apk)
@@ -78,15 +82,21 @@ def main():
     probe = parser.add_mutually_exclusive_group()
     probe.add_argument("--queue", action="store_true")
     probe.add_argument("--resources", action="store_true")
+    probe.add_argument("--binder", action="store_true")
+    probe.add_argument("--dispatch", action="store_true")
     args = parser.parse_args()
     check_file(FIXTURE / "classes.dex", DEX)
     check_file(args.assets / "framework.jar", JAR)
-    if args.queue:
+    if args.queue or args.dispatch:
         check_file(FIXTURE / "libaether_framework_queue.so", QUEUE)
     if args.resources:
         check_file(FIXTURE / "libaether_framework_assets.so", ASSETS)
         check_file(APK, APK_SHA)
-    mode = "queue" if args.queue else "assets" if args.resources else None
+    if args.binder or args.dispatch:
+        check_file(FIXTURE / "libaether_framework_binder.so", BINDER)
+    modes = (("queue", args.queue), ("assets", args.resources), ("binder", args.binder),
+             ("dispatch", args.dispatch))
+    mode = next((name for name, requested in modes if requested), None)
     logs = args.logs.resolve()
     logs.mkdir(parents=True)
     if args.side == "android":
@@ -104,6 +114,10 @@ def main():
         expected.append("framework: upstream MessageQueue initialized and woken on quit")
     if args.resources:
         expected.append("framework: APK resource strings decoded and missing APK rejected")
+    if args.binder or args.dispatch:
+        expected.append("framework: upstream Binder and Parcel preserved the object and identity")
+    if args.dispatch:
+        expected.append("framework: upstream Looper dispatched ordered callbacks and quit")
     if run.returncode != 0 or observed != expected:
         raise RuntimeError(f"{args.side}: status={run.returncode}; see {logs}")
     for line in observed:

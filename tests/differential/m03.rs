@@ -22,6 +22,7 @@ const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
 const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
 const FRAMEWORK_QUEUE: &str = "/system/lib64/libaether_framework_queue.so";
 const FRAMEWORK_ASSETS: &str = "/system/lib64/libaether_framework_assets.so";
+const FRAMEWORK_BINDER: &str = "/system/lib64/libaether_framework_binder.so";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -244,6 +245,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         _ => (args, false),
     };
     let queue_probe = matches!(args, [case, _, mode] if case == "framework" && mode == "queue");
+    let binder_probe = matches!(args, [case, _, mode] if case == "framework" && mode == "binder");
+    let dispatch_probe =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "dispatch");
     let original_incfs =
         matches!(args, [case, _, mode] if case == "framework" && mode == "assets-original");
     let assets_probe = original_incfs
@@ -291,7 +295,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
     let boot_class_path = if class == "FrameworkProbe" {
-        framework_bcp = if queue_probe || assets_probe {
+        framework_bcp = if queue_probe || assets_probe || binder_probe || dispatch_probe {
             format!("{BCP}:{FRAMEWORK_JAR}:{FRAMEWORK_ENTRY}")
         } else {
             format!("{BCP}:{FRAMEWORK_JAR}")
@@ -327,6 +331,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [case] if case == "binder" && class == "BinderProbe" => {}
             [case, _] if case == "framework" && class == "FrameworkProbe" => {}
             [_, _, _] if queue_probe => art_argv.extend(["queue", FRAMEWORK_QUEUE]),
+            [_, _, _] if binder_probe => art_argv.extend(["binder", FRAMEWORK_BINDER]),
+            [_, _, _] if dispatch_probe => {
+                art_argv.extend(["dispatch", FRAMEWORK_BINDER, FRAMEWORK_QUEUE]);
+            }
             [_, _, _] if assets_probe => {
                 art_argv.extend(["assets", FRAMEWORK_ASSETS, ACTIVITY_APK]);
             }
@@ -461,7 +469,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "6cd1a235298600374d6f26976a4b085bd664ad0eee919a8c6236bc8f38940b94"
+                    != "b27876a7d08b44c82b4663d7181ba6c544bc21234c7cbd31cd17bd5081ceb976"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }
@@ -469,7 +477,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     FRAMEWORK_ENTRY.as_bytes(),
                     fs::File::open(probe)?,
                 )?;
-                if queue_probe {
+                if queue_probe || dispatch_probe {
                     let library = artifacts.join("framework-probe/libaether_framework_queue.so");
                     if sha256(&fs::read(&library)?)
                         != "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
@@ -480,6 +488,36 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_readonly_file(queue, fs::File::open(library)?)?;
                     aether::linux::publish_filesystem(queue, system_fs)?;
                     aether::linux::publish_file_relro(queue, 0x4000..0x8000)?;
+                }
+                if binder_probe || dispatch_probe {
+                    aether::linux::admit_binder_bootstrap_fixture();
+                    let staged = std::path::Path::new(&args[1]);
+                    for (guest, host, digest) in [
+                        (
+                            FRAMEWORK_BINDER,
+                            artifacts.join("framework-probe/libaether_framework_binder.so"),
+                            "1430106663315d175e47742793320b45208e2d3e3f99e2b9c42f7003da3833f7",
+                        ),
+                        (
+                            "/system/lib64/libhidlbase.so",
+                            staged.join("libhidlbase.so"),
+                            "3749b3a70dd373017203027a7b84fd61001dc9a19cc3e14682d139720ee29802",
+                        ),
+                    ] {
+                        if sha256(&fs::read(&host)?) != digest {
+                            return Err(
+                                format!("componente Binder fora da prova fixada: {guest}").into()
+                            );
+                        }
+                        let relro =
+                            process::art_file_relro(digest).ok_or("RELRO de Binder ausente")?;
+                        aether::linux::publish_readonly_file(
+                            guest.as_bytes(),
+                            fs::File::open(host)?,
+                        )?;
+                        aether::linux::publish_filesystem(guest.as_bytes(), system_fs)?;
+                        aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+                    }
                 }
                 if assets_probe {
                     let native = artifacts.join("framework-probe");

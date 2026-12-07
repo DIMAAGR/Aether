@@ -288,3 +288,5 @@ python3 tests/differential/framework-probe.py --side aether --queue --assets "$A
 A variante sem `--queue` valida apenas a resolução das classes. O APK original permanece no oráculo da Activity.
 
 Para o contrato de recursos, compile o Activity Probe da AET-027 e execute `sh tests/fixtures/framework-probe/build-queue.sh assets "$AETHER_FRAMEWORK_ASSETS"`. Em seguida, use `--resources` no harness dos dois lados. A prova confere o APK original sem assinar, decodifica duas strings do pool pelo JNI de `ApkAssets` e exige `IOException` para um caminho ausente. O modo diagnóstico `dex-high-heap framework "$AETHER_FRAMEWORK_ASSETS" assets-original` reproduz o bloqueio da cadeia de dependências original no Aether.
+
+Compile também `sh tests/fixtures/framework-probe/build-queue.sh binder "$AETHER_FRAMEWORK_ASSETS"` para executar `--binder` ou `--dispatch` no harness. O primeiro valida o round-trip de um objeto Binder local por `Parcel` e a restauração da identidade. O segundo carrega também o JNI da fila e valida o despacho imediato e agendado no Looper original. Ambos os casos reutilizam a APEX 0004. Use um diretório novo de logs para cada execução.

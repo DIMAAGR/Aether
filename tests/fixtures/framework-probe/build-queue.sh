@@ -10,7 +10,7 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
-case "$mode" in queue|assets) ;; *) exit 2 ;; esac
+case "$mode" in queue|assets|binder) ;; *) exit 2 ;; esac
 
 fetch() {
     repository=$1
@@ -59,16 +59,18 @@ sed 's/^#define _LIBCPP_ABI_NAMESPACE __ndk1$/#define _LIBCPP_ABI_NAMESPACE __1/
     "$ndk/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/include/c++/v1/__config_site" \
     > "$work/platform-libcxx/__config_site"
 
-if [ "$mode" = assets ]; then
+if [ "$mode" != queue ]; then
     mkdir -p "$upstream/include_platform/nativehelper" "$upstream/header_only_include/nativehelper" \
         "$upstream/include/util"
-    fetch frameworks/base core/jni/android_content_res_ApkAssets.cpp android_content_res_ApkAssets.cpp 07b1fd4ef11d142254661ec9fe442212372f6af940753e644049163f2d8e5bf9
-    fetch frameworks/base core/jni/android_content_res_ApkAssets.h android_content_res_ApkAssets.h b91f6796b7c4d2f0fb48459c0712d2fc11631ddab32d639cc4c8eda57cc02ef8
-    fetch frameworks/base core/jni/android_util_StringBlock.cpp android_util_StringBlock.cpp 43f90676bae3258fab90745aadd6f508346a0653a00d21b1ad06db5bcbff57fa
     fetch libnativehelper include/nativehelper/ScopedUtfChars.h include/nativehelper/ScopedUtfChars.h 4765dc3a995d92ecc8111ab54d86a0fdd8f513e5450e2ff8ea93e3244537b292
     fetch libnativehelper include_platform/nativehelper/JNIPlatformHelp.h include_platform/nativehelper/JNIPlatformHelp.h 57ef3faa2a46d68ec7059d62d62fa4929f8884458f9e1b8889c01c60abba1c25
     fetch libnativehelper header_only_include/nativehelper/scoped_utf_chars.h header_only_include/nativehelper/scoped_utf_chars.h 14b61cedec183ed2da45bd44ddd186885916be9329e9fbbae6feff356b67a779
     fetch libnativehelper header_only_include/nativehelper/nativehelper_utils.h header_only_include/nativehelper/nativehelper_utils.h e216014aef0ba4c7c889009a75e2fbcbcc33cc6ba8c2e98af42021d51da9dc8d
+fi
+if [ "$mode" = assets ]; then
+    fetch frameworks/base core/jni/android_content_res_ApkAssets.cpp android_content_res_ApkAssets.cpp 07b1fd4ef11d142254661ec9fe442212372f6af940753e644049163f2d8e5bf9
+    fetch frameworks/base core/jni/android_content_res_ApkAssets.h android_content_res_ApkAssets.h b91f6796b7c4d2f0fb48459c0712d2fc11631ddab32d639cc4c8eda57cc02ef8
+    fetch frameworks/base core/jni/android_util_StringBlock.cpp android_util_StringBlock.cpp 43f90676bae3258fab90745aadd6f508346a0653a00d21b1ad06db5bcbff57fa
     fetch system/incremental_delivery incfs/util/include/util/map_ptr.h include/util/map_ptr.h f67c6e7624dda4f48d493c3dafd3751359d0e8575016e2b92b652ce1882116e2
     archive="$upstream/androidfw-headers.tar.gz"
     if [ ! -s "$archive" ]; then
@@ -101,6 +103,56 @@ if [ "$mode" = assets ]; then
         -DFMT_HEADER_ONLY -I"$base" -I"$upstream/include_platform" -I"$upstream/header_only_include" \
         -Itests/fixtures/framework-probe "$asset_libs/libandroidfw.so" \
         "$inputs/system/lib64/libbase.so" "$inputs/system/lib64/libcutils.so"
+elif [ "$mode" = binder ]; then
+    fetch frameworks/base core/jni/android_util_Binder.cpp android_util_Binder.cpp 1687a2559380f18ba0bb0f53b6ffe0ffe8bdc758d5129d460e48794406c93b4c
+    fetch frameworks/base core/jni/android_util_Binder.h android_util_Binder.h 6c4e6a63e7ca429cd2c26a075efdebb662f17d018b076263b71903ef09d32c2f
+    fetch frameworks/base core/jni/android_os_Parcel.cpp android_os_Parcel.cpp bd3c01b26e83f119b99175c90d53dec44677e84d6f1bf1ed927b7c24fe3d3716
+    fetch frameworks/base core/jni/android_os_Parcel.h android_os_Parcel.h ec873038e079f985f373e69ab61043f9c93bc86dde426579d79acf1a7752d4fb
+    fetch frameworks/base core/jni/android_os_SystemClock.cpp android_os_SystemClock.cpp e123d7ec32927f6ef9d66ad43100c2803b1910fe8ff8c8b29000d8f8b2e3be96
+    fetch frameworks/base core/jni/android_util_Log.cpp android_util_Log.cpp f005e7b0fabc2f09c377ec8db5ab1895480a279c76202a050044ede644cc9bce
+    fetch frameworks/base core/jni/android_util_Log.h android_util_Log.h 64f8948789b2ba30f3e89f28cdbbf41546717a471b9b503da94382390be73403
+    fetch frameworks/base core/jni/android_os_SystemProperties.cpp android_os_SystemProperties.cpp cd9f6960541f63f70b73ab53613a33c3784ccc5c1467634afa665d88011660b2
+    fetch frameworks/base core/jni/core_jni_helpers.h core_jni_helpers.h 434429b82ba1aa40153adb964e941a5a1ac394bca52437d4bf6d619749a3d98b
+    fetch libnativehelper include/nativehelper/ScopedLocalRef.h include/nativehelper/ScopedLocalRef.h 4c012fc261fae161000d10aa339989f2c30c3f157d138642f13241dd23acb1da
+    fetch libnativehelper include/nativehelper/ScopedPrimitiveArray.h include/nativehelper/ScopedPrimitiveArray.h bc9823a53b83bfd1f9975ea600679e62f6cc4094279cc4c4d3d40d1b4ee5eccf
+    fetch libnativehelper header_only_include/nativehelper/scoped_local_ref.h header_only_include/nativehelper/scoped_local_ref.h d3cfeaedca89015cc1c1f24ad5e874d4eb838985b335e8cf2378b2e9d02ae723
+    fetch libnativehelper header_only_include/nativehelper/scoped_primitive_array.h header_only_include/nativehelper/scoped_primitive_array.h aaad3bf20fc5849efdd738f8cb0f4c7d809890e8bb0b96e86aa38af03d8ff2ce
+    archive="$upstream/hwbinder-headers.tar.gz"
+    if [ ! -s "$archive" ]; then
+        curl -fsSL "https://android.googlesource.com/platform/system/libhwbinder/+archive/android-15.0.0_r1/include/hwbinder.tar.gz" -o "$archive"
+    fi
+    test "$(shasum -a 256 "$archive" | cut -d ' ' -f 1)" = ffc4863773d63f09df53963da9f7f88c2e0920b695e8c68372d1f16e55770af4
+    mkdir -p "$base/hwbinder"
+    tar -xzf "$archive" -C "$base/hwbinder"
+    native_repo="$headers/frameworks-native"
+    test "$(git -C "$native_repo" rev-parse HEAD)" = f7274fca5e36082674740bc6c976f73c4578d009
+    test -z "$(git -C "$native_repo" status --porcelain --untracked-files=no)"
+    git -C "$native_repo" archive --format=tar HEAD libs/binderthreadstate/include > "$base/binderthreadstate.tar"
+    tar -xf "$base/binderthreadstate.tar" -C "$base"
+    sed '/^#include <android_runtime\/AndroidRuntime.h>/d' \
+        "$upstream/core_jni_helpers.h" > "$work/core_jni_helpers.h"
+    cp "$upstream/android_os_SystemProperties.cpp" "$work/android_os_SystemProperties.cpp"
+    for source_file in android_util_Binder android_os_Parcel android_os_SystemClock android_util_Log; do
+        sed -e '/^#include <android_runtime\/AndroidRuntime.h>/d' \
+            -e 's|^#include "core_jni_helpers.h"|#include <type_traits>\n#include "register_binder.h"\n#include "jni_wrappers.h"\n#include <nativehelper/JNIPlatformHelp.h>|' \
+            -e 's/AndroidRuntime::getJNIEnv()/android::binderFrameworkEnv()/g' \
+            "$upstream/$source_file.cpp" > "$work/$source_file.cpp"
+    done
+    binder_libs=${2:?path to the staged framework libraries}
+    test "$(shasum -a 256 "$binder_libs/libhidlbase.so" | cut -d ' ' -f 1)" = 3749b3a70dd373017203027a7b84fd61001dc9a19cc3e14682d139720ee29802
+    for dependency in libbase.so libcutils.so libbinder.so; do
+        file="/system/lib64/$dependency"
+        pin=$(awk -v file="$file" '$2 == file { print $1 }' tests/differential/art.lock)
+        test "$(shasum -a 256 "$inputs$file" | cut -d ' ' -f 1)" = "$pin"
+    done
+    library=libaether_framework_binder.so
+    set -- "$work/android_util_Binder.cpp" "$work/android_os_Parcel.cpp" "$work/android_os_SystemClock.cpp" \
+        "$work/android_util_Log.cpp" "$work/android_os_SystemProperties.cpp" \
+        tests/fixtures/framework-probe/register_binder.cpp \
+        -I"$base" -I"$base/libs/binderthreadstate/include" \
+        -I"$native_repo/libs/binder/include" -I"$upstream/include_platform" -I"$upstream/header_only_include" \
+        -Itests/fixtures/framework-probe "$binder_libs/libhidlbase.so" \
+        "$inputs/system/lib64/libbinder.so" "$inputs/system/lib64/libbase.so" "$inputs/system/lib64/libcutils.so"
 else
     library=libaether_framework_queue.so
     set -- "$work/message_queue.cpp" tests/fixtures/framework-probe/register_queue.cpp

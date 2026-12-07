@@ -113,3 +113,7 @@ M00 após adicionar o módulo MessageQueue ao inventário executável	run-202612
 Autoteste FIPS da BoringSSL interrompe o bootstrap ApkAssets com IncFS original mediado	run-20261207-174422.FNGKW8CG	3	target/differential/aet-031-direct-bootstrap.jovEjUmb
 Mesmo APK da Activity, ELF JNI, JAR e DEX validam strings e IOException em Android 16 KiB e Aether	run-20261207-174846.sxFeBRnZ	0	target/differential/framework-resources-verified.coMiYTGF
 M00 após registro upstream de ApkAssets e StringBlock e perfil de arquivos regulares	run-20261207-174846.UycXJ0DE	0	target/differential/correctness.json
+StrictMode interrompe registro de Binder Java devido a Log.isLoggable sem JNI	run-20261207-175335.ptBpW33m	3	target/differential/aet-031-direct-bootstrap.jovEjUmb
+Binder e Parcel upstream preservaram objeto e identidade no Android 16 KiB e no Aether	run-20261207-175838.BdSezJbN	0	target/differential/framework-binder.0hihARf9
+Despacho e encerramento do Looper upstream, fila nativa e regressão de recursos em ambos os ambientes	run-20261207-175939.74dNjCKY	0	target/differential/framework-dispatch.0g0pqjgi
+M00 após registrar o Binder Java e provar despacho do Looper	run-20261207-180059.4qswa675	0	target/differential/correctness.json
