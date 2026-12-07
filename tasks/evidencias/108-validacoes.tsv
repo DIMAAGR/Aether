@@ -1,0 +1,69 @@
+subpasso	verificação	execução local	status
+stack	fmt	run-20261206-230038.ZoxS6oVs	0
+stack	clippy-default	run-20261206-230039.0QpwgSEF	0
+stack	test-default	run-20261206-230045.8gvT9anO	0
+stack	list-default	run-20261206-230103.ZHsb68nF	0
+stack	clippy-jit	run-20261206-230104.5k2Fay7O	0
+stack	test-jit	run-20261206-230106.FDf81ZIx	0
+stack	list-jit	run-20261206-230121.b7uVi686	0
+stack	all-features	run-20261206-230122.Yg655myy	0
+stack	driver-default	run-20261206-230123.KuatilkN	0
+stack	abi-default	run-20261206-230134.opJA8Vgw	0
+stack	driver-jit	run-20261206-230135.ERAEfema	0
+stack	abi-jit	run-20261206-230149.TDKAHi7o	0
+stack	M00	run-20261206-230150.7OefDQUA	0
+entry	fmt	run-20261206-230208.iTXQaKFV	0
+entry	clippy-default	run-20261206-230209.V8rsTPI6	0
+entry	test-default	run-20261206-230212.APzOQbkX	0
+entry	list-default	run-20261206-230224.LW66olPH	0
+entry	clippy-jit	run-20261206-230224.nM3BGFiL	0
+entry	test-jit	run-20261206-230226.5nk8spdj	0
+entry	list-jit	run-20261206-230246.BykbgZpi	0
+entry	all-features	run-20261206-230247.wGmjn0Di	0
+entry	driver-default	run-20261206-230249.NuOootox	0
+entry	abi-default	run-20261206-230326.MAAi4gHA	0
+entry	driver-jit	run-20261206-230327.LPlHoppb	0
+entry	abi-jit	run-20261206-230342.hl0uzBKB	0
+entry	M00	run-20261206-230344.DqhqtP5w	0
+offset	fmt	run-20261206-230419.6SByqxW0	0
+offset	clippy-default	run-20261206-230420.lPC7iHY0	0
+offset	test-default	run-20261206-230434.wpxqYNJW	0
+offset	list-default	run-20261206-230514.4T5gRI58	0
+offset	clippy-jit	run-20261206-230518.c4e2VBpw	0
+offset	test-jit	run-20261206-230525.BpUB2BDS	0
+offset	list-jit	run-20261206-230555.bIvyUr6G	0
+offset	all-features	run-20261206-230556.s5eAW3bU	0
+offset	driver-default	run-20261206-230602.UgYb5sI8	0
+offset	abi-default	run-20261206-230616.sbQLsGn6	0
+offset	driver-jit	run-20261206-230617.6PrfYHNN	0
+offset	abi-jit	run-20261206-230632.wfo9ROyD	0
+offset	conversão tipada vs pai default	run-20261206-230828.jkHsipMX	0
+offset	conversão tipada vs pai jit	run-20261206-230836.9R0I66c3	0
+offset	M00-Android	run-20261206-230638.SzKaOgsY	0
+offset	Android-JIT	run-20261206-231049.DLq5vrag	0
+offset	Bionic	run-20261206-231142.29tYEp7o	0
+offset	TLS	run-20261206-231143.ANpeDEwY	0
+offset	AET042	run-20261206-231154.Qb1nji6J	0
+offset	arena	run-20261206-231158.E25EJ9Im	0
+offset	DEX	run-20261206-231323.xMbVOokg	0
+offset	DEX-memory	run-20261206-231327.ZfNjoW10	0
+offset	DEX-references	run-20261206-231331.cEFQZN7H	0
+offset	DEX-barriers	run-20261206-231334.8QWzEvJf	0
+offset	APEX	run-20261206-231337.QDjZX0Je	0
+offset	ART-bench	run-20261206-231430.3Y6FhbTy	0
+offset	pares de desempenho	run-20261206-231507.OWYve2GV	0
+offset	comparação diferencial	run-20261206-231553.gyIac5fl	0
+offset	instruções e símbolos no release convencional	run-20261206-230633.ate2HHDR	0
+offset	instruções e símbolos no release JIT	run-20261206-230635.LPLH2qeS	0
+offset	integridade do fonte, fixtures e baselines	run-20261206-231354.FKK06XvP	0
+offset	comparação do ART e da auditoria APEX	run-20261206-231618.mjIfAxgB	0
+offset	AET094	run-20261206-231553.Wm0SHXpJ	0
+offset	M00	run-20261206-232518.fHnYur1N	0
+offset	pares alternados dos dois drivers ART	run-20261206-232534.fZEXX6Aq	0
+offset	M00	run-20261206-232608.bcbqS1jR	0
+offset	limit	run-20261206-230637.sc0pnp9l	0
+offset	main-max	run-20261206-230637.erOsCKwW	3
+offset	main-over	run-20261206-230638.yPqhZt45	3
+offset	provider-max	run-20261206-230638.jNw238nK	3
+offset	provider-over	run-20261206-230638.whANGJXW	3
+offset	trap	run-20261206-230638.ePTct6Mc	5

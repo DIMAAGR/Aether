@@ -49,13 +49,16 @@ src/
       loader/
         mod.rs              # imagem, dependência, init/fini, chamada e liberação
         segments.rs         # geometria de PT_LOAD e permissões de carga
-        binding.rs          # resolução, RELA e selamento RELRO
+        binding.rs          # offsets, resolução, RELA e selamento RELRO
       abi.rs                # invocação ARM64 no recorte atual
       runner/
         mod.rs              # política, ordem de execução e classificação de erros
         input.rs            # abertura do provedor e limite de leitura
         report.rs           # escrita incremental de layout, regiões e relocações
-      process.rs            # preparo do processo e transferência de controle
+      process/
+        mod.rs              # preparo, reservas e coordenação do worker
+        initial_stack.rs    # argv, envp, auxv, entropia e alinhamento
+        entry.rs            # entrada cooperativa e salto Bionic sem retorno
       tls.rs                # medição da adaptação e do carregamento
   platforms/
     macos/
@@ -71,7 +74,7 @@ tests/
 
 | Área conforme a necessidade | Limite |
 | --- | --- |
-| Núcleo | `app` coordena a execução, `constants` guarda invariantes globais, `foundation` reúne fundamentos do Aether, `services` fornece serviços da infraestrutura e `contracts` abriga contratos fundamentais compartilhados. Cada grupo ganha código conforme aparecerem responsabilidades concretas. |
+| Núcleo | `app` compõe a execução, `constants` abriga unidades, `contracts` define o resultado da supervisão, `domain` contém os valores de diagnóstico e `foundation` classifica falhas. O grupo conceitual `services` ainda não tem implementação. |
 | Subsistemas | `execution`, `linux`, `android`, `graphics`, `devices` e `environment` aparecem conforme o roadmap demanda comportamento. Cada subsistema é dono de suas regras, tipos, contratos, erros e constantes. |
 | Plataforma | Operações do hospedeiro por capacidade. Detalhes Darwin e, no futuro, Windows ficam em seus backends. Criar uma interface onde houver uma fronteira real de teste ou de implementação. |
 | Código compartilhado | Ferramentas genéricas reutilizáveis, independentes de núcleo, subsistemas e plataforma. |

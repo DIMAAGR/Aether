@@ -197,7 +197,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 
 ## Migração arquitetural do QuickCore
 
-Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore). Os lotes 1 e 2 foram aprovados após execução. A autorização seguinte abrange os lotes 3 a 5.
+Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore). Os lotes 1 e 2 foram aprovados após execução. O segundo aceite abrange os lotes 3 a 5. A AET-109 aguarda nova autorização.
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
@@ -205,7 +205,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-105 | [Materializar interfaces e platforms](105-pilares-fisicos.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
 | AET-106 | [Encapsular os contratos de supervisão e diagnóstico](106-contratos-supervisao-diagnostico.md) | Concluída | [AET-105](105-pilares-fisicos.md) |
 | AET-107 | [Separar responsabilidades do loader e do runner](107-estrutura-loader-runner.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
-| AET-108 | [Separar entrada de processo e tipar o offset da imagem](108-entrada-processo-offset.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-107](107-estrutura-loader-runner.md) |
+| AET-108 | [Separar entrada de processo e tipar o offset da imagem](108-entrada-processo-offset.md) | Concluída | [AET-104](104-contratos-origem-worker.md), [AET-107](107-estrutura-loader-runner.md) |
 | AET-109 | [Organizar posse, autorização e observação da memória](109-ownership-memoria-observacao.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
 | AET-110 | [Organizar handlers e recursos Linux](110-responsabilidades-linux.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-111 | [Isolar a projeção Darwin e o dono da reserva](111-contexto-sinais-vm.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md) |
@@ -227,6 +227,7 @@ Confira os critérios, registre o resultado e a evidência no arquivo da tarefa 
 
 ## Entregas concluídas
 
+- Contratos públicos do QuickCore, decomposição de loader/runner e entrada ARM64. Cada tarefa registra os subpassos e as comparações com sua origem. [AET-106](106-contratos-supervisao-diagnostico.md#resultado) · [AET-107](107-estrutura-loader-runner.md#comparações-executadas) · [AET-108](108-entrada-processo-offset.md#árvore-ao-final-da-aet-108)
 - [AET-105](105-pilares-fisicos.md#movimento-do-backend). CLI e backend materializados nos cinco pilares. ABI release, APEX 0004 e M00 conferidos. A tarefa registra as séries de estabilidade, a ocorrência intermitente da CLI e as medidas pareadas.
 - [AET-104](104-contratos-origem-worker.md#vida-dos-recursos-e-resultados). ABI de origem fixada nos dois perfis, ciclo do worker documentado e provas M00, Android, Bionic e ART verificadas.
 

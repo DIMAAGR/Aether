@@ -1,6 +1,22 @@
 use super::{LoadError, LoadedImage};
 use crate::subsystems::execution::elf::{ElfImage, RelocationSource, Symbol};
 
+/// Endereço virtual da imagem antes da aplicação da base de carga.
+#[repr(transparent)]
+struct ElfVaddr(u64);
+
+/// Deslocamento que já passou pelos limites da reserva desta imagem.
+#[derive(Debug, PartialEq, Eq)]
+#[repr(transparent)]
+struct ImageOffset(usize);
+
+impl ElfVaddr {
+    fn offset_in(self, first_page: Self, len: usize) -> Option<ImageOffset> {
+        let offset = self.0.checked_sub(first_page.0)? as usize;
+        (offset < len).then_some(ImageOffset(offset))
+    }
+}
+
 impl LoadedImage {
     pub(super) fn bind(
         &mut self,
@@ -66,8 +82,8 @@ impl LoadedImage {
     /// Endereço no host de um símbolo, se ele estiver dentro da reserva
     /// desta imagem.
     pub(super) fn address_of(&self, symbol: &Symbol) -> Option<usize> {
-        let offset = symbol.value().checked_sub(self.first_page)? as usize;
-        (offset < self.len()).then(|| self.base() + offset)
+        let offset = ElfVaddr(symbol.value()).offset_in(ElfVaddr(self.first_page), self.len())?;
+        Some(self.base() + offset.0)
     }
 }
 
@@ -80,7 +96,17 @@ pub(super) fn relocated_value(base: usize, first_page: u64, addend: i64) -> usiz
 
 #[cfg(test)]
 mod tests {
-    use super::relocated_value;
+    use super::{ElfVaddr, ImageOffset, relocated_value};
+
+    #[test]
+    fn symbol_offset_excludes_addresses_before_the_image_and_at_its_end() {
+        let offset = |value| ElfVaddr(value).offset_in(ElfVaddr(0x4000), 0x1000);
+        assert_eq!(offset(0x3fff), None);
+        assert_eq!(offset(0x4000), Some(ImageOffset(0)));
+        assert_eq!(offset(0x4fff), Some(ImageOffset(0xfff)));
+        assert_eq!(offset(0x5000), None);
+    }
+
     #[test]
     fn nonzero_first_page_and_wrapping_signed_addends() {
         assert_eq!(relocated_value(0x8000, 0x4000, 0x4008), 0x8008);
