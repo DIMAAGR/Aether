@@ -526,6 +526,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Linux guest address space | [Mapping ownership, image authorization, pins and ProcFS](tasks/109-ownership-memoria-observacao.md) |
 | Darwin VM and signals | [Darwin VM ownership, Linux signal frame, native context projection and direct x18 restore verified](tasks/111-contexto-sinais-vm.md#fechamento-do-lote-8) |
 | Linux runtime | [Static dispatch, file descriptors, clocks, thread identity and synchronization](tasks/110-responsabilidades-linux.md) |
+| ARM64 integration | [TLS window and emitter verified. Image admission paused at the x18 restore gate](tasks/112-integracao-estatica-arm64.md#bloqueio-na-extração-do-inventário) |
 | QuickCore · ADR 017 | [Audit of 79 source files and the ARM64 worker ABI](docs/research/architecture-audit.md) · [Approved target structure and ownership](docs/research/architecture-proposal.md) · [Incremental migration and acceptance criteria](docs/research/architecture-migration.md) |
 | QGK | [Architectural principles](docs/architecture/qgk.md) |
 | Roadmap | [Technical roadmap](docs/roadmap/roadmap.md) |

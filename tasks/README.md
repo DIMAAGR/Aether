@@ -209,7 +209,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-109 | [Organizar posse, autorização e observação da memória](109-ownership-memoria-observacao.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
 | AET-110 | [Organizar handlers e recursos Linux](110-responsabilidades-linux.md) | Concluída | [AET-104](104-contratos-origem-worker.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-111 | [Isolar a projeção Darwin e o dono da reserva](111-contexto-sinais-vm.md) | Concluída | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md) |
-| AET-112 | [Separar estaticamente a integração ARM64/Linux](112-integracao-estatica-arm64.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-110](110-responsabilidades-linux.md), [AET-111](111-contexto-sinais-vm.md) |
+| AET-112 | [Separar estaticamente a integração ARM64/Linux](112-integracao-estatica-arm64.md) | Bloqueada | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-110](110-responsabilidades-linux.md), [AET-111](111-contexto-sinais-vm.md) |
 | AET-113 | [Compor o bootstrap do worker no QuickCore](113-composicao-worker.md) | Planejada | [AET-108](108-entrada-processo-offset.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-114 | [Organizar o codec ZIP e o pacote Android](114-estrutura-zip-pacote.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
 | AET-115 | [Avaliar publicação recuperável e reúso do worker](115-publicacao-recuperavel.md) | Condicional | [AET-109](109-ownership-memoria-observacao.md), [AET-111](111-contexto-sinais-vm.md), [AET-113](113-composicao-worker.md) |
