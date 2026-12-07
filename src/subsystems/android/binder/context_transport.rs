@@ -328,7 +328,18 @@ fn serve(
     property: Option<UnixStream>,
 ) -> io::Result<()> {
     let mut pid = [0; 4];
-    channel.read_exact(&mut pid)?;
+    // The session can cancel a participant before its trusted worker starts.
+    // EOF after part of a handshake still signals a malformed channel.
+    let first = loop {
+        match channel.read(&mut pid[..1]) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => break result?,
+        }
+    };
+    if first == 0 {
+        return Ok(());
+    }
+    channel.read_exact(&mut pid[1..])?;
     let pid = u32::from_le_bytes(pid);
     if pid == 0 {
         return Err(io::ErrorKind::InvalidData.into());

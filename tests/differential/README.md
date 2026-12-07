@@ -247,3 +247,13 @@ python3 tests/differential/binder-domain.py --managed-with-provider "$AETHER_PRO
 ```
 
 O oráculo positivo coincide com o Android. O provedor local usa a implementação de ping do Binder upstream, em um processo separado e admitido pela política. O controle negativo executa o mesmo cliente sem registrar o provedor. O emulador pode ficar desligado durante a execução dos domínios Aether.
+
+### Supervisão da sessão Binder
+
+Com os mesmos pré-requisitos da prova de prontidão, execute os controles de sucesso, falha parcial de admissão e prazo excedido.
+
+```sh
+python3 tests/differential/binder-domain.py --session-lifecycle "$AETHER_PROPERTY_AREAS" --logs target/differential/aet-030-session
+```
+
+Os três controles preservam separadamente as áreas da sessão, stdout e stderr de cada processo. A fixture executada no caminho de sucesso é o Binder Probe gerenciado.

@@ -353,7 +353,7 @@ def binder_files(driver, logs, allow_reply):
     print(f"binder files: native descriptor grant and policy checked; recipient opted in={allow_reply}")
 
 
-def exercise_readiness(driver, logs, artifacts, managed=False, provider=False):
+def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -403,11 +403,38 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False):
             if broker.poll() is not None or time.monotonic() >= deadline:
                 raise RuntimeError("property authority did not initialize the session")
             time.sleep(0.025)
+        initialized = (ready_area.read_bytes(), serial_area.read_bytes())
         args, fds = command(driver, observer, "shell", "readiness")
         client = stack.enter_context(process(args, fds, logs, "reader", env))
         observer.close()
         await_line(client, logs / "reader.stdout", "readiness initial=false unauthorized write rejected")
         fd, poll_fd, prop_fd = owner.fileno(), notify.fileno(), manager_address.fileno()
+        if failure == "partial":
+            args = [driver, "linux-launch", "binder-service-manager", "remote",
+                    str(fd), "-1", str(prop_fd)]
+            manager = stack.enter_context(process(args, [fd, prop_fd], logs, "manager", env))
+            owner.close()
+            notify.close()
+            manager_address.close()
+            check_status(manager, 4, "manager without a valid event descriptor")
+            assert "canal Binder inválido" in (logs / "manager.stderr").read_text()
+        elif failure == "timeout":
+            owner.close()
+            notify.close()
+            manager_address.close()
+        if failure:
+            try:
+                client.wait(timeout=0.3)
+            except subprocess.TimeoutExpired:
+                client.terminate()
+                check_status(client, -15, "property reader after bootstrap deadline")
+            else:
+                raise RuntimeError("property reader escaped the startup deadline")
+            check_status(broker, 0, "authority cleanup")
+            assert "readiness published=true" not in (logs / "reader.stdout").read_text()
+            assert (ready_area.read_bytes(), serial_area.read_bytes()) == initialized
+            print(f"binder session: cleanup verified after {failure}")
+            return
         args = [driver, "linux-launch", "binder-service-manager", "remote", *map(str, (fd, poll_fd, prop_fd))]
         manager = stack.enter_context(process(args, [fd, poll_fd, prop_fd], logs, "manager", env))
         owner.close()
@@ -433,8 +460,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False):
             if provider:
                 check_status(probe, 0, "managed Binder Probe")
                 assert "binder: activity=present ping=ok absent=not-found" in (logs / "managed.stdout").read_text()
-                service.kill()
-                check_status(service, -9, "fixture Binder provider")
+                service.terminate()
+                check_status(service, -15, "fixture Binder provider")
             else:
                 check_status(probe, 1, "managed Binder Probe without activity")
                 assert "java.lang.AssertionError: Binder probe status 2" in (logs / "managed.stderr").read_text()
@@ -461,6 +488,7 @@ def main():
     modes.add_argument("--readiness", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed-with-provider", type=Path, metavar="ANDROID_PROPERTY_AREAS")
+    modes.add_argument("--session-lifecycle", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     args = parser.parse_args()
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
@@ -490,6 +518,12 @@ def main():
         return
     if args.managed_with_provider:
         exercise_readiness(driver, args.logs, args.managed_with_provider, managed=True, provider=True)
+        return
+    if args.session_lifecycle:
+        artifacts = args.session_lifecycle
+        exercise_readiness(driver, args.logs / "success", artifacts, managed=True, provider=True)
+        exercise_readiness(driver, args.logs / "partial", artifacts, failure="partial")
+        exercise_readiness(driver, args.logs / "timeout", artifacts, failure="timeout")
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

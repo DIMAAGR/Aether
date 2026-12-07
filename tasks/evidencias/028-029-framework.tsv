@@ -94,3 +94,4 @@ M00 após transferência Binder de descritor	run-20261207-163502.Fhaekvac	0	targ
 Áreas originais de prontidão e versão do protocolo de propriedades, com SHA-256 no Android e no host	run-20261207-163931.jWutU3yq	0	target/differential/aet-029/property-reference.H3CqPuhz
 Binder Probe original no Android 15 de 16 KiB, ART com SemiSpace e trace	run-20261207-165329.aBCFXQOE	0	target/differential/aet-029/binder-reference-only.3AnxAY80/managed
 Binder Probe original no Aether, controle de serviço ausente, publicação e revogação, domínios, Binder RPC e M00	run-20261207-165401.prtQTput	0	target/differential/aet-029/aet029-final.gGbkaB9j
+Sessão Binder headless, sucesso, falha parcial, timeout, revogação e M00	run-20261207-165641.YpZjiTbZ	0	target/differential/aet-030-session.M6va1j0F/run
