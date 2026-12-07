@@ -1,0 +1,13 @@
+verificação	log bruto	status	artefato local
+inventário inicial	run-20261207-103644.8ElRk7yJ	0	identidade, hashes, CPU e condições
+primeira tentativa ART, identificação do coletor	run-20261207-103729.m5wEbHQt	1	target/differential/s21/art
+série parcial interrompida pelo ADB	run-20261207-103754.Um92ryKv	1	target/differential/s21/art-confirmado/samples.jsonl
+APEX ativa e namespace	run-20261207-104049.VMyTfC3r	0	montagem e versão do ART
+seis relógios	run-20261207-104050.NGh2Xnvg	0	target/differential/aet-096-physical/android.tsv
+ARM64	run-20261207-104053.3kbJtDaY	0	target/differential/arm64-bench-android/samples.tsv
+futex, comparação inicial incluía PID variável	run-20261207-104056.0p0Q9upR	1	diagnóstico
+série ART oficial, quarenta processos	run-20261207-104057.gHgL9vri	0	target/differential/s21/art-10
+futex, dez controles	run-20261207-104231.kxJ6Y7Mj	0	target/differential/futex-android
+inicialização e encerramento	run-20261207-104233.BTO1rgOC	0	target/differential/s21/art-fases
+APEX 0004 em espaço de usuário	run-20261207-104354.Ec6A1LCF	134	aborto na inicialização da arena
+M00	run-20261207-104413.9AurJpmD	0	tests/verify.sh

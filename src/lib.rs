@@ -21,7 +21,8 @@ pub mod execution {
     /// Preparação, medição e execução do processo de prova.
     pub mod process {
         pub use crate::core::app::worker::{
-            bootstrap_worker, launch_worker, measure_original_prefix, probe,
+            bootstrap_worker, launch_worker, launch_worker_with_trace, measure_original_prefix,
+            probe,
         };
         pub use crate::subsystems::execution::process::{
             BIONIC_INTERP, PROBE_INTERP, art_file_relro, measure_thread_pointer,

@@ -3,6 +3,8 @@
 //! dependências e RELRO são responsabilidade do intérprete selecionado.
 mod entry;
 pub(crate) use entry::{aether_enter_fixture, enter_bionic};
+#[cfg(feature = "vdso-clock-diagnostics")]
+mod diagnostic_vdso;
 mod initial_stack;
 
 use super::{
@@ -39,6 +41,8 @@ pub(crate) enum InterpreterLoad {
 /// Em falha, a ordem dos campos preserva a ordem inversa de aquisição.
 pub(crate) struct PreparedProcess {
     stack: crate::platforms::memory::Reservation,
+    #[cfg(feature = "vdso-clock-diagnostics")]
+    vdso: Option<crate::platforms::memory::Reservation>,
     interpreter: LoadedImage,
     pie: LoadedImage,
     pub(crate) sp: usize,
@@ -104,8 +108,20 @@ impl PreparedProcess {
                 load_start.elapsed().as_nanos()
             )?;
         }
-        let (stack, sp) =
-            initial_stack::build(main, app.base(), ld.base(), invocation, cooperative)?;
+        #[cfg(feature = "vdso-clock-diagnostics")]
+        let vdso = matches!(mode, InterpreterLoad::Linux(_))
+            .then(diagnostic_vdso::map)
+            .transpose()?;
+        let (stack, sp) = initial_stack::build(
+            main,
+            app.base(),
+            ld.base(),
+            invocation,
+            cooperative,
+            #[cfg(feature = "vdso-clock-diagnostics")]
+            vdso.as_ref()
+                .map(crate::platforms::memory::Reservation::base),
+        )?;
         for (label, regions) in [
             ("PIE", app.regions()?),
             ("intérprete", ld.regions()?),
@@ -147,6 +163,8 @@ impl PreparedProcess {
         let entry = ld.base() + interp.entry;
         Ok(Self {
             stack,
+            #[cfg(feature = "vdso-clock-diagnostics")]
+            vdso,
             interpreter: ld,
             pie: app,
             sp,
@@ -160,6 +178,13 @@ impl PreparedProcess {
     pub(crate) fn interpreter_base(&self) -> usize {
         self.interpreter.base()
     }
+    #[cfg(feature = "vdso-clock-diagnostics")]
+    pub(crate) fn vdso_base(&self) -> Option<usize> {
+        self.vdso
+            .as_ref()
+            .map(crate::platforms::memory::Reservation::base)
+    }
+
     pub(crate) fn stack_base(&self) -> usize {
         self.stack.base()
     }

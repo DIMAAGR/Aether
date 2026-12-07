@@ -76,6 +76,11 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     }
     drop(space);
 
+    #[cfg(feature = "runner-diagnostics")]
+    if fd == 1 {
+        super::diagnostics::sample_marker(&bytes);
+    }
+
     let mut stream = &*stream;
     let written = if vectored {
         let slices: Vec<_> = slices

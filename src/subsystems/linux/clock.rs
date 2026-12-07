@@ -1,15 +1,21 @@
 use super::{Pending, SPACE};
 use crate::platforms::{memory::copy, process};
-use crate::subsystems::linux::errno::EFAULT;
+use crate::subsystems::linux::errno::{EFAULT, EINVAL};
 
 pub(super) fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
     let [clock, address, ..] = args;
+    // Linux lê clockid_t como inteiro com sinal de 32 bits.
+    let clock = clock as i32;
     let source = match clock {
         0 => process::Clock::Realtime,
         1 | 6 => process::Clock::Monotonic,
         2 => process::Clock::ProcessCpuTime,
         3 => process::Clock::ThreadCpuTime,
         7 => process::Clock::BootTime,
+        // O perfil Android de referência reserva 10 e termina em CLOCK_TAI (11).
+        10 | 12.. => return Ok(-EINVAL),
+        // Bits baixos 0b111 não codificam relógio de CPU nem de descritor.
+        id if id < 0 && id & 7 == 7 => return Ok(-EINVAL),
         _ => return Err(Pending("clock_gettime fora dos relógios do perfil")),
     };
     let address = address as usize;

@@ -1,0 +1,17 @@
+verificação	log bruto	status	artefatos locais
+APEX 0004 e libart.so	run-20261207-100631.yHok1nLE	0	target/differential/art/high-heap-apex/files
+Android de referência e hashes	run-20261207-102056.IkVsX2PS	0	—
+AET-095 amostras intercaladas	run-20261207-102115.y5LozXm1	0	target/differential/art/aet-095/samples.jsonl
+AET-095 resumo	run-20261207-102115.y5LozXm1	0	target/differential/art/aet-095/summary.tsv
+AET-095 comparação inicial de stderr com trace intercalado	run-20261207-102154.s4Z3ZM9K	1	target/differential/art/aet-095/exits
+AET-095 retorno e exceção por conteúdo e status	run-20261207-102222.SkmxYjjW	0	target/differential/art/aet-095/exits-confirmados
+AET-096 custo e contratos dos relógios	run-20261207-102224.6rftygXe	0	target/differential/aet-096
+AET-096 contagem exploratória sem atribuição da origem	run-20261207-102503.TjMqnZIn	0	target/differential/aet-096/atribuicao.patch
+AET-097 amostras de throughput	run-20261207-102236.AnRuCvdk	0	target/differential/art/aet-097/samples.jsonl
+AET-097 resumo	run-20261207-102236.AnRuCvdk	0	target/differential/art/aet-097/summary.tsv
+M00 com as mudanças de desempenho	run-20261207-102407.I1jAWULS	0	—
+AET-096 captura de clockid e LR com logs verbosos	run-20261207-102552.9uwDpRA4	0	target/differential/aet-096/atribuicao-lr.patch
+AET-096 captura de clockid e LR com log GC mínimo	run-20261207-102554.xT956h32	0	target/differential/aet-096/atribuicao-lr.patch
+AET-096 agregação por clockid e origem	run-20261207-102621.2SyGOrkV	0	target/differential/aet-096/atribuicao-lr.tsv
+M00, diferencial Android e relógio CPU	run-20261207-102503.VSGQpDuO	0	—
+Suíte experimental após as mudanças de desempenho	run-20261207-102734.tspHTndR	0	—

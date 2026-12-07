@@ -18,6 +18,8 @@ pub use reservation::Reservation;
 
 pub(crate) mod anonymous;
 pub(crate) mod copy;
+#[cfg(feature = "guest-memory-diagnostics")]
+pub(crate) mod diagnostics;
 pub(crate) mod file;
 #[cfg(feature = "jit-publication")]
 mod jit;

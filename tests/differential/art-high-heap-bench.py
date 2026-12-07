@@ -9,17 +9,21 @@ android-cmc  ART original pinado no emulador, CMC, que é o único coletor que e
 
 Pré-requisitos: `art-high-heap-apex.py --run` preparou o snapshot e
 `art-reference.sh references|barriers|memory` publicou os DEX no emulador.
-As rodadas alternam ambientes e casos. Amostras brutas e resumo ficam em
+As rodadas intercalam os dois modos de trace do Aether com os perfis Android.
+Amostras brutas e resumo ficam em
 target/differential/art/high-heap-bench.
 """
 
 import argparse
+import atexit
+import shlex
 import hashlib
 import json
 import os
 import re
 import statistics
 import subprocess
+import tempfile
 import sys
 from pathlib import Path
 
@@ -33,8 +37,8 @@ GUEST = "/data/local/tmp/aether-diff"
 VARIANT = "/data/local/tests/unrestricted/aether-hh"
 APEX = "/apex/com.android.art"
 CASES = {"references": "HighHeapDexProbe", "barriers": "HighHeapBarrierProbe",
-         "memory": "ArtMemoryProbe"}
-ENVIRONMENTS = ("aether", "android-ss", "android-cmc")
+         "memory": "ArtMemoryProbe", "throughput": "ArtThroughputProbe"}
+VARIANTS = (("aether", True), ("android-ss", None), ("aether", False), ("android-cmc", None))
 JARS = ("core-oj", "core-libart", "okhttp", "bouncycastle", "apache-xml")
 COMMON = ["-Xint", "-Xusejit:false", "-Xnoimage-dex2oat", f"-Ximage:{GUEST}/no-boot.art"]
 HEAP = ["-Xms16m", "-Xmx256m", "-XX:DumpGCPerformanceOnShutdown"]
@@ -58,10 +62,30 @@ def milliseconds(text):
 
 
 class Device:
-    def __init__(self):
-        serial = subprocess.check_output([HERE / "reference.sh", "serial"], text=True).strip()
+    def __init__(self, serial=None):
+        self.physical = serial is not None
+        if serial is None:
+            serial = subprocess.check_output([HERE / "reference.sh", "serial"], text=True).strip()
         sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
         self.adb = [str(sdk / "platform-tools/adb"), "-s", serial]
+        self.guest = GUEST
+        self.phase_clock = None
+        if self.physical:
+            self.guest = self.shell("mktemp -d /data/local/tmp/aether-art.XXXXXXXX").strip()
+            if not re.fullmatch(r"/data/local/tmp/aether-art\.[A-Za-z0-9]+", self.guest):
+                fail("diretório temporário inválido")
+            atexit.register(self.shell, f"rm -rf -- {self.guest}", check=False)
+            self.shell(f"mkdir -p {self.guest}/art-root/etc")
+            self.push(ROOT / "tests/fixtures/dex-probe/public.libraries.txt",
+                      f"{self.guest}/art-root/etc/public.libraries.txt")
+
+    def conditions(self):
+        return self.shell(
+            "date; dumpsys battery | sed -n '1,20p'; "
+            "dumpsys thermalservice | grep -m 1 -i 'Thermal Status'; "
+            "for p in /sys/devices/system/cpu/cpufreq/policy*; do "
+            'printf "%s " "$p"; cat "$p/scaling_cur_freq"; done',
+            check=False).splitlines()
 
     def shell(self, command, check=True):
         result = subprocess.run([*self.adb, "shell", command], capture_output=True, text=True)
@@ -116,15 +140,31 @@ def stage_variant(device):
             "original": original}
 
 
-def check_dex(device):
-    paths = [f"{GUEST}/m03-{case}.dex" for case in CASES]
-    observed = device.digests(paths)
-    for case in CASES:
-        digest = sha((ART / "reference" / f"{case}.dex").read_bytes())
-        local = sha((SNAPSHOT / f"{GUEST[1:]}/m03-{case}.dex").read_bytes())
-        if not observed.get(f"{GUEST}/m03-{case}.dex") == digest == local:
-            fail(f"DEX {case} diverge entre emulador, referência e snapshot")
-    return {case: observed[f"{GUEST}/m03-{case}.dex"] for case in CASES}
+def check_dex(device, cases):
+    dex = {}
+    for case in cases:
+        guest = f"{device.guest}/m03-{case}.dex"
+        if case == "throughput":
+            build = ART / "throughput"
+            build.mkdir(parents=True, exist_ok=True)
+            source = ROOT / "tests/fixtures/dex-probe/art_high_heap/ArtThroughputProbe.java"
+            sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+            with tempfile.TemporaryDirectory() as work:
+                subprocess.run(["javac", "--release", "11", "-d", work, source], check=True)
+                subprocess.run([sdk / "build-tools/36.1.0/d8", "--debug", "--min-api", "35",
+                                "--output", build, *sorted(Path(work).glob("*.class"))], check=True)
+            local = sha((build / "classes.dex").read_bytes())
+            device.push(build / "classes.dex", guest)
+        else:
+            local = sha((SNAPSHOT / f"{GUEST[1:]}/m03-{case}.dex").read_bytes())
+            if sha((ART / "reference" / f"{case}.dex").read_bytes()) != local:
+                fail(f"DEX {case} diverge entre referência e snapshot")
+            if device.physical:
+                device.push(ART / "reference" / f"{case}.dex", guest)
+        if device.digests([guest]).get(guest) != local:
+            fail(f"DEX {case} diverge entre emulador e host")
+        dex[case] = local
+    return dex
 
 
 def driver():
@@ -135,8 +175,11 @@ def driver():
                 if row.get("executable") and row["target"]["name"] == "differential")
 
 
-def run_aether(executable, case):
-    result = subprocess.run(["/usr/bin/time", "-l", executable, "linux-launch", "dex-high-heap", case],
+def run_aether(executable, case, trace):
+    args = ["linux-launch", "dex-high-heap"]
+    if not trace:
+        args.append("--no-trace")
+    result = subprocess.run(["/usr/bin/time", "-l", executable, *args, case],
                             cwd=ROOT, capture_output=True, text=True, timeout=120)
     stderr = result.stderr.splitlines()
     sample = {"status": result.returncode}
@@ -152,7 +195,11 @@ def run_aether(executable, case):
                 sample[key] = value // 1024 if key.endswith("_kib") else value
         if line.startswith("medição: execução do bootstrap ns "):
             sample["convidado_ms"] = int(line.rsplit(" ", 1)[1]) / 1e6
-    sample["linhas_trace_runner"] = sum(line.startswith("linux: ") for line in stderr)
+    sample["linhas_trace_runner"] = sum(line.startswith("linux: nr=") for line in stderr)
+    if bool(sample["linhas_trace_runner"]) != trace:
+        fail(f"aether {case}: trace observado diverge do perfil solicitado")
+    if "convidado_ms" not in sample or "linux: exit_group=0" not in stderr:
+        fail(f"aether {case}: medição ou diagnóstico de término ausente")
     return sample, result.stdout.splitlines(), stderr
 
 
@@ -161,15 +208,19 @@ def run_android(device, environment, case):
     base = VARIANT if variant else APEX
     bootclasspath = ":".join(f"{base}/javalib/{jar}.jar" for jar in JARS)
     bootclasspath += ":/apex/com.android.i18n/javalib/core-icu4j.jar"
-    env = f"ANDROID_ROOT={GUEST}/art-root"
+    guest = device.guest
+    env = f"ANDROID_ROOT={guest}/art-root"
     if variant:
         env += f" LD_LIBRARY_PATH={VARIANT}/lib64:/apex/com.android.i18n/lib64"
     collector = ["-Xgc:SS"] if variant else []
-    argv = [f"{base}/bin/dalvikvm64", *collector, *COMMON, f"-Xbootclasspath:{bootclasspath}",
-            *HEAP, *LOGS, "-cp", f"{GUEST}/m03-{case}.dex", CASES[case]]
-    out, err = f"{GUEST}/bench.stdout", f"{GUEST}/bench.stderr"
-    status = device.shell(f"cd {GUEST} && {env} /system/bin/time -v timeout -k 2 60 "
-                          f"{' '.join(argv)} > {out} 2> {err}; echo $?").strip()
+    common = [arg.replace(GUEST, guest) for arg in COMMON]
+    argv = [f"{base}/bin/dalvikvm64", *collector, *common, f"-Xbootclasspath:{bootclasspath}",
+            *HEAP, *LOGS, "-cp", f"{guest}/m03-{case}.dex", CASES[case]]
+    if device.phase_clock:
+        argv.insert(0, device.phase_clock)
+    out, err = f"{guest}/bench.stdout", f"{guest}/bench.stderr"
+    status = device.shell(f"cd {guest} && {env} /system/bin/time -v timeout -k 2 60 "
+                          f"{shlex.join(argv)} > {out} 2> {err}; echo $?").strip()
     stdout = device.shell(f"cat {out}").splitlines()
     stderr = device.shell(f"cat {err}").splitlines()
     sample = {"status": int(status)}
@@ -218,17 +269,64 @@ def memory(stdout):
             if key in ("VmRSS", "RssAnon", "Pss", "Private_Dirty", "JavaUsedBytes")}
 
 
-def measure(device, executable, environment, case):
+THROUGHPUT_PHASES = ("arithmetic", "fields", "dispatch", "strings", "allocation", "synchronized")
+
+
+def throughput(stdout, stderr):
+    rows = {phase: [] for phase in THROUGHPUT_PHASES}
+    (first_bytecode, start), = [list(map(int, line.split()[1:])) for line in stdout
+                               if line.startswith("throughput-main ")]
+    end, = [int(line.split()[1]) for line in stdout if line.startswith("throughput-end ")]
+    for line in stdout:
+        if line.startswith("throughput "):
+            _, phase, round_, count, checksum, elapsed = line.split()
+            rounds = rows[phase]
+            if int(round_) != len(rounds) or int(count) != 100_000 or int(elapsed) <= 0:
+                fail(f"amostra de throughput inválida: {line}")
+            rounds.append({"checksum": int(checksum), "operacoes": int(count), "duracao_ns": int(elapsed)})
+    if not first_bytecode <= start < end:
+        fail("relógio do convidado retrocedeu entre os marcadores de fase")
+    sample = {"fases": rows, "java_main_ms": (end - start) / 1e6,
+              "java_class_setup_ms": (start - first_bytecode) / 1e6}
+    markers = [line.split()[1:] for line in stderr if line.startswith("phase-clock ")]
+    if markers:
+        (launch, reaped), = [list(map(int, row)) for row in markers]
+        if not launch <= first_bytecode <= start < end <= reaped:
+            fail("marcadores de processo e ART fora da ordem monotônica")
+        sample["startup_until_fixture_ms"] = (first_bytecode - launch) / 1e6
+        sample["shutdown_after_fixture_ms"] = (reaped - end) / 1e6
+    for phase, rounds in rows.items():
+        if len(rounds) != 7 or len({row["checksum"] for row in rounds}) != 1:
+            fail(f"fase incompleta ou não determinística: {phase}")
+        sample[f"{phase}.ops_s"] = statistics.median(
+            row["operacoes"] * 1e9 / row["duracao_ns"] for row in rounds)
+    return sample
+
+
+def measure(device, executable, environment, case, trace, raw):
     if environment == "aether":
-        sample, stdout, stderr = run_aether(executable, case)
+        sample, stdout, stderr = run_aether(executable, case, trace)
     else:
         sample, stdout, stderr = run_android(device, environment, case)
+    raw.with_suffix(".stdout").write_text("\n".join(stdout) + "\n")
+    raw.with_suffix(".stderr").write_text("\n".join(stderr) + "\n")
     if sample["status"] != 0:
         fail(f"{environment} {case}: status {sample['status']}")
     collector = "CollectorTypeCMC" if environment == "android-cmc" else "CollectorTypeSS"
-    if not any(line.endswith(f"Using {collector} GC.") for line in stderr):
+    if device.physical:
+        collectors = {match[1] for line in stderr
+                      if (match := re.search(r"Using (?:generational )?(CollectorType\w+) GC\.", line))}
+        if len(collectors) != 1:
+            fail(f"{environment} {case}: coletor ativo indeterminado")
+        sample["coletor"] = collectors.pop()
+    elif not any(line.endswith(f"Using {collector} GC.") for line in stderr):
         fail(f"{environment} {case}: coletor {collector} ausente")
-    if case == "memory":
+    if case == "throughput":
+        sample.update(throughput(stdout, stderr))
+        if "convidado_ms" in sample:
+            java_ms = sample["java_main_ms"] + sample["java_class_setup_ms"]
+            sample["guest_outside_java_ms"] = sample["convidado_ms"] - java_ms
+    elif case == "memory":
         sample.update(memory(stdout))
     else:
         expected = (ART / "reference" / f"{case}.stdout").read_text().splitlines()
@@ -244,13 +342,13 @@ def summarize(samples):
     rows = []
     groups = {}
     for sample in samples:
-        groups.setdefault((sample["caso"], sample["ambiente"]), []).append(sample)
-    for (case, environment), group in sorted(groups.items()):
+        groups.setdefault((sample["caso"], sample["ambiente"], sample["trace"]), []).append(sample)
+    for (case, environment, trace), group in sorted(groups.items()):
         keys = sorted({key for sample in group for key, value in sample.items()
-                       if isinstance(value, (int, float)) and key not in ("rodada", "status")})
+                       if isinstance(value, (int, float)) and key not in ("rodada", "status", "trace")})
         for key in keys:
             values = [sample[key] for sample in group if key in sample]
-            rows.append({"caso": case, "ambiente": environment, "metrica": key, "n": len(values),
+            rows.append({"caso": case, "ambiente": environment, "trace": trace, "metrica": key, "n": len(values),
                          "mediana": statistics.median(values), "min": min(values), "max": max(values)})
     return rows
 
@@ -259,39 +357,84 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--case", action="append", choices=sorted(CASES))
+    parser.add_argument("--trace", choices=("both", "on", "off"), default="both",
+                        help="modos de trace do Aether; ambos por padrão")
+    parser.add_argument("--serial", help="mede exclusivamente o ART original do dispositivo ADB indicado")
+    parser.add_argument("--phase-clock", type=Path, help="ELF auxiliar para datar o lançamento e a coleta do ART físico")
+    parser.add_argument("--output", type=Path)
     options = parser.parse_args()
-    cases = options.case or list(CASES)
+    if options.rounds < 1:
+        parser.error("--rounds deve ser positivo")
+    cases = options.case or [case for case in CASES if case != "throughput"]
     if not (SNAPSHOT / "manifest.txt").is_file():
         fail("snapshot ausente; execute art-high-heap-apex.py --run")
-    device = Device()
-    binaries = stage_variant(device)
-    dex = check_dex(device)
-    executable = driver()
-    OUT.mkdir(parents=True, exist_ok=True)
+    if options.phase_clock and (not options.serial or cases != ["throughput"]):
+        parser.error("--phase-clock requer --serial e --case throughput")
+    device = Device(options.serial)
+    if options.phase_clock:
+        device.phase_clock = f"{device.guest}/phase-clock"
+        device.push(options.phase_clock, device.phase_clock)
+        expected = sha(options.phase_clock.read_bytes())
+        if device.digests([device.phase_clock]).get(device.phase_clock) != expected:
+            fail("ELF auxiliar divergiu após o envio")
+        device.shell(f"chmod 700 {device.phase_clock}")
+    if device.physical:
+        binaries = {"original": device.digests([f"{APEX}/bin/dalvikvm64",
+                                                 f"{APEX}/lib64/libart.so"])}
+    else:
+        binaries = stage_variant(device)
+    dex = check_dex(device, cases)
+    executable = None if device.physical else driver()
+    output = options.output or (ART / "physical-bench" if device.physical else OUT)
+    output.mkdir(parents=True, exist_ok=True)
+    raw = output / "raw"
+    raw.mkdir(exist_ok=True)
     host = {"macos": subprocess.check_output(["sw_vers", "-buildVersion"], text=True).strip(),
             "modelo": subprocess.check_output(["sysctl", "-n", "hw.model"], text=True).strip(),
-            "android": device.shell("getprop ro.build.fingerprint").strip()}
+            "android": device.shell("getprop ro.build.fingerprint").strip(),
+            "vm_stat": subprocess.check_output(["vm_stat"], text=True).splitlines(),
+            "rustc": subprocess.check_output(["rustc", "-V"], text=True).strip()}
+    if device.physical:
+        host["condicoes_inicio"] = device.conditions()
+        (output / "conditions-start.txt").write_text("\n".join(host["condicoes_inicio"]) + "\n")
     samples = []
-    with (OUT / "samples.jsonl").open("w") as stream:
+    checksums = {}
+    with (output / "samples.jsonl").open("w") as stream:
         for round_ in range(options.rounds):
             for case in cases:
-                for environment in ENVIRONMENTS:
+                # Alterna qual variante local abre a rodada; mantém o Android intercalado.
+                order = VARIANTS if round_ % 2 == 0 else VARIANTS[2:] + VARIANTS[:2]
+                if device.physical:
+                    order = (("android-fisico", None),)
+                for environment, trace in order:
+                    if trace is not None and options.trace != "both" and trace != (options.trace == "on"):
+                        continue
+                    label = f"{round_:02d}-{case}-{environment}-trace-{trace}"
                     sample = {"rodada": round_, "caso": case, "ambiente": environment,
-                              **measure(device, executable, environment, case)}
+                              "trace": trace, **measure(device, executable, environment, case, trace, raw / label)}
+                    if case == "throughput":
+                        for phase, rows in sample["fases"].items():
+                            checksum = rows[0]["checksum"]
+                            if checksums.setdefault(phase, checksum) != checksum:
+                                fail(f"checksum de {phase} diverge em {environment}")
                     samples.append(sample)
                     stream.write(json.dumps(sample) + "\n")
                     stream.flush()
             print(f"rodada {round_ + 1}/{options.rounds}", file=sys.stderr)
+    if device.physical:
+        host["condicoes_fim"] = device.conditions()
+        (output / "conditions-end.txt").write_text("\n".join(host["condicoes_fim"]) + "\n")
     rows = summarize(samples)
     report = {"ambiente": host, "binarios": binaries, "dex": dex, "rodadas": options.rounds,
+              "modo_trace": options.trace,
               "opcoes": [*COMMON, *HEAP, *LOGS], "resumo": rows}
-    (OUT / "summary.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
-    with (OUT / "summary.tsv").open("w") as stream:
-        stream.write("caso\tambiente\tmetrica\tn\tmediana\tmin\tmax\n")
+    (output / "summary.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    with (output / "summary.tsv").open("w") as stream:
+        stream.write("caso\tambiente\ttrace\tmetrica\tn\tmediana\tmin\tmax\n")
         for row in rows:
-            stream.write("\t".join(str(row[k]) for k in ("caso", "ambiente", "metrica", "n",
+            stream.write("\t".join(str(row[k]) for k in ("caso", "ambiente", "trace", "metrica", "n",
                                                           "mediana", "min", "max")) + "\n")
-    print(OUT / "summary.tsv")
+    print(output / "summary.tsv")
 
 
 if __name__ == "__main__":

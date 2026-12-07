@@ -14,6 +14,7 @@ pub(super) fn build(
     interp: usize,
     invocation: &Invocation<'_>,
     cooperative: bool,
+    #[cfg(feature = "vdso-clock-diagnostics")] vdso: Option<usize>,
 ) -> io::Result<(Reservation, usize)> {
     let page = PAGE_SIZE as usize;
     let stack_end = (invocation.stack_pages + 1) * page;
@@ -32,6 +33,10 @@ pub(super) fn build(
         // A sessão não executa imagens set-ID nem promove credenciais.
         aux.push((23, 0)); // AT_SECURE
         aux.push((25, 0)); // AT_RANDOM
+    }
+    #[cfg(feature = "vdso-clock-diagnostics")]
+    if let Some(base) = vdso {
+        aux.push((33, base)); // AT_SYSINFO_EHDR
     }
     aux.push((0, 0));
     // argc, argv[], NULL, envp[], NULL, auxv e as strings.

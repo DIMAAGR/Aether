@@ -19,6 +19,14 @@ tls-variants = []
 # padrão; o carregador atual, por cópia anônima RW → RX, continua a ser a
 # baseline e o controle.
 jit-publication = []
+# Contadores e marcadores de fase para builds de diagnóstico do worker.
+runner-diagnostics = []
+# Amostragem de operações Mach atribuídas à syscall que as chamou.
+guest-memory-diagnostics = ["runner-diagnostics"]
+# Rota experimental exclusiva do sítio auditado de clock_gettime do Bionic.
+vdso-clock-diagnostics = ["runner-diagnostics"]
+localized-clock-diagnostics = ["runner-diagnostics"]
+coalesced-guest-memory-diagnostics = ["guest-memory-diagnostics"]
 # AET-103: opt-in unit-test benchmark; excluded from the normal test inventory.
 aet-103-benchmark = []
 

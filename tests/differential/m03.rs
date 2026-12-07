@@ -9,6 +9,7 @@ const ART_REFERENCE_ENTRY: &str = "/data/local/tmp/aether-diff/art-reference-pro
 const ART_BITMAP_ENTRY: &str = "/data/local/tmp/aether-diff/art-bitmap-probe";
 const PROCFS_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-probe";
 const PROCFS_MEMORY_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-memory-probe";
+const CLOCK_BENCH_ENTRY: &str = "/data/local/tmp/aether-diff/clock-bench";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
@@ -27,7 +28,7 @@ const ART_ENV: &[&str] = &[
     "ANDROID_DATA=/data",
 ];
 
-fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Error>> {
+fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn std::error::Error>> {
     let root = root();
     let artifacts = root.join("target/differential");
     let high_heap = profile == "dex-high-heap";
@@ -38,6 +39,18 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
         _ => (args, false),
     };
     let (dex, class) = match (profile, args) {
+        ("dex-high-heap", [argument, ..])
+            if cfg!(feature = "runner-diagnostics") && argument == "art-controls" =>
+        {
+            (
+                "/data/local/tmp/aether-diff/m03-art-controls.dex",
+                "ArtPhaseControls",
+            )
+        }
+        ("dex-high-heap", [argument]) if argument == "throughput" => (
+            "/data/local/tmp/aether-diff/m03-throughput.dex",
+            "ArtThroughputProbe",
+        ),
         ("dex-high-heap", [argument]) if argument == "references" => (
             "/data/local/tmp/aether-diff/m03-references.dex",
             "HighHeapDexProbe",
@@ -71,7 +84,17 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
             [argument] if argument == "throw" => art_argv.push("throw"),
             [argument]
                 if high_heap
-                    && matches!(argument.as_str(), "references" | "barriers" | "memory") => {}
+                    && matches!(
+                        argument.as_str(),
+                        "references" | "barriers" | "memory" | "throughput"
+                    ) => {}
+            [argument, rest @ ..]
+                if class == "ArtPhaseControls"
+                    && argument == "art-controls"
+                    && (rest.is_empty() || rest == ["reverse"]) =>
+            {
+                art_argv.extend(rest.iter().map(String::as_str));
+            }
             _ => return Err("argumento fora da prova".into()),
         }
         if high_heap {
@@ -109,6 +132,18 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 "art/files"
             };
             bionic_resources::publish_snapshot(&artifacts.join(snapshot))?;
+            if class == "ArtPhaseControls" {
+                aether::linux::publish_readonly_file(
+                    dex.as_bytes(),
+                    fs::File::open(artifacts.join("art/phase-controls/classes.dex"))?,
+                )?;
+            }
+            if high_heap && args.first().is_some_and(|arg| arg == "throughput") {
+                aether::linux::publish_readonly_file(
+                    dex.as_bytes(),
+                    fs::File::open(artifacts.join("art/throughput/classes.dex"))?,
+                )?;
+            }
             (
                 ART_ENTRY,
                 artifacts.join("art/upstream/dalvikvm64"),
@@ -149,11 +184,31 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
                 &[][..],
             )
         }
-        "art-clock" if args.is_empty() => {
+        "clock-bench" if args.is_empty() || args == ["invalid"] || args == ["pending"] => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            let argv: &[&str] = if args.is_empty() {
+                &[CLOCK_BENCH_ENTRY]
+            } else if args == ["invalid"] {
+                &[CLOCK_BENCH_ENTRY, "invalid"]
+            } else {
+                &[CLOCK_BENCH_ENTRY, "pending", "syscall"]
+            };
+            (
+                CLOCK_BENCH_ENTRY,
+                artifacts.join("aet-096/clock-bench"),
+                argv,
+                &[][..],
+            )
+        }
+        "art-clock" | "art-clock-diagnostic" if args.is_empty() => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             (
                 ART_CLOCK_ENTRY,
-                artifacts.join("aet-019/clock-contract"),
+                artifacts.join(if profile == "art-clock" {
+                    "aet-019/clock-contract"
+                } else {
+                    "clock-options/clock-contract"
+                }),
                 &[ART_CLOCK_ENTRY][..],
                 &[][..],
             )
@@ -177,12 +232,13 @@ fn launch(profile: &str, args: &[String]) -> Result<i64, Box<dyn std::error::Err
     // SAFETY: a sessão usa o filho exclusivo da suíte e os hashes do PIE e
     // do linker são verificados no Gate In do runner.
     unsafe {
-        process::launch_worker(
+        process::launch_worker_with_trace(
             &bytes,
             resolve,
             argv,
             env,
             super::DEVICE_DIR,
+            trace,
             &mut std::io::stdout().lock(),
         )
     }
@@ -192,7 +248,11 @@ pub(super) fn child(args: &[String]) -> ExitCode {
     let Some((profile, rest)) = args.split_first() else {
         return ExitCode::from(2);
     };
-    match launch(profile, rest) {
+    let (rest, trace) = match rest {
+        [flag, rest @ ..] if flag == "--no-trace" => (rest, false),
+        _ => (rest, true),
+    };
+    match launch(profile, rest, trace) {
         Ok(result) => {
             println!("retorno: {result}");
             ExitCode::SUCCESS

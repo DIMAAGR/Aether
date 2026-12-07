@@ -1,0 +1,11 @@
+verificação	log bruto	status	artefato local
+primeira chamada do diferencial, erro no script de seleção do driver	run-20261207-105349.PTmukRsn	1	—
+diferencial relógios, identificadores inválidos e syscall pendente	run-20261207-105415.zuccklLO	0	target/differential/aet-096
+quatro fixtures, baseline e diagnóstico intercalados	run-20261207-105554.u7TBDooQ	0	target/differential/runner-diagnostics/samples.jsonl
+contagens por fase do throughput	run-20261207-105805.7M9SPa0W	0	target/differential/runner-phase-diagnostics/samples.jsonl
+primeiro controle nativo, relocação ADR rejeitada	run-20261207-105953.s8xcN4ix	101	—
+relógios locais com emulador encerrado	run-20261207-105959.2MppHV24	0	target/differential/aet-096-host
+controle nativo intermediário, relógio e mapeamento passam, frame com retorno errado	run-20261207-110138.f1VjTOHO	101	—
+frame, relógios e mapeamentos, controles nativos finais	run-20261207-110216.1thrg1vh	0	—
+M00 após correção e diagnóstico	run-20261207-110245.dnj6yD5F	0	—
+Clippy do build diagnóstico	run-20261207-110254.HU6juPlg	0	—

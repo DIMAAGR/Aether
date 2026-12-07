@@ -259,6 +259,16 @@ These measurements represent synthetic benchmark workloads, not complete applica
 
 [Read the benchmark methodology →](tasks/014-tls-e-registros.md)
 
+### Interpreted ART performance
+
+The pinned APEX 0004 ran on the Mac and on the Android reference without rebuilding ART. For the references fixture, syscall tracing added a paired median of 51.65 ms. The sustained fixture ran the same bytecode with matching checksums in all three environments. Median process time was 2.48 s on Aether with tracing disabled, 2.10 s on Android with the same APEX and SemiSpace, and 2.06 s on the original Android ART with CMC. The clocks were measured separately, and the broader performance work remains conditional on measured bottlenecks. [Trace overhead](tasks/095-trace-configuravel.md) · [Guest clock costs](tasks/096-clock-gettime.md) · [Sustained throughput](tasks/097-throughput-art.md)
+
+The Galaxy S21 Ultra provides a complementary physical Android 15 baseline with 4 KiB pages and its original interpreted ART. The existing 16 KiB Android Emulator remains the functional reference. The physical series records temperature, power, clock costs, native ARM64 execution and sustained ART separately. [Physical Android measurements](docs/engineering/referencia-fisica-s21.md)
+
+A separate diagnostic build measures time in Linux syscall handlers and splits the Aether lifecycle into host preparation, guest initialization, Java execution, guest shutdown, and process reaping. Invalid clock identifiers now return `EINVAL` for the tested Android 15 contract. The measurements keep the existing clock route and separate blocking waits from projected service costs. [Runner and ART cost breakdown](docs/engineering/fronteira-mediacao-art.md)
+
+On the M3, Mach protection queries and copies dominated the measured clock mediation cost. The localized Bionic and vDSO prototypes produced similar monotonic-clock medians with the existing guest-memory checks. Interpreted ART controls isolated aggregate workload costs for string conversion, allocation and uncontended monitors. AET-096 and AET-097 remain open. [Guest memory and ART diagnostics](docs/engineering/backend-memoria-convidada.md)
+
 ### Native execution performance
 
 On Apple M3, the same ARM64 loop reached **99.77% to 100.21%** of native Mach-O throughput at the median across four runs from an already-loaded Android ELF. Two runs with Android Emulator stopped confirmed the median result. Across all runs, paired throughput p05 ranged from 82.94% to 94.98%. The report retains every sample and documents observed macOS stalls, system load, memory and swap activity, and the limits of the thermal checks. [AET-042 measurements and raw samples](tasks/042-bench-arm64.md)

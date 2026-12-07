@@ -122,6 +122,25 @@ pub unsafe fn launch_worker(
     cwd: &str,
     out: &mut impl Write,
 ) -> Result<i64, Box<dyn std::error::Error>> {
+    // SAFETY: este ponto de entrada preserva o perfil M03 com trace ativo.
+    unsafe { launch_worker_with_trace(bytes, resolve, argv, env, cwd, true, out) }
+}
+
+/// Executa um ponto de entrada M03 com seleção explícita do trace de syscalls.
+///
+/// # Safety
+/// O chamador fornece o linker original, um namespace de recursos verificado
+/// e um filho descartável e sem código de terceiros. A função pode encerrar o
+/// processo.
+pub unsafe fn launch_worker_with_trace(
+    bytes: &[u8],
+    resolve: impl FnOnce(&str) -> io::Result<Option<Vec<u8>>>,
+    argv: &[&str],
+    env: &[&str],
+    cwd: &str,
+    trace: bool,
+    out: &mut impl Write,
+) -> Result<i64, Box<dyn std::error::Error>> {
     if argv.is_empty() {
         return Err("argv do processo convidado está vazio".into());
     }
@@ -131,7 +150,7 @@ pub unsafe fn launch_worker(
             bytes,
             Profile::LinuxWorker {
                 tls: Strategy::PRODUCTION,
-                trace: true,
+                trace,
             },
             resolve,
             Invocation {
@@ -156,6 +175,11 @@ unsafe fn probe_impl(
     let identity = matches!(profile, Profile::LinuxWorker { .. })
         .then(|| crate::shared::algorithms::digest::sha256_hex(bytes));
     if identity.as_deref().is_some_and(|hash| {
+        if cfg!(feature = "runner-diagnostics")
+            && hash == "a2f58c77b331264ffcba74c33f01182f0f6a689252708ac5c5009f14c8f34de9"
+        {
+            return false;
+        }
         !matches!(
             hash,
             "22d67ff7c67a72af068551afb5f4e3cc0dc80488766b674019406beebb98ff4e" // Native bootstrap
@@ -164,6 +188,7 @@ unsafe fn probe_impl(
             | "fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de" // ART reference component probe
             | "2be5176ffc95354e39ea94f64a4ecbd562a0e257d21a2ee2c293e98ec7e04351" // ART LOS bitmap probe
             | "c491ab3ce1653ef53cc380be1035bb25954c84bd552aef42a52f5d277e152df5" // ART CPU clock contract probe
+            | "3221fabfe6cf5a4ff90fe62ad5da846ae63f139905787bc4f87a10145db948b0" // AET-096 clock benchmark
             | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
             | "7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448" // ProcFS Memory Probe
         )
@@ -233,6 +258,15 @@ unsafe fn probe_impl(
             bss: false,
             image: None,
         }));
+        #[cfg(feature = "vdso-clock-diagnostics")]
+        if let Some(address) = prepared.vdso_base() {
+            pages.push(ImagePage {
+                address,
+                purpose: ImagePurpose::Code,
+                bss: false,
+                image: None,
+            });
+        }
         pages.sort_unstable_by_key(|p| p.address);
         writeln!(
             out,

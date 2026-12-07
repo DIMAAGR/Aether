@@ -33,7 +33,30 @@ void inspect_entry(void) {
     if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, (struct timespec *)(uintptr_t)1) != -1 ||
         errno != EFAULT) _exit(11);
 
+#ifdef AETHER_DIAGNOSTIC_CLOCK_CONTRACT
+    static const clockid_t invalid[] = {10, INT32_MAX, -1};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        errno = 0;
+        if (clock_gettime(invalid[i], (struct timespec *)(uintptr_t)1) != -1 ||
+            errno != EINVAL) _exit(19);
+    }
+#endif
     const size_t size = 2 * 16384;
+#ifdef AETHER_DIAGNOSTIC_CLOCK_CONTRACT
+    unsigned char *area = mmap(NULL, size, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (area == MAP_FAILED) _exit(20);
+    struct timespec *split = (struct timespec *)(area + 16384 - 8);
+    if (clock_gettime(CLOCK_MONOTONIC, split) || !valid(*split)) _exit(21);
+    const time_t seconds = split->tv_sec;
+    if (mprotect(area + 16384, 16384, PROT_READ)) _exit(22);
+    if (clock_gettime(CLOCK_MONOTONIC, split) != -1 || errno != EFAULT ||
+        split->tv_sec != seconds) _exit(23);
+    if (munmap(area + 16384, 16384)) _exit(24);
+    if (clock_gettime(CLOCK_MONOTONIC, split) != -1 || errno != EFAULT ||
+        split->tv_sec != seconds) _exit(25);
+    if (munmap(area, 16384)) _exit(26);
+#endif
     void *stack = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (stack == MAP_FAILED) _exit(12);
     stack_t alt = {.ss_sp = stack, .ss_size = size};
@@ -58,9 +81,13 @@ void inspect_entry(void) {
 
     uintptr_t vdso = getauxval(AT_SYSINFO_EHDR);
     if (vdso != 0) {
+#ifdef AETHER_DIAGNOSTIC_CLOCK_CONTRACT
+        static const char site[] = "clock_route: diagnostic ELF via AT_SYSINFO_EHDR\n";
+#else
         // Offset taken from the DEX trace against the locked reference image.
         if (*(const uint32_t *)(vdso + 0x418) != UINT32_C(0xd4000001)) _exit(16);
         static const char site[] = "clock_route: vDSO +0x418 svc #0\n";
+#endif
         if (write(STDOUT_FILENO, site, sizeof site - 1) != sizeof site - 1) _exit(17);
     } else {
         static const char site[] = "clock_route: no AT_SYSINFO_EHDR\n";

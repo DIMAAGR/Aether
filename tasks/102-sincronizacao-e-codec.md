@@ -16,6 +16,8 @@ Atribuir a diferença restante entre o Aether e a mesma `libart` no emulador. Os
 - **Consulta por página em `MADV_DONTNEED`:** já foi substituída por uma consulta por região. As pausas caíram de cerca de 10 ms para 0,5–0,6 ms.
 - **Codec:** a baseline da arena mediu as formas `ADD`, `ORR` e `UXTW` fundido. O codec em execução no ART ainda não foi medido. [Baseline da arena](../docs/engineering/baseline-heap-art.md)
 
+- **Monitor sem disputa:** na nova série da AET-097, oito processos tiveram zero futex nas janelas de `synchronized`. No DEX diagnóstico, o mesmo checksum com e sem monitor mostrou diferença pareada mediana de 2,17 ms por 100 mil iterações no M3. A medida agrega interpretação, acesso à thread e ao objeto e operações do monitor. A atribuição isolada e a comparação com o Android SS continuam pendentes. [Controles](../docs/engineering/backend-memoria-convidada.md)
+
 ## Coordenação
 
 A escolha do codec é decisão da [AET-024](024-alternativas-art.md) e do [ADR 015](../docs/decisions/decisoes.md#adr-015--endereços-baixos-do-heap-art). Mudar os patches do ART exige uma nova APEX, com build no Colab, auditoria e admissão por hash. Por isso, a investigação usa perfilamento e a comparação com o `android-ss` antes de qualquer patch.

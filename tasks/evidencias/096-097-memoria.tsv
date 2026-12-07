@@ -1,0 +1,16 @@
+verificação	log bruto	status	artefato local
+Inventário Mach, 8 rodadas dos quatro casos	run-20261207-111731.44IE13Q4	0	target/differential/mach-operations
+Build inicial Bionic localizado	run-20261207-112032.9ukJGjxV	0	target/differential/clock-options/localized-contract.stdout
+Build do primeiro ELF vDSO, com falha de bootstrap na execução manual	run-20261207-112139.xtBb2N12	0	target/differential/clock-options/vdso-contract.stderr
+Primeira execução do harness, fixture diagnóstica recusada antes do mapeamento	run-20261207-112340.KnDzXzDy	1	target/differential/clock-options/attempt-112340
+Três rotas, contrato e 21 pares de 200 mil por relógio por rota	run-20261207-112430.2mSta8sc	0	target/differential/clock-options
+Controles interpretados de strings, alocação e monitor	run-20261207-112613.tvOkAehO	0	target/differential/art/phase-controls
+Protótipo inicial de agrupamento que ainda consultava duas vezes	run-20261207-112636.u7mGLgJA	0	target/differential/mach-coalesced
+Tentativa M00 antes de corrigir posição do comentário do bloco unsafe	run-20261207-112755.FMUH5e6z	101	—
+Tentativa Clippy diagnóstico antes de corrigir o agrupamento e o comentário	run-20261207-112802.keeR54uI	101	—
+M00 após correções, 135 casos convencionais e 30 testes da receita	run-20261207-112928.ReqQLX8w	0	target/differential/correctness.json
+Clippy das três features diagnósticas e dependências	run-20261207-112947.QipLm4G9	0	—
+Agrupamento final, 6 rodadas com três builds	run-20261207-112950.7v7tjl3h	0	target/differential/mach-coalesced-final
+Três rotas no ART, 6 rodadas com 4 builds para referências e throughput	run-20261207-113113.PCWVvKOt	0	target/differential/art-clock-routes
+Primeira seleção do driver agrupado pelo caminho interno incorreto	run-20261207-113246.xgvRbPtE	1	—
+Contrato do backend agrupado com e sem trace, selecionado pelo JSON Cargo	run-20261207-113316.ZMFbrHbp	0	target/differential/mach-coalesced-final

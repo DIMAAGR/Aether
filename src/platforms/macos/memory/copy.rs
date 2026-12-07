@@ -6,6 +6,8 @@ unsafe extern "C" {
 }
 
 pub(crate) fn read(at: usize, dst: &mut [u8]) -> bool {
+    #[cfg(feature = "guest-memory-diagnostics")]
+    let _observation = super::diagnostics::observe(super::diagnostics::Operation::Read, dst.len());
     let mut copied = 0;
     // SAFETY: o destino é um slice exclusivo. Mach valida o endereço de origem.
     let result = unsafe {
@@ -26,6 +28,8 @@ pub(crate) unsafe fn write(at: usize, src: &[u8]) -> bool {
     let Ok(len) = u32::try_from(src.len()) else {
         return false;
     };
+    #[cfg(feature = "guest-memory-diagnostics")]
+    let _observation = super::diagnostics::observe(super::diagnostics::Operation::Write, src.len());
     // SAFETY: o destino segue o contrato acima. O slice de origem permanece vivo.
     unsafe { mach_vm_write(mach_task_self_, at as u64, src.as_ptr() as u64, len) == 0 }
 }

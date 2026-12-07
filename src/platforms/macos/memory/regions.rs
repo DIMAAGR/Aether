@@ -16,6 +16,8 @@ pub(super) fn query(base: usize, len: usize) -> io::Result<Vec<Region>> {
         let mut info = VmRegionBasicInfo64::default();
         let mut count = VM_REGION_BASIC_INFO_COUNT_64;
         let mut object_name: libc::mach_port_t = 0;
+        #[cfg(feature = "guest-memory-diagnostics")]
+        let observation = super::diagnostics::observe(super::diagnostics::Operation::Region, 0);
         // SAFETY: todos os ponteiros apontam para locais válidos e
         // alinhados; `count` informa o tamanho de `info` em palavras de
         // 32 bits, como a interface Mach exige. `mach_task_self_` é
@@ -31,6 +33,8 @@ pub(super) fn query(base: usize, len: usize) -> io::Result<Vec<Region>> {
                 &mut object_name,
             )
         };
+        #[cfg(feature = "guest-memory-diagnostics")]
+        drop(observation);
         if kr == KERN_INVALID_ADDRESS {
             // Nenhuma região no endereço consultado nem depois dele.
             break;
@@ -75,6 +79,8 @@ fn published_jit(address: u64) -> io::Result<bool> {
     let mut info = VmRegionExtendedInfo::default();
     let mut count = VM_REGION_EXTENDED_INFO_COUNT;
     let mut object_name: libc::mach_port_t = 0;
+    #[cfg(feature = "guest-memory-diagnostics")]
+    let observation = super::diagnostics::observe(super::diagnostics::Operation::Region, 0);
     // SAFETY: os mesmos requisitos da consulta básica, com `count` igual ao
     // tamanho de `info` em palavras de 32 bits.
     let kr = unsafe {
@@ -88,6 +94,8 @@ fn published_jit(address: u64) -> io::Result<bool> {
             &mut object_name,
         )
     };
+    #[cfg(feature = "guest-memory-diagnostics")]
+    drop(observation);
     if kr != 0 {
         return Err(io::Error::other(format!("mach_vm_region falhou: {kr}")));
     }

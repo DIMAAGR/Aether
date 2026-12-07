@@ -31,6 +31,8 @@ unsafe extern "C" {
     // Definida em cell.S. AAPCS64; devolve a célula da thread chamadora.
     fn aether_current_tls_cell() -> *mut usize;
     fn aether_linux_svc_bridge();
+    #[cfg(feature = "localized-clock-diagnostics")]
+    fn aether_diagnostic_clock_bridge();
     fn aether_linux_clone_bridge();
     fn aether_linux_teardown_bridge();
     fn aether_linux_enter_thread(sp: usize, resume: usize);
@@ -156,6 +158,17 @@ fn add_svc(
         let mut gate = stub(MRS, slot, pc + 4)?;
         gate[12..16].copy_from_slice(&NOP.to_le_bytes());
         let bridge = match thread_sites {
+            #[cfg(feature = "localized-clock-diagnostics")]
+            // Apenas a libc pinada tem sítios de thread registrados. O PT_LOAD
+            // RX dessa imagem começa no offset 0x44000.
+            Some(_) if pc == 0xbec04 - 0x44000 => {
+                if original.get(pc - 4..pc) != Some(&0xd2800e28u32.to_le_bytes()) {
+                    return Err(io::Error::other(
+                        "seletor de clock_gettime do Bionic divergente",
+                    ));
+                }
+                aether_diagnostic_clock_bridge
+            }
             Some([clone, _]) if pc == clone => {
                 if original.get(pc + 4..pc + 8) != Some(&0xb40000a0u32.to_le_bytes()) {
                     return Err(io::Error::other("continuação do clone Bionic divergente"));

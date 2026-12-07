@@ -110,13 +110,32 @@ impl AddressSpace {
         let Some(stop) = end.checked_next_multiple_of(PAGE_SIZE) else {
             return Ok(false);
         };
-        for page in (at / PAGE_SIZE * PAGE_SIZE..stop).step_by(PAGE_SIZE) {
-            let owned = self.owned.iter().any(|m| m.range.contains(&page))
-                || self
-                    .image
-                    .binary_search_by_key(&page, |p| p.address)
-                    .is_ok();
-            if !owned
+        let start = at / PAGE_SIZE * PAGE_SIZE;
+        #[cfg(feature = "coalesced-guest-memory-diagnostics")]
+        if stop - start > PAGE_SIZE
+            && (start..stop)
+                .step_by(PAGE_SIZE)
+                .all(|page| self.owns_page(page))
+            && let Ok(regions) = crate::platforms::memory::protections(start..stop)
+        {
+            let mut covered = 0;
+            for region in regions {
+                let effective = region.effective_protection();
+                if region.range.start != covered
+                    || (if write {
+                        !effective.write
+                    } else {
+                        !effective.read
+                    })
+                {
+                    return Ok(false);
+                }
+                covered = region.range.end;
+            }
+            return Ok(covered == stop - start);
+        }
+        for page in (start..stop).step_by(PAGE_SIZE) {
+            if !self.owns_page(page)
                 || !protection_at(page)
                     .map_err(host)?
                     .is_some_and(|p| if write { p.write } else { p.read })
@@ -125,6 +144,14 @@ impl AddressSpace {
             }
         }
         Ok(true)
+    }
+
+    fn owns_page(&self, page: usize) -> bool {
+        self.owned.iter().any(|m| m.range.contains(&page))
+            || self
+                .image
+                .binary_search_by_key(&page, |p| p.address)
+                .is_ok()
     }
 
     // Futex precisa de uma palavra residente com acesso atômico. Este perfil

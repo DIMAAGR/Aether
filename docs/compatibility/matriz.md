@@ -63,6 +63,12 @@ LNX · Recursos do processo de prova. `O_PATH`, aliases, metadados, leitura conc
 
 LNX · Relógio de CPU do processo. O DEX Probe usou o `svc` do vDSO no Android. A fixture com o Bionic original exercitou o fallback no Aether e confirmou retorno, `EFAULT`, avanço do relógio e retomada após SIGSEGV entre consultas. [AET-019](../../tasks/019-syscall-direta.md)
 
+LNX · Relógios no perfil ART. A mesma fixture ARM64 confirmou estrutura de 16 bytes, sentinelas e `EFAULT` nos IDs Linux 0, 1, 2, 3, 6 e 7 no Aether e no Android. O identificador inválido da fixture devolveu `EINVAL` no Android e encerrou o worker Aether com diagnóstico de syscall pendente. Os custos e a atribuição pelo chamador foram medidos à parte. [AET-096](../../tasks/096-clock-gettime.md#custo-e-atribuição-observados)
+
+LNX · Correção do perfil de relógios. Na nova fixture diferencial, IDs inválidos retornaram `EINVAL` antes da consulta ao ponteiro de saída. Uma syscall fora do perfil continuou a interromper o worker com diagnóstico e status 3. [AET-096](../../tasks/096-clock-gettime.md#contrato-do-identificador-inválido)
+
+PLAT, RUN · Referência física complementar. No S21 Ultra com Android 15 e páginas de 4 KiB, o ART original executou os quatro DEX interpretados. Os ELFs de relógio, futex e ARM64 alinhados a 16 KiB também executaram. O ART da APEX 0004 carregado em espaço de usuário interrompeu a inicialização na guarda da arena de 16 KiB. [Provas e medições do S21](../engineering/referencia-fisica-s21.md)
+
 LNX · Sinais AArch64. A falha por endereço nulo entrega SIGSEGV na pilha alternativa, com máscara e contexto observados. A edição do PC e x0 permite retornar 42 nos dois hosts. O caso sem handler termina por SIGSEGV. A entrega dentro das pontes e a distinção histórica entre SIGBUS e SIGSEGV seguem registradas no perfil. [AET-017](../../tasks/017-sinais-e-contexto.md)
 
 

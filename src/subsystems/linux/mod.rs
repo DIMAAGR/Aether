@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod arch;
 mod clock;
 mod descriptors;
+#[cfg(feature = "runner-diagnostics")]
+mod diagnostics;
 mod dispatch;
 mod errno;
 mod file_syscalls;
@@ -58,6 +60,8 @@ static TRACE: AtomicBool = AtomicBool::new(false);
 static BOOTSTRAP_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 pub(crate) fn start_bootstrap_timer() {
+    #[cfg(feature = "runner-diagnostics")]
+    diagnostics::mark("bootstrap");
     let _ = BOOTSTRAP_START.set(std::time::Instant::now());
 }
 
@@ -159,6 +163,8 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
     let nr = regs[8];
     let args = regs[..6].try_into().expect("seis argumentos");
     if nr == 94 {
+        #[cfg(feature = "runner-diagnostics")]
+        diagnostics::mark("exit_group");
         let status = (regs[0] & 0xff) as i32;
         if let Some(start) = BOOTSTRAP_START.get() {
             eprintln!(
@@ -166,10 +172,16 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
                 start.elapsed().as_nanos()
             );
         }
+        #[cfg(feature = "runner-diagnostics")]
+        diagnostics::report();
         eprintln!("linux: exit_group={status}");
         process::exit_worker(status);
     }
-    match syscall(nr, args) {
+    #[cfg(feature = "runner-diagnostics")]
+    let result = diagnostics::measure_syscall(nr, || syscall(nr, args));
+    #[cfg(not(feature = "runner-diagnostics"))]
+    let result = syscall(nr, args);
+    match result {
         Ok(value) => {
             if trace_enabled() && nr != 227 {
                 eprintln!("linux: nr={nr} retorno={value:#x}");
@@ -183,8 +195,45 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
     }
 }
 
+// SAFETY: o stub auditado salva x0..x8 no mesmo frame da ponte genérica.
+#[cfg(feature = "localized-clock-diagnostics")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aether_diagnostic_clock(regs: *const [u64; 9]) -> i64 {
+    // SAFETY: o frame pertence à thread chamadora pelo tempo desta chamada.
+    let args: [u64; 6] = unsafe { &*regs }[..6].try_into().expect("seis argumentos");
+    // SAFETY: x8 é o último registrador salvo no frame.
+    let nr = unsafe { (*regs)[8] };
+    let trace = trace_enabled();
+    if trace {
+        eprintln!("clock-diag: entrada localizada pelo Bionic");
+    }
+    if nr != 113 || trace {
+        // SAFETY: conserva o frame e os contratos de diagnóstico da ponte.
+        return unsafe { aether_linux_svc(regs) };
+    }
+    match diagnostics::measure_syscall(nr, || clock::clock_gettime(args)) {
+        Ok(value) => value,
+        Err(Pending(why)) => {
+            eprintln!("linux: syscall pendente nr={nr} args={args:x?}: {why}");
+            process::exit_worker(3)
+        }
+    }
+}
+
+#[cfg(feature = "vdso-clock-diagnostics")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aether_diagnostic_vdso_clock(regs: *const [u64; 9]) -> i64 {
+    if trace_enabled() {
+        eprintln!("clock-diag: entrada pelo vDSO");
+    }
+    // SAFETY: a ponte vDSO conserva o layout e a duração do frame SVC.
+    unsafe { aether_linux_svc(regs) }
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn aether_linux_clone(regs: *const [u64; 9], resume: usize) -> i64 {
+    #[cfg(feature = "guest-memory-diagnostics")]
+    let _service = crate::platforms::memory::diagnostics::enter(220);
     // SAFETY: cópia íntegra dos registradores feita pelo gate Bionic em RX.
     match threads::clone_bionic(unsafe { &*regs }, resume) {
         Ok(tid) => {
@@ -206,6 +255,19 @@ mod tests {
     use crate::platforms::memory::copy;
 
     #[test]
+    fn invalid_clock_ids_return_einval_before_touching_guest_memory() {
+        for id in [10, i32::MAX as u64, u64::from(u32::MAX), u64::MAX] {
+            assert_eq!(syscall(113, [id, 1, 0, 0, 0, 0]), Ok(-super::errno::EINVAL));
+        }
+        for id in [4, 5, 8, 9, 11, u64::from((-2_i32) as u32)] {
+            assert_eq!(
+                syscall(113, [id, 1, 0, 0, 0, 0]),
+                Err(Pending("clock_gettime fora dos relógios do perfil"))
+            );
+        }
+    }
+
+    #[test]
     fn real_clocks_write_arm64_timestamp_and_reject_invalid_destinations() {
         let address = syscall(MMAP, [0, PAGE_SIZE as u64, 3, 0x22, u64::MAX, 0]).unwrap();
         assert!(address > 0);
@@ -225,6 +287,7 @@ mod tests {
         assert_eq!(syscall(113, [2, address, 0, 0, 0, 0]), Ok(0));
         assert!(read_timestamp() >= cpu_time);
         assert_eq!(syscall(113, [2, 1, 0, 0, 0, 0]), Ok(-14));
+        assert_eq!(syscall(113, [0x1234_0000_0002, address, 0, 0, 0, 0]), Ok(0));
 
         assert_eq!(syscall(169, [address, 0, 0, 0, 0, 0]), Ok(0));
         let wall_time = read_timestamp();
