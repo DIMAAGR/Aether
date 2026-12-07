@@ -10,6 +10,8 @@ O desenvolvimento retoma a sequência funcional M04, M05 e M06. O fechamento do 
 
 A trilha de otimização do ART e do runner está suspensa temporariamente. AET-095 permanece concluída. As pendências da AET-096 e da AET-097 e a coordenação da AET-116 ficam adiadas. AET-098 a AET-102 permanecem condicionais. As baselines, a M00 e os testes de regressão pertinentes continuam em uso. O ADR 014 e o backend Mach permanecem vigentes, com MAP_JIT experimental e desativado por padrão. A proposta para o backend de memória fica registrada para a retomada da investigação. [Trilha de desempenho](../../tasks/README.md#desempenho-do-runner-e-do-art) · [Proposta futura](../engineering/backend-memoria-convidada.md#proposta-de-tarefa-para-o-backend-de-memória)
 
+No M05, o inventário parte do caminho real do Activity Probe e separa contrato Android de transporte, armazenamento e processo do host. No M06, o Visual Probe fornece o oráculo de pixels, callbacks e entrada para a apresentação nativa. Registrar a avaliação de reuso em cada tarefa antes de selecionar o backend. [Host Native First](../compatibility/host-native-first.md)
+
 ## Provas incrementais
 
 O [Aether Probe](../engineering/aether-probe.md) fornece fixtures permanentes e controladas. As dependências abaixo são condições para validar cada marco. A preparação de fontes e a inspeção de artefatos podem avançar em paralelo quando houver evidência suficiente.

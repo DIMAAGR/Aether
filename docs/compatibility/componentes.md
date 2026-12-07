@@ -24,6 +24,8 @@ Durante a execução da fixture, o Bionic consome memória, identidade, sinais, 
 
 ## Estratégia por componente
 
+A matriz Host Native First registra, por capacidade, a semântica que permanece no Android e as operações que podem ser fornecidas por meios nativos. O grafo continua identificando as dependências efetivamente acionadas por cada fixture. [Matriz de reaproveitamento](host-native-first.md)
+
 As classificações abaixo são preferências ou candidatos. A origem de cada componente escolhido deve registrar revisão, opção de build e a fronteira que ele satisfaz.
 
 | Componente | Estratégia | Condição |

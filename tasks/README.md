@@ -68,6 +68,8 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 
+O M05 e o M06 registram a divisão entre contrato Android, componente upstream e operação do host nas próprias tarefas. [Host Native First](../docs/compatibility/host-native-first.md)
+
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Concluída | [AET-020](020-inventario-apk.md) |

@@ -2,6 +2,8 @@
 
 A matriz registra capacidades por revisão do Aether, backend e fixture. Os estados abaixo distinguem artefatos verificados de capacidades executadas. A evidência local cobre o build e a inspeção da primeira fixture. Nenhum nível integral de API é declarado como suportado. [Identidade e versionamento](../foundation/identidade.md) · [Critérios das provas](../roadmap/roadmap.md)
 
+A matriz de reaproveitamento descreve rotas candidatas por capacidade no macOS e no Windows. Esta matriz de compatibilidade registra os contratos efetivamente exercitados. [Host Native First](host-native-first.md)
+
 | Contrato e capacidade | Backend e recorte | Compatibilidade binária a medir | Compatibilidade comportamental a medir | Estado |
 | --- | --- | --- | --- | --- |
 | BIN, ENV · Entrada ELF | M3 e Android ARM64 de 16 KiB | PIE, PT_INTERP próprio, argc/argv/envp e seis campos de auxv | Três controles retornaram 40, 45 e 42. Falta do intérprete diagnosticada antes da entrada. | Quatro casos equivalentes no contrato medido. [AET-011](../../tasks/011-entrada-processo-elf.md) |

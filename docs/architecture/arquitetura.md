@@ -14,7 +14,7 @@ O subsistema Android reúne as partes de nível mais alto, como ART, bibliotecas
 
 ## Escolha de implementação por contrato
 
-**Direção estratégica.** O motor combina execução nativa, integração do runtime, compatibilidade de APIs e adaptação de ABI. A ordem inicial de preferência é executar diretamente as instruções compatíveis, reaproveitar a implementação existente, adaptar um componente upstream, mapear o contrato a uma capacidade do host, implementar o contrato localmente e, quando indispensável, traduzir código de máquina. Essas opções podem coexistir na mesma sessão. A evidência de semântica, isolamento, custo e licença orienta a escolha em cada fronteira. [Pesquisa comparativa](../research/ecosystem/recomendacoes.md)
+**Direção estratégica.** Instruções compatíveis podem executar diretamente na CPU. Para cada contrato Android, Host Native First orienta investigar a capacidade nativa do hospedeiro e escolhê-la quando a prova demonstrar equivalência, segurança e custo de integração aceitável. Upstream First orienta a seleção de componentes Android quando eles preservam melhor o comportamento exigido. As duas escolhas podem coexistir na mesma sessão. Implementações próprias atendem a partes do contrato sem alternativa adequada. [ADR 018](../decisions/decisoes.md#adr-018--host-native-first--native-capability-reuse) · [Matriz de reaproveitamento](../compatibility/host-native-first.md)
 
 Uma função ARM64 pode executar diretamente enquanto cruza uma bridge de ABI para usar um serviço do host. Uma classe DEX pode ser interpretada pelo ART nesse mesmo processo. Kotlin, Java, Flutter, Unity e código C/C++ são perfis de carga a investigar. Suporte a cada perfil depende dos contratos de que seus apps realmente precisam.
 

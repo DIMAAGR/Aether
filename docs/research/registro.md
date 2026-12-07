@@ -24,6 +24,8 @@ A AET-008 reduziu o risco R11 para a primeira importação com dois argumentos d
 
 R01 e Q02 têm agora um ponto de reprodução no linker original. O primeiro contrato pendente é instalar o ponteiro de thread em `TPIDR_EL0`. No Mac a medição termina antes da escrita. A AET-014 deve testar a independência do TLS e o retorno ao contexto do host. As diferenças de sinais seguem na AET-017. [Evidência da AET-012](../../tasks/012-bionic-e-linker.md)
 
+| R14 | SEC, SVC, HW, ENV | Uma ponte do host usa seus privilégios para executar uma operação que a sessão Android não tem direito de solicitar, ou mantém o recurso após revogação. | Confrontar identidade, permissão Android e autorização nativa. Testar negação em ambos os lados, isolamento entre sessões, cancelamento e encerramento. | Dependente da capacidade. [ADR 018](../decisions/decisoes.md#adr-018--host-native-first--native-capability-reuse) |
+
 ## Questões abertas
 
 | ID | Questão | Evidência que permite decidir |

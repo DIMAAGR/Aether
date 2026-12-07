@@ -12,6 +12,7 @@
 | Safe Rust First | Analisar entradas e compor operações em Rust seguro. Confinar `unsafe` a operações de baixo nível, com invariantes e chamadores auditáveis. |
 | Abstrações de custo zero | Usar tipos e RAII para invariantes locais. Medir cópias, alocações, custo de FFI e despacho antes de otimizar caminhos críticos. |
 | Falhar explicitamente | Retornar erros tipados para formatos, ABIs ou operações ainda indisponíveis. Relatar à CLI a etapa e a causa, com status de saída verificável. |
+| Host Native First | Investigar capacidades públicas do host por contrato Android e preferir o reaproveitamento quando equivalência, autorização e custo de integração forem demonstrados. [ADR 018](../decisions/decisoes.md#adr-018--host-native-first--native-capability-reuse) |
 | Upstream First | Preferir correções e adaptações upstream quando couber. Para código externo, registrar origem, revisão, licença, avisos e patches locais. Comparar manutenção do porte com o custo de uma adaptação pequena. |
 | Menor privilégio e compatibilidade por testes | Dar ao runner acesso apenas ao necessário. Publicar suporte a um comportamento com caso reproduzível, referência e limites conhecidos. |
 

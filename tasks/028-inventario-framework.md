@@ -12,6 +12,7 @@ Identificar a cadeia de framework, serviços, recursos e propriedades usada pelo
 
 - [ ] Registrar chamadas, dependências observadas e política inicial de SDK_INT no recorte.
 - [ ] Separar hipóteses de contratos efetivamente observados e atualizar o grafo.
+- [ ] Para cada dependência da janela de lançamento e encerramento, registrar o contrato observável, o componente AOSP responsável, a operação que pode ser delegada ao host e a lacuna que impede equivalência. Usar a captura da fixture para escolher a primeira transação da AET-029. [Host Native First](../docs/compatibility/host-native-first.md)
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 

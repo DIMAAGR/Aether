@@ -177,6 +177,10 @@ AET-104 through AET-114 completed the QuickCore migration defined by ADR 017. Th
 
 Compatible guest instructions should execute directly on the host processor. Adaptation is introduced only where operating system or ABI differences require it.
 
+#### Host Native First
+
+For each Android contract, Aether evaluates native host capabilities first and uses them where testing establishes equivalent behavior and security. Guest semantics stay in the subsystems, so a future Windows backend can use its own native APIs. The ADR covers runtime infrastructure as well as desktop integration. [ADR 018](docs/decisions/decisoes.md#adr-018--host-native-first--native-capability-reuse) · [Capability matrix](docs/compatibility/host-native-first.md)
+
 #### Upstream first
 
 Aether prioritizes original Android components and existing upstream implementations over unnecessary reimplementations. The integrated reference packages, Rust archives, and rebuilt ART component have verified hashes and recorded license notices. [AET-063](tasks/063-proveniencia-upstream.md) · [Upstream provenance](docs/compatibility/proveniencia-upstream.md)
