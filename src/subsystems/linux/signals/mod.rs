@@ -1,10 +1,12 @@
 //! Sinais e contexto do convidado Linux AArch64.
 mod alt_stack;
+mod code_ranges;
 use crate::platforms::memory::copy;
 use crate::subsystems::linux::{Pending, SPACE, errno::EFAULT};
 pub(super) use alt_stack::{detach, sigaltstack};
-use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use code_ranges::code_range;
+pub(super) use code_ranges::{add_code, remove_code};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 mod actions;
 use actions::{ACTIONS, SA_ONSTACK, UNCATCHABLE, host_signal};
@@ -81,43 +83,10 @@ pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {
 }
 
 static SIGNAL_WORKER: AtomicBool = AtomicBool::new(false);
-const MAX_CODE_RANGES: usize = 128;
-static EXECUTABLE: [(AtomicUsize, AtomicUsize); MAX_CODE_RANGES] =
-    [const { (AtomicUsize::new(0), AtomicUsize::new(0)) }; MAX_CODE_RANGES];
 
 pub(super) fn worker() {
     SIGNAL_WORKER.store(true, Relaxed);
     MASK.set(0);
-}
-
-pub(super) fn add_code(range: Range<usize>) -> Result<(), Pending> {
-    if !SIGNAL_WORKER.load(Relaxed) {
-        return Ok(());
-    }
-    for (start, end) in &EXECUTABLE {
-        if start.load(Relaxed) == 0 {
-            end.store(range.end, Relaxed);
-            start.store(range.start, std::sync::atomic::Ordering::Release);
-            return Ok(());
-        }
-    }
-    Err(Pending("limite de janelas executáveis para sinais"))
-}
-
-pub(super) fn remove_code(range: &Range<usize>) {
-    for (start, end) in &EXECUTABLE {
-        if start.load(Relaxed) < range.end && end.load(Relaxed) > range.start {
-            start.store(0, std::sync::atomic::Ordering::Release);
-        }
-    }
-}
-
-fn code_range(pc: usize) -> Option<Range<usize>> {
-    EXECUTABLE.iter().find_map(|(start, end)| {
-        let start = start.load(std::sync::atomic::Ordering::Acquire);
-        let end = end.load(Relaxed);
-        (start != 0 && (start..end).contains(&pc)).then_some(start..end)
-    })
 }
 
 #[repr(C, align(16))]
