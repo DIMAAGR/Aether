@@ -1,6 +1,6 @@
 # AET-106 — Encapsular os contratos de supervisão e diagnóstico
 
-**Estado** — Planejada. Execução aguarda autorização própria.
+**Estado** — Em andamento.
 
 **Dependências** — [AET-105](105-pilares-fisicos.md)
 

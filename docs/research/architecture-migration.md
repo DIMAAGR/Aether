@@ -4,7 +4,7 @@
 
 ## Sequência e critérios de decisão
 
-**Estrutura oficial.** Os cinco diretórios físicos foram aprovados pelo mantenedor. O mantenedor autorizou os lotes 1 e 2. O lote 3 é o próximo ponto de decisão. Os lotes 12 e 13 permanecem condicionais e fora desta refatoração. A coluna de classe usa as sete distinções da [proposta](architecture-proposal.md#estatuto-das-decisões). Um lote com subpassos entrega um commit e uma verificação por subpasso. Os conjuntos A–F estão definidos abaixo. Cada entrega inclui A. Para rollback, reverter o subpasso com seus consumidores e repetir o conjunto que discriminou a falha e o M00.
+**Estrutura oficial.** Os cinco diretórios físicos foram aprovados pelo mantenedor. O mantenedor aceitou as entregas dos lotes 1 e 2 e autorizou os lotes 3 a 5. O próximo ponto de decisão é o lote 6. Os lotes 12 e 13 permanecem condicionais e fora desta refatoração. A coluna de classe usa as sete distinções da [proposta](architecture-proposal.md#estatuto-das-decisões). Um lote com subpassos entrega um commit e uma verificação por subpasso. Os conjuntos A–F estão definidos abaixo. Cada entrega inclui A. Para rollback, reverter o subpasso com seus consumidores e repetir o conjunto que discriminou a falha e o M00.
 
 | Ordem e classe | Origem → destino e dependências | Aceitação, risco e unidade de reversão |
 | --- | --- | --- |
@@ -78,6 +78,6 @@ Definir tolerância antes da coleta com base na dispersão do controle de cada b
 
 ## Ponto de parada
 
-Os lotes 1 e 2 foram executados. Os cinco pilares estão materializados, a CLI e a biblioteca mantêm seus contratos e a AET-105 registra a ocorrência intermitente no perfil JIT. A execução para antes do lote 3, que aguarda novo aceite do mantenedor. [Contratos de origem](../../tasks/104-contratos-origem-worker.md) · [Validações dos movimentos físicos](../../tasks/105-pilares-fisicos.md) Reúso de worker, revogação de código e otimizações dependem dos aceites próprios dos lotes 12 e 13.
+Os lotes 1 e 2 foram executados. Os cinco pilares estão materializados, a CLI e a biblioteca mantêm seus contratos e a AET-105 registra a ocorrência intermitente no perfil JIT. O segundo aceite autoriza os lotes 3 a 5. A execução para antes do lote 6. [Contratos de origem](../../tasks/104-contratos-origem-worker.md) · [Validações dos movimentos físicos](../../tasks/105-pilares-fisicos.md) Reúso de worker, revogação de código e otimizações dependem dos aceites próprios dos lotes 12 e 13.
 
 **Verificação desta revisão documental.** Em 6 dez. 2026, `tests/verify.sh` terminou com status 0 em macOS ARM64 na árvore `577c10c`. Foram aprovados 133 de 133 testes Rust e 30 testes da receita ART. O APK reproduziu o SHA-256 `f919a1b7e6ec7fbe6dbcf73ba92749a355613a14263fae2433eac27bf14b6154`. A execução bruta está em `run-20261206-215452.oYlMVrbM` no diretório privado do coletor, com a máscara original do chamador restaurada no subprocesso. Os conjuntos C–F acima especificam a prova das futuras mudanças. Os resultados históricos de Android, TLS, Bionic, ART e publicação estão identificados na [auditoria](architecture-audit.md#base-método-e-alcance).

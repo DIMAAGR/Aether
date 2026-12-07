@@ -1,6 +1,6 @@
 # AET-108 — Separar entrada de processo e tipar o offset da imagem
 
-**Estado** — Planejada. Execução aguarda autorização própria.
+**Estado** — Planejada. Execução autorizada após os subpassos anteriores.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md), [AET-107](107-estrutura-loader-runner.md)
 

@@ -1,6 +1,6 @@
 # AET-107 — Separar responsabilidades do loader e do runner
 
-**Estado** — Planejada. Execução aguarda autorização própria.
+**Estado** — Planejada. Execução autorizada após os subpassos anteriores.
 
 **Dependências** — [AET-104](104-contratos-origem-worker.md)
 
