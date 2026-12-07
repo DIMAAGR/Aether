@@ -189,8 +189,8 @@ unsafe extern "C" {
 mod tests {
     use super::super::{Protection, Reservation};
     use super::*;
+    use std::io::Write as _;
     use std::os::unix::process::ExitStatusExt;
-    use std::process::ExitStatus;
 
     /// `mov w0, #42; ret`.
     const RETURN_42: [u8; 8] = [0x40, 0x05, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6];
@@ -200,34 +200,6 @@ mod tests {
         // que segue a ABI de chamada AArch64 sem argumentos.
         let function: extern "C" fn() -> i32 = unsafe { std::mem::transmute(address) };
         function()
-    }
-
-    /// Preserva o status bruto do filho que executa a operação sob teste.
-    fn child_status(touch: impl FnOnce()) -> libc::c_int {
-        // SAFETY: o teste roda isolado, com uma única thread. O filho só toca
-        // a página e chama `_exit`, sem alocar.
-        let child = unsafe { libc::fork() };
-        assert!(child >= 0);
-        if child == 0 {
-            // SAFETY: tratador padrão, para o sinal encerrar o filho.
-            unsafe {
-                libc::signal(libc::SIGBUS, libc::SIG_DFL);
-                libc::signal(libc::SIGSEGV, libc::SIG_DFL);
-            }
-            touch();
-            // SAFETY: término imediato do filho.
-            unsafe { libc::_exit(0) };
-        }
-        let mut status = 0;
-        // SAFETY: espera o filho criado acima.
-        let waited = unsafe { libc::waitpid(child, &mut status, 0) };
-        assert_eq!(
-            waited,
-            child,
-            "waitpid({child}) falhou: {}",
-            io::Error::last_os_error()
-        );
-        status
     }
 
     #[test]
@@ -282,7 +254,15 @@ mod tests {
                         .iter()
                         .all(|r| !r.effective_protection().violates_wx())
                 );
-                assert_eq!(run(reservation.base() + page + 16), 42);
+                let at = reservation.base() + page;
+                // SAFETY: página MAP_JIT da reserva; o kernel recusa a proteção.
+                let rc = unsafe { libc::mprotect(at as *mut libc::c_void, page, libc::PROT_READ) };
+                assert_eq!(rc, -1);
+                assert_eq!(
+                    io::Error::last_os_error().raw_os_error(),
+                    Some(libc::EACCES)
+                );
+                assert_eq!(run(at + 16), 42);
                 let (base, len) = (reservation.base(), reservation.len());
                 assert_eq!(reservation.release().unwrap(), len);
                 assert_eq!(regions::query(base, len).unwrap(), []);
@@ -292,7 +272,8 @@ mod tests {
 
     #[test]
     fn published_code_is_not_writable_outside_the_window() {
-        crate::shared::testing::isolated(
+        const READY: &str = "AET-117: página publicada, iniciando a escrita\n";
+        let Some(output) = crate::shared::testing::isolated_output(
             module_path!(),
             "published_code_is_not_writable_outside_the_window",
             || {
@@ -302,23 +283,37 @@ mod tests {
                     .load(0..page, 0, &RETURN_42, Protection::ReadExecute)
                     .unwrap();
                 let at = reservation.base();
-                // SAFETY: o filho escreve numa página publicada que só ele usa.
-                let raw = child_status(|| unsafe { (at as *mut u32).write_volatile(0) });
-                let status = ExitStatus::from_raw(raw);
-                assert_eq!(
-                    status.signal(),
-                    Some(libc::SIGBUS),
-                    "filho deveria morrer por SIGBUS; waitpid={raw:#06x}, {status}"
-                );
-                // SAFETY: página MAP_JIT da reserva; o kernel recusa a proteção.
-                let rc = unsafe { libc::mprotect(at as *mut libc::c_void, page, libc::PROT_READ) };
-                assert_eq!(rc, -1);
-                assert_eq!(
-                    io::Error::last_os_error().raw_os_error(),
-                    Some(libc::EACCES)
-                );
                 assert_eq!(run(at), 42);
+                for signal in [libc::SIGBUS, libc::SIGSEGV] {
+                    // SAFETY: disposição padrão de um sinal válido no filho isolado.
+                    let old = unsafe { libc::signal(signal, libc::SIG_DFL) };
+                    assert_ne!(
+                        old,
+                        libc::SIG_ERR,
+                        "signal({signal}): {}",
+                        io::Error::last_os_error()
+                    );
+                }
+                // O pai exige esta linha para distinguir um sinal durante a preparação.
+                io::stderr().write_all(READY.as_bytes()).unwrap();
+                // SAFETY: página alinhada do host, sob posse da reserva e sem
+                // referências Rust. A falha encerra o processo com a ação padrão.
+                unsafe {
+                    (at as *mut u32).write_volatile(0);
+                    libc::_exit(1);
+                }
             },
+        ) else {
+            return;
+        };
+        let status = output.status;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.lines().any(|line| line == READY.trim_end())
+                && status.signal() == Some(libc::SIGBUS),
+            "esperado SIGBUS após o marcador de escrita; waitpid={:#06x}, {status}\n{}\n{stderr}",
+            status.into_raw(),
+            String::from_utf8_lossy(&output.stdout),
         );
     }
 

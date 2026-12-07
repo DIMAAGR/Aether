@@ -1,5 +1,5 @@
 //! Apoio aos testes unitários que exigem um processo próprio.
-use std::process::Command;
+use std::process::{Command, Output};
 
 const CHILD: &str = "AETHER_ISOLATED_TEST";
 
@@ -9,6 +9,24 @@ const CHILD: &str = "AETHER_ISOLATED_TEST";
 /// teste pode receber o mesmo intervalo virtual logo após a liberação.
 /// `module` é o `module_path!()` do teste e `name`, o nome da função.
 pub(crate) fn isolated(module: &str, name: &str, body: impl FnOnce()) {
+    let Some(output) = isolated_output(module, name, body) else {
+        return;
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{module}::{name} falhou no processo isolado:\n{stdout}\n{stderr}"
+    );
+    // Um filtro que não encontra o teste também termina com sucesso.
+    assert!(
+        stdout.contains("test result: ok. 1 passed"),
+        "{module}::{name} não executou no processo isolado:\n{stdout}"
+    );
+}
+
+/// Executa o corpo no filho e devolve ao pai a saída e o status de término.
+pub(crate) fn isolated_output(module: &str, name: &str, body: impl FnOnce()) -> Option<Output> {
     // O libtest nomeia os testes sem o nome do crate.
     let path = module
         .split_once("::")
@@ -17,22 +35,12 @@ pub(crate) fn isolated(module: &str, name: &str, body: impl FnOnce()) {
     let test = format!("{path}::{name}");
     if std::env::var_os(CHILD).is_some_and(|current| current == test.as_str()) {
         body();
-        return;
+        return None;
     }
     let output = Command::new(std::env::current_exe().unwrap())
         .args([test.as_str(), "--exact", "--test-threads=1"])
         .env(CHILD, &test)
         .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success(),
-        "{test} falhou no processo isolado:\n{stdout}\n{stderr}"
-    );
-    // Um filtro que não encontra o teste também termina com sucesso.
-    assert!(
-        stdout.contains("test result: ok. 1 passed"),
-        "{test} não executou no processo isolado:\n{stdout}"
-    );
+        .unwrap_or_else(|error| panic!("falha ao executar ou recolher {test}: {error}"));
+    Some(output)
 }
