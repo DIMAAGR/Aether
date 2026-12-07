@@ -1,5 +1,5 @@
+use super::syscalls::{EACCES, PROT_READ, PROT_WRITE};
 use super::{AddressSpace, PAGE_SIZE, Pending, host};
-use super::{EACCES, PROT_READ, PROT_WRITE};
 use crate::platforms::memory::{Protection, anonymous, protection_at};
 use std::{ops::Range, sync::Arc};
 
