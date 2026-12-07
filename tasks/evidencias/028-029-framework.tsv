@@ -25,3 +25,8 @@ Properties Probe, leitura e timeout real do futex de serial conferidos nos dois 
 Encerramento da referência após verificar a espera do Bionic	run-20261207-130112.efFopc3L	0	—
 Binder com espera nativa, sem EFAULT após carregar a fixture, prontidão ainda ausente	run-20261207-130112.Delr65jg	1	target/differential/aet-029/projected-binder-native-wait
 M00 após espera compartilhada, 137 casos Rust e 30 testes da receita ART	run-20261207-130120.xAvo7fy7	0	target/differential/correctness.json
+Captura isolada da propriedade mutável da fixture e dos demais contextos	run-20261207-130839.aKdeMWFO	0	target/differential/aet-029/publication-base/manifest.txt
+Publicação concorrente no Android e Aether, dois waiters nativos e origem preservada	run-20261207-131138.aj02Aq7E	0	target/differential/aet-029/publication-concurrent
+Encerramento da referência após o diferencial de publicação	run-20261207-131209.ZSdl85Fa	0	—
+M00 após publicação de propriedades, 139 casos Rust e 30 testes da receita ART	run-20261207-131209.gry17O14	0	target/differential/correctness.json
+Três repetições host-only da publicação concorrente com bases privadas novas	run-20261207-131309.w03RBFMG	0	target/differential/aet-029/publication-repeat-{1,2,3}

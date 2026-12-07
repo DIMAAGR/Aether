@@ -118,4 +118,15 @@ Depois de preparar os artefatos na referência, `--host-only` permite repetir a 
 
 Com a referência ainda ativa, use `python3 tests/differential/art-assets.py --project-properties target/differential/aet-029/properties-copy` para capturar bytes e posse das áreas de leitura numa cópia separada da APEX 0004. Execute `python3 tests/differential/managed-probes.py properties --android-snapshot target/differential/aet-029/properties-copy --logs target/differential/aet-029/properties-check` para comparar a leitura pelo callback do Bionic. O mesmo `--android-snapshot` também pode ser usado na repetição do Binder. A captura preserva o snapshot original e não inclui o contexto de prontidão do Service Manager.
 
+Para a prova de publicação, prepare `debug.aether.publication=before` no emulador de referência antes da captura e execute o Properties Probe com `--publication`. O harness usa `adb shell setprop` só no caso Android e limpa a chave temporária ao final. No Aether, cria uma cópia privada dos recursos no diretório de evidências, usa o publicador host e exige o despertar da espera da propriedade e da espera global. Para repetições com o emulador desligado, use a mesma base com `--host-only --publication` e um diretório novo de evidências.
+
+```sh
+serial=$(tests/differential/reference.sh serial)
+"$HOME/Library/Android/sdk/platform-tools/adb" -s "$serial" shell setprop debug.aether.publication before
+python3 tests/differential/art-assets.py --project-properties target/differential/aet-029/publication-base
+python3 tests/differential/managed-probes.py properties --publication \
+  --android-snapshot target/differential/aet-029/publication-base \
+  --logs target/differential/aet-029/publication-check
+```
+
 Para testar Hello, Counter, Input e Layout, use `python3 tests/differential/visual-probes.py --output target/differential/visual-probes/reference-check`. O harness gera e assina os APKs de teste, guarda imagens e hierarquias da UI e remove os pacotes que instalou. A troca entre tarefas do mesmo Counter na referência Android fornece o oráculo de estado. O isolamento entre workers e janelas no Aether tem uma prova separada no M06. [Evidências](../../tasks/evidencias/069-visual.tsv)

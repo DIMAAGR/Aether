@@ -3,8 +3,41 @@ use std::{io, sync::OnceLock, time::Duration};
 
 type Wait = unsafe extern "C" fn(*mut libc::c_void, u64, usize, u32) -> libc::c_int;
 type TimedWait = unsafe extern "C" fn(*mut libc::c_void, u64, usize, u32, u32, u64) -> libc::c_int;
+type Wake = unsafe extern "C" fn(*mut libc::c_void, usize, u32) -> libc::c_int;
 
 static API: OnceLock<Option<(Wait, TimedWait)>> = OnceLock::new();
+const SHARED: u32 = 1;
+
+pub(crate) struct SharedWake(Wake);
+
+impl SharedWake {
+    pub(crate) fn load() -> io::Result<Self> {
+        // SAFETY: the symbol is the public API with the signature above.
+        let symbol =
+            unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"os_sync_wake_by_address_all".as_ptr()) };
+        if symbol.is_null() {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        // SAFETY: dlsym returned the address of the named C function.
+        Ok(Self(unsafe {
+            std::mem::transmute::<*mut libc::c_void, Wake>(symbol)
+        }))
+    }
+
+    /// The word must remain aligned and mapped from the shared backing of the waiters.
+    pub(crate) unsafe fn call(&self, at: usize) -> io::Result<bool> {
+        // SAFETY: the caller holds the mapping for the duration of the kernel call.
+        if unsafe { (self.0)(at as *mut libc::c_void, 4, SHARED) } == 0 {
+            return Ok(true);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ENOENT) {
+            Ok(false)
+        } else {
+            Err(error)
+        }
+    }
+}
 
 pub(crate) enum WaitError {
     Fault,
@@ -40,7 +73,6 @@ pub(crate) unsafe fn wait_shared(
     }) else {
         return Err(WaitError::Unsupported);
     };
-    const SHARED: u32 = 1;
     const MACH_ABSOLUTE_TIME: u32 = 32;
     let ptr = at as *mut libc::c_void;
     let result = if let Some(timeout) = timeout {

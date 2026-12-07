@@ -8,8 +8,10 @@ from pathlib import Path
 import re
 import runpy
 import shlex
+import shutil
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
@@ -29,8 +31,8 @@ RESOLUTION_SHA256 = "d2408e5a012203da66a3a1d7ad7746332f8e53a228fa2641c19ea1750b6
 JNI_SHA256 = "fc32833e9c05e81cb9368e7ad4585c4a47a6938a90056f1a990b9ca2c9efa2d3"
 BINDER_DEX_SHA256 = "d80e3fa99a6cce70d9908b569d5c59092a7af8e7c186252d325505c8435f5331"
 BINDER_ELF_SHA256 = "28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0"
-PROPERTIES_DEX_SHA256 = "56502cc7402095fe8333f960c65d316d1cbf5310dec527d23e8c5f2f0d379a11"
-PROPERTIES_ELF_SHA256 = "57cb48a067925808edde7d3710e0082411aee35973fc6ededebc21303db27ec2"
+PROPERTIES_DEX_SHA256 = "c8c14a1167efd7e1fb470bb6ed60bdddce55bf839f875a7d8c9c0b763400cccf"
+PROPERTIES_ELF_SHA256 = "0dd406db29e7f38f678750656dbed826b3c4098f70c8ce4470a8eda8318ed0e9"
 
 
 def build(probe):
@@ -61,12 +63,30 @@ library=$1; source=$2; output=$3; shift 3
     return output
 
 
-def capture(command, output, name, timeout=70, env=None):
+def capture(command, output, name, timeout=70, env=None, publish=None):
     stdout, stderr = output / f"{name}.stdout", output / f"{name}.stderr"
     with stdout.open("wb") as out, stderr.open("wb") as err:
         try:
-            status = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err,
-                                    timeout=timeout, env=env).returncode
+            if publish is None:
+                status = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err,
+                                        timeout=timeout, env=env).returncode
+            else:
+                deadline = time.monotonic() + timeout
+                with subprocess.Popen(command, cwd=ROOT, stdout=out, stderr=err, env=env) as child:
+                    try:
+                        while b"properties: ready-for-publication\n" not in stdout.read_bytes():
+                            if child.poll() is not None:
+                                raise RuntimeError(f"{name} exited before the publication barrier")
+                            if time.monotonic() >= deadline:
+                                raise subprocess.TimeoutExpired(command, timeout)
+                            time.sleep(0.01)
+                        # The worker enters its bounded wait immediately after this marker.
+                        time.sleep(0.05)
+                        publish()
+                        status = child.wait(timeout=max(0, deadline - time.monotonic()))
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
         except subprocess.TimeoutExpired:
             (output / f"{name}.status").write_text(f"timeout ({timeout} s)\n")
             raise
@@ -86,6 +106,8 @@ def verify(run, environment, case):
         "binder": ["binder: activity=present ping=ok absent=not-found"],
         "properties": ["properties: sdk=35 callback=matched absent=not-found wait=timed-out"],
     }
+    expected["publication"] = [*expected["properties"], "properties: ready-for-publication",
+                               "properties: publication=observed property-serial=changed global-serial=changed"]
     status = int(case == "missing-class")
     assert run.returncode == status, (environment, case, run.returncode, status)
     assert lines == expected[case], (environment, case, lines)
@@ -105,10 +127,27 @@ def verify(run, environment, case):
 def run_host(driver, args, logs, case, extra):
     trace = [] if args.trace_aether else ["--no-trace"]
     env = os.environ.copy()
+    publish = None
     if args.android_snapshot:
         env["AETHER_TEST_ANDROID_SNAPSHOT"] = str(args.android_snapshot.resolve())
+    if case == "publication":
+        snapshot = logs / "session"
+        shutil.copytree(args.android_snapshot, snapshot)
+        env["AETHER_TEST_ANDROID_SNAPSHOT"] = str(snapshot)
+        areas = [Path("dev/__properties__") / name for name in
+                 ("properties_serial", "u:object_r:debug_prop:s0")]
+        initial = [(args.android_snapshot / path).read_bytes() for path in areas]
+
+        def publish():
+            result = capture([driver, "publish-property", snapshot], logs, "aether-publisher", timeout=5)
+            assert result.returncode == 0, result
+            assert result.stdout.strip() == "property-waiter-woken=true global-waiter-woken=true", result
+            for path, before in zip(areas, initial):
+                assert (args.android_snapshot / path).read_bytes() == before, path
+                assert (snapshot / path).read_bytes() != before, path
+
     return capture([driver, "linux-launch", "dex-high-heap", *trace, args.probe, *extra],
-                   logs, f"aether-{case}", timeout=args.host_timeout, env=env)
+                   logs, f"aether-{case}", timeout=args.host_timeout, env=env, publish=publish)
 
 
 def main():
@@ -120,32 +159,40 @@ def main():
                         help="record Binder setup and transactions with reference strace")
     parser.add_argument("--host-timeout", type=int, default=70)
     parser.add_argument("--host-only", action="store_true",
-                        help="replay the staged Binder artifacts without using ADB")
+                        help="replay staged Binder or properties artifacts without using ADB")
     parser.add_argument("--android-snapshot", type=Path,
                         help="use a separately staged Android resource snapshot on the host")
+    parser.add_argument("--publication", action="store_true", help="run the dynamic properties comparison")
     args = parser.parse_args()
     if args.host_timeout < 1:
         parser.error("--host-timeout must be positive")
-    if args.host_only and args.probe != "binder":
-        parser.error("--host-only requires the binder probe")
+    if args.host_only and args.probe not in ("binder", "properties"):
+        parser.error("--host-only requires the binder or properties probe")
     if args.trace_android and (args.host_only or args.probe != "binder"):
         parser.error("--trace-android requires a Binder comparison with the reference")
     if args.probe == "properties" and not args.android_snapshot:
         parser.error("the properties probe requires --android-snapshot")
+    if args.publication and args.probe != "properties":
+        parser.error("--publication requires the properties probe")
     logs = args.logs.resolve()
     logs.mkdir(parents=True, exist_ok=False)
     if args.host_only:
-        fixture = OUT / "binder"
+        fixture = OUT / args.probe
         dex = fixture / "classes.dex"
-        library = fixture / "files" / GUEST.lstrip("/") / NATIVE["binder"][1]
-        for path, expected in ((dex, BINDER_DEX_SHA256), (library, BINDER_ELF_SHA256)):
+        library = fixture / "files" / GUEST.lstrip("/") / NATIVE[args.probe][1]
+        dex_hash, elf_hash = ((BINDER_DEX_SHA256, BINDER_ELF_SHA256) if args.probe == "binder"
+                              else (PROPERTIES_DEX_SHA256, PROPERTIES_ELF_SHA256))
+        for path, expected in ((dex, dex_hash), (library, elf_hash)):
             if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-                parser.error(f"missing or changed staged Binder artifact: {path}")
+                parser.error(f"missing or changed staged artifact: {path}")
             print(f"{expected} {path.name}", flush=True)
-        verify(run_host(ART["driver"](), args, logs, "binder", []), "aether", "binder")
+        case = "publication" if args.publication else args.probe
+        extra = [case] if args.publication else []
+        verify(run_host(ART["driver"](), args, logs, case, extra), "aether", case)
         return
     fixture = build(args.probe)
-    cases = ("linkage", "missing-class") if args.probe == "resolution" else (args.probe,)
+    cases = (("linkage", "missing-class") if args.probe == "resolution"
+             else ("publication",) if args.publication else (args.probe,))
     dex = f"{GUEST}/" + {"resolution": "m03-resolution.dex", "jni": "m04-jni.dex",
                         "binder": "m05-binder.dex", "properties": "m05-properties.dex"}[args.probe]
     subprocess.run([HERE / "reference.sh", "check"], check=True, timeout=30)
@@ -217,12 +264,24 @@ def main():
                    "trace=openat,faccessat,fstat,close,mmap,ioctl,futex,clone,prctl", *command]
     driver = ART["driver"]()
     for case in cases:
-        extra = [case] if args.probe == "resolution" else []
-        android = capture([*device.adb, "shell",
-                           f"cd {GUEST} && ANDROID_ROOT={art_root} "
-                           f"LD_LIBRARY_PATH={variant}/lib64:/apex/com.android.i18n/lib64 "
-                           f"timeout -k 2 60 {shlex.join(command + extra)}"],
-                          logs, f"android-{case}")
+        extra = [case] if args.probe == "resolution" or case == "publication" else []
+        publish = None
+        if case == "publication":
+            device.shell("setprop debug.aether.publication before")
+
+            def publish():
+                subprocess.run([*device.adb, "shell", "setprop debug.aether.publication after"],
+                               check=True, timeout=4)
+
+        try:
+            android = capture([*device.adb, "shell",
+                               f"cd {GUEST} && ANDROID_ROOT={art_root} "
+                               f"LD_LIBRARY_PATH={variant}/lib64:/apex/com.android.i18n/lib64 "
+                               f"timeout -k 2 60 {shlex.join(command + extra)}"],
+                              logs, f"android-{case}", publish=publish)
+        finally:
+            if case == "publication":
+                device.shell("setprop debug.aether.publication ''")
         verify(android, "android-ss", case)
         verify(run_host(driver, args, logs, case, extra), "aether", case)
 

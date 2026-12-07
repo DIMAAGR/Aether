@@ -57,7 +57,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ("dex-high-heap", [case]) if case == "binder" => {
             ("/data/local/tmp/aether-diff/m05-binder.dex", "BinderProbe")
         }
-        ("dex-high-heap", [case]) if case == "properties" => (
+        ("dex-high-heap", [case, ..]) if case == "properties" => (
             "/data/local/tmp/aether-diff/m05-properties.dex",
             "PropertiesProbe",
         ),
@@ -105,6 +105,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [case] if case == "jni" && class == "JniProbe" => {}
             [case] if case == "binder" && class == "BinderProbe" => {}
             [case] if case == "properties" && class == "PropertiesProbe" => {}
+            [case, mode]
+                if class == "PropertiesProbe" && case == "properties" && mode == "publication" =>
+            {
+                art_argv.push("publication");
+            }
             [argument] if argument == "throw" => art_argv.push("throw"),
             [argument]
                 if high_heap
@@ -325,6 +330,43 @@ pub(super) fn child(args: &[String]) -> ExitCode {
         Err(error) => {
             eprintln!("erro: entrada M03: {error}");
             ExitCode::from(4)
+        }
+    }
+}
+
+pub(super) fn publish_property(args: &[String]) -> ExitCode {
+    let [directory] = args else {
+        return ExitCode::from(2);
+    };
+    let result = (|| -> std::io::Result<(bool, bool)> {
+        let areas = std::path::Path::new(directory).join("dev/__properties__");
+        let open = |name| {
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(areas.join(name))
+        };
+        let context = open("u:object_r:debug_prop:s0")?;
+        let serial = open("properties_serial")?;
+        // SAFETY: the harness created a fresh copy for this session under its
+        // own output directory. The guest only has the read-only exports.
+        let mut property = unsafe {
+            aether::android::properties::SessionProperty::open(
+                context,
+                serial,
+                "debug.aether.publication",
+            )?
+        };
+        property.update("after")
+    })();
+    match result {
+        Ok((property, global)) => {
+            println!("property-waiter-woken={property} global-waiter-woken={global}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("property publication: {error}");
+            ExitCode::FAILURE
         }
     }
 }
