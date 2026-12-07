@@ -3,8 +3,8 @@ use super::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
-    ACCEPT_FDS, ContextError, ContextNode, Domain, LooperCommand, MAX_PARCEL, ONE_WAY, OpenFile,
-    Parcel, VERSION,
+    ACCEPT_FDS, ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_PARCEL, ONE_WAY,
+    OpenFile, Parcel, VERSION,
 };
 use std::sync::Mutex;
 
@@ -19,8 +19,13 @@ const BC_INCREFS: u32 = 0x4004_6304;
 const BC_ACQUIRE: u32 = 0x4004_6305;
 const BC_RELEASE: u32 = 0x4004_6306;
 const BC_DECREFS: u32 = 0x4004_6307;
+const BC_REQUEST_DEATH_NOTIFICATION: u32 = 0x400c_630e;
+const BC_CLEAR_DEATH_NOTIFICATION: u32 = 0x400c_630f;
+const BC_DEAD_BINDER_DONE: u32 = 0x4008_6310;
 const BR_NOOP: u32 = 0x720c;
 const BR_DEAD_REPLY: u32 = 0x7205;
+const BR_DEAD_BINDER: u32 = 0x8008_720f;
+const BR_CLEAR_DEATH_NOTIFICATION_DONE: u32 = 0x8008_7210;
 const BR_TRANSACTION_COMPLETE: u32 = 0x7206;
 const BR_TRANSACTION: u32 = 0x8040_7202;
 const BR_TRANSACTION_SEC_CTX: u32 = 0x8048_7202;
@@ -290,6 +295,36 @@ fn write_read(
                 }
                 4
             }
+            BC_REQUEST_DEATH_NOTIFICATION | BC_CLEAR_DEATH_NOTIFICATION | BC_DEAD_BINDER_DONE => {
+                let Some(domain) = domain else {
+                    return Err(Pending(
+                        "notificação de morte exige domínio Binder admitido",
+                    ));
+                };
+                let mut data = [0; 12];
+                let has_handle = command != BC_DEAD_BINDER_DONE;
+                let payload = if has_handle { 12 } else { 8 };
+                if size - consumed < 4 + payload as u64 || !read_bytes(next, &mut data[..payload])?
+                {
+                    status = -EFAULT;
+                    break;
+                }
+                let handle = has_handle.then(|| u32::from_le_bytes(data[..4].try_into().unwrap()));
+                let cookie = u64::from_le_bytes(data[payload - 8..payload].try_into().unwrap());
+                if let Err(error) = domain.death_notification(
+                    command == BC_REQUEST_DEATH_NOTIFICATION,
+                    handle,
+                    cookie,
+                ) {
+                    status = match error.kind() {
+                        std::io::ErrorKind::InvalidInput => -EINVAL,
+                        std::io::ErrorKind::WouldBlock => -11,
+                        _ => -EIO,
+                    };
+                    break;
+                }
+                payload as u64
+            }
             _ => return Err(Pending("comando de transação Binder fora do recorte")),
         };
         consumed += 4 + payload;
@@ -412,63 +447,73 @@ fn receive_parcel(
                 return Ok(Err(-EBUSY));
             }
         }
-        let parcel = loop {
+        let delivery = loop {
             match domain.receive_parcel() {
                 Ok(Some(parcel)) => break parcel,
                 Ok(None) => {}
                 Err(_) => return Ok(Err(-EIO)),
             }
         };
-        if parcel.dead {
-            output.extend_from_slice(&BR_DEAD_REPLY.to_le_bytes());
-        } else {
-            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-            let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
-            let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
-            if !space.binder_receiver_at(receiver.base, &receiver.file) {
-                return Ok(Err(-EFAULT));
+        match delivery {
+            Delivery::DeadReply => output.extend_from_slice(&BR_DEAD_REPLY.to_le_bytes()),
+            Delivery::Death(cookie) | Delivery::DeathCleared(cookie) => {
+                let command = if matches!(delivery, Delivery::Death(_)) {
+                    BR_DEAD_BINDER
+                } else {
+                    BR_CLEAR_DEATH_NOTIFICATION_DONE
+                };
+                output.extend_from_slice(&command.to_le_bytes());
+                output.extend_from_slice(&cookie.to_le_bytes());
             }
-            let payload_len = parcel.parcel.bytes.len();
-            let mut payload = parcel.parcel.bytes;
-            let offsets_at = if let Some(offset) = parcel.parcel.object {
-                let offset_at = payload_len.next_multiple_of(8);
-                payload.resize(offset_at, 0);
-                payload.extend_from_slice(&offset.to_le_bytes());
-                offset_at
-            } else {
-                0
-            };
-            let context_at = payload.len();
-            payload.extend_from_slice(&parcel.security_context);
-            receiver
-                .publish(&payload)
-                .map_err(|_| Pending("publicação do parcel indisponível"))?;
-            let command = if parcel.reply {
-                BR_REPLY
-            } else if parcel.security_context.is_empty() {
-                BR_TRANSACTION
-            } else {
-                BR_TRANSACTION_SEC_CTX
-            };
-            output.extend_from_slice(&command.to_le_bytes());
-            output.extend_from_slice(&parcel.binder.to_le_bytes());
-            output.extend_from_slice(&parcel.cookie.to_le_bytes());
-            output.extend_from_slice(&parcel.code.to_le_bytes());
-            output.extend_from_slice(&parcel.flags.to_le_bytes());
-            output.extend_from_slice(&parcel.pid.to_le_bytes());
-            output.extend_from_slice(&parcel.uid.to_le_bytes());
-            output.extend_from_slice(&(payload_len as u64).to_le_bytes());
-            let offset_size = if offsets_at == 0 { 0u64 } else { 8 };
-            output.extend_from_slice(&offset_size.to_le_bytes());
-            output.extend_from_slice(&(receiver.base as u64).to_le_bytes());
-            let offsets_ptr = if offsets_at == 0 {
-                0
-            } else {
-                (receiver.base + offsets_at) as u64
-            };
-            output.extend_from_slice(&offsets_ptr.to_le_bytes());
-            if command == BR_TRANSACTION_SEC_CTX {
-                output.extend_from_slice(&((receiver.base + context_at) as u64).to_le_bytes());
+            Delivery::Parcel(parcel) => {
+                let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+                let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
+                let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
+                if !space.binder_receiver_at(receiver.base, &receiver.file) {
+                    return Ok(Err(-EFAULT));
+                }
+                let payload_len = parcel.parcel.bytes.len();
+                let mut payload = parcel.parcel.bytes;
+                let offsets_at = if let Some(offset) = parcel.parcel.object {
+                    let offset_at = payload_len.next_multiple_of(8);
+                    payload.resize(offset_at, 0);
+                    payload.extend_from_slice(&offset.to_le_bytes());
+                    offset_at
+                } else {
+                    0
+                };
+                let context_at = payload.len();
+                payload.extend_from_slice(&parcel.security_context);
+                receiver
+                    .publish(&payload)
+                    .map_err(|_| Pending("publicação do parcel indisponível"))?;
+                let command = if parcel.reply {
+                    BR_REPLY
+                } else if parcel.security_context.is_empty() {
+                    BR_TRANSACTION
+                } else {
+                    BR_TRANSACTION_SEC_CTX
+                };
+                output.extend_from_slice(&command.to_le_bytes());
+                output.extend_from_slice(&parcel.binder.to_le_bytes());
+                output.extend_from_slice(&parcel.cookie.to_le_bytes());
+                output.extend_from_slice(&parcel.code.to_le_bytes());
+                output.extend_from_slice(&parcel.flags.to_le_bytes());
+                output.extend_from_slice(&parcel.pid.to_le_bytes());
+                output.extend_from_slice(&parcel.uid.to_le_bytes());
+                output.extend_from_slice(&(payload_len as u64).to_le_bytes());
+                let offset_size = if offsets_at == 0 { 0u64 } else { 8 };
+                output.extend_from_slice(&offset_size.to_le_bytes());
+                output.extend_from_slice(&(receiver.base as u64).to_le_bytes());
+                let offsets_ptr = if offsets_at == 0 {
+                    0
+                } else {
+                    (receiver.base + offsets_at) as u64
+                };
+                output.extend_from_slice(&offsets_ptr.to_le_bytes());
+                if command == BR_TRANSACTION_SEC_CTX {
+                    output.extend_from_slice(&((receiver.base + context_at) as u64).to_le_bytes());
+                }
             }
         }
     }

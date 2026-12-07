@@ -270,6 +270,49 @@ def callback(driver, logs):
     print("binder domain: callback reached the original caller before its outer reply")
 
 
+def registered_service(driver, logs, abrupt):
+    logs.mkdir(parents=True)
+    with ExitStack() as stack:
+        roles = ("servicemanager", "system_server", "shell", "shell", "shell")
+        broker, peers, notify = domain(driver, roles, logs, stack, manager_notify=True)
+        owner, server, denied, client, observer = peers
+        fd = owner.fileno()
+        args = [driver, "linux-launch", "binder-service-manager", "remote", str(fd), str(notify.fileno())]
+        manager = stack.enter_context(process(args, [fd, notify.fileno()], logs, "manager"))
+        owner.close()
+        notify.close()
+        await_line(manager, logs / "manager.stderr", "linux: nr=203 retorno=0xfffffffffffffffe")
+
+        def launch(endpoint, role, stage):
+            args, fds = command(driver, endpoint, role, f"service-{stage}")
+            guest = stack.enter_context(process(args, fds, logs, stage))
+            endpoint.close()
+            return guest
+
+        rejection = launch(denied, "shell", "denied")
+        check_status(rejection, 0, "unauthorized registration")
+        assert "manager rejected addService" in (logs / "denied.stdout").read_text()
+        service = launch(server, "system_server", "owner")
+        await_line(service, logs / "owner.stdout", "manager registered independent service")
+        requester = launch(client, "shell", "client")
+        await_line(requester, logs / "client.stdout", "registered service reply=42")
+        if abrupt:
+            service.kill()
+        else:
+            service.stdin.write(b"x")
+            service.stdin.flush()
+        check_status(service, -9 if abrupt else 0, "registered service")
+        check_status(requester, 0, "death subscriber")
+        assert "death cookie and clear acknowledgement verified" in (logs / "client.stdout").read_text()
+        absence = launch(observer, "shell", "absent")
+        check_status(absence, 0, "post-death discovery")
+        assert "manager removed the dead service" in (logs / "absent.stdout").read_text()
+        manager.kill()
+        check_status(manager, -9, "original Service Manager")
+        check_status(broker, 0, "context authority")
+    print(f"binder manager: authorized registration, dispatch, and {'abrupt' if abrupt else 'normal'} service death verified")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--logs", required=True, type=Path)
@@ -280,6 +323,7 @@ def main():
     modes.add_argument("--transfer", action="store_true")
     modes.add_argument("--oneway", action="store_true")
     modes.add_argument("--callback", action="store_true")
+    modes.add_argument("--registered-service", action="store_true")
     args = parser.parse_args()
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
@@ -297,6 +341,10 @@ def main():
         callback(driver, args.logs)
         return
     LOCAL["prepare_status"]()
+    if args.registered_service:
+        registered_service(driver, args.logs / "normal", False)
+        registered_service(driver, args.logs / "abrupt", True)
+        return
     if args.manager_ping or args.manager_lookup:
         manager_probe(driver, args.logs, args.manager_lookup)
         return

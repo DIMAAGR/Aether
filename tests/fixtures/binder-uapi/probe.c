@@ -388,6 +388,97 @@ static int send_int(int fd, uint32_t command, uint32_t handle, uint32_t code, ui
     return binder_write(fd, command, &message, sizeof(message));
 }
 
+static int add_service(int fd, const void *arena, size_t size, struct flat_binder_object object, int deny) {
+    unsigned char request[160] = {0};
+    const uint32_t header[] = {0x80000000, UINT32_MAX, 0x53595354};
+    memcpy(request, header, sizeof(header));
+    size_t length = sizeof(header);
+    length += encode_utf16(request + length, "android.os.IServiceManager");
+    length += encode_utf16(request + length, "activity");
+    binder_size_t offset = length;
+    memcpy(request + length, &object, sizeof(object));
+    length += sizeof(object);
+    const uint32_t fields[] = {12, 0, 8}; // SYSTEM stability, allowIsolated=false, priority default.
+    memcpy(request + length, fields, sizeof(fields));
+    length += sizeof(fields);
+    struct binder_transaction_data transaction = {
+        .code = 3, .flags = TF_ACCEPT_FDS, .data_size = length, .offsets_size = sizeof(offset),
+        .data.ptr.buffer = (binder_uintptr_t)request, .data.ptr.offsets = (binder_uintptr_t)&offset,
+    };
+    struct binder_transaction_data reply;
+    uintptr_t start = (uintptr_t)arena;
+    int32_t status;
+    if (binder_write(fd, BC_TRANSACTION, &transaction, sizeof(transaction)) != 0 ||
+        binder_read(fd, BR_REPLY, &reply) != 0 || reply.data_size < sizeof(status) ||
+        reply.data_size > size || reply.data.ptr.buffer < start ||
+        reply.data.ptr.buffer - start > size - reply.data_size) return -1;
+    memcpy(&status, (const void *)reply.data.ptr.buffer, sizeof(status));
+    if (status != (deny ? -1 : 0)) {
+        fprintf(stderr, "addService status=%d\n", status);
+        return -1;
+    }
+    return binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t));
+}
+
+static int registered_service(const char *mode) {
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 91;
+    void *arena = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (arena == MAP_FAILED) return 92;
+    struct binder_transaction_data incoming;
+    uint32_t value;
+    char gate;
+    if (strcmp(mode, "service-client") == 0) {
+        uint32_t handle;
+        if (lookup_service(fd, (uintptr_t)arena, size, "activity", 1, &handle) != 0) return 93;
+        struct binder_handle_cookie watch = {.handle = handle, .cookie = 0xabc01234};
+        if (binder_write(fd, BC_REQUEST_DEATH_NOTIFICATION, &watch, sizeof(watch)) != 0 ||
+            send_int(fd, BC_TRANSACTION, handle, 93, 21) != 0 ||
+            binder_read(fd, BR_REPLY, &incoming) != 0 ||
+            read_int_and_free(fd, &incoming, arena, size, &value) != 0 || value != 42) return 94;
+        puts("binder-uapi: registered service reply=42");
+        fflush(stdout);
+        for (unsigned int attempt = 0; attempt < 2; ++attempt) {
+            uint8_t packet[256];
+            struct binder_write_read bwr = {.read_size = sizeof(packet), .read_buffer = (binder_uintptr_t)packet};
+            if (ioctl(fd, BINDER_WRITE_READ, &bwr) != 0 || bwr.read_consumed != 16) return 95;
+            uint32_t command;
+            binder_uintptr_t cookie;
+            memcpy(&command, packet + 4, sizeof(command));
+            memcpy(&cookie, packet + 8, sizeof(cookie));
+            if (cookie != watch.cookie) return 96;
+            if (attempt == 0) {
+                if (command != BR_DEAD_BINDER ||
+                    binder_write(fd, BC_CLEAR_DEATH_NOTIFICATION, &watch, sizeof(watch)) != 0 ||
+                    binder_write(fd, BC_DEAD_BINDER_DONE, &cookie, sizeof(cookie)) != 0) return 97;
+            } else if (command != BR_CLEAR_DEATH_NOTIFICATION_DONE) return 98;
+        }
+        if (binder_write(fd, BC_RELEASE, &handle, sizeof(handle)) != 0) return 99;
+        puts("binder-uapi: death cookie and clear acknowledgement verified");
+    } else if (strcmp(mode, "service-absent") == 0) {
+        uint32_t ignored;
+        if (lookup_service(fd, (uintptr_t)arena, size, "activity", 0, &ignored) != 0) return 100;
+        puts("binder-uapi: manager removed the dead service");
+    } else {
+        struct flat_binder_object object = {
+            .hdr.type = BINDER_TYPE_BINDER, .binder = (binder_uintptr_t)&fd,
+            .cookie = (binder_uintptr_t)&arena,
+        };
+        int deny = strcmp(mode, "service-denied") == 0;
+        if (add_service(fd, arena, size, object, deny) != 0) return 101;
+        puts(deny ? "binder-uapi: manager rejected addService" : "binder-uapi: manager registered independent service");
+        fflush(stdout);
+        if (!deny && (binder_read(fd, BR_TRANSACTION, &incoming) != 0 || incoming.code != 93 ||
+            incoming.target.ptr != object.binder || incoming.cookie != object.cookie ||
+            incoming.sender_euid != 2000 || incoming.sender_pid <= 0 ||
+            read_int_and_free(fd, &incoming, arena, size, &value) != 0 ||
+            send_int(fd, BC_REPLY, 0, 0, value * 2) != 0 ||
+            read(STDIN_FILENO, &gate, 1) != 1)) return 102;
+    }
+    return munmap(arena, size) != 0 || close(fd) != 0 ? 103 : 0;
+}
+
 static int callback_fixture(int server) {
     int fd = check_open();
     size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
@@ -487,6 +578,7 @@ static int transfer_fixture(const char *mode) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strncmp(argv[1], "service-", 8) == 0) return registered_service(argv[1]);
     if (argc == 2 && strcmp(argv[1], "callback-server") == 0) return callback_fixture(1);
     if (argc == 2 && strcmp(argv[1], "callback-client") == 0) return callback_fixture(0);
     if (argc == 2 && strcmp(argv[1], "oneway-server") == 0) return oneway_fixture(1);

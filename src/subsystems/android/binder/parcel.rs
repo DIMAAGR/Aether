@@ -1,4 +1,4 @@
-//! Payloads da primeira transação síncrona, sem objetos ou FDs no parcel.
+//! Parcels, referências e filas de entrega do domínio Binder experimental.
 
 use super::{ContextNode, FixturePrincipal};
 use crate::platforms::fd_events::{read_marker, write_marker};
@@ -14,6 +14,7 @@ pub(crate) const MAX_PARCEL: usize = 1024;
 const TYPE_BINDER: u32 = 0x73622a85;
 const TYPE_HANDLE: u32 = 0x73682a85;
 const MAX_OBJECTS: usize = 1024;
+const MAX_DEATH_SUBSCRIPTIONS: usize = 32;
 
 pub(crate) struct Parcel {
     pub bytes: Vec<u8>,
@@ -24,6 +25,70 @@ pub(crate) struct Parcel {
 pub(super) struct Object {
     pub owner: Weak<Endpoint>,
     pub node: ContextNode,
+    death: Mutex<ObjectDeath>,
+}
+
+#[derive(Default)]
+struct ObjectDeath {
+    dead: bool,
+    subscriptions: Vec<Weak<DeathSubscription>>,
+}
+
+#[derive(Clone, Copy)]
+enum DeathState {
+    Watching,
+    Delivered { clearing: bool },
+    Acknowledged,
+    Cleared,
+}
+
+struct DeathSubscription {
+    subscriber: Weak<Endpoint>,
+    handle: u32,
+    cookie: u64,
+    state: Mutex<DeathState>,
+}
+
+impl DeathSubscription {
+    fn deliver(&self) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let DeathState::Watching = *state
+            && let Some(subscriber) = self.subscriber.upgrade()
+        {
+            subscriber.post(Message::Death(self.cookie))?;
+            *state = DeathState::Delivered { clearing: false };
+        }
+        Ok(())
+    }
+}
+
+impl Object {
+    fn watch(&self, subscription: &Arc<DeathSubscription>) -> io::Result<()> {
+        let mut death = self.death.lock().unwrap_or_else(|e| e.into_inner());
+        if death.dead {
+            return subscription.deliver();
+        }
+        death
+            .subscriptions
+            .retain(|watch| watch.strong_count() != 0);
+        if death.subscriptions.len() >= MAX_OBJECTS {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        death.subscriptions.push(Arc::downgrade(subscription));
+        Ok(())
+    }
+
+    fn mark_dead(&self) {
+        let mut death = self.death.lock().unwrap_or_else(|e| e.into_inner());
+        death.dead = true;
+        for watch in death
+            .subscriptions
+            .drain(..)
+            .filter_map(|watch| watch.upgrade())
+        {
+            let _ = watch.deliver();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -31,6 +96,7 @@ struct Objects {
     exported: BTreeMap<u64, Arc<Object>>,
     imported: BTreeMap<u32, Reference>,
     last_handle: u32,
+    subscriptions: BTreeMap<u64, Arc<DeathSubscription>>,
 }
 
 struct Reference {
@@ -110,6 +176,8 @@ pub(super) enum Message {
         parcel: Parcel,
     },
     Dead(Arc<Endpoint>),
+    Death(u64),
+    DeathCleared(u64),
 }
 
 struct Inbox {
@@ -163,6 +231,7 @@ impl Endpoint {
         let object = Arc::new(Object {
             owner: Arc::downgrade(self),
             node,
+            death: Mutex::default(),
         });
         objects.exported.insert(node.binder, Arc::clone(&object));
         Ok(object)
@@ -243,6 +312,78 @@ impl Endpoint {
         })
     }
 
+    pub(super) fn watch_death(self: &Arc<Self>, handle: u32, cookie: u64) -> io::Result<()> {
+        let object = self.object(handle)?;
+        let subscription = Arc::new(DeathSubscription {
+            subscriber: Arc::downgrade(self),
+            handle,
+            cookie,
+            state: Mutex::new(DeathState::Watching),
+        });
+        {
+            let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+            if objects.subscriptions.len() >= MAX_DEATH_SUBSCRIPTIONS {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            if objects.subscriptions.contains_key(&cookie) {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            objects.subscriptions.insert(cookie, subscription.clone());
+        }
+        if let Err(error) = object.watch(&subscription) {
+            self.forget_watch(cookie);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(super) fn update_watch(&self, handle: Option<u32>, cookie: u64) -> io::Result<()> {
+        let subscription = self
+            .objects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .subscriptions
+            .get(&cookie)
+            .cloned()
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        if handle.is_some_and(|handle| handle != subscription.handle) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut state = subscription.state.lock().unwrap_or_else(|e| e.into_inner());
+        *state = match (handle, *state) {
+            (Some(_), DeathState::Delivered { clearing: false }) => {
+                DeathState::Delivered { clearing: true }
+            }
+            (None, DeathState::Delivered { clearing: false }) => DeathState::Acknowledged,
+            (None, DeathState::Delivered { clearing: true })
+            | (Some(_), DeathState::Watching | DeathState::Acknowledged) => {
+                self.post(Message::DeathCleared(cookie))?;
+                DeathState::Cleared
+            }
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        };
+        Ok(())
+    }
+
+    pub(super) fn forget_watch(&self, cookie: u64) {
+        self.objects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .subscriptions
+            .remove(&cookie);
+    }
+
+    pub(super) fn revoke_exports(&self) {
+        let exported = {
+            let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+            objects.subscriptions.clear();
+            std::mem::take(&mut objects.exported)
+        };
+        for object in exported.values() {
+            object.mark_dead();
+        }
+    }
+
     fn update(
         &self,
         handle: u32,
@@ -266,7 +407,14 @@ impl Endpoint {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         let ordinary = matches!(&message, Message::Call(call) if !call.reentrant);
-        if inbox.messages.len() >= if ordinary { 8 } else { 24 } {
+        let queued = inbox
+            .messages
+            .iter()
+            .filter(|item| !matches!(item, Message::Death(_) | Message::DeathCleared(_)))
+            .count();
+        if !matches!(message, Message::Death(_) | Message::DeathCleared(_))
+            && queued >= if ordinary { 8 } else { 24 }
+        {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         if inbox.messages.is_empty()
@@ -327,9 +475,15 @@ pub(crate) struct ReceivedParcel {
     pub pid: u32,
     pub uid: u32,
     pub reply: bool,
-    pub dead: bool,
     pub parcel: Parcel,
     pub security_context: Vec<u8>,
+}
+
+pub(crate) enum Delivery {
+    Parcel(ReceivedParcel),
+    DeadReply,
+    Death(u64),
+    DeathCleared(u64),
 }
 
 pub(super) fn read_payload(mut stream: impl Read) -> io::Result<Vec<u8>> {

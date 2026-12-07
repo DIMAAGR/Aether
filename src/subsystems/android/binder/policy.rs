@@ -12,6 +12,7 @@ use std::{
 pub enum FixturePrincipal {
     Shell,
     ServiceManager,
+    SystemServer,
 }
 
 impl FixturePrincipal {
@@ -19,13 +20,14 @@ impl FixturePrincipal {
         match self {
             Self::Shell => "u:r:shell:s0",
             Self::ServiceManager => "u:r:servicemanager:s0",
+            Self::SystemServer => "u:r:system_server:s0",
         }
     }
 
     pub(super) fn uid(self) -> u32 {
         match self {
             Self::Shell => 2000,
-            Self::ServiceManager => 1000,
+            Self::ServiceManager | Self::SystemServer => 1000,
         }
     }
 }

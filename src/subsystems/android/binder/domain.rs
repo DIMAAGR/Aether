@@ -2,7 +2,7 @@
 
 use super::{
     context_transport::RemoteContext,
-    parcel::{Endpoint, Incoming, Message, Parcel, ReceivedParcel},
+    parcel::{Delivery, Endpoint, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
 };
 use std::{
@@ -162,7 +162,19 @@ impl Domain {
         remote.change_reference(handle, operation)
     }
 
-    pub(crate) fn receive_parcel(&self) -> std::io::Result<Option<ReceivedParcel>> {
+    pub(crate) fn death_notification(
+        &self,
+        request: bool,
+        handle: Option<u32>,
+        cookie: u64,
+    ) -> std::io::Result<()> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.death_notification(request, handle, cookie)
+    }
+
+    pub(crate) fn receive_parcel(&self) -> std::io::Result<Option<Delivery>> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
         };

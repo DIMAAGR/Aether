@@ -3,7 +3,9 @@
 use super::{
     ContextError, ContextNode, FixturePrincipal,
     domain::{Authority, Lease},
-    parcel::{self, ACCEPT_FDS, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel, ReceivedParcel},
+    parcel::{
+        self, ACCEPT_FDS, Delivery, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel, ReceivedParcel,
+    },
 };
 use std::{
     io::{self, Read, Write},
@@ -24,6 +26,7 @@ const REPLY: u8 = 6;
 const RECEIVE: u8 = 7;
 const FREE_BUFFER: u8 = 8;
 const CHANGE_REFERENCE: u8 = 9;
+const DEATH_WATCH: u8 = 10;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -106,27 +109,22 @@ impl RemoteContext {
         })
     }
 
-    pub(super) fn receive_parcel(&self) -> io::Result<Option<ReceivedParcel>> {
+    pub(super) fn receive_parcel(&self) -> io::Result<Option<Delivery>> {
         self.exchange(&[RECEIVE], |channel, kind| {
             if kind == 7 {
                 return Ok(None);
             }
             if kind == 10 {
-                return Ok(Some(ReceivedParcel {
-                    binder: 0,
-                    cookie: 0,
-                    code: 0,
-                    flags: 0,
-                    pid: 0,
-                    uid: 0,
-                    reply: false,
-                    dead: true,
-                    parcel: Parcel {
-                        bytes: Vec::new(),
-                        object: None,
-                        reference: None,
-                    },
-                    security_context: Vec::new(),
+                return Ok(Some(Delivery::DeadReply));
+            }
+            if matches!(kind, 11 | 12) {
+                let mut cookie = [0; 8];
+                channel.read_exact(&mut cookie)?;
+                let cookie = u64::from_le_bytes(cookie);
+                return Ok(Some(if kind == 11 {
+                    Delivery::Death(cookie)
+                } else {
+                    Delivery::DeathCleared(cookie)
                 }));
             }
             if !matches!(kind, 8 | 9) {
@@ -138,7 +136,7 @@ impl RemoteContext {
                 |i| u32::from_le_bytes(metadata[i..i + 4].try_into().expect("metadado Binder"));
             let long =
                 |i| u64::from_le_bytes(metadata[i..i + 8].try_into().expect("endereço Binder"));
-            Ok(Some(ReceivedParcel {
+            Ok(Some(Delivery::Parcel(ReceivedParcel {
                 binder: long(0),
                 cookie: long(8),
                 code: word(16),
@@ -146,10 +144,34 @@ impl RemoteContext {
                 uid: word(24),
                 flags: word(28),
                 reply: kind == 9,
-                dead: false,
                 parcel: parcel::read_parcel(&mut *channel)?,
                 security_context: parcel::read_payload(channel)?,
-            }))
+            })))
+        })
+    }
+
+    pub(super) fn death_notification(
+        &self,
+        request: bool,
+        handle: Option<u32>,
+        cookie: u64,
+    ) -> io::Result<()> {
+        let mut frame = [0; 14];
+        frame[0] = DEATH_WATCH;
+        frame[1] = if request {
+            1
+        } else if handle.is_some() {
+            2
+        } else {
+            3
+        };
+        frame[2..6].copy_from_slice(&handle.unwrap_or_default().to_le_bytes());
+        frame[6..].copy_from_slice(&cookie.to_le_bytes());
+        self.exchange(&frame, |_, result| match result {
+            0 => Ok(()),
+            5 => Err(io::ErrorKind::InvalidInput.into()),
+            7 => Err(io::ErrorKind::WouldBlock.into()),
+            _ => Err(io::ErrorKind::Other.into()),
         })
     }
 
@@ -377,7 +399,6 @@ fn serve(
                             pid: if one_way { 0 } else { call.reply.pid },
                             uid: call.reply.principal.uid(),
                             reply: false,
-                            dead: false,
                             parcel: call.parcel,
                             security_context: if node.flags & 0x1000 == 0 {
                                 Vec::new()
@@ -406,11 +427,19 @@ fn serve(
                             pid: 0,
                             uid: 0,
                             reply: true,
-                            dead: false,
                             parcel,
                             security_context: Vec::new(),
                         };
                         send_received(&mut channel, &record)?;
+                        continue;
+                    }
+                    Some(Message::Death(cookie)) => {
+                        send_death(&mut channel, 11, cookie)?;
+                        continue;
+                    }
+                    Some(Message::DeathCleared(cookie)) => {
+                        send_death(&mut channel, 12, cookie)?;
+                        endpoint.forget_watch(cookie);
                         continue;
                     }
                     Some(Message::Dead(_)) => {
@@ -432,6 +461,19 @@ fn serve(
                         .change_reference(handle, data[0])
                         .map_or_else(policy_error, |()| 0)
                 }
+                DEATH_WATCH => {
+                    let mut data = [0; 13];
+                    channel.read_exact(&mut data)?;
+                    let handle = u32::from_le_bytes(data[1..5].try_into().unwrap());
+                    let cookie = u64::from_le_bytes(data[5..].try_into().unwrap());
+                    match data[0] {
+                        1 => endpoint.watch_death(handle, cookie),
+                        2 => endpoint.update_watch(Some(handle), cookie),
+                        3 => endpoint.update_watch(None, cookie),
+                        _ => Err(io::ErrorKind::InvalidInput.into()),
+                    }
+                    .map_or_else(policy_error, |()| 0)
+                }
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             };
             if channel.write_all(&[code]).is_err() {
@@ -447,7 +489,15 @@ fn serve(
     authority.revoke(lease.take());
     endpoint.drop_buffer_reference(received_reference.take());
     notify_dead(&endpoint, true, transactions.drain(..));
+    endpoint.revoke_exports();
     result
+}
+
+fn send_death(channel: &mut UnixStream, status: u8, cookie: u64) -> io::Result<()> {
+    let mut frame = [0; 9];
+    frame[0] = status;
+    frame[1..].copy_from_slice(&cookie.to_le_bytes());
+    channel.write_all(&frame)
 }
 
 fn send_received(channel: &mut UnixStream, parcel: &ReceivedParcel) -> io::Result<()> {
@@ -489,7 +539,7 @@ fn eligible_transaction(
 ) -> bool {
     use std::sync::Arc;
     match (current, message) {
-        (None, Message::Call(_)) => true,
+        (None, Message::Call(_) | Message::Death(_) | Message::DeathCleared(_)) => true,
         (Some(TransactionFrame::Outbound(target)), Message::Call(call)) => {
             depth < MAX_CHAIN_DEPTH && call.reentrant && Arc::ptr_eq(target, &call.reply)
         }
@@ -521,6 +571,7 @@ fn notify_dead(
             }
             Message::Reply { parcel, .. } => endpoint.drop_buffer_reference(parcel.reference),
             Message::Dead(_) => {}
+            Message::Death(_) | Message::DeathCleared(_) => {}
         }
     }
 }

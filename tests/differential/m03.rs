@@ -39,6 +39,7 @@ fn binder_fixture_principal(
     match value {
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
         "servicemanager" => Ok(aether::linux::BinderFixturePrincipal::ServiceManager),
+        "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         _ => Err("identidade Binder não admitida".into()),
     }
 }
