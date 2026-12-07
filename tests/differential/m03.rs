@@ -15,7 +15,10 @@ const UNIX_STREAM_ENTRY: &str = "/data/local/tmp/aether-diff/unix-stream-probe";
 const BINDER_MANAGER_ENTRY: &str = "/system/bin/servicemanager";
 const BINDER_PROCESS_STATE_ENTRY: &str = "/data/local/tmp/aether-diff/binder-process-state";
 const BINDER_UAPI_ENTRY: &str = "/data/local/tmp/aether-diff/binder-uapi";
+const BINDER_PROVIDER_ENTRY: &str = "/data/local/tmp/aether-diff/binder-provider";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
+const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
+const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
     "/apex/com.android.art/javalib/core-oj.jar:",
@@ -46,11 +49,22 @@ fn binder_fixture_principal(
 
 pub(super) fn broker(args: &[String]) -> ExitCode {
     let run = || -> Result<(), Box<dyn std::error::Error>> {
-        let [policy, participants @ ..] = args else {
+        let [policy, rest @ ..] = args else {
             return Err("canal da política Binder ausente".into());
         };
         let mut descriptors = std::collections::BTreeSet::new();
         descriptors.insert(policy.parse::<i32>()?);
+        let (readiness, participants) = match rest {
+            [flag, socket, context, serial, participants @ ..] if flag == "--readiness" => {
+                for fd in [socket, context, serial] {
+                    if !descriptors.insert(fd.parse::<i32>()?) {
+                        return Err("descritor Binder repetido".into());
+                    }
+                }
+                (Some((socket, context, serial)), participants)
+            }
+            _ => (None, rest),
+        };
         let mut admitted = Vec::new();
         for participant in participants {
             let fields: Vec<_> = participant.split(':').collect();
@@ -79,10 +93,22 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                 notify,
             ));
         }
-        aether::linux::supervise_binder_context_fixture(
-            inherited_policy_stream(policy)?,
-            admitted,
-        )?;
+        let policy = inherited_policy_stream(policy)?;
+        if let Some((socket, context, serial)) = readiness {
+            // SAFETY: the supervisor creates private copies, retains their
+            // lengths and gives every worker read-only views before guest entry.
+            unsafe {
+                aether::linux::supervise_binder_readiness_fixture(
+                    policy,
+                    admitted,
+                    inherited_policy_stream(socket)?,
+                    fs::File::from(inherited_binder_fd(context)?),
+                    fs::File::from(inherited_binder_fd(serial)?),
+                )?;
+            }
+        } else {
+            aether::linux::supervise_binder_context_fixture(policy, admitted)?;
+        }
         Ok(())
     };
     if let Err(error) = run() {
@@ -108,6 +134,21 @@ fn inherited_policy_stream(
     value: &str,
 ) -> Result<std::os::unix::net::UnixStream, Box<dyn std::error::Error>> {
     Ok(inherited_binder_fd(value)?.into())
+}
+
+fn publish_binder_session_snapshot(
+    directory: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    bionic_resources::publish_snapshot_except(directory, &[READY_AREA, SERIAL_AREA])?;
+    for path in [READY_AREA, SERIAL_AREA] {
+        aether::linux::publish_readonly_file_with_owner(
+            path.as_bytes(),
+            fs::File::open(directory.join(path.trim_start_matches('/')))?,
+            0,
+            0,
+        )?;
+    }
+    Ok(())
 }
 
 fn publish_selinux_projection(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -336,7 +377,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 Some(directory) if high_heap => std::path::PathBuf::from(directory),
                 _ => artifacts.join(snapshot),
             };
-            bionic_resources::publish_snapshot(&snapshot)?;
+            if class == "BinderProbe"
+                && let Some(fd) = std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD")
+            {
+                let fd = fd.into_string().map_err(|_| "descritor Binder inválido")?;
+                publish_binder_session_snapshot(&snapshot)?;
+                aether::linux::admit_binder_remote_fixture(
+                    inherited_policy_stream(&fd)?,
+                    aether::linux::BinderFixturePrincipal::Shell,
+                )?;
+            } else {
+                bionic_resources::publish_snapshot(&snapshot)?;
+            }
             if matches!(
                 class,
                 "ResolutionProbe" | "JniProbe" | "BinderProbe" | "PropertiesProbe"
@@ -424,9 +476,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "binder-service-manager" if args.len() <= 3 => {
-            let system_snapshot = artifacts.join("art/high-heap-apex/files");
-            bionic_resources::publish_snapshot(&system_snapshot)?;
+        "binder-service-manager" if args.len() <= 4 => {
+            let session_snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES");
+            let system_snapshot = if let Some(path) = session_snapshot {
+                let path = std::path::PathBuf::from(path);
+                publish_binder_session_snapshot(&path)?;
+                path
+            } else {
+                let path = artifacts.join("art/high-heap-apex/files");
+                bionic_resources::publish_snapshot(&path)?;
+                path
+            };
             let system_fs =
                 bionic_resources::filesystem(&system_snapshot, "/system/lib64/libbase.so")?;
             let manager = artifacts.join("aet-029/uapi/service-manager");
@@ -469,6 +529,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     )?;
                     publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
                 }
+                [flag, fd, notify, property] if flag == "remote" => {
+                    aether::linux::admit_binder_service_manager_fixture(
+                        inherited_policy_stream(fd)?,
+                        Some(inherited_binder_fd(notify)?),
+                    )?;
+                    aether::linux::attach_property_service_fixture(inherited_policy_stream(
+                        property,
+                    )?)?;
+                    publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+                }
                 [] => aether::linux::admit_binder_bootstrap_fixture(),
                 _ => return Err("modo de contexto Binder inválido".into()),
             }
@@ -477,6 +547,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 manager.join("servicemanager"),
                 &[BINDER_MANAGER_ENTRY][..],
                 &[][..],
+            )
+        }
+        "binder-provider" if args.len() == 1 => {
+            let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
+                .ok_or("snapshot da sessão Binder ausente")?;
+            publish_binder_session_snapshot(&std::path::PathBuf::from(snapshot))?;
+            aether::linux::admit_binder_remote_fixture(
+                inherited_policy_stream(&args[0])?,
+                aether::linux::BinderFixturePrincipal::SystemServer,
+            )?;
+            (
+                BINDER_PROVIDER_ENTRY,
+                artifacts.join("aet-029/uapi/service-provider"),
+                &[BINDER_PROVIDER_ENTRY][..],
+                ART_ENV,
             )
         }
         "binder-process-state" if args.is_empty() => {
@@ -492,7 +577,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         "binder-context" | "binder-remote-context"
             if args.len() == 3 || (profile == "binder-remote-context" && args.len() == 4) =>
         {
-            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            if let Some(path) = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES") {
+                publish_binder_session_snapshot(&std::path::PathBuf::from(path))?;
+            } else {
+                bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            }
             let principal = binder_fixture_principal(&args[0])?;
             let stream = inherited_policy_stream(&args[1])?;
             if profile == "binder-context" {
@@ -626,6 +715,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     | "binder-rpc"
                     | "binder-process-state"
                     | "binder-service-manager"
+                    | "binder-provider"
             ) {
                 "art/upstream/linker64"
             } else {

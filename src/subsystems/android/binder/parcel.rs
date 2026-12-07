@@ -11,7 +11,10 @@ use std::{
     io::{self, Read, Write},
     os::fd::{AsFd, OwnedFd},
     os::unix::net::UnixStream,
-    sync::{Arc, Condvar, Mutex, Weak},
+    sync::{
+        Arc, Condvar, Mutex, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -210,6 +213,7 @@ pub(super) struct Endpoint {
     inbox: Mutex<Inbox>,
     changed: Condvar,
     notification: Option<[OwnedFd; 2]>,
+    looper: AtomicBool,
     objects: Mutex<Objects>,
 }
 
@@ -228,8 +232,17 @@ impl Endpoint {
             }),
             changed: Condvar::new(),
             notification,
+            looper: AtomicBool::new(false),
             objects: Mutex::new(Objects::default()),
         })
+    }
+
+    pub(super) fn mark_looper_entered(&self) {
+        self.looper.store(true, Ordering::Release);
+    }
+
+    pub(super) fn has_active_looper(&self) -> bool {
+        self.notification.is_some() && self.looper.load(Ordering::Acquire)
     }
 
     fn export(self: &Arc<Self>, node: ContextNode) -> io::Result<Arc<Object>> {

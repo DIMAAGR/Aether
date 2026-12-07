@@ -4,8 +4,10 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import os
+import hashlib
 from pathlib import Path
 import runpy
+import shutil
 import socket
 import subprocess
 from threading import Barrier
@@ -17,10 +19,10 @@ ROOT = LOCAL["ROOT"]
 
 
 @contextmanager
-def process(command, descriptors, logs, name):
+def process(command, descriptors, logs, name, env=None):
     with (logs / f"{name}.stdout").open("wb") as out, (logs / f"{name}.stderr").open("wb") as err:
         with subprocess.Popen(command, pass_fds=tuple(descriptors), cwd=ROOT, stdin=subprocess.PIPE,
-                              stdout=out, stderr=err) as child:
+                              stdout=out, stderr=err, env=env) as child:
             try:
                 yield child
             finally:
@@ -52,7 +54,7 @@ def command(driver, endpoint, role, stage):
     return [driver, "linux-launch", "binder-remote-context", role, str(fd), stage], [fd]
 
 
-def domain(driver, roles, logs, stack, manager_notify=False):
+def domain(driver, roles, logs, stack, manager_notify=False, readiness=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -64,6 +66,10 @@ def domain(driver, roles, logs, stack, manager_notify=False):
     participants = [f"{fd}:{role}" for fd, role in zip(boundaries, roles)]
     notification = None
     extra = []
+    if readiness:
+        ready_fds = [item.fileno() for item in readiness]
+        args.extend(("--readiness", *map(str, ready_fds)))
+        extra.extend(ready_fds)
     if manager_notify:
         read_fd, write_fd = os.pipe()
         notification = stack.enter_context(os.fdopen(read_fd, "rb", buffering=0))
@@ -347,6 +353,99 @@ def binder_files(driver, logs, allow_reply):
     print(f"binder files: native descriptor grant and policy checked; recipient opted in={allow_reply}")
 
 
+def exercise_readiness(driver, logs, artifacts, managed=False, provider=False):
+    logs = logs.resolve()
+    logs.mkdir(parents=True)
+    if managed:
+        fixture = ROOT / "target/differential/managed-probes/binder"
+        for name, digest in (
+            ("classes.dex", "d80e3fa99a6cce70d9908b569d5c59092a7af8e7c186252d325505c8435f5331"),
+            ("files/data/local/tmp/aether-diff/libaether_binder_probe.so",
+             "28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0"),
+        ):
+            if hashlib.sha256((fixture / name).read_bytes()).hexdigest() != digest:
+                raise RuntimeError(f"managed Binder Probe diverged: {name}")
+            print(f"{digest} {Path(name).name}")
+    snapshot = logs / "session"
+    shutil.copytree(ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+    areas = snapshot / "dev/__properties__"
+    for name, digest in (
+        ("servicemanager_prop", "c40df0c5c6230e467ca230adf4ab2954974910b1bb17b6ae6ad5adcb390d09fd"),
+        ("property_service_version_prop", "dda9b82b73d02e1203084e19060ab54350b898c3308d0e1c8afdda3aa043e66d"),
+    ):
+        data = (artifacts / name).read_bytes()
+        if len(data) != 128 * 1024 or hashlib.sha256(data).hexdigest() != digest:
+            raise RuntimeError(f"reference property area differs: {name}")
+        guest_path = f"dev/__properties__/u:object_r:{name}:s0"
+        (snapshot / guest_path).write_bytes(data)
+        if name == "property_service_version_prop":
+            with (snapshot / "manifest.txt").open("a") as manifest:
+                manifest.write(f"file /{guest_path} {digest} 0 0\n")
+    ready_area = areas / "u:object_r:servicemanager_prop:s0"
+    serial_area = areas / "properties_serial"
+    initial = serial_area.read_bytes()
+    env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
+    with ExitStack() as stack:
+        address, manager_address = socket.socketpair()
+        stack.enter_context(address)
+        stack.enter_context(manager_address)
+        roles = ("servicemanager", "shell", "shell") if managed else ("servicemanager", "shell")
+        if provider:
+            roles = (*roles, "system_server")
+        with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
+            broker, peers, notify = domain(
+                driver, roles, logs, stack, manager_notify=True,
+                readiness=(address, context, serial))
+        owner, observer, *managed_peers = peers
+        address.close()
+        deadline = time.monotonic() + 5
+        while serial_area.read_bytes() == initial:
+            if broker.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("property authority did not initialize the session")
+            time.sleep(0.025)
+        args, fds = command(driver, observer, "shell", "readiness")
+        client = stack.enter_context(process(args, fds, logs, "reader", env))
+        observer.close()
+        await_line(client, logs / "reader.stdout", "readiness initial=false unauthorized write rejected")
+        fd, poll_fd, prop_fd = owner.fileno(), notify.fileno(), manager_address.fileno()
+        args = [driver, "linux-launch", "binder-service-manager", "remote", *map(str, (fd, poll_fd, prop_fd))]
+        manager = stack.enter_context(process(args, [fd, poll_fd, prop_fd], logs, "manager", env))
+        owner.close()
+        notify.close()
+        manager_address.close()
+        await_line(client, logs / "reader.stdout", "readiness published=true and manager answered")
+        if managed_peers:
+            peer, *provider_peers = managed_peers
+            if provider_peers:
+                [provider_peer] = provider_peers
+                grant = provider_peer.fileno()
+                args = [driver, "linux-launch", "binder-provider", str(grant)]
+                service = stack.enter_context(process(args, [grant], logs, "provider", env))
+                provider_peer.close()
+                await_line(service, logs / "provider.stdout", "registered upstream Binder endpoint")
+            env = dict(env, AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
+                       AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(peer.fileno()))
+            args = [driver, "linux-launch", "dex-high-heap", "binder"]
+            probe = stack.enter_context(process(args, [peer.fileno()], logs, "managed", env))
+            peer.close()
+            status = probe.wait(timeout=12)
+            print(f"binder probe against stock Service Manager with isolated provider={provider}: exit={status}")
+            if provider:
+                check_status(probe, 0, "managed Binder Probe")
+                assert "binder: activity=present ping=ok absent=not-found" in (logs / "managed.stdout").read_text()
+                service.kill()
+                check_status(service, -9, "fixture Binder provider")
+            else:
+                check_status(probe, 1, "managed Binder Probe without activity")
+                assert "java.lang.AssertionError: Binder probe status 2" in (logs / "managed.stderr").read_text()
+        manager.kill()
+        check_status(manager, -9, "original Service Manager")
+        check_status(client, 0, "property reader")
+        check_status(broker, 0, "context authority")
+        assert "readiness withdrawn=false" in (logs / "reader.stdout").read_text()
+    print("binder readiness: Bionic observed false, true after context admission, and false after revocation")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--logs", required=True, type=Path)
@@ -359,6 +458,9 @@ def main():
     modes.add_argument("--callback", action="store_true")
     modes.add_argument("--registered-service", action="store_true")
     modes.add_argument("--files", action="store_true")
+    modes.add_argument("--readiness", type=Path, metavar="ANDROID_PROPERTY_AREAS")
+    modes.add_argument("--managed", type=Path, metavar="ANDROID_PROPERTY_AREAS")
+    modes.add_argument("--managed-with-provider", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     args = parser.parse_args()
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
@@ -380,6 +482,15 @@ def main():
         binder_files(driver, args.logs / "reject", False)
         return
     LOCAL["prepare_status"]()
+    if args.readiness:
+        exercise_readiness(driver, args.logs, args.readiness)
+        return
+    if args.managed:
+        exercise_readiness(driver, args.logs, args.managed, managed=True)
+        return
+    if args.managed_with_provider:
+        exercise_readiness(driver, args.logs, args.managed_with_provider, managed=True, provider=True)
+        return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)
         registered_service(driver, args.logs / "abrupt", True)

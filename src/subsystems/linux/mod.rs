@@ -169,6 +169,19 @@ pub fn grant_binder_fixture_file(file: std::fs::File) -> std::io::Result<i32> {
 }
 
 #[doc(hidden)]
+pub fn attach_property_service_fixture(
+    socket: std::os::unix::net::UnixStream,
+) -> std::io::Result<()> {
+    let stream = crate::platforms::unix_stream::Connected::new(socket)?;
+    let endpoint = sockets::Endpoint::property_service(stream);
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_property_endpoint(endpoint);
+    Ok(())
+}
+
+#[doc(hidden)]
 pub fn supervise_binder_context_fixture(
     policy: std::os::unix::net::UnixStream,
     participants: Vec<(
@@ -177,7 +190,29 @@ pub fn supervise_binder_context_fixture(
         Option<[std::os::fd::OwnedFd; 2]>,
     )>,
 ) -> std::io::Result<()> {
-    crate::subsystems::android::binder::supervise(policy, participants)
+    crate::subsystems::android::binder::supervise(policy, participants, None)
+}
+
+/// Runs a scoped property endpoint for the first, admitted Service Manager.
+#[doc(hidden)]
+/// # Safety
+/// The property areas are private to the fixture, retain their exact size, and
+/// are published read-only to guest workers. The supervisor is their sole writer.
+pub unsafe fn supervise_binder_readiness_fixture(
+    policy: std::os::unix::net::UnixStream,
+    participants: Vec<(
+        std::os::unix::net::UnixStream,
+        BinderFixturePrincipal,
+        Option<[std::os::fd::OwnedFd; 2]>,
+    )>,
+    endpoint: std::os::unix::net::UnixStream,
+    context: std::fs::File,
+    serial: std::fs::File,
+) -> std::io::Result<()> {
+    use crate::subsystems::android::properties::Readiness;
+    // SAFETY: the fixture supervisor owns these backings and grants only read-only views.
+    let property = unsafe { Readiness::new(context, serial)? };
+    crate::subsystems::android::binder::supervise(policy, participants, Some((endpoint, property)))
 }
 
 /// Installs the manager admission only after its policy authority answers.

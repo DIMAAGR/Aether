@@ -223,6 +223,13 @@ fn write_read(
         };
         let payload = match command {
             BC_ENTER_LOOPER | BC_EXIT_LOOPER => {
+                if command == BC_ENTER_LOOPER
+                    && let Some(domain) = domain
+                    && domain.transport_looper_entered().is_err()
+                {
+                    status = -EIO;
+                    break;
+                }
                 let operation = if command == BC_ENTER_LOOPER {
                     LooperCommand::Enter
                 } else {

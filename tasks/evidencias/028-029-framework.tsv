@@ -91,3 +91,6 @@ Registro AIDL autorizado e recusado, invocação em terceiro worker e morte obse
 M00 após registro de serviço independente e notificações de morte	run-20261207-162941.eYuFS6at	0	target/differential/correctness.json
 Transporte Binder de descritor concedido, recusas por política, ausência de opt-in e regressões do domínio	run-20261207-163502.oiCrqXzQ	0	target/differential/aet-029/files-verified.nWPX1TG8
 M00 após transferência Binder de descritor	run-20261207-163502.Fhaekvac	0	target/differential/correctness.json
+Áreas originais de prontidão e versão do protocolo de propriedades, com SHA-256 no Android e no host	run-20261207-163931.jWutU3yq	0	target/differential/aet-029/property-reference.H3CqPuhz
+Binder Probe original no Android 15 de 16 KiB, ART com SemiSpace e trace	run-20261207-165329.aBCFXQOE	0	target/differential/aet-029/binder-reference-only.3AnxAY80/managed
+Binder Probe original no Aether, controle de serviço ausente, publicação e revogação, domínios, Binder RPC e M00	run-20261207-165401.prtQTput	0	target/differential/aet-029/aet029-final.gGbkaB9j

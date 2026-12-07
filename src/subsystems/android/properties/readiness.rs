@@ -1,0 +1,77 @@
+//! Bionic property-service wire profile for the session's Service Manager.
+
+use super::SessionProperty;
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    os::unix::net::UnixStream,
+    time::Duration,
+};
+
+pub(crate) const NAME: &str = "servicemanager.ready";
+const SETPROP2: u32 = 0x0002_0001;
+const ERROR_PERMISSION_DENIED: u32 = 0x0018;
+const ERROR_INVALID_CMD: u32 = 0x001b;
+const ERROR_SET_FAILED: u32 = 0x0024;
+
+pub(crate) struct Readiness(SessionProperty);
+
+impl Readiness {
+    /// The supervisor owns private fixed-size backings and exports only read-only views.
+    pub(crate) unsafe fn new(context: File, serial: File) -> io::Result<Self> {
+        // SAFETY: the supervisor guarantees the SessionProperty backing invariants.
+        let mut property = unsafe { SessionProperty::open_existing(context, serial, NAME)? };
+        property.update("false")?;
+        Ok(Self(property))
+    }
+
+    pub(crate) fn update(&mut self, ready: bool) -> io::Result<()> {
+        self.0
+            .update(if ready { "true" } else { "false" })
+            .map(|_| ())
+    }
+}
+
+fn number(socket: &mut UnixStream) -> io::Result<u32> {
+    let mut word = [0; 4];
+    socket.read_exact(&mut word)?;
+    Ok(u32::from_le_bytes(word))
+}
+
+fn text(socket: &mut UnixStream, limit: usize) -> io::Result<Vec<u8>> {
+    let length = number(socket)? as usize;
+    if length > limit {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut bytes = vec![0; length];
+    socket.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+pub(crate) fn serve_readiness(
+    mut socket: UnixStream,
+    publish: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    let timeout = Some(Duration::from_secs(12));
+    socket.set_read_timeout(timeout)?;
+    socket.set_write_timeout(timeout)?;
+    let command = match number(&mut socket) {
+        Ok(command) => command,
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let status = if command != SETPROP2 {
+        ERROR_INVALID_CMD
+    } else if text(&mut socket, 128)? != NAME.as_bytes() || text(&mut socket, 91)? != b"true" {
+        ERROR_PERMISSION_DENIED
+    } else {
+        match publish() {
+            Ok(()) => 0,
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                ERROR_PERMISSION_DENIED
+            }
+            Err(_) => ERROR_SET_FAILED,
+        }
+    };
+    socket.write_all(&status.to_le_bytes())
+}

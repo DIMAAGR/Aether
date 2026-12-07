@@ -158,7 +158,10 @@ def main():
     parser.add_argument("--trace-android", action="store_true",
                         help="record Binder setup and transactions with reference strace")
     parser.add_argument("--host-timeout", type=int, default=70)
-    parser.add_argument("--host-only", action="store_true",
+    side = parser.add_mutually_exclusive_group()
+    side.add_argument("--android-only", action="store_true",
+                      help="verify the staged probe only on the Android reference")
+    side.add_argument("--host-only", action="store_true",
                         help="replay staged Binder or properties artifacts without using ADB")
     parser.add_argument("--android-snapshot", type=Path,
                         help="use a separately staged Android resource snapshot on the host")
@@ -283,7 +286,8 @@ def main():
             if case == "publication":
                 device.shell("setprop debug.aether.publication ''")
         verify(android, "android-ss", case)
-        verify(run_host(driver, args, logs, case, extra), "aether", case)
+        if not args.android_only:
+            verify(run_host(driver, args, logs, case, extra), "aether", case)
 
 
 if __name__ == "__main__":

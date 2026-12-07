@@ -8,3 +8,7 @@ mkdir -p "$work"
     -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1 \
     tests/fixtures/binder-uapi/probe.c -o "$work/probe"
 shasum -a 256 "$work/probe"
+"$ndk_bin/clang" --target=aarch64-linux-android35 -O2 -fPIE -pie -Wall -Wextra -Werror \
+    -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1 \
+    tests/fixtures/binder-uapi/service_provider.c -lbinder_ndk -o "$work/service-provider"
+shasum -a 256 "$work/service-provider"

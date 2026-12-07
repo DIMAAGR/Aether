@@ -152,6 +152,35 @@ impl Connected {
         }
     }
 
+    pub(crate) fn receive_property_status(&self, status: &mut [u8; 4]) -> io::Result<usize> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut received = 0;
+        while received < status.len() {
+            match self.receive(&mut status[received..], false, false) {
+                Ok(item) if item.count == 0 => break,
+                Ok(item) => received += item.count,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                    if remaining.is_zero() {
+                        return Err(io::ErrorKind::WouldBlock.into());
+                    }
+                    let mut event = libc::pollfd {
+                        fd: self.0.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
+                    // SAFETY: the poll array has one live descriptor and writable entry.
+                    if unsafe { libc::poll(&mut event, 1, remaining.as_millis().max(1) as i32) } < 0
+                    {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(received)
+    }
+
     pub(crate) fn receive(
         &self,
         bytes: &mut [u8],

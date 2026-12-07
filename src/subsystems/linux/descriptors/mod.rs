@@ -80,6 +80,7 @@ pub(super) struct Descriptors {
     binder_domain: Option<Arc<binder::Domain>>,
     binder_notification: Option<Arc<OwnedFd>>,
     binder_file: Option<Arc<File>>,
+    property_endpoint: Option<Endpoint>,
     exports: BTreeMap<Vec<u8>, FileResource>,
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -95,6 +96,7 @@ impl Descriptors {
             binder_domain: None,
             binder_notification: None,
             binder_file: None,
+            property_endpoint: None,
             exports: BTreeMap::new(),
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
@@ -197,6 +199,24 @@ impl Descriptors {
             self.opened.get(&number).map(|d| &d.content),
             Some(Content::UnconnectedUnix)
         )
+    }
+
+    pub(super) fn set_property_endpoint(&mut self, endpoint: Endpoint) {
+        self.property_endpoint = Some(endpoint);
+    }
+
+    pub(super) fn connect_property_endpoint(&mut self, number: i32) -> i64 {
+        let Some(descriptor) = self.opened.get_mut(&number) else {
+            return -9;
+        };
+        if !matches!(descriptor.content, Content::UnconnectedUnix) {
+            return -106; // EISCONN
+        }
+        let Some(connection) = self.property_endpoint.take() else {
+            return -2;
+        };
+        descriptor.content = Content::UnixStream(Arc::new(connection));
+        0
     }
 
     pub(super) fn publish_timer(

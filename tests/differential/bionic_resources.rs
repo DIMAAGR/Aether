@@ -138,6 +138,13 @@ pub(super) fn filesystem(
 }
 
 pub(super) fn publish_snapshot(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    publish_snapshot_except(directory, &[])
+}
+
+pub(super) fn publish_snapshot_except(
+    directory: &Path,
+    mutable_areas: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
     use aether::linux::{
         publish_file_alias, publish_readonly_file, publish_readonly_file_with_owner,
     };
@@ -149,6 +156,7 @@ pub(super) fn publish_snapshot(directory: &Path) -> Result<(), Box<dyn std::erro
                 name.as_bytes(),
                 fs::File::open(directory.join(name.trim_start_matches('/')))?,
             )?,
+            ["file", name, ..] if mutable_areas.contains(name) => {}
             ["file", name, digest, ownership @ ..] => {
                 let mut file = fs::File::open(directory.join(name.trim_start_matches('/')))?;
                 let mut data = Vec::new();

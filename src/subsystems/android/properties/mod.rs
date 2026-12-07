@@ -12,6 +12,9 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+mod readiness;
+pub(crate) use readiness::{Readiness, serve_readiness};
+
 const AREA_SIZE: usize = 128 * 1024;
 const HEADER_SIZE: usize = 128;
 const VALUE_CAPACITY: usize = 92;
@@ -137,6 +140,11 @@ impl SessionProperty {
         if name.starts_with("ro.") || name == "servicemanager.ready" {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        // SAFETY: the caller supplies the private and fixed-size backing described above.
+        unsafe { Self::open_existing(context, serial, name) }
+    }
+
+    unsafe fn open_existing(context: File, serial: File, name: &str) -> io::Result<Self> {
         let c = context.metadata()?;
         let s = serial.metadata()?;
         if !c.is_file()

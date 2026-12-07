@@ -5,6 +5,7 @@ use super::{
     parcel::{Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
 };
+use crate::subsystems::android::properties::Readiness;
 use std::{
     os::unix::net::UnixStream,
     sync::{
@@ -55,10 +56,11 @@ impl Drop for RemoteLease {
 pub(super) struct Authority {
     policy: Mutex<Policy>,
     context: Mutex<Context>,
+    readiness: Option<Mutex<Readiness>>,
 }
 
 impl Authority {
-    pub(super) fn new(channel: UnixStream) -> std::io::Result<Self> {
+    pub(super) fn new(channel: UnixStream, readiness: Option<Readiness>) -> std::io::Result<Self> {
         Ok(Self {
             policy: Mutex::new(Policy::new(channel)?),
             context: Mutex::new(Context {
@@ -66,6 +68,7 @@ impl Authority {
                 node: Weak::new(),
                 endpoint: Weak::new(),
             }),
+            readiness: readiness.map(Mutex::new),
         })
     }
 }
@@ -81,7 +84,7 @@ impl Domain {
     pub(crate) fn new(channel: UnixStream, principal: FixturePrincipal) -> std::io::Result<Self> {
         Ok(Self {
             principal,
-            owner: ContextOwner::Local(Authority::new(channel)?),
+            owner: ContextOwner::Local(Authority::new(channel, None)?),
             transport_thread: AtomicI64::new(0),
         })
     }
@@ -172,6 +175,13 @@ impl Domain {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
         remote.death_notification(request, handle, cookie)
+    }
+
+    pub(crate) fn transport_looper_entered(&self) -> std::io::Result<()> {
+        match &self.owner {
+            ContextOwner::Local(_) => Ok(()),
+            ContextOwner::Remote(remote) => remote.looper_entered(),
+        }
     }
 
     pub(crate) fn receive_parcel(&self) -> std::io::Result<Option<Delivery>> {
@@ -291,7 +301,39 @@ impl Authority {
 
     pub(super) fn revoke(&self, lease: Option<Lease>) {
         let _context = self.context.lock().unwrap_or_else(|e| e.into_inner());
+        if lease.is_some()
+            && let Some(property) = &self.readiness
+            && let Err(error) = property
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .update(false)
+        {
+            eprintln!("binder readiness revocation: {error}");
+        }
         drop(lease);
+    }
+
+    pub(super) fn publish_readiness(&self, endpoint: &Arc<Endpoint>) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        let context = self.context.lock().map_err(|_| ErrorKind::Other)?;
+        if !matches!(endpoint.principal, FixturePrincipal::ServiceManager)
+            || !endpoint.has_active_looper()
+            || context.node.strong_count() == 0
+            || !context.endpoint.ptr_eq(&Arc::downgrade(endpoint))
+            || !self
+                .policy
+                .lock()
+                .map_err(|_| ErrorKind::Other)?
+                .set_manager_readiness(endpoint.principal)?
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        self.readiness
+            .as_ref()
+            .ok_or(ErrorKind::NotConnected)?
+            .lock()
+            .map_err(|_| ErrorKind::Other)?
+            .update(true)
     }
 
     pub(super) fn send_call(

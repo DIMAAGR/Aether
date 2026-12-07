@@ -21,16 +21,20 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
 
     let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
     let fd = fd as i32;
-    if !matches!(fd, 1 | 2) {
+    let property = files
+        .unix_stream(fd)
+        .filter(|stream| stream.is_property_service());
+    if !matches!(fd, 1 | 2) && property.is_none() {
         return Ok(-EBADF);
     }
     let status = files.fcntl(fd, 3)?;
     if status < 0 || status & 3 == 0 {
         return Ok(-EBADF);
     }
-    let Some(stream) = files.resolve_io(fd) else {
+    let stream = files.resolve_io(fd);
+    if stream.is_none() && property.is_none() {
         return Ok(-EBADF);
-    };
+    }
     drop(files);
 
     let space = SPACE.lock().unwrap_or_else(|p| p.into_inner());
@@ -63,6 +67,9 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     if total > MAX_WRITE_SIZE {
         return Err(Pending("escrita em stream acima do limite do perfil"));
     }
+    if property.is_some() && total > 512 {
+        return Ok(-22);
+    }
 
     let mut bytes = vec![0; total];
     let mut start = 0;
@@ -84,15 +91,16 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
         super::diagnostics::sample_marker(&bytes);
     }
 
-    let mut stream = &*stream;
-    let written = if vectored {
+    let written = if let Some(property) = property {
+        property.send_property(&bytes)
+    } else if vectored {
         let slices: Vec<_> = slices
             .into_iter()
             .map(|r| IoSlice::new(&bytes[r]))
             .collect();
-        stream.write_vectored(&slices)
+        (&*stream.expect("stream herdada")).write_vectored(&slices)
     } else {
-        stream.write(&bytes)
+        (&*stream.expect("stream herdada")).write(&bytes)
     };
     match written {
         Ok(n) => Ok(n as i64),

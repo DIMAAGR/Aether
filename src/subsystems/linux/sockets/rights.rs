@@ -16,6 +16,7 @@ pub(super) const MAX_CONTROL: usize = HEADER + LIMIT * 4;
 pub(in crate::subsystems::linux) struct Endpoint {
     pub(super) connected: Connected,
     grants: Vec<Grant>,
+    pub(super) property_service: bool,
 }
 
 struct Grant {
@@ -43,7 +44,27 @@ impl Endpoint {
                 })
             })
             .collect::<io::Result<Vec<_>>>()?;
-        Ok(Self { connected, grants })
+        Ok(Self {
+            connected,
+            grants,
+            property_service: false,
+        })
+    }
+
+    pub(in crate::subsystems::linux) fn property_service(connected: Connected) -> Self {
+        Self {
+            connected,
+            grants: Vec::new(),
+            property_service: true,
+        }
+    }
+
+    pub(in crate::subsystems::linux) fn is_property_service(&self) -> bool {
+        self.property_service
+    }
+
+    pub(in crate::subsystems::linux) fn send_property(&self, bytes: &[u8]) -> io::Result<usize> {
+        self.connected.send(bytes)
     }
 
     pub(super) fn authorizes(&self, file: &File) -> io::Result<bool> {

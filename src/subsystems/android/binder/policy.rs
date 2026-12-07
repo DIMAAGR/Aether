@@ -91,6 +91,16 @@ impl Policy {
         ))
     }
 
+    pub(super) fn set_manager_readiness(
+        &mut self,
+        caller: FixturePrincipal,
+    ) -> std::io::Result<bool> {
+        self.query(&format!(
+            "{} u:object_r:servicemanager_prop:s0 property_service set",
+            caller.context()
+        ))
+    }
+
     pub(super) fn access_vector(&mut self, query: &str) -> std::io::Result<Option<[u32; 6]>> {
         self.exchange(query, |channel, code| match code {
             2 => Ok(None),

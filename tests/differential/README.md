@@ -233,3 +233,17 @@ python3 tests/differential/binder-domain.py --registered-service --logs target/d
 python3 tests/differential/binder-domain.py --files --logs target/differential/aet-029/descriptors
 python3 tests/differential/binder-uapi.py --side android --manager-lookup --logs target/differential/aet-029/lookup-reference
 ```
+
+### Prontidão e Binder Probe gerenciado
+
+Prepare a projeção de propriedades Android descrita em [AET-029](../../tasks/029-binder-transacao.md#projeção-das-propriedades-android). O harness usa `target/differential/aet-029/property-snapshot` como base somente leitura. Colete, em arquivos separados, as áreas `/dev/__properties__/u:object_r:servicemanager_prop:s0` e `/dev/__properties__/u:object_r:property_service_version_prop:s0` do emulador de referência. Nomeie os arquivos `servicemanager_prop` e `property_service_version_prop`. O harness confere seus hashes e cria duas áreas mutáveis privadas por execução.
+
+```sh
+sh tests/fixtures/binder-uapi/build.sh
+python3 tests/differential/managed-probes.py binder --android-only --trace-android --logs target/differential/binder-reference
+python3 tests/differential/binder-domain.py --readiness "$AETHER_PROPERTY_AREAS" --logs target/differential/aet-029/readiness
+python3 tests/differential/binder-domain.py --managed "$AETHER_PROPERTY_AREAS" --logs target/differential/aet-029/absent-provider
+python3 tests/differential/binder-domain.py --managed-with-provider "$AETHER_PROPERTY_AREAS" --logs target/differential/aet-029/managed-provider
+```
+
+O oráculo positivo coincide com o Android. O provedor local usa a implementação de ping do Binder upstream, em um processo separado e admitido pela política. O controle negativo executa o mesmo cliente sem registrar o provedor. O emulador pode ficar desligado durante a execução dos domínios Aether.

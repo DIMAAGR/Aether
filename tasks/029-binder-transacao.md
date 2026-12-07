@@ -1,6 +1,6 @@
 # AET-029 — Validar a primeira transação de serviço
 
-**Estado** — Em investigação.
+**Estado** — Concluída.
 
 **Dependências** — [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md).
 
@@ -10,9 +10,9 @@ Escolher o primeiro serviço exigido pela fixture e provar o transporte Binder n
 
 ## Critérios de conclusão
 
-- [ ] Demonstrar descoberta e chamada entre dois processos com resposta equivalente à referência.
-- [ ] Testar perda de serviço, identidade do chamador e limpeza de recursos.
-- [ ] Comparar as opções de conservar o caminho upstream e adaptar seu transporte ou fornecer o contrato mínimo observado. Provar descoberta, volta de erro, identidade autenticada, autorização, vida útil e morte do serviço com dois processos. Exercitar handles, FDs, chamadas assíncronas e reentrância quando a transação selecionada os usar. [Host Native First](../docs/compatibility/host-native-first.md)
+- [x] Demonstrar descoberta e chamada entre dois processos com resposta equivalente à referência.
+- [x] Testar perda de serviço, identidade do chamador e limpeza de recursos.
+- [x] Comparar as opções de conservar o caminho upstream e adaptar seu transporte ou fornecer o contrato mínimo observado. Provar descoberta, volta de erro, identidade autenticada, autorização, vida útil e morte do serviço com dois processos. Exercitar handles, FDs, chamadas assíncronas e reentrância quando a transação selecionada os usar. [Host Native First](../docs/compatibility/host-native-first.md)
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 
@@ -156,7 +156,7 @@ Dois clientes em workers distintos consultaram o Service Manager original por `I
 
 Uma prova separada entregou o mesmo objeto Binder do processo proprietário ao processo de contexto e deste ao terceiro processo. O terceiro invocou o objeto pelo handle recebido. O proprietário recebeu seu ponteiro e cookie originais, o PID e o UID autenticados do remetente, e calculou a resposta 78. A prova adquire uma referência explícita antes de liberar o parcel e a libera depois do uso. Outro controle enviou duas chamadas independentes ao mesmo proprietário e verificou a notificação de morte para chamadores tanto no encerramento ordenado quanto no abrupto.
 
-O recorte usa um buffer receptor somente leitura por worker, um objeto plano por parcel e uma thread de transporte por worker. A publicação da prontidão ainda requer o serviço de propriedades da sessão. A cobertura anterior de Binder RPC é preservada. [Reprodução](../tests/differential/README.md#transações-e-referências-binder) · [Manifesto de evidências](evidencias/028-029-framework.tsv)
+O recorte usa um buffer receptor somente leitura por worker, um objeto plano por parcel e uma thread de transporte por worker. A publicação da prontidão foi validada na composição abaixo. A cobertura anterior de Binder RPC é preservada. [Reprodução](../tests/differential/README.md#transações-e-referências-binder) · [Manifesto de evidências](evidencias/028-029-framework.tsv)
 
 ### Chamadas assíncronas e callback reentrante
 
@@ -173,3 +173,11 @@ O Service Manager e o cliente receberam a morte do objeto após encerramento nor
 ### Transferência Binder de descritor concedido
 
 O mediador usou `SCM_RIGHTS` em canais privados do supervisor. O worker de origem apresentou um arquivo regular somente leitura concedido explicitamente. O mediador conferiu a permissão `fd use` da política Android e o opt-in do destinatário. O worker receptor instalou um descritor convidado com `CLOEXEC`, leu os bytes esperados, recusou escrita e fechou o descritor. A prova recusou o descritor padrão sem concessão, o envio em sentido contrário proibido pela política e uma resposta a chamada que não aceitou descritores. O recorte cobre um arquivo concedido por parcel. [Reprodução](../tests/differential/README.md#transações-e-referências-binder) · [Manifesto de evidências](evidencias/028-029-framework.tsv)
+
+### Prontidão e Binder Probe gerenciado
+
+A sessão instalou cópias privadas das áreas de propriedades do Android 15 de 16 KiB, com posse Android projetada e visões somente leitura nos convidados. O publicador iniciou o estado em `false`. O Service Manager original assumiu o contexto, registrou seu Looper e enviou `PROP_MSG_SETPROP2` pelo socket Unix admitido. A autoridade conferiu o proprietário ativo do contexto, a identidade do processo e a permissão SELinux `property_service set` antes de publicar `true`. O Bionic confirmou o despertar pelo serial, leu `true` e obteve uma resposta real ao ping. A revogação da autoridade trouxe o valor de volta para `false` e despertou o leitor novamente. Um convidado sem concessão de endpoint não pôde publicar.
+
+O Binder Probe original usou o mesmo DEX `d80e3fa99a6cce70d9908b569d5c59092a7af8e7c186252d325505c8435f5331` e o mesmo ELF JNI `28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0` nos dois ambientes. Ambos observaram `activity=present ping=ok absent=not-found` e saída 0. No Aether, o provedor isolado foi registrado por um terceiro processo com o papel de prova `system_server` e o Binder upstream respondeu ao ping. Na referência, o destinatário é o Activity Manager real. Sem o provedor, o Aether alcançou o `checkService` e o probe reportou status 2, serviço ausente.
+
+A entrega fecha a primeira transação de serviço. O provedor cobre apenas o contrato Binder herdado de ping. A criação de propriedades fora dos contextos preparados, a supervisão do APK, os contratos funcionais do Activity Manager e a recepção de múltiplos buffers e objetos da Activity continuam em AET-030 e AET-031. O mediador permanece experimental, com admissão explícita. [Reprodução](../tests/differential/README.md#prontidão-e-binder-probe-gerenciado) · [Manifesto de evidências](evidencias/028-029-framework.tsv)

@@ -7,7 +7,10 @@ use super::{
         self, ACCEPT_FDS, Delivery, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel, ReceivedParcel,
     },
 };
-use crate::platforms::unix_rights;
+use crate::{
+    platforms::unix_rights,
+    subsystems::android::properties::{Readiness, serve_readiness},
+};
 use std::{
     fs::File,
     io::{self, Read, Write},
@@ -29,6 +32,7 @@ const RECEIVE: u8 = 7;
 const FREE_BUFFER: u8 = 8;
 const CHANGE_REFERENCE: u8 = 9;
 const DEATH_WATCH: u8 = 10;
+const LOOPER_ENTERED: u8 = 11;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -149,6 +153,13 @@ impl RemoteContext {
                 parcel: parcel::read_parcel(channel)?,
                 security_context: parcel::read_payload(channel)?,
             })))
+        })
+    }
+
+    pub(super) fn looper_entered(&self) -> io::Result<()> {
+        self.exchange(&[LOOPER_ENTERED], |_, code| match code {
+            0 => Ok(()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
         })
     }
 
@@ -277,14 +288,27 @@ fn policy_error(error: io::Error) -> u8 {
 pub(crate) fn supervise(
     policy: UnixStream,
     participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
+    readiness: Option<(UnixStream, Readiness)>,
 ) -> io::Result<()> {
-    let authority = Authority::new(policy)?;
+    let (mut property_channel, readiness) = match readiness {
+        Some((stream, property)) => {
+            if !participants.first().is_some_and(|(_, role, notify)| {
+                matches!(role, FixturePrincipal::ServiceManager) && notify.is_some()
+            }) {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            (Some(stream), Some(property))
+        }
+        None => (None, None),
+    };
+    let authority = Authority::new(policy, readiness)?;
     std::thread::scope(|scope| {
         let workers: Vec<_> = participants
             .into_iter()
             .map(|(channel, identity, notification)| {
                 let authority = &authority;
-                scope.spawn(move || serve(authority, channel, identity, notification))
+                let property = property_channel.take();
+                scope.spawn(move || serve(authority, channel, identity, notification, property))
             })
             .collect();
         for worker in workers {
@@ -301,6 +325,7 @@ fn serve(
     mut channel: UnixStream,
     identity: FixturePrincipal,
     notification: Option<[OwnedFd; 2]>,
+    property: Option<UnixStream>,
 ) -> io::Result<()> {
     let mut pid = [0; 4];
     channel.read_exact(&mut pid)?;
@@ -309,6 +334,28 @@ fn serve(
         return Err(io::ErrorKind::InvalidData.into());
     }
     let endpoint = Endpoint::new(pid, identity, notification);
+    let Some(property) = property else {
+        return serve_endpoint(authority, &endpoint, channel);
+    };
+    let revoke = property.try_clone()?;
+    std::thread::scope(|scope| {
+        let publisher =
+            scope.spawn(|| serve_readiness(property, || authority.publish_readiness(&endpoint)));
+        let result = serve_endpoint(authority, &endpoint, channel);
+        let _ = revoke.shutdown(Shutdown::Both);
+        let publication = publisher
+            .join()
+            .map_err(|_| io::Error::other("publicador de prontidão interrompido"))?;
+        result.and(publication)
+    })
+}
+
+fn serve_endpoint(
+    authority: &Authority,
+    endpoint: &std::sync::Arc<Endpoint>,
+    mut channel: UnixStream,
+) -> io::Result<()> {
+    let identity = endpoint.principal;
     let mut transactions = Vec::new();
     let mut received_reference = None;
     let mut asynchronous_caller = None;
@@ -325,7 +372,7 @@ fn serve(
                         binder: u64::from_le_bytes(data[4..12].try_into().expect("endereço do nó")),
                         cookie: u64::from_le_bytes(data[12..].try_into().expect("cookie do nó")),
                     };
-                    match authority.install_context(node, identity, Some(&endpoint)) {
+                    match authority.install_context(node, identity, Some(endpoint)) {
                         Ok(owned) => {
                             lease = Some(owned);
                             0
@@ -340,7 +387,11 @@ fn serve(
                     authority.revoke(lease.take());
                     endpoint.drop_buffer_reference(received_reference.take());
                     asynchronous_caller = None;
-                    notify_dead(&endpoint, false, transactions.drain(..));
+                    notify_dead(endpoint, false, transactions.drain(..));
+                    0
+                }
+                LOOPER_ENTERED => {
+                    endpoint.mark_looper_entered();
                     0
                 }
                 REQUIRE_MANAGER_POLICY => authority
@@ -386,7 +437,7 @@ fn serve(
                         } else {
                             let caller = transactions.last().and_then(TransactionFrame::caller);
                             authority
-                                .send_call(&endpoint, handle, code, flags, parcel, caller)
+                                .send_call(endpoint, handle, code, flags, parcel, caller)
                                 .map(|target| {
                                     if flags & ONE_WAY == 0 {
                                         transactions.push(TransactionFrame::Outbound(target));
@@ -397,7 +448,7 @@ fn serve(
                         transactions.last()
                     {
                         authority
-                            .send_reply(&endpoint, reply, parcel, *allows_files)
+                            .send_reply(endpoint, reply, parcel, *allows_files)
                             .map(|()| {
                                 transactions.pop();
                             })
@@ -513,7 +564,7 @@ fn serve(
     }
     authority.revoke(lease.take());
     endpoint.drop_buffer_reference(received_reference.take());
-    notify_dead(&endpoint, true, transactions.drain(..));
+    notify_dead(endpoint, true, transactions.drain(..));
     endpoint.revoke_exports();
     result
 }

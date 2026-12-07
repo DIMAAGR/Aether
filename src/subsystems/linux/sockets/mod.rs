@@ -16,6 +16,7 @@ const ENOTSOCK: i64 = 88;
 const MSG_PEEK: u64 = 2;
 const MSG_DONTWAIT: u64 = 0x40;
 const MSG_NOSIGNAL: u64 = 0x4000;
+const MSG_WAITALL: u64 = 0x100;
 const MSG_CMSG_CLOEXEC: u64 = 0x40000000;
 const MAX_PAYLOAD: usize = 1024 * 1024;
 const MAX_IOVECS: usize = 1024;
@@ -240,6 +241,33 @@ pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
         Ok(stream) => stream,
         Err(errno) => return Ok(errno),
     };
+    if stream.is_property_service()
+        && flags == MSG_WAITALL
+        && len == 4
+        && source == 0
+        && source_len == 0
+    {
+        if !SPACE.lock().unwrap_or_else(|e| e.into_inner()).accessible(
+            address as usize,
+            len as usize,
+            true,
+        )? {
+            return Ok(-EFAULT);
+        }
+        let mut status = [0; 4];
+        let count = match stream.connected.receive_property_status(&mut status) {
+            Ok(count) => count,
+            Err(error) => return transport_error(error),
+        };
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        return Ok(
+            if write_guest(&space, address as usize, &status[..count])? {
+                count as i64
+            } else {
+                -EFAULT
+            },
+        );
+    }
     if source != 0
         || source_len != 0
         || flags & !(MSG_PEEK | MSG_DONTWAIT) != 0
@@ -315,9 +343,12 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     if &path[..end] != b"/dev/socket/property_service" {
         return Err(Pending("endpoint Unix fora da projeção de propriedades"));
     }
-    // There is no property-service listener in this diagnostic namespace.
-    // No guest pathname is ever looked up in the host filesystem.
-    Ok(-2) // ENOENT
+    drop(space);
+    // The peer is inherited from the supervisor. No guest path reaches the host.
+    Ok(FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .connect_property_endpoint(fd as i32))
 }
 
 pub(super) fn accept(args: [u64; 6]) -> Result<i64, Pending> {

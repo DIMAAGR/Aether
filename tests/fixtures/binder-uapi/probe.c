@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 static int check_open(void) {
@@ -286,6 +287,29 @@ static int manager_ping(void) {
     if (binder_write(fd, BC_FREE_BUFFER, &response.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0 ||
         munmap(arena, size) != 0 || close(fd) != 0) return 52;
     puts("binder-uapi: original manager ping=ok");
+    return 0;
+}
+
+static int readiness_fixture(void) {
+    const char *name = "servicemanager.ready";
+    const prop_info *property = __system_property_find(name);
+    char value[PROP_VALUE_MAX];
+    if (!property || __system_property_get(name, value) != 5 || strcmp(value, "false") != 0 ||
+        __system_property_set(name, "true") == 0) return 117;
+    uint32_t serial = __system_property_serial(property);
+    puts("binder-uapi: readiness initial=false unauthorized write rejected");
+    fflush(stdout);
+    const struct timespec timeout = {.tv_sec = 10};
+    uint32_t changed;
+    if (!__system_property_wait(property, serial, &changed, &timeout) || changed == serial ||
+        __system_property_get(name, value) != 4 || strcmp(value, "true") != 0 || manager_ping() != 0)
+        return 118;
+    puts("binder-uapi: readiness published=true and manager answered");
+    fflush(stdout);
+    if (!__system_property_wait(property, changed, &serial, &timeout) || serial == changed ||
+        __system_property_get(name, value) != 5 || strcmp(value, "false") != 0)
+        return 119;
+    puts("binder-uapi: readiness withdrawn=false");
     return 0;
 }
 
@@ -646,6 +670,7 @@ static int transfer_fixture(const char *mode) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "readiness") == 0) return readiness_fixture();
     if ((argc == 2 || argc == 3) && strncmp(argv[1], "file-", 5) == 0)
         return binder_file_fixture(argv[1], argc == 3 ? atoi(argv[2]) : -1);
     if (argc == 2 && strncmp(argv[1], "service-", 8) == 0) return registered_service(argv[1]);
