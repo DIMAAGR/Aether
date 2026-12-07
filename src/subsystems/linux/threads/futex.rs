@@ -1,0 +1,162 @@
+use crate::platforms::{memory::copy, process};
+use crate::subsystems::linux::{Pending, SPACE};
+use std::{
+    collections::VecDeque,
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+static WAITERS: Mutex<VecDeque<(usize, Arc<Waiter>)>> = Mutex::new(VecDeque::new());
+
+struct Waiter {
+    ready: Mutex<bool>,
+    signal: Condvar,
+}
+
+pub(super) fn wake(at: usize, count: usize) -> i64 {
+    let mut queues = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+    wake_in(&mut queues, at, count)
+}
+
+fn wake_in(queues: &mut VecDeque<(usize, Arc<Waiter>)>, at: usize, count: usize) -> i64 {
+    let mut notified = 0;
+    queues.retain(|(key, waiter)| {
+        if *key != at || notified >= count {
+            return true;
+        }
+        *waiter.ready.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        waiter.signal.notify_one();
+        notified += 1;
+        false
+    });
+    notified as i64
+}
+
+fn requeue(from: usize, to: usize, count: i32, moves: i32) -> Result<i64, Pending> {
+    if from % 4 != 0 || to % 4 != 0 || count < 0 || moves < 0 {
+        return Ok(-22);
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.atomic_word(from, false)? || !space.atomic_word(to, false)? {
+        return Ok(-14);
+    }
+    let mut queue = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+    let woken = wake_in(&mut queue, from, count as usize);
+    // Os waiters já na fila de destino conservam a precedência.
+    let mut moved = VecDeque::new();
+    queue.retain(|(at, waiter)| {
+        if *at == from && moved.len() < moves as usize {
+            moved.push_back((to, Arc::clone(waiter)));
+            false
+        } else {
+            true
+        }
+    });
+    let count = woken + moved.len() as i64;
+    queue.append(&mut moved);
+    Ok(count)
+}
+
+pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending> {
+    let [at, op, value, time, other, bitset] = args;
+    if matches!(op, 3 | 131) {
+        return requeue(at as usize, other as usize, value as i32, time as i32);
+    }
+    let at = at as usize;
+    let abs = matches!(op, 9 | 137 | 265 | 393);
+    if !matches!(op, 0 | 1 | 128 | 129) && !abs {
+        return Err(Pending("operação futex fora do perfil"));
+    }
+    if abs && bitset as u32 != u32::MAX {
+        return Err(Pending("futex bitset fora do perfil de espera integral"));
+    }
+    let waiting = abs || (op & 1) == 0;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let deadline = if waiting && time != 0 {
+        let mut bytes = [0u8; 16];
+        if !space.accessible(time as usize, 16, false)? || !copy::read(time as usize, &mut bytes) {
+            return Ok(-14);
+        }
+        let secs = i64::from_le_bytes(bytes[..8].try_into().unwrap());
+        let nanos = i64::from_le_bytes(bytes[8..].try_into().unwrap());
+        if secs < 0 || !(0..1_000_000_000).contains(&nanos) {
+            return Ok(-22);
+        }
+        let recorded = Duration::new(secs as u64, nanos as u32);
+        let duration = if abs {
+            let clock = if op & 256 == 0 {
+                process::Clock::Monotonic
+            } else {
+                process::Clock::Realtime
+            };
+            let (now_secs, now_ns) = process::clock_time(clock)
+                .map_err(|_| Pending("relógio para timeout futex indisponível"))?;
+            recorded.saturating_sub(Duration::new(now_secs as u64, now_ns as u32))
+        } else {
+            recorded
+        };
+        Instant::now().checked_add(duration)
+    } else {
+        None
+    };
+    if at % 4 != 0 {
+        return Ok(-22);
+    }
+    if !waiting {
+        if value as i32 <= 0 {
+            return Err(Pending("futex wake exige contagem positiva neste perfil"));
+        }
+        if op == 1 && !space.accessible(at, 4, false)? {
+            return Ok(-14);
+        }
+        return Ok(wake(at, value as u32 as usize));
+    }
+    if !space.atomic_word(at, false)? {
+        return Ok(-14);
+    }
+    let waiter = Arc::new(Waiter {
+        ready: Mutex::new(false),
+        signal: Condvar::new(),
+    });
+    {
+        let mut queues = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: palavra alinhada, legível e excluída de remapeamento pelo
+        // lock. O protocolo do convidado acessa essa palavra atomicamente.
+        let word = unsafe { AtomicU32::from_ptr(at as *mut u32) }.load(Ordering::Acquire);
+        if word != value as u32 {
+            return Ok(-11);
+        }
+        queues.push_back((at, Arc::clone(&waiter)));
+    }
+    drop(space);
+
+    let mut ready = waiter.ready.lock().unwrap_or_else(|e| e.into_inner());
+    while !*ready {
+        if let Some(deadline) = deadline {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            ready = waiter
+                .signal
+                .wait_timeout(ready, remaining)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        } else {
+            ready = waiter.signal.wait(ready).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+    drop(ready);
+
+    let mut queues = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+    let timed_out = queues.iter().position(|(_, w)| Arc::ptr_eq(w, &waiter));
+    if let Some(i) = timed_out {
+        queues.remove(i);
+        Ok(-110)
+    } else {
+        Ok(0)
+    }
+}
