@@ -794,7 +794,7 @@ Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções,
 
 | Arquivo | Responsabilidade, posse e caminho de execução | Cobertura relacionada |
 | --- | --- | --- |
-| [subsystems/linux/descriptors.rs](../../src/subsystems/linux/descriptors.rs) | Mapeia caminhos e números Linux em objetos File/Proc; possui cursor, flags, aliases e exportações. Arc mantém o mesmo arquivo vivo após reuso do número e permite mapear sem reabrir caminho. | linux_memory, linux_threads e bootstrap Bionic |
+| [subsystems/linux/descriptors.rs](https://github.com/DIMAAGR/Aether/blob/de3b2a4a5e97e7b94d9a573b142330e766f0f126/src/subsystems/linux/descriptors.rs) | Mapeia caminhos e números Linux em objetos File/Proc; possui cursor, flags, aliases e exportações. Arc mantém o mesmo arquivo vivo após reuso do número e permite mapear sem reabrir caminho. | linux_memory, linux_threads e bootstrap Bionic |
 | [subsystems/linux/memory.rs](https://github.com/DIMAAGR/Aether/blob/de3b2a4a5e97e7b94d9a573b142330e766f0f126/src/subsystems/linux/memory.rs) | AddressSpace administra mapas, pinagens, backings, imagens cedidas e nomes. Implementa contratos de mmap/proteção/remap/advice, fotos de residência e dados para ProcFS. Só as páginas autorizadas entram. | M00, linux_memory, procura de regiões e AET-094 |
 | [subsystems/linux/mod.rs](../../src/subsystems/linux/mod.rs) | API de publicação, estado por processo, handlers de arquivo/relógio, dispatch, símbolos FFI e encerramento. O dispatcher usa a tabela implícita no match. Separar por contrato conservando guards e errno. | linux_memory, linux_threads e bootstrap Bionic |
 | [subsystems/linux/procfs.rs](../../src/subsystems/linux/procfs.rs) | Materializa stat/maps/status/smaps_rollup da sessão em bytes, com metadados e campos condicionais. Formatação depende da visão autorizada, TIDs, nome e dados de residência. | m03, ProcFS e high-heap APEX com 0004 |
@@ -807,7 +807,7 @@ Linhas 2–59 contêm as entradas de dados da tabela por SHA-256. Sem funções,
 <details>
 <summary>Declarações, dependências e fronteiras por arquivo</summary>
 
-**[subsystems/linux/descriptors.rs](../../src/subsystems/linux/descriptors.rs)**
+**[subsystems/linux/descriptors.rs](https://github.com/DIMAAGR/Aether/blob/de3b2a4a5e97e7b94d9a573b142330e766f0f126/src/subsystems/linux/descriptors.rs)**
 
 - **Módulos** `tests` L452.
 - **Tipos** `Content` L24, `Descriptor` L29, `~Descriptors` L37.

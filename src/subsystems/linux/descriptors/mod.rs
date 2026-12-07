@@ -1,4 +1,6 @@
 //! Descritores convidados do perfil de arquivos regulares somente leitura.
+mod exports;
+
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -13,13 +15,6 @@ const O_LARGEFILE: u32 = 0o400000;
 const O_CLOEXEC: u32 = 0o2000000;
 const O_PATH: u32 = 0o10000000;
 const O_DIRECTORY: u32 = 0o40000;
-
-fn absolute(path: &[u8]) -> bool {
-    path.first() == Some(&b'/')
-        && !path[1..]
-            .split(|&b| b == b'/')
-            .any(|part| matches!(part, b"" | b"." | b"..") || part.contains(&0))
-}
 
 enum Content {
     File(Arc<File>),
@@ -53,18 +48,6 @@ impl Descriptors {
         }
     }
 
-    pub(super) fn publish_filesystem(
-        &mut self,
-        path: &[u8],
-        stat: [u8; 120],
-    ) -> std::io::Result<()> {
-        if !self.exports.contains_key(path) {
-            return Err(std::io::Error::other("filesystem sem recurso publicado"));
-        }
-        self.filesystems.insert(path.to_vec(), stat);
-        Ok(())
-    }
-
     pub(super) fn filesystem(&self, fd: i32) -> Result<Option<[u8; 120]>, super::Pending> {
         self.opened
             .get(&fd)
@@ -75,33 +58,6 @@ impl Descriptors {
                     .ok_or(super::Pending("filesystem sem metadados de referência"))
             })
             .transpose()
-    }
-
-    pub(super) fn filesystem_by_path(
-        &self,
-        path: &[u8],
-    ) -> Result<Option<[u8; 120]>, super::Pending> {
-        let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
-        if !self.exports.contains_key(canonical) {
-            return Ok(None);
-        }
-        self.filesystems
-            .get(canonical)
-            .copied()
-            .map(Some)
-            .ok_or(super::Pending("filesystem sem metadados de referência"))
-    }
-
-    pub(super) fn publish(&mut self, path: &[u8], file: File) -> std::io::Result<()> {
-        let metadata = file.metadata()?;
-        if !absolute(path) || self.has_path(path) || !(metadata.is_file() || metadata.is_dir()) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "exportação de arquivo inválida",
-            ));
-        }
-        self.exports.insert(path.to_vec(), Arc::new(file));
-        Ok(())
     }
 
     pub(super) fn inherit_streams(&mut self) -> std::io::Result<()> {
@@ -127,34 +83,6 @@ impl Descriptors {
             );
         }
         Ok(())
-    }
-
-    pub(super) fn has_path(&self, path: &[u8]) -> bool {
-        self.exports.contains_key(path) || self.aliases.contains_key(path)
-    }
-
-    pub(super) fn alias(&mut self, path: &[u8], target: &[u8]) -> std::io::Result<()> {
-        if !absolute(path) || self.has_path(path) || !self.exports.contains_key(target) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "alias fora do namespace",
-            ));
-        }
-        self.aliases.insert(path.to_vec(), target.to_vec());
-        Ok(())
-    }
-
-    pub(super) fn by_path(&self, path: &[u8]) -> Option<Arc<File>> {
-        let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
-        self.exports.get(canonical).cloned()
-    }
-
-    pub(super) fn link(&self, path: &[u8]) -> Option<&[u8]> {
-        if let Some(number) = path.strip_prefix(b"/proc/self/fd/") {
-            let number = std::str::from_utf8(number).ok()?.parse::<i32>().ok()?;
-            return self.opened.get(&number).map(|d| d.name.as_slice());
-        }
-        self.aliases.get(path).map(Vec::as_slice)
     }
 
     pub(super) fn open(&mut self, path: &[u8], flags: u32) -> Result<i64, super::Pending> {
@@ -273,23 +201,6 @@ impl Descriptors {
             return None;
         }
         self.resolve(number)
-    }
-
-    pub(super) fn publish_relro(
-        &mut self,
-        path: &[u8],
-        span: std::ops::Range<u64>,
-    ) -> std::io::Result<()> {
-        let page = super::PAGE_SIZE as u64;
-        if !self.exports.contains_key(path)
-            || span.is_empty()
-            || span.start % page != 0
-            || span.end % page != 0
-        {
-            return Err(std::io::Error::other("RELRO de arquivo inválido"));
-        }
-        self.relro.insert(path.to_vec(), span);
-        Ok(())
     }
 
     pub(super) fn mapping_file(&self, number: i32) -> Option<super::memory::FileMapping> {
