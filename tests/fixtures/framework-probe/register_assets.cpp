@@ -7,6 +7,7 @@ namespace android {
 int register_android_content_AssetManager(JNIEnv* env);
 int register_android_content_XmlBlock(JNIEnv* env);
 int register_android_os_Trace(JNIEnv* env);
+int register_com_android_internal_content_om_OverlayConfig(JNIEnv* env);
 #endif
 int register_android_content_res_ApkAssets(JNIEnv* env);
 int register_android_content_StringBlock(JNIEnv* env);
@@ -49,7 +50,9 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         return JNI_ERR;
     }
 #ifdef AETHER_FRAMEWORK_ASSET_MANAGER
-    if (android::register_android_os_Trace(env) != 0 || env->ExceptionCheck()) {
+    if (android::register_android_os_Trace(env) != 0 || env->ExceptionCheck() ||
+        android::register_com_android_internal_content_om_OverlayConfig(env) != 0 ||
+        env->ExceptionCheck()) {
         return JNI_ERR;
     }
 #endif

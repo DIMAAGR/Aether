@@ -109,6 +109,7 @@ if [ "$mode" = assets ] || [ "$mode" = asset-manager ]; then
         fetch frameworks/base core/jni/include/android_runtime/android_util_AssetManager.h android_runtime/android_util_AssetManager.h 3367feafe4a8e6f5713b7c06e5acd7f1cd7646d725d01b6717fb23041164596c
         fetch frameworks/base core/jni/android_util_Binder.h android_util_Binder.h 6c4e6a63e7ca429cd2c26a075efdebb662f17d018b076263b71903ef09d32c2f
         fetch frameworks/base core/jni/android_util_XmlBlock.cpp android_util_XmlBlock.cpp 61bb68be07c1e2c7da4f7c666326c9a8583f7ef5e6b33f777218d0a46660e78b
+        fetch frameworks/base core/jni/com_android_internal_content_om_OverlayConfig.cpp com_android_internal_content_om_OverlayConfig.cpp 15ff9fcd936145bd4f349192a76a2930822fab7f8d72e510558e8197032c2d8b
         fetch frameworks/base core/jni/core_jni_helpers.h core_jni_helpers.h 434429b82ba1aa40153adb964e941a5a1ac394bca52437d4bf6d619749a3d98b
         fetch libnativehelper header_only_include/nativehelper/scoped_local_ref.h header_only_include/nativehelper/scoped_local_ref.h d3cfeaedca89015cc1c1f24ad5e874d4eb838985b335e8cf2378b2e9d02ae723
         fetch libnativehelper include/nativehelper/ScopedPrimitiveArray.h include/nativehelper/ScopedPrimitiveArray.h bc9823a53b83bfd1f9975ea600679e62f6cc4094279cc4c4d3d40d1b4ee5eccf
@@ -125,12 +126,14 @@ if [ "$mode" = assets ] || [ "$mode" = asset-manager ]; then
             "$upstream/core_jni_helpers.h" > "$work/core_jni_helpers.h"
         sed 's|^#include <core_jni_helpers.h>|#include <string>\n#include "core_jni_helpers.h"|' \
             "$upstream/android_util_XmlBlock.cpp" > "$work/xml_block.cpp"
+        cp "$upstream/com_android_internal_content_om_OverlayConfig.cpp" "$work/overlay_config.cpp"
         binder_library="$work/libaether_framework_binder.so"
         test "$(shasum -a 256 "$binder_library" | cut -d ' ' -f 1)" = 1430106663315d175e47742793320b45208e2d3e3f99e2b9c42f7003da3833f7
         tracing_library="$asset_libs/libtracing_perfetto.so"
         test "$(shasum -a 256 "$tracing_library" | cut -d ' ' -f 1)" = b24d5fe54078538018c4e455b6fd37f458b6805090173bc4b16bfa7900e3d7f1
         library=libaether_framework_asset_manager.so
-        set -- "$@" "$work/asset_manager.cpp" "$work/xml_block.cpp" "$upstream/android_os_Trace.cpp" \
+        set -- "$@" "$work/asset_manager.cpp" "$work/xml_block.cpp" "$work/overlay_config.cpp" \
+            "$upstream/android_os_Trace.cpp" \
             -DAETHER_FRAMEWORK_ASSET_MANAGER -I"$headers/frameworks-native/libs/binder/include" \
             "$binder_library" "$tracing_library"
     fi

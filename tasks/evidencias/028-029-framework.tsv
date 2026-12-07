@@ -135,3 +135,6 @@ Cópias do build upstream em diretórios distintos produziram o mesmo módulo pr
 Módulos original e recompilado aprovados no autoteste, cópia corrompida abortada e diferencial de entropia no Android 16 KiB	run-20261207-183234.TtK690NH	0	target/differential/fips-entropy-reference.ceVz72vR
 Conscrypt com o módulo reconstruído passou no SHA-256 via JCA e Resources avançou até Build no Aether	run-20261207-183149.b4vj1ELS	1	target/differential/framework-hosted-crypto.S7DlTeTN
 Controle de admissão do ELF corrompido, M00 e regressão da supervisão Binder	run-20261207-183434.pyMjLSKz	0	target/differential/framework-crypto-final.n9ICuztM
+Resources resolveu o APK e a tabela de sistema sob propriedades de referência projetadas no Aether	run-20261207-183539.feZweV5n	0	target/differential/framework-build-properties.amm7E4Re
+Mesmo APK e JNI confirmaram recursos, ABI e SDK no Android 16 KiB e no Aether	run-20261207-183638.VP5OWYgu	0	target/differential/framework-resources-final.PhaQzDHH
+M00 após provar Resources com metadados de propriedade e OverlayConfig upstream	run-20261207-183747.uzhNQ2CP	0	target/differential/correctness.json

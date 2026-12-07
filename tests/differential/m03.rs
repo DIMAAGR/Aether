@@ -29,6 +29,20 @@ const FRAMEWORK_BINDER: &str = "/system/lib64/libaether_framework_binder.so";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
+const FRAMEWORK_PROPERTIES: &[(&str, &str)] = &[
+    (
+        "/dev/__properties__/property_info",
+        "936357d3014a8a4b6b257626f6292e1fe4f7849e355bb34ae32ed3bb1646d735",
+    ),
+    (
+        SERIAL_AREA,
+        "c1a111f99bad8b766c51a779435e4656d51a25df885128a093f8733c2099a60b",
+    ),
+    (
+        "/dev/__properties__/u:object_r:build_prop:s0",
+        "d31b2e48579948d74a1d4908316010e9e2572c156761492d6369c9fe6e79a40c",
+    ),
+];
 const BCP: &str = concat!(
     "-Xbootclasspath:",
     "/apex/com.android.art/javalib/core-oj.jar:",
@@ -456,6 +470,26 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     inherited_policy_stream(&fd)?,
                     aether::linux::BinderFixturePrincipal::Shell,
                 )?;
+            } else if asset_manager_probe {
+                let owned_paths: Vec<_> =
+                    FRAMEWORK_PROPERTIES.iter().map(|(path, _)| *path).collect();
+                bionic_resources::publish_snapshot_except(&snapshot, &owned_paths)?;
+                for &(guest, digest) in FRAMEWORK_PROPERTIES {
+                    let file = snapshot.join(guest.trim_start_matches('/'));
+                    if sha256(&fs::read(&file)?) != digest {
+                        return Err(format!(
+                            "área de propriedades fora da referência fixada: {guest}"
+                        )
+                        .into());
+                    }
+                    // Read-only Android property areas retain their reference owner.
+                    aether::linux::publish_readonly_file_with_owner(
+                        guest.as_bytes(),
+                        fs::File::open(file)?,
+                        0,
+                        0,
+                    )?;
+                }
             } else {
                 bionic_resources::publish_snapshot(&snapshot)?;
             }
@@ -501,7 +535,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "f945918c3276de9203980a1e5892bf59edffcb552f0eb88fb2013bf4f7c9e9ac"
+                    != "c4dea2f45f6a7f347bbb5b7c2d18fce02986038467050bfcbde69784d672ea2f"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }
@@ -633,7 +667,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         (
                             FRAMEWORK_ASSET_MANAGER,
                             native.join("libaether_framework_asset_manager.so"),
-                            "eea30ea4bb83633ff9aa300e838553a75cb5ce28106490d67a89caaae8344947",
+                            "b2a3d39c8c7bfc88a63c71ac4e57766e6f27376b3a6ba3ce8ea62caad22ee078",
                         )
                     } else {
                         (

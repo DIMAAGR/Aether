@@ -13,11 +13,11 @@ MANAGED = runpy.run_path(str(HERE / "managed-probes.py"))
 ROOT = HERE.parents[1]
 FIXTURE = ROOT / "target/differential/framework-probe"
 FRAMEWORK = "/system/framework/framework.jar"
-DEX = "f945918c3276de9203980a1e5892bf59edffcb552f0eb88fb2013bf4f7c9e9ac"
+DEX = "c4dea2f45f6a7f347bbb5b7c2d18fce02986038467050bfcbde69784d672ea2f"
 QUEUE = "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
 ASSETS = "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0"
 BINDER = "1430106663315d175e47742793320b45208e2d3e3f99e2b9c42f7003da3833f7"
-ASSET_MANAGER = "eea30ea4bb83633ff9aa300e838553a75cb5ce28106490d67a89caaae8344947"
+ASSET_MANAGER = "b2a3d39c8c7bfc88a63c71ac4e57766e6f27376b3a6ba3ce8ea62caad22ee078"
 LIBRARIES = {"queue": QUEUE, "assets": ASSETS, "binder": BINDER, "asset-manager": ASSET_MANAGER}
 COMPONENTS = {
     "dispatch": ("binder", "queue"),

@@ -3,6 +3,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.MessageQueue;
@@ -128,6 +129,10 @@ public final class FrameworkProbe {
             }
             if (manifestOnly) {
                 return;
+            }
+            if (Build.VERSION.SDK_INT != 35 || Build.SUPPORTED_64_BIT_ABIS.length == 0
+                    || !"arm64-v8a".equals(Build.SUPPORTED_64_BIT_ABIS[0])) {
+                throw new AssertionError("the reference SDK or ABI property diverged");
             }
             Class<?> builderType = resolve("android.content.res.AssetManager$Builder");
             Object builder = builderType.getConstructor().newInstance();
