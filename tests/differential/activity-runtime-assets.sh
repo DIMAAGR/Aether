@@ -61,3 +61,4 @@ while read -r digest path; do
         fetch "$path" "$digest" </dev/null
     fi
 done < tests/differential/activity-system-server-classpath.lock
+fetch /system/lib64/libandroid_servers.so 88d06f6a8ed0b2c50f835de7ecabf4f7a5832c8e9868cd5a597fd61b4b18b810 libandroid_servers-reference.so

@@ -348,6 +348,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     }
     let system_server_launcher = server_bootstrap_probe
         && std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD").is_some();
+    let system_server_jni = if system_server_launcher {
+        match std::env::var("AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI").as_deref() {
+            Ok("stock") => Some((
+                "libandroid_servers-reference.so",
+                "88d06f6a8ed0b2c50f835de7ecabf4f7a5832c8e9868cd5a597fd61b4b18b810",
+                0xb4000..0xc0000,
+            )),
+            Ok("selective") => Some((
+                "libandroid_servers-selective.so",
+                "28a96d52bdf9cf0e1ab3ccd3357fc75282e69951c185eeb42f1ee12863ab9bc5",
+                0..0x4000,
+            )),
+            Err(std::env::VarError::NotPresent) => None,
+            _ => return Err("controle de JNI do SystemServer inválido".into()),
+        }
+    } else {
+        None
+    };
     let framework_launcher = activity_thread_probe || process_name_probe || system_server_launcher;
     let asset_manager_probe = asset_manager_probe
         || hosted_resources_probe
@@ -455,6 +473,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         dex,
         class,
     ];
+    if system_server_jni.is_some() {
+        art_argv.insert(1, "-Djava.library.path=/system/lib64");
+    }
     if matches!(profile, "dex" | "dex-high-heap") {
         match args {
             [] => {}
@@ -742,6 +763,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let guest = SERVER_JAR.as_bytes();
                     aether::linux::publish_readonly_file(guest, fs::File::open(services)?)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
+                    if let Some((name, digest, relro)) = &system_server_jni {
+                        let path = staged.join(name);
+                        if sha256(&fs::read(&path)?) != *digest {
+                            return Err(format!(
+                                "JNI de serviços fora da referência fixada: {name}"
+                            )
+                            .into());
+                        }
+                        let guest = b"/system/lib64/libandroid_servers.so";
+                        aether::linux::publish_readonly_file(guest, fs::File::open(path)?)?;
+                        aether::linux::publish_filesystem(guest, system_fs)?;
+                        aether::linux::publish_file_relro(guest, relro.clone())?;
+                    }
                     if server_bootstrap_probe
                         && std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD").is_some()
                     {

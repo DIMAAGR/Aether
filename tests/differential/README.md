@@ -362,3 +362,7 @@ O recorte do SystemServer também projeta somente para leitura a área `fingerpr
 O perfil de propriedades com SystemServer usa também o launcher seletivo de prioridade. Execute `sh tests/fixtures/framework-probe/build-queue.sh system-server` para construí-lo. O trace confirma a escrita Linux de prioridade e a leitura do valor aplicado pelo Mach. No Android de referência, `ps -p "$(pidof system_server)" -o PID,TID,NI,NAME` mostra o nice da thread principal.
 
 Para o registro Java original do SystemServer, `activity-runtime-assets.sh` captura os JARs adicionais do classpath fixado. O arquivo `activity-system-server-classpath.lock` conserva a ordem dos JARs. Entradas marcadas com `-` usam as verificações já existentes dos perfis ART, framework e Conscrypt. O primeiro erro esperado após o registro Java é relatado separadamente da prova de propriedades.
+
+### JNI nativo do SystemServer
+
+Execute `sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS"` depois de preparar os insumos de framework e ART. O controle da captura original usa `--system-server-native stock` junto a `--property-service`; ele verifica o primeiro erro de dependência nativa. O controle `--system-server-native selective` compila e registra a primeira função realmente chamada e verifica o sucesso de carregamento no namespace de plataforma. O processo convidado registra seu próprio resultado do bootstrap.

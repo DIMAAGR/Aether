@@ -421,7 +421,7 @@ def reference_properties(logs):
 
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
-                       property_store=None):
+                       property_store=None, native_system_server=None):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -605,6 +605,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if property_service:
                 inherited.append(property_client.fileno())
                 env["AETHER_TEST_SESSION_PROPERTY_CLIENT_FD"] = str(property_client.fileno())
+            if native_system_server:
+                env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = native_system_server
             probe = stack.enter_context(process(args, inherited, logs, "managed", env))
             peer.close()
             if property_service:
@@ -612,6 +614,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             status = probe.wait(timeout=12)
             if framework and framework_mode == "server-bootstrap":
                 print(f"SystemServer confined startup: exit={status}")
+                if native_system_server:
+                    with (logs / "managed.stderr").open() as stderr:
+                        native_result = next((line for line in stderr
+                                              if "nativeloader: Load /system/lib64/libandroid_servers.so" in line), "")
+                    if native_system_server == "stock":
+                        assert 'android.hardware.power-V5-ndk.so' in native_result
+                    else:
+                        assert native_result.rstrip().endswith(": ok")
+                    print(native_result.strip())
                 if property_service:
                     data = system_area.read_bytes()
                     for key in ("start_count", "start_elapsed", "start_uptime"):
@@ -680,14 +691,15 @@ def main():
     parser.add_argument("--framework-assets", type=Path)
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
+    parser.add_argument("--system-server-native", choices=("stock", "selective"))
     args = parser.parse_args()
     if args.reference_properties:
         reference_properties(args.logs)
         return
     if args.property_service and not args.system_server_bootstrap:
         parser.error("--property-service requires --system-server-bootstrap")
-    if args.property_store and not args.property_service:
-        parser.error("--property-store requires --property-service")
+    if (args.property_store or args.system_server_native) and not args.property_service:
+        parser.error("--property-store and --system-server-native require --property-service")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
         parcels(driver, args.logs / "reply")
@@ -737,7 +749,7 @@ def main():
             parser.error("--system-server-bootstrap requires --framework-assets")
         exercise_readiness(driver, args.logs, args.system_server_bootstrap,
                            framework=args.framework_assets, framework_mode="server-bootstrap", property_service=args.property_service,
-                           property_store=args.property_store)
+                           property_store=args.property_store, native_system_server=args.system_server_native)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)
