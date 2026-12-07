@@ -9,8 +9,10 @@ pub(super) use code_ranges::{add_code, remove_code};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 mod actions;
+mod frame;
 use actions::{ACTIONS, SA_ONSTACK, UNCATCHABLE, host_signal};
 pub(super) use actions::{sigaction, sigtimedwait, tgkill};
+use frame::{FpContext, GuestContext};
 thread_local! {
     static MASK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -87,27 +89,6 @@ static SIGNAL_WORKER: AtomicBool = AtomicBool::new(false);
 pub(super) fn worker() {
     SIGNAL_WORKER.store(true, Relaxed);
     MASK.set(0);
-}
-
-#[repr(C, align(16))]
-struct GuestContext {
-    header: [u64; 22],
-    fault: u64,
-    registers: [u64; 31],
-    sp: u64,
-    pc: u64,
-    pstate: u64,
-    reserved: FpContext,
-}
-
-#[repr(C, align(16))]
-struct FpContext {
-    magic: u32,
-    size: u32,
-    fpsr: u32,
-    fpcr: u32,
-    vector: [u128; 32],
-    rest: [u8; 4096 - 528],
 }
 
 extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
