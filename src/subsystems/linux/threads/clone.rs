@@ -1,5 +1,6 @@
 use super::{THREAD, allocate_tid, attach, attached_count, set_tid_address, tid};
 use crate::platforms::process;
+use crate::subsystems::linux::errno::EFAULT;
 use crate::subsystems::linux::{Pending, SPACE, runtime, signals};
 use std::{
     cell::Cell,
@@ -57,7 +58,7 @@ pub(in crate::subsystems::linux) fn clone_bionic(
     }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.atomic_word(parent_tid, true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     // SAFETY: o lock mantém o TID alinhado e gravável na reserva do convidado.
     unsafe { AtomicU32::from_ptr(parent_tid as *mut u32) }.store(new_tid as u32, Ordering::Release);
@@ -79,7 +80,10 @@ unsafe extern "C" fn aether_linux_teardown_frame(regs: *const [u64; 9]) -> usize
     let regs = unsafe { &*regs };
     let (start, len) = (regs[0] as usize, regs[1] as usize);
     let frame = HOST_FRAME.replace(0);
-    if frame == 0 || regs[8] != 215 || THREAD.get().and_then(|t| t.stack) != Some((start, len)) {
+    if frame == 0
+        || regs[8] != crate::subsystems::linux::memory::MUNMAP
+        || THREAD.get().and_then(|t| t.stack) != Some((start, len))
+    {
         eprintln!("linux: saída Bionic fora da pilha dedicada à thread");
         process::exit_worker(3);
     }

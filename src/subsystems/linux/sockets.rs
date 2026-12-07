@@ -1,6 +1,7 @@
 //! Disponibilidade de famílias de socket no perfil de execução convidado.
 
 use super::Pending;
+use crate::subsystems::linux::errno::EBADF;
 
 const AF_UNIX: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
@@ -29,7 +30,11 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     }
     let files = super::FILES.lock().unwrap_or_else(|e| e.into_inner());
     // A inspeção só alcança os descritores virtuais de arquivo deste perfil.
-    Ok(if files.readable(fd as i32) { -88 } else { -9 }) // ENOTSOCK ou EBADF.
+    Ok(if files.readable(fd as i32) {
+        -88
+    } else {
+        -EBADF
+    }) // ENOTSOCK ou EBADF.
 }
 
 #[cfg(test)]

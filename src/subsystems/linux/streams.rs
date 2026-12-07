@@ -1,5 +1,6 @@
 //! Escrita nas streams explicitamente herdadas pelo processo convidado.
 
+use crate::subsystems::linux::errno::{EBADF, EFAULT};
 use std::io::{IoSlice, Write};
 
 use super::{FILES, Pending, SPACE};
@@ -18,14 +19,14 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
     let fd = fd as i32;
     if !matches!(fd, 1 | 2) {
-        return Ok(-9);
+        return Ok(-EBADF);
     }
     let status = files.fcntl(fd, 3)?;
     if status < 0 || status & 3 == 0 {
-        return Ok(-9);
+        return Ok(-EBADF);
     }
     let Some(stream) = files.resolve_io(fd) else {
-        return Ok(-9);
+        return Ok(-EBADF);
     };
     drop(files);
 
@@ -36,7 +37,7 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
             && (!space.accessible(address as usize, vectors.len(), false)?
                 || !copy::read(address as usize, &mut vectors))
         {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         vectors
             .chunks_exact(IOVEC_SIZE)
@@ -68,7 +69,7 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
             && (!space.accessible(address, length, false)?
                 || !copy::read(address, &mut bytes[start..start + length]))
         {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         slices.push(start..start + length);
         start += length;

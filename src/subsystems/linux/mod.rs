@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod clock;
 mod descriptors;
 mod dispatch;
+mod errno;
 mod file_syscalls;
 mod memory;
 mod procfs;

@@ -1,4 +1,5 @@
 //! Estado Linux observado pelo ART durante a inicialização.
+use crate::subsystems::linux::errno::EFAULT;
 mod identity;
 pub(super) use identity::{getcwd, name, process_name, set_cwd, set_name, thread_name};
 
@@ -36,25 +37,25 @@ pub(super) fn getrlimit(resource: u64, address: usize) -> Result<i64, Pending> {
     encoded[..8].copy_from_slice(&size.to_le_bytes());
     encoded[8..].copy_from_slice(&size.to_le_bytes());
     if !space.accessible(address, encoded.len(), true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     // SAFETY: a saída rlimit64 pertence ao convidado e continua RW sob o lock.
     Ok(if unsafe { copy::write(address, &encoded) } {
         0
     } else {
-        -14
+        -EFAULT
     })
 }
 
 fn write_result(address: usize, data: &[u8], result: i64) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, data.len(), true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     // SAFETY: saída Linux validada e mantida até a cópia.
     Ok(if unsafe { copy::write(address, data) } {
         result
     } else {
-        -14
+        -EFAULT
     })
 }

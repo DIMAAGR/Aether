@@ -1,6 +1,7 @@
-use super::syscalls::{EACCES, PROT_READ, PROT_WRITE};
+use super::syscalls::{PROT_READ, PROT_WRITE};
 use super::{AddressSpace, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, protection_at};
+use crate::subsystems::linux::errno::EACCES;
 use std::{ops::Range, sync::Arc};
 
 /// O loader mantém a posse. O convidado só recebe autorização sobre

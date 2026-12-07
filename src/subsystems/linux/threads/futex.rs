@@ -1,4 +1,5 @@
 use crate::platforms::{memory::copy, process};
+use crate::subsystems::linux::errno::EFAULT;
 use crate::subsystems::linux::{Pending, SPACE};
 use std::{
     collections::VecDeque,
@@ -41,7 +42,7 @@ fn requeue(from: usize, to: usize, count: i32, moves: i32) -> Result<i64, Pendin
     }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.atomic_word(from, false)? || !space.atomic_word(to, false)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     let mut queue = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
     let woken = wake_in(&mut queue, from, count as usize);
@@ -78,7 +79,7 @@ pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending
     let deadline = if waiting && time != 0 {
         let mut bytes = [0u8; 16];
         if !space.accessible(time as usize, 16, false)? || !copy::read(time as usize, &mut bytes) {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         let secs = i64::from_le_bytes(bytes[..8].try_into().unwrap());
         let nanos = i64::from_le_bytes(bytes[8..].try_into().unwrap());
@@ -110,12 +111,12 @@ pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending
             return Err(Pending("futex wake exige contagem positiva neste perfil"));
         }
         if op == 1 && !space.accessible(at, 4, false)? {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         return Ok(wake(at, value as u32 as usize));
     }
     if !space.atomic_word(at, false)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     let waiter = Arc::new(Waiter {
         ready: Mutex::new(false),

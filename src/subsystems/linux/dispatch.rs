@@ -7,6 +7,7 @@ use super::{
     SET_TID_ADDRESS, SPACE, runtime, signals, sockets, streams, threads,
 };
 use crate::platforms::{memory::copy, process};
+use crate::subsystems::linux::errno::{EACCES, EFAULT};
 
 fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
     let [at, len, flags, ..] = args;
@@ -24,12 +25,12 @@ fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
     let mut bytes = [0u8; 256];
     let bytes = &mut bytes[..len as usize];
     if !space.accessible(at, bytes.len(), true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     process::entropy(bytes).map_err(|_| Pending("entropia do host indisponível"))?;
     // SAFETY: faixa RW do convidado, mantida pelo lock durante a cópia.
     if !unsafe { copy::write(at, bytes) } {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     Ok(len as i64)
 }
@@ -65,7 +66,7 @@ fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
     let address = address as usize;
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, length, true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     let mut mask = vec![0; length];
     for cpu in 0..cpus {
@@ -75,7 +76,7 @@ fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(if unsafe { copy::write(address, &mask) } {
         length as i64
     } else {
-        -14
+        -EFAULT
     })
 }
 
@@ -107,7 +108,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         140 if args[0] == 0 && (args[1] == 0 || args[1] as i64 == threads::tid()?) => {
             // Darwin nice tem escopo de processo. Não mudamos a prioridade das
             // outras threads para atender ao pedido Linux de uma única thread.
-            Ok(-13)
+            Ok(-EACCES)
         }
 
         120 => scheduler(args[0] as i32),

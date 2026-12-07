@@ -1,5 +1,6 @@
 use super::write_result;
 use crate::platforms::memory::copy;
+use crate::subsystems::linux::errno::EFAULT;
 use crate::subsystems::linux::{Pending, SPACE};
 use std::{
     cell::Cell,
@@ -59,22 +60,22 @@ pub(in crate::subsystems::linux) fn thread_name(args: [u64; 6]) -> Result<i64, P
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if option == 16 {
         if !space.accessible(address, 16, true)? {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         // SAFETY: saída de 16 bytes graváveis mantida pelo lock.
         return Ok(if unsafe { copy::write(address, &NAME.get()) } {
             0
         } else {
-            -14
+            -EFAULT
         });
     }
     let mut data = [0; 15];
     for (index, byte) in data.iter_mut().enumerate() {
         let Some(at) = address.checked_add(index) else {
-            return Ok(-14);
+            return Ok(-EFAULT);
         };
         if !space.accessible(at, 1, false)? || !copy::read(at, std::slice::from_mut(byte)) {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         if *byte == 0 {
             break;

@@ -147,10 +147,11 @@ impl AddressSpace {
 #[cfg(test)]
 mod tests {
     use super::syscalls::{
-        EACCES, EBADF, EFAULT, EINVAL, ENOMEM, MAP_ANONYMOUS, MAP_FIXED, MAP_PRIVATE, MREMAP_FIXED,
-        MREMAP_MAYMOVE, PR_SET_VMA, PROT_EXEC, PROT_READ, PROT_WRITE,
+        EINVAL, ENOMEM, MAP_ANONYMOUS, MAP_FIXED, MAP_PRIVATE, MREMAP_FIXED, MREMAP_MAYMOVE,
+        PR_SET_VMA, PROT_EXEC, PROT_READ, PROT_WRITE,
     };
     use super::*;
+    use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 
     const RW: u64 = PROT_READ | PROT_WRITE;
     const ANON: u64 = MAP_PRIVATE | MAP_ANONYMOUS;
@@ -374,9 +375,10 @@ mod tests {
 
 #[cfg(test)]
 mod image_tests {
-    use super::syscalls::{EACCES, PR_SET_VMA, PROT_READ};
+    use super::syscalls::{PR_SET_VMA, PROT_READ};
     use super::*;
     use crate::platforms::memory::{Protection, Reservation, protection_at};
+    use crate::subsystems::linux::errno::EACCES;
 
     #[test]
     fn procfs_only_observes_authorized_guest_regions() {

@@ -1,4 +1,5 @@
 //! Descritores convidados do perfil de arquivos regulares somente leitura.
+use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod exports;
 
 use std::collections::BTreeMap;
@@ -6,8 +7,6 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
-const EBADF: i64 = 9;
-const EACCES: i64 = 13;
 const EMFILE: i64 = 24;
 const NO_ENTRY: i64 = 2;
 const O_NOFOLLOW: u32 = 0o100000;
@@ -350,7 +349,7 @@ impl Descriptors {
             }
         };
         if consumed != 0 && !copy_out(&bytes[..consumed]) {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         if offset.is_none() {
             entry.offset += consumed as u64;

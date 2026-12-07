@@ -2,6 +2,7 @@ use super::mapping::{Backing, FileMapping, FileView};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at};
 use crate::platforms::thread_pointer::publish_fixed_code;
+use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 use std::{ops::Range, os::fd::AsFd, sync::Arc};
 
 pub(in crate::subsystems::linux) const MUNMAP: u64 = 215;
@@ -11,9 +12,6 @@ pub(in crate::subsystems::linux) const MPROTECT: u64 = 226;
 pub(in crate::subsystems::linux) const PRCTL: u64 = 167;
 
 pub(super) const ENOMEM: i64 = 12;
-pub(super) const EFAULT: i64 = 14;
-pub(super) const EACCES: i64 = 13;
-pub(super) const EBADF: i64 = 9;
 pub(super) const EINVAL: i64 = 22;
 
 pub(super) const PROT_READ: u64 = 0x1;
@@ -571,13 +569,13 @@ impl AddressSpace {
         if address != 0 {
             for index in 0..80 {
                 let Some(at) = (address as usize).checked_add(index) else {
-                    return Ok(-14);
+                    return Ok(-EFAULT);
                 };
                 let mut byte = [0];
                 if !self.accessible(at, 1, false)?
                     || !crate::platforms::memory::copy::read(at, &mut byte)
                 {
-                    return Ok(-14);
+                    return Ok(-EFAULT);
                 }
                 if byte[0] == 0 {
                     break;

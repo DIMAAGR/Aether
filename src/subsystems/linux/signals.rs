@@ -1,6 +1,7 @@
 //! ABI Linux da pilha alternativa AArch64 e sua reserva por thread.
 use super::{Pending, SPACE};
 use crate::platforms::{memory::copy, signals::AltStack};
+use crate::subsystems::linux::errno::EFAULT;
 use std::{cell::RefCell, ops::Range};
 
 const ONSTACK: i32 = 1;
@@ -30,7 +31,7 @@ pub(super) fn sigaltstack(args: [u64; 6]) -> Result<i64, Pending> {
             if !space.accessible(new as usize, SIZE, false)?
                 || !copy::read(new as usize, &mut encoded)
             {
-                return Ok(-14);
+                return Ok(-EFAULT);
             }
             let at = u64::from_le_bytes(encoded[0..8].try_into().unwrap()) as usize;
             let flags = i32::from_le_bytes(encoded[8..12].try_into().unwrap());
@@ -45,7 +46,7 @@ pub(super) fn sigaltstack(args: [u64; 6]) -> Result<i64, Pending> {
                         return Ok(-12);
                     }
                     let Some(end) = at.checked_add(len) else {
-                        return Ok(-14);
+                        return Ok(-EFAULT);
                     };
                     if !space.accessible(at, len, true)? {
                         return Err(Pending(
@@ -60,7 +61,7 @@ pub(super) fn sigaltstack(args: [u64; 6]) -> Result<i64, Pending> {
             Some(range)
         };
         if old != 0 && !space.accessible(old as usize, SIZE, true)? {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         let (address, len, flags) = slot.as_ref().map_or((0, 0, DISABLE), |s| {
             (s.guest.start, s.guest.len(), i32::from(current.on_stack()))
@@ -96,7 +97,7 @@ pub(super) fn sigaltstack(args: [u64; 6]) -> Result<i64, Pending> {
             encoded[16..24].copy_from_slice(&(len as u64).to_le_bytes());
             // SAFETY: saída autorizada numa faixa RW, sob posse da sessão.
             if !unsafe { copy::write(old as usize, &encoded) } {
-                return Ok(-14);
+                return Ok(-EFAULT);
             }
         }
         Ok(0)
@@ -290,13 +291,13 @@ pub(super) fn sigaction(args: [u64; 6]) -> Result<i64, Pending> {
     let slot = &ACTIONS[signal as usize - 1];
     let previous = slot.load();
     if old != 0 && !space.accessible(old as usize, data.len(), true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     if new != 0 {
         if !space.accessible(new as usize, data.len(), false)?
             || !copy::read(new as usize, &mut data)
         {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         let action = Action {
             handler: u64::from_le_bytes(data[0..8].try_into().unwrap()),
@@ -343,7 +344,7 @@ pub(super) fn sigaction(args: [u64; 6]) -> Result<i64, Pending> {
         data[24..32].copy_from_slice(&previous.mask.to_le_bytes());
         // SAFETY: a faixa permanece autorizada pelo lock.
         if !unsafe { copy::write(old as usize, &data) } {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
     }
     Ok(0)
@@ -380,7 +381,7 @@ pub(super) fn sigtimedwait(args: [u64; 6]) -> Result<i64, Pending> {
         if !space.accessible(set as usize, data.len(), false)?
             || !copy::read(set as usize, &mut data)
         {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
     }
     let requested = u64::from_le_bytes(data);
@@ -422,7 +423,7 @@ pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {
         if !space.accessible(new as usize, data.len(), false)?
             || !copy::read(new as usize, &mut data)
         {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         let set = u64::from_le_bytes(data);
         next = match how {
@@ -435,7 +436,7 @@ pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {
     if old != 0 && valid_out {
         // SAFETY: o espaço RW foi validado sob o lock.
         if !unsafe { copy::write(old as usize, &previous.to_le_bytes()) } {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
     }
     drop(space);
@@ -446,7 +447,7 @@ pub(super) fn sigprocmask(args: [u64; 6]) -> Result<i64, Pending> {
             return Err(Pending("Darwin recusou máscara de sinais"));
         }
     }
-    Ok(if valid_out { 0 } else { -14 })
+    Ok(if valid_out { 0 } else { -EFAULT })
 }
 
 #[repr(C, align(16))]

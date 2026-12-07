@@ -1,5 +1,6 @@
 use super::{FILES, PAGE_SIZE, Pending, SPACE, procfs};
 use crate::platforms::memory::copy;
+use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 
 fn with_path(
     at: usize,
@@ -12,13 +13,13 @@ fn with_path(
     // termina no primeiro NUL, inclusive no último byte de uma página.
     while name.len() < 4096 {
         let Some(next) = at.checked_add(name.len()) else {
-            return Ok(-14);
+            return Ok(-EFAULT);
         };
         let len = (PAGE_SIZE - next % PAGE_SIZE).min(4096 - name.len());
         let mut block = [0u8; 4096];
         let block = &mut block[..len];
         if !space.accessible(next, len, false)? || !copy::read(next, block) {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         if let Some(n) = block.iter().position(|&b| b == 0) {
             name.extend_from_slice(&block[..n]);
@@ -61,7 +62,7 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
         if !exists {
             return Ok(-2);
         }
-        Ok(if mode & 3 == 0 { 0 } else { -13 })
+        Ok(if mode & 3 == 0 { 0 } else { -EACCES })
     })
 }
 
@@ -73,7 +74,7 @@ pub(super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
     }
     let file = files.resolve(fd);
     drop(files);
-    let Some(file) = file else { return Ok(-9) };
+    let Some(file) = file else { return Ok(-EBADF) };
     write_stat(&file, address)
 }
 
@@ -82,7 +83,7 @@ pub(super) fn fstatfs(fd: i32, address: usize) -> Result<i64, Pending> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .filesystem(fd)?;
-    let Some(info) = info else { return Ok(-9) };
+    let Some(info) = info else { return Ok(-EBADF) };
     write_filesystem(address, &info)
 }
 
@@ -100,13 +101,13 @@ pub(super) fn statfs(path: usize, address: usize) -> Result<i64, Pending> {
 fn write_filesystem(address: usize, info: &[u8; 120]) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, info.len(), true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     // SAFETY: buffer do convidado validado e mantido pelo lock.
     Ok(if unsafe { copy::write(address, info) } {
         0
     } else {
-        -14
+        -EFAULT
     })
 }
 
@@ -153,13 +154,13 @@ pub(super) fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
         drop(files);
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         if !space.accessible(args[2] as usize, link.len(), true)? {
-            return Ok(-14);
+            return Ok(-EFAULT);
         }
         // SAFETY: buffer de dados RW publicado, mantido pelo lock durante a cópia.
         Ok(if unsafe { copy::write(args[2] as usize, &link) } {
             link.len() as i64
         } else {
-            -14
+            -EFAULT
         })
     })
 }
@@ -209,14 +210,14 @@ fn write_stat(file: &std::fs::File, address: usize) -> Result<i64, Pending> {
 fn write_stat_bytes(result: &[u8; 128], address: usize) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, result.len(), true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     // SAFETY: o destino é uma faixa RW do convidado e permanece mapeado
     // sob o lock até a conclusão da cópia Mach.
     Ok(if unsafe { copy::write(address, result) } {
         0
     } else {
-        -14
+        -EFAULT
     })
 }
 
@@ -228,13 +229,13 @@ pub(super) fn available(fd: i32, address: usize) -> Result<i64, Pending> {
         Err(errno) => return Ok(errno),
     };
     if !space.accessible(address, value.len(), true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     // SAFETY: escrita na faixa RW de quatro bytes enquanto SPACE mantém a posse.
     Ok(if unsafe { copy::write(address, &value) } {
         0
     } else {
-        -14
+        -EFAULT
     })
 }
 
@@ -249,13 +250,13 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     if !files.readable(fd as i32) {
-        return Ok(-9);
+        return Ok(-EBADF);
     }
     if len == 0 {
         return Ok(0);
     }
     if !space.accessible(at as usize, len as usize, true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     files.materialize(fd as i32, |node| node.render(&mut space))?;
     let mut bytes = vec![0; len as usize];

@@ -1,5 +1,6 @@
 use super::{Pending, SPACE};
 use crate::platforms::{memory::copy, process};
+use crate::subsystems::linux::errno::EFAULT;
 
 pub(super) fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
     let [clock, address, ..] = args;
@@ -14,7 +15,7 @@ pub(super) fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
     let address = address as usize;
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, 16, true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     let (seconds, nanos) =
         process::clock_time(source).map_err(|_| Pending("relógio Darwin indisponível"))?;
@@ -30,7 +31,7 @@ pub(super) fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(if unsafe { copy::write(address, &data) } {
         0
     } else {
-        -14
+        -EFAULT
     })
 }
 
@@ -45,7 +46,7 @@ pub(super) fn gettimeofday(args: [u64; 6]) -> Result<i64, Pending> {
     let address = address as usize;
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     if !space.accessible(address, 16, true)? {
-        return Ok(-14);
+        return Ok(-EFAULT);
     }
     let (seconds, nanos) = process::clock_time(process::Clock::Realtime)
         .map_err(|_| Pending("relógio de tempo real Darwin indisponível"))?;
@@ -56,6 +57,6 @@ pub(super) fn gettimeofday(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(if unsafe { copy::write(address, &data) } {
         0
     } else {
-        -14
+        -EFAULT
     })
 }
