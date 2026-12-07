@@ -181,7 +181,10 @@ adb -s "$serial" pull /system/etc/selinux/plat_service_contexts target/different
 adb -s "$serial" shell -T 'getenforce; id -Z; service check activity'
 tests/differential/reference.sh stop
 sh tests/fixtures/binder-uapi/check-policy.sh
+python3 tests/differential/binder-policy.py
 ```
+
+O segundo comando executa o avaliador em dois processos, cada um com seu par de sockets privado. Confere permissão, recusa, entrada inválida, encerramento isolado após quadro acima do limite e limpeza ao fechar o canal.
 
 
 ### Diagnóstico do Service Manager original
