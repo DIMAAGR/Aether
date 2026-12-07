@@ -21,6 +21,9 @@ const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
 const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
 const SERVER_JAR: &str = "/system/framework/services.jar";
+const SERVER_ART_JAR: &str = "/apex/com.android.art/javalib/service-art.jar";
+const SERVER_SERVICE_CLASSPATH: &str =
+    "/system/framework/services.jar:/apex/com.android.art/javalib/service-art.jar";
 const FRAMEWORK_QUEUE: &str = "/system/lib64/libaether_framework_queue.so";
 const FRAMEWORK_ASSETS: &str = "/system/lib64/libaether_framework_assets.so";
 const FRAMEWORK_ASSET_MANAGER: &str = "/system/lib64/libaether_framework_asset_manager.so";
@@ -360,12 +363,20 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "28a96d52bdf9cf0e1ab3ccd3357fc75282e69951c185eeb42f1ee12863ab9bc5",
                 0..0x4000,
             )),
+            Ok("hwui-policy") => Some((
+                "libandroid_servers-hwui-policy.so",
+                "a3b6ce84a92083dd5d65b1b08a115750ce4e7c6ffb21f940741e45b25acd7ce1",
+                0..0x4000,
+            )),
             Err(std::env::VarError::NotPresent) => None,
             _ => return Err("controle de JNI do SystemServer inválido".into()),
         }
     } else {
         None
     };
+    let server_art_service = system_server_jni
+        .as_ref()
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-hwui-policy.so");
     let framework_launcher = activity_thread_probe || process_name_probe || system_server_launcher;
     let asset_manager_probe = asset_manager_probe
         || hosted_resources_probe
@@ -502,7 +513,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 FRAMEWORK_BINDER,
                 FRAMEWORK_ASSET_MANAGER,
                 FRAMEWORK_QUEUE,
-                SERVER_JAR,
+                if server_art_service {
+                    SERVER_SERVICE_CLASSPATH
+                } else {
+                    SERVER_JAR
+                },
             ]),
             [_, _, _] if activity_thread_probe => art_argv.extend([
                 "activity-thread",
@@ -763,6 +778,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let guest = SERVER_JAR.as_bytes();
                     aether::linux::publish_readonly_file(guest, fs::File::open(services)?)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
+                    if server_art_service {
+                        let service_art = staged.join("service-art.jar");
+                        if sha256(&fs::read(&service_art)?)
+                            != "c22380b6666d6b1eaea44ab086b107fb827eaa91f578142221f5c8e607d768be"
+                        {
+                            return Err("service-art.jar fora da referência fixada".into());
+                        }
+                        aether::linux::publish_readonly_file(
+                            SERVER_ART_JAR.as_bytes(),
+                            fs::File::open(service_art)?,
+                        )?;
+                    }
                     if let Some((name, digest, relro)) = &system_server_jni {
                         let path = staged.join(name);
                         if sha256(&fs::read(&path)?) != *digest {
@@ -1265,6 +1292,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &activity_env[..],
             )
         }
+        "hwui-memory-policy" if args.is_empty() => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/hwui-policy-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("aet-029/property-snapshot"))?;
+            (
+                ENTRY,
+                artifacts.join("aet-030/hwui-policy-probe"),
+                &[ENTRY][..],
+                &[][..],
+            )
+        }
         "nanosleep" if args.is_empty() => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/nanosleep-probe";
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
@@ -1460,6 +1497,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     | "binder-process-state"
                     | "binder-service-manager"
                     | "binder-provider"
+                    | "hwui-memory-policy"
                     | "activity-bootstrap"
             ) {
                 "art/upstream/linker64"

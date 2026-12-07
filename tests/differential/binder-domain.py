@@ -421,7 +421,7 @@ def reference_properties(logs):
 
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
-                       property_store=None, native_system_server=None):
+                       property_store=None, native_system_server=None, expect_ui_thread_timeout=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -611,7 +611,33 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             peer.close()
             if property_service:
                 property_client.close()
-            status = probe.wait(timeout=12)
+            try:
+                # In the forced-timeout control, revoke before the independent
+                # readiness observer reaches its own fixed ten-second deadline.
+                status = probe.wait(timeout=5 if expect_ui_thread_timeout else 12)
+            except subprocess.TimeoutExpired:
+                if not expect_ui_thread_timeout:
+                    raise
+                with (logs / "managed.stderr").open() as stderr:
+                    markers = (
+                        "SystemServerTiming: startBootstrapServices",
+                        "SystemServerTiming: StartWatchdog",
+                        "Exception in thread \"android.ui\"",
+                        "No implementation found for void android.os.Process.setThreadGroup(int, int)",
+                        "com.android.server.UiThread.run",
+                    )
+                    missing = set(markers)
+                    for line in stderr:
+                        missing.difference_update(marker for marker in markers if marker in line)
+                if missing:
+                    raise RuntimeError(f"unexpected bootstrap timeout, missing {sorted(missing)}")
+                probe.kill()
+                status = probe.wait(timeout=3)
+                assert status == -9
+                print("SystemServer timed out after the watchdog's UI thread failed; worker reaped")
+            else:
+                if expect_ui_thread_timeout:
+                    raise RuntimeError(f"the expected UiThread timeout changed: SystemServer exit={status}")
             if framework and framework_mode == "server-bootstrap":
                 print(f"SystemServer confined startup: exit={status}")
                 if native_system_server:
@@ -691,7 +717,8 @@ def main():
     parser.add_argument("--framework-assets", type=Path)
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
-    parser.add_argument("--system-server-native", choices=("stock", "selective"))
+    parser.add_argument("--system-server-native", choices=("stock", "selective", "hwui-policy"))
+    parser.add_argument("--expect-ui-thread-timeout", action="store_true")
     args = parser.parse_args()
     if args.reference_properties:
         reference_properties(args.logs)
@@ -700,6 +727,8 @@ def main():
         parser.error("--property-service requires --system-server-bootstrap")
     if (args.property_store or args.system_server_native) and not args.property_service:
         parser.error("--property-store and --system-server-native require --property-service")
+    if args.expect_ui_thread_timeout and args.system_server_native != "hwui-policy":
+        parser.error("--expect-ui-thread-timeout requires --system-server-native hwui-policy")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
         parcels(driver, args.logs / "reply")
@@ -749,7 +778,8 @@ def main():
             parser.error("--system-server-bootstrap requires --framework-assets")
         exercise_readiness(driver, args.logs, args.system_server_bootstrap,
                            framework=args.framework_assets, framework_mode="server-bootstrap", property_service=args.property_service,
-                           property_store=args.property_store, native_system_server=args.system_server_native)
+                           property_store=args.property_store, native_system_server=args.system_server_native,
+                           expect_ui_thread_timeout=args.expect_ui_thread_timeout)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

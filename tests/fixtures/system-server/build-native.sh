@@ -2,9 +2,10 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -eq 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
+aether_mode=${2:-selective}
 aether_work=target/differential/aet-030/native-server
 aether_upstream=target/differential/framework-probe/upstream
 aether_bionic=target/differential/art/high-heap/aosp/bionic/libc/platform
@@ -25,13 +26,75 @@ done
 sed -n -e '1,/^[[:space:]]*\*\//p' \
     -e '/^static void android_server_SystemServer_initZygoteChildHeapProfiling(/,/^}/p' \
     "$aether_source" > "$aether_work/heap-init.inc"
+set -- tests/fixtures/system-server/register_native.cpp
+if [ "$aether_mode" = hwui-policy ]; then
+    aether_out="${aether_out%selective.so}hwui-policy.so"
+    aether_core=target/differential/aet-029/upstream/system-core
+    aether_base=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
+    test "$(git -C "$aether_core" rev-parse HEAD)" = fc7bc8c4bfb4c6095e34ea784509dae56f25b486
+    test -z "$(git -C "$aether_core" status --porcelain --untracked-files=no)"
+    aether_pin=$(awk '$1 == "libbase" { print $4 }' tests/fixtures/dex-probe/art_high_heap/sources.lock)
+    test "$(shasum -a 256 "$aether_base" | cut -d ' ' -f1)" = "$aether_pin"
+    aether_pin=$(awk '$2 == "/system/lib64/libbase.so" { print $1 }' tests/differential/art.lock)
+    test "$(shasum -a 256 "$aether_images/system/lib64/libbase.so" | cut -d ' ' -f1)" = "$aether_pin"
+    aether_headers=$(mktemp -d "$aether_work/libbase.XXXXXXXX")
+    trap 'rm -rf "$aether_headers"' EXIT
+    tar -xzf "$aether_base" -C "$aether_headers"
+    mkdir -p "$aether_work/platform-libcxx"
+    sed 's/^#define _LIBCPP_ABI_NAMESPACE __ndk1$/#define _LIBCPP_ABI_NAMESPACE __1/' \
+        "$ndk/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/include/c++/v1/__config_site" \
+        > "$aether_work/platform-libcxx/__config_site"
+    while read -r aether_pin aether_path aether_name; do
+        aether_file="$aether_upstream/$aether_name"
+        mkdir -p "$(dirname "$aether_file")"
+        if [ ! -s "$aether_file" ]; then
+            curl -fsSL "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/libs/hwui/$aether_path?format=TEXT" > "$aether_work/hwui.b64"
+            base64 -D -i "$aether_work/hwui.b64" -o "$aether_file"
+        fi
+        test "$(shasum -a 256 "$aether_file" | cut -d ' ' -f1)" = "$aether_pin"
+    done <<'SOURCES'
+4cd352ffc1b0e89eab8366516ced4dbfbd385b660a4a8b8d391abcb268d691be MemoryPolicy.cpp MemoryPolicy.cpp
+07c589ccc914cf7b79ca771fc90e4e57583ce3da5df6063e0e39f564d92580e2 MemoryPolicy.h MemoryPolicy.h
+cb1abde9443d82623e6aa7dd7e44d8a690804181f278c6878a579e04ad21d997 Properties.cpp Properties.cpp
+85a935ef251781ac9d1a608949d3601be75e1ecd271d6d4637f0528bb8940936 Properties.h Properties.h
+2034be7a3a0ec598427797dc3860f9c656179c65d19d3a2197b87904860d94fc jni/android_graphics_HardwareRenderer.cpp android_graphics_HardwareRenderer.cpp
+e493ba363c0bf72fca567fb26623976c729ed157c2aafbb19470cdd7a7315adb utils/TimeUtils.h utils/TimeUtils.h
+SOURCES
+    sed -n -e '1,/^[[:space:]]*\*\//p' \
+        -e '/^bool Properties::isLowRam =/p' -e '/^bool Properties::isSystemOrPersistent =/p' \
+        "$aether_upstream/Properties.cpp" > "$aether_work/hwui-policy-state.inc"
+    sed -n -e '1,/^[[:space:]]*\*\//p' \
+        -e '/^static void android_view_ThreadedRenderer_setIsSystemOrPersistent(/,/^}/p' \
+        "$aether_upstream/android_graphics_HardwareRenderer.cpp" > "$aether_work/hwui-policy-setter.inc"
+    set -- "$@" -DAETHER_HWUI_POLICY -D__ANDROID_VNDK__ \
+        -I"$aether_work/platform-libcxx" -I"$aether_upstream" -I"$aether_headers/include" \
+        -I"$aether_core/libutils/include" -I"$aether_core/libcutils/include" \
+        tests/fixtures/system-server/register_hwui_policy.cpp "$aether_upstream/MemoryPolicy.cpp" \
+        "$aether_images/system/lib64/libbase.so" "$aether_images/system/lib64/libc++.so"
+elif [ "$aether_mode" != selective ]; then
+    echo "invalid native SystemServer profile: $aether_mode" >&2
+    exit 2
+fi
 "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIC -shared \
     -ffixed-x18 -fno-rtti -fno-exceptions -nostdlib++ \
     -I"$aether_work" -isystem "$aether_bionic" -I"$aether_upstream/include" \
     -Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1,-soname,libandroid_servers.so \
-    tests/fixtures/system-server/register_native.cpp \
+    "$@" \
     "$aether_images/apex/com.android.runtime/lib64/bionic/libc.so" \
     "$aether_images/apex/com.android.art/lib64/libnativehelper.so" \
     "$aether_images/system/lib64/liblog.so" \
     -o "$aether_out"
 shasum -a 256 "$aether_out"
+
+if [ "$aether_mode" = hwui-policy ]; then
+    aether_probe=target/differential/aet-030/hwui-policy-probe
+    "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIE -pie \
+        -ffixed-x18 -fno-rtti -fno-exceptions -nostdlib++ -D__ANDROID_VNDK__ \
+        -I"$aether_work/platform-libcxx" -I"$aether_upstream" -I"$aether_work" -I"$aether_headers/include" \
+        -I"$aether_core/libutils/include" -I"$aether_core/libcutils/include" \
+        -Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1 \
+        tests/fixtures/system-server/hwui_policy_probe.cpp "$aether_upstream/MemoryPolicy.cpp" \
+        "$aether_images/system/lib64/libbase.so" "$aether_images/system/lib64/libc++.so" \
+        -o "$aether_probe"
+    shasum -a 256 "$aether_probe"
+fi

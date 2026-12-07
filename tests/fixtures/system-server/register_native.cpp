@@ -4,6 +4,10 @@
 
 #include "heap-init.inc"
 
+#ifdef AETHER_HWUI_POLICY
+bool register_hwui_policy(JNIEnv* env);
+#endif
+
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
     if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_4) != JNI_OK || env == nullptr) {
@@ -17,5 +21,10 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
             env->ExceptionCheck()) {
         return JNI_ERR;
     }
+#ifdef AETHER_HWUI_POLICY
+    if (!register_hwui_policy(env)) {
+        return JNI_ERR;
+    }
+#endif
     return JNI_VERSION_1_4;
 }

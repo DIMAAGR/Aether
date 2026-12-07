@@ -62,3 +62,4 @@ while read -r digest path; do
     fi
 done < tests/differential/activity-system-server-classpath.lock
 fetch /system/lib64/libandroid_servers.so 88d06f6a8ed0b2c50f835de7ecabf4f7a5832c8e9868cd5a597fd61b4b18b810 libandroid_servers-reference.so
+fetch /apex/com.android.art/javalib/service-art.jar c22380b6666d6b1eaea44ab086b107fb827eaa91f578142221f5c8e607d768be
