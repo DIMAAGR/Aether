@@ -10,7 +10,7 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
-case "$mode" in queue|assets|binder|asset-manager|process) ;; *) exit 2 ;; esac
+case "$mode" in queue|assets|binder|asset-manager|process|system-server) ;; *) exit 2 ;; esac
 
 fetch() {
     repository=$1
@@ -192,10 +192,28 @@ elif [ "$mode" = binder ]; then
         -I"$native_repo/libs/binder/include" -I"$upstream/include_platform" -I"$upstream/header_only_include" \
         -Itests/fixtures/framework-probe "$binder_libs/libhidlbase.so" \
         "$inputs/system/lib64/libbinder.so" "$inputs/system/lib64/libbase.so" "$inputs/system/lib64/libcutils.so"
-elif [ "$mode" = process ]; then
+elif [ "$mode" = process ] || [ "$mode" = system-server ]; then
     library=libaether_framework_process.so
     set -- tests/fixtures/framework-probe/register_process.cpp \
         "$headers/system-core/libutils/binder/Unicode.cpp" -Wl,--as-needed
+    if [ "$mode" = system-server ]; then
+        library=libaether_system_server_process.so
+        fetch frameworks/base core/jni/android_util_Process.cpp android_util_Process.cpp 0b97cdd22d8c38cd3f707b122235a3c645d72254d76cb4867ef89b957e0ce9c5
+        sed -n \
+            -e '1,/^[[:space:]]*\*\//p' \
+            -e '/^#define GUARD_THREAD_PRIORITY /p' \
+            -e '/^static void signalExceptionForError(/,/^}/p' \
+            -e '/^static void signalExceptionForPriorityError(/,/^}/p' \
+            -e '/^static void signalExceptionForGroupError(/,/^}/p' \
+            -e '/^static void android_os_Process_setCanSelfBackground(/,/^}/p' \
+            -e '/^void android_os_Process_setThreadPriority(/,/^}/p' \
+            -e '/^void android_os_Process_setCallingThreadPriority(/,/^}/p' \
+            -e '/^jint android_os_Process_getThreadPriority(/,/^}/p' \
+            "$upstream/android_util_Process.cpp" > "$work/process_priority.inc"
+        sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^int androidSetThreadPriority(/,/^}/p' \
+            "$headers/system-core/libutils/Threads.cpp" > "$work/process_priority_backend.inc"
+        set -- "$@" -DAETHER_SYSTEM_SERVER_PRIORITY -I"$work" -I"$upstream/include_platform"
+    fi
 else
     library=libaether_framework_queue.so
     set -- "$work/message_queue.cpp" tests/fixtures/framework-probe/register_queue.cpp
@@ -214,7 +232,11 @@ fi
     -o "$work/$library"
 shasum -a 256 "$work/$library"
 
-if [ "$mode" = process ]; then
+if [ "$mode" = process ] || [ "$mode" = system-server ]; then
+    launcher=aether-framework-launch
+    if [ "$mode" = system-server ]; then
+        launcher=aether-system-server-launch
+    fi
     toolchain=target/differential/art/high-heap/aosp
     art="$toolchain/art"
     nativehelper="$toolchain/libnativehelper"
@@ -252,8 +274,8 @@ extern "C" bool aether_capture_launch_arguments(int, char* const[]);\
         -Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1 \
         "$work/activity_launch.cpp" "$work/$library" \
         "$inputs/system/lib64/libc++.so" "$inputs/apex/com.android.art/lib64/libnativehelper.so" \
-        -o "$work/aether-framework-launch"
-    shasum -a 256 "$work/aether-framework-launch"
+        -o "$work/$launcher"
+    shasum -a 256 "$work/$launcher"
 fi
 
 if [ "$mode" = assets ]; then

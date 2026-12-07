@@ -9,7 +9,20 @@
 
 #include "jni_wrappers.h"
 
+#ifdef AETHER_SYSTEM_SERVER_PRIORITY
+#include <errno.h>
+#include <nativehelper/JNIPlatformHelp.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#include <utils/Errors.h>
+#endif
+
 namespace {
+#ifdef AETHER_SYSTEM_SERVER_PRIORITY
+using namespace android;
+#include "process_priority_backend.inc"
+#include "process_priority.inc"
+#endif
 char* arguments = nullptr;
 size_t argumentsSize = 0;
 
@@ -78,7 +91,13 @@ extern "C" __attribute__((visibility("default"))) bool aether_register_process(J
     }
     static const JNINativeMethod methods[] = {
         {"setArgV0Native", "(Ljava/lang/String;)V", reinterpret_cast<void*>(setArgV0Native)},
+#ifdef AETHER_SYSTEM_SERVER_PRIORITY
+        {"setThreadPriority", "(I)V", reinterpret_cast<void*>(android_os_Process_setCallingThreadPriority)},
+        {"setThreadPriority", "(II)V", reinterpret_cast<void*>(android_os_Process_setThreadPriority)},
+        {"getThreadPriority", "(I)I", reinterpret_cast<void*>(android_os_Process_getThreadPriority)},
+        {"setCanSelfBackground", "(Z)V", reinterpret_cast<void*>(android_os_Process_setCanSelfBackground)},
+#endif
     };
-    return android::RegisterMethodsOrDie(env, "android/os/Process", methods, 1) == 0
+    return android::RegisterMethodsOrDie(env, "android/os/Process", methods, sizeof(methods) / sizeof(methods[0])) == 0
             && !env->ExceptionCheck();
 }

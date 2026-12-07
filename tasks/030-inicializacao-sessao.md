@@ -70,3 +70,13 @@ A syscall 101 entrega a espera relativa ao `nanosleep` nativo do Darwin. A media
 O snapshot anterior também omitia `fingerprint_prop`. Foi incluída a área Android original, com SHA-256 fixo, leitura apenas e metadados Android projetados. O `SystemServer` passou da verificação de fingerprint e parou no registro ausente de `android.os.Process.setThreadPriority(int)`, requerido para preparar a thread do Looper principal. A implementação de prioridade exige verificar permissões e escopo por thread. O atual `setpriority` recusava a mudança porque o nice do Darwin teria escopo de processo inteiro.
 
 Evidência local de 7 dez. 2026: `run-20261207-194039.quz8Em0Z` (Android e captura), `run-20261207-194106.MU67onmN` (mesmo ELF no Aether), `run-20261207-194058.JgNhWa6h` (bootstrap até prioridade) e `run-20261207-194157.CWqZO8XP` (M00 saída 0, 141/141).
+
+## Prioridade da thread principal
+
+O launcher de diagnóstico do SystemServer registra as funções originais de `android.os.Process` extraídas do Android 15 r1 e o `androidSetThreadPriority` de libutils na revisão fixada. O recorte mantém a configuração upstream de `GUARD_THREAD_PRIORITY=0` e as exceções JNI. A mudança de prioridade usa `THREAD_PRECEDENCE_POLICY` do Mach para a thread admitida. A concessão pertence ao principal `system_server`. A consulta usa o valor devolvido pelo Mach. Alterações em threads inexistentes no worker retornam `ESRCH`. Os demais perfis conservam o escopo de prioridade anterior.
+
+O Android 16 KiB mostrou nice `-2` na thread principal do SystemServer. No Aether o SystemServer original fez `setpriority` com sucesso e a consulta subsequente devolveu `22` na ABI bruta Linux (`20 - nice`). Uma segunda thread no mesmo processo de controle Darwin conservou sua precedência. A prova cobre a operação de thread, sem estabelecer equivalência de escalonamento entre os kernels.
+
+O próximo limite observado é `NoClassDefFoundError` durante a inicialização estática de `android.app.SystemServiceRegistry`. O snapshot reduzido antecede as chamadas eager de registro Java da classe original. A execução ainda está antes do carregamento de `libandroid_servers.so` e da criação dos serviços de Activity e pacote.
+
+Evidência local de 7 dez. 2026: `run-20261207-194156.Lgo9EUUN` (controle Mach), `run-20261207-194701.n1qNAq34` (SystemServer), `run-20261207-194710.rMhi53EX` (referência Android) e `run-20261207-194815.j9RWzKfn` (M00 saída 0, 142/142 casos de correção e 30 provas da receita ART).

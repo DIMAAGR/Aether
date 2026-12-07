@@ -5,8 +5,9 @@ pub(super) use clone::clone_bionic;
 pub(super) use futex::futex;
 use futex::wake;
 
-use super::{Pending, SPACE};
+use super::{FILES, Pending, SPACE};
 use crate::platforms::process;
+use crate::subsystems::linux::errno::EACCES;
 use std::{
     cell::Cell,
     collections::BTreeMap,
@@ -72,6 +73,43 @@ pub(super) fn signal(tid: i32, number: i32) -> Result<i64, Pending> {
         Ok(()) => Ok(0),
         Err(error) if error.raw_os_error() == Some(libc::ESRCH) => Ok(-3),
         Err(_) => Err(Pending("Darwin recusou sinal direcionado à thread")),
+    }
+}
+
+pub(super) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
+    let caller = tid()? as i32;
+    let target = if target == 0 { caller } else { target };
+    let system_server = FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .binder_domain()
+        .is_some_and(|identity| identity.is_system_server());
+    if !system_server {
+        if target != caller {
+            return Err(Pending("prioridade fora da thread admitida"));
+        }
+        if new.is_some() {
+            return Ok(-EACCES); // The baseline has no scheduling grant.
+        }
+        let nice =
+            process::process_nice().map_err(|_| Pending("prioridade do worker indisponível"))?;
+        return Ok(i64::from(20 - nice.clamp(-20, 19)));
+    }
+
+    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(&key) = threads.attached.get(&target) else {
+        return Ok(-3); // ESRCH: no live thread in this worker.
+    };
+    // SAFETY: the registry keeps the selected pthread alive under its lock.
+    let result = unsafe { process::thread_precedence(key, new.map(|nice| -nice.clamp(-20, 19))) };
+    match result {
+        Ok(importance) => Ok(if new.is_some() {
+            0
+        } else {
+            20 + i64::from(importance.clamp(-19, 20))
+        }),
+        Err(libc::KERN_PROTECTION_FAILURE) => Ok(-EACCES),
+        Err(_) => Err(Pending("prioridade por thread Darwin indisponível")),
     }
 }
 

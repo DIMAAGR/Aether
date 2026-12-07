@@ -12,6 +12,8 @@ use crate::subsystems::{
 };
 use std::{io, io::Write};
 
+const SYSTEM_SERVER_LAUNCHER: &str =
+    "e709300bd0af3d93074689ae9fea698c6551c25ba259fc9f1a73a6ba7e48ffd2";
 const FRAMEWORK_LAUNCHER: &str = "2a0d11e2a546f457c66d673c0236bf2c09b93c6a0286506d8ea9b3c3f38f07ec";
 
 /// Mede apenas as imagens próprias da prova e o bootstrap upstream identificado.
@@ -202,6 +204,7 @@ unsafe fn probe_impl(
             | "338483a64313d3f4295330dee8e31f8cc2cbfd34837d27d6c50d660752aa272b" // Binder UAPI bootstrap
             | "b207ed5c8b35412d4941b24c939a87a15c88f117f9614676730f1c6ed56866a2" // Binder provider
             | "345823c54d6817cccdfe88b446c0c7572d26458438ea878c2c5a0c172e4ac2e3" // Framework bootstrap
+            | SYSTEM_SERVER_LAUNCHER
             | FRAMEWORK_LAUNCHER // Selective launcher without TLS or SVC instructions
             | "d865fbfefd7130ed300bf4f9262e94080deb431038138c8e4c176fb2e1822b4d" // Binder RPC control
         )
@@ -222,7 +225,10 @@ unsafe fn probe_impl(
         return Err("intérprete fora da prova".into());
     }
     let is_art = identity.as_deref() == Some(crate::platforms::thread_pointer::DALVIKVM);
-    let is_framework_launcher = identity.as_deref() == Some(FRAMEWORK_LAUNCHER);
+    let is_framework_launcher = matches!(
+        identity.as_deref(),
+        Some(FRAMEWORK_LAUNCHER | SYSTEM_SERVER_LAUNCHER)
+    );
     let cooperative = name == PROBE_INTERP;
     let mode = match profile {
         _ if cooperative => InterpreterLoad::Original,

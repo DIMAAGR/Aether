@@ -358,3 +358,5 @@ O ELF SHA-256 `f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576`
 `sh tests/fixtures/system-server/build-nanosleep.sh` gera o ELF de 16 KiB. Execute-o no Android de referência por ADB e no driver diferencial com `linux-launch nanosleep`. A saída esperada é `nanosleep: relative wait, preserved remainder, EINVAL, EFAULT`. O ELF compartilha o mesmo SHA-256 nos dois ambientes. A prova verifica espera relativa sem interrupção e validação da ABI, com a entrega de sinais durante a espera e a suspensão da máquina em aberto.
 
 O recorte do SystemServer também projeta somente para leitura a área `fingerprint_prop` capturada por `activity-runtime-assets.sh`. O lock da imagem em `reference.lock` continua aplicável.
+
+O perfil de propriedades com SystemServer usa também o launcher seletivo de prioridade. Execute `sh tests/fixtures/framework-probe/build-queue.sh system-server` para construí-lo. O trace confirma a escrita Linux de prioridade e a leitura do valor aplicado pelo Mach. No Android de referência, `ps -p "$(pidof system_server)" -o PID,TID,NI,NAME` mostra o nice da thread principal.

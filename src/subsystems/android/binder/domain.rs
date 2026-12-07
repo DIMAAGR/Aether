@@ -126,6 +126,10 @@ impl Domain {
         self.principal.context()
     }
 
+    pub(crate) fn is_system_server(&self) -> bool {
+        matches!(self.principal, FixturePrincipal::SystemServer)
+    }
+
     pub(crate) fn uid(&self) -> u32 {
         self.principal.uid()
     }

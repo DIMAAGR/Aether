@@ -7,7 +7,7 @@ use super::{
     SET_TID_ADDRESS, SPACE, runtime, signals, sockets, streams, threads,
 };
 use crate::platforms::{memory::copy, process};
-use crate::subsystems::linux::errno::{EACCES, EFAULT};
+use crate::subsystems::linux::errno::EFAULT;
 
 fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
     const MAX_ENTROPY_REQUEST: u64 = 4096;
@@ -107,17 +107,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         134 => signals::sigaction(args),
         135 => signals::sigprocmask(args),
         137 => signals::sigtimedwait(args),
-        141 if args[0] == 0 && (args[1] == 0 || args[1] as i64 == threads::tid()?) => {
-            let nice = process::process_nice()
-                .map_err(|_| Pending("prioridade do worker indisponível"))?;
-            Ok(i64::from(20 - nice.clamp(-20, 19)))
-        }
-        140 if args[0] == 0 && (args[1] == 0 || args[1] as i64 == threads::tid()?) => {
-            // Darwin nice tem escopo de processo. Não mudamos a prioridade das
-            // outras threads para atender ao pedido Linux de uma única thread.
-            Ok(-EACCES)
-        }
-
+        140 if args[0] == 0 => threads::priority(args[1] as i32, Some(args[2] as i32)),
+        141 if args[0] == 0 => threads::priority(args[1] as i32, None),
         120 => scheduler(args[0] as i32),
         123 => affinity(args),
         124 => {

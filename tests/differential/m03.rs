@@ -26,6 +26,9 @@ const FRAMEWORK_ASSETS: &str = "/system/lib64/libaether_framework_assets.so";
 const FRAMEWORK_ASSET_MANAGER: &str = "/system/lib64/libaether_framework_asset_manager.so";
 const FRAMEWORK_RESOURCES: &str = "/system/framework/framework-res.apk";
 const FRAMEWORK_LAUNCHER: &str = "/apex/com.android.art/bin/aether-framework-launch";
+const SYSTEM_SERVER_LAUNCHER: &str = "/apex/com.android.art/bin/aether-system-server-launch";
+const SYSTEM_SERVER_PROCESS: &str =
+    "/apex/com.android.art/lib64/libaether_system_server_process.so";
 const FRAMEWORK_PROCESS: &str = "/apex/com.android.art/lib64/libaether_framework_process.so";
 const CONSCRYPT_JAR: &str = "/apex/com.android.conscrypt/javalib/conscrypt.jar";
 const ACTIVITY_MAINLINE: &str = include_str!("activity-mainline.lock");
@@ -343,7 +346,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     {
         return Err("SystemServer requer domínio Binder concedido pelo supervisor".into());
     }
-    let framework_launcher = activity_thread_probe || process_name_probe;
+    let system_server_launcher = server_bootstrap_probe
+        && std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD").is_some();
+    let framework_launcher = activity_thread_probe || process_name_probe || system_server_launcher;
     let asset_manager_probe = asset_manager_probe
         || hosted_resources_probe
         || activity_thread_probe
@@ -422,7 +427,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         BCP
     };
-    let art_entry = if framework_launcher {
+    let art_entry = if system_server_launcher {
+        SYSTEM_SERVER_LAUNCHER
+    } else if framework_launcher {
         FRAMEWORK_LAUNCHER
     } else {
         ART_ENTRY
@@ -666,15 +673,26 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     fs::File::open(probe)?,
                 )?;
                 if framework_launcher {
-                    let process_jni =
-                        artifacts.join("framework-probe/libaether_framework_process.so");
-                    let digest = "c11a786c1634bf3efb93e12f19c8f70ef634e7925aa949e98789543b1ed6e54e";
+                    let (guest, digest) = if system_server_launcher {
+                        (
+                            SYSTEM_SERVER_PROCESS,
+                            "c9ddd87a3496b2961871c2f3eb7110cd224c723d9c87af7a0d181dcf6d101f0a",
+                        )
+                    } else {
+                        (
+                            FRAMEWORK_PROCESS,
+                            "c11a786c1634bf3efb93e12f19c8f70ef634e7925aa949e98789543b1ed6e54e",
+                        )
+                    };
+                    let process_jni = artifacts
+                        .join("framework-probe")
+                        .join(guest.rsplit('/').next().expect("nome da biblioteca"));
                     if sha256(&fs::read(&process_jni)?) != digest {
                         return Err("JNI de nome do processo fora da prova fixada".into());
                     }
                     let relro =
                         process::art_file_relro(digest).ok_or("RELRO de Process ausente")?;
-                    let guest = FRAMEWORK_PROCESS.as_bytes();
+                    let guest = guest.as_bytes();
                     aether::linux::publish_readonly_file(guest, fs::File::open(process_jni)?)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
                     aether::linux::publish_file_relro(guest, relro)?;
@@ -981,10 +999,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 )?;
             }
             let executable = if framework_launcher {
-                let file = artifacts.join("framework-probe/aether-framework-launch");
-                if sha256(&fs::read(&file)?)
-                    != "2a0d11e2a546f457c66d673c0236bf2c09b93c6a0286506d8ea9b3c3f38f07ec"
-                {
+                let (name, digest) = if system_server_launcher {
+                    (
+                        "aether-system-server-launch",
+                        "e709300bd0af3d93074689ae9fea698c6551c25ba259fc9f1a73a6ba7e48ffd2",
+                    )
+                } else {
+                    (
+                        "aether-framework-launch",
+                        "2a0d11e2a546f457c66d673c0236bf2c09b93c6a0286506d8ea9b3c3f38f07ec",
+                    )
+                };
+                let file = artifacts.join("framework-probe").join(name);
+                if sha256(&fs::read(&file)?) != digest {
                     return Err("launcher de Activity fora da prova fixada".into());
                 }
                 file

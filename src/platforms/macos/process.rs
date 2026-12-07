@@ -206,3 +206,74 @@ pub(crate) fn sleep_relative(seconds: i64, nanos: i64) -> std::io::Result<Option
     let remainder = unsafe { remainder.assume_init() };
     Ok(Some((remainder.tv_sec, remainder.tv_nsec)))
 }
+
+/// # Safety
+/// The caller keeps the native thread handle alive for the entire query or update.
+pub(crate) unsafe fn thread_precedence(key: usize, update: Option<i32>) -> Result<i32, i32> {
+    // SAFETY: the caller holds the live pthread reference. The Mach port is
+    // borrowed from pthread and must not be deallocated by this routine.
+    let port = unsafe { libc::pthread_mach_thread_np(key as libc::pthread_t) };
+    if port == 0 {
+        return Err(libc::KERN_INVALID_ARGUMENT);
+    }
+    let mut importance = update.unwrap_or_default();
+    let mut count = libc::THREAD_PRECEDENCE_POLICY_COUNT;
+    let mut defaults = 0;
+    // SAFETY: THREAD_PRECEDENCE_POLICY contains exactly one signed integer.
+    let status = unsafe {
+        match update {
+            Some(_) => libc::thread_policy_set(
+                port,
+                libc::THREAD_PRECEDENCE_POLICY as libc::thread_policy_flavor_t,
+                &mut importance,
+                count,
+            ),
+            None => libc::thread_policy_get(
+                port,
+                libc::THREAD_PRECEDENCE_POLICY as libc::thread_policy_flavor_t,
+                &mut importance,
+                &mut count,
+                &mut defaults,
+            ),
+        }
+    };
+    if status != libc::KERN_SUCCESS {
+        return Err(status);
+    }
+    Ok(importance)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn precedence_update_preserves_the_other_live_threads_policy() {
+        let (before, observe) = std::sync::mpsc::channel();
+        let (update, after) = std::sync::mpsc::channel();
+        let other = std::thread::spawn(move || {
+            let key = thread_key();
+            // SAFETY: both calls target this live thread.
+            before
+                .send(unsafe { thread_precedence(key, None) }.unwrap())
+                .unwrap();
+            after.recv().unwrap();
+            // SAFETY: the thread stays live through the second read.
+            unsafe { thread_precedence(key, None) }.unwrap()
+        });
+        let original_other = observe.recv().unwrap();
+        let key = thread_key();
+        // SAFETY: the test owns the current thread for the sequence.
+        let changed = unsafe {
+            let original = thread_precedence(key, None).unwrap();
+            thread_precedence(key, Some(2)).unwrap();
+            let observed = thread_precedence(key, None);
+            let restored = thread_precedence(key, Some(original));
+            (observed, restored.map(|_| original))
+        };
+        update.send(()).unwrap();
+        assert_eq!(other.join().unwrap(), original_other);
+        assert_eq!(changed.0, Ok(2));
+        assert!(changed.1.is_ok());
+    }
+}
