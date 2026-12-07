@@ -21,6 +21,8 @@ const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
 const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
 const FRAMEWORK_QUEUE: &str = "/system/lib64/libaether_framework_queue.so";
+const FRAMEWORK_ASSETS: &str = "/system/lib64/libaether_framework_assets.so";
+const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
 const BCP: &str = concat!(
@@ -242,6 +244,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         _ => (args, false),
     };
     let queue_probe = matches!(args, [case, _, mode] if case == "framework" && mode == "queue");
+    let original_incfs =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "assets-original");
+    let assets_probe = original_incfs
+        || matches!(args, [case, _, mode] if case == "framework" && mode == "assets");
     let (dex, class) = match (profile, args) {
         ("dex-high-heap", [argument, ..])
             if cfg!(feature = "runner-diagnostics") && argument == "art-controls" =>
@@ -285,7 +291,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
     let boot_class_path = if class == "FrameworkProbe" {
-        framework_bcp = if queue_probe {
+        framework_bcp = if queue_probe || assets_probe {
             format!("{BCP}:{FRAMEWORK_JAR}:{FRAMEWORK_ENTRY}")
         } else {
             format!("{BCP}:{FRAMEWORK_JAR}")
@@ -321,6 +327,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [case] if case == "binder" && class == "BinderProbe" => {}
             [case, _] if case == "framework" && class == "FrameworkProbe" => {}
             [_, _, _] if queue_probe => art_argv.extend(["queue", FRAMEWORK_QUEUE]),
+            [_, _, _] if assets_probe => {
+                art_argv.extend(["assets", FRAMEWORK_ASSETS, ACTIVITY_APK]);
+            }
             [case] if case == "properties" && class == "PropertiesProbe" => {}
             [case, mode]
                 if class == "PropertiesProbe" && case == "properties" && mode == "publication" =>
@@ -452,7 +461,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "3dd82626c24d49617065e026d771f579eaea981d62a07aed05f87d95171cc27d"
+                    != "6cd1a235298600374d6f26976a4b085bd664ad0eee919a8c6236bc8f38940b94"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }
@@ -471,6 +480,74 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_readonly_file(queue, fs::File::open(library)?)?;
                     aether::linux::publish_filesystem(queue, system_fs)?;
                     aether::linux::publish_file_relro(queue, 0x4000..0x8000)?;
+                }
+                if assets_probe {
+                    let native = artifacts.join("framework-probe");
+                    let staged = std::path::Path::new(&args[1]);
+                    let mut components = vec![
+                        (
+                            FRAMEWORK_ASSETS,
+                            native.join("libaether_framework_assets.so"),
+                            "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0",
+                        ),
+                        (
+                            "/system/lib64/libandroidfw.so",
+                            staged.join("libandroidfw.so"),
+                            "531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced",
+                        ),
+                    ];
+                    if original_incfs {
+                        components.extend([
+                            (
+                                "/system/lib64/libincfs.so",
+                                staged.join("libincfs.so"),
+                                "4d38aad1fc3a99015467b639a3eabf8e2d9c705f6fd59583b4b6ab38c0163d19",
+                            ),
+                            (
+                                "/system/lib64/libcrypto.so",
+                                staged.join("libcrypto.so"),
+                                "de86aed1ec8808fc67e250b73d9f4d2e0a8c1ac574a105d6da741f40137c5a36",
+                            ),
+                        ]);
+                    } else {
+                        components.push((
+                            "/system/lib64/libincfs.so",
+                            native.join("libaether_incfs_file_profile.so"),
+                            "5a166c1eea5ad6b1d0b5d1a9a8f8132b15dcaae5c5df09ee77eacb3d4e076be4",
+                        ));
+                    }
+                    for (guest, host, digest) in components {
+                        if sha256(&fs::read(&host)?) != digest {
+                            return Err(format!(
+                                "componente de recursos fora da prova fixada: {guest}"
+                            )
+                            .into());
+                        }
+                        let relro =
+                            process::art_file_relro(digest).ok_or("RELRO de recursos ausente")?;
+                        aether::linux::publish_readonly_file(
+                            guest.as_bytes(),
+                            fs::File::open(host)?,
+                        )?;
+                        aether::linux::publish_filesystem(guest.as_bytes(), system_fs)?;
+                        aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+                    }
+                    let app = root
+                        .join("tests/fixtures/activity-probe/build/activity-probe-unsigned.apk");
+                    if sha256(&fs::read(&app)?)
+                        != "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3"
+                    {
+                        return Err("APK da Activity fora da prova fixada".into());
+                    }
+                    let data_fs = bionic_resources::filesystem(
+                        &artifacts.join("managed-probes/binder/files"),
+                        "/data/local/tmp/aether-diff/libaether_binder_probe.so",
+                    )?;
+                    aether::linux::publish_readonly_file(
+                        ACTIVITY_APK.as_bytes(),
+                        fs::File::open(app)?,
+                    )?;
+                    aether::linux::publish_filesystem(ACTIVITY_APK.as_bytes(), data_fs)?;
                 }
             }
             if high_heap && args.first().is_some_and(|arg| arg == "throughput") {

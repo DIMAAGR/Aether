@@ -1,5 +1,8 @@
 import android.os.Looper;
 import android.os.MessageQueue;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 
 public final class FrameworkProbe {
     private static Class<?> resolve(String name) throws ClassNotFoundException {
@@ -8,6 +11,32 @@ public final class FrameworkProbe {
             throw new AssertionError("not a boot class: " + name);
         }
         return type;
+    }
+
+    private static void checkAssets(String library, String apk) throws Exception {
+        System.load(library);
+        Class<?> apkAssets = resolve("android.content.res.ApkAssets");
+        Method load = apkAssets.getMethod("loadFromPath", String.class);
+        Method stringFromPool = apkAssets.getDeclaredMethod("getStringFromPool", int.class);
+        stringFromPool.setAccessible(true);
+        Object assets = load.invoke(null, apk);
+        try {
+            if (!"Aether Activity Probe".contentEquals((CharSequence) stringFromPool.invoke(assets, 0))
+                    || !"activity-probe-v1".contentEquals((CharSequence) stringFromPool.invoke(assets, 1))) {
+                throw new AssertionError("resource string pool differs");
+            }
+        } finally {
+            apkAssets.getMethod("close").invoke(assets);
+        }
+        try {
+            load.invoke(null, apk + ".missing");
+            throw new AssertionError("missing APK was accepted");
+        } catch (InvocationTargetException expected) {
+            if (!(expected.getCause() instanceof IOException)) {
+                throw expected;
+            }
+        }
+        System.out.println("framework: APK resource strings decoded and missing APK rejected");
     }
 
     public static void main(String[] args) throws Exception {
@@ -35,8 +64,10 @@ public final class FrameworkProbe {
             }
             looper.quit();
             System.out.println("framework: upstream MessageQueue initialized and woken on quit");
+        } else if (args.length == 3 && args[0].equals("assets")) {
+            checkAssets(args[1], args[2]);
         } else if (args.length != 0) {
-            throw new IllegalArgumentException("expected no args or queue NATIVE_LIBRARY");
+            throw new IllegalArgumentException("unknown framework probe case");
         }
     }
 }
