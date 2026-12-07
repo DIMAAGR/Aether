@@ -97,11 +97,8 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
     };
     // SAFETY: o Darwin chamou o trampoline SA_SIGINFO com um ucontext e uma
     // estrutura siginfo vivos até a volta pelo trampoline do sistema.
-    let (uc, info) = unsafe { (&mut *context.cast::<libc::ucontext_t>(), &*info) };
-    // SAFETY: uc_mcontext é o contexto mutável da thread interrompida.
-    let machine = unsafe { &mut *uc.uc_mcontext };
-    let state = &mut machine.__ss;
-    let original_pc = state.__pc;
+    let mut native = unsafe { crate::platforms::signals::SignalContext::from_raw(info, context) };
+    let original_pc = native.pc();
     let Some(range) = code_range(original_pc as usize) else {
         return crate::platforms::signals::default_delivery(host);
     };
@@ -119,37 +116,37 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
         return crate::platforms::signals::default_delivery(host);
     }
     let previous = MASK.get();
-    let effective = guest_mask(uc.uc_sigmask) | (previous & !guest_mask(u32::MAX));
+    let effective = guest_mask(native.mask()) | (previous & !guest_mask(u32::MAX));
     MASK.set((effective | action.mask | (1 << (signal - 1))) & !UNCATCHABLE);
     let mut header = [0; 22];
     header[2] = stack.start as u64;
-    header[3] = u64::from(stack.contains(&(state.__sp as usize)));
+    header[3] = u64::from(stack.contains(&(native.sp() as usize)));
     header[4] = stack.len() as u64;
     header[5] = effective;
     let mut registers = [0; 31];
-    registers[..29].copy_from_slice(&state.__x);
+    native.read_gpr(&mut registers);
     registers[18] = crate::platforms::thread_pointer::read_x18();
-    registers[29] = state.__fp;
-    registers[30] = state.__lr;
-    let fault = machine.__es.__far;
+    registers[29] = native.frame_pointer();
+    registers[30] = native.link_register();
+    let fault = native.fault_address();
     let mut guest = GuestContext {
         header,
         fault,
         registers,
-        sp: state.__sp,
+        sp: native.sp(),
         pc: original_pc,
-        pstate: u64::from(state.__cpsr),
+        pstate: u64::from(native.pstate()),
         reserved: FpContext {
             magic: 0x46508001,
             size: 528,
-            fpsr: machine.__ns.__fpsr,
-            fpcr: machine.__ns.__fpcr,
-            vector: machine.__ns.__v,
+            fpsr: native.fpsr(),
+            fpcr: native.fpcr(),
+            vector: *native.vectors(),
             rest: [0; 4096 - 528],
         },
     };
     let mut linux_info = [0u64; 16];
-    let code = match (signal, info.si_code) {
+    let code = match (signal, native.signal_code()) {
         (11, 1) => 1,
         (11, 2) => 2,
         _ => 128, // SI_KERNEL, sem inventar um si_code Linux específico.
@@ -163,21 +160,23 @@ extern "C" fn deliver(host: i32, info: *mut libc::siginfo_t, context: *mut libc:
         unsafe { std::mem::transmute(action.handler as usize) };
     // SAFETY: as estruturas da ABI permanecem vivas durante o handler.
     unsafe { function(signal as i32, linux_info.as_mut_ptr(), &mut guest) };
-    if guest.sp != state.__sp || guest.pc % 4 != 0 || !range.contains(&(guest.pc as usize)) {
+    if guest.sp != native.sp() || guest.pc % 4 != 0 || !range.contains(&(guest.pc as usize)) {
         return crate::platforms::signals::default_delivery(host);
     }
-    let darwin_x18 = state.__x[18];
-    state.__x.copy_from_slice(&guest.registers[..29]);
-    state.__x[18] = darwin_x18;
+    native.restore_gpr(&guest.registers);
     crate::platforms::thread_pointer::write_x18(guest.registers[18]);
-    state.__fp = guest.registers[29];
-    state.__lr = guest.registers[30];
-    state.__pc = guest.pc;
-    state.__cpsr = (state.__cpsr & !0xf000_0000) | guest.pstate as u32 & 0xf000_0000;
-    machine.__ns.__v = guest.reserved.vector;
-    machine.__ns.__fpsr = guest.reserved.fpsr;
-    machine.__ns.__fpcr = guest.reserved.fpcr;
+    native.resume(
+        guest.registers[29],
+        guest.registers[30],
+        guest.pc,
+        guest.pstate,
+    );
+    native.restore_fp(
+        &guest.reserved.vector,
+        guest.reserved.fpsr,
+        guest.reserved.fpcr,
+    );
     let restored = guest.header[5] & !UNCATCHABLE;
     MASK.set(restored);
-    uc.uc_sigmask = (uc.uc_sigmask & !host_mask(u64::MAX)) | host_mask(restored);
+    native.set_mask((native.mask() & !host_mask(u64::MAX)) | host_mask(restored));
 }

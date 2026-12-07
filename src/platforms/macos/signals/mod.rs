@@ -1,4 +1,7 @@
 //! Registro da pilha alternativa na thread Darwin corrente.
+mod context;
+pub(crate) use context::SignalContext;
+
 use std::{io, mem::MaybeUninit, ops::Range};
 
 pub(crate) struct AltStack(libc::stack_t);
