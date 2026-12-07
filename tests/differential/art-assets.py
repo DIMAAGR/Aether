@@ -6,7 +6,9 @@ import hashlib
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
@@ -28,14 +30,64 @@ def records(path):
     return [line.split() for line in path.read_text().splitlines() if line and not line.startswith("#")]
 
 
+def project_properties(adb, output):
+    """Stage observed ownership with the sampled read-only Android property areas."""
+    prefix = "/dev/__properties__/"
+    original = TARGET / "high-heap-apex/files"
+    output = output.resolve()
+    if output.exists():
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    def shell(*args):
+        return run(adb + ["shell", shlex.join(args)]).decode().split()
+
+    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+        staged = Path(temporary) / "files"
+        shutil.copytree(original, staged)
+        manifest = staged / "manifest.txt"
+        rows = []
+        paths = {path for kind, path in records(HERE / "art-resources.txt")
+                 if kind == "file" and path.startswith(prefix)}
+        for row in manifest.read_text().splitlines():
+            kind, path, *_ = row.split()
+            if kind != "file" or path not in paths:
+                rows.append(row)
+                continue
+            for _ in range(3):
+                before = shell("stat", "-c", "%u %g %s %i", path)
+                data = run(adb + ["exec-out", "cat", shlex.quote(path)])
+                digest = sha(data)
+                after_hash = shell("sha256sum", path)
+                after = shell("stat", "-c", "%u %g %s %i", path)
+                if before == after and len(before) == 4 and after_hash[0] == digest:
+                    uid, gid, length, _ = map(int, before)
+                    if len(data) == length and all(0 <= n <= 0xffffffff for n in (uid, gid)):
+                        break
+            else:
+                raise RuntimeError(f"propriedade Android mudou durante a captura: {path}")
+            (staged / path[1:]).write_bytes(data)
+            rows.append(f"file {path} {digest} {uid} {gid}")
+            paths.remove(path)
+        if paths:
+            raise RuntimeError(f"áreas de propriedades ausentes no snapshot: {sorted(paths)}")
+        manifest.write_text("\n".join(rows) + "\n")
+        staged.rename(output)
+
+
 def main():
     options = argparse.ArgumentParser(description=__doc__)
-    options.parse_args()
+    options.add_argument("--project-properties", type=Path, metavar="NEW_DIRECTORY",
+                         help="stage Android property bytes and ownership beside the existing APEX 0004")
+    args = options.parse_args()
     serial = run([HERE / "reference.sh", "serial"]).decode().strip()
     if not serial:
         raise RuntimeError("referência Android indisponível")
     run([HERE / "reference.sh", "check"])
     adb = [ADB, "-s", serial]
+    if args.project_properties:
+        project_properties(adb, args.project_properties)
+        return
     run([HERE / "runner/build.sh"])
     runner = HERE / "runner/build/aether-ref"
     run(adb + ["push", runner, f"{REMOTE}/aether-ref"])

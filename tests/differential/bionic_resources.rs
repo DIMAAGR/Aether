@@ -112,7 +112,10 @@ pub(super) fn publish(pie: &Path) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub(super) fn publish_snapshot(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    use aether::linux::{publish_file_alias, publish_readonly_file};
+    use aether::linux::{
+        publish_file_alias, publish_readonly_file, publish_readonly_file_with_owner,
+    };
+    use std::io::{Read, Seek};
     for line in fs::read_to_string(directory.join("manifest.txt"))?.lines() {
         let words: Vec<_> = line.split_whitespace().collect();
         match words.as_slice() {
@@ -120,12 +123,24 @@ pub(super) fn publish_snapshot(directory: &Path) -> Result<(), Box<dyn std::erro
                 name.as_bytes(),
                 fs::File::open(directory.join(name.trim_start_matches('/')))?,
             )?,
-            ["file", name, digest] => {
-                let path = directory.join(name.trim_start_matches('/'));
-                if sha256(&fs::read(&path)?) != *digest {
+            ["file", name, digest, ownership @ ..] => {
+                let mut file = fs::File::open(directory.join(name.trim_start_matches('/')))?;
+                let mut data = Vec::new();
+                file.read_to_end(&mut data)?;
+                if sha256(&data) != *digest {
                     return Err(format!("snapshot local divergente: {name}").into());
                 }
-                publish_readonly_file(name.as_bytes(), fs::File::open(path)?)?;
+                file.rewind()?;
+                match ownership {
+                    [] => publish_readonly_file(name.as_bytes(), file)?,
+                    [uid, gid] => publish_readonly_file_with_owner(
+                        name.as_bytes(),
+                        file,
+                        uid.parse()?,
+                        gid.parse()?,
+                    )?,
+                    _ => return Err("posse inválida no snapshot Bionic".into()),
+                }
                 if let Some(relro) = relro(digest) {
                     aether::linux::publish_file_relro(name.as_bytes(), relro)?;
                 }

@@ -15,8 +15,14 @@ const O_CLOEXEC: u32 = 0o2000000;
 const O_PATH: u32 = 0o10000000;
 const O_DIRECTORY: u32 = 0o40000;
 
+#[derive(Clone)]
+pub(super) struct FileResource {
+    pub(super) file: Arc<File>,
+    pub(super) owner: Option<(u32, u32)>,
+}
+
 enum Content {
-    File(Arc<File>),
+    File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
 }
 
@@ -29,7 +35,7 @@ struct Descriptor {
 }
 
 pub(super) struct Descriptors {
-    exports: BTreeMap<Vec<u8>, Arc<File>>,
+    exports: BTreeMap<Vec<u8>, FileResource>,
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
     filesystems: BTreeMap<Vec<u8>, [u8; 120]>,
@@ -73,7 +79,10 @@ impl Descriptors {
             self.opened.insert(
                 fd,
                 Descriptor {
-                    content: Content::File(Arc::new(stream.file)),
+                    content: Content::File(FileResource {
+                        file: Arc::new(stream.file),
+                        owner: None,
+                    }),
                     name: format!("/dev/fd/{fd}").into_bytes(),
                     offset: 0,
                     cloexec: false,
@@ -120,7 +129,7 @@ impl Descriptors {
         let content = if let Some(content) = virtual_file {
             content
         } else if let Some(file) = self.exports.get(canonical) {
-            Content::File(Arc::clone(file))
+            Content::File(file.clone())
         } else {
             return Ok(-NO_ENTRY);
         };
@@ -128,6 +137,7 @@ impl Descriptors {
             match &content {
                 Content::File(file)
                     if file
+                        .file
                         .metadata()
                         .map_err(|_| super::Pending("metadados do diretório indisponíveis"))?
                         .is_dir() => {}
@@ -162,9 +172,9 @@ impl Descriptors {
         Ok(i64::from(number))
     }
 
-    pub(super) fn resolve(&self, number: i32) -> Option<Arc<File>> {
+    pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
-            Content::File(file) => Some(Arc::clone(file)),
+            Content::File(file) => Some(file),
             Content::Proc(..) => None,
         }
     }
@@ -199,7 +209,7 @@ impl Descriptors {
         if self.opened.get(&number)?.status_flags & O_PATH != 0 {
             return None;
         }
-        self.resolve(number)
+        self.resource(number).map(|file| Arc::clone(&file.file))
     }
 
     pub(super) fn mapping_file(&self, number: i32) -> Option<super::memory::FileMapping> {
@@ -251,6 +261,7 @@ impl Descriptors {
             Content::Proc(..) => 0,
             Content::File(file) => {
                 let stat = file
+                    .file
                     .metadata()
                     .map_err(|_| super::Pending("FIONREAD: metadados indisponíveis"))?;
                 if !stat.is_file() {
@@ -279,6 +290,7 @@ impl Descriptors {
         let end = match &entry.content {
             Content::File(file) => {
                 let stat = file
+                    .file
                     .metadata()
                     .map_err(|_| super::Pending("lseek: metadados indisponíveis"))?;
                 if !stat.is_file() {
@@ -332,7 +344,7 @@ impl Descriptors {
         };
         let at = offset.unwrap_or(entry.offset);
         let consumed = match &entry.content {
-            Content::File(file) => match file.read_at(bytes, at) {
+            Content::File(file) => match file.file.read_at(bytes, at) {
                 Ok(n) => n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
                 Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => return Ok(-21),
@@ -363,16 +375,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse() {
+        let mut ds = Descriptors::new();
+        ds.publish(
+            b"/system/owned",
+            File::open("Cargo.toml").unwrap(),
+            Some((0, 1234)),
+        )
+        .unwrap();
+        ds.publish(b"/ordinary", File::open("Cargo.toml").unwrap(), None)
+            .unwrap();
+        ds.alias(b"/system/alias", b"/system/owned").unwrap();
+        assert_eq!(ds.by_path(b"/system/alias").unwrap().owner, Some((0, 1234)));
+        assert_eq!(ds.open(b"/system/alias", 2), Ok(-EACCES));
+        let fd = ds.open(b"/system/alias", O_PATH).unwrap() as i32;
+        let retained = ds.resource(fd).unwrap().clone();
+        assert!(ds.resolve_io(fd).is_none());
+        assert_eq!(ds.close(fd), 0);
+        assert_eq!(ds.open(b"/ordinary", 0), Ok(i64::from(fd)));
+        assert_eq!(ds.resource(fd).unwrap().owner, None);
+        assert_eq!(retained.owner, Some((0, 1234)));
+    }
+
+    #[test]
     fn export_does_not_open_host_paths_and_resolved_handle_survives_reuse() {
         let mut ds = Descriptors::new();
-        ds.publish(b"/fixture", File::open("Cargo.toml").unwrap())
+        ds.publish(b"/fixture", File::open("Cargo.toml").unwrap(), None)
             .unwrap();
         assert_eq!(ds.open(b"/dev/null", 0), Ok(-2));
         assert_eq!(ds.open(b"/../fixture", 0), Ok(-2));
         let fd = ds.open(b"/fixture", 0).unwrap() as i32;
-        let retained = ds.resolve(fd).unwrap();
+        let retained = ds.resolve_io(fd).unwrap();
         assert_eq!(ds.close(fd), 0);
-        assert!(ds.resolve(fd).is_none());
+        assert!(ds.resolve_io(fd).is_none());
         assert_eq!(ds.open(b"/fixture", 0), Ok(i64::from(fd)));
         assert!(retained.metadata().unwrap().is_file());
         let mut data = [0; 1];

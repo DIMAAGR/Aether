@@ -57,6 +57,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ("dex-high-heap", [case]) if case == "binder" => {
             ("/data/local/tmp/aether-diff/m05-binder.dex", "BinderProbe")
         }
+        ("dex-high-heap", [case]) if case == "properties" => (
+            "/data/local/tmp/aether-diff/m05-properties.dex",
+            "PropertiesProbe",
+        ),
         ("dex-high-heap", [argument]) if argument == "throughput" => (
             "/data/local/tmp/aether-diff/m03-throughput.dex",
             "ArtThroughputProbe",
@@ -100,6 +104,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             }
             [case] if case == "jni" && class == "JniProbe" => {}
             [case] if case == "binder" && class == "BinderProbe" => {}
+            [case] if case == "properties" && class == "PropertiesProbe" => {}
             [argument] if argument == "throw" => art_argv.push("throw"),
             [argument]
                 if high_heap
@@ -167,12 +172,20 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             } else {
                 "art/files"
             };
-            bionic_resources::publish_snapshot(&artifacts.join(snapshot))?;
-            if matches!(class, "ResolutionProbe" | "JniProbe" | "BinderProbe") {
+            let snapshot = match std::env::var_os("AETHER_TEST_ANDROID_SNAPSHOT") {
+                Some(directory) if high_heap => std::path::PathBuf::from(directory),
+                _ => artifacts.join(snapshot),
+            };
+            bionic_resources::publish_snapshot(&snapshot)?;
+            if matches!(
+                class,
+                "ResolutionProbe" | "JniProbe" | "BinderProbe" | "PropertiesProbe"
+            ) {
                 let managed = artifacts.join("managed-probes");
                 let fixture = match class {
                     "JniProbe" => "jni",
                     "BinderProbe" => "binder",
+                    "PropertiesProbe" => "properties",
                     _ => "resolution",
                 };
                 let directory = managed.join(fixture);

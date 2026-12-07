@@ -172,6 +172,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         160 => runtime::uname(args[0] as usize),
         163 => runtime::getrlimit(args[0], args[1] as usize),
         282 => Ok(-38), // O backend não fornece userfaultfd.
+        // Ausência da syscall permite ao ART usar seu checkpoint de classes.
+        // Nenhum comando pode registrar ou alegar uma barreira entre threads.
+        283 => Ok(-38), // membarrier
         // O perfil não aceita endereços etiquetados cruzando a fronteira.
         PRCTL if args[0] == 55 => Ok(-22),
         169 => gettimeofday(args),

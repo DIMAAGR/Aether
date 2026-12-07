@@ -1,4 +1,4 @@
-use super::Descriptors;
+use super::{Descriptors, FileResource};
 use crate::subsystems::linux::{PAGE_SIZE, Pending};
 use std::{fs::File, sync::Arc};
 
@@ -41,6 +41,7 @@ impl Descriptors {
         &mut self,
         path: &[u8],
         file: File,
+        owner: Option<(u32, u32)>,
     ) -> std::io::Result<()> {
         let metadata = file.metadata()?;
         if !absolute(path) || self.has_path(path) || !(metadata.is_file() || metadata.is_dir()) {
@@ -49,7 +50,13 @@ impl Descriptors {
                 "exportação de arquivo inválida",
             ));
         }
-        self.exports.insert(path.to_vec(), Arc::new(file));
+        self.exports.insert(
+            path.to_vec(),
+            FileResource {
+                file: Arc::new(file),
+                owner,
+            },
+        );
         Ok(())
     }
 
@@ -72,9 +79,9 @@ impl Descriptors {
         Ok(())
     }
 
-    pub(in crate::subsystems::linux) fn by_path(&self, path: &[u8]) -> Option<Arc<File>> {
+    pub(in crate::subsystems::linux) fn by_path(&self, path: &[u8]) -> Option<&FileResource> {
         let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
-        self.exports.get(canonical).cloned()
+        self.exports.get(canonical)
     }
 
     pub(in crate::subsystems::linux) fn link(&self, path: &[u8]) -> Option<&[u8]> {

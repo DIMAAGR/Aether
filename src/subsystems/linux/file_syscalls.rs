@@ -1,4 +1,4 @@
-use super::{FILES, PAGE_SIZE, Pending, SPACE, procfs};
+use super::{FILES, PAGE_SIZE, Pending, SPACE, descriptors::FileResource, procfs};
 use crate::platforms::memory::copy;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 
@@ -81,7 +81,7 @@ pub(super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
         drop(files);
         return write_stat_bytes(&node.metadata(), address);
     }
-    let file = files.resolve(fd);
+    let file = files.resource(fd).cloned();
     drop(files);
     let Some(file) = file else { return Ok(-EBADF) };
     write_stat(&file, address, Some(fd))
@@ -136,7 +136,7 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
         if flags & 0x100 != 0 && files.link(name).is_some() {
             return Err(Pending("metadados do próprio link fora do perfil"));
         }
-        let file = files.by_path(name);
+        let file = files.by_path(name).cloned();
         drop(files);
         let Some(file) = file else { return Ok(-2) };
         write_stat(&file, args[2] as usize, None)
@@ -174,11 +174,13 @@ pub(super) fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
     })
 }
 
-fn write_stat(file: &std::fs::File, address: usize, fd: Option<i32>) -> Result<i64, Pending> {
+fn write_stat(file: &FileResource, address: usize, fd: Option<i32>) -> Result<i64, Pending> {
     use std::os::unix::fs::MetadataExt;
     let stat = file
+        .file
         .metadata()
         .map_err(|_| Pending("metadados do arquivo indisponíveis"))?;
+    let (uid, gid) = file.owner.unwrap_or_else(|| (stat.uid(), stat.gid()));
     let mut result = [0u8; 128];
     // ABI asm-generic stat de 64 bits. Campos e padding são serializados
     // explicitamente. A identidade vem do mesmo arquivo aberto usado em mmap.
@@ -207,15 +209,15 @@ fn write_stat(file: &std::fs::File, address: usize, fd: Option<i32>) -> Result<i
             },
         ),
         (20, stat.nlink() as u32),
-        (24, stat.uid()),
-        (28, stat.gid()),
+        (24, uid),
+        (28, gid),
         (56, stat.blksize() as u32),
     ] {
         result[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
     let written = write_stat_bytes(&result, address)?;
     if let Some(fd) = fd.filter(|_| super::trace_enabled() && written == 0) {
-        eprintln!("linux: fstat fd={fd} uid={} gid={}", stat.uid(), stat.gid());
+        eprintln!("linux: fstat fd={fd} uid={uid} gid={gid}");
     }
     Ok(written)
 }

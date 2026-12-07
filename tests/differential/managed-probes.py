@@ -23,11 +23,14 @@ SDK = Path(os.environ.get("ANDROID_HOME", os.environ.get(
 NATIVE = {
     "jni": ("JniProbe", "libaether_jni_probe.so", "jni_probe.c", ()),
     "binder": ("BinderProbe", "libaether_binder_probe.so", "binder_probe.c", ("-lbinder_ndk",)),
+    "properties": ("PropertiesProbe", "libaether_properties_probe.so", "properties_probe.c", ("-lc",)),
 }
 RESOLUTION_SHA256 = "d2408e5a012203da66a3a1d7ad7746332f8e53a228fa2641c19ea1750b628bd4"
 JNI_SHA256 = "fc32833e9c05e81cb9368e7ad4585c4a47a6938a90056f1a990b9ca2c9efa2d3"
 BINDER_DEX_SHA256 = "d80e3fa99a6cce70d9908b569d5c59092a7af8e7c186252d325505c8435f5331"
 BINDER_ELF_SHA256 = "28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0"
+PROPERTIES_DEX_SHA256 = "ea975054f3972ff914b503a778c92def3e5836a2b8973ea9e99331a1beae0592"
+PROPERTIES_ELF_SHA256 = "c7297e0e6584356b159c5f69d3666a384a975135f7908fad51fa2e8ec04d44a6"
 
 
 def build(probe):
@@ -58,12 +61,12 @@ library=$1; source=$2; output=$3; shift 3
     return output
 
 
-def capture(command, output, name, timeout=70):
+def capture(command, output, name, timeout=70, env=None):
     stdout, stderr = output / f"{name}.stdout", output / f"{name}.stderr"
     with stdout.open("wb") as out, stderr.open("wb") as err:
         try:
             status = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err,
-                                    timeout=timeout).returncode
+                                    timeout=timeout, env=env).returncode
         except subprocess.TimeoutExpired:
             (output / f"{name}.status").write_text(f"timeout ({timeout} s)\n")
             raise
@@ -73,13 +76,15 @@ def capture(command, output, name, timeout=70):
 
 
 def verify(run, environment, case):
-    lines = [line for line in run.stdout.splitlines() if line.startswith(("resolution:", "jni:", "binder:"))]
+    lines = [line for line in run.stdout.splitlines()
+             if line.startswith(("resolution:", "jni:", "binder:", "properties:"))]
     expected = {
         "linkage": ["resolution: present=42", "resolution: missing-method=java.lang.NoSuchMethodError",
                     "resolution: resumed=42"],
         "missing-class": [],
         "jni": ["jni: missing-method=java.lang.UnsatisfiedLinkError", "jni: callback=22,-2 local=ok global=ok"],
         "binder": ["binder: activity=present ping=ok absent=not-found"],
+        "properties": ["properties: sdk=35 callback=matched absent=not-found"],
     }
     status = int(case == "missing-class")
     assert run.returncode == status, (environment, case, run.returncode, status)
@@ -99,8 +104,11 @@ def verify(run, environment, case):
 
 def run_host(driver, args, logs, case, extra):
     trace = [] if args.trace_aether else ["--no-trace"]
+    env = os.environ.copy()
+    if args.android_snapshot:
+        env["AETHER_TEST_ANDROID_SNAPSHOT"] = str(args.android_snapshot.resolve())
     return capture([driver, "linux-launch", "dex-high-heap", *trace, args.probe, *extra],
-                   logs, f"aether-{case}", timeout=args.host_timeout)
+                   logs, f"aether-{case}", timeout=args.host_timeout, env=env)
 
 
 def main():
@@ -113,6 +121,8 @@ def main():
     parser.add_argument("--host-timeout", type=int, default=70)
     parser.add_argument("--host-only", action="store_true",
                         help="replay the staged Binder artifacts without using ADB")
+    parser.add_argument("--android-snapshot", type=Path,
+                        help="use a separately staged Android resource snapshot on the host")
     args = parser.parse_args()
     if args.host_timeout < 1:
         parser.error("--host-timeout must be positive")
@@ -120,6 +130,8 @@ def main():
         parser.error("--host-only requires the binder probe")
     if args.trace_android and (args.host_only or args.probe != "binder"):
         parser.error("--trace-android requires a Binder comparison with the reference")
+    if args.probe == "properties" and not args.android_snapshot:
+        parser.error("the properties probe requires --android-snapshot")
     logs = args.logs.resolve()
     logs.mkdir(parents=True, exist_ok=False)
     if args.host_only:
@@ -134,7 +146,8 @@ def main():
         return
     fixture = build(args.probe)
     cases = ("linkage", "missing-class") if args.probe == "resolution" else (args.probe,)
-    dex = f"{GUEST}/" + {"resolution": "m03-resolution.dex", "jni": "m04-jni.dex", "binder": "m05-binder.dex"}[args.probe]
+    dex = f"{GUEST}/" + {"resolution": "m03-resolution.dex", "jni": "m04-jni.dex",
+                        "binder": "m05-binder.dex", "properties": "m05-properties.dex"}[args.probe]
     subprocess.run([HERE / "reference.sh", "check"], check=True, timeout=30)
     device = ART["Device"]()
     art_root = BINDER_ROOT if args.probe == "binder" else f"{GUEST}/art-root"
@@ -163,6 +176,8 @@ def main():
     else:
         if args.probe == "binder":
             assert hashlib.sha256((fixture / "classes.dex").read_bytes()).hexdigest() == BINDER_DEX_SHA256
+        if args.probe == "properties":
+            assert hashlib.sha256((fixture / "classes.dex").read_bytes()).hexdigest() == PROPERTIES_DEX_SHA256
         subprocess.run([HERE / "runner/build.sh"], check=True)
         helper = f"{GUEST}/managed-ref"
         device.push(HERE / "runner/build/aether-ref", helper)
@@ -170,7 +185,8 @@ def main():
         native = f"{GUEST}/{library}"
         source = fixture / library
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        expected = JNI_SHA256 if args.probe == "jni" else BINDER_ELF_SHA256
+        expected = {"jni": JNI_SHA256, "binder": BINDER_ELF_SHA256,
+                    "properties": PROPERTIES_ELF_SHA256}[args.probe]
         assert digest == expected
         stats = device.shell(f"{helper} fs-info {native}").strip()
         assert re.fullmatch(r"[a-f0-9]{240}", stats), "invalid Android statfs"

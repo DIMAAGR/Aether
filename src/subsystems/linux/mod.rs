@@ -121,7 +121,23 @@ pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Resul
     FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .publish(path, file)
+        .publish(path, file, None)
+}
+
+/// Publishes an admitted read-only resource with ownership from its guest namespace.
+/// The trusted publisher supplies the Android IDs alongside the open file. These IDs
+/// affect guest stat metadata only and grant no host or guest access by themselves.
+#[doc(hidden)]
+pub fn publish_readonly_file_with_owner(
+    path: &[u8],
+    file: std::fs::File,
+    uid: u32,
+    gid: u32,
+) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish(path, file, Some((uid, gid)))
 }
 
 /// Publica um alias interno. O alvo precisa existir no namespace convidado.

@@ -13,3 +13,9 @@ Binder Probe, strace do cliente Android com oráculo aprovado, timeout de 3 s no
 Encerramento do emulador após o strace	run-20261207-124138.71k9nyZH	0	—
 Controle Darwin AF_UNIX, PID dos peers, dois processos, descritor e EOF	run-20261207-124204.zdAmCkRZ	0	target/differential/aet-029/unix-peers.py
 M00 após instrumentação do diagnóstico, 135 casos Rust e 30 testes da receita ART	run-20261207-124351.byMPNsMh	0	target/differential/correctness.json
+Captura dos bytes e da posse Android das propriedades, snapshot separado da APEX 0004	run-20261207-125117.0bsGWfww	0	target/differential/aet-029/property-snapshot/manifest.txt
+Binder com propriedade projetada, ART encontra membarrier pendente	run-20261207-125140.1LJuyt6Z	1	target/differential/aet-029/projected-binder
+Binder com fallback upstream do ART, espera no futex de serial retorna EFAULT até timeout	run-20261207-125225.RPDaFWRr	1	target/differential/aet-029/projected-binder-2
+Properties Probe, mesma leitura, callback e ausência confirmados nos dois ambientes	run-20261207-125432.JEztZLnP	0	target/differential/aet-029/property-probe
+Encerramento do emulador após o Properties Probe	run-20261207-125457.uCVLym1s	0	—
+M00 após projeção de posse Android, 136 casos Rust e 30 testes da receita ART	run-20261207-125546.AiRleStB	0	target/differential/correctness.json
