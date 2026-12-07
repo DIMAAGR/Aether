@@ -157,7 +157,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
                 FILES
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .mapping_file(fd)
+                    .mapping_source(fd)
             })
         }
         MPROTECT => memory(AddressSpace::mprotect),

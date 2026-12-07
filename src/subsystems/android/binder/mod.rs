@@ -19,7 +19,9 @@ pub(crate) enum LooperCommand {
 #[derive(Default)]
 pub(crate) struct OpenFile {
     max_threads: u32,
+    oneway_spam_detection: bool,
     loopers: BTreeMap<i64, Looper>,
+    receiver_mapped: bool,
 }
 
 impl OpenFile {
@@ -33,6 +35,18 @@ impl OpenFile {
 
     pub(crate) fn thread_exit(&mut self, tid: i64) {
         self.loopers.remove(&tid);
+    }
+
+    pub(crate) fn receiver_mapped(&self) -> bool {
+        self.receiver_mapped
+    }
+
+    pub(crate) fn register_receiver_mapping(&mut self) {
+        self.receiver_mapped = true;
+    }
+
+    pub(crate) fn set_oneway_spam_detection(&mut self, enabled: bool) {
+        self.oneway_spam_detection = enabled;
     }
 
     pub(crate) fn set_max_threads(&mut self, limit: u32) {

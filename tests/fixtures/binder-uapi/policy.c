@@ -1,0 +1,58 @@
+#include <sepol/policydb/services.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int decide(const char *source, const char *target, const char *class_name,
+                  const char *permission) {
+    sepol_security_id_t caller, object;
+    sepol_security_class_t class_id;
+    sepol_access_vector_t requested;
+    struct sepol_av_decision decision = {0};
+    if (sepol_context_to_sid(source, strlen(source) + 1, &caller) != 0 ||
+        sepol_context_to_sid(target, strlen(target) + 1, &object) != 0 ||
+        sepol_string_to_security_class(class_name, &class_id) != 0 ||
+        sepol_string_to_av_perm(class_id, permission, &requested) != 0 ||
+        sepol_compute_av(caller, object, class_id, requested, &decision) != 0) {
+        return -1;
+    }
+    return (decision.allowed & requested) == requested;
+}
+
+static int check(const char *source, const char *target, const char *class_name,
+                 const char *permission, int expected) {
+    int decision = decide(source, target, class_name, permission);
+    printf("%s %s %s %s: %s\n", source, target, class_name, permission,
+           decision < 0 ? "invalid" : (decision ? "allowed" : "denied"));
+    return decision == expected;
+}
+
+static int load_policy(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return -1;
+    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return -1; }
+    long size = ftell(file);
+    if (size <= 0 || size > 16 * 1024 * 1024 || fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        return -1;
+    }
+    void *image = malloc((size_t)size);
+    int result = -1;
+    if (image && fread(image, 1, (size_t)size, file) == (size_t)size) {
+        result = sepol_load_policy(image, (size_t)size);
+    }
+    free(image);
+    fclose(file);
+    return result;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3 || load_policy(argv[1]) != 0) return 1;
+    const char *activity = argv[2];
+    if (!check("u:r:shell:s0", activity, "service_manager", "find", 1)) return 2;
+    if (!check("u:r:shell:s0", activity, "service_manager", "add", 0)) return 3;
+    if (!check("u:r:system_server:s0", activity, "service_manager", "add", 1)) return 4;
+    if (!check("u:r:shell:s0", "u:r:system_server:s0", "binder", "call", 1)) return 5;
+    if (!check("u:r:aether_unprovisioned:s0", activity, "service_manager", "find", -1)) return 6;
+    return 0;
+}

@@ -16,8 +16,8 @@ use crate::platforms::memory::{anonymous, protection_at};
 use std::ops::Range;
 
 mod mapping;
-pub(super) use mapping::FileMapping;
 use mapping::{Backing, Mapping};
+pub(super) use mapping::{FileMapping, MappingSource};
 mod image;
 pub(crate) use image::{ImagePage, ImagePurpose};
 mod pins;

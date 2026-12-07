@@ -162,3 +162,23 @@ python3 tests/differential/binder-uapi.py --side aether --logs target/differenti
 ```
 
 [Resultados e limites](../../tasks/029-binder-transacao.md#bootstrap-da-uapi-binder)
+
+### ProcessState e política Binder
+
+Prepare os checkouts do AOSP descritos no [bootstrap RPC](#bootstrap-binder-rpc). Compile também a prova que exercita a inicialização do `ProcessState` upstream contra a área de recepção experimental. Repita o harness de UAPI com `--process-state` nas duas plataformas e diretórios de logs novos.
+
+```sh
+sh tests/fixtures/binder-rpc/build.sh process-state
+```
+
+Para a prova de política offline, com o emulador de referência ativo e conferido, capture os dois arquivos nos caminhos abaixo. Use um checkout de `platform/external/selinux` na tag `android-15.0.0_r1`, em `target/differential/aet-029/uapi/source/selinux`. O script confere o pin do código e os hashes dos dois arquivos.
+
+```sh
+mkdir -p target/differential/aet-029/uapi/source/policy
+serial=$(tests/differential/reference.sh serial)
+adb -s "$serial" pull /vendor/etc/selinux/precompiled_sepolicy target/differential/aet-029/uapi/source/policy/
+adb -s "$serial" pull /system/etc/selinux/plat_service_contexts target/differential/aet-029/uapi/source/policy/
+adb -s "$serial" shell -T 'getenforce; id -Z; service check activity'
+tests/differential/reference.sh stop
+sh tests/fixtures/binder-uapi/check-policy.sh
+```

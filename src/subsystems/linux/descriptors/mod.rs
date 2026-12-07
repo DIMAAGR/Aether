@@ -427,14 +427,19 @@ impl Descriptors {
         self.resource(number).map(|file| Arc::clone(&file.file))
     }
 
-    pub(super) fn mapping_file(&self, number: i32) -> Option<super::memory::FileMapping> {
+    pub(super) fn mapping_source(&self, number: i32) -> Option<super::memory::MappingSource> {
         let descriptor = self.opened.get(&number)?;
+        if let Content::Binder(binder) = &descriptor.content {
+            return Some(super::memory::MappingSource::Binder(Arc::clone(binder)));
+        }
         let file = self.resolve_io(number)?;
-        Some(super::memory::FileMapping {
-            file,
-            relro: self.relro.get(&descriptor.name).cloned(),
-            name: Arc::from(descriptor.name.as_slice()),
-        })
+        Some(super::memory::MappingSource::File(
+            super::memory::FileMapping {
+                file,
+                relro: self.relro.get(&descriptor.name).cloned(),
+                name: Arc::from(descriptor.name.as_slice()),
+            },
+        ))
     }
 
     pub(super) fn set_fd_flags(&mut self, fd: i32, flags: u64) -> i64 {

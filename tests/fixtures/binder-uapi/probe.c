@@ -3,6 +3,7 @@
 #include <linux/android/binder.h>
 #include <stdio.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 static int check_open(void) {
@@ -49,6 +50,20 @@ static int check_looper(int fd) {
     return 0;
 }
 
+static int check_mapping(int fd) {
+    const size_t size = 1024 * 1024 - 2 * (size_t)sysconf(_SC_PAGESIZE);
+    const int flags = MAP_PRIVATE | MAP_NORESERVE;
+    if (mmap(NULL, size, PROT_READ | PROT_WRITE, flags, fd, 0) != MAP_FAILED ||
+        errno != EPERM) return 13;
+    void *area = mmap(NULL, size, PROT_READ, flags, fd, 0);
+    if (area == MAP_FAILED) return 14;
+    if (mprotect(area, size, PROT_READ | PROT_WRITE) != -1 || errno != EACCES) return 15;
+    if (mmap(NULL, size, PROT_READ, flags, fd, 0) != MAP_FAILED || errno != EBUSY) return 16;
+    if (munmap(area, size) != 0) return 17;
+    if (mmap(NULL, size, PROT_READ, flags, fd, 0) != MAP_FAILED || errno != EBUSY) return 18;
+    return 0;
+}
+
 int main(void) {
     int fd = check_open();
     if (fd < 0) return 1;
@@ -58,12 +73,14 @@ int main(void) {
     if (ioctl(fd, BINDER_SET_MAX_THREADS, &max_threads) != 0) return 4;
     int looper = check_looper(fd);
     if (looper != 0) return looper;
+    int mapping = check_mapping(fd);
+    if (mapping != 0) return mapping;
     if (close(fd) != 0) return 5;
     struct binder_version version = {0};
     if (ioctl(fd, BINDER_VERSION, &version) != -1 || errno != EBADF) return 6;
     fd = check_open();
     if (fd < 0 || close(fd) != 0) return 7;
-    printf("binder-uapi: protocol=%d flags=ok pointers=EINVAL closed=EBADF reopen=ok looper=ok partial=4 stream-fault=EFAULT\n",
+    printf("binder-uapi: protocol=%d flags=ok pointers=EINVAL closed=EBADF reopen=ok looper=ok partial=4 stream-fault=EFAULT receiver=protected duplicate=EBUSY\n",
            BINDER_CURRENT_PROTOCOL_VERSION);
     return 0;
 }

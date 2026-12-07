@@ -10,7 +10,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PROBE = ROOT / "target/differential/aet-029/uapi/probe"
 ORACLE = ("binder-uapi: protocol=8 flags=ok pointers=EINVAL closed=EBADF reopen=ok "
-          "looper=ok partial=4 stream-fault=EFAULT")
+          "looper=ok partial=4 stream-fault=EFAULT receiver=protected duplicate=EBUSY")
+PROCESS_STATE_ORACLE = "binder-uapi: upstream ProcessState initialized and configured"
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
 
 
@@ -19,14 +20,14 @@ def run(args, logs, name):
         return subprocess.run(args, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=15).returncode
 
 
-def android(logs, digest):
+def android(logs, probe, digest):
     device = ART["Device"]()
     directory = device.shell("mktemp -d /data/local/tmp/aether-uapi.XXXXXXXX").strip()
     if not directory.startswith("/data/local/tmp/aether-uapi.") or not directory.rsplit(".", 1)[1].isalnum():
         raise RuntimeError("unexpected Android scratch directory")
     binary = directory + "/probe"
     try:
-        device.push(PROBE, binary)
+        device.push(probe, binary)
         if device.digests([binary])[binary] != digest:
             raise RuntimeError("Android fixture digest differs from the local ELF")
         device.shell(f"chmod 755 {binary}")
@@ -35,8 +36,10 @@ def android(logs, digest):
         device.shell(f"rm -rf -- {directory}", check=False)
 
 
-def aether(logs):
+def aether(logs, process_state):
     driver = ART["driver"]()
+    if process_state:
+        return run([driver, "linux-launch", "binder-process-state"], logs, "probe")
     command = [driver, "linux-launch", "binder-uapi"]
     denied = run([*command, "unadmitted"], logs, "unadmitted")
     trace = (logs / "unadmitted.stderr").read_text()
@@ -49,16 +52,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--side", required=True, choices=("android", "aether"))
     parser.add_argument("--logs", type=Path, required=True)
+    parser.add_argument("--process-state", action="store_true")
     args = parser.parse_args()
     logs = args.logs.resolve()
     logs.mkdir(parents=True)
-    digest = hashlib.sha256(PROBE.read_bytes()).hexdigest()
+    probe = PROBE.with_name("process-state") if args.process_state else PROBE
+    oracle = PROCESS_STATE_ORACLE if args.process_state else ORACLE
+    digest = hashlib.sha256(probe.read_bytes()).hexdigest()
     (logs / "probe.sha256").write_text(digest + "\n")
     print(f"ELF sha256={digest}", flush=True)
-    status = android(logs, digest) if args.side == "android" else aether(logs)
-    if status != 0 or ORACLE not in (logs / "probe.stdout").read_text().splitlines():
+    status = android(logs, probe, digest) if args.side == "android" else aether(logs, args.process_state)
+    if status != 0 or oracle not in (logs / "probe.stdout").read_text().splitlines():
         raise RuntimeError(f"unexpected {args.side} result (exit={status}); see {logs}")
-    print(f"{args.side}: {ORACLE}")
+    print(f"{args.side}: {oracle}")
 
 
 if __name__ == "__main__":

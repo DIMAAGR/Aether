@@ -1,7 +1,7 @@
 //! Mapeamento Darwin de dados a partir de um objeto de arquivo já aberto.
 use super::{Protection, page_size};
-use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd};
+use std::{fs::File, io};
 
 pub(crate) fn lock_exclusive(file: BorrowedFd<'_>) -> io::Result<()> {
     // SAFETY: the caller owns the live descriptor for the lifetime of the lock.
@@ -56,4 +56,26 @@ pub(crate) unsafe fn map(
         return Err(io::Error::last_os_error());
     }
     Ok(out as usize)
+}
+
+/// A private empty object for views whose unpopulated pages must fault with SIGBUS.
+pub(crate) fn empty_backing() -> io::Result<File> {
+    let mut path = *b"/tmp/aether-vm.XXXXXXXX\0";
+    // SAFETY: the path is a writable NUL-terminated template. mkstemp creates
+    // the object exclusively and returns a new descriptor owned by the caller.
+    let fd = unsafe { libc::mkstemp(path.as_mut_ptr().cast()) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a successful mkstemp has transferred ownership of this descriptor.
+    let file = unsafe { File::from_raw_fd(fd) };
+    // SAFETY: the same buffer contains the name created by mkstemp.
+    if unsafe { libc::unlink(path.as_ptr().cast()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the newly created descriptor remains owned by file.
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(file)
 }

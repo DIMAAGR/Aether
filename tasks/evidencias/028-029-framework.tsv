@@ -56,3 +56,11 @@ Bootstrap Binder UAPI no worker admitido, recusa no controle e validação M00	r
 BINDER_WRITE_READ ARM64, estado do looper, cursor parcial, retomada e EFAULT no Aether	run-20261207-150556.JgksIOW2	0	target/differential/aet-029/uapi-looper-host
 BINDER_WRITE_READ ARM64, mesmos resultados e ELF no Android de referência	run-20261207-150602.TZl8NWjh	0	target/differential/aet-029/uapi-looper-android
 M00 após o controle dos comandos de looper	run-20261207-150700.cQXXWGsk	0	target/differential/correctness.json
+Controle Darwin de área vazia para recepção, SIGBUS nativo	run-20261207-150719.Q4pki3GE	0	target/differential/aet-029/uapi/source/native-empty.c
+Área de recepção, concessão somente leitura e recusa de mapeamento duplicado no Android	run-20261207-150915.sRAj2utj	0	target/differential/aet-029/uapi-receiver-android
+ProcessState do libbinder upstream inicializado pelo Aether	run-20261207-151030.pmw2TIdT	0	target/differential/aet-029/uapi-process-host
+Mesmo ELF de ProcessState inicializado no Android de referência	run-20261207-151037.QfgdaQFP	0	target/differential/aet-029/uapi-process-android
+Captura da política pré-compilada e do rótulo, descoberta autorizada de activity no Android	run-20261207-151113.eq6KWhrz	0	target/differential/aet-029/uapi/source/policy
+Libsepol upstream no macOS, decisões de find, add e call, contexto inválido	run-20261207-151231.1EgVVedK	0	target/differential/aet-029/uapi/source/check-policy
+Regressão do Binder RPC existente e conferência da área de recepção UAPI no Aether	run-20261207-151242.9NgcgKuF	0	target/differential/aet-029/rpc-regression-uapi
+M00 após área de recepção protegida e ProcessState upstream	run-20261207-151345.upXIALzI	0	target/differential/correctness.json

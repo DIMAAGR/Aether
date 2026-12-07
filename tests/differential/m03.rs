@@ -12,6 +12,7 @@ const PROCFS_MEMORY_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-memory-pro
 const CLOCK_BENCH_ENTRY: &str = "/data/local/tmp/aether-diff/clock-bench";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
 const UNIX_STREAM_ENTRY: &str = "/data/local/tmp/aether-diff/unix-stream-probe";
+const BINDER_PROCESS_STATE_ENTRY: &str = "/data/local/tmp/aether-diff/binder-process-state";
 const BINDER_UAPI_ENTRY: &str = "/data/local/tmp/aether-diff/binder-uapi";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const BCP: &str = concat!(
@@ -276,6 +277,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "binder-process-state" if args.is_empty() => {
+            bionic_resources::publish_snapshot(&artifacts.join("art/high-heap-apex/files"))?;
+            aether::linux::admit_binder_bootstrap_fixture();
+            (
+                BINDER_PROCESS_STATE_ENTRY,
+                artifacts.join("aet-029/uapi/process-state"),
+                &[BINDER_PROCESS_STATE_ENTRY][..],
+                &[][..],
+            )
+        }
         "binder-uapi" if args.is_empty() || args == ["unadmitted"] => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             if args.is_empty() {
@@ -365,7 +376,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         if name == process::BIONIC_INTERP {
             let file = if matches!(
                 profile,
-                "dex" | "dex-high-heap" | "art-bitmap" | "binder-rpc"
+                "dex" | "dex-high-heap" | "art-bitmap" | "binder-rpc" | "binder-process-state"
             ) {
                 "art/upstream/linker64"
             } else {

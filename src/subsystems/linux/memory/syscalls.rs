@@ -1,7 +1,8 @@
-use super::mapping::{Backing, FileMapping, FileView};
+use super::mapping::{Backing, FileMapping, FileView, MappingSource};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at};
 use crate::platforms::thread_pointer::publish_fixed_code;
+use crate::subsystems::android::binder::OpenFile;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 use std::{ops::Range, os::fd::AsFd, sync::Arc};
 
@@ -64,7 +65,7 @@ impl AddressSpace {
     pub(in crate::subsystems::linux) fn map(
         &mut self,
         args: [u64; 6],
-        resolve: impl FnOnce(i32) -> Option<FileMapping>,
+        resolve: impl FnOnce(i32) -> Option<MappingSource>,
     ) -> Result<i64, Pending> {
         let [addr, len, prot, flags, fd, offset] = args;
         if offset % PAGE_SIZE as u64 != 0 {
@@ -76,10 +77,16 @@ impl AddressSpace {
         let file = if anonymous {
             None
         } else {
-            let Some(file) = resolve(fd as i32) else {
-                return Ok(-EBADF);
-            };
-            Some(file)
+            match resolve(fd as i32) {
+                Some(MappingSource::File(file)) => Some(file),
+                Some(MappingSource::Binder(binder)) => {
+                    return self.map_binder_receiver(
+                        args,
+                        &mut binder.lock().unwrap_or_else(|e| e.into_inner()),
+                    );
+                }
+                None => return Ok(-EBADF),
+            }
         };
         if len == 0 {
             return Ok(-EINVAL);
@@ -225,6 +232,45 @@ impl AddressSpace {
         Ok(start as i64)
     }
 
+    fn map_binder_receiver(
+        &mut self,
+        args: [u64; 6],
+        binder: &mut OpenFile,
+    ) -> Result<i64, Pending> {
+        const EPERM: i64 = 1;
+        const EBUSY: i64 = 16;
+        let [addr, len, prot, flags, _, offset] = args;
+        if len == 0 || offset % PAGE_SIZE as u64 != 0 {
+            return Ok(-EINVAL);
+        }
+        if addr != 0
+            || offset != 0
+            || (flags != MAP_PRIVATE && flags != (MAP_PRIVATE | MAP_NORESERVE))
+            || prot & !(PROT_READ | PROT_WRITE) != 0
+        {
+            return Err(Pending("mmap Binder fora do recorte"));
+        }
+        if prot & PROT_WRITE != 0 {
+            return Ok(-EPERM);
+        }
+        if binder.receiver_mapped() {
+            return Ok(-EBUSY);
+        }
+        let Some(len) = page_align(len) else {
+            return Ok(-ENOMEM);
+        };
+        // The device owns no receive buffers yet. The empty host file maps
+        // the virtual range but access to an unpopulated page faults with SIGBUS.
+        let backing = file::empty_backing().map_err(host)?;
+        let protection = protection(prot).expect("proteção Binder validada");
+        // SAFETY: no fixed address; Darwin reserves a new virtual range.
+        let start =
+            unsafe { file::map(backing.as_fd(), None, len, 0, false, protection) }.map_err(host)?;
+        self.insert(start..start + len, Backing::BinderReceiver, None, None);
+        binder.register_receiver_mapping();
+        Ok(start as i64)
+    }
+
     pub(in crate::subsystems::linux) fn mprotect(
         &mut self,
         args: [u64; 6],
@@ -276,7 +322,9 @@ impl AddressSpace {
             if let Some(denied) = self.owned.iter().find(|m| {
                 matches!(
                     m.backing,
-                    Backing::SharedReadOnlyFile | Backing::Relro { sealed: true }
+                    Backing::SharedReadOnlyFile
+                        | Backing::BinderReceiver
+                        | Backing::Relro { sealed: true }
                 ) && m.range.start < applied
                     && m.range.end > range.start
             }) {

@@ -192,7 +192,8 @@ unsafe fn probe_impl(
             | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
             | "7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448" // ProcFS Memory Probe
             | "30ec7f07bd46f5bcae3c1e9af9a0748a8f274d55f35902cfb74b17bcb8dc9b11" // Unix Stream Probe
-            | "c68334469c7c8e646ab13fc26f95114061c969d94a486cded2e5f1b0ade98975" // Binder UAPI bootstrap
+            | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
+            | "093bd62d403c76dc6e093a52bdad5775148d0c914c681dd0453d7fec4295db4b" // Binder UAPI bootstrap
             | "d865fbfefd7130ed300bf4f9262e94080deb431038138c8e4c176fb2e1822b4d" // Binder RPC control
         )
     }) {

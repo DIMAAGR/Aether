@@ -6,6 +6,7 @@ use crate::subsystems::android::binder::{LooperCommand, OpenFile, VERSION};
 
 const BINDER_WRITE_READ: u32 = 0xc030_6201;
 const BINDER_THREAD_EXIT: u32 = 0x4004_6208;
+const BINDER_ENABLE_ONEWAY_SPAM_DETECTION: u32 = 0x4004_6210;
 const BC_ENTER_LOOPER: u32 = 0x630c;
 const BC_EXIT_LOOPER: u32 = 0x630d;
 const BC_ACQUIRE_RESULT: u32 = 0x4004_6302;
@@ -24,7 +25,11 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
         if !files.binder_admitted()
             || !matches!(
                 request,
-                BINDER_VERSION | BINDER_SET_MAX_THREADS | BINDER_WRITE_READ | BINDER_THREAD_EXIT
+                BINDER_VERSION
+                    | BINDER_SET_MAX_THREADS
+                    | BINDER_WRITE_READ
+                    | BINDER_THREAD_EXIT
+                    | BINDER_ENABLE_ONEWAY_SPAM_DETECTION
             )
         {
             return Err(Pending("ioctl fora do contrato"));
@@ -52,16 +57,23 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                 -EINVAL
             })
         }
-        BINDER_SET_MAX_THREADS => {
-            let mut limit = [0; 4];
-            if !space.accessible(address, limit.len(), false)? || !copy::read(address, &mut limit) {
-                return Ok(-EINVAL);
+        BINDER_SET_MAX_THREADS | BINDER_ENABLE_ONEWAY_SPAM_DETECTION => {
+            let mut value = [0; 4];
+            if !space.accessible(address, value.len(), false)? || !copy::read(address, &mut value) {
+                return Ok(if request == BINDER_SET_MAX_THREADS {
+                    -EINVAL
+                } else {
+                    -EFAULT
+                });
             }
             drop(space);
-            binder
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .set_max_threads(u32::from_le_bytes(limit));
+            let value = u32::from_le_bytes(value);
+            let mut binder = binder.lock().unwrap_or_else(|e| e.into_inner());
+            if request == BINDER_SET_MAX_THREADS {
+                binder.set_max_threads(value);
+            } else {
+                binder.set_oneway_spam_detection(value != 0);
+            }
             Ok(0)
         }
         BINDER_WRITE_READ => write_read(

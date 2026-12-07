@@ -4,6 +4,15 @@ cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 
 work=target/differential/aet-029/upstream
+case "${1:-rpc}" in
+    rpc) source=tests/fixtures/binder-rpc/probe.cpp; binary="$work/binder-rpc" ;;
+    process-state)
+        source=tests/fixtures/binder-uapi/process_state.cpp
+        binary=target/differential/aet-029/uapi/process-state
+        mkdir -p "$(dirname "$binary")"
+        ;;
+    *) echo "usage: $0 [rpc|process-state]" >&2; exit 2 ;;
+esac
 base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 libs=target/differential/art/high-heap-apex/files/system/lib64
 
@@ -42,6 +51,6 @@ sed 's/^#define _LIBCPP_ABI_NAMESPACE __ndk1$/#define _LIBCPP_ABI_NAMESPACE __1/
     -I"$work/system-core/libutils/include" -I"$work/system-core/libutils/binder/include" \
     -I"$work/system-core/libcutils/include" -I"$work/system-logging/liblog/include" \
     -I"$base/include" -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1 \
-    tests/fixtures/binder-rpc/probe.cpp "$libs/libbinder.so" "$libs/libutils.so" \
-    "$libs/libc++.so" "$libs/liblog.so" -o "$work/binder-rpc"
-shasum -a 256 "$work/binder-rpc"
+    "$source" "$libs/libbinder.so" "$libs/libutils.so" \
+    "$libs/libc++.so" "$libs/liblog.so" -o "$binary"
+shasum -a 256 "$binary"

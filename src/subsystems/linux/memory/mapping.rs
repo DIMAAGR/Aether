@@ -1,14 +1,25 @@
 use super::AddressSpace;
 use crate::platforms::memory::Reservation;
-use std::{fs::File, ops::Range, sync::Arc};
+use crate::subsystems::android::binder::OpenFile;
+use std::{
+    fs::File,
+    ops::Range,
+    sync::{Arc, Mutex},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Backing {
     Anonymous,
     PrivateFile,
     SharedReadOnlyFile,
+    BinderReceiver,
     ExecutableFile,
     Relro { sealed: bool },
+}
+
+pub(in crate::subsystems::linux) enum MappingSource {
+    File(FileMapping),
+    Binder(Arc<Mutex<OpenFile>>),
 }
 
 pub(in crate::subsystems::linux) struct FileMapping {
@@ -39,7 +50,9 @@ impl AddressSpace {
                 && m.range.end > range.start
                 && matches!(
                     m.backing,
-                    Backing::ExecutableFile | Backing::Relro { sealed: true }
+                    Backing::BinderReceiver
+                        | Backing::ExecutableFile
+                        | Backing::Relro { sealed: true }
                 )
         })
     }

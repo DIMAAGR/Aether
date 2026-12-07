@@ -61,6 +61,14 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-22);
     }
     with_path(args[1] as usize, args[0] as i32, |name| {
+        if name == crate::subsystems::android::binder::DEVICE
+            && FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .binder_admitted()
+        {
+            return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
+        }
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
         let exists = name == b"/dev/urandom"
             || procfs::Node::at(name).is_some()
