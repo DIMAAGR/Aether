@@ -8,15 +8,16 @@ O Aether usa um pacote Cargo com biblioteca e CLI. Escolha o destino de cada imp
 
 ## Core
 
-O core tem cinco grupos conceituais.
+O core tem seis grupos conceituais. A árvore física aprovada e as decisões internas seguem o [ADR 017](docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore).
 
 | Grupo | Responsabilidade |
 | --- | --- |
 | `app` | Bootstrap, configuração da aplicação, composição explícita, contexto e ciclo de vida. O supervisor controla o processo filho, sua saída e seu timeout. |
 | `constants` | Unidades e invariantes globais do Aether. KiB e MiB pertencem aqui. Valores de formatos, limites da prova ELF e capacidades consultadas em runtime ficam com seus donos. |
+| `domain` | Valores e invariantes do produto, como estado e evidência de uma fase de diagnóstico. Independente de formato, host e I/O. |
 | `foundation` | Fundamentos específicos do Aether sem I/O externo, como endereços, identidades, estados, diagnósticos fundamentais e invariantes de propriedade. Operações em um tipo da foundation ficam junto dele. |
 | `services` | Infraestrutura transversal do Aether, como logging, relógio e leitura de configuração, quando houver consumidores. O logging interno e o `liblog` Android atendem a contratos distintos. |
-| `contracts` | Contratos fundamentais compartilhados por múltiplos componentes. Cada subsistema define localmente as interfaces específicas de sua capacidade. |
+| `contracts` | Contratos fundamentais que separam quem produz e quem consome uma garantia, como o resultado da supervisão. Cada subsistema define localmente as interfaces específicas de sua capacidade. |
 
 `core/app` pode coordenar subsistemas e plataforma. Passe dependências por parâmetros ou construtores e mantenha as camadas consumidas independentes da orquestração. Introduza um contrato de ciclo de vida, registro dinâmico ou outro mecanismo de composição quando fluxos reais o exigirem.
 
@@ -41,6 +42,7 @@ Em `execution`, o loader mapeia a imagem admitida, o módulo `abi` invoca códig
 | `shared` | Biblioteca padrão e dependências genéricas. |
 | `core/constants` | `shared`. |
 | `core/foundation` | `constants` e `shared`. |
+| `core/domain` | `foundation`, `constants` e `shared`. |
 | `core/contracts` | `foundation`, `constants` e `shared`. |
 | `core/services` | `contracts`, `foundation` e `shared`. |
 | `core/app` | Componentes que precisa compor e supervisionar. |
@@ -48,7 +50,7 @@ Em `execution`, o loader mapeia a imagem admitida, o módulo `abi` invoca códig
 | `platform` | Contratos e fundamentos do core, `shared` e APIs do host dentro do backend. |
 | CLI | API pública da biblioteca e sua composição. |
 
-O loader usa `platform::memory`. A plataforma seleciona o backend concreto em tempo de compilação. O supervisor interpreta resultados nativos por meio do backend, e os demais grupos do core ficam independentes da aplicação. Extraia contratos ou tipos de memória compartilhados quando houver outro backend ou consumidor com a mesma semântica.
+O loader usa `platform::memory`. A plataforma seleciona o backend concreto em tempo de compilação. O supervisor interpreta resultados nativos por meio do backend, e os demais grupos do core ficam independentes da aplicação. Extraia contratos ou tipos de memória compartilhados quando unidade, invariantes, posse e direção das dependências justificarem a mesma semântica.
 
 ## Rust e revisão de mudanças
 
@@ -58,3 +60,22 @@ O loader usa `platform::memory`. A plataforma seleciona o backend concreto em te
 - Prefira Rust seguro. Documente precondições, ABI, propriedade, concorrência e limpeza em blocos `unsafe` e FFI. Preserve W^X e valide os dados do convidado na fronteira que os interpreta.
 - Aplique SOLID, KISS, DRY, Clean e YAGNI mantendo responsabilidades coesas, propriedade explícita, dependências claras e abstrações pequenas. Extraia regras duplicadas quando tiverem a mesma semântica e o mesmo motivo para mudar.
 - Ao reorganizar código, preserve o contrato observável e o escopo do marco. Verifique com `cargo fmt --check`, `cargo clippy --all-targets` e `cargo test --all-targets` no host suportado. Registre os resultados e atualize o README conforme o [AGENTS.md](AGENTS.md).
+
+## Convenções verificáveis
+
+- Organize por responsabilidade e use `mod.rs` como fachada privada por padrão. Restrinja helpers ao módulo, a `pub(super)` ou a `pub(crate)` conforme o ponto de uso. Preserve caminhos públicos com `pub use`, inclusive os consumidos por drivers separados. Um item oculto do rustdoc continua sendo API se outro crate o chama.
+- Use `snake_case` para módulos e funções, `PascalCase` para tipos e `SCREAMING_SNAKE_CASE` para constantes. Constantes acompanham o contrato que define sua unidade, revisão e significado. Os valores de KiB/MiB pertencem ao core. Bits Mach, tamanhos de campos ELF, alinhamento ZIP e números da ABI Linux têm donos distintos.
+- Prefira métodos inerentes para operações que dependam das invariantes do tipo. Uma extension trait privada com sufixo `Ext` pode dar nome a operações coesas sobre um tipo externo, como leitura de uma fatia de bytes. Verifique em todos os consumidores limites, falha e capacidade equivalente na biblioteca padrão. Uma função livre basta para uma transformação isolada.
+- Considere um newtype quando confundir VAddr, offset, fd ou TID puder invalidar uma operação. Valide conversão e limites junto ao dono. Em FFI, documente layout, ABI, vigência, concorrência e encerramento. `repr(transparent)` permite conferir layout. Posse de uma reserva, permissão de acesso e pinagem têm provas próprias.
+- Use `Option` para ausência, `Result` para falha e preserve causa, contexto e classificação. Na syscall, `Ok(-errno)` retorna ao convidado e `Err(Pending)` interrompe o caminho fora do perfil. RAII protege retornos parciais e `release(self)` comunica falha quando o contrato exige confirmação do host.
+- Coloque unitários com o dono e teste integração pela API/CLI real. Separe diferenciais, oráculos de segurança e benchmarks. Ao mudar um nome de módulo, compare inventários libtest, execute o processo filho selecionado por `--exact` e confira a contagem. Código crítico exige build release, inspeção de link e comparação nas mesmas condições. AET-094 e M00 continuam vinculantes.
+
+### Conformidade das dependências
+
+Use a matriz acima nos imports Rust e reexports. Na biblioteca, `platforms` não importa a implementação de Linux. A exceção binária no Mach-O do worker é estrita. A ponte SVC chama `aether_linux_svc` e `aether_linux_exit_thread_frame`, a ponte de clone chama `aether_linux_clone`, a de teardown chama `aether_linux_teardown_frame` e a entrada de thread chama `aether_linux_set_thread_frame`. Cada chamada é um `bl` para uma definição C ligada uma única vez. Os acessores TLV/x18 pertencem ao backend. Novas arestas exigem revisão do contrato.
+
+Uma busca por imports pode assinalar caminhos proibidos e dependências circulares para revisão. Ela perde aliases, macros, reexports, código sob features e Assembly. `cargo metadata` enxerga o pacote como uma unidade. Adotar compilação dos consumidores e de todas as features, inspeção do driver Mach-O nos dois perfis e comparação de inventários para os lotes iniciais. Reservar uma regra baseada em resolução de nomes Rust para quando a análise estática conseguir distinguir módulos e configurações sem falsos bloqueios. Uma exceção de símbolo não dispensa os testes de execução ARM64.
+
+### Constantes da ABI Linux
+
+`EFAULT` é representado por 14 em cópias que atravessam memória, descritores, streams, runtime, threads e sinais. `EBADF` e `EACCES` também aparecem com a mesma semântica em mais de um módulo. No lote Linux, avaliar um módulo privado de errno **positivo** com sinal aplicado no retorno e testar precedência dos erros. Para números AArch64, manter constante usada apenas em um handler com seu dono. Agrupar números quando dispatcher e integração precisarem da mesma identidade (por exemplo, clone no frame e no despacho). Preservar o valor numérico independente do oráculo Android para detectar mudanças acidentais. A avaliação não altera constantes nos lotes 1 e 2.

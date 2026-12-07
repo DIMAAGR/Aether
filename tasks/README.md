@@ -4,7 +4,7 @@
 
 Com a conclusão da AET-024, estão prontas para começar, pois todas as dependências declaradas estão satisfeitas, a [AET-025](025-jni-minimo.md), a [AET-041](041-conformance-upstream.md) e a [AET-095](095-trace-configuravel.md). A [AET-026](026-jit-memoria-executavel.md) continua condicional: JIT não é requisito do perfil interpretado comprovado. A [AET-028](028-inventario-framework.md) ainda depende da AET-027, e a [AET-097](097-throughput-art.md) ainda depende da AET-095.
 
-O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em 95 tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. A [AET-004](004-referencia-android-16k.md) fixou o Android 15 de 16 KiB do emulador como referência, e a [AET-005](005-suite-diferencial.md) criou a suíte diferencial contra ele. A [AET-007](007-relocacao-e-relro.md) acrescentou relocações relativas e RELRO. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
+O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quadro desdobra os marcos em tarefas com entregas, dependências e critérios de conclusão. As tarefas [AET-001](001-fixture-elf-arm64.md), [AET-002](002-execucao-elf-minima.md), [AET-003](003-validacao-cli.md), [AET-020](020-inventario-apk.md), [AET-065](065-native-probe-42.md) e [AET-066](066-native-probe-apk.md) estão concluídas, o que fecha o M00. No M01, a [AET-006](006-segmentos-e-protecoes.md) está concluída. A [AET-004](004-referencia-android-16k.md) fixou o Android 15 de 16 KiB do emulador como referência, e a [AET-005](005-suite-diferencial.md) criou a suíte diferencial contra ele. A [AET-007](007-relocacao-e-relro.md) acrescentou relocações relativas e RELRO. As tarefas AET-072 a AET-089 planejam a instalação em containers AET e os modos de desenvolvimento e automação ([M09 e M10](../docs/roadmap/roadmap.md#provas-incrementais)), sem interromper o M01. O [quadro de marcos](../MARCOS.md) mostra o progresso e as dependências abertas.
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
@@ -195,11 +195,33 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 
 [Definição dos Probes](../docs/engineering/aether-probe.md) · [Marcos M00–M10](../docs/roadmap/roadmap.md#provas-incrementais)
 
+## Migração arquitetural do QuickCore
+
+Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore). A autorização atual cobre os dois primeiros lotes.
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-104 | [Fixar a ABI e o ciclo de vida do worker](104-contratos-origem-worker.md) | Planejada | Inventário da árvore de origem e ADR 017. |
+| AET-105 | [Materializar interfaces e platforms](105-pilares-fisicos.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
+| AET-106 | [Encapsular os contratos de supervisão e diagnóstico](106-contratos-supervisao-diagnostico.md) | Planejada | [AET-105](105-pilares-fisicos.md) |
+| AET-107 | [Separar responsabilidades do loader e do runner](107-estrutura-loader-runner.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
+| AET-108 | [Separar entrada de processo e tipar o offset da imagem](108-entrada-processo-offset.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-107](107-estrutura-loader-runner.md) |
+| AET-109 | [Organizar posse, autorização e observação da memória](109-ownership-memoria-observacao.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
+| AET-110 | [Organizar handlers e recursos Linux](110-responsabilidades-linux.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-109](109-ownership-memoria-observacao.md) |
+| AET-111 | [Isolar a projeção Darwin e o dono da reserva](111-contexto-sinais-vm.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-109](109-ownership-memoria-observacao.md) |
+| AET-112 | [Separar estaticamente a integração ARM64/Linux](112-integracao-estatica-arm64.md) | Planejada | [AET-104](104-contratos-origem-worker.md), [AET-105](105-pilares-fisicos.md), [AET-110](110-responsabilidades-linux.md), [AET-111](111-contexto-sinais-vm.md) |
+| AET-113 | [Compor o bootstrap do worker no QuickCore](113-composicao-worker.md) | Planejada | [AET-108](108-entrada-processo-offset.md), [AET-109](109-ownership-memoria-observacao.md) |
+| AET-114 | [Organizar o codec ZIP e o pacote Android](114-estrutura-zip-pacote.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
+| AET-115 | [Avaliar publicação recuperável e reúso do worker](115-publicacao-recuperavel.md) | Condicional | [AET-109](109-ownership-memoria-observacao.md), [AET-111](111-contexto-sinais-vm.md), [AET-113](113-composicao-worker.md) |
+| AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Condicional | [AET-071](071-reuso-analise-apk.md) e [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art), conforme a hipótese |
+
 ## Como fechar uma tarefa
 
 Confira os critérios, registre o resultado e a evidência no arquivo da tarefa e atualize o quadro e o [README do projeto](../README.md) na mesma entrega. Depois de mudar o estado de uma tarefa ou as tarefas de um marco no roadmap, rode `tasks/marcos.sh` para regenerar o [quadro de marcos](../MARCOS.md); `tasks/marcos.sh --check` falha se ele estiver desatualizado. Quando houver uma capacidade nova demonstrada, atualize também a [matriz de compatibilidade](../docs/compatibility/matriz.md). [Orientações do repositório](../AGENTS.md)
 
 ## Entregas concluídas
+
+Em 6 dez. 2026, a auditoria documental do QuickCore em `main@577c10c` cobriu os 79 arquivos de `src`, confirmou cinco ligações diretas do Assembly a Linux e documentou a posse das páginas no worker descartável. M00 passou com 133 testes Rust e 30 da receita ART. A revisão 2 foi aprovada como direção oficial no ADR 017. [Auditoria](../docs/research/architecture-audit.md) · [Proposta](../docs/research/architecture-proposal.md) · [Etapas sugeridas](../docs/research/architecture-migration.md)
 
 - [AET-007](007-relocacao-e-relro.md#resultado). A fixture `elf-reloc` recebeu seis `R_AARCH64_RELATIVE`. O ponteiro relocado menos a base é o addend (`0x4538` e `0x4530`), e as páginas do RELRO passaram de `rw-` durante a relocação a `r--`, conferido pelo kernel e por falta de escrita. Relocações fora do recorte, destinos inválidos e RELRO fora de um segmento gravável são rejeitados antes do mapeamento. No Android de referência, 9 casos são equivalentes e 4 são diferenças conhecidas.
 - [AET-005](005-suite-diferencial.md#resultado). A suíte diferencial executou 24 casos do M00 e da AET-006 no Aether e no Android de referência, com o mesmo SHA-256 nos dois lados: 18 equivalentes, 4 diferenças conhecidas (`SIGBUS` contra `SIGSEGV` e segmento sem leitura), 1 divergência (`PT_GNU_STACK` executável aceito pelo Android) e 1 caso não executado (carga a partir do APK).
