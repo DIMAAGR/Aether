@@ -157,9 +157,9 @@ static int binder_read(int fd, uint32_t expected, struct binder_transaction_data
             uint32_t code;
             memcpy(&code, packet + offset, sizeof(code));
             offset += sizeof(code);
-            if (code == BR_NOOP || code == BR_TRANSACTION_COMPLETE) continue;
+            if (code == BR_NOOP || (code == BR_TRANSACTION_COMPLETE && code != expected)) continue;
             if (code != expected) return -1;
-            if (code == BR_DEAD_REPLY) return 0;
+            if (code == BR_DEAD_REPLY || code == BR_TRANSACTION_COMPLETE) return 0;
             if (offset + sizeof(*transaction) > bwr.read_consumed) return -1;
             memcpy(transaction, packet + offset, sizeof(*transaction));
             return 0;
@@ -228,6 +228,47 @@ static int parcel_fixture(int server, uint32_t value, int expect_death) {
         }
     }
     return munmap(arena, size) != 0 || close(fd) != 0 ? 46 : 0;
+}
+
+static int oneway_fixture(int server) {
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 75;
+    void *arena = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (arena == MAP_FAILED) return 76;
+    if (server) {
+        struct flat_binder_object node = {
+            .binder = (binder_uintptr_t)&fd, .cookie = (binder_uintptr_t)&arena,
+        };
+        if (ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, &node) != 0) return 77;
+        puts("binder-uapi: oneway receiver ready");
+        fflush(stdout);
+        char gate;
+        if (read(STDIN_FILENO, &gate, 1) != 1) return 78;
+        for (uint32_t index = 1; index <= 2; ++index) {
+            struct binder_transaction_data transaction;
+            uint32_t value;
+            if (binder_read(fd, BR_TRANSACTION, &transaction) != 0 ||
+                transaction.target.ptr != node.binder || transaction.cookie != node.cookie ||
+                transaction.code != index || transaction.flags != TF_ONE_WAY ||
+                transaction.sender_pid != 0 || transaction.sender_euid != 2000 ||
+                read_int_and_free(fd, &transaction, arena, size, &value) != 0 || value != index * 3)
+                return 79;
+        }
+        puts("binder-uapi: oneway order=1,2 pid=0 uid=2000");
+    } else {
+        for (uint32_t index = 1; index <= 2; ++index) {
+            uint32_t value = index * 3;
+            struct binder_transaction_data request = {
+                .code = index, .flags = TF_ONE_WAY, .data_size = sizeof(value),
+                .data.ptr.buffer = (binder_uintptr_t)&value,
+            };
+            if (binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) != 0 ||
+                binder_read(fd, BR_TRANSACTION_COMPLETE, NULL) != 0) return 80;
+        }
+        puts("binder-uapi: oneway both submissions acknowledged");
+    }
+    return munmap(arena, size) != 0 || close(fd) != 0 ? 81 : 0;
 }
 
 static int manager_ping(void) {
@@ -339,6 +380,53 @@ static int send_object(int fd, uint32_t command, uint32_t code, struct flat_bind
     return binder_write(fd, command, &message, sizeof(message));
 }
 
+static int send_int(int fd, uint32_t command, uint32_t handle, uint32_t code, uint32_t value) {
+    struct binder_transaction_data message = {
+        .target.handle = handle, .code = code, .data_size = sizeof(value),
+        .data.ptr.buffer = (binder_uintptr_t)&value,
+    };
+    return binder_write(fd, command, &message, sizeof(message));
+}
+
+static int callback_fixture(int server) {
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 82;
+    void *arena = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (arena == MAP_FAILED) return 83;
+    struct flat_binder_object object = {
+        .hdr.type = BINDER_TYPE_BINDER, .binder = (binder_uintptr_t)&fd,
+        .cookie = (binder_uintptr_t)&arena,
+    };
+    struct binder_transaction_data incoming;
+    uint32_t value;
+    if (server) {
+        if (ioctl(fd, BINDER_SET_CONTEXT_MGR_EXT, &object) != 0) return 84;
+        puts("binder-uapi: callback server ready");
+        fflush(stdout);
+        if (binder_read(fd, BR_TRANSACTION, &incoming) != 0 || incoming.code != 5 ||
+            incoming.sender_euid != 2000 || incoming.sender_pid <= 0 ||
+            read_object_and_free(fd, &incoming, arena, size, &object) != 0) return 85;
+        if (send_int(fd, BC_TRANSACTION, object.handle, 6, 42) != 0 ||
+            binder_read(fd, BR_REPLY, &incoming) != 0 ||
+            read_int_and_free(fd, &incoming, arena, size, &value) != 0 || value != 43) return 86;
+        if (binder_write(fd, BC_RELEASE, &object.handle, sizeof(object.handle)) != 0 ||
+            send_int(fd, BC_REPLY, 0, 0, value + 1) != 0) return 87;
+        puts("binder-uapi: nested reply=43");
+    } else {
+        if (send_object(fd, BC_TRANSACTION, 5, &object) != 0 ||
+            binder_read(fd, BR_TRANSACTION, &incoming) != 0 || incoming.code != 6 ||
+            incoming.target.ptr != object.binder || incoming.cookie != object.cookie ||
+            incoming.sender_euid != 1000 || incoming.sender_pid <= 0 ||
+            read_int_and_free(fd, &incoming, arena, size, &value) != 0 || value != 42) return 88;
+        if (send_int(fd, BC_REPLY, 0, 0, value + 1) != 0 ||
+            binder_read(fd, BR_REPLY, &incoming) != 0 ||
+            read_int_and_free(fd, &incoming, arena, size, &value) != 0 || value != 44) return 89;
+        puts("binder-uapi: reentrant callback=42 outer reply=44");
+    }
+    return munmap(arena, size) != 0 || close(fd) != 0 ? 90 : 0;
+}
+
 static int transfer_fixture(const char *mode) {
     int fd = check_open();
     size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
@@ -399,6 +487,10 @@ static int transfer_fixture(const char *mode) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "callback-server") == 0) return callback_fixture(1);
+    if (argc == 2 && strcmp(argv[1], "callback-client") == 0) return callback_fixture(0);
+    if (argc == 2 && strcmp(argv[1], "oneway-server") == 0) return oneway_fixture(1);
+    if (argc == 2 && strcmp(argv[1], "oneway-client") == 0) return oneway_fixture(0);
     if (argc == 2 && strncmp(argv[1], "transfer-", 9) == 0) return transfer_fixture(argv[1]);
     if (argc == 2 && strcmp(argv[1], "manager-lookup") == 0) return manager_lookup();
     if (argc == 2 && strcmp(argv[1], "manager-ping") == 0) return manager_ping();

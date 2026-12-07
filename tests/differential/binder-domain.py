@@ -228,6 +228,48 @@ def transfer(driver, logs):
     print("binder domain: three workers transferred and invoked the same Binder object")
 
 
+def oneway(driver, logs):
+    logs.mkdir(parents=True)
+    with ExitStack() as stack:
+        roles = ("servicemanager", "shell")
+        broker, (receiver, sender), _ = domain(driver, roles, logs, stack)
+        args, fds = command(driver, receiver, roles[0], "oneway-server")
+        server = stack.enter_context(process(args, fds, logs, "receiver"))
+        receiver.close()
+        await_line(server, logs / "receiver.stdout", "oneway receiver ready")
+        args, fds = command(driver, sender, roles[1], "oneway-client")
+        client = stack.enter_context(process(args, fds, logs, "sender"))
+        sender.close()
+        check_status(client, 0, "oneway sender")
+        assert "both submissions acknowledged" in (logs / "sender.stdout").read_text()
+        server.stdin.write(b"x")
+        server.stdin.flush()
+        check_status(server, 0, "oneway receiver")
+        assert "oneway order=1,2 pid=0 uid=2000" in (logs / "receiver.stdout").read_text()
+        check_status(broker, 0, "oneway authority")
+    print("binder domain: both oneway calls completed at submission, survived sender exit, and arrived in order")
+
+
+def callback(driver, logs):
+    logs.mkdir(parents=True)
+    with ExitStack() as stack:
+        roles = ("servicemanager", "shell")
+        broker, (server_end, client_end), _ = domain(driver, roles, logs, stack)
+        args, fds = command(driver, server_end, roles[0], "callback-server")
+        server = stack.enter_context(process(args, fds, logs, "server"))
+        server_end.close()
+        await_line(server, logs / "server.stdout", "callback server ready")
+        args, fds = command(driver, client_end, roles[1], "callback-client")
+        client = stack.enter_context(process(args, fds, logs, "client"))
+        client_end.close()
+        check_status(client, 0, "callback client")
+        check_status(server, 0, "callback server")
+        check_status(broker, 0, "callback authority")
+        assert "nested reply=43" in (logs / "server.stdout").read_text()
+        assert "reentrant callback=42 outer reply=44" in (logs / "client.stdout").read_text()
+    print("binder domain: callback reached the original caller before its outer reply")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--logs", required=True, type=Path)
@@ -236,6 +278,8 @@ def main():
     modes.add_argument("--manager-ping", action="store_true")
     modes.add_argument("--manager-lookup", action="store_true")
     modes.add_argument("--transfer", action="store_true")
+    modes.add_argument("--oneway", action="store_true")
+    modes.add_argument("--callback", action="store_true")
     args = parser.parse_args()
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
@@ -245,6 +289,12 @@ def main():
         return
     if args.transfer:
         transfer(driver, args.logs)
+        return
+    if args.oneway:
+        oneway(driver, args.logs)
+        return
+    if args.callback:
+        callback(driver, args.logs)
         return
     LOCAL["prepare_status"]()
     if args.manager_ping or args.manager_lookup:

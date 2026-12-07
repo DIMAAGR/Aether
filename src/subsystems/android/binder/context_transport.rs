@@ -3,7 +3,7 @@
 use super::{
     ContextError, ContextNode, FixturePrincipal,
     domain::{Authority, Lease},
-    parcel::{self, Endpoint, MAX_PARCEL, Message, Parcel, ReceivedParcel},
+    parcel::{self, ACCEPT_FDS, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel, ReceivedParcel},
 };
 use std::{
     io::{self, Read, Write},
@@ -85,6 +85,7 @@ impl RemoteContext {
         reply: bool,
         handle: u32,
         code: u32,
+        flags: u32,
         parcel: &Parcel,
     ) -> io::Result<()> {
         if parcel.bytes.len() > MAX_PARCEL {
@@ -93,6 +94,7 @@ impl RemoteContext {
         let mut frame = vec![if reply { REPLY } else { CALL }];
         frame.extend_from_slice(&handle.to_le_bytes());
         frame.extend_from_slice(&code.to_le_bytes());
+        frame.extend_from_slice(&flags.to_le_bytes());
         parcel::write_parcel(&mut frame, parcel)?;
         self.exchange(&frame, |_, code| match code {
             0 => Ok(()),
@@ -114,6 +116,7 @@ impl RemoteContext {
                     binder: 0,
                     cookie: 0,
                     code: 0,
+                    flags: 0,
                     pid: 0,
                     uid: 0,
                     reply: false,
@@ -129,7 +132,7 @@ impl RemoteContext {
             if !matches!(kind, 8 | 9) {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            let mut metadata = [0; 28];
+            let mut metadata = [0; 32];
             channel.read_exact(&mut metadata)?;
             let word =
                 |i| u32::from_le_bytes(metadata[i..i + 4].try_into().expect("metadado Binder"));
@@ -141,6 +144,7 @@ impl RemoteContext {
                 code: word(16),
                 pid: word(20),
                 uid: word(24),
+                flags: word(28),
                 reply: kind == 9,
                 dead: false,
                 parcel: parcel::read_parcel(&mut *channel)?,
@@ -265,8 +269,9 @@ fn serve(
         return Err(io::ErrorKind::InvalidData.into());
     }
     let endpoint = Endpoint::new(pid, identity, notification);
-    let mut return_to: Option<std::sync::Arc<Endpoint>> = None;
+    let mut transactions = Vec::new();
     let mut received_reference = None;
+    let mut asynchronous_caller = None;
     let mut lease: Option<Lease> = None;
     let mut opcode = [0];
     let result = (|| -> io::Result<()> {
@@ -294,7 +299,8 @@ fn serve(
                 RELEASE => {
                     authority.revoke(lease.take());
                     endpoint.drop_buffer_reference(received_reference.take());
-                    notify_dead(&endpoint, false, return_to.take());
+                    asynchronous_caller = None;
+                    notify_dead(&endpoint, false, transactions.drain(..));
                     0
                 }
                 REQUIRE_MANAGER_POLICY => authority
@@ -305,7 +311,12 @@ fn serve(
                     match authority.compute_access(
                         &request,
                         identity,
-                        return_to.as_ref().map(|peer| peer.principal),
+                        asynchronous_caller.or_else(|| {
+                            transactions
+                                .last()
+                                .and_then(TransactionFrame::caller)
+                                .map(|peer| peer.principal)
+                        }),
                     ) {
                         Ok(result) => {
                             let mut frame = Vec::with_capacity(3 + result.len());
@@ -319,32 +330,51 @@ fn serve(
                     }
                 }
                 CALL | REPLY => {
-                    let mut numbers = [0; 8];
+                    let mut numbers = [0; 12];
                     channel.read_exact(&mut numbers)?;
                     let handle = u32::from_le_bytes(numbers[..4].try_into().unwrap());
-                    let code = u32::from_le_bytes(numbers[4..].try_into().unwrap());
+                    let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
+                    let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
                     let parcel = parcel::read_parcel(&mut channel)?;
-                    let outcome = if opcode[0] == CALL {
-                        authority.send_call(&endpoint, handle, code, parcel)
-                    } else if let Some(reply) = return_to.take() {
-                        authority.send_reply(&endpoint, &reply, parcel)
+                    let outcome = if flags & !(ONE_WAY | ACCEPT_FDS) != 0
+                        || (opcode[0] == REPLY && flags & ONE_WAY != 0)
+                    {
+                        Err(io::ErrorKind::InvalidInput.into())
+                    } else if opcode[0] == CALL {
+                        if transactions.len() >= MAX_CHAIN_DEPTH {
+                            Err(io::ErrorKind::WouldBlock.into())
+                        } else {
+                            let caller = transactions.last().and_then(TransactionFrame::caller);
+                            authority
+                                .send_call(&endpoint, handle, code, flags, parcel, caller)
+                                .map(|target| {
+                                    if flags & ONE_WAY == 0 {
+                                        transactions.push(TransactionFrame::Outbound(target));
+                                    }
+                                })
+                        }
+                    } else if let Some(TransactionFrame::Inbound(reply)) = transactions.last() {
+                        authority.send_reply(&endpoint, reply, parcel).map(|()| {
+                            transactions.pop();
+                        })
                     } else {
                         Err(io::ErrorKind::InvalidInput.into())
                     };
                     outcome.map_or_else(policy_error, |()| 0)
                 }
-                RECEIVE => match endpoint.take()? {
+                RECEIVE => match endpoint.take(|message| {
+                    eligible_transaction(transactions.last(), transactions.len(), message)
+                })? {
                     Some(Message::Call(call)) => {
                         received_reference = call.parcel.reference;
                         let node = call.target;
-                        if return_to.is_some() {
-                            return Err(io::ErrorKind::Unsupported.into());
-                        }
+                        let one_way = call.flags & ONE_WAY != 0;
                         let record = ReceivedParcel {
                             binder: node.binder,
                             cookie: node.cookie,
                             code: call.code,
-                            pid: call.reply.pid,
+                            flags: call.flags,
+                            pid: if one_way { 0 } else { call.reply.pid },
                             uid: call.reply.principal.uid(),
                             reply: false,
                             dead: false,
@@ -357,16 +387,22 @@ fn serve(
                                 sid
                             },
                         };
-                        return_to = Some(call.reply);
+                        if one_way {
+                            asynchronous_caller = Some(call.reply.principal);
+                        } else {
+                            transactions.push(TransactionFrame::Inbound(call.reply));
+                        }
                         send_received(&mut channel, &record)?;
                         continue;
                     }
-                    Some(Message::Reply(parcel)) => {
+                    Some(Message::Reply { parcel, .. }) => {
+                        transactions.pop();
                         received_reference = parcel.reference;
                         let record = ReceivedParcel {
                             binder: 0,
                             cookie: 0,
                             code: 0,
+                            flags: 0,
                             pid: 0,
                             uid: 0,
                             reply: true,
@@ -377,11 +413,15 @@ fn serve(
                         send_received(&mut channel, &record)?;
                         continue;
                     }
-                    Some(Message::Dead) => 10,
+                    Some(Message::Dead(_)) => {
+                        transactions.pop();
+                        10
+                    }
                     None => 7,
                 },
                 FREE_BUFFER => {
                     endpoint.drop_buffer_reference(received_reference.take());
+                    asynchronous_caller = None;
                     0
                 }
                 CHANGE_REFERENCE => {
@@ -406,35 +446,81 @@ fn serve(
     }
     authority.revoke(lease.take());
     endpoint.drop_buffer_reference(received_reference.take());
-    notify_dead(&endpoint, true, return_to.take());
+    notify_dead(&endpoint, true, transactions.drain(..));
     result
 }
 
 fn send_received(channel: &mut UnixStream, parcel: &ReceivedParcel) -> io::Result<()> {
-    let mut header = [0; 29];
+    let mut header = [0; 33];
     header[0] = if parcel.reply { 9 } else { 8 };
     header[1..9].copy_from_slice(&parcel.binder.to_le_bytes());
     header[9..17].copy_from_slice(&parcel.cookie.to_le_bytes());
     header[17..21].copy_from_slice(&parcel.code.to_le_bytes());
     header[21..25].copy_from_slice(&parcel.pid.to_le_bytes());
     header[25..29].copy_from_slice(&parcel.uid.to_le_bytes());
+    header[29..33].copy_from_slice(&parcel.flags.to_le_bytes());
     channel.write_all(&header)?;
     parcel::write_parcel(&mut *channel, &parcel.parcel)?;
     parcel::write_payload(channel, &parcel.security_context)
 }
 
-fn notify_dead(endpoint: &Endpoint, closing: bool, active: Option<std::sync::Arc<Endpoint>>) {
-    if let Some(caller) = active {
-        let _ = caller.post(Message::Dead);
+// This profile has one active Binder execution chain per worker. A nested
+// call can only return through the active caller, not an unrelated mailbox entry.
+const MAX_CHAIN_DEPTH: usize = 16;
+
+enum TransactionFrame {
+    Inbound(std::sync::Arc<Endpoint>),
+    Outbound(std::sync::Arc<Endpoint>),
+}
+
+impl TransactionFrame {
+    fn caller(&self) -> Option<&std::sync::Arc<Endpoint>> {
+        match self {
+            Self::Inbound(caller) => Some(caller),
+            Self::Outbound(_) => None,
+        }
+    }
+}
+
+fn eligible_transaction(
+    current: Option<&TransactionFrame>,
+    depth: usize,
+    message: &Message,
+) -> bool {
+    use std::sync::Arc;
+    match (current, message) {
+        (None, Message::Call(_)) => true,
+        (Some(TransactionFrame::Outbound(target)), Message::Call(call)) => {
+            depth < MAX_CHAIN_DEPTH && call.reentrant && Arc::ptr_eq(target, &call.reply)
+        }
+        (
+            Some(TransactionFrame::Outbound(target)),
+            Message::Reply { sender, .. } | Message::Dead(sender),
+        ) => Arc::ptr_eq(target, sender),
+        _ => false,
+    }
+}
+
+fn notify_dead(
+    endpoint: &std::sync::Arc<Endpoint>,
+    closing: bool,
+    active: impl Iterator<Item = TransactionFrame>,
+) {
+    for frame in active {
+        if let TransactionFrame::Inbound(caller) = frame {
+            let _ = caller.post(Message::Dead(endpoint.clone()));
+        }
     }
     for message in endpoint.drain(closing) {
         match message {
             Message::Call(call) => {
                 endpoint.drop_buffer_reference(call.parcel.reference);
-                let _ = call.reply.post(Message::Dead);
+                if call.flags & ONE_WAY == 0 {
+                    let _ = call.reply.post(Message::Dead(endpoint.clone()));
+                }
             }
-            Message::Reply(parcel) => endpoint.drop_buffer_reference(parcel.reference),
-            Message::Dead => {}
+            Message::Reply { parcel, .. } => endpoint.drop_buffer_reference(parcel.reference),
+            Message::Dead(_) => {}
         }
     }
 }

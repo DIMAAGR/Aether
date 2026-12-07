@@ -85,3 +85,5 @@ M00 após autoridade Binder compartilhada	run-20261207-155434.qn1fNSAt	0	target/
 Consulta AIDL e ping do Service Manager no Android de referência 16 KiB com aquisição explícita de referência	run-20261207-161601.E8j8tFSX	0	target/differential/aet-029/manager-lookup-android-strong
 Objeto Binder entre três processos, consulta AIDL no Aether, chamadas síncronas, morte e regressão Binder RPC	run-20261207-161826.hpRRyGh2	0	target/differential/aet-029/verified.4mqmWGDe
 M00 após entrega síncrona e referências Binder	run-20261207-161859.N0ZjPz2T	0	target/differential/correctness.json
+Chamadas TF_ONE_WAY ordenadas após saída do remetente, callback reentrante, referências, morte e isolamento no Aether	run-20261207-162356.Q7fzAj51	0	target/differential/aet-029/chain-verified.xcgRoTBC
+M00 após suporte UAPI experimental a TF_ONE_WAY e reentrância	run-20261207-162356.H2SPqzHU	0	target/differential/correctness.json

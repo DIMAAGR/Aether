@@ -1,4 +1,4 @@
-//! Posse do nó de contexto na prova de um único worker Binder.
+//! Posse do nó de contexto e mediação de transações em um domínio Binder.
 
 use super::{
     context_transport::RemoteContext,
@@ -7,7 +7,10 @@ use super::{
 };
 use std::{
     os::unix::net::UnixStream,
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicI64, Ordering},
+    },
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +74,7 @@ impl Authority {
 pub(crate) struct Domain {
     principal: FixturePrincipal,
     owner: ContextOwner,
+    transport_thread: AtomicI64,
 }
 
 impl Domain {
@@ -78,6 +82,7 @@ impl Domain {
         Ok(Self {
             principal,
             owner: ContextOwner::Local(Authority::new(channel)?),
+            transport_thread: AtomicI64::new(0),
         })
     }
 
@@ -88,7 +93,23 @@ impl Domain {
         Ok(Self {
             principal,
             owner: ContextOwner::Remote(Arc::new(RemoteContext::new(channel)?)),
+            transport_thread: AtomicI64::new(0),
         })
+    }
+
+    /// O transporte experimental usa uma pilha de transações por worker.
+    /// Fixa a thread antes que um segundo leitor possa consumir suas respostas.
+    pub(crate) fn admit_transport_thread(&self, tid: i64) -> bool {
+        matches!(self.owner, ContextOwner::Local(_))
+            || match self.transport_thread.compare_exchange(
+                0,
+                tid,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => true,
+                Err(owner) => owner == tid,
+            }
     }
 
     pub(crate) fn require_manager_policy(&self) -> std::io::Result<()> {
@@ -118,12 +139,13 @@ impl Domain {
         reply: bool,
         handle: u32,
         code: u32,
+        flags: u32,
         parcel: &Parcel,
     ) -> std::io::Result<()> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
-        remote.submit_parcel(reply, handle, code, parcel)
+        remote.submit_parcel(reply, handle, code, flags, parcel)
     }
 
     pub(crate) fn free_buffer(&self) -> std::io::Result<()> {
@@ -265,8 +287,10 @@ impl Authority {
         endpoint: &Arc<Endpoint>,
         handle: u32,
         code: u32,
+        flags: u32,
         mut parcel: Parcel,
-    ) -> std::io::Result<()> {
+        parent: Option<&Arc<Endpoint>>,
+    ) -> std::io::Result<Arc<Endpoint>> {
         use std::io::ErrorKind;
         let context = self.context.lock().map_err(|_| ErrorKind::Other)?;
         let (node, target) = if handle == 0 {
@@ -292,14 +316,17 @@ impl Authority {
         let reference = parcel.reference;
         let result = target.post(Message::Call(Incoming {
             code,
+            flags,
             parcel,
             target: node,
             reply: Arc::clone(endpoint),
+            reentrant: flags & super::parcel::ONE_WAY == 0
+                && parent.is_some_and(|caller| Arc::ptr_eq(caller, &target)),
         }));
         if result.is_err() {
             target.drop_buffer_reference(reference);
         }
-        result
+        result.map(|()| target)
     }
 
     pub(super) fn send_reply(
@@ -313,7 +340,10 @@ impl Authority {
             policy.binder_transfer(endpoint.principal, recipient.principal)
         })?;
         let reference = parcel.reference;
-        let result = recipient.post(Message::Reply(parcel));
+        let result = recipient.post(Message::Reply {
+            sender: Arc::clone(endpoint),
+            parcel,
+        });
         if result.is_err() {
             recipient.drop_buffer_reference(reference);
         }

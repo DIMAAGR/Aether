@@ -227,5 +227,7 @@ Com os pré-requisitos do contexto compartilhado, use um diretório de logs novo
 python3 tests/differential/binder-domain.py --manager-lookup --logs target/differential/aet-029/manager-lookup
 python3 tests/differential/binder-domain.py --transfer --logs target/differential/aet-029/three-workers
 python3 tests/differential/binder-domain.py --parcels --logs target/differential/aet-029/parcel-and-death
+python3 tests/differential/binder-domain.py --oneway --logs target/differential/aet-029/oneway
+python3 tests/differential/binder-domain.py --callback --logs target/differential/aet-029/callback
 python3 tests/differential/binder-uapi.py --side android --manager-lookup --logs target/differential/aet-029/lookup-reference
 ```

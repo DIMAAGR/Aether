@@ -96,15 +96,20 @@ impl Parcel {
 
 pub(super) struct Incoming {
     pub code: u32,
+    pub flags: u32,
     pub parcel: Parcel,
     pub target: ContextNode,
     pub reply: Arc<Endpoint>,
+    pub reentrant: bool,
 }
 
 pub(super) enum Message {
     Call(Incoming),
-    Reply(Parcel),
-    Dead,
+    Reply {
+        sender: Arc<Endpoint>,
+        parcel: Parcel,
+    },
+    Dead(Arc<Endpoint>),
 }
 
 struct Inbox {
@@ -260,7 +265,8 @@ impl Endpoint {
         if !inbox.alive {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        if inbox.messages.len() >= 8 {
+        let ordinary = matches!(&message, Message::Call(call) if !call.reentrant);
+        if inbox.messages.len() >= if ordinary { 8 } else { 24 } {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         if inbox.messages.is_empty()
@@ -273,15 +279,19 @@ impl Endpoint {
         Ok(())
     }
 
-    pub fn take(&self) -> io::Result<Option<Message>> {
+    pub fn take(&self, eligible: impl Fn(&Message) -> bool) -> io::Result<Option<Message>> {
         let inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
         let (mut inbox, _) = self
             .changed
             .wait_timeout_while(inbox, Duration::from_millis(500), |state| {
-                state.alive && state.messages.is_empty()
+                state.alive && !state.messages.iter().any(&eligible)
             })
             .unwrap_or_else(|e| e.into_inner());
-        let message = inbox.messages.pop_front();
+        let message = inbox
+            .messages
+            .iter()
+            .position(eligible)
+            .and_then(|index| inbox.messages.remove(index));
         if message.is_some()
             && inbox.messages.is_empty()
             && let Some([read, _]) = &self.notification
@@ -306,10 +316,14 @@ impl Endpoint {
     }
 }
 
+pub(crate) const ONE_WAY: u32 = 0x01;
+pub(crate) const ACCEPT_FDS: u32 = 0x10;
+
 pub(crate) struct ReceivedParcel {
     pub binder: u64,
     pub cookie: u64,
     pub code: u32,
+    pub flags: u32,
     pub pid: u32,
     pub uid: u32,
     pub reply: bool,

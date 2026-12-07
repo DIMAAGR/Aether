@@ -8,7 +8,7 @@ mod policy;
 pub(crate) use context_transport::supervise;
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
-pub(crate) use parcel::{MAX_PARCEL, Parcel};
+pub(crate) use parcel::{ACCEPT_FDS, MAX_PARCEL, ONE_WAY, Parcel};
 pub use policy::FixturePrincipal;
 
 use std::{collections::BTreeMap, fs::File, io, os::unix::fs::FileExt, sync::Arc};
@@ -34,6 +34,10 @@ pub(crate) struct Receiver {
 }
 
 impl Receiver {
+    pub(crate) fn active(&self) -> bool {
+        self.active
+    }
+
     pub(crate) fn publish(&mut self, bytes: &[u8]) -> io::Result<()> {
         if self.active {
             return Err(io::ErrorKind::WouldBlock.into());

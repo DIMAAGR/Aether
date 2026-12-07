@@ -3,7 +3,8 @@ use super::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
-    ContextError, ContextNode, Domain, LooperCommand, MAX_PARCEL, OpenFile, Parcel, VERSION,
+    ACCEPT_FDS, ContextError, ContextNode, Domain, LooperCommand, MAX_PARCEL, ONE_WAY, OpenFile,
+    Parcel, VERSION,
 };
 use std::sync::Mutex;
 
@@ -195,6 +196,9 @@ fn write_read(
         ));
     }
     let tid = threads::tid()?;
+    if domain.is_some_and(|domain| !domain.admit_transport_thread(tid)) {
+        return Ok(-EBUSY);
+    }
     let mut status = 0;
     while consumed < size {
         let Some(command_address) = buffer.checked_add(consumed) else {
@@ -322,10 +326,12 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
     let data_size = u64_field(&transaction, 4);
     let handle = u32::from_le_bytes(transaction[..4].try_into().expect("handle Binder"));
     let offsets_size = u64_field(&transaction, 5);
-    if flags & !0x10 != 0 || !matches!(offsets_size, 0 | 8) || data_size > MAX_PARCEL as u64 {
-        return Err(Pending(
-            "parcel, flags ou alvo Binder fora do recorte síncrono",
-        ));
+    if flags & !(ONE_WAY | ACCEPT_FDS) != 0
+        || (reply && flags & ONE_WAY != 0)
+        || !matches!(offsets_size, 0 | 8)
+        || data_size > MAX_PARCEL as u64
+    {
+        return Err(Pending("parcel, flags ou alvo Binder fora do recorte"));
     }
     let mut bytes = vec![0; data_size as usize];
     if !read_bytes(u64_field(&transaction, 6) as usize, &mut bytes)? {
@@ -347,7 +353,7 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
     };
     use std::io::ErrorKind;
     Ok(domain
-        .submit_parcel(reply, handle, code, &parcel)
+        .submit_parcel(reply, handle, code, flags, &parcel)
         .map_or_else(
             |error| match error.kind() {
                 ErrorKind::PermissionDenied => -EACCES,
@@ -399,6 +405,13 @@ fn receive_parcel(
     if completion {
         output.extend_from_slice(&BR_TRANSACTION_COMPLETE.to_le_bytes());
     } else {
+        {
+            let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
+            let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
+            if receiver.active() {
+                return Ok(Err(-EBUSY));
+            }
+        }
         let parcel = loop {
             match domain.receive_parcel() {
                 Ok(Some(parcel)) => break parcel,
@@ -441,7 +454,7 @@ fn receive_parcel(
             output.extend_from_slice(&parcel.binder.to_le_bytes());
             output.extend_from_slice(&parcel.cookie.to_le_bytes());
             output.extend_from_slice(&parcel.code.to_le_bytes());
-            output.extend_from_slice(&0u32.to_le_bytes()); // Sem flags adicionais neste recorte.
+            output.extend_from_slice(&parcel.flags.to_le_bytes());
             output.extend_from_slice(&parcel.pid.to_le_bytes());
             output.extend_from_slice(&parcel.uid.to_le_bytes());
             output.extend_from_slice(&(payload_len as u64).to_le_bytes());
