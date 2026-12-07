@@ -1,5 +1,7 @@
 //! Identidades e esperas no único espaço de endereços convidado deste perfil.
+mod clone;
 mod futex;
+pub(super) use clone::clone_bionic;
 pub(super) use futex::futex;
 use futex::wake;
 
@@ -17,8 +19,6 @@ use std::{
 
 thread_local! {
     static THREAD: Cell<Option<Thread>> = const { Cell::new(None) };
-    static HOST_FRAME: Cell<usize> = const { Cell::new(0) };
-    static TEARDOWN: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
 }
 
 #[derive(Clone, Copy)]
@@ -95,7 +95,7 @@ impl Drop for Attachment {
             let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(stack) = &self.stack {
                 space.unpin_thread_mapping(stack);
-                if let Some((start, len)) = TEARDOWN.take() {
+                if let Some((start, len)) = clone::TEARDOWN.take() {
                     // O gate já restaurou a pilha Darwin. Nem Rust nem o
                     // trampoline voltam para o intervalo liberado.
                     let args = [start as u64, len as u64, 0, 0, 0, 0];
@@ -156,91 +156,4 @@ pub fn run<T>(f: impl FnOnce() -> T) -> Result<T, Pending> {
     };
     let _attachment = attach(tid, 0, None);
     Ok(f())
-}
-
-// O gate vem do único SVC admitido no __bionic_clone da libc pinada.
-// Sua continuação usa x0=0 e SP, e o próprio Bionic prepara __start_thread.
-pub(super) fn clone_bionic(regs: &[u64; 9], resume: usize) -> Result<i64, Pending> {
-    const BIONIC_THREAD_FLAGS: u64 = 0x003d_0f00;
-    if regs[8] != 220 || regs[0] != BIONIC_THREAD_FLAGS {
-        return Err(Pending("clone fora do contrato de pthread Bionic"));
-    }
-    tid()?;
-    let new_tid = allocate_tid()?;
-    let [_, sp, parent_tid, tls, child_tid, ..] = regs.map(|word| word as usize);
-    let pin = SPACE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .pin_thread_mapping(sp, tls, parent_tid, child_tid)?;
-    let child_pin = pin.clone();
-    let mask = super::signals::inherited_mask();
-    let name = super::runtime::name();
-    let (start, ready) = std::sync::mpsc::channel();
-    let (registered, observe) = std::sync::mpsc::channel();
-    let task = std::thread::Builder::new().spawn(move || {
-        let _attachment = attach(new_tid, 0, Some(child_pin));
-        if registered.send(()).is_err() || ready.recv().is_err() {
-            return;
-        }
-        set_tid_address(child_tid).expect("thread filha anexada");
-        super::signals::initialize_inherited_mask(mask);
-        super::runtime::set_name(&name);
-        // SAFETY: o gate fornece a continuação auditada e a reserva
-        // permanece presa até o retorno à pilha Darwin do filho.
-        unsafe { crate::platforms::thread_pointer::enter_guest_thread(sp, resume, tls) };
-    });
-    if task.is_err() {
-        SPACE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .unpin_thread_mapping(&pin);
-        return Ok(-11); // EAGAIN, criação recusada pelo host.
-    }
-    if observe.recv().is_err() {
-        return Err(Pending("clone: filho encerrou antes do registro"));
-    }
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.atomic_word(parent_tid, true)? {
-        return Ok(-14);
-    }
-    // SAFETY: o lock mantém o TID alinhado e gravável na reserva do convidado.
-    unsafe { AtomicU32::from_ptr(parent_tid as *mut u32) }.store(new_tid as u32, Ordering::Release);
-    drop(space);
-    if start.send(()).is_err() {
-        return Err(Pending("clone: filho encerrou antes da entrada"));
-    }
-    Ok(i64::from(new_tid))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn aether_linux_set_thread_frame(frame: usize) {
-    HOST_FRAME.set(frame);
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn aether_linux_teardown_frame(regs: *const [u64; 9]) -> usize {
-    // SAFETY: o gate copiou os registradores no frame da thread atual.
-    let regs = unsafe { &*regs };
-    let (start, len) = (regs[0] as usize, regs[1] as usize);
-    let frame = HOST_FRAME.replace(0);
-    if frame == 0 || regs[8] != 215 || THREAD.get().and_then(|t| t.stack) != Some((start, len)) {
-        eprintln!("linux: saída Bionic fora da pilha dedicada à thread");
-        process::exit_worker(3);
-    }
-    TEARDOWN.set(Some((start, len)));
-    frame
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn aether_linux_exit_thread_frame(regs: *const [u64; 9]) -> usize {
-    let frame = HOST_FRAME.replace(0);
-    if frame == 0 {
-        if attached_count() == 1 {
-            // SAFETY: a ponte guardou o status de saída nesta pilha.
-            process::exit_worker(unsafe { (*regs)[0] } as i32 & 0xff);
-        }
-        eprintln!("linux: exit da thread inicial com outras threads ainda ativas");
-        process::exit_worker(3);
-    }
-    frame
 }
