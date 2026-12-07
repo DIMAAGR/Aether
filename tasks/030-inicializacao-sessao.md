@@ -32,3 +32,7 @@ O teste usa os componentes reais do recorte Binder em processos próprios do Aet
 ## Capacidade dos parcels da Activity
 
 O trace da AET-028 mede 6.332 bytes de dados e 21 offsets em `bindApplication`. O mediador experimental agora aceita até 12 KiB de dados e 24 offsets validados por parcel. O controle enviou a geometria observada, alternou duas referências Binder nos 21 offsets, conferiu o payload e recebeu a resposta calculada 74. Uma tabela com objetos sobrepostos foi recusada antes da entrega. O mesmo cliente concluiu a transação válida em seguida. Ainda é necessário identificar e implementar os tipos efetivamente usados nos parcels da Activity e suportar múltiplos buffers recebidos simultaneamente quando a execução exigir. [Reprodução](../tests/differential/README.md#supervisão-da-sessão-binder)
+
+## Buffers Binder simultâneos
+
+O controle reentrante agora mantém o parcel externo durante a transação aninhada. O retorno chega em outra página da arena. Depois de liberar o retorno, o servidor confere que o primeiro parcel continua íntegro e só então libera a referência externa. Um ponteiro interno de liberação foi recusado. Os bindings de referência permanecem associados a cada parcel até sua liberação. A prova conserva arena somente leitura e verifica o mapeamento da página antes de entregar bytes. [Prova reentrante](../tests/differential/README.md#transações-e-referências-binder)

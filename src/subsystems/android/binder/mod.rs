@@ -30,29 +30,66 @@ pub(crate) enum LooperCommand {
 pub(crate) struct Receiver {
     pub(crate) base: usize,
     pub(crate) file: Arc<File>,
-    active: bool,
+    capacity: usize,
+    active: std::collections::BTreeSet<usize>,
 }
 
 impl Receiver {
-    pub(crate) fn active(&self) -> bool {
-        self.active
+    pub(crate) fn next_slot(&self) -> Option<u32> {
+        (0..self.capacity)
+            .find(|slot| !self.active.contains(slot))
+            .map(|slot| slot as u32)
     }
 
-    pub(crate) fn publish(&mut self, bytes: &[u8]) -> io::Result<()> {
-        if self.active {
-            return Err(io::ErrorKind::WouldBlock.into());
+    pub(crate) fn address(&self, slot: u32) -> usize {
+        self.base + slot as usize * crate::subsystems::linux::PAGE_SIZE
+    }
+
+    pub(crate) fn publish(&mut self, slot: u32, bytes: &[u8]) -> io::Result<()> {
+        let slot = slot as usize;
+        let page = crate::subsystems::linux::PAGE_SIZE;
+        if slot >= self.capacity || self.active.contains(&slot) || bytes.len() > page {
+            return Err(io::ErrorKind::InvalidInput.into());
         }
-        self.file.write_all_at(bytes, 0)?;
-        self.active = true;
+        let mut buffer = vec![0; page];
+        buffer[..bytes.len()].copy_from_slice(bytes);
+        self.file.write_all_at(&buffer, (slot * page) as u64)?;
+        self.active.insert(slot);
         Ok(())
     }
 
-    pub(crate) fn clear(&mut self) -> io::Result<()> {
-        if !self.active {
+    pub(crate) fn free_pointer(&mut self, pointer: usize) -> io::Result<u32> {
+        let page = crate::subsystems::linux::PAGE_SIZE;
+        let delta = pointer
+            .checked_sub(self.base)
+            .filter(|delta| delta % page == 0)
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let slot = (delta / page)
+            .try_into()
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        self.clear(slot)?;
+        Ok(slot)
+    }
+
+    pub(crate) fn clear(&mut self, slot: u32) -> io::Result<()> {
+        let page = crate::subsystems::linux::PAGE_SIZE;
+        let slot = slot as usize;
+        if !self.active.contains(&slot) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        self.file.set_len(0)?;
-        self.active = false;
+        if self.active.last() == Some(&slot) {
+            let remaining = self
+                .active
+                .range(..slot)
+                .next_back()
+                .map_or(0, |slot| slot + 1);
+            self.file.set_len((remaining * page) as u64)?;
+        } else {
+            // Keep older parcels mapped while clearing the bytes of the released slot.
+            self.file
+                .write_all_at(&vec![0; page], (slot * page) as u64)?;
+        }
+        self.active.remove(&slot);
         Ok(())
     }
 }
@@ -89,11 +126,12 @@ impl OpenFile {
         self.receiver.is_some()
     }
 
-    pub(crate) fn register_receiver_mapping(&mut self, base: usize, file: Arc<File>) {
+    pub(crate) fn register_receiver_mapping(&mut self, base: usize, len: usize, file: Arc<File>) {
         self.receiver = Some(Receiver {
             base,
             file,
-            active: false,
+            capacity: (len / crate::subsystems::linux::PAGE_SIZE).min(32),
+            active: std::collections::BTreeSet::new(),
         });
     }
 

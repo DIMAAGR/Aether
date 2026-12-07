@@ -277,7 +277,7 @@ impl AddressSpace {
             None,
             Some(view),
         );
-        binder.register_receiver_mapping(start, backing);
+        binder.register_receiver_mapping(start, len, backing);
         Ok(start as i64)
     }
 

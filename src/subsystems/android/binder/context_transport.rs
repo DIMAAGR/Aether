@@ -12,6 +12,7 @@ use crate::{
     subsystems::android::properties::{Readiness, serve_readiness},
 };
 use std::{
+    collections::BTreeMap,
     fs::File,
     io::{self, Read, Write},
     net::Shutdown,
@@ -115,8 +116,8 @@ impl RemoteContext {
         })
     }
 
-    pub(super) fn receive_parcel(&self) -> io::Result<Option<Delivery>> {
-        self.exchange(&[RECEIVE], |channel, kind| {
+    pub(super) fn receive_parcel(&self, slot: u32) -> io::Result<Option<Delivery>> {
+        self.exchange(&slot_frame(RECEIVE, slot), |channel, kind| {
             if kind == 7 {
                 return Ok(None);
             }
@@ -188,8 +189,8 @@ impl RemoteContext {
         })
     }
 
-    pub(super) fn free_buffer(&self) -> io::Result<()> {
-        self.exchange(&[FREE_BUFFER], |_, code| match code {
+    pub(super) fn free_buffer(&self, slot: u32) -> io::Result<()> {
+        self.exchange(&slot_frame(FREE_BUFFER, slot), |_, code| match code {
             0 => Ok(()),
             _ => Err(io::ErrorKind::Other.into()),
         })
@@ -273,6 +274,23 @@ fn read_access_frame(channel: &mut UnixStream) -> io::Result<Vec<u8>> {
     let mut bytes = vec![0; len];
     channel.read_exact(&mut bytes)?;
     Ok(bytes)
+}
+
+fn slot_frame(opcode: u8, slot: u32) -> [u8; 5] {
+    let mut frame = [0; 5];
+    frame[0] = opcode;
+    frame[1..].copy_from_slice(&slot.to_le_bytes());
+    frame
+}
+
+fn read_slot(channel: &mut UnixStream) -> io::Result<u32> {
+    let mut bytes = [0; 4];
+    channel.read_exact(&mut bytes)?;
+    let slot = u32::from_le_bytes(bytes);
+    if slot >= 32 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(slot)
 }
 
 fn policy_error(error: io::Error) -> u8 {
@@ -368,7 +386,7 @@ fn serve_endpoint(
 ) -> io::Result<()> {
     let identity = endpoint.principal;
     let mut transactions = Vec::new();
-    let mut received_references = Vec::new();
+    let mut received_slots = BTreeMap::<u32, Vec<u32>>::new();
     let mut asynchronous_caller = None;
     let mut lease: Option<Lease> = None;
     let mut opcode = [0];
@@ -396,7 +414,9 @@ fn serve_endpoint(
                 }
                 RELEASE => {
                     authority.revoke(lease.take());
-                    endpoint.drop_buffer_references(received_references.drain(..));
+                    endpoint.drop_buffer_references(
+                        std::mem::take(&mut received_slots).into_values().flatten(),
+                    );
                     asynchronous_caller = None;
                     notify_dead(endpoint, false, transactions.drain(..));
                     0
@@ -413,12 +433,11 @@ fn serve_endpoint(
                     match authority.compute_access(
                         &request,
                         identity,
-                        asynchronous_caller.or_else(|| {
-                            transactions
-                                .last()
-                                .and_then(TransactionFrame::caller)
-                                .map(|peer| peer.principal)
-                        }),
+                        transactions
+                            .last()
+                            .and_then(TransactionFrame::caller)
+                            .map(|peer| peer.principal)
+                            .or_else(|| asynchronous_caller.map(|(_, principal)| principal)),
                     ) {
                         Ok(result) => {
                             let mut frame = Vec::with_capacity(3 + result.len());
@@ -468,76 +487,95 @@ fn serve_endpoint(
                     };
                     outcome.map_or_else(policy_error, |()| 0)
                 }
-                RECEIVE => match endpoint.take(|message| {
-                    eligible_transaction(transactions.last(), transactions.len(), message)
-                })? {
-                    Some(Message::Call(mut call)) => {
-                        received_references = std::mem::take(&mut call.parcel.references);
-                        let node = call.target;
-                        let one_way = call.flags & ONE_WAY != 0;
-                        let record = ReceivedParcel {
-                            binder: node.binder,
-                            cookie: node.cookie,
-                            code: call.code,
-                            flags: call.flags,
-                            pid: if one_way { 0 } else { call.reply.pid },
-                            uid: call.reply.principal.uid(),
-                            reply: false,
-                            parcel: call.parcel,
-                            security_context: if node.flags & 0x1000 == 0 {
-                                Vec::new()
-                            } else {
-                                let mut sid = call.reply.principal.context().as_bytes().to_vec();
-                                sid.push(0);
-                                sid
-                            },
-                        };
-                        if one_way {
-                            asynchronous_caller = Some(call.reply.principal);
-                        } else {
-                            transactions.push(TransactionFrame::Inbound(
-                                call.reply,
-                                call.flags & ACCEPT_FDS != 0,
-                            ));
+                RECEIVE => {
+                    let slot = read_slot(&mut channel)?;
+                    if received_slots.contains_key(&slot) {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    match endpoint.take(|message| {
+                        if asynchronous_caller.is_some()
+                            && matches!(message, Message::Call(call) if call.flags & ONE_WAY != 0)
+                        {
+                            return false;
                         }
-                        send_received(&mut channel, &record)?;
-                        continue;
+                        eligible_transaction(transactions.last(), transactions.len(), message)
+                    })? {
+                        Some(Message::Call(mut call)) => {
+                            received_slots
+                                .insert(slot, std::mem::take(&mut call.parcel.references));
+                            let node = call.target;
+                            let one_way = call.flags & ONE_WAY != 0;
+                            let record = ReceivedParcel {
+                                binder: node.binder,
+                                cookie: node.cookie,
+                                code: call.code,
+                                flags: call.flags,
+                                pid: if one_way { 0 } else { call.reply.pid },
+                                uid: call.reply.principal.uid(),
+                                reply: false,
+                                parcel: call.parcel,
+                                security_context: if node.flags & 0x1000 == 0 {
+                                    Vec::new()
+                                } else {
+                                    let mut sid =
+                                        call.reply.principal.context().as_bytes().to_vec();
+                                    sid.push(0);
+                                    sid
+                                },
+                            };
+                            if one_way {
+                                asynchronous_caller = Some((slot, call.reply.principal));
+                            } else {
+                                transactions.push(TransactionFrame::Inbound(
+                                    call.reply,
+                                    call.flags & ACCEPT_FDS != 0,
+                                ));
+                            }
+                            send_received(&mut channel, &record)?;
+                            continue;
+                        }
+                        Some(Message::Reply { mut parcel, .. }) => {
+                            transactions.pop();
+                            received_slots.insert(slot, std::mem::take(&mut parcel.references));
+                            let record = ReceivedParcel {
+                                binder: 0,
+                                cookie: 0,
+                                code: 0,
+                                flags: 0,
+                                pid: 0,
+                                uid: 0,
+                                reply: true,
+                                parcel,
+                                security_context: Vec::new(),
+                            };
+                            send_received(&mut channel, &record)?;
+                            continue;
+                        }
+                        Some(Message::Death(cookie)) => {
+                            send_death(&mut channel, 11, cookie)?;
+                            continue;
+                        }
+                        Some(Message::DeathCleared(cookie)) => {
+                            send_death(&mut channel, 12, cookie)?;
+                            endpoint.forget_watch(cookie);
+                            continue;
+                        }
+                        Some(Message::Dead(_)) => {
+                            transactions.pop();
+                            10
+                        }
+                        None => 7,
                     }
-                    Some(Message::Reply { mut parcel, .. }) => {
-                        transactions.pop();
-                        received_references = std::mem::take(&mut parcel.references);
-                        let record = ReceivedParcel {
-                            binder: 0,
-                            cookie: 0,
-                            code: 0,
-                            flags: 0,
-                            pid: 0,
-                            uid: 0,
-                            reply: true,
-                            parcel,
-                            security_context: Vec::new(),
-                        };
-                        send_received(&mut channel, &record)?;
-                        continue;
-                    }
-                    Some(Message::Death(cookie)) => {
-                        send_death(&mut channel, 11, cookie)?;
-                        continue;
-                    }
-                    Some(Message::DeathCleared(cookie)) => {
-                        send_death(&mut channel, 12, cookie)?;
-                        endpoint.forget_watch(cookie);
-                        continue;
-                    }
-                    Some(Message::Dead(_)) => {
-                        transactions.pop();
-                        10
-                    }
-                    None => 7,
-                },
+                }
                 FREE_BUFFER => {
-                    endpoint.drop_buffer_references(received_references.drain(..));
-                    asynchronous_caller = None;
+                    let slot = read_slot(&mut channel)?;
+                    let Some(references) = received_slots.remove(&slot) else {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    };
+                    endpoint.drop_buffer_references(references);
+                    if asynchronous_caller.is_some_and(|(owner, _)| owner == slot) {
+                        asynchronous_caller = None;
+                    }
                     0
                 }
                 CHANGE_REFERENCE => {
@@ -574,7 +612,7 @@ fn serve_endpoint(
         eprintln!("binder context authority: owner disconnected");
     }
     authority.revoke(lease.take());
-    endpoint.drop_buffer_references(received_references.drain(..));
+    endpoint.drop_buffer_references(std::mem::take(&mut received_slots).into_values().flatten());
     notify_dead(endpoint, true, transactions.drain(..));
     endpoint.revoke_exports();
     result

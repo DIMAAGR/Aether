@@ -151,9 +151,9 @@ impl Domain {
         remote.submit_parcel(reply, handle, code, flags, parcel)
     }
 
-    pub(crate) fn free_buffer(&self) -> std::io::Result<()> {
+    pub(crate) fn free_buffer(&self, slot: u32) -> std::io::Result<()> {
         match &self.owner {
-            ContextOwner::Remote(remote) => remote.free_buffer(),
+            ContextOwner::Remote(remote) => remote.free_buffer(slot),
             ContextOwner::Local(_) => Ok(()),
         }
     }
@@ -184,11 +184,11 @@ impl Domain {
         }
     }
 
-    pub(crate) fn receive_parcel(&self) -> std::io::Result<Option<Delivery>> {
+    pub(crate) fn receive_parcel(&self, slot: u32) -> std::io::Result<Option<Delivery>> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
-        remote.receive_parcel()
+        remote.receive_parcel(slot)
     }
 
     pub(crate) fn install_context(&self, node: ContextNode) -> Result<Lease, ContextError> {

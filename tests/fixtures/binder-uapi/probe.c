@@ -380,8 +380,8 @@ static int manager_lookup(void) {
     return 0;
 }
 
-static int read_object_and_free(int fd, const struct binder_transaction_data *message,
-                                const void *arena, size_t size, struct flat_binder_object *object) {
+static int read_object(int fd, const struct binder_transaction_data *message,
+                       const void *arena, size_t size, struct flat_binder_object *object) {
     uintptr_t start = (uintptr_t)arena, pointer = message->data.ptr.buffer;
     uintptr_t offsets = message->data.ptr.offsets;
     if (message->data_size != sizeof(*object) || message->offsets_size != sizeof(binder_size_t) ||
@@ -393,6 +393,12 @@ static int read_object_and_free(int fd, const struct binder_transaction_data *me
     memcpy(object, (const void *)pointer, sizeof(*object));
     if (object->hdr.type != BINDER_TYPE_HANDLE || object->handle == 0 ||
         binder_write(fd, BC_ACQUIRE, &object->handle, sizeof(object->handle)) != 0) return -1;
+    return 0;
+}
+
+static int read_object_and_free(int fd, const struct binder_transaction_data *message,
+                                const void *arena, size_t size, struct flat_binder_object *object) {
+    if (read_object(fd, message, arena, size, object) != 0) return -1;
     return binder_write(fd, BC_FREE_BUFFER, &message->data.ptr.buffer, sizeof(binder_uintptr_t));
 }
 
@@ -652,13 +658,19 @@ static int callback_fixture(int server) {
         fflush(stdout);
         if (binder_read(fd, BR_TRANSACTION, &incoming) != 0 || incoming.code != 5 ||
             incoming.sender_euid != 2000 || incoming.sender_pid <= 0 ||
-            read_object_and_free(fd, &incoming, arena, size, &object) != 0) return 85;
+            read_object(fd, &incoming, arena, size, &object) != 0) return 85;
+        binder_uintptr_t outer = incoming.data.ptr.buffer;
+        binder_uintptr_t interior = outer + 4;
+        if (binder_write(fd, BC_FREE_BUFFER, &interior, sizeof(interior)) == 0 || errno != EINVAL) return 117;
         if (send_int(fd, BC_TRANSACTION, object.handle, 6, 42) != 0 ||
             binder_read(fd, BR_REPLY, &incoming) != 0 ||
+            incoming.data.ptr.buffer == outer ||
             read_int_and_free(fd, &incoming, arena, size, &value) != 0 || value != 43) return 86;
-        if (binder_write(fd, BC_RELEASE, &object.handle, sizeof(object.handle)) != 0 ||
+        if (memcmp((const void *)outer, &object, sizeof(object)) != 0 ||
+            binder_write(fd, BC_FREE_BUFFER, &outer, sizeof(outer)) != 0 ||
+            binder_write(fd, BC_RELEASE, &object.handle, sizeof(object.handle)) != 0 ||
             send_int(fd, BC_REPLY, 0, 0, value + 1) != 0) return 87;
-        puts("binder-uapi: nested reply=43");
+        puts("binder-uapi: nested reply=43 while retaining outer parcel");
     } else {
         if (send_object(fd, BC_TRANSACTION, 5, &object) != 0 ||
             binder_read(fd, BR_TRANSACTION, &incoming) != 0 || incoming.code != 6 ||

@@ -205,7 +205,7 @@ fn write_read(
         return Ok(-EBUSY);
     }
     let mut status = 0;
-    let mut installed_fd = None;
+    let mut published = None;
     while consumed < size {
         let Some(command_address) = buffer.checked_add(consumed) else {
             status = -EFAULT;
@@ -269,13 +269,16 @@ fn write_read(
                 }
                 let mut binder = binder.lock().unwrap_or_else(|e| e.into_inner());
                 let receiver = binder.receiver().ok_or(Pending("arena Binder ausente"))?;
-                if u64::from_le_bytes(ptr) as usize != receiver.base || receiver.clear().is_err() {
-                    status = -EINVAL;
-                    break;
-                }
+                let slot = match receiver.free_pointer(u64::from_le_bytes(ptr) as usize) {
+                    Ok(slot) => slot,
+                    Err(_) => {
+                        status = -EINVAL;
+                        break;
+                    }
+                };
                 drop(binder);
                 if let Some(domain) = domain
-                    && domain.free_buffer().is_err()
+                    && domain.free_buffer(slot).is_err()
                 {
                     status = -EIO;
                     break;
@@ -348,8 +351,8 @@ fn write_read(
         let consumed = u64_field(&header, 4);
         let buffer = u64_field(&header, 5);
         match receive_parcel(binder, domain, tid, buffer, size, consumed)? {
-            Ok((count, fd)) => {
-                installed_fd = fd;
+            Ok((count, buffer)) => {
+                published = buffer;
                 header[32..40].copy_from_slice(&count.to_le_bytes());
             }
             Err(errno) => status = errno,
@@ -357,9 +360,9 @@ fn write_read(
     }
     let written = write_bytes(address, &header);
     if !matches!(written, Ok(true))
-        && let Some(fd) = installed_fd
+        && let Some(buffer) = published
     {
-        close_failed_delivery(binder, domain, fd);
+        close_failed_delivery(binder, domain, buffer);
     }
     Ok(if written? { status } else { -EFAULT })
 }
@@ -430,6 +433,14 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
         ))
 }
 
+#[derive(Clone, Copy)]
+struct PublishedBuffer {
+    slot: u32,
+    fd: Option<i32>,
+}
+
+type ReadResult = Result<(u64, Option<PublishedBuffer>), i64>;
+
 fn receive_parcel(
     binder: &Mutex<OpenFile>,
     domain: &Domain,
@@ -437,7 +448,7 @@ fn receive_parcel(
     buffer: u64,
     size: u64,
     offset: u64,
-) -> Result<Result<(u64, Option<i32>), i64>, Pending> {
+) -> Result<ReadResult, Pending> {
     const RECORD_SIZE: u64 = 76;
     let prefix = if offset == 0 { 4 } else { 0 };
     if size.saturating_sub(offset) < prefix + RECORD_SIZE {
@@ -467,19 +478,25 @@ fn receive_parcel(
         }
         pending
     };
-    let mut installed_fd = None;
+    let mut published = None;
     if completion {
         output.extend_from_slice(&BR_TRANSACTION_COMPLETE.to_le_bytes());
     } else {
-        {
+        let slot = {
+            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
             let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
-            if receiver.active() {
+            let Some(slot) = receiver.next_slot() else {
                 return Ok(Err(-EBUSY));
+            };
+            let base = receiver.address(slot);
+            if !space.binder_receiver_at(base, &receiver.file, base - receiver.base) {
+                return Ok(Err(-EFAULT));
             }
-        }
+            slot
+        };
         let delivery = loop {
-            match domain.receive_parcel() {
+            match domain.receive_parcel(slot) {
                 Ok(Some(parcel)) => break parcel,
                 Ok(None) => {}
                 Err(_) => return Ok(Err(-EIO)),
@@ -497,6 +514,7 @@ fn receive_parcel(
                 output.extend_from_slice(&cookie.to_le_bytes());
             }
             Delivery::Parcel(mut parcel) => {
+                let mut buffer = PublishedBuffer { slot, fd: None };
                 if let Some(file) = parcel.parcel.file.take() {
                     let index = parcel
                         .parcel
@@ -519,17 +537,16 @@ fn receive_parcel(
                         .ok_or(Pending("limite de descritores Binder"));
                     let fd = fd?;
                     field.copy_from_slice(&fd.to_le_bytes());
-                    installed_fd = Some(fd);
+                    buffer.fd = Some(fd);
                 }
                 let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
                 let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
                 let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
-                if !space.binder_receiver_at(receiver.base, &receiver.file) {
+                let base = receiver.address(slot);
+                if !space.binder_receiver_at(base, &receiver.file, base - receiver.base) {
                     drop(file);
                     drop(space);
-                    if let Some(fd) = installed_fd {
-                        close_failed_delivery(binder, Some(domain), fd);
-                    }
+                    close_failed_delivery(binder, Some(domain), buffer);
                     return Ok(Err(-EFAULT));
                 }
                 let payload_len = parcel.parcel.bytes.len();
@@ -544,14 +561,13 @@ fn receive_parcel(
                 }
                 let context_at = payload.len();
                 payload.extend_from_slice(&parcel.security_context);
-                if receiver.publish(&payload).is_err() {
+                if receiver.publish(slot, &payload).is_err() {
                     drop(file);
                     drop(space);
-                    if let Some(fd) = installed_fd {
-                        close_failed_delivery(binder, Some(domain), fd);
-                    }
+                    close_failed_delivery(binder, Some(domain), buffer);
                     return Err(Pending("publicação do parcel indisponível"));
                 }
+                published = Some(buffer);
                 let command = if parcel.reply {
                     BR_REPLY
                 } else if parcel.security_context.is_empty() {
@@ -568,38 +584,44 @@ fn receive_parcel(
                 output.extend_from_slice(&parcel.uid.to_le_bytes());
                 output.extend_from_slice(&(payload_len as u64).to_le_bytes());
                 output.extend_from_slice(&offset_size.to_le_bytes());
-                output.extend_from_slice(&(receiver.base as u64).to_le_bytes());
+                output.extend_from_slice(&(base as u64).to_le_bytes());
                 let offsets_ptr = if offset_size == 0 {
                     0
                 } else {
-                    (receiver.base + offsets_at) as u64
+                    (base + offsets_at) as u64
                 };
                 output.extend_from_slice(&offsets_ptr.to_le_bytes());
                 if command == BR_TRANSACTION_SEC_CTX {
-                    output.extend_from_slice(&((receiver.base + context_at) as u64).to_le_bytes());
+                    output.extend_from_slice(&((base + context_at) as u64).to_le_bytes());
                 }
             }
         }
     }
     let written = write_bytes(address as usize, &output);
     if !matches!(written, Ok(true))
-        && let Some(fd) = installed_fd
+        && let Some(buffer) = published
     {
-        close_failed_delivery(binder, Some(domain), fd);
+        close_failed_delivery(binder, Some(domain), buffer);
     }
     Ok(if written? {
-        Ok((offset + output.len() as u64, installed_fd))
+        Ok((offset + output.len() as u64, published))
     } else {
         Err(-EFAULT)
     })
 }
 
-fn close_failed_delivery(binder: &Mutex<OpenFile>, domain: Option<&Domain>, fd: i32) {
-    FILES.lock().unwrap_or_else(|e| e.into_inner()).close(fd);
+fn close_failed_delivery(
+    binder: &Mutex<OpenFile>,
+    domain: Option<&Domain>,
+    buffer: PublishedBuffer,
+) {
+    if let Some(fd) = buffer.fd {
+        FILES.lock().unwrap_or_else(|e| e.into_inner()).close(fd);
+    }
     if let Some(receiver) = binder.lock().unwrap_or_else(|e| e.into_inner()).receiver() {
-        let _ = receiver.clear();
+        let _ = receiver.clear(buffer.slot);
     }
     if let Some(domain) = domain {
-        let _ = domain.free_buffer();
+        let _ = domain.free_buffer(buffer.slot);
     }
 }

@@ -109,15 +109,21 @@ impl AddressSpace {
         &self,
         address: usize,
         file: &std::sync::Arc<std::fs::File>,
+        offset: usize,
     ) -> bool {
         self.owned.iter().any(|mapping| {
-            mapping.range.start == address
-                && mapping.range.len() >= PAGE_SIZE
+            mapping.range.start <= address
+                && address
+                    .checked_add(PAGE_SIZE)
+                    .is_some_and(|end| end <= mapping.range.end)
                 && mapping.backing == Backing::BinderReceiver
-                && mapping
-                    .file
-                    .as_ref()
-                    .is_some_and(|view| std::sync::Arc::ptr_eq(&view.file, file))
+                && mapping.file.as_ref().is_some_and(|view| {
+                    std::sync::Arc::ptr_eq(&view.file, file)
+                        && view
+                            .offset
+                            .checked_add((address - mapping.range.start) as u64)
+                            == Some(offset as u64)
+                })
         })
     }
 

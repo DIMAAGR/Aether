@@ -101,3 +101,5 @@ App_process64 mapeado com W^X, namespace Android selecionado, dependência HarfB
 Captura de HarfBuzz e conferência do suporte VNDK da referência	run-20261207-170440.35NfupE4	0	target/differential/aet-031-closure.J0CuLc2P
 App_process64 com HarfBuzz original, ligação avança até libminikin.so	run-20261207-170607.ZIo4polf	1	target/differential/aet-031-staged.7MK3pdGe
 M00 após ampliar a geometria dos parcels e adicionar a prova do linker de app_process	run-20261207-170620.22n7LXp3	0	target/differential/correctness.json
+Callback com dois buffers simultâneos, recusa de ponteiro interno, regressões Binder, supervisão e M00	run-20261207-171210.GIoWZMGX	0	target/differential/aet-030-arena-final.cxu1XpcP
+Bootstrap avançou depois de Minikin, AndroidFW e JPEG até android.database.sqlite-aconfig-cc.so	run-20261207-171156.xhf5bgLs	1	target/differential/aet-031-runtime.Dnl6l2Ib

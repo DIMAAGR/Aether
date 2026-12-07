@@ -18,6 +18,9 @@ for path in /system/bin/app_process64 \
             /system/lib64/libhidlbase.so \
             /system/lib64/libwilhelm.so \
             /system/lib64/libharfbuzz_ng.so \
+            /system/lib64/libminikin.so \
+            /system/lib64/libandroidfw.so \
+            /system/lib64/libjpeg.so \
             /system/framework/framework.jar \
             /system/framework/framework-res.apk \
             /system/framework/services.jar; do

@@ -596,6 +596,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     "19470ac3c02077341e0252326344ecbac52a92e3ac489012d2287bd30236455b",
                     0xf0000..0xf4000,
                 ),
+                (
+                    "libminikin.so",
+                    "b3268dac20f90ed321319dbfc3b28636f33fc20dd32adc11545457e0dab43a4b",
+                    0x90000..0x98000,
+                ),
+                (
+                    "libandroidfw.so",
+                    "531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced",
+                    0xd0000..0xd4000,
+                ),
+                (
+                    "libjpeg.so",
+                    "fac2980aba6be5f4782dda4806061411b7fd4bbb36ddcbb23271335052468278",
+                    0x58000..0x5c000,
+                ),
             ] {
                 let host_path = framework.join(name);
                 if sha256(&fs::read(&host_path)?) != digest {
