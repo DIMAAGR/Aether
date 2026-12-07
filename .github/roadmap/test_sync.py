@@ -41,6 +41,13 @@ class IssueTests(unittest.TestCase):
         self.assertEqual(reviews[0]["numbers"], [7])
         self.assertFalse(any(action.get("id") == "AET-093" for action in actions))
 
+    def test_repeated_issue_across_pages_is_counted_once(self):
+        first = issue(4, "AET-001: one")
+        second = issue(5, "AET-002: two")
+        with patch.object(sync, "pages", return_value=[first, first, second]) as pages:
+            self.assertEqual(sync.list_issues(None), [first, second])
+        pages.assert_called_once_with(sync.ISSUES + "?state=all&sort=created&direction=asc", None)
+
     def test_duplicate_and_broken_markers_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             sync.issue_index([issue(1, "AET-001: one"), issue(2, "AET-001: two")])

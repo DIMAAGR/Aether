@@ -22,3 +22,9 @@ The public catalogue and sync tests ran locally. M00 passed with 135 Rust tests 
 | Project preview | `run-20261207-111402.z9h83pKo` |
 | Automated tests and repeated preview comparison | `run-20261207-111500.LJrvETrO` |
 | M00 | `run-20261207-111316.hkrAM5Cp` |
+
+## Initial publication
+
+The refreshed catalogue includes 118 numbered AET tasks and two starter Issues. GitHub returned 120 Issues, with 52 closed and 68 open. The follow-up Issue dry-run found no pending changes and identified three pull requests separately. The confirmed links drive the generated README dashboard. [Issues](https://github.com/DIMAAGR/Aether/issues) · [Issue link map](../../.github/roadmap/issue-links.json)
+
+The public Aether Roadmap is linked to the repository. It has five managed fields and the Kanban, Roadmap, Performance, Architecture, Compatibility, and Community views. The maintainer's GitHub CLI authorization provided the verified Project write access. Reconciliation after publication found all 120 items with the expected field values and no pending changes. [Aether Roadmap](https://github.com/users/DIMAAGR/projects/1) · [Maintainer guide](../../.github/roadmap/README.md)

@@ -60,6 +60,14 @@ def pages(path, token):
         page += 1
 
 
+def list_issues(token):
+    # Append-only ordering keeps new Issues at the end during pagination.
+    # GitHub may still return a boundary Issue on two pages. Preserve the
+    # identity check for different Issue numbers with the same roadmap key.
+    fetched = pages(ISSUES + "?state=all&sort=created&direction=asc", token)
+    return list({issue["number"]: issue for issue in fetched}.values())
+
+
 def graphql(query, variables, token):
     if not token:
         raise ValueError("AETHER_PROJECT_TOKEN is required to inspect the user-owned Project via GraphQL")
@@ -200,7 +208,7 @@ def apply_issues(actions, token):
                     {"name": label, "color": "2e6d87", "description": "Aether roadmap classification"})
         elif op == "create_issue":
             # Check the identity again when rerunning after interruption or racing another writer.
-            current = pages(ISSUES + "?state=all", token)
+            current = list_issues(token)
             if action["id"] in issue_index(current) or any(
                 "pull_request" not in issue and issue["title"].casefold() == action["title"].casefold()
                 for issue in current
@@ -378,7 +386,7 @@ def main():
     token = os.environ.get("AETHER_ISSUES_TOKEN")
     project_token = os.environ.get("AETHER_PROJECT_TOKEN")
     tasks, _ = load()
-    issues = pages(ISSUES + "?state=all", token)
+    issues = list_issues(token)
     configured_project = args.project if args.scope.startswith("project") else None
     plan = {"repository": REPO, "scope": args.scope,
             "counts": {state: sum(t["status"] == state for t in tasks.values()) for state in STATUS.values()},
@@ -415,7 +423,7 @@ def main():
             if not plan["project"]["ready"]:
                 raise ValueError("Project preflight failed")
             apply_project(plan["project"], project_token)
-        links = {key: issue["number"] for key, issue in issue_index(pages(ISSUES + "?state=all", token)).items()
+        links = {key: issue["number"] for key, issue in issue_index(list_issues(token)).items()
                  if key in tasks}
     if args.links_output:
         args.links_output.parent.mkdir(parents=True, exist_ok=True)

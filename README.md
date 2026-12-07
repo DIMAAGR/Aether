@@ -394,9 +394,7 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 Overall `█████████░░░░░░░░░░░` 44% (52/118)
 
-[GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects) · [Contributing](CONTRIBUTING.md)
-
-The Projects link opens the owner’s Projects list until the public board is provisioned.
+[GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
 | Milestone or area | Planned-task progress |
 | --- | --- |
@@ -424,23 +422,23 @@ The Projects link opens the owner’s Projects list until the public board is pr
 
 | AET | Scope | Status |
 | --- | --- | --- |
-| [AET-020](tasks/020-inventario-apk.md) | Inspect APK manifest, DEX and ABIs | Completed |
-| [AET-021](tasks/021-diagnostico-doctor.md) | Distinguish static inspection from runtime diagnostics | Completed |
-| [AET-022](tasks/022-artefatos-art.md) | Pin compatible ART and libcore artifacts | Completed |
-| [AET-023](tasks/023-dex-interpretado.md) | Run a DEX class with interpreted ART | Completed |
-| [AET-024](tasks/024-alternativas-art.md) | Compare an alternative ART or DEX route | Completed |
-| [AET-025](tasks/025-jni-minimo.md) | Verify the first JNI call | Completed |
-| [AET-026](tasks/026-jit-memoria-executavel.md) | Verify JIT code publication and W^X | Conditional |
-| [AET-027](tasks/027-fixture-activity.md) | Prepare the first Activity APK | Completed |
-| [AET-028](tasks/028-inventario-framework.md) | Trace the first APK's runtime contracts | In progress |
-| [AET-029](tasks/029-binder-transacao.md) | Verify the first service transaction | In progress |
-| [AET-030](tasks/030-inicializacao-sessao.md) | Compose a minimal Android session | Planned |
-| [AET-031](tasks/031-activity-headless.md) | Verify the headless Activity lifecycle | Planned |
-| [AET-032](tasks/032-superficie-2d-macos.md) | Display a 2D surface in a Mac window | Planned |
-| [AET-033](tasks/033-entrada-e-foco.md) | Deliver clicks, focus and close events to an Activity | Planned |
-| [AET-034](tasks/034-graficos-gles.md) | Evaluate an accelerated EGL and GLES path | Conditional |
-| [AET-035](tasks/035-graficos-vulkan.md) | Evaluate an initial Vulkan path on macOS | Conditional |
-| [AET-036](tasks/036-buffers-compartilhados.md) | Verify cross-process buffers and synchronization | Conditional |
+| [AET-020](tasks/020-inventario-apk.md) · [#23](https://github.com/DIMAAGR/Aether/issues/23) | Inspect APK manifest, DEX and ABIs | Completed |
+| [AET-021](tasks/021-diagnostico-doctor.md) · [#24](https://github.com/DIMAAGR/Aether/issues/24) | Distinguish static inspection from runtime diagnostics | Completed |
+| [AET-022](tasks/022-artefatos-art.md) · [#25](https://github.com/DIMAAGR/Aether/issues/25) | Pin compatible ART and libcore artifacts | Completed |
+| [AET-023](tasks/023-dex-interpretado.md) · [#26](https://github.com/DIMAAGR/Aether/issues/26) | Run a DEX class with interpreted ART | Completed |
+| [AET-024](tasks/024-alternativas-art.md) · [#27](https://github.com/DIMAAGR/Aether/issues/27) | Compare an alternative ART or DEX route | Completed |
+| [AET-025](tasks/025-jni-minimo.md) · [#28](https://github.com/DIMAAGR/Aether/issues/28) | Verify the first JNI call | Completed |
+| [AET-026](tasks/026-jit-memoria-executavel.md) · [#29](https://github.com/DIMAAGR/Aether/issues/29) | Verify JIT code publication and W^X | Conditional |
+| [AET-027](tasks/027-fixture-activity.md) · [#30](https://github.com/DIMAAGR/Aether/issues/30) | Prepare the first Activity APK | Completed |
+| [AET-028](tasks/028-inventario-framework.md) · [#31](https://github.com/DIMAAGR/Aether/issues/31) | Trace the first APK's runtime contracts | In progress |
+| [AET-029](tasks/029-binder-transacao.md) · [#32](https://github.com/DIMAAGR/Aether/issues/32) | Verify the first service transaction | In progress |
+| [AET-030](tasks/030-inicializacao-sessao.md) · [#33](https://github.com/DIMAAGR/Aether/issues/33) | Compose a minimal Android session | Planned |
+| [AET-031](tasks/031-activity-headless.md) · [#34](https://github.com/DIMAAGR/Aether/issues/34) | Verify the headless Activity lifecycle | Planned |
+| [AET-032](tasks/032-superficie-2d-macos.md) · [#35](https://github.com/DIMAAGR/Aether/issues/35) | Display a 2D surface in a Mac window | Planned |
+| [AET-033](tasks/033-entrada-e-foco.md) · [#36](https://github.com/DIMAAGR/Aether/issues/36) | Deliver clicks, focus and close events to an Activity | Planned |
+| [AET-034](tasks/034-graficos-gles.md) · [#37](https://github.com/DIMAAGR/Aether/issues/37) | Evaluate an accelerated EGL and GLES path | Conditional |
+| [AET-035](tasks/035-graficos-vulkan.md) · [#38](https://github.com/DIMAAGR/Aether/issues/38) | Evaluate an initial Vulkan path on macOS | Conditional |
+| [AET-036](tasks/036-buffers-compartilhados.md) · [#39](https://github.com/DIMAAGR/Aether/issues/39) | Verify cross-process buffers and synchronization | Conditional |
 
 </details>
 
@@ -449,17 +447,17 @@ The Projects link opens the owner’s Projects list until the public board is pr
 
 | AET | Scope | Status |
 | --- | --- | --- |
-| [AET-104](tasks/104-contratos-origem-worker.md) | Pin the worker ABI and lifecycle | Completed |
-| [AET-105](tasks/105-pilares-fisicos.md) | Establish the interfaces and platforms source areas | Completed |
-| [AET-106](tasks/106-contratos-supervisao-diagnostico.md) | Encapsulate supervision and diagnostic contracts | Completed |
-| [AET-107](tasks/107-estrutura-loader-runner.md) | Separate loader and runner responsibilities | Completed |
-| [AET-108](tasks/108-entrada-processo-offset.md) | Separate process entry and type image offsets | Completed |
-| [AET-109](tasks/109-ownership-memoria-observacao.md) | Organize memory ownership, authorization and observation | Completed |
-| [AET-110](tasks/110-responsabilidades-linux.md) | Organize Linux handlers and resources | Completed |
-| [AET-111](tasks/111-contexto-sinais-vm.md) | Isolate Darwin projection and reservation ownership | Completed |
-| [AET-112](tasks/112-integracao-estatica-arm64.md) | Separate static ARM64 and Linux integration | Completed |
-| [AET-113](tasks/113-composicao-worker.md) | Compose worker bootstrap in QuickCore | Completed |
-| [AET-114](tasks/114-estrutura-zip-pacote.md) | Organize ZIP codecs and Android package handling | Completed |
+| [AET-104](tasks/104-contratos-origem-worker.md) · [#107](https://github.com/DIMAAGR/Aether/issues/107) | Pin the worker ABI and lifecycle | Completed |
+| [AET-105](tasks/105-pilares-fisicos.md) · [#108](https://github.com/DIMAAGR/Aether/issues/108) | Establish the interfaces and platforms source areas | Completed |
+| [AET-106](tasks/106-contratos-supervisao-diagnostico.md) · [#109](https://github.com/DIMAAGR/Aether/issues/109) | Encapsulate supervision and diagnostic contracts | Completed |
+| [AET-107](tasks/107-estrutura-loader-runner.md) · [#110](https://github.com/DIMAAGR/Aether/issues/110) | Separate loader and runner responsibilities | Completed |
+| [AET-108](tasks/108-entrada-processo-offset.md) · [#111](https://github.com/DIMAAGR/Aether/issues/111) | Separate process entry and type image offsets | Completed |
+| [AET-109](tasks/109-ownership-memoria-observacao.md) · [#112](https://github.com/DIMAAGR/Aether/issues/112) | Organize memory ownership, authorization and observation | Completed |
+| [AET-110](tasks/110-responsabilidades-linux.md) · [#113](https://github.com/DIMAAGR/Aether/issues/113) | Organize Linux handlers and resources | Completed |
+| [AET-111](tasks/111-contexto-sinais-vm.md) · [#114](https://github.com/DIMAAGR/Aether/issues/114) | Isolate Darwin projection and reservation ownership | Completed |
+| [AET-112](tasks/112-integracao-estatica-arm64.md) · [#115](https://github.com/DIMAAGR/Aether/issues/115) | Separate static ARM64 and Linux integration | Completed |
+| [AET-113](tasks/113-composicao-worker.md) · [#116](https://github.com/DIMAAGR/Aether/issues/116) | Compose worker bootstrap in QuickCore | Completed |
+| [AET-114](tasks/114-estrutura-zip-pacote.md) · [#117](https://github.com/DIMAAGR/Aether/issues/117) | Organize ZIP codecs and Android package handling | Completed |
 
 </details>
 
@@ -468,33 +466,33 @@ The Projects link opens the owner’s Projects list until the public board is pr
 
 | AET | Scope | Status |
 | --- | --- | --- |
-| [AET-001](tasks/001-fixture-elf-arm64.md) | Prepare the ELF fixture and reference | Completed |
-| [AET-002](tasks/002-execucao-elf-minima.md) | Load and call an ARM64 function from the CLI | Completed |
-| [AET-003](tasks/003-validacao-cli.md) | Verify diagnostics and fault containment | Completed |
-| [AET-004](tasks/004-referencia-android-16k.md) | Pin the 16 KiB Android reference | Completed |
-| [AET-005](tasks/005-suite-diferencial.md) | Compare the ELF fixture with Android | Completed |
-| [AET-006](tasks/006-segmentos-e-protecoes.md) | Verify ELF data, BSS and segment protections | Completed |
-| [AET-007](tasks/007-relocacao-e-relro.md) | Verify relative relocations and RELRO | Completed |
-| [AET-008](tasks/008-importacao-elf.md) | Resolve the first ELF import | Completed |
-| [AET-009](tasks/009-abi-arm64.md) | Exercise the Android–Darwin ABI boundary | Completed |
-| [AET-010](tasks/010-toolchain-e-regressao.md) | Make the Rust and ELF proofs reproducible | Completed |
-| [AET-011](tasks/011-entrada-processo-elf.md) | Verify dynamic ELF process entry | Completed |
-| [AET-012](tasks/012-bionic-e-linker.md) | Validate Bionic and the Android linker | Completed |
-| [AET-013](tasks/013-namespaces-linker.md) | Test linker namespaces and symbol visibility | Completed |
-| [AET-014](tasks/014-tls-e-registros.md) | Verify guest TLS and registers | Completed |
-| [AET-015](tasks/015-contratos-linux-memoria.md) | Compare Linux memory contracts | Completed |
-| [AET-016](tasks/016-sincronizacao-e-identidade.md) | Compare thread identity and synchronization | Completed |
-| [AET-017](tasks/017-sinais-e-contexto.md) | Verify signal delivery and context resumption | Completed |
-| [AET-018](tasks/018-dependencias-de-syscall.md) | Inventory syscalls required by the first real workload | Completed |
-| [AET-019](tasks/019-syscall-direta.md) | Verify a required direct syscall contract | Completed |
-| [AET-065](tasks/065-native-probe-42.md) | Run the Native Probe and verify return value 42 | Completed |
-| [AET-066](tasks/066-native-probe-apk.md) | Extract and run the Native Probe from an APK | Completed |
-| [AET-067](tasks/067-system-probe-recursos.md) | Compare resources and environment with the System Probe | Completed |
-| [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) | Verify ELF library initialization and finalization | Completed |
-| [AET-069](tasks/069-fixture-visual-probe.md) | Prepare the native Android APKs for Visual Probe | In progress |
-| [AET-070](tasks/070-compatibilidade-apps-reais.md) | Verify real Android application flows | Conditional |
-| [AET-091](tasks/091-x18-e-shadow-call-stack.md) | Preserve guest x18 and ShadowCallStack behavior | Completed |
-| [AET-118](tasks/118-android-native-stabilization.md) | Stabilize native Android application compatibility before Flutter | Planned |
+| [AET-001](tasks/001-fixture-elf-arm64.md) · [#4](https://github.com/DIMAAGR/Aether/issues/4) | Prepare the ELF fixture and reference | Completed |
+| [AET-002](tasks/002-execucao-elf-minima.md) · [#5](https://github.com/DIMAAGR/Aether/issues/5) | Load and call an ARM64 function from the CLI | Completed |
+| [AET-003](tasks/003-validacao-cli.md) · [#6](https://github.com/DIMAAGR/Aether/issues/6) | Verify diagnostics and fault containment | Completed |
+| [AET-004](tasks/004-referencia-android-16k.md) · [#7](https://github.com/DIMAAGR/Aether/issues/7) | Pin the 16 KiB Android reference | Completed |
+| [AET-005](tasks/005-suite-diferencial.md) · [#8](https://github.com/DIMAAGR/Aether/issues/8) | Compare the ELF fixture with Android | Completed |
+| [AET-006](tasks/006-segmentos-e-protecoes.md) · [#9](https://github.com/DIMAAGR/Aether/issues/9) | Verify ELF data, BSS and segment protections | Completed |
+| [AET-007](tasks/007-relocacao-e-relro.md) · [#10](https://github.com/DIMAAGR/Aether/issues/10) | Verify relative relocations and RELRO | Completed |
+| [AET-008](tasks/008-importacao-elf.md) · [#11](https://github.com/DIMAAGR/Aether/issues/11) | Resolve the first ELF import | Completed |
+| [AET-009](tasks/009-abi-arm64.md) · [#12](https://github.com/DIMAAGR/Aether/issues/12) | Exercise the Android–Darwin ABI boundary | Completed |
+| [AET-010](tasks/010-toolchain-e-regressao.md) · [#13](https://github.com/DIMAAGR/Aether/issues/13) | Make the Rust and ELF proofs reproducible | Completed |
+| [AET-011](tasks/011-entrada-processo-elf.md) · [#14](https://github.com/DIMAAGR/Aether/issues/14) | Verify dynamic ELF process entry | Completed |
+| [AET-012](tasks/012-bionic-e-linker.md) · [#15](https://github.com/DIMAAGR/Aether/issues/15) | Validate Bionic and the Android linker | Completed |
+| [AET-013](tasks/013-namespaces-linker.md) · [#16](https://github.com/DIMAAGR/Aether/issues/16) | Test linker namespaces and symbol visibility | Completed |
+| [AET-014](tasks/014-tls-e-registros.md) · [#17](https://github.com/DIMAAGR/Aether/issues/17) | Verify guest TLS and registers | Completed |
+| [AET-015](tasks/015-contratos-linux-memoria.md) · [#18](https://github.com/DIMAAGR/Aether/issues/18) | Compare Linux memory contracts | Completed |
+| [AET-016](tasks/016-sincronizacao-e-identidade.md) · [#19](https://github.com/DIMAAGR/Aether/issues/19) | Compare thread identity and synchronization | Completed |
+| [AET-017](tasks/017-sinais-e-contexto.md) · [#20](https://github.com/DIMAAGR/Aether/issues/20) | Verify signal delivery and context resumption | Completed |
+| [AET-018](tasks/018-dependencias-de-syscall.md) · [#21](https://github.com/DIMAAGR/Aether/issues/21) | Inventory syscalls required by the first real workload | Completed |
+| [AET-019](tasks/019-syscall-direta.md) · [#22](https://github.com/DIMAAGR/Aether/issues/22) | Verify a required direct syscall contract | Completed |
+| [AET-065](tasks/065-native-probe-42.md) · [#68](https://github.com/DIMAAGR/Aether/issues/68) | Run the Native Probe and verify return value 42 | Completed |
+| [AET-066](tasks/066-native-probe-apk.md) · [#69](https://github.com/DIMAAGR/Aether/issues/69) | Extract and run the Native Probe from an APK | Completed |
+| [AET-067](tasks/067-system-probe-recursos.md) · [#70](https://github.com/DIMAAGR/Aether/issues/70) | Compare resources and environment with the System Probe | Completed |
+| [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · [#71](https://github.com/DIMAAGR/Aether/issues/71) | Verify ELF library initialization and finalization | Completed |
+| [AET-069](tasks/069-fixture-visual-probe.md) · [#72](https://github.com/DIMAAGR/Aether/issues/72) | Prepare the native Android APKs for Visual Probe | In progress |
+| [AET-070](tasks/070-compatibilidade-apps-reais.md) · [#73](https://github.com/DIMAAGR/Aether/issues/73) | Verify real Android application flows | Conditional |
+| [AET-091](tasks/091-x18-e-shadow-call-stack.md) · [#94](https://github.com/DIMAAGR/Aether/issues/94) | Preserve guest x18 and ShadowCallStack behavior | Completed |
+| [AET-118](tasks/118-android-native-stabilization.md) · [#121](https://github.com/DIMAAGR/Aether/issues/121) | Stabilize native Android application compatibility before Flutter | Planned |
 
 </details>
 
@@ -503,26 +501,26 @@ The Projects link opens the owner’s Projects list until the public board is pr
 
 | AET | Scope | Status |
 | --- | --- | --- |
-| [AET-056](tasks/056-audio-dispositivos.md) | Evaluate audio and on-demand device access | Conditional |
-| [AET-057](tasks/057-windows-arquitetura.md) | Scope the first Windows profile | Deferred |
-| [AET-058](tasks/058-windows-primeira-prova.md) | Run the first headless Windows proof | Deferred |
-| [AET-059](tasks/059-launcher-flutter-desktop.md) | Evaluate a Flutter desktop launcher | Deferred |
-| [AET-060](tasks/060-processo-de-servicos.md) | Evaluate a daemon for concrete consumers | Conditional |
-| [AET-061](tasks/061-compatibilidade-4k.md) | Investigate a real 4 KiB-only ELF | Conditional |
-| [AET-062](tasks/062-admissao-apks-terceiros.md) | Verify third-party APK admission | Conditional |
-| [AET-063](tasks/063-proveniencia-upstream.md) | Record provenance of integrated components | Completed |
-| [AET-072](tasks/072-especificacao-aet.md) | Specify the AET v1 container | Planned |
-| [AET-073](tasks/073-assinatura-apk.md) | Verify APK signatures and extract signer identity | Planned |
-| [AET-074](tasks/074-instalacao-aet.md) | Install, list and remove an owned APK in an AET container | Planned |
-| [AET-075](tasks/075-atualizacao-aet.md) | Update an installed application atomically | Planned |
-| [AET-076](tasks/076-execucao-instalada.md) | Run an installed application from its container | Planned |
-| [AET-077](tasks/077-tipos-e-instalador-macos.md) | Associate APK and AET files on macOS and confirm installs | Planned |
-| [AET-078](tasks/078-abertura-aet.md) | Run an AET container by double-clicking | Planned |
-| [AET-079](tasks/079-launcher-macos.md) | Generate an optional macOS app launcher | Planned |
-| [AET-080](tasks/080-exportacao-importacao-aet.md) | Export and import AET containers | Planned |
-| [AET-081](tasks/081-migracao-aet.md) | Migrate containers between schema versions | Conditional |
-| [AET-082](tasks/082-ambientes-de-execucao.md) | Compose disposable, reusable and persistent environments | Planned |
-| [AET-083](tasks/083-politica-de-modos.md) | Define authorization by usage mode | Planned |
+| [AET-056](tasks/056-audio-dispositivos.md) · [#59](https://github.com/DIMAAGR/Aether/issues/59) | Evaluate audio and on-demand device access | Conditional |
+| [AET-057](tasks/057-windows-arquitetura.md) · [#60](https://github.com/DIMAAGR/Aether/issues/60) | Scope the first Windows profile | Deferred |
+| [AET-058](tasks/058-windows-primeira-prova.md) · [#61](https://github.com/DIMAAGR/Aether/issues/61) | Run the first headless Windows proof | Deferred |
+| [AET-059](tasks/059-launcher-flutter-desktop.md) · [#62](https://github.com/DIMAAGR/Aether/issues/62) | Evaluate a Flutter desktop launcher | Deferred |
+| [AET-060](tasks/060-processo-de-servicos.md) · [#63](https://github.com/DIMAAGR/Aether/issues/63) | Evaluate a daemon for concrete consumers | Conditional |
+| [AET-061](tasks/061-compatibilidade-4k.md) · [#64](https://github.com/DIMAAGR/Aether/issues/64) | Investigate a real 4 KiB-only ELF | Conditional |
+| [AET-062](tasks/062-admissao-apks-terceiros.md) · [#65](https://github.com/DIMAAGR/Aether/issues/65) | Verify third-party APK admission | Conditional |
+| [AET-063](tasks/063-proveniencia-upstream.md) · [#66](https://github.com/DIMAAGR/Aether/issues/66) | Record provenance of integrated components | Completed |
+| [AET-072](tasks/072-especificacao-aet.md) · [#75](https://github.com/DIMAAGR/Aether/issues/75) | Specify the AET v1 container | Planned |
+| [AET-073](tasks/073-assinatura-apk.md) · [#76](https://github.com/DIMAAGR/Aether/issues/76) | Verify APK signatures and extract signer identity | Planned |
+| [AET-074](tasks/074-instalacao-aet.md) · [#77](https://github.com/DIMAAGR/Aether/issues/77) | Install, list and remove an owned APK in an AET container | Planned |
+| [AET-075](tasks/075-atualizacao-aet.md) · [#78](https://github.com/DIMAAGR/Aether/issues/78) | Update an installed application atomically | Planned |
+| [AET-076](tasks/076-execucao-instalada.md) · [#79](https://github.com/DIMAAGR/Aether/issues/79) | Run an installed application from its container | Planned |
+| [AET-077](tasks/077-tipos-e-instalador-macos.md) · [#80](https://github.com/DIMAAGR/Aether/issues/80) | Associate APK and AET files on macOS and confirm installs | Planned |
+| [AET-078](tasks/078-abertura-aet.md) · [#81](https://github.com/DIMAAGR/Aether/issues/81) | Run an AET container by double-clicking | Planned |
+| [AET-079](tasks/079-launcher-macos.md) · [#82](https://github.com/DIMAAGR/Aether/issues/82) | Generate an optional macOS app launcher | Planned |
+| [AET-080](tasks/080-exportacao-importacao-aet.md) · [#83](https://github.com/DIMAAGR/Aether/issues/83) | Export and import AET containers | Planned |
+| [AET-081](tasks/081-migracao-aet.md) · [#84](https://github.com/DIMAAGR/Aether/issues/84) | Migrate containers between schema versions | Conditional |
+| [AET-082](tasks/082-ambientes-de-execucao.md) · [#85](https://github.com/DIMAAGR/Aether/issues/85) | Compose disposable, reusable and persistent environments | Planned |
+| [AET-083](tasks/083-politica-de-modos.md) · [#86](https://github.com/DIMAAGR/Aether/issues/86) | Define authorization by usage mode | Planned |
 
 </details>
 
@@ -531,20 +529,20 @@ The Projects link opens the owner’s Projects list until the public board is pr
 
 | AET | Scope | Status |
 | --- | --- | --- |
-| [AET-046](tasks/046-logs-reset-e-estados.md) | Expose session logs, reset and state in the CLI | Planned |
-| [AET-047](tasks/047-descoberta-adb.md) | Verify ADB discovery and authorization | Conditional |
-| [AET-048](tasks/048-instalacao-adb.md) | Install and launch the fixture via ADB | Conditional |
-| [AET-049](tasks/049-logcat-e-portas.md) | Verify Logcat and authorized forwarding | Conditional |
-| [AET-050](tasks/050-flutter-apk-release.md) | Run the first owned Flutter APK in release mode | Conditional |
-| [AET-051](tasks/051-flutter-debug.md) | Verify Flutter Tools, hot reload and DevTools | Conditional |
-| [AET-052](tasks/052-jdwp-e-debug-nativo.md) | Verify JDWP and native debugging | Conditional |
-| [AET-053](tasks/053-profiling-e-inspecao.md) | Evaluate profiling and Network Inspector | Conditional |
-| [AET-054](tasks/054-perfis-e-automacao.md) | Verify device profiles and headless automation | Conditional |
-| [AET-055](tasks/055-integracao-externa.md) | Verify integration with an external development tool | Conditional |
-| [AET-084](tasks/084-inventario-adb-flutter.md) | Inventory ADB and commands used by flutter run | Planned |
-| [AET-085](tasks/085-comandos-de-shell.md) | Support shell commands required by developer tools | Conditional |
-| [AET-087](tasks/087-ides.md) | Verify Flutter workflows in VS Code and Android Studio | Conditional |
-| [AET-089](tasks/089-testes-flutter-e-ci.md) | Run Flutter and Aether tests in CI | Conditional |
+| [AET-046](tasks/046-logs-reset-e-estados.md) · [#49](https://github.com/DIMAAGR/Aether/issues/49) | Expose session logs, reset and state in the CLI | Planned |
+| [AET-047](tasks/047-descoberta-adb.md) · [#50](https://github.com/DIMAAGR/Aether/issues/50) | Verify ADB discovery and authorization | Conditional |
+| [AET-048](tasks/048-instalacao-adb.md) · [#51](https://github.com/DIMAAGR/Aether/issues/51) | Install and launch the fixture via ADB | Conditional |
+| [AET-049](tasks/049-logcat-e-portas.md) · [#52](https://github.com/DIMAAGR/Aether/issues/52) | Verify Logcat and authorized forwarding | Conditional |
+| [AET-050](tasks/050-flutter-apk-release.md) · [#53](https://github.com/DIMAAGR/Aether/issues/53) | Run the first owned Flutter APK in release mode | Conditional |
+| [AET-051](tasks/051-flutter-debug.md) · [#54](https://github.com/DIMAAGR/Aether/issues/54) | Verify Flutter Tools, hot reload and DevTools | Conditional |
+| [AET-052](tasks/052-jdwp-e-debug-nativo.md) · [#55](https://github.com/DIMAAGR/Aether/issues/55) | Verify JDWP and native debugging | Conditional |
+| [AET-053](tasks/053-profiling-e-inspecao.md) · [#56](https://github.com/DIMAAGR/Aether/issues/56) | Evaluate profiling and Network Inspector | Conditional |
+| [AET-054](tasks/054-perfis-e-automacao.md) · [#57](https://github.com/DIMAAGR/Aether/issues/57) | Verify device profiles and headless automation | Conditional |
+| [AET-055](tasks/055-integracao-externa.md) · [#58](https://github.com/DIMAAGR/Aether/issues/58) | Verify integration with an external development tool | Conditional |
+| [AET-084](tasks/084-inventario-adb-flutter.md) · [#87](https://github.com/DIMAAGR/Aether/issues/87) | Inventory ADB and commands used by flutter run | Planned |
+| [AET-085](tasks/085-comandos-de-shell.md) · [#88](https://github.com/DIMAAGR/Aether/issues/88) | Support shell commands required by developer tools | Conditional |
+| [AET-087](tasks/087-ides.md) · [#90](https://github.com/DIMAAGR/Aether/issues/90) | Verify Flutter workflows in VS Code and Android Studio | Conditional |
+| [AET-089](tasks/089-testes-flutter-e-ci.md) · [#92](https://github.com/DIMAAGR/Aether/issues/92) | Run Flutter and Aether tests in CI | Conditional |
 
 </details>
 
@@ -553,25 +551,25 @@ The Projects link opens the owner’s Projects list until the public board is pr
 
 | AET | Scope | Status |
 | --- | --- | --- |
-| [AET-042](tasks/042-bench-arm64.md) | Measure direct ARM64 execution on macOS | Completed |
-| [AET-043](tasks/043-bench-sessao.md) | Measure startup, memory, CPU, IPC and frames | Planned |
-| [AET-044](tasks/044-ativacao-e-cache.md) | Evaluate on-demand activation and caching | Conditional |
-| [AET-064](tasks/064-bench-comparativo.md) | Compare equivalent scenarios across runtimes | Conditional |
-| [AET-071](tasks/071-reuso-analise-apk.md) | Reuse APK analysis between inventory and extraction | Planned |
-| [AET-086](tasks/086-deploy-incremental.md) | Reuse validation and extraction across deployments | Conditional |
-| [AET-088](tasks/088-bench-ciclo-dev.md) | Measure the development cycle against Android Emulator | Conditional |
-| [AET-090](tasks/090-otimizacao-tls.md) | Optimize the guest TLS hot path | Completed |
-| [AET-095](tasks/095-trace-configuravel.md) | Make runner tracing configurable and measure its cost | Completed |
-| [AET-096](tasks/096-clock-gettime.md) | Measure and improve guest clock_gettime | Deferred |
-| [AET-097](tasks/097-throughput-art.md) | Measure sustained interpreted ART throughput | Deferred |
-| [AET-098](tasks/098-ponte-de-syscalls.md) | Specialize the syscall bridge if measurements justify it | Conditional |
-| [AET-099](tasks/099-inicializacao-runner.md) | Optimize runner initialization if measurements justify it | Conditional |
-| [AET-100](tasks/100-cache-preparacao-elf.md) | Evaluate caching ELF preparation | Conditional |
-| [AET-101](tasks/101-segmentos-compartilhados.md) | Share immutable segments and reduce loader copies | Conditional |
-| [AET-102](tasks/102-sincronizacao-e-codec.md) | Investigate synchronization, locks and the reference codec | Conditional |
-| [AET-103](tasks/103-publicacao-codigo-arm64.md) | Compare ARM64 code publication with Android 15/16 KiB | Completed |
-| [AET-115](tasks/115-publicacao-recuperavel.md) | Evaluate recoverable publication and worker reuse | Conditional |
-| [AET-116](tasks/116-coordenacao-otimizacoes.md) | Coordinate measured optimizations in existing work | Conditional |
+| [AET-042](tasks/042-bench-arm64.md) · [#45](https://github.com/DIMAAGR/Aether/issues/45) | Measure direct ARM64 execution on macOS | Completed |
+| [AET-043](tasks/043-bench-sessao.md) · [#46](https://github.com/DIMAAGR/Aether/issues/46) | Measure startup, memory, CPU, IPC and frames | Planned |
+| [AET-044](tasks/044-ativacao-e-cache.md) · [#47](https://github.com/DIMAAGR/Aether/issues/47) | Evaluate on-demand activation and caching | Conditional |
+| [AET-064](tasks/064-bench-comparativo.md) · [#67](https://github.com/DIMAAGR/Aether/issues/67) | Compare equivalent scenarios across runtimes | Conditional |
+| [AET-071](tasks/071-reuso-analise-apk.md) · [#74](https://github.com/DIMAAGR/Aether/issues/74) | Reuse APK analysis between inventory and extraction | Planned |
+| [AET-086](tasks/086-deploy-incremental.md) · [#89](https://github.com/DIMAAGR/Aether/issues/89) | Reuse validation and extraction across deployments | Conditional |
+| [AET-088](tasks/088-bench-ciclo-dev.md) · [#91](https://github.com/DIMAAGR/Aether/issues/91) | Measure the development cycle against Android Emulator | Conditional |
+| [AET-090](tasks/090-otimizacao-tls.md) · [#93](https://github.com/DIMAAGR/Aether/issues/93) | Optimize the guest TLS hot path | Completed |
+| [AET-095](tasks/095-trace-configuravel.md) · [#98](https://github.com/DIMAAGR/Aether/issues/98) | Make runner tracing configurable and measure its cost | Completed |
+| [AET-096](tasks/096-clock-gettime.md) · [#99](https://github.com/DIMAAGR/Aether/issues/99) | Measure and improve guest clock_gettime | Deferred |
+| [AET-097](tasks/097-throughput-art.md) · [#100](https://github.com/DIMAAGR/Aether/issues/100) | Measure sustained interpreted ART throughput | Deferred |
+| [AET-098](tasks/098-ponte-de-syscalls.md) · [#101](https://github.com/DIMAAGR/Aether/issues/101) | Specialize the syscall bridge if measurements justify it | Conditional |
+| [AET-099](tasks/099-inicializacao-runner.md) · [#102](https://github.com/DIMAAGR/Aether/issues/102) | Optimize runner initialization if measurements justify it | Conditional |
+| [AET-100](tasks/100-cache-preparacao-elf.md) · [#103](https://github.com/DIMAAGR/Aether/issues/103) | Evaluate caching ELF preparation | Conditional |
+| [AET-101](tasks/101-segmentos-compartilhados.md) · [#104](https://github.com/DIMAAGR/Aether/issues/104) | Share immutable segments and reduce loader copies | Conditional |
+| [AET-102](tasks/102-sincronizacao-e-codec.md) · [#105](https://github.com/DIMAAGR/Aether/issues/105) | Investigate synchronization, locks and the reference codec | Conditional |
+| [AET-103](tasks/103-publicacao-codigo-arm64.md) · [#106](https://github.com/DIMAAGR/Aether/issues/106) | Compare ARM64 code publication with Android 15/16 KiB | Completed |
+| [AET-115](tasks/115-publicacao-recuperavel.md) · [#118](https://github.com/DIMAAGR/Aether/issues/118) | Evaluate recoverable publication and worker reuse | Conditional |
+| [AET-116](tasks/116-coordenacao-otimizacoes.md) · [#119](https://github.com/DIMAAGR/Aether/issues/119) | Coordinate measured optimizations in existing work | Conditional |
 
 </details>
 
@@ -580,16 +578,16 @@ The Projects link opens the owner’s Projects list until the public board is pr
 
 | AET | Scope | Status |
 | --- | --- | --- |
-| [AET-037](tasks/037-perfil-runner-macos.md) | Define and test the runner isolation profile | Completed |
-| [AET-038](tasks/038-isolamento-arquivos-e-rede.md) | Verify file and network isolation | Planned |
-| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) | Verify identity and isolation between sessions | Planned |
-| [AET-040](tasks/040-perfis-e-limites.md) | Verify resource limits and session revocation | Planned |
-| [AET-041](tasks/041-conformance-upstream.md) | Select differential cases from ART, Bionic and CTS | Planned |
-| [AET-045](tasks/045-expansao-apks-proprios.md) | Expand the reference APK set | Conditional |
-| [AET-092](tasks/092-publicacao-codigo-hardened-runtime.md) | Investigate code publication under Hardened Runtime | Completed |
-| [AET-093](tasks/093-publicacao-jit-experimental.md) | Publish code through experimental MAP_JIT | Completed |
-| [AET-094](tasks/094-testes-instaveis-intervalo.md) | Stabilize unit tests that depend on address ranges | Completed |
-| [AET-117](tasks/117-diagnostico-teste-map-jit.md) | Clarify child exit status in the MAP_JIT protection test | Completed |
+| [AET-037](tasks/037-perfil-runner-macos.md) · [#40](https://github.com/DIMAAGR/Aether/issues/40) | Define and test the runner isolation profile | Completed |
+| [AET-038](tasks/038-isolamento-arquivos-e-rede.md) · [#41](https://github.com/DIMAAGR/Aether/issues/41) | Verify file and network isolation | Planned |
+| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · [#42](https://github.com/DIMAAGR/Aether/issues/42) | Verify identity and isolation between sessions | Planned |
+| [AET-040](tasks/040-perfis-e-limites.md) · [#43](https://github.com/DIMAAGR/Aether/issues/43) | Verify resource limits and session revocation | Planned |
+| [AET-041](tasks/041-conformance-upstream.md) · [#44](https://github.com/DIMAAGR/Aether/issues/44) | Select differential cases from ART, Bionic and CTS | Planned |
+| [AET-045](tasks/045-expansao-apks-proprios.md) · [#48](https://github.com/DIMAAGR/Aether/issues/48) | Expand the reference APK set | Conditional |
+| [AET-092](tasks/092-publicacao-codigo-hardened-runtime.md) · [#95](https://github.com/DIMAAGR/Aether/issues/95) | Investigate code publication under Hardened Runtime | Completed |
+| [AET-093](tasks/093-publicacao-jit-experimental.md) · [#96](https://github.com/DIMAAGR/Aether/issues/96) | Publish code through experimental MAP_JIT | Completed |
+| [AET-094](tasks/094-testes-instaveis-intervalo.md) · [#97](https://github.com/DIMAAGR/Aether/issues/97) | Stabilize unit tests that depend on address ranges | Completed |
+| [AET-117](tasks/117-diagnostico-teste-map-jit.md) · [#120](https://github.com/DIMAAGR/Aether/issues/120) | Clarify child exit status in the MAP_JIT protection test | Completed |
 
 </details>
 
