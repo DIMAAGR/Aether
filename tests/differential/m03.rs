@@ -1188,6 +1188,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &activity_env[..],
             )
         }
+        "nanosleep" if args.is_empty() => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/nanosleep-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            (
+                ENTRY,
+                artifacts.join("aet-030/nanosleep-probe"),
+                &[ENTRY][..],
+                &[][..],
+            )
+        }
         "session-properties" if args.len() == 2 => {
             let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
                 .ok_or("snapshot de propriedades ausente")?;

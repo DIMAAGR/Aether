@@ -187,3 +187,22 @@ pub(crate) enum Scheduling {
     Fifo,
     RoundRobin,
 }
+
+pub(crate) fn sleep_relative(seconds: i64, nanos: i64) -> std::io::Result<Option<(i64, i64)>> {
+    let request = libc::timespec {
+        tv_sec: seconds,
+        tv_nsec: nanos,
+    };
+    let mut remainder = std::mem::MaybeUninit::<libc::timespec>::uninit();
+    // SAFETY: both native timespec slots are live, distinct stack allocations.
+    if unsafe { libc::nanosleep(&request, remainder.as_mut_ptr()) } == 0 {
+        return Ok(None);
+    }
+    let error = std::io::Error::last_os_error();
+    if error.kind() != std::io::ErrorKind::Interrupted {
+        return Err(error);
+    }
+    // SAFETY: Darwin writes the unslept interval to this slot on EINTR.
+    let remainder = unsafe { remainder.assume_init() };
+    Ok(Some((remainder.tv_sec, remainder.tv_nsec)))
+}

@@ -352,3 +352,9 @@ python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_P
 `activity-runtime-assets.sh` também captura o JNI original de StatsD para esta variante. Ela valida as três escritas de início do SystemServer e o timeout de uma solicitação parcial. O código de saída do SystemServer é registrado separadamente da prova de propriedades. Acrescente `--property-store` com um diretório de userdata exclusivo da sessão para testar a carga e a escrita persistentes. Para testar reabertura, use o mesmo userdata com um diretório de logs novo. Para testar isolamento concorrente, use diretórios de logs e userdata distintos.
 
 O ELF SHA-256 `f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576` foi compilado com NDK r28c para Android 35. Evidências locais de 7 dez. 2026: `run-20261207-193050.NZ27fHwT` (Android 16 KiB), `run-20261207-193257.1Z0q5NC2` (Aether descartável) e `run-20261207-193701.JDzndZil` (duas sessões Aether simultâneas com userdata próprio). Os logs brutos incluem a saída e o erro de cada processo.
+
+### Espera relativa do SystemServer
+
+`sh tests/fixtures/system-server/build-nanosleep.sh` gera o ELF de 16 KiB. Execute-o no Android de referência por ADB e no driver diferencial com `linux-launch nanosleep`. A saída esperada é `nanosleep: relative wait, preserved remainder, EINVAL, EFAULT`. O ELF compartilha o mesmo SHA-256 nos dois ambientes. A prova verifica espera relativa sem interrupção e validação da ABI, com a entrega de sinais durante a espera e a suspensão da máquina em aberto.
+
+O recorte do SystemServer também projeta somente para leitura a área `fingerprint_prop` capturada por `activity-runtime-assets.sh`. O lock da imagem em `reference.lock` continua aplicável.

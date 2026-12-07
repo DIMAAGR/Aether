@@ -453,6 +453,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     serial_area = areas / "properties_serial"
     system_area = areas / "u:object_r:system_prop:s0"
     if property_service:
+        fingerprint = (framework / "fingerprint_prop").read_bytes()
+        digest = "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6"
+        if hashlib.sha256(fingerprint).hexdigest() != digest:
+            raise RuntimeError("reference fingerprint property area differs")
+        guest = "dev/__properties__/u:object_r:fingerprint_prop:s0"
+        (snapshot / guest).write_bytes(fingerprint)
+        with (snapshot / "manifest.txt").open("a") as manifest:
+            manifest.write(f"file /{guest} {digest} 0 0\n")
         # A Bionic prop_area starts with a zeroed trie root and dirty backup.
         # Do not import live SystemServer counters from the emulator.
         empty_area = bytearray(128 * 1024)

@@ -62,3 +62,11 @@ O `SystemServer.main` original gravou `start_count=1`, `start_elapsed` e `start_
 O carregamento de `libstats_jni.so` original avançou no namespace StatsD com `libstatssocket.so` já presente no snapshot. Nesta rodada o worker encerrou com código 3 na syscall ARM64 101 (`nanosleep`). O PID convidado era de uma thread lançada pelo SystemServer. A admissão do endpoint StatsD, a composição de AMS/ATMS/PMS e o ciclo de vida headless ainda precisam de prova.
 
 M00 verificada após esta entrega. O coletor local preservou a execução de `tests/verify.sh` em `run-20261207-193828.gQsla2cc`, com saída 0 e 141/141 casos de correção.
+
+## Avanço após a espera de StatsD
+
+A syscall 101 entrega a espera relativa ao `nanosleep` nativo do Darwin. A mediação copia e valida o `timespec` antes da espera, libera o lock do espaço convidado e revalida a saída antes da cópia do tempo restante em caso de interrupção. O mesmo ELF ARM64 verificou duração mínima, preservação da saída em sucesso, `EINVAL` e `EFAULT` no Android 16 KiB e no Aether. A entrega de sinais convidados durante a espera e a equivalência em suspensão da máquina ainda não têm prova diferencial.
+
+O snapshot anterior também omitia `fingerprint_prop`. Foi incluída a área Android original, com SHA-256 fixo, leitura apenas e metadados Android projetados. O `SystemServer` passou da verificação de fingerprint e parou no registro ausente de `android.os.Process.setThreadPriority(int)`, requerido para preparar a thread do Looper principal. A implementação de prioridade exige verificar permissões e escopo por thread. O atual `setpriority` recusava a mudança porque o nice do Darwin teria escopo de processo inteiro.
+
+Evidência local de 7 dez. 2026: `run-20261207-194039.quz8Em0Z` (Android e captura), `run-20261207-194106.MU67onmN` (mesmo ELF no Aether), `run-20261207-194058.JgNhWa6h` (bootstrap até prioridade) e `run-20261207-194157.CWqZO8XP` (M00 saída 0, 141/141).

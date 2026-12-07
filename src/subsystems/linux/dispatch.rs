@@ -1,4 +1,4 @@
-use super::clock::{clock_gettime, gettimeofday};
+use super::clock::{clock_gettime, gettimeofday, nanosleep};
 use super::file_syscalls::{
     available, faccessat, fstat, fstatat, fstatfs, openat, read, readlinkat, statfs,
 };
@@ -100,6 +100,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         22 => super::epoll::wait(args),
         17 => runtime::getcwd(args[0] as usize, args[1]),
         98 => threads::futex(args),
+        101 => nanosleep(args),
         113 => clock_gettime(args),
         131 => signals::tgkill(args),
         132 => signals::sigaltstack(args),

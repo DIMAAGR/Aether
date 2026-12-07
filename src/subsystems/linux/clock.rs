@@ -66,3 +66,47 @@ pub(super) fn gettimeofday(args: [u64; 6]) -> Result<i64, Pending> {
         -EFAULT
     })
 }
+
+pub(super) fn nanosleep(args: [u64; 6]) -> Result<i64, Pending> {
+    const NANOS_PER_SECOND: i64 = 1_000_000_000;
+    const EINTR: i64 = 4;
+    let [request, remainder, ..] = args;
+    let mut data = [0; 16];
+    {
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(request as usize, data.len(), false)?
+            || !copy::read(request as usize, &mut data)
+        {
+            return Ok(-EFAULT);
+        }
+    }
+    let seconds = i64::from_le_bytes(data[..8].try_into().expect("tv_sec"));
+    let nanos = i64::from_le_bytes(data[8..].try_into().expect("tv_nsec"));
+    if seconds < 0 || !(0..NANOS_PER_SECOND).contains(&nanos) {
+        return Ok(-EINVAL);
+    }
+    // Linux bounds the duration to its signed nanosecond representation.
+    // Wait on the native thread without holding the guest address-space lock.
+    let duration = seconds
+        .saturating_mul(NANOS_PER_SECOND)
+        .saturating_add(nanos);
+    let Some((seconds, nanos)) =
+        process::sleep_relative(duration / NANOS_PER_SECOND, duration % NANOS_PER_SECOND)
+            .map_err(|_| Pending("espera relativa Darwin indisponível"))?
+    else {
+        return Ok(0);
+    };
+    if remainder != 0 {
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(remainder as usize, data.len(), true)? {
+            return Ok(-EFAULT);
+        }
+        data[..8].copy_from_slice(&seconds.to_le_bytes());
+        data[8..].copy_from_slice(&nanos.to_le_bytes());
+        // SAFETY: the copyout range was revalidated after sleeping, under SPACE.
+        if !unsafe { copy::write(remainder as usize, &data) } {
+            return Ok(-EFAULT);
+        }
+    }
+    Ok(-EINTR)
+}
