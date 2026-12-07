@@ -197,7 +197,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 
 ## Migração arquitetural do QuickCore
 
-Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore). A autorização atual cobre os dois primeiros lotes.
+Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore). Os lotes 1 e 2 foram aprovados após execução. A autorização seguinte abrange os lotes 3 a 5.
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
@@ -214,6 +214,12 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-114 | [Organizar o codec ZIP e o pacote Android](114-estrutura-zip-pacote.md) | Planejada | [AET-104](104-contratos-origem-worker.md) |
 | AET-115 | [Avaliar publicação recuperável e reúso do worker](115-publicacao-recuperavel.md) | Condicional | [AET-109](109-ownership-memoria-observacao.md), [AET-111](111-contexto-sinais-vm.md), [AET-113](113-composicao-worker.md) |
 | AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Condicional | [AET-071](071-reuso-analise-apk.md) e [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art), conforme a hipótese |
+
+## Pendência independente do perfil experimental
+
+| ID | Tarefa | Estado | Origem |
+| --- | --- | --- | --- |
+| AET-117 | [Esclarecer o status do filho no teste MAP_JIT](117-diagnostico-teste-map-jit.md) | Planejada | [AET-105](105-pilares-fisicos.md) |
 
 ## Como fechar uma tarefa
 
