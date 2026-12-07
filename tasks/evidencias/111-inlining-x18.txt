@@ -1,0 +1,12 @@
+x18remarks-control
+release-remarks	run-20261207-081100.4UbIdqDU	0
+linked-restore	run-20261207-081109.hhWAZDiJ	0
+<unknown file>:0:0 inline (missed): _RNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185write will not be inlined into _RNvNtNtNtCsg2xIozyrqDP_6aether10subsystems5linux7signals7deliver because its definition is unavailable
+<unknown file>:0:0 inline (missed): '_RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellyEE15initialize_withNCNvMs3_B6_BF_3set0uECsg2xIozyrqDP_6aether' not inlined into '_RNvNtNtNtCsg2xIozyrqDP_6aether10subsystems5linux7signals7deliver' because too costly to inline (cost=55, threshold=45)
+<unknown file>:0:0 inline (missed): _RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellyEE15initialize_withNCNvMs3_B6_BF_3set0uECsg2xIozyrqDP_6aether will not be inlined into _RNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185write because its definition is unavailable
+x18remarks-original
+release-remarks	run-20261207-081110.3hwcKFiE	0
+linked-restore	run-20261207-081118.A3aX008N	0
+<unknown file>:0:0 inline (missed): _RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellyEE15initialize_withNCNvMs3_B6_BF_3set0uECsg2xIozyrqDP_6aether will not be inlined into _RNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185write because its definition is unavailable
+<unknown file>:0:0 inline (missed): _RINvMs2_NtNtCslElat0oqjV8_3std6thread5localINtB6_8LocalKeyINtNtCsaHfKWZq67oM_4core4cell4CellyEE15initialize_withNCNvMs3_B6_BF_3set0uECsg2xIozyrqDP_6aether will not be inlined into _RNvNtNtNtCsg2xIozyrqDP_6aether10subsystems5linux7signals7deliver because its definition is unavailable
+<unknown file>:0:0 inline (success): '_RNvNtNtNtNtCsg2xIozyrqDP_6aether9platforms5macos14thread_pointer3x185write' inlined into '_RNvNtNtNtCsg2xIozyrqDP_6aether10subsystems5linux7signals7deliver' with (cost=5, threshold=45)
