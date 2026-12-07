@@ -11,6 +11,7 @@ const PROCFS_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-probe";
 const PROCFS_MEMORY_ENTRY: &str = "/data/local/tmp/aether-diff/procfs-memory-probe";
 const CLOCK_BENCH_ENTRY: &str = "/data/local/tmp/aether-diff/clock-bench";
 const ART_CLOCK_ENTRY: &str = "/data/local/tmp/aether-diff/clock-contract";
+const UNIX_STREAM_ENTRY: &str = "/data/local/tmp/aether-diff/unix-stream-probe";
 const BCP: &str = concat!(
     "-Xbootclasspath:",
     "/apex/com.android.art/javalib/core-oj.jar:",
@@ -31,6 +32,8 @@ const ART_ENV: &[&str] = &[
 fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn std::error::Error>> {
     let root = root();
     let artifacts = root.join("target/differential");
+    let transport_fd;
+    let transport_argv;
     let high_heap = profile == "dex-high-heap";
     // `verify` ao final confere todas as referências do heap antes e depois
     // de cada coleta. Fica fora das medições, porque prolonga as pausas.
@@ -251,6 +254,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 argv[0],
                 root.join("tests/fixtures/procfs/build").join(file),
                 argv,
+                &[][..],
+            )
+        }
+        "unix-stream" if args.len() == 1 => {
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            let stream = std::os::unix::net::UnixStream::connect(&args[0])?;
+            transport_fd = aether::linux::publish_connected_unix_stream(stream)?.to_string();
+            transport_argv = [UNIX_STREAM_ENTRY, transport_fd.as_str()];
+            (
+                UNIX_STREAM_ENTRY,
+                artifacts.join("aet-029/unix-stream-probe"),
+                &transport_argv[..],
                 &[][..],
             )
         }

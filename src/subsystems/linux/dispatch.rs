@@ -124,6 +124,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             let cmd = args[1] as u32;
             if cmd == 2 {
                 Ok(files.set_fd_flags(fd, args[2]))
+            } else if cmd == 4 {
+                files.set_status_flags(fd, args[2])
             } else {
                 files.fcntl(fd, cmd)
             }
@@ -180,7 +182,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         169 => gettimeofday(args),
         174 => Ok(i64::from(GUEST_UID)), // Credencial virtual do perfil shell Android de referência.
         198 => sockets::create(args),
+        207 => sockets::receive_from(args),
         209 => sockets::get_option(args),
+        211 | 212 => sockets::message(args, number == 212),
         PRCTL => memory(AddressSpace::name),
         _ => Err(Pending("syscall fora do contrato")),
     }

@@ -1,13 +1,192 @@
 //! Disponibilidade de famílias de socket no perfil de execução convidado.
 
-use super::Pending;
-use crate::subsystems::linux::errno::EBADF;
+use super::{AddressSpace, FILES, Pending, SPACE};
+use crate::platforms::{memory::copy, unix_stream::Connected};
+use crate::subsystems::linux::errno::{EBADF, EFAULT, EINVAL};
+use std::{io, sync::Arc};
 
 const AF_UNIX: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
 const SOCK_NONBLOCK: u64 = 0o4000;
 const SOCK_CLOEXEC: u64 = 0o2000000;
 const EAFNOSUPPORT: i64 = 97;
+const ENOTSOCK: i64 = 88;
+const MSG_PEEK: u64 = 2;
+const MSG_DONTWAIT: u64 = 0x40;
+const MSG_NOSIGNAL: u64 = 0x4000;
+const MSG_CMSG_CLOEXEC: u64 = 0x40000000;
+const MAX_PAYLOAD: usize = 1024 * 1024;
+const MAX_IOVECS: usize = 1024;
+const MSGHDR_SIZE: usize = 56;
+const IOVEC_SIZE: usize = 16;
+
+fn endpoint(fd: i32) -> Result<Arc<Connected>, i64> {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    files.unix_stream(fd).ok_or_else(|| {
+        if files.fcntl(fd, 1) == Ok(-EBADF) {
+            -EBADF
+        } else {
+            -ENOTSOCK
+        }
+    })
+}
+
+fn transport_error(error: io::Error) -> Result<i64, Pending> {
+    match error.kind() {
+        io::ErrorKind::WouldBlock => Ok(-11),
+        io::ErrorKind::Interrupted => Ok(-4),
+        io::ErrorKind::BrokenPipe => Ok(-32),
+        io::ErrorKind::ConnectionReset => Ok(-104),
+        io::ErrorKind::NotConnected => Ok(-107),
+        _ => Err(Pending("operação em socket Unix recusada pelo host")),
+    }
+}
+
+fn read_guest(space: &AddressSpace, address: usize, bytes: &mut [u8]) -> Result<bool, Pending> {
+    Ok(bytes.is_empty()
+        || (space.accessible(address, bytes.len(), false)? && copy::read(address, bytes)))
+}
+
+fn read_u64(bytes: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes(
+        bytes[offset..offset + 8]
+            .try_into()
+            .expect("campo UAPI de 64 bits"),
+    )
+}
+
+fn write_guest(space: &AddressSpace, address: usize, bytes: &[u8]) -> Result<bool, Pending> {
+    if bytes.is_empty() {
+        return Ok(true);
+    }
+    if !space.accessible(address, bytes.len(), true)? {
+        return Ok(false);
+    }
+    // SAFETY: SPACE conserves the validated writable guest mapping.
+    Ok(unsafe { copy::write(address, bytes) })
+}
+
+pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
+    let [fd, at, flags, ..] = args;
+    let stream = match endpoint(fd as i32) {
+        Ok(stream) => stream,
+        Err(errno) => return Ok(errno),
+    };
+    if receiving && flags & !(MSG_PEEK | MSG_DONTWAIT | MSG_NOSIGNAL | MSG_CMSG_CLOEXEC) != 0
+        || !receiving
+            && (flags & MSG_NOSIGNAL == 0
+                || flags & !(MSG_NOSIGNAL | MSG_DONTWAIT | MSG_CMSG_CLOEXEC) != 0)
+    {
+        return Err(Pending("flags da mensagem Unix fora do perfil"));
+    }
+    let at = at as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut header = [0; MSGHDR_SIZE];
+    if !read_guest(&space, at, &mut header)? {
+        return Ok(-EFAULT);
+    }
+    if read_u64(&header, 0) != 0 || read_u64(&header, 40) != 0 {
+        return Err(Pending(
+            "mensagem Unix com endereço ou capacidades auxiliares",
+        ));
+    }
+    if receiving && !space.accessible(at, MSGHDR_SIZE, true)? {
+        return Ok(-EFAULT);
+    }
+    let count = read_u64(&header, 24) as usize;
+    if count > MAX_IOVECS {
+        return Ok(-90); // EMSGSIZE
+    }
+    let mut entries = vec![0; count * IOVEC_SIZE];
+    if !read_guest(&space, read_u64(&header, 16) as usize, &mut entries)? {
+        return Ok(-EFAULT);
+    }
+    let ranges = entries
+        .chunks_exact(IOVEC_SIZE)
+        .map(|entry| (read_u64(entry, 0) as usize, read_u64(entry, 8) as usize))
+        .collect::<Vec<_>>();
+    let Some(total) = ranges
+        .iter()
+        .try_fold(0usize, |total, &(_, len)| total.checked_add(len))
+    else {
+        return Ok(-EINVAL);
+    };
+    if total > MAX_PAYLOAD {
+        return Err(Pending("mensagem Unix acima do limite do perfil"));
+    }
+    let mut payload = vec![0; total];
+    if !receiving {
+        let mut offset = 0;
+        for (address, len) in ranges {
+            if !read_guest(&space, address, &mut payload[offset..offset + len])? {
+                return Ok(-EFAULT);
+            }
+            offset += len;
+        }
+        drop(space);
+        return stream
+            .send(&payload)
+            .map(|n| n as i64)
+            .or_else(transport_error);
+    }
+    for &(address, len) in &ranges {
+        if len != 0 && !space.accessible(address, len, true)? {
+            return Ok(-EFAULT);
+        }
+    }
+    let received = match stream.receive(&mut payload, flags & MSG_PEEK != 0) {
+        Ok(received) => received,
+        Err(error) => return transport_error(error),
+    };
+    let mut offset = 0;
+    for (address, capacity) in ranges {
+        let len = capacity.min(received.count - offset);
+        if !write_guest(&space, address, &payload[offset..offset + len])? {
+            return Ok(-EFAULT);
+        }
+        offset += len;
+    }
+    let flags =
+        (u32::from(received.control_truncated) * 0x08) | (u32::from(received.truncated) * 0x20);
+    // The data-only profile returns no source address or control buffer.
+    if !write_guest(&space, at + 8, &0u32.to_le_bytes())?
+        || !write_guest(&space, at + 48, &flags.to_le_bytes())?
+    {
+        return Ok(-EFAULT);
+    }
+    Ok(received.count as i64)
+}
+
+pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, address, len, flags, source, source_len] = args;
+    let stream = match endpoint(fd as i32) {
+        Ok(stream) => stream,
+        Err(errno) => return Ok(errno),
+    };
+    if source != 0
+        || source_len != 0
+        || flags & !(MSG_PEEK | MSG_DONTWAIT) != 0
+        || len > MAX_PAYLOAD as u64
+    {
+        return Err(Pending("recvfrom fora do perfil de stream Unix concedida"));
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if len != 0 && !space.accessible(address as usize, len as usize, true)? {
+        return Ok(-EFAULT);
+    }
+    let mut payload = vec![0; len as usize];
+    let result = match stream.receive(&mut payload, flags & MSG_PEEK != 0) {
+        Ok(result) => result,
+        Err(error) => return transport_error(error),
+    };
+    Ok(
+        if write_guest(&space, address as usize, &payload[..result.count])? {
+            result.count as i64
+        } else {
+            -EFAULT
+        },
+    )
+}
 
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, ..] = args;
@@ -23,18 +202,37 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     const SOL_SOCKET: u64 = 1;
+    const SO_TYPE: u64 = 3;
     const SO_DOMAIN: u64 = 39;
-    let [fd, level, option, ..] = args;
-    if (level, option) != (SOL_SOCKET, SO_DOMAIN) {
+    let [fd, level, option, output, length, ..] = args;
+    if level != SOL_SOCKET || !matches!(option, SO_DOMAIN | SO_TYPE) {
         return Err(Pending("getsockopt: opção fora do perfil"));
     }
-    let files = super::FILES.lock().unwrap_or_else(|e| e.into_inner());
-    // A inspeção só alcança os descritores virtuais de arquivo deste perfil.
-    Ok(if files.readable(fd as i32) {
-        -88
-    } else {
-        -EBADF
-    }) // ENOTSOCK ou EBADF.
+    let _stream = match endpoint(fd as i32) {
+        Ok(stream) => stream,
+        Err(errno) => return Ok(errno),
+    };
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut count = [0; 4];
+    let length = length as usize;
+    if !read_guest(&space, length, &mut count)? || !space.accessible(length, 4, true)? {
+        return Ok(-EFAULT);
+    }
+    let count = i32::from_le_bytes(count);
+    if count < 0 {
+        return Ok(-EINVAL);
+    }
+    let count = count.min(4);
+    let value = 1u32.to_le_bytes(); // SOCK_STREAM e AF_UNIX na ABI Linux
+    Ok(
+        if write_guest(&space, output as usize, &value[..count as usize])?
+            && write_guest(&space, length, &count.to_le_bytes())?
+        {
+            0
+        } else {
+            -EFAULT
+        },
+    )
 }
 
 #[cfg(test)]

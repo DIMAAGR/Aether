@@ -1,0 +1,111 @@
+//! Connected Unix streams admitted by the host. No address selection in the guest.
+use std::{
+    io,
+    os::{fd::AsRawFd, unix::net::UnixStream},
+};
+
+pub(crate) struct Connected(UnixStream);
+
+pub(crate) struct Received {
+    pub count: usize,
+    pub control_truncated: bool,
+    pub truncated: bool,
+}
+
+impl Connected {
+    pub(crate) fn new(stream: UnixStream) -> io::Result<Self> {
+        let fd = stream.as_raw_fd();
+        let mut address = std::mem::MaybeUninit::<libc::sockaddr_storage>::zeroed();
+        let mut address_len = size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+        // SAFETY: the output address and length are writable and sized for getpeername.
+        if unsafe { libc::getpeername(fd, address.as_mut_ptr().cast(), &mut address_len) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut kind: libc::c_int = 0;
+        let mut kind_len = size_of::<libc::c_int>() as libc::socklen_t;
+        // SAFETY: the output integer and length are writable and valid for SO_TYPE.
+        if unsafe {
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_TYPE,
+                (&mut kind as *mut libc::c_int).cast(),
+                &mut kind_len,
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: storage was zeroed before getpeername filled its address.
+        if unsafe { address.assume_init() }.ss_family as i32 != libc::AF_UNIX
+            || kind != libc::SOCK_STREAM
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // SAFETY: the worker owns this live descriptor and transfers no host FDs on exec.
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        stream.set_nonblocking(true)?;
+        let enabled: libc::c_int = 1;
+        // SAFETY: socket is live and the option reads only the supplied integer.
+        let result = unsafe {
+            libc::setsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_NOSIGPIPE,
+                (&enabled as *const libc::c_int).cast(),
+                size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        if result < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(stream))
+    }
+
+    pub(crate) fn send(&self, bytes: &[u8]) -> io::Result<usize> {
+        // SAFETY: buffer and socket remain live and the operation is nonblocking.
+        let result = unsafe {
+            libc::send(
+                self.0.as_raw_fd(),
+                bytes.as_ptr().cast(),
+                bytes.len(),
+                libc::MSG_DONTWAIT,
+            )
+        };
+        if result < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(result as usize)
+        }
+    }
+
+    pub(crate) fn receive(&self, bytes: &mut [u8], peek: bool) -> io::Result<Received> {
+        let mut vector = libc::iovec {
+            iov_base: bytes.as_mut_ptr().cast(),
+            iov_len: bytes.len(),
+        };
+        let mut message = libc::msghdr {
+            msg_name: std::ptr::null_mut(),
+            msg_namelen: 0,
+            msg_iov: &mut vector,
+            msg_iovlen: 1,
+            msg_control: std::ptr::null_mut(),
+            msg_controllen: 0,
+            msg_flags: 0,
+        };
+        let flags = libc::MSG_DONTWAIT | if peek { libc::MSG_PEEK } else { 0 };
+        // SAFETY: the message can only write to the given slice. No ancillary FD
+        // buffer is provided, so any sent capabilities stay outside the guest.
+        let result = unsafe { libc::recvmsg(self.0.as_raw_fd(), &mut message, flags) };
+        if result < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Received {
+            count: result as usize,
+            control_truncated: message.msg_flags & libc::MSG_CTRUNC != 0,
+            truncated: message.msg_flags & libc::MSG_TRUNC != 0,
+        })
+    }
+}

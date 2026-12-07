@@ -124,6 +124,20 @@ pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Resul
         .publish(path, file, None)
 }
 
+/// Transfers an already connected and authorized Unix stream to the guest worker.
+/// The trusted caller owns admission and peer authentication. The guest receives
+/// a nonblocking descriptor with close-on-exec, and cannot select another endpoint.
+#[doc(hidden)]
+pub fn publish_connected_unix_stream(
+    stream: std::os::unix::net::UnixStream,
+) -> std::io::Result<i32> {
+    let stream = crate::platforms::unix_stream::Connected::new(stream)?;
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_unix_stream(stream)
+}
+
 /// Publishes an admitted read-only resource with ownership from its guest namespace.
 /// The trusted publisher supplies the Android IDs alongside the open file. These IDs
 /// affect guest stat metadata only and grant no host or guest access by themselves.

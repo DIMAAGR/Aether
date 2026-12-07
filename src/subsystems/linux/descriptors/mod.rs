@@ -1,4 +1,5 @@
 //! Descritores convidados do perfil de arquivos regulares somente leitura.
+use crate::platforms::unix_stream::Connected;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod exports;
 
@@ -24,6 +25,7 @@ pub(super) struct FileResource {
 enum Content {
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
+    UnixStream(Arc<Connected>),
 }
 
 struct Descriptor {
@@ -145,16 +147,9 @@ impl Descriptors {
             }
         }
         // 0–2 são reservados às streams do processo de prova.
-        let mut number = 3i32;
-        for (&used, _) in self.opened.range(3..) {
-            if used != number {
-                break;
-            }
-            let Some(next) = number.checked_add(1) else {
-                return Ok(-EMFILE);
-            };
-            number = next;
-        }
+        let Some(number) = self.next_fd() else {
+            return Ok(-EMFILE);
+        };
         self.opened.insert(
             number,
             Descriptor {
@@ -172,10 +167,45 @@ impl Descriptors {
         Ok(i64::from(number))
     }
 
+    fn next_fd(&self) -> Option<i32> {
+        let mut number = 3i32;
+        for (&used, _) in self.opened.range(3..) {
+            if used != number {
+                break;
+            }
+            number = number.checked_add(1)?;
+        }
+        Some(number)
+    }
+
+    pub(super) fn publish_unix_stream(&mut self, stream: Connected) -> std::io::Result<i32> {
+        let number = self
+            .next_fd()
+            .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))?;
+        self.opened.insert(
+            number,
+            Descriptor {
+                content: Content::UnixStream(Arc::new(stream)),
+                name: format!("socket:[{number}]").into_bytes(),
+                offset: 0,
+                cloexec: true,
+                status_flags: 0o4000 | 2, // O_NONBLOCK | O_RDWR
+            },
+        );
+        Ok(number)
+    }
+
+    pub(super) fn unix_stream(&self, number: i32) -> Option<Arc<Connected>> {
+        match &self.opened.get(&number)?.content {
+            Content::UnixStream(stream) => Some(Arc::clone(stream)),
+            _ => None,
+        }
+    }
+
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::Proc(..) => None,
+            Content::Proc(..) | Content::UnixStream(..) => None,
         }
     }
 
@@ -201,7 +231,7 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::File(..) => None,
+            Content::File(..) | Content::UnixStream(..) => None,
         }
     }
 
@@ -241,6 +271,19 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn set_status_flags(&self, fd: i32, flags: u64) -> Result<i64, super::Pending> {
+        let Some(entry) = self.opened.get(&fd) else {
+            return Ok(-EBADF);
+        };
+        if matches!(entry.content, Content::UnixStream(..)) && flags & !3 == 0o4000 {
+            // The adopted socket is already nonblocking. Keep its host flags pinned.
+            return Ok(0);
+        }
+        Err(super::Pending(
+            "F_SETFL fora do perfil de socket não bloqueante",
+        ))
+    }
+
     pub(super) fn close(&mut self, number: i32) -> i64 {
         if self.opened.remove(&number).is_some() {
             0
@@ -259,6 +302,9 @@ impl Descriptors {
         };
         let size = match &entry.content {
             Content::Proc(..) => 0,
+            Content::UnixStream(..) => {
+                return Err(super::Pending("FIONREAD de socket fora do perfil"));
+            }
             Content::File(file) => {
                 let stat = file
                     .file
@@ -288,6 +334,7 @@ impl Descriptors {
             return Ok(-EBADF);
         };
         let end = match &entry.content {
+            Content::UnixStream(..) => return Ok(-29), // ESPIPE
             Content::File(file) => {
                 let stat = file
                     .file
@@ -344,6 +391,8 @@ impl Descriptors {
         };
         let at = offset.unwrap_or(entry.offset);
         let consumed = match &entry.content {
+            Content::UnixStream(..) if offset.is_some() => return Ok(-29),
+            Content::UnixStream(..) => return Err(super::Pending("read de socket fora do perfil")),
             Content::File(file) => match file.file.read_at(bytes, at) {
                 Ok(n) => n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),

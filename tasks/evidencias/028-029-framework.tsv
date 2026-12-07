@@ -30,3 +30,7 @@ Publicação concorrente no Android e Aether, dois waiters nativos e origem pres
 Encerramento da referência após o diferencial de publicação	run-20261207-131209.ZSdl85Fa	0	—
 M00 após publicação de propriedades, 139 casos Rust e 30 testes da receita ART	run-20261207-131209.gry17O14	0	target/differential/correctness.json
 Três repetições host-only da publicação concorrente com bases privadas novas	run-20261207-131309.w03RBFMG	0	target/differential/aet-029/publication-repeat-{1,2,3}
+Socket Unix, Android aprovou o ELF f021e767… e o Gate In do Aether recusou o ELF antes da admissão por hash	run-20261207-132123.6jmRLH1J	1	target/differential/aet-029/unix-data-2
+Encerramento do emulador após a prova de dados Unix	run-20261207-132153.QKwifJQt	0	—
+Mesmo ELF no Aether, dados e fechamento equivalentes com PID nativo conferido	run-20261207-132242.8xK73Mx6	0	target/differential/aet-029/unix-data-final
+M00 após admissão do socket Unix, 139 casos Rust e 30 testes da receita ART	run-20261207-132248.LK6mrwrw	0	target/differential/correctness.json
