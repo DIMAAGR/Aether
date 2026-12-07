@@ -541,6 +541,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | Regression baseline | [M00 baseline](docs/engineering/baseline-m00.md) |
 | Research | [Ecosystem research](docs/research/ecosystem/README.md) |
 | ART on macOS | [High-address heap research](docs/research/art-high-heap.md) · [Optional low-address provisioning](docs/research/art-layout-macos.md) · [Isolated ART APEX build research](docs/research/art-mainline-build.md) · [Colab build recipe](tests/fixtures/dex-probe/art_high_heap/COLAB.md) |
+| Experimental MAP_JIT diagnostics | [Intermittent child exit status confirmed and investigation status](tasks/117-diagnostico-teste-map-jit.md#status-bruto-na-baseline-aprovada) |
 | Executable code on macOS | [Code publication under Hardened Runtime](docs/research/codigo-executavel-macos.md), [experimental MAP_JIT](tasks/093-publicacao-jit-experimental.md) and [Android/Mac performance comparison](tasks/103-publicacao-codigo-arm64.md) |
 | Risks | [Research and risk register](docs/research/registro.md) |
 | Development | [Task board](tasks/README.md) |

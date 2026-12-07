@@ -189,6 +189,8 @@ unsafe extern "C" {
 mod tests {
     use super::super::{Protection, Reservation};
     use super::*;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
 
     /// `mov w0, #42; ret`.
     const RETURN_42: [u8; 8] = [0x40, 0x05, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6];
@@ -200,8 +202,8 @@ mod tests {
         function()
     }
 
-    /// Termina um filho que toca `address` e devolve o sinal observado.
-    fn signal_from_child(touch: impl FnOnce()) -> libc::c_int {
+    /// Preserva o status bruto do filho que executa a operação sob teste.
+    fn child_status(touch: impl FnOnce()) -> libc::c_int {
         // SAFETY: o teste roda isolado, com uma única thread. O filho só toca
         // a página e chama `_exit`, sem alocar.
         let child = unsafe { libc::fork() };
@@ -218,12 +220,14 @@ mod tests {
         }
         let mut status = 0;
         // SAFETY: espera o filho criado acima.
-        assert_eq!(unsafe { libc::waitpid(child, &mut status, 0) }, child);
-        if libc::WIFSIGNALED(status) {
-            libc::WTERMSIG(status)
-        } else {
-            0
-        }
+        let waited = unsafe { libc::waitpid(child, &mut status, 0) };
+        assert_eq!(
+            waited,
+            child,
+            "waitpid({child}) falhou: {}",
+            io::Error::last_os_error()
+        );
+        status
     }
 
     #[test]
@@ -299,8 +303,13 @@ mod tests {
                     .unwrap();
                 let at = reservation.base();
                 // SAFETY: o filho escreve numa página publicada que só ele usa.
-                let signal = signal_from_child(|| unsafe { (at as *mut u32).write_volatile(0) });
-                assert_eq!(signal, libc::SIGBUS, "sinal do filho");
+                let raw = child_status(|| unsafe { (at as *mut u32).write_volatile(0) });
+                let status = ExitStatus::from_raw(raw);
+                assert_eq!(
+                    status.signal(),
+                    Some(libc::SIGBUS),
+                    "filho deveria morrer por SIGBUS; waitpid={raw:#06x}, {status}"
+                );
                 // SAFETY: página MAP_JIT da reserva; o kernel recusa a proteção.
                 let rc = unsafe { libc::mprotect(at as *mut libc::c_void, page, libc::PROT_READ) };
                 assert_eq!(rc, -1);

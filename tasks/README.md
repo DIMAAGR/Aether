@@ -219,7 +219,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 
 | ID | Tarefa | Estado | Origem |
 | --- | --- | --- | --- |
-| AET-117 | [Esclarecer o status do filho no teste MAP_JIT](117-diagnostico-teste-map-jit.md) | Planejada | [AET-105](105-pilares-fisicos.md) |
+| AET-117 | [Esclarecer o status do filho no teste MAP_JIT](117-diagnostico-teste-map-jit.md) | Em investigação | [AET-105](105-pilares-fisicos.md) |
 
 ## Como fechar uma tarefa
 
