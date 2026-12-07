@@ -14,7 +14,10 @@ const ERROR_PERMISSION_DENIED: u32 = 0x0018;
 const ERROR_INVALID_CMD: u32 = 0x001b;
 const ERROR_SET_FAILED: u32 = 0x0024;
 
-pub(crate) struct Readiness(SessionProperty);
+pub(crate) struct Readiness {
+    property: SessionProperty,
+    session: Option<Box<super::SessionAreas>>,
+}
 
 impl Readiness {
     /// The supervisor owns private fixed-size backings and exports only read-only views.
@@ -22,11 +25,38 @@ impl Readiness {
         // SAFETY: the supervisor guarantees the SessionProperty backing invariants.
         let mut property = unsafe { SessionProperty::open_existing(context, serial, NAME)? };
         property.update("false")?;
-        Ok(Self(property))
+        Ok(Self {
+            property,
+            session: None,
+        })
+    }
+
+    pub(crate) fn with_session(
+        mut self,
+        mut session: super::SessionAreas,
+        private_userdata: Option<std::path::PathBuf>,
+    ) -> io::Result<Self> {
+        if let Some(directory) = private_userdata {
+            session.load_persistent(&self.property.publisher, directory)?;
+        }
+        self.session = Some(Box::new(session));
+        Ok(self)
+    }
+
+    pub(crate) fn set(
+        &mut self,
+        name: &[u8],
+        value: &[u8],
+        durable: bool,
+        authorize: impl FnOnce(&str) -> io::Result<bool>,
+    ) -> u32 {
+        self.session.as_mut().map_or(ERROR_SET_FAILED, |session| {
+            session.set(&self.property.publisher, name, value, durable, authorize)
+        })
     }
 
     pub(crate) fn update(&mut self, ready: bool) -> io::Result<()> {
-        self.0
+        self.property
             .update(if ready { "true" } else { "false" })
             .map(|_| ())
     }

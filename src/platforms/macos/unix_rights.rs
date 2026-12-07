@@ -47,6 +47,14 @@ pub(crate) fn send_marked_file(socket: BorrowedFd<'_>, file: &File) -> io::Resul
 }
 
 pub(crate) fn receive_marked_file(socket: BorrowedFd<'_>) -> io::Result<File> {
+    let file = receive_marked_descriptor(socket)?;
+    if !read_only_regular(&file)? {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(file)
+}
+
+pub(crate) fn receive_marked_descriptor(socket: BorrowedFd<'_>) -> io::Result<File> {
     let mut marker = 0u8;
     let mut vector = libc::iovec {
         iov_base: (&mut marker as *mut u8).cast(),
@@ -73,11 +81,7 @@ pub(crate) fn receive_marked_file(socket: BorrowedFd<'_>) -> io::Result<File> {
     {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let file = files.pop().expect("um descritor validado");
-    if !read_only_regular(&file)? {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    Ok(file)
+    Ok(files.pop().expect("um descritor validado"))
 }
 
 pub(super) fn send(

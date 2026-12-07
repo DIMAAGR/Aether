@@ -195,6 +195,7 @@ unsafe fn probe_impl(
             | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
             | "7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448" // ProcFS Memory Probe
             | "30ec7f07bd46f5bcae3c1e9af9a0748a8f274d55f35902cfb74b17bcb8dc9b11" // Unix Stream Probe
+            | "f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576" // Session properties probe
             | SERVICE_MANAGER // Binder Service Manager bootstrap control
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
             | "338483a64313d3f4295330dee8e31f8cc2cbfd34837d27d6c50d660752aa272b" // Binder UAPI bootstrap

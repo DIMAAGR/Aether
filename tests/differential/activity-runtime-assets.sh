@@ -49,3 +49,6 @@ fetch /apex/com.android.conscrypt/lib64/libssl.so d8a2b5e2a39235ed5fc2c72268d2f9
 while read -r digest path; do
     fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-mainline.lock
+while read -r digest path _start _end; do
+    fetch "$path" "$digest" </dev/null
+done < tests/differential/activity-system-server-native.lock

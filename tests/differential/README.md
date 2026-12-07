@@ -325,9 +325,30 @@ python3 tests/differential/binder-domain.py --activity-thread-no-service "$AETHE
 
 Execute `--server-classes` no Framework Probe nos dois ambientes. O controle usa o `services.jar` original, coletado pelo script de bootstrap, e resolve as classes dos serviços em um classloader próprio.
 
-O modo diagnóstico abaixo entra no `SystemServer.main` dentro do domínio Binder privado do Aether. Ele mantém a saída convidada e os logs de cada participante. Com a sessão atual, espera-se que o comando informe a falha de escrita de `sys.system_server.start_count` após verificar a revogação da prontidão.
+O modo abaixo preserva o controle histórico que entra no `SystemServer.main` com apenas o endpoint de prontidão. O controle mostra a falta do Property Service geral na primeira escrita de `sys.system_server.start_count`. A variante com escrita autorizada está na seção seguinte.
 
 ```sh
 python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_PROPERTY_AREAS" \
   --framework-assets "$AETHER_FRAMEWORK_ASSETS" --logs target/differential/system-server-bootstrap
 ```
+
+
+### Property Service por sessão
+
+A fixture usa Bionic sem modificações. O mesmo ELF exige três códigos do serviço e conferência de seriais entre dois processos Android. Use uma série nova para cada diretório de logs. Ligue a imagem fixada de 16 KiB para a referência e encerre-a antes dos controles locais.
+
+```sh
+sh tests/fixtures/session-properties/build.sh
+sh tests/differential/reference.sh start
+python3 tests/differential/binder-domain.py --reference-properties \
+  --logs target/differential/session-properties-android
+sh tests/differential/reference.sh stop
+
+python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_PROPERTY_AREAS" \
+  --framework-assets "$AETHER_FRAMEWORK_ASSETS" --property-service \
+  --logs target/differential/session-properties-aether
+```
+
+`activity-runtime-assets.sh` também captura o JNI original de StatsD para esta variante. Ela valida as três escritas de início do SystemServer e o timeout de uma solicitação parcial. O código de saída do SystemServer é registrado separadamente da prova de propriedades. Acrescente `--property-store` com um diretório de userdata exclusivo da sessão para testar a carga e a escrita persistentes. Para testar reabertura, use o mesmo userdata com um diretório de logs novo. Para testar isolamento concorrente, use diretórios de logs e userdata distintos.
+
+O ELF SHA-256 `f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576` foi compilado com NDK r28c para Android 35. Evidências locais de 7 dez. 2026: `run-20261207-193050.NZ27fHwT` (Android 16 KiB), `run-20261207-193257.1Z0q5NC2` (Aether descartável) e `run-20261207-193701.JDzndZil` (duas sessões Aether simultâneas com userdata próprio). Os logs brutos incluem a saída e o erro de cada processo.

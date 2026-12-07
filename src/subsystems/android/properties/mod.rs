@@ -12,8 +12,13 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+mod area_add;
+mod info;
+mod persistent;
 mod readiness;
+mod service;
 pub(crate) use readiness::{Readiness, serve_readiness};
+pub(crate) use service::{PropertyClient, SessionAreas, serve_participant};
 
 const AREA_SIZE: usize = 128 * 1024;
 const HEADER_SIZE: usize = 128;
@@ -105,6 +110,16 @@ impl Area {
         .map(Self)
     }
 
+    fn snapshot(&self) -> Vec<u8> {
+        let mut bytes = vec![0; AREA_SIZE];
+        // SAFETY: the entire mapping is readable and stable under the
+        // publisher's exclusive writer capability. Guest mappings are read-only.
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.0 as *const u8, bytes.as_mut_ptr(), AREA_SIZE);
+        }
+        bytes
+    }
+
     fn serial(&self, offset: usize) -> &AtomicU32 {
         // SAFETY: offsets are aligned words within this pinned shared mapping.
         // All access to its serial by the publisher and Bionic is atomic.
@@ -119,13 +134,52 @@ impl Drop for Area {
     }
 }
 
-/// One writer for a pre-existing mutable property in a session-private Bionic context.
+/// A capability for one existing mutable property in a session-private context.
 pub struct SessionProperty {
     context: Area,
-    global: Area,
     record: usize,
+    publisher: Publisher,
+}
+
+struct Publisher {
+    global: Area,
     wake: SharedWake,
-    _writer_lock: File,
+    writer_lock: File,
+}
+
+fn validate_area(file: &File) -> io::Result<()> {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() != AREA_SIZE as u64 || metadata.nlink() != 1 {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+impl Publisher {
+    fn open(serial: File) -> io::Result<Self> {
+        validate_area(&serial)?;
+        memory::file::lock_exclusive(serial.as_fd())?;
+        let mut bytes = vec![0; AREA_SIZE];
+        serial.read_exact_at(&mut bytes, 0)?;
+        if data(&bytes).map(<[u8]>::len) != Some(NODE_SIZE + VALUE_CAPACITY) {
+            return Err(invalid());
+        }
+        Ok(Self {
+            global: Area::map(&serial)?,
+            wake: SharedWake::load()?,
+            writer_lock: serial,
+        })
+    }
+
+    fn map_context(&self, context: &File) -> io::Result<Area> {
+        validate_area(context)?;
+        let c = context.metadata()?;
+        let s = self.writer_lock.metadata()?;
+        if (c.dev(), c.ino()) == (s.dev(), s.ino()) {
+            return Err(invalid());
+        }
+        Area::map(context)
+    }
 }
 
 impl SessionProperty {
@@ -145,32 +199,13 @@ impl SessionProperty {
     }
 
     unsafe fn open_existing(context: File, serial: File, name: &str) -> io::Result<Self> {
-        let c = context.metadata()?;
-        let s = serial.metadata()?;
-        if !c.is_file()
-            || !s.is_file()
-            || c.len() != AREA_SIZE as u64
-            || s.len() != AREA_SIZE as u64
-            || c.nlink() != 1
-            || s.nlink() != 1
-            || (c.dev(), c.ino()) == (s.dev(), s.ino())
-        {
-            return Err(invalid());
-        }
-        memory::file::lock_exclusive(serial.as_fd())?;
-        let mut bytes = vec![0; AREA_SIZE];
-        context.read_exact_at(&mut bytes, 0)?;
-        let record = find_property(&bytes, name).ok_or_else(invalid)?;
-        serial.read_exact_at(&mut bytes, 0)?;
-        if data(&bytes).map(<[u8]>::len) != Some(NODE_SIZE + VALUE_CAPACITY) {
-            return Err(invalid());
-        }
+        let publisher = Publisher::open(serial)?;
+        let area = publisher.map_context(&context)?;
+        let record = find_property(&area.snapshot(), name).ok_or_else(invalid)?;
         Ok(Self {
-            context: Area::map(&context)?,
-            global: Area::map(&serial)?,
+            context: area,
             record,
-            wake: SharedWake::load()?,
-            _writer_lock: serial,
+            publisher,
         })
     }
 
@@ -178,23 +213,37 @@ impl SessionProperty {
     /// after the new value is observable and must not be treated as a rollback.
     /// Returns whether the property and global notifications found waiters.
     pub fn update(&mut self, value: &str) -> io::Result<(bool, bool)> {
+        self.publisher.update(&self.context, self.record, value)
+    }
+}
+
+impl Publisher {
+    fn notify_global(&self) -> io::Result<bool> {
+        self.global
+            .serial(GLOBAL_SERIAL)
+            .fetch_add(1, Ordering::Release);
+        // SAFETY: the aligned serial remains mapped during the host wake.
+        unsafe { self.wake.call(self.global.0 + GLOBAL_SERIAL) }
+    }
+
+    fn update(&self, context: &Area, record: usize, value: &str) -> io::Result<(bool, bool)> {
         if value.len() >= VALUE_CAPACITY || value.as_bytes().contains(&0) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let serial = self.context.serial(self.record);
+        let serial = context.serial(record);
         let old = serial.load(Ordering::Relaxed);
         let previous_len = (old >> 24) as usize;
         if old & 1 != 0 || previous_len >= VALUE_CAPACITY {
             return Err(invalid());
         }
-        let slot = (self.context.0 + self.record + 4) as *mut u8;
+        let slot = (context.0 + record + 4) as *mut u8;
         // SAFETY: the single writer owns the mapped context, the validated
         // layout has distinct backup and value slots, and readers follow the
         // Bionic serial protocol and use the backup while the serial is dirty.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 slot,
-                (self.context.0 + DIRTY_BACKUP) as *mut u8,
+                (context.0 + DIRTY_BACKUP) as *mut u8,
                 previous_len + 1,
             );
             serial.store(old | 1, Ordering::Release);
@@ -213,7 +262,7 @@ impl SessionProperty {
         // SAFETY: both serial words remain mapped and aligned for the host calls.
         let (property, global) = unsafe {
             (
-                self.wake.call(self.context.0 + self.record),
+                self.wake.call(context.0 + record),
                 self.wake.call(self.global.0 + GLOBAL_SERIAL),
             )
         };

@@ -190,7 +190,7 @@ pub fn supervise_binder_context_fixture(
         Option<[std::os::fd::OwnedFd; 2]>,
     )>,
 ) -> std::io::Result<()> {
-    crate::subsystems::android::binder::supervise(policy, participants, None)
+    crate::subsystems::android::binder::supervise(policy, participants, None, Vec::new())
 }
 
 /// Runs a scoped property endpoint for the first, admitted Service Manager.
@@ -212,7 +212,54 @@ pub unsafe fn supervise_binder_readiness_fixture(
     use crate::subsystems::android::properties::Readiness;
     // SAFETY: the fixture supervisor owns these backings and grants only read-only views.
     let property = unsafe { Readiness::new(context, serial)? };
-    crate::subsystems::android::binder::supervise(policy, participants, Some((endpoint, property)))
+    crate::subsystems::android::binder::supervise(
+        policy,
+        participants,
+        Some((endpoint, property)),
+        Vec::new(),
+    )
+}
+
+/// # Safety
+/// The supervisor supplies private backings, immutable in size, and admits
+/// only read-only guest mappings. Channels and identities come from the compositor.
+#[doc(hidden)]
+pub unsafe fn supervise_session_properties_fixture(
+    policy: std::os::unix::net::UnixStream,
+    participants: Vec<(
+        std::os::unix::net::UnixStream,
+        BinderFixturePrincipal,
+        Option<[std::os::fd::OwnedFd; 2]>,
+    )>,
+    readiness: (std::os::unix::net::UnixStream, std::fs::File, std::fs::File),
+    areas: std::path::PathBuf,
+    private_userdata: Option<std::path::PathBuf>,
+    property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
+) -> std::io::Result<()> {
+    use crate::subsystems::android::properties::{Readiness, SessionAreas};
+    let areas = SessionAreas::open(areas)?;
+    let (endpoint, context, serial) = readiness;
+    // SAFETY: the supervisor owns the fixed-size mappings.
+    let properties =
+        unsafe { Readiness::new(context, serial)? }.with_session(areas, private_userdata)?;
+    crate::subsystems::android::binder::supervise(
+        policy,
+        participants,
+        Some((endpoint, properties)),
+        property_participants,
+    )
+}
+
+#[doc(hidden)]
+pub fn attach_session_property_client_fixture(
+    channel: std::os::unix::net::UnixStream,
+) -> std::io::Result<()> {
+    let client = crate::subsystems::android::properties::PropertyClient::new(channel)?;
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_property_client(client);
+    Ok(())
 }
 
 /// Installs the manager admission only after its policy authority answers.

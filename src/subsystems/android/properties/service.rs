@@ -1,0 +1,383 @@
+//! Session-owned property areas and the Android 15 init request profile.
+
+use super::{
+    Area, Publisher, VALUE_CAPACITY, find_property, info::PropertyInfo, persistent::Persistent,
+};
+use crate::platforms::unix_rights;
+use std::{
+    collections::BTreeMap,
+    fs::{File, OpenOptions},
+    io::{self, Read, Write},
+    net::Shutdown,
+    os::{
+        fd::AsFd,
+        unix::{fs::OpenOptionsExt, net::UnixStream},
+    },
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+const READ_CMD: u32 = 0x0004;
+const READ_DATA: u32 = 0x0008;
+const READ_ONLY: u32 = 0x000b;
+const INVALID_NAME: u32 = 0x0010;
+const INVALID_VALUE: u32 = 0x0014;
+const DENIED: u32 = 0x0018;
+const INVALID_CMD: u32 = 0x001b;
+const CONTROL: u32 = 0x0020;
+const SET_FAILED: u32 = 0x0024;
+const TIMEOUT: Duration = Duration::from_secs(2);
+
+pub(crate) struct SessionAreas {
+    root: PathBuf,
+    info: PropertyInfo,
+    contexts: BTreeMap<String, Area>,
+    persistent: Option<Persistent>,
+}
+
+impl SessionAreas {
+    pub(crate) fn open(root: PathBuf) -> io::Result<Self> {
+        let mut file = open(&root, "property_info", false)?;
+        let mut bytes = Vec::new();
+        Read::by_ref(&mut file)
+            .take(4 * 1024 * 1024)
+            .read_to_end(&mut bytes)?;
+        Ok(Self {
+            root,
+            info: PropertyInfo::new(bytes)?,
+            contexts: BTreeMap::new(),
+            persistent: None,
+        })
+    }
+
+    pub(super) fn load_persistent(
+        &mut self,
+        publisher: &Publisher,
+        directory: PathBuf,
+    ) -> io::Result<()> {
+        let mut persistent = Persistent::open(directory)?;
+        for (name, value) in persistent.boot_records() {
+            let context = self
+                .info
+                .resolve(name)
+                .filter(|(_, kind)| {
+                    legal_name(name)
+                        && value.len() < VALUE_CAPACITY
+                        && !value.as_bytes().contains(&0)
+                        && valid_type(kind, value)
+                })
+                .ok_or(io::ErrorKind::InvalidData)?
+                .0
+                .to_owned();
+            if self.publish(publisher, context, name, value)? != 0 {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        let ready = "ro.persistent_properties.ready";
+        let context = self
+            .info
+            .resolve(ready)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .0
+            .to_owned();
+        if self.publish(publisher, context, ready, "true")? != 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        persistent.complete_boot();
+        self.persistent = Some(persistent);
+        Ok(())
+    }
+
+    pub(super) fn set(
+        &mut self,
+        publisher: &Publisher,
+        name: &[u8],
+        value: &[u8],
+        durable: bool,
+        authorize: impl FnOnce(&str) -> io::Result<bool>,
+    ) -> u32 {
+        let Ok(name) = std::str::from_utf8(name) else {
+            return INVALID_NAME;
+        };
+        if !legal_name(name) {
+            return INVALID_NAME;
+        }
+        if name.starts_with("ctl.") {
+            // These are commands to upstream init, not stored properties.
+            return CONTROL;
+        }
+        let Some((context, kind)) = self.info.resolve(name) else {
+            return DENIED;
+        };
+        if name == super::readiness::NAME || !matches!(authorize(context), Ok(true)) {
+            return DENIED;
+        }
+        if name == "sys.powerctl" || name == "selinux.restorecon_recursive" {
+            // No Android init action service is composed for these requests.
+            return SET_FAILED;
+        }
+        let Ok(value) = std::str::from_utf8(value) else {
+            return INVALID_VALUE;
+        };
+        if value.as_bytes().contains(&0)
+            || (value.len() >= VALUE_CAPACITY && !name.starts_with("ro."))
+            || !valid_type(kind, value)
+        {
+            return INVALID_VALUE;
+        }
+        match self.publish(publisher, context.to_owned(), name, value) {
+            Ok(status) => {
+                // init commits only socket-backed v2 writes after loading
+                // userdata. A disk failure is reported separately from the
+                // publication already visible to Android readers.
+                if status == 0
+                    && durable
+                    && (name.starts_with("persist.") || name.starts_with("next_boot."))
+                    && let Some(store) = &mut self.persistent
+                    && let Err(error) = store.set(name, value)
+                {
+                    eprintln!("property service: could not store {name}: {error}");
+                }
+                status
+            }
+            Err(error) => {
+                eprintln!("property service: {name}: {error}");
+                SET_FAILED
+            }
+        }
+    }
+
+    fn publish(
+        &mut self,
+        publisher: &Publisher,
+        context: String,
+        name: &str,
+        value: &str,
+    ) -> io::Result<u32> {
+        use std::collections::btree_map::Entry;
+        let area = match self.contexts.entry(context) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let file = open(&self.root, entry.key(), true)?;
+                entry.insert(publisher.map_context(&file)?)
+            }
+        };
+        let bytes = area.snapshot();
+        if let Some(record) = find_property(&bytes, name) {
+            if name.starts_with("ro.") {
+                return Ok(READ_ONLY);
+            }
+            publisher.update(area, record, value)?;
+        } else {
+            area.add(&bytes, name, value)?;
+            publisher.notify_global()?;
+        }
+        Ok(0)
+    }
+}
+
+fn open(root: &std::path::Path, name: &str, write: bool) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(write)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(root.join(name))?;
+    if !file.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(file)
+}
+
+fn legal_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._@:-".contains(&byte))
+}
+
+fn valid_type(kind: &str, value: &str) -> bool {
+    if value.is_empty() {
+        return true;
+    }
+    let mut fields = kind.split(' ');
+    match fields.next() {
+        Some("string") => true,
+        Some("bool") => matches!(value, "true" | "false" | "1" | "0"),
+        Some("enum") => fields.any(|allowed| allowed == value),
+        Some("size") => value
+            .split_at_checked(value.len() - 1)
+            .is_some_and(|(digits, unit)| {
+                !digits.is_empty()
+                    && digits.bytes().all(|b| b.is_ascii_digit())
+                    && matches!(unit, "g" | "m" | "k")
+            }),
+        Some("int") => integer(value, false),
+        Some("uint") => integer(value, true),
+        Some("double") => double(value),
+        _ => false,
+    }
+}
+
+fn integer(value: &str, unsigned: bool) -> bool {
+    let value = value.trim_start_matches(|ch: char| ch.is_ascii_whitespace());
+    let negative = value.starts_with('-');
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    let hex = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"));
+    let parsed = match hex {
+        Some(hex) if hex.bytes().all(|byte| byte.is_ascii_hexdigit()) => {
+            u64::from_str_radix(hex, 16)
+        }
+        _ if digits.bytes().all(|byte| byte.is_ascii_digit()) => digits.parse(),
+        _ => return false,
+    };
+    parsed.is_ok_and(|number| {
+        if unsigned {
+            !negative
+        } else {
+            number <= i64::MAX as u64 + u64::from(negative)
+        }
+    })
+}
+
+fn double(value: &str) -> bool {
+    let Ok(input) = std::ffi::CString::new(value) else {
+        return false;
+    };
+    let mut end = std::ptr::null_mut();
+    unsafe extern "C" {
+        fn strtod_l(
+            input: *const libc::c_char,
+            end: *mut *mut libc::c_char,
+            locale: libc::locale_t,
+        ) -> libc::c_double;
+    }
+    // SAFETY: the C locale is private to this call. The input is NUL terminated
+    // and strtod_l only writes the supplied end pointer and thread-local errno.
+    let (parsed, error) = unsafe {
+        let locale = libc::newlocale(libc::LC_NUMERIC_MASK, c"C".as_ptr(), std::ptr::null_mut());
+        if locale.is_null() {
+            return false;
+        }
+        *libc::__error() = 0;
+        let parsed = strtod_l(input.as_ptr(), &mut end, locale);
+        let error = *libc::__error();
+        libc::freelocale(locale);
+        (parsed, error)
+    };
+    error == 0
+        && end != input.as_ptr().cast_mut()
+        && end == input.as_ptr().wrapping_add(value.len()).cast_mut()
+        && !parsed.is_infinite()
+}
+
+fn read(socket: &mut UnixStream, mut bytes: &mut [u8], deadline: Instant) -> io::Result<()> {
+    while !bytes.is_empty() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        socket.set_read_timeout(Some(remaining))?;
+        match socket.read(bytes) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(count) => bytes = &mut bytes[count..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+fn number(socket: &mut UnixStream, deadline: Instant) -> io::Result<u32> {
+    let mut word = [0; 4];
+    read(socket, &mut word, deadline)?;
+    Ok(u32::from_le_bytes(word))
+}
+
+fn text(socket: &mut UnixStream, deadline: Instant) -> io::Result<Vec<u8>> {
+    let length = number(socket, deadline)? as usize;
+    if length > 0xffff {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut value = vec![0; length];
+    read(socket, &mut value, deadline)?;
+    Ok(value)
+}
+
+fn serve(socket: &mut UnixStream, set: &impl Fn(&[u8], &[u8], bool) -> u32) -> io::Result<()> {
+    let deadline = Instant::now() + TIMEOUT;
+    socket.set_write_timeout(Some(TIMEOUT))?;
+    let status = match number(socket, deadline) {
+        Ok(1) => {
+            let mut name = [0; 32];
+            let mut value = [0; VALUE_CAPACITY];
+            read(socket, &mut name, deadline)?;
+            read(socket, &mut value, deadline)?;
+            name[31] = 0;
+            value[VALUE_CAPACITY - 1] = 0;
+            let name = name.split(|&byte| byte == 0).next().unwrap_or_default();
+            let value = value.split(|&byte| byte == 0).next().unwrap_or_default();
+            set(name, value, false);
+            return Ok(()); // The legacy command is acknowledged by closing the connection.
+        }
+        Ok(0x0002_0001) => match text(socket, deadline)
+            .and_then(|name| text(socket, deadline).map(|value| (name, value)))
+        {
+            Ok((name, value)) => set(&name, &value, true),
+            Err(_) => READ_DATA,
+        },
+        Ok(_) => INVALID_CMD,
+        Err(_) => READ_CMD,
+    };
+    socket.write_all(&status.to_le_bytes())
+}
+
+/// A private control stream admitted by the compositor binds every grant to one
+/// participant. Only the newly connected Bionic endpoint is passed to the guest.
+pub(crate) fn serve_participant(
+    mut control: UnixStream,
+    set: impl Fn(&[u8], &[u8], bool) -> u32,
+) -> io::Result<()> {
+    let mut request = [0];
+    loop {
+        match control.read_exact(&mut request) {
+            Ok(()) if request == [1] => {}
+            Ok(()) => return Err(io::ErrorKind::InvalidData.into()),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(error) => return Err(error),
+        }
+        let (mut owner, client) = UnixStream::pair()?;
+        let client = File::from(std::os::fd::OwnedFd::from(client));
+        unix_rights::send_marked_file(control.as_fd(), &client)?;
+        drop(client);
+        // Each Bionic connection carries one operation. Requests from
+        // other participants have their own transport and are unaffected.
+        let _ = serve(&mut owner, &set);
+    }
+}
+
+pub(crate) struct PropertyClient(UnixStream);
+
+impl PropertyClient {
+    pub(crate) fn new(channel: UnixStream) -> io::Result<Self> {
+        channel.set_read_timeout(Some(TIMEOUT))?;
+        channel.set_write_timeout(Some(TIMEOUT))?;
+        channel.peer_addr()?;
+        Ok(Self(channel))
+    }
+
+    pub(crate) fn connect(&mut self) -> io::Result<UnixStream> {
+        let result = self.0.write_all(&[1]).and_then(|()| {
+            unix_rights::receive_marked_descriptor(self.0.as_fd())
+                .map(|file| UnixStream::from(std::os::fd::OwnedFd::from(file)))
+        });
+        if result.is_err() {
+            let _ = self.0.shutdown(Shutdown::Both);
+        }
+        result
+    }
+}

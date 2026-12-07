@@ -313,6 +313,27 @@ impl Authority {
         drop(lease);
     }
 
+    pub(super) fn set_session_property(
+        &self,
+        identity: FixturePrincipal,
+        name: &[u8],
+        value: &[u8],
+        durable: bool,
+    ) -> u32 {
+        use std::io::ErrorKind;
+        self.readiness
+            .as_ref()
+            .and_then(|session| session.lock().ok())
+            .map_or(0x0024, |mut session| {
+                session.set(name, value, durable, |target| {
+                    self.policy
+                        .lock()
+                        .map_err(|_| ErrorKind::Other)?
+                        .set_property(identity, target)
+                })
+            })
+    }
+
     pub(super) fn publish_readiness(&self, endpoint: &Arc<Endpoint>) -> std::io::Result<()> {
         use std::io::ErrorKind;
         let context = self.context.lock().map_err(|_| ErrorKind::Other)?;

@@ -34,7 +34,7 @@ enum Content {
     ),
     Epoll(Arc<super::epoll::Epoll>),
     Timer(Arc<super::timerfd::Timer>),
-    UnconnectedUnix,
+    UnconnectedUnix(Arc<()>),
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
     SelinuxContext(Vec<u8>),
@@ -81,6 +81,7 @@ pub(super) struct Descriptors {
     binder_notification: Option<Arc<OwnedFd>>,
     binder_file: Option<Arc<File>>,
     property_endpoint: Option<Endpoint>,
+    property_client: Option<Arc<Mutex<crate::subsystems::android::properties::PropertyClient>>>,
     exports: BTreeMap<Vec<u8>, FileResource>,
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -97,6 +98,7 @@ impl Descriptors {
             binder_notification: None,
             binder_file: None,
             property_endpoint: None,
+            property_client: None,
             exports: BTreeMap::new(),
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
@@ -183,7 +185,7 @@ impl Descriptors {
         self.opened.insert(
             fd,
             Descriptor {
-                content: Content::UnconnectedUnix,
+                content: Content::UnconnectedUnix(Arc::new(())),
                 name: format!("socket:[{fd}]").into_bytes(),
                 offset: 0,
                 cloexec,
@@ -196,7 +198,7 @@ impl Descriptors {
     pub(super) fn unconnected_unix(&self, number: i32) -> bool {
         matches!(
             self.opened.get(&number).map(|d| &d.content),
-            Some(Content::UnconnectedUnix)
+            Some(Content::UnconnectedUnix(_))
         )
     }
 
@@ -204,17 +206,51 @@ impl Descriptors {
         self.property_endpoint = Some(endpoint);
     }
 
-    pub(super) fn connect_property_endpoint(&mut self, number: i32) -> i64 {
-        let Some(descriptor) = self.opened.get_mut(&number) else {
-            return -9;
-        };
-        if !matches!(descriptor.content, Content::UnconnectedUnix) {
-            return -106; // EISCONN
+    pub(super) fn set_property_client(
+        &mut self,
+        client: crate::subsystems::android::properties::PropertyClient,
+    ) {
+        self.property_client = Some(Arc::new(Mutex::new(client)));
+    }
+
+    pub(super) fn property_client(
+        &self,
+    ) -> Option<Arc<Mutex<crate::subsystems::android::properties::PropertyClient>>> {
+        self.property_client.clone()
+    }
+
+    pub(super) fn unix_connect_token(&self, number: i32) -> Result<Arc<()>, i64> {
+        match self
+            .opened
+            .get(&number)
+            .map(|descriptor| &descriptor.content)
+        {
+            Some(Content::UnconnectedUnix(token)) => Ok(token.clone()),
+            Some(_) => Err(-106), // EISCONN
+            None => Err(-9),      // EBADF
         }
-        let Some(connection) = self.property_endpoint.take() else {
+    }
+
+    pub(super) fn connect_property_endpoint(
+        &mut self,
+        number: i32,
+        token: &Arc<()>,
+        connection: Option<Endpoint>,
+    ) -> i64 {
+        let current = match self.unix_connect_token(number) {
+            Ok(current) => current,
+            Err(error) => return error,
+        };
+        if !Arc::ptr_eq(token, &current) {
+            return -9; // The descriptor was closed and reused during connect.
+        }
+        let Some(connection) = connection.or_else(|| self.property_endpoint.take()) else {
             return -2;
         };
-        descriptor.content = Content::UnixStream(Arc::new(connection));
+        self.opened
+            .get_mut(&number)
+            .expect("checked descriptor")
+            .content = Content::UnixStream(Arc::new(connection));
         0
     }
 
@@ -634,7 +670,7 @@ impl Descriptors {
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::UnconnectedUnix
+            Content::UnconnectedUnix(_)
             | Content::Timer(..)
             | Content::Epoll(..)
             | Content::EventCounter(..)
@@ -671,7 +707,7 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::UnconnectedUnix
+            Content::UnconnectedUnix(_)
             | Content::Timer(..)
             | Content::Epoll(..)
             | Content::EventCounter(..)
@@ -776,7 +812,7 @@ impl Descriptors {
         };
         let size = match &entry.content {
             Content::Proc(..) => 0,
-            Content::UnconnectedUnix
+            Content::UnconnectedUnix(_)
             | Content::Timer(..)
             | Content::Epoll(..)
             | Content::EventCounter(..)
@@ -839,7 +875,7 @@ impl Descriptors {
             };
         }
         let end = match &entry.content {
-            Content::UnconnectedUnix
+            Content::UnconnectedUnix(_)
             | Content::Timer(..)
             | Content::Epoll(..)
             | Content::EventCounter(..) => {
@@ -908,7 +944,7 @@ impl Descriptors {
         };
         let at = offset.unwrap_or(entry.offset);
         let consumed = match &entry.content {
-            Content::UnconnectedUnix => return Ok(-107), // ENOTCONN
+            Content::UnconnectedUnix(_) => return Ok(-107), // ENOTCONN
             Content::EventCounter(counter) if offset.is_none() => match counter.read(bytes) {
                 Ok(count) => count,
                 Err(errno) => return Ok(errno),

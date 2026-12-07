@@ -352,11 +352,31 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-ENOENT);
     }
     drop(space);
-    // The peer is inherited from the supervisor. No guest path reaches the host.
+    let number = fd as i32;
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let token = match files.unix_connect_token(number) {
+        Ok(token) => token,
+        Err(error) => return Ok(error),
+    };
+    let Some(client) = files.property_client() else {
+        let mut files = files;
+        return Ok(files.connect_property_endpoint(number, &token, None));
+    };
+    drop(files);
+    // The grant uses the private compositor channel. No guest address reaches Darwin.
+    let connection = client
+        .lock()
+        .map_err(|_| Pending("property service connection lock"))?
+        .connect()
+        .and_then(crate::platforms::unix_stream::Connected::new);
+    let connection = match connection {
+        Ok(stream) => Endpoint::property_service(stream),
+        Err(_) => return Ok(-111), // ECONNREFUSED
+    };
     Ok(FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .connect_property_endpoint(fd as i32))
+        .connect_property_endpoint(number, &token, Some(connection)))
 }
 
 pub(super) fn accept(args: [u64; 6]) -> Result<i64, Pending> {

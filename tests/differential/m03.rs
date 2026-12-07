@@ -82,6 +82,29 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
         };
         let mut descriptors = std::collections::BTreeSet::new();
         descriptors.insert(policy.parse::<i32>()?);
+        let (properties, rest) = match rest {
+            [flag, directory, property_peers, store, rest @ ..] if flag == "--properties" => {
+                let mut peers = Vec::new();
+                for participant in property_peers.split(',') {
+                    let (fd, role) = participant
+                        .split_once(':')
+                        .ok_or("participante de propriedades inválido")?;
+                    if !descriptors.insert(fd.parse::<i32>()?) {
+                        return Err("descritor de propriedades repetido".into());
+                    }
+                    peers.push((
+                        inherited_policy_stream(fd)?,
+                        binder_fixture_principal(role)?,
+                    ));
+                }
+                let userdata = (store != "-").then(|| std::path::PathBuf::from(store));
+                (
+                    Some((std::path::PathBuf::from(directory), peers, userdata)),
+                    rest,
+                )
+            }
+            _ => (None, rest),
+        };
         let (readiness, participants) = match rest {
             [flag, socket, context, serial, participants @ ..] if flag == "--readiness" => {
                 for fd in [socket, context, serial] {
@@ -123,17 +146,29 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
         }
         let policy = inherited_policy_stream(policy)?;
         if let Some((socket, context, serial)) = readiness {
+            let endpoint = inherited_policy_stream(socket)?;
+            let context = fs::File::from(inherited_binder_fd(context)?);
+            let serial = fs::File::from(inherited_binder_fd(serial)?);
             // SAFETY: the supervisor creates private copies, retains their
             // lengths and gives every worker read-only views before guest entry.
             unsafe {
-                aether::linux::supervise_binder_readiness_fixture(
-                    policy,
-                    admitted,
-                    inherited_policy_stream(socket)?,
-                    fs::File::from(inherited_binder_fd(context)?),
-                    fs::File::from(inherited_binder_fd(serial)?),
-                )?;
+                if let Some((root, peers, userdata)) = properties {
+                    aether::linux::supervise_session_properties_fixture(
+                        policy,
+                        admitted,
+                        (endpoint, context, serial),
+                        root,
+                        userdata,
+                        peers,
+                    )?;
+                } else {
+                    aether::linux::supervise_binder_readiness_fixture(
+                        policy, admitted, endpoint, context, serial,
+                    )?;
+                }
             }
+        } else if properties.is_some() {
+            return Err("o perfil exige a área serial de propriedades da sessão".into());
         } else {
             aether::linux::supervise_binder_context_fixture(policy, admitted)?;
         }
@@ -167,8 +202,29 @@ fn inherited_policy_stream(
 fn publish_binder_session_snapshot(
     directory: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    bionic_resources::publish_snapshot_except(directory, &[READY_AREA, SERIAL_AREA])?;
-    for path in [READY_AREA, SERIAL_AREA] {
+    let mutable = fs::read_to_string(directory.join("mutable-properties.txt"));
+    let mutable = match mutable {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let paths: Vec<_> = [READY_AREA, SERIAL_AREA]
+        .into_iter()
+        .chain(mutable.lines())
+        .collect();
+    bionic_resources::publish_snapshot_except(directory, &paths)?;
+    for path in paths {
+        if !path
+            .strip_prefix("/dev/__properties__/")
+            .is_some_and(|name| {
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_:-,".contains(&b))
+            })
+        {
+            return Err("contexto de propriedades da sessão inválido".into());
+        }
         aether::linux::publish_readonly_file_with_owner(
             path.as_bytes(),
             fs::File::open(directory.join(path.trim_start_matches('/')))?,
@@ -493,6 +549,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         ART_ENV
     };
+    let property_argv;
     let (entry, path, argv, env) = match profile {
         "namespace" if args.is_empty() => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
@@ -519,6 +576,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             {
                 let fd = fd.into_string().map_err(|_| "descritor Binder inválido")?;
                 publish_binder_session_snapshot(&snapshot)?;
+                if let Some(fd) = std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD") {
+                    let fd = fd
+                        .into_string()
+                        .map_err(|_| "descritor de propriedades inválido")?;
+                    aether::linux::attach_session_property_client_fixture(
+                        inherited_policy_stream(&fd)?,
+                    )?;
+                }
                 aether::linux::admit_binder_remote_fixture(
                     inherited_policy_stream(&fd)?,
                     if server_bootstrap_probe {
@@ -643,6 +708,38 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let guest = SERVER_JAR.as_bytes();
                     aether::linux::publish_readonly_file(guest, fs::File::open(services)?)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
+                    if server_bootstrap_probe
+                        && std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD").is_some()
+                    {
+                        let stats_fs = bionic_resources::filesystem(
+                            &snapshot,
+                            "/apex/com.android.os.statsd/lib64/libstatssocket.so",
+                        )?;
+                        for row in include_str!("activity-system-server-native.lock").lines() {
+                            let columns: Vec<_> = row.split_ascii_whitespace().collect();
+                            let [digest, guest, start, end] = columns.as_slice() else {
+                                return Err("manifesto nativo do SystemServer inválido".into());
+                            };
+                            let name = guest
+                                .strip_prefix("/apex/com.android.os.statsd/lib64/")
+                                .ok_or("biblioteca fora do namespace StatsD")?;
+                            let host = staged.join(name);
+                            if sha256(&fs::read(&host)?) != *digest {
+                                return Err(format!(
+                                    "biblioteca StatsD fora da referência: {name}"
+                                )
+                                .into());
+                            }
+                            let relro =
+                                u64::from_str_radix(start, 16)?..u64::from_str_radix(end, 16)?;
+                            aether::linux::publish_readonly_file(
+                                guest.as_bytes(),
+                                fs::File::open(host)?,
+                            )?;
+                            aether::linux::publish_filesystem(guest.as_bytes(), stats_fs)?;
+                            aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+                        }
+                    }
                 }
                 if queue_probe || dispatch_probe || activity_thread_probe || server_bootstrap_probe
                 {
@@ -1089,6 +1186,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     "android.app.ActivityThread",
                 ][..],
                 &activity_env[..],
+            )
+        }
+        "session-properties" if args.len() == 2 => {
+            let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
+                .ok_or("snapshot de propriedades ausente")?;
+            publish_binder_session_snapshot(&std::path::PathBuf::from(snapshot))?;
+            if args[0] != "-" {
+                aether::linux::attach_session_property_client_fixture(inherited_policy_stream(
+                    &args[0],
+                )?)?;
+            }
+            let entry = "/data/local/tmp/aether-diff/session-properties-probe";
+            property_argv = [entry, args[1].as_str()];
+            (
+                entry,
+                artifacts.join("aet-030/session-properties-probe"),
+                &property_argv[..],
+                &[][..],
             )
         }
         "binder-provider" if args.len() == 1 => {

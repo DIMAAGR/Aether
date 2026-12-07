@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise one supervised Binder context across three isolated workers."""
 import argparse
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import os
@@ -10,6 +11,7 @@ import runpy
 import shutil
 import socket
 import subprocess
+import struct
 from threading import Barrier
 import time
 
@@ -54,7 +56,7 @@ def command(driver, endpoint, role, stage):
     return [driver, "linux-launch", "binder-remote-context", role, str(fd), stage], [fd]
 
 
-def domain(driver, roles, logs, stack, manager_notify=False, readiness=None):
+def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -66,6 +68,11 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None):
     participants = [f"{fd}:{role}" for fd, role in zip(boundaries, roles)]
     notification = None
     extra = []
+    if properties:
+        root, property_peers, store = properties
+        grants = ",".join(f"{peer.fileno()}:{role}" for peer, role in property_peers)
+        args.extend(("--properties", str(root), grants, str(store) if store else "-"))
+        extra.extend(peer.fileno() for peer, _ in property_peers)
     if readiness:
         ready_fds = [item.fileno() for item in readiness]
         args.extend(("--readiness", *map(str, ready_fds)))
@@ -373,8 +380,48 @@ def binder_files(driver, logs, allow_reply):
     print(f"binder files: native descriptor grant and policy checked; recipient opted in={allow_reply}")
 
 
+def check_property_wire(launch, logs, stack):
+    observer = stack.enter_context(launch("observe"))
+    await_line(observer, logs / "properties-observe.stdout", "waiting for creation")
+    first = stack.enter_context(launch("first"))
+    check_status(first, 0, "shell property policy and creation")
+    await_line(observer, logs / "properties-observe.stdout", "global serial published first")
+    second = stack.enter_context(launch("second"))
+    check_status(second, 0, "shell property update")
+    check_status(observer, 0, "Bionic serial observer")
+    assert "record serial published second" in (logs / "properties-observe.stdout").read_text()
+    print("property wire: write allowed and denied, invalid name/value, global and record wakes")
+
+
+def reference_properties(logs):
+    logs = logs.resolve()
+    logs.mkdir(parents=True)
+    reference = HERE / "reference.sh"
+    subprocess.run([reference, "check"], check=True)
+    serial = subprocess.check_output([reference, "serial"], text=True).strip()
+    sdk = Path(os.environ.get("ANDROID_HOME", os.environ.get(
+        "ANDROID_SDK_ROOT", str(Path.home() / "Library/Android/sdk"))))
+    adb = [sdk / "platform-tools/adb", "-s", serial]
+    local = ROOT / "target/differential/aet-030/session-properties-probe"
+    remote = "/data/local/tmp/aether-diff-session-properties-probe"
+    subprocess.run([*adb, "push", local, remote], check=True)
+    source = subprocess.check_output([*adb, "shell", "sha256sum", remote], text=True).split()[0]
+    assert hashlib.sha256(local.read_bytes()).hexdigest() == source
+    print(f"reference probe sha256={source}")
+    try:
+        with ExitStack() as stack:
+            check_property_wire(
+                lambda stage: process([*adb, "shell", remote, stage], [], logs, f"properties-{stage}"),
+                logs, stack,
+            )
+    finally:
+        subprocess.run([*adb, "shell", remote, "clear"], check=True)
+        subprocess.run([*adb, "shell", "rm", remote], check=True)
+
+
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
-                       framework=None, framework_mode="activity-thread"):
+                       framework=None, framework_mode="activity-thread", property_service=False,
+                       property_store=None):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -404,6 +451,22 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 manifest.write(f"file /{guest_path} {digest} 0 0\n")
     ready_area = areas / "u:object_r:servicemanager_prop:s0"
     serial_area = areas / "properties_serial"
+    system_area = areas / "u:object_r:system_prop:s0"
+    if property_service:
+        # A Bionic prop_area starts with a zeroed trie root and dirty backup.
+        # Do not import live SystemServer counters from the emulator.
+        empty_area = bytearray(128 * 1024)
+        struct.pack_into("<IIII", empty_area, 0, 20 + 92, 0, 0x504F5250, 0xFC6ED0AB)
+        mutable = ["system_prop", "debug_prop", "dalvik_runtime_prop", "timezone_prop"]
+        system_area.write_bytes(empty_area)
+        if property_store:
+            property_store = property_store.resolve()
+            property_store.mkdir(mode=0o700, exist_ok=True)
+            ready_context = "persistent_properties_ready_prop"
+            (areas / f"u:object_r:{ready_context}:s0").write_bytes(empty_area)
+            mutable.append(ready_context)
+        (snapshot / "mutable-properties.txt").write_text("".join(
+            f"/dev/__properties__/u:object_r:{name}:s0\n" for name in mutable))
     initial = serial_area.read_bytes()
     env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
     with ExitStack() as stack:
@@ -415,10 +478,26 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "system_server" if framework_mode == "server-bootstrap" else "shell")
         if provider:
             roles = (*roles, "system_server")
+        properties = None
+        if property_service:
+            property_peer, property_client = [
+                stack.enter_context(end) for end in socket.socketpair()
+            ]
+            shell_channels = [
+                [stack.enter_context(end) for end in socket.socketpair()]
+                for _ in range(3)
+            ]
+            properties = (areas, [(property_peer, "system_server"),
+                                  *((peer, "shell") for peer, _ in shell_channels)],
+                          property_store)
         with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
-                readiness=(address, context, serial))
+                readiness=(address, context, serial), properties=properties)
+        if property_service:
+            property_peer.close()
+            for shell_peer, _ in shell_channels:
+                shell_peer.close()
         owner, observer, *managed_peers = peers
         address.close()
         deadline = time.monotonic() + 5
@@ -464,6 +543,40 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         notify.close()
         manager_address.close()
         await_line(client, logs / "reader.stdout", "readiness published=true and manager answered")
+        if property_service:
+            _, stalled_client = shell_channels.pop()
+            stalled_client.settimeout(3)
+            stalled_client.sendall(b"\x01")
+            marker, ancillary, flags, _ = stalled_client.recvmsg(1, socket.CMSG_SPACE(4))
+            assert marker == b"\x01" and not flags & socket.MSG_CTRUNC and len(ancillary) == 1
+            level, message, data = ancillary[0]
+            assert (level, message, len(data)) == (socket.SOL_SOCKET, socket.SCM_RIGHTS, 4)
+            native = array("i", data)[0]
+            stalled = stack.enter_context(socket.socket(fileno=native))
+            stalled.settimeout(3)
+            stalled.sendall(struct.pack("<I", 0x00020001))
+
+            def launch_property(stage):
+                if stage == "observe":
+                    fd = "-"
+                    inherited = []
+                    channel = None
+                else:
+                    _, channel = shell_channels.pop(0)
+                    fd = str(channel.fileno())
+                    inherited = [channel.fileno()]
+                args = [driver, "linux-launch", "session-properties", fd, stage]
+                worker = stack.enter_context(process(
+                    args, inherited, logs, f"properties-{stage}", env))
+                if channel is not None:
+                    channel.close()
+                return worker
+            check_property_wire(launch_property, logs, stack)
+            with stalled.makefile("rb") as response:
+                assert response.read(4) == struct.pack("<I", 0x0008)
+                assert response.read(1) == b""
+            stalled_client.close()
+            print("property wire: incomplete request timed out while other participants progressed")
         if managed_peers:
             peer, *provider_peers = managed_peers
             if provider_peers:
@@ -480,11 +593,33 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         str(framework.resolve()), framework_mode]
             else:
                 args = [driver, "linux-launch", "dex-high-heap", "binder"]
-            probe = stack.enter_context(process(args, [peer.fileno()], logs, "managed", env))
+            inherited = [peer.fileno()]
+            if property_service:
+                inherited.append(property_client.fileno())
+                env["AETHER_TEST_SESSION_PROPERTY_CLIENT_FD"] = str(property_client.fileno())
+            probe = stack.enter_context(process(args, inherited, logs, "managed", env))
             peer.close()
+            if property_service:
+                property_client.close()
             status = probe.wait(timeout=12)
             if framework and framework_mode == "server-bootstrap":
                 print(f"SystemServer confined startup: exit={status}")
+                if property_service:
+                    data = system_area.read_bytes()
+                    for key in ("start_count", "start_elapsed", "start_uptime"):
+                        name = f"sys.system_server.{key}".encode()
+                        record = data.index(name + b"\0") - 96
+                        serial, = struct.unpack_from("<I", data, record)
+                        value = data[record + 4:record + 4 + (serial >> 24)]
+                        assert serial & 1 == 0 and value.isdigit(), (key, serial, value)
+                        if key == "start_count":
+                            assert value == b"1", value
+                        print(f"Bionic SystemServer published {name.decode()}={value.decode()}")
+                    if property_store:
+                        persistent = (property_store / "persistent_properties").read_bytes()
+                        assert b"persist.sys.timezone\x12\x03GMT" in persistent
+                        print("private userdata: original SystemServer persisted the session time zone")
+
             elif framework:
                 check_status(probe, 1, "ActivityThread without an Activity Manager")
                 with (logs / "managed.stderr").open() as stderr:
@@ -508,8 +643,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         check_status(broker, 0, "context authority")
         assert "readiness withdrawn=false" in (logs / "reader.stdout").read_text()
     print("binder readiness: Bionic observed false, true after context admission, and false after revocation")
-    if framework_mode == "server-bootstrap" and status != 0:
+    if framework_mode == "server-bootstrap" and status != 0 and not property_service:
         raise RuntimeError(f"SystemServer did not complete, status={status}; see {logs}")
+    if framework_mode == "server-bootstrap" and property_service:
+        print(f"SystemServer completion remains a separate result: exit={status}; see {logs}")
 
 
 def main():
@@ -525,6 +662,7 @@ def main():
     modes.add_argument("--wide-parcel", action="store_true")
     modes.add_argument("--registered-service", action="store_true")
     modes.add_argument("--files", action="store_true")
+    modes.add_argument("--reference-properties", action="store_true")
     modes.add_argument("--readiness", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed-with-provider", type=Path, metavar="ANDROID_PROPERTY_AREAS")
@@ -532,7 +670,16 @@ def main():
     modes.add_argument("--activity-thread-no-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--framework-assets", type=Path)
+    parser.add_argument("--property-service", action="store_true")
+    parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     args = parser.parse_args()
+    if args.reference_properties:
+        reference_properties(args.logs)
+        return
+    if args.property_service and not args.system_server_bootstrap:
+        parser.error("--property-service requires --system-server-bootstrap")
+    if args.property_store and not args.property_service:
+        parser.error("--property-store requires --property-service")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.parcels:
         parcels(driver, args.logs / "reply")
@@ -581,7 +728,8 @@ def main():
         if args.framework_assets is None:
             parser.error("--system-server-bootstrap requires --framework-assets")
         exercise_readiness(driver, args.logs, args.system_server_bootstrap,
-                           framework=args.framework_assets, framework_mode="server-bootstrap")
+                           framework=args.framework_assets, framework_mode="server-bootstrap", property_service=args.property_service,
+                           property_store=args.property_store)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

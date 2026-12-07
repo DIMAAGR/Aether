@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     platforms::unix_rights,
-    subsystems::android::properties::{Readiness, serve_readiness},
+    subsystems::android::properties::{Readiness, serve_participant, serve_readiness},
 };
 use std::{
     collections::BTreeMap,
@@ -307,6 +307,7 @@ pub(crate) fn supervise(
     policy: UnixStream,
     participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
     readiness: Option<(UnixStream, Readiness)>,
+    property_participants: Vec<(UnixStream, FixturePrincipal)>,
 ) -> io::Result<()> {
     let (mut property_channel, readiness) = match readiness {
         Some((stream, property)) => {
@@ -321,6 +322,17 @@ pub(crate) fn supervise(
     };
     let authority = Authority::new(policy, readiness)?;
     std::thread::scope(|scope| {
+        let property_workers: Vec<_> = property_participants
+            .into_iter()
+            .map(|(channel, identity)| {
+                let authority = &authority;
+                scope.spawn(move || {
+                    serve_participant(channel, |name, value, durable| {
+                        authority.set_session_property(identity, name, value, durable)
+                    })
+                })
+            })
+            .collect();
         let workers: Vec<_> = participants
             .into_iter()
             .map(|(channel, identity, notification)| {
@@ -333,6 +345,11 @@ pub(crate) fn supervise(
             worker
                 .join()
                 .map_err(|_| io::Error::other("worker Binder interrompido"))??;
+        }
+        for worker in property_workers {
+            worker
+                .join()
+                .map_err(|_| io::Error::other("property service worker interrupted"))??;
         }
         Ok(())
     })

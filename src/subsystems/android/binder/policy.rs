@@ -95,8 +95,16 @@ impl Policy {
         &mut self,
         caller: FixturePrincipal,
     ) -> std::io::Result<bool> {
+        self.set_property(caller, "u:object_r:servicemanager_prop:s0")
+    }
+
+    pub(super) fn set_property(
+        &mut self,
+        caller: FixturePrincipal,
+        target: &str,
+    ) -> std::io::Result<bool> {
         self.query(&format!(
-            "{} u:object_r:servicemanager_prop:s0 property_service set",
+            "{} {target} property_service set",
             caller.context()
         ))
     }
