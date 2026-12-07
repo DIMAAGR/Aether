@@ -109,8 +109,8 @@ Esta trilha técnica partiu das medições da AET-023 e corre em paralelo aos ma
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-095 | [Tornar o trace do runner configurável e medir sem instrumentação](095-trace-configuravel.md) | Concluída. Trace e baseline medidos. | [AET-023](023-dex-interpretado.md) |
-| AET-096 | [Investigar e otimizar `clock_gettime` do convidado](096-clock-gettime.md) | Planejada. Pendências adiadas. `clockid` inválido corrigido. | [AET-019](019-syscall-direta.md), [AET-095](095-trace-configuravel.md) |
-| AET-097 | [Medir o throughput sustentado do ART interpretado](097-throughput-art.md) | Planejada. Pendências adiadas. Fases separadas no Aether. | [AET-023](023-dex-interpretado.md), [AET-095](095-trace-configuravel.md) |
+| AET-096 | [Investigar e otimizar `clock_gettime` do convidado](096-clock-gettime.md) | Adiada. `clockid` inválido corrigido. | [AET-019](019-syscall-direta.md), [AET-095](095-trace-configuravel.md) |
+| AET-097 | [Medir o throughput sustentado do ART interpretado](097-throughput-art.md) | Adiada. Fases separadas no Aether. | [AET-023](023-dex-interpretado.md), [AET-095](095-trace-configuravel.md) |
 | AET-098 | [Especializar a ponte de syscalls](098-ponte-de-syscalls.md) | Condicional | [AET-095](095-trace-configuravel.md), [AET-097](097-throughput-art.md) |
 | AET-099 | [Otimizar a inicialização do runner](099-inicializacao-runner.md) | Condicional | [AET-095](095-trace-configuravel.md), [AET-097](097-throughput-art.md) |
 | AET-100 | [Avaliar um cache da preparação dos ELF](100-cache-preparacao-elf.md) | Condicional | [AET-099](099-inicializacao-runner.md) |

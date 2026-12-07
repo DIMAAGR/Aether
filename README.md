@@ -386,7 +386,7 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 117 | 52 | 1 | 1 | 27 | 34 | 0 | 3 |
+| 117 | 52 | 1 | 1 | 25 | 34 | 0 | 5 |
 
 Overall `█████████░░░░░░░░░░░` 44% (52/117)
 
@@ -557,8 +557,8 @@ The Projects link opens the owner’s Projects list until the public board is pr
 | [AET-088](tasks/088-bench-ciclo-dev.md) | Measure the development cycle against Android Emulator | Conditional |
 | [AET-090](tasks/090-otimizacao-tls.md) | Optimize the guest TLS hot path | Completed |
 | [AET-095](tasks/095-trace-configuravel.md) | Make runner tracing configurable and measure its cost | Completed |
-| [AET-096](tasks/096-clock-gettime.md) | Measure and improve guest clock_gettime | Planned |
-| [AET-097](tasks/097-throughput-art.md) | Measure sustained interpreted ART throughput | Planned |
+| [AET-096](tasks/096-clock-gettime.md) | Measure and improve guest clock_gettime | Deferred |
+| [AET-097](tasks/097-throughput-art.md) | Measure sustained interpreted ART throughput | Deferred |
 | [AET-098](tasks/098-ponte-de-syscalls.md) | Specialize the syscall bridge if measurements justify it | Conditional |
 | [AET-099](tasks/099-inicializacao-runner.md) | Optimize runner initialization if measurements justify it | Conditional |
 | [AET-100](tasks/100-cache-preparacao-elf.md) | Evaluate caching ELF preparation | Conditional |

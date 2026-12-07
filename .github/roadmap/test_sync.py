@@ -20,7 +20,8 @@ class CatalogueTests(unittest.TestCase):
             self.assertIn(f"[{key}]({task['path']})", rendered)
             self.assertTrue(task["criteria"]["text"] or task["criteria"]["summary"])
         self.assertEqual(tasks["AET-057"]["status"], "Deferred")
-        self.assertEqual(tasks["AET-096"]["status"], "In progress")
+        self.assertEqual(tasks["AET-096"]["status"], "Deferred")
+        self.assertEqual(tasks["AET-097"]["status"], "Deferred")
         self.assertEqual(tasks["AET-095"]["status"], "Completed")
 
 
