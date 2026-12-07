@@ -622,7 +622,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 
 The Activity Probe runs on the Android 15 reference and records Application setup, resources, Intent delivery and the callback sequence through destruction. Aether-side framework and Binder work is in progress. [Activity Probe](tasks/027-fixture-activity.md) · [Framework contract inventory](tasks/028-inventario-framework.md)
 
-The Activity Probe trace identifies the Binder transactions used during launch and teardown. Service lookup and ping pass on the Android reference. The same Binder Probe loads in Aether and then times out without a service response. The Hello, Counter, Input and Layout APKs also passed the initial Android UI checks. Their Aether runtime coverage remains open. [Binder evidence](tasks/evidencias/028-029-framework.tsv) · [Visual Probe results](tasks/069-fixture-visual-probe.md)
+The Activity Probe trace identifies the Binder transactions used during launch and teardown. The Binder Probe opens the driver, finds the service and receives a ping reply on the Android reference. In Aether, Bionic rejects the ownership of the exported property metadata, and libbinder waits for `servicemanager.ready` before opening the driver. The Hello, Counter, Input and Layout APKs passed the initial Android UI checks. Their Aether runtime coverage remains open. [Binder diagnosis](tasks/029-binder-transacao.md#localização-do-timeout) · [Visual Probe results](tasks/069-fixture-visual-probe.md)
 
 After M06, Android Native Compatibility & Stabilization validates native Java/Kotlin apps and concurrent sessions before Flutter integration starts. [Acceptance criteria](tasks/118-android-native-stabilization.md)
 

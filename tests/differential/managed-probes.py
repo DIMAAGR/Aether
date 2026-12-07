@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare managed resolution and JNI contracts on the same DEX bytes."""
+"""Compare managed resolution, JNI and Binder on the same artifacts."""
 
 import argparse
 import hashlib
@@ -26,6 +26,8 @@ NATIVE = {
 }
 RESOLUTION_SHA256 = "d2408e5a012203da66a3a1d7ad7746332f8e53a228fa2641c19ea1750b628bd4"
 JNI_SHA256 = "fc32833e9c05e81cb9368e7ad4585c4a47a6938a90056f1a990b9ca2c9efa2d3"
+BINDER_DEX_SHA256 = "d80e3fa99a6cce70d9908b569d5c59092a7af8e7c186252d325505c8435f5331"
+BINDER_ELF_SHA256 = "28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0"
 
 
 def build(probe):
@@ -95,17 +97,41 @@ def verify(run, environment, case):
     print(f"{environment} {case} status={status}: matched", flush=True)
 
 
+def run_host(driver, args, logs, case, extra):
+    trace = [] if args.trace_aether else ["--no-trace"]
+    return capture([driver, "linux-launch", "dex-high-heap", *trace, args.probe, *extra],
+                   logs, f"aether-{case}", timeout=args.host_timeout)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", choices=("resolution", *NATIVE))
     parser.add_argument("--logs", type=Path, required=True)
     parser.add_argument("--trace-aether", action="store_true")
+    parser.add_argument("--trace-android", action="store_true",
+                        help="record Binder setup and transactions with reference strace")
     parser.add_argument("--host-timeout", type=int, default=70)
+    parser.add_argument("--host-only", action="store_true",
+                        help="replay the staged Binder artifacts without using ADB")
     args = parser.parse_args()
     if args.host_timeout < 1:
         parser.error("--host-timeout must be positive")
+    if args.host_only and args.probe != "binder":
+        parser.error("--host-only requires the binder probe")
+    if args.trace_android and (args.host_only or args.probe != "binder"):
+        parser.error("--trace-android requires a Binder comparison with the reference")
     logs = args.logs.resolve()
     logs.mkdir(parents=True, exist_ok=False)
+    if args.host_only:
+        fixture = OUT / "binder"
+        dex = fixture / "classes.dex"
+        library = fixture / "files" / GUEST.lstrip("/") / NATIVE["binder"][1]
+        for path, expected in ((dex, BINDER_DEX_SHA256), (library, BINDER_ELF_SHA256)):
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                parser.error(f"missing or changed staged Binder artifact: {path}")
+            print(f"{expected} {path.name}", flush=True)
+        verify(run_host(ART["driver"](), args, logs, "binder", []), "aether", "binder")
+        return
     fixture = build(args.probe)
     cases = ("linkage", "missing-class") if args.probe == "resolution" else (args.probe,)
     dex = f"{GUEST}/" + {"resolution": "m03-resolution.dex", "jni": "m04-jni.dex", "binder": "m05-binder.dex"}[args.probe]
@@ -135,6 +161,8 @@ def main():
     if args.probe == "resolution":
         assert hashlib.sha256((fixture / "classes.dex").read_bytes()).hexdigest() == RESOLUTION_SHA256
     else:
+        if args.probe == "binder":
+            assert hashlib.sha256((fixture / "classes.dex").read_bytes()).hexdigest() == BINDER_DEX_SHA256
         subprocess.run([HERE / "runner/build.sh"], check=True)
         helper = f"{GUEST}/managed-ref"
         device.push(HERE / "runner/build/aether-ref", helper)
@@ -142,8 +170,7 @@ def main():
         native = f"{GUEST}/{library}"
         source = fixture / library
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        expected = JNI_SHA256 if args.probe == "jni" else (
-            "28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0")
+        expected = JNI_SHA256 if args.probe == "jni" else BINDER_ELF_SHA256
         assert digest == expected
         stats = device.shell(f"{helper} fs-info {native}").strip()
         assert re.fullmatch(r"[a-f0-9]{240}", stats), "invalid Android statfs"
@@ -169,6 +196,9 @@ def main():
     class_name = "ResolutionProbe" if args.probe == "resolution" else NATIVE[args.probe][0]
     command = [f"{variant}/bin/dalvikvm64", "-Xgc:SS", *ART["COMMON"],
                f"-Xbootclasspath:{boot}", *ART["HEAP"], "-Xuse-stderr-logger", "-cp", dex, class_name]
+    if args.trace_android:
+        command = ["strace", "-f", "-yy", "-ttt", "-e",
+                   "trace=openat,faccessat,fstat,close,mmap,ioctl,futex,clone,prctl", *command]
     driver = ART["driver"]()
     for case in cases:
         extra = [case] if args.probe == "resolution" else []
@@ -178,10 +208,7 @@ def main():
                            f"timeout -k 2 60 {shlex.join(command + extra)}"],
                           logs, f"android-{case}")
         verify(android, "android-ss", case)
-        trace = [] if args.trace_aether else ["--no-trace"]
-        host = capture([driver, "linux-launch", "dex-high-heap", *trace, args.probe, *extra],
-                       logs, f"aether-{case}", timeout=args.host_timeout)
-        verify(host, "aether", case)
+        verify(run_host(driver, args, logs, case, extra), "aether", case)
 
 
 if __name__ == "__main__":

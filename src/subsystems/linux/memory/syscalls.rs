@@ -130,11 +130,17 @@ impl AddressSpace {
             let Some(address) = at.filter(|_| !shared) else {
                 return Err(Pending("mmap RX exige MAP_PRIVATE|MAP_FIXED"));
             };
-            let file = &file.as_ref().expect("objeto de mmap RX").file;
+            let FileMapping { file, name, .. } = file.as_ref().expect("objeto de mmap RX");
             let range = address..address + len;
             // SAFETY: a política autorizou a substituição integral do intervalo.
             let aux =
                 unsafe { publish_fixed_code(file, address, offset as usize, len) }.map_err(host)?;
+            if crate::subsystems::linux::trace_enabled() {
+                eprintln!(
+                    "linux: mmap RX {address:#x}+{len:#x} offset={offset:#x} {}",
+                    String::from_utf8_lossy(name)
+                );
+            }
             crate::subsystems::linux::signals::remove_code(&range);
             self.insert(
                 range.clone(),

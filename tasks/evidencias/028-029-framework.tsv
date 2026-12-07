@@ -7,3 +7,9 @@ Binder Probe passou no Android; espera de 6 s no Aether, com trace bruto	run-202
 Activity Probe final, correlação por ID de transação com AIDL	run-20261207-121257.flNGLkd0	0	target/differential/aet-028/launch-final
 Encerramento do emulador	run-20261207-121304.xIXD6sWv	0	—
 M00 após alterações no inventário APK e preparação do Binder	run-20261207-121304.IIMWKkaG	0	target/differential/correctness.json
+Binder Probe no host, trace RX e amostra da pilha, timeout esperado na investigação	run-20261207-123736.BYDYqvOq	1	target/differential/aet-029/host-symbolized
+Binder Probe no host, correlação de openat, fstat e pilha, timeout de 8 s	run-20261207-123958.jzQVph9e	1	target/differential/aet-029/host-property-stat
+Binder Probe, strace do cliente Android com oráculo aprovado, timeout de 3 s no Aether	run-20261207-124105.zFpzklFj	1	target/differential/aet-029/reference-strace
+Encerramento do emulador após o strace	run-20261207-124138.71k9nyZH	0	—
+Controle Darwin AF_UNIX, PID dos peers, dois processos, descritor e EOF	run-20261207-124204.zdAmCkRZ	0	target/differential/aet-029/unix-peers.py
+M00 após instrumentação do diagnóstico, 135 casos Rust e 30 testes da receita ART	run-20261207-124351.byMPNsMh	0	target/differential/correctness.json

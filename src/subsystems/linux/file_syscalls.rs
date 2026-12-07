@@ -39,10 +39,19 @@ fn with_path(
 pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        match procfs::Node::at(name) {
+        let result = match procfs::Node::at(name) {
             Some(node) => files.open_proc(node, args[2] as u32),
             None => files.open(name, args[2] as u32),
+        };
+        drop(files);
+        if super::trace_enabled() {
+            eprintln!(
+                "linux: openat {:?} flags={:#x} {result:?}",
+                String::from_utf8_lossy(name),
+                args[2]
+            );
         }
+        result
     })
 }
 
@@ -75,7 +84,7 @@ pub(super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
     let file = files.resolve(fd);
     drop(files);
     let Some(file) = file else { return Ok(-EBADF) };
-    write_stat(&file, address)
+    write_stat(&file, address, Some(fd))
 }
 
 pub(super) fn fstatfs(fd: i32, address: usize) -> Result<i64, Pending> {
@@ -130,7 +139,7 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
         let file = files.by_path(name);
         drop(files);
         let Some(file) = file else { return Ok(-2) };
-        write_stat(&file, args[2] as usize)
+        write_stat(&file, args[2] as usize, None)
     })
 }
 
@@ -165,7 +174,7 @@ pub(super) fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
     })
 }
 
-fn write_stat(file: &std::fs::File, address: usize) -> Result<i64, Pending> {
+fn write_stat(file: &std::fs::File, address: usize, fd: Option<i32>) -> Result<i64, Pending> {
     use std::os::unix::fs::MetadataExt;
     let stat = file
         .metadata()
@@ -204,7 +213,11 @@ fn write_stat(file: &std::fs::File, address: usize) -> Result<i64, Pending> {
     ] {
         result[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
-    write_stat_bytes(&result, address)
+    let written = write_stat_bytes(&result, address)?;
+    if let Some(fd) = fd.filter(|_| super::trace_enabled() && written == 0) {
+        eprintln!("linux: fstat fd={fd} uid={} gid={}", stat.uid(), stat.gid());
+    }
+    Ok(written)
 }
 
 fn write_stat_bytes(result: &[u8; 128], address: usize) -> Result<i64, Pending> {
