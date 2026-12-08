@@ -27,6 +27,7 @@ pub(super) struct FileResource {
     pub(super) file: Arc<File>,
     pub(super) owner: Option<(u32, u32)>,
     transferable: bool,
+    pub(super) observed_inode: Option<(u64, u64)>,
 }
 
 enum Content {
@@ -36,6 +37,7 @@ enum Content {
     ),
     Epoll(Arc<super::epoll::Epoll>),
     Timer(Arc<super::timerfd::Timer>),
+    Observer(Arc<super::inotify::Observer>),
     UnconnectedUnix(Arc<()>),
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
@@ -51,6 +53,7 @@ enum Content {
 pub(super) enum PollDescriptor {
     EventCounter(Arc<super::eventfd::Counter>),
     Timer(Arc<super::timerfd::Timer>),
+    Observer(Arc<super::inotify::Observer>),
     UnixStream(Arc<Endpoint>),
     UnixListener(Arc<Listener>),
     Pipe(Arc<OwnedFd>),
@@ -60,6 +63,7 @@ impl AsFd for PollDescriptor {
     fn as_fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::EventCounter(counter) => counter.as_fd(),
+            Self::Observer(observer) => observer.as_fd(),
             Self::Timer(timer) => timer.as_fd(),
             Self::UnixStream(stream) => stream.as_fd(),
             Self::UnixListener(listener) => listener.as_fd(),
@@ -138,6 +142,7 @@ impl Descriptors {
                     content: Content::File(FileResource {
                         file: Arc::new(stream.file),
                         owner: None,
+                        observed_inode: None,
                         transferable: false,
                     }),
                     name: format!("/dev/fd/{fd}").into_bytes(),
@@ -264,6 +269,47 @@ impl Descriptors {
             .expect("checked descriptor")
             .content = Content::UnixStream(Arc::new(connection));
         0
+    }
+
+    pub(super) fn publish_observer(
+        &mut self,
+        observer: super::inotify::Observer,
+        flags: u32,
+    ) -> Option<i32> {
+        let fd = self.next_fd()?;
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: Content::Observer(Arc::new(observer)),
+                name: b"anon_inode:inotify".to_vec(),
+                offset: 0,
+                cloexec: flags & super::inotify::CLOEXEC != 0,
+                status_flags: flags & super::inotify::NONBLOCK,
+            },
+        );
+        Some(fd)
+    }
+
+    pub(super) fn observer(&self, fd: i32) -> Result<Arc<super::inotify::Observer>, i64> {
+        match &self.opened.get(&fd).ok_or(-EBADF)?.content {
+            Content::Observer(observer) => Ok(Arc::clone(observer)),
+            _ => Err(-22),
+        }
+    }
+
+    fn notify_file(&self, fd: &Descriptor, mask: u32) {
+        if fd.status_flags & O_PATH != 0 {
+            return;
+        }
+        if let Content::File(resource) = &fd.content
+            && let Some(key) = resource.observed_inode
+        {
+            for instance in self.opened.values() {
+                if let Content::Observer(observer) = &instance.content {
+                    observer.notify(key, mask);
+                }
+            }
+        }
     }
 
     pub(super) fn publish_timer(
@@ -497,6 +543,7 @@ impl Descriptors {
                 },
             },
         );
+        self.notify_file(&self.opened[&number], super::inotify::OPEN);
         Ok(i64::from(number))
     }
 
@@ -604,6 +651,7 @@ impl Descriptors {
                     content: Content::File(FileResource {
                         file: Arc::new(file),
                         owner: None,
+                        observed_inode: None,
                         transferable: true,
                     }),
                     name: format!("fd:[{fd}]").into_bytes(),
@@ -656,6 +704,7 @@ impl Descriptors {
             Content::Binder(_, Some(counter)) => {
                 Ok(Some(PollDescriptor::EventCounter(Arc::clone(counter))))
             }
+            Content::Observer(observer) => Ok(Some(PollDescriptor::Observer(Arc::clone(observer)))),
             Content::Timer(timer) => Ok(Some(PollDescriptor::Timer(Arc::clone(timer)))),
             Content::EventCounter(counter) => {
                 Ok(Some(PollDescriptor::EventCounter(Arc::clone(counter))))
@@ -677,6 +726,7 @@ impl Descriptors {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
             Content::UnconnectedUnix(_)
+            | Content::Observer(..)
             | Content::Timer(..)
             | Content::Epoll(..)
             | Content::EventCounter(..)
@@ -714,6 +764,7 @@ impl Descriptors {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
             Content::UnconnectedUnix(_)
+            | Content::Observer(..)
             | Content::Timer(..)
             | Content::Epoll(..)
             | Content::EventCounter(..)
@@ -769,10 +820,16 @@ impl Descriptors {
         }
     }
 
-    pub(super) fn set_status_flags(&self, fd: i32, flags: u64) -> Result<i64, super::Pending> {
-        let Some(entry) = self.opened.get(&fd) else {
+    pub(super) fn set_status_flags(&mut self, fd: i32, flags: u64) -> Result<i64, super::Pending> {
+        let Some(entry) = self.opened.get_mut(&fd) else {
             return Ok(-EBADF);
         };
+        if matches!(entry.content, Content::Observer(..))
+            && flags & !(3 | u64::from(super::inotify::NONBLOCK)) == 0
+        {
+            entry.status_flags = flags as u32 & super::inotify::NONBLOCK;
+            return Ok(0);
+        }
         if matches!(entry.content, Content::UnixStream(..)) && flags & !3 == 0o4000 {
             // The adopted socket is already nonblocking. Keep its host flags pinned.
             return Ok(0);
@@ -793,6 +850,7 @@ impl Descriptors {
             }
         }
         let descriptor = self.opened.remove(&number)?;
+        self.notify_file(&descriptor, super::inotify::CLOSE_NOWRITE);
         if matches!(descriptor.content, Content::Epoll(..)) {
             self.epoll_count -= 1;
         }
@@ -817,6 +875,7 @@ impl Descriptors {
             return Ok(Err(-EBADF));
         };
         let size = match &entry.content {
+            Content::Observer(observer) => return Ok(Ok(observer.available())),
             Content::Proc(..) => 0,
             Content::UnconnectedUnix(_)
             | Content::Timer(..)
@@ -882,6 +941,7 @@ impl Descriptors {
         }
         let end = match &entry.content {
             Content::UnconnectedUnix(_)
+            | Content::Observer(..)
             | Content::Timer(..)
             | Content::Epoll(..)
             | Content::EventCounter(..) => {
@@ -966,7 +1026,10 @@ impl Descriptors {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .read_at(at, bytes),
-            Content::Binder(..) | Content::Epoll(..) | Content::Timer(..) => {
+            Content::Binder(..)
+            | Content::Epoll(..)
+            | Content::Observer(..)
+            | Content::Timer(..) => {
                 return Err(super::Pending("read em Binder ou epoll fora do perfil"));
             }
             Content::Entropy if offset.is_some() => {

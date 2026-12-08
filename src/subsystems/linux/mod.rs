@@ -17,6 +17,7 @@ mod errno;
 mod eventfd;
 mod fd_events;
 mod file_syscalls;
+mod inotify;
 mod memory;
 mod procfs;
 mod runtime;
@@ -289,6 +290,17 @@ pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Resul
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .publish(path, file, None)
+}
+
+/// Grants a read-only regular file whose guest opens and closes are exclusively
+/// mediated by this worker. The supervisor must keep it private to the session.
+/// External host access and cross-worker opens are outside this grant.
+#[doc(hidden)]
+pub fn publish_private_observed_file(path: &[u8], file: std::fs::File) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_observed(path, file)
 }
 
 /// Transfers an already connected and authorized Unix stream to the guest worker.

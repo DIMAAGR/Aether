@@ -55,9 +55,32 @@ impl Descriptors {
             FileResource {
                 file: Arc::new(file),
                 owner,
+                observed_inode: None,
                 transferable: false,
             },
         );
+        Ok(())
+    }
+
+    pub(in crate::subsystems::linux) fn publish_observed(
+        &mut self,
+        path: &[u8],
+        file: File,
+    ) -> std::io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let stat = file.metadata()?;
+        if !stat.is_file()
+            || stat.nlink() != 1
+            || stat.mode() & 0o077 != 0
+            || !crate::platforms::unix_rights::read_only_regular(&file)?
+        {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        self.publish(path, file, None)?;
+        self.exports
+            .get_mut(path)
+            .expect("exported under chosen path")
+            .observed_inode = Some((stat.dev(), stat.ino()));
         Ok(())
     }
 

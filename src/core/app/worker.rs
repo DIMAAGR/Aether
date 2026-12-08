@@ -199,6 +199,7 @@ unsafe fn probe_impl(
             | "30ec7f07bd46f5bcae3c1e9af9a0748a8f274d55f35902cfb74b17bcb8dc9b11" // Unix Stream Probe
             | "f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576" // Session properties probe
             | "137850fd732f5f6603f646791cb9b4ddb82e8a1edb6fcff67b218824e5be7038" // Nanosleep Probe
+            | "cf64ed565c24580d0cedb460c5f69a92f9cd12ee01209a51bab2995ac6371051" // FileObserver Probe
             | "934a7805358a4b683ab33558b9692460abf7962e5b62d1121a439779ef9c3241" // HWUI MemoryPolicy probe
             | "f4a15f80458a36fd675176bc687f8f49159ab8b95ac799a7a1be6aeef84d3c20" // Thread scheduling probe
             | SERVICE_MANAGER // Binder Service Manager bootstrap control

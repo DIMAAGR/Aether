@@ -7,6 +7,7 @@ from contextlib import ExitStack, contextmanager
 import os
 import hashlib
 from pathlib import Path
+import re
 import runpy
 import shutil
 import socket
@@ -816,16 +817,19 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         "MemtrackProxyService took to complete",
                         "Unable to load Power.Stats.HAL. Setting rail availability to false",
                         "IntentFirewall: Read new rules",
-                        "linux: syscall pendente nr=26 args=[80000,",
+                        "inotify_add_watch: máscara fora do contrato de arquivos concedidos",
                     }
+                    watch_mask_verified = False
                     with (logs / "managed.stderr").open() as stderr:
                         for line in stderr:
+                            if re.search(r"syscall pendente nr=27 args=\[[0-9a-f]+, [0-9a-f]+, 3c8,", line):
+                                watch_mask_verified = True
                             if "Driver returned error (BAD_VALUE)" in line:
                                 raise RuntimeError("unexpected Binder BAD_VALUE")
                             markers.difference_update([m for m in markers if m in line])
-                    if markers:
-                        raise RuntimeError(f"unexpected bootstrap stop, missing {markers}")
-                    print("FileObserver requested inotify_init1(IN_CLOEXEC); Activity Manager is not ready")
+                    if markers or not watch_mask_verified:
+                        raise RuntimeError(f"unexpected watch mask or bootstrap stop, missing {markers}")
+                    print("FileObserver requested a named directory watch (mask 0x3c8); Activity Manager is not ready")
                 if native_system_server:
                     with (logs / "managed.stderr").open() as stderr:
                         native_result = next((line for line in stderr

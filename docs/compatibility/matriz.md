@@ -107,6 +107,7 @@ ENV · O `doctor` classifica estrutura ZIP/manifesto, cabeçalho DEX e layout AR
 | Contrato | Classe | Evidência e alcance |
 | --- | --- | --- |
 | Espera por descritores na thread do Looper | NATIVE | Darwin fornece pipe, poll e kqueue. A tradução de eventos epoll pertence a Linux. [Looper](../../src/subsystems/linux/epoll.rs) |
+| Observador de arquivo regular privado | HYBRID | Filas do convidado alimentadas pelas operações mediadas de abrir e fechar, com prontidão por pipe Darwin. IN_IGNORED, FIONREAD, poll e epoll comparados no mesmo ELF. Eventos de diretório com nome seguem abertos. [Diferencial](../../tasks/030-inicializacao-sessao.md#primeiros-contratos-de-inotify) |
 | Regras de IntentFirewall e consumo de FileObserver | UPSTREAM | Classes e JNI do perfil Android. O construtor chegou à inicialização do observador. A recarga e as decisões de permitir e negar ainda precisam ser executadas na sessão. |
 | Consulta Binder local, identidade e descoberta de serviços | HYBRID | Service Manager e libbinder upstream, mediação em Rust, transporte e processos do host. A fixture provou a recuperação de referência e duas transações concorrentes. |
 | Memória global e geometria ext4 de /data/system | STATIC_FIXTURE | Bytes de /proc/meminfo e de statfs coletados no Android. O perfil de diagnóstico projeta o volume somente leitura. |

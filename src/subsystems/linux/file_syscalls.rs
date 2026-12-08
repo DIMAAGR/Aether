@@ -2,7 +2,7 @@ use super::{FILES, PAGE_SIZE, Pending, SPACE, descriptors::FileResource, procfs}
 use crate::platforms::memory::copy;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 
-fn with_path(
+pub(super) fn with_path(
     at: usize,
     dir: i32,
     use_path: impl FnOnce(&[u8]) -> Result<i64, Pending>,
@@ -326,6 +326,15 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     if !files.readable(fd as i32) {
         return Ok(-EBADF);
+    }
+    if let Ok(observer) = files.observer(fd as i32) {
+        if positional {
+            return Ok(-29);
+        }
+        let nonblock = files.fcntl(fd as i32, 3)? as u32 & super::inotify::NONBLOCK != 0;
+        drop(files);
+        drop(space);
+        return observer.read(at as usize, len as usize, nonblock);
     }
     if let Some(timer) = files.timer(fd as i32) {
         if positional {

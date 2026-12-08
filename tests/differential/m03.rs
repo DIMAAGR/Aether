@@ -1482,6 +1482,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "file-observer" if args.len() == 1 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/file-observer-probe";
+            const FILE: &str = "/data/local/tmp/aether-diff/observed-file";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            aether::linux::publish_private_observed_file(
+                FILE.as_bytes(),
+                fs::File::open(&args[0])?,
+            )?;
+            (
+                ENTRY,
+                artifacts.join("aet-030/file-observer-probe"),
+                &[ENTRY, FILE][..],
+                &[][..],
+            )
+        }
         "nanosleep" if args.is_empty() => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/nanosleep-probe";
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
