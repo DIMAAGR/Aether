@@ -81,10 +81,10 @@ def exercise(logs):
     binder = runpy.run_path(str(HERE / "binder-domain.py"))
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     with ExitStack() as stack:
-        def session(label, roles, owner):
+        def session(label, roles, owner, control=None):
             folder = logs / label
             folder.mkdir(parents=True)
-            return binder["domain"](driver, roles, folder, stack, display_owner=owner)[:2]
+            return binder["domain"](driver, roles, folder, stack, display_owner=owner, display_control=control)[:2]
 
         denied, peers = session("shell-grant", ["shell"], 0)
         peers[0].close()
@@ -124,6 +124,31 @@ def exercise(logs):
         assert a.wait(timeout=3) == b.wait(timeout=3) == 0
         disconnected(isolated)
         print("two distinct identities, default ID 0, 1080x2400 at 420 dpi; explicit revoke and normal EOF")
+
+        host, broker_fd = [stack.enter_context(peer) for peer in socket.socketpair()]
+        controlled, (controlled_owner,) = session("compositor", ["system_server"], 0, broker_fd)
+        broker_fd.close()
+        independent, (neighbor,) = session("neighbor", ["system_server"], 0)
+        for endpoint in (controlled_owner, neighbor):
+            attach(endpoint)
+        previous = describe(controlled_owner)
+        original_neighbor = describe(neighbor)
+        assert previous and original_neighbor and previous[0] != original_neighbor[0]
+        lost = watch(controlled_owner, stack)
+        retained = watch(neighbor, stack)
+        host.settimeout(3)
+        host.sendall(b"\x01")
+        assert receive(host, 1) == b"\x01"
+        disconnected(lost)
+        assert describe(controlled_owner) is None and watch(controlled_owner, stack) is None
+        operation(controlled_owner, 20, previous[0], False)
+        assert describe(neighbor) == original_neighbor
+        connected(retained)
+        for endpoint in (controlled_owner, neighbor):
+            endpoint.close()
+        assert controlled.wait(timeout=3) == independent.wait(timeout=3) == 0
+        disconnected(retained)
+        print("host compositor revoked the active owner; neighboring display and subscription stayed live")
 
         authority, (peer, observer) = session("abrupt", ["system_server", "system_server"], 0)
         worker = stack.enter_context(subprocess.Popen(

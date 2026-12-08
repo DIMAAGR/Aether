@@ -573,7 +573,7 @@ fn serve_endpoint(
                     0
                 }
                 DESCRIBE_DISPLAY => {
-                    if let Some(grant) = &display {
+                    if let Some(grant) = display.as_ref().filter(|g| g.active()) {
                         let mut frame = [0; 33];
                         frame[1..].copy_from_slice(&grant.descriptor());
                         if !reply(channel.write_all(&frame))? {
@@ -584,7 +584,7 @@ fn serve_endpoint(
                     2
                 }
                 WATCH_DISPLAY => {
-                    if let Some(grant) = &display {
+                    if let Some(grant) = display.as_ref().filter(|g| g.active()) {
                         if !reply(channel.write_all(&[0]).and_then(|()| {
                             unix_rights::send_marked_file(channel.as_fd(), grant.disconnection())
                         }))? {
@@ -597,7 +597,10 @@ fn serve_endpoint(
                 VERIFY_DISPLAY | REVOKE_DISPLAY => {
                     let mut id = [0; 16];
                     channel.read_exact(&mut id)?;
-                    if !display.as_ref().is_some_and(|grant| grant.owns(&id)) {
+                    if !display
+                        .as_ref()
+                        .is_some_and(|grant| grant.active() && grant.owns(&id))
+                    {
                         2
                     } else {
                         if opcode[0] == REVOKE_DISPLAY {

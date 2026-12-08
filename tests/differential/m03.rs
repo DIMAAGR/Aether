@@ -109,6 +109,19 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             }
             _ => (None, rest),
         };
+        let (control, rest) = match rest {
+            [flag, fd, rest @ ..] if flag == "--display-control" => {
+                let (_, grant) = display.as_ref().ok_or("controle sem display")?;
+                if !descriptors.insert(fd.parse::<i32>()?) {
+                    return Err("descritor de controle repetido".into());
+                }
+                (
+                    Some((inherited_policy_stream(fd)?, grant.revocation())),
+                    rest,
+                )
+            }
+            _ => (None, rest),
+        };
         let (properties, rest) = match rest {
             [flag, directory, property_peers, store, rest @ ..] if flag == "--properties" => {
                 let mut peers = Vec::new();
@@ -172,39 +185,65 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             ));
         }
         let policy = inherited_policy_stream(policy)?;
-        if let Some((socket, context, serial)) = readiness {
-            let endpoint = inherited_policy_stream(socket)?;
-            let context = fs::File::from(inherited_binder_fd(context)?);
-            let serial = fs::File::from(inherited_binder_fd(serial)?);
-            // SAFETY: the supervisor creates private copies, retains their
-            // lengths and gives every worker read-only views before guest entry.
-            unsafe {
-                if let Some((root, peers, userdata)) = properties {
-                    aether::linux::supervise_session_with_display(
-                        policy,
-                        admitted,
-                        (endpoint, context, serial),
-                        root,
-                        userdata,
-                        peers,
-                        display,
-                    )?;
-                } else if display.is_some() {
-                    return Err("perfil de prontidão sem composição de display".into());
-                } else {
-                    aether::linux::supervise_binder_readiness_fixture(
-                        policy, admitted, endpoint, context, serial,
-                    )?;
+        let supervise = move || -> Result<(), Box<dyn std::error::Error>> {
+            if let Some((socket, context, serial)) = readiness {
+                let endpoint = inherited_policy_stream(socket)?;
+                let context = fs::File::from(inherited_binder_fd(context)?);
+                let serial = fs::File::from(inherited_binder_fd(serial)?);
+                // SAFETY: the supervisor creates private copies, retains their
+                // lengths and gives every worker read-only views before guest entry.
+                unsafe {
+                    if let Some((root, peers, userdata)) = properties {
+                        aether::linux::supervise_session_with_display(
+                            policy,
+                            admitted,
+                            (endpoint, context, serial),
+                            root,
+                            userdata,
+                            peers,
+                            display,
+                        )?;
+                    } else if display.is_some() {
+                        return Err("perfil de prontidão sem composição de display".into());
+                    } else {
+                        aether::linux::supervise_binder_readiness_fixture(
+                            policy, admitted, endpoint, context, serial,
+                        )?;
+                    }
                 }
+            } else if properties.is_some() {
+                return Err("o perfil exige a área serial de propriedades da sessão".into());
+            } else if let Some((owner, display)) = display {
+                aether::linux::supervise_private_display(policy, admitted, owner, display)?;
+            } else {
+                aether::linux::supervise_binder_context_fixture(policy, admitted)?;
             }
-        } else if properties.is_some() {
-            return Err("o perfil exige a área serial de propriedades da sessão".into());
-        } else if let Some((owner, display)) = display {
-            aether::linux::supervise_private_display(policy, admitted, owner, display)?;
-        } else {
-            aether::linux::supervise_binder_context_fixture(policy, admitted)?;
-        }
-        Ok(())
+            Ok(())
+        };
+        let Some((mut channel, control)) = control else {
+            return supervise();
+        };
+        let shutdown = channel.try_clone()?;
+        std::thread::scope(|scope| {
+            let observer = scope.spawn(move || -> std::io::Result<()> {
+                use std::io::{Read, Write};
+                let mut command = [0];
+                let result = channel.read_exact(&mut command);
+                control.revoke();
+                match result {
+                    Ok(()) if command == [1] => channel.write_all(&[1]),
+                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
+                    Ok(()) => Err(std::io::ErrorKind::InvalidData.into()),
+                    Err(e) => Err(e),
+                }
+            });
+            let status = supervise();
+            let _ = shutdown.shutdown(std::net::Shutdown::Both);
+            observer
+                .join()
+                .map_err(|_| "controle de revogação interrompido")??;
+            status
+        })
     };
     if let Err(error) = run() {
         eprintln!("erro: domínio Binder: {error}");

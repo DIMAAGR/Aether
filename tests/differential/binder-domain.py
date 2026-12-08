@@ -58,7 +58,7 @@ def command(driver, endpoint, role, stage):
     return [driver, "linux-launch", "binder-remote-context", role, str(fd), stage], [fd]
 
 
-def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None, display_owner=None):
+def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None, display_owner=None, display_control=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -72,6 +72,9 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     participants = [f"{fd}:{role}" for fd, role in zip(boundaries, roles)]
     notification = None
     extra = []
+    if display_control is not None:
+        args.extend(("--display-control", str(display_control.fileno())))
+        extra.append(display_control.fileno())
     if properties:
         root, property_peers, store = properties
         grants = ",".join(f"{peer.fileno()}:{role}" for peer, role in property_peers)
@@ -618,7 +621,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
-                       expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False):
+                       expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -754,11 +757,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             properties = (areas, [(property_peer, "system_server"),
                                   *((peer, "shell") for peer, _ in shell_channels)],
                           property_store)
+        host_control, broker_control = ([stack.enter_context(end) for end in socket.socketpair()]
+                                        if revoke_display else (None, None))
         with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
-                readiness=(address, context, serial), properties=properties,
+                readiness=(address, context, serial), properties=properties, display_control=broker_control,
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml") else None)
+        if broker_control is not None:
+            broker_control.close()
+            host_control.settimeout(3)
         if property_service:
             property_peer.close()
             for shell_peer, _ in shell_channels:
@@ -952,6 +960,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     check_service("power", "active")
                 if query_display:
                     check_service("display", "active")
+                if host_control is not None:
+                    # This descriptor is inherited only by the host broker. Require a
+                    # real removal in the original adapter before stopping SystemServer.
+                    host_control.sendall(b"\x01")
+                    assert host_control.recv(1) == b"\x01"
+                    await_line(probe, logs / "managed.stderr", "DisplayDeviceRepository: Display device removed:")
+                    print("Original DisplayDeviceRepository observed compositor revocation while SystemServer was alive")
                 probe.kill()
                 status = probe.wait(timeout=3)
                 if expected_timeout in ("power-init-jni", "auto-suspend-jni", "surface-control-jni", "color-space-jni", "display-events-jni", "display-enumeration-jni", "display-charset-jni", "compiler-settings"):
@@ -1080,6 +1095,7 @@ def main():
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
     parser.add_argument("--framework-assets", type=Path)
+    parser.add_argument("--revoke-display", action="store_true")
     parser.add_argument("--compiler-properties", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
     parser.add_argument("--exercise-rule-updates", action="store_true")
@@ -1146,6 +1162,8 @@ def main():
         args.system_server_native == "istats" and args.apex_archive
     ):
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
+    if args.revoke_display and (not args.system_server_bootstrap or args.expected_timeout != "compiler-settings"):
+        parser.error("--revoke-display requires the compiler-settings control after phase 100")
     if args.compiler_properties and (not args.system_server_bootstrap or args.system_server_native != "display-xml"):
         parser.error("--compiler-properties requires the display-xml SystemServer")
     if args.expected_timeout == "compiler-settings" and (args.system_server_native != "display-xml" or args.compiler_properties):
@@ -1241,7 +1259,7 @@ def main():
                            expected_timeout=args.expected_timeout,
                            system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive,
                            expect_file_observer_stop=args.expect_file_observer_stop, process_cpuset=args.process_cpuset,
-                           compiler_properties=args.compiler_properties)
+                           compiler_properties=args.compiler_properties, revoke_display=args.revoke_display)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

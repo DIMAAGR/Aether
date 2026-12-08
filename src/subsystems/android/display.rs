@@ -1,6 +1,11 @@
 //! Logical Android display owned by the session compositor. No pixel storage,
 //! host display ID or window handle is part of this capability.
-use std::{fs::File, io, os::fd::OwnedFd};
+use std::{
+    fs::File,
+    io,
+    os::fd::OwnedFd,
+    sync::{Arc, Mutex, Weak},
+};
 
 /// Immutable native orientation and logical density in Android units.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,7 +38,7 @@ pub struct PrivateDisplay {
     configuration: DisplayConfiguration,
     disconnection: File,
     // Closing the only writer on grant revocation wakes every duplicate reader.
-    _lifetime: OwnedFd,
+    lifetime: Arc<Mutex<Option<OwnedFd>>>,
 }
 
 impl PrivateDisplay {
@@ -46,8 +51,21 @@ impl PrivateDisplay {
             identity,
             configuration,
             disconnection: reader.into(),
-            _lifetime: writer,
+            lifetime: Arc::new(Mutex::new(Some(writer))),
         }
+    }
+
+    /// Retain host control after binding this grant to its worker. The handle
+    /// cannot extend the worker lifetime, create a replacement or grant access.
+    pub fn revocation(&self) -> DisplayRevocation {
+        DisplayRevocation(Arc::downgrade(&self.lifetime))
+    }
+
+    pub(crate) fn active(&self) -> bool {
+        self.lifetime
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
 
     pub(crate) fn disconnection(&self) -> &File {
@@ -71,5 +89,17 @@ impl PrivateDisplay {
 
     pub(crate) fn owns(&self, identity: &[u8; 16]) -> bool {
         self.identity == *identity
+    }
+}
+
+/// Host-only authority to withdraw one compositor-created display.
+pub struct DisplayRevocation(Weak<Mutex<Option<OwnedFd>>>);
+
+impl DisplayRevocation {
+    /// Close the sole writer. Subscribers observe HUP even if Android remains alive.
+    pub fn revoke(&self) {
+        if let Some(lifetime) = self.0.upgrade() {
+            lifetime.lock().unwrap_or_else(|e| e.into_inner()).take();
+        }
     }
 }
