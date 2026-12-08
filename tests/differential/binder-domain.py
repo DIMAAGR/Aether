@@ -618,6 +618,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file /proc/meminfo {digest} 0 0\n")
         if native_system_server == "memory-pressure":
+            rules_dir = snapshot / "data/system/ifw"
+            rules_dir.mkdir(mode=0o700)
+            rule = rules_dir / "aether.xml"
+            with open(rule, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
+                stream.write((ROOT / "tests/fixtures/system-server/intent-firewall.xml").read_bytes())
             # ICU4J enumerates the directory before opening the pinned ICU data.
             directory = "/apex/com.android.i18n/etc/icu"
             assert (snapshot / directory[1:] / "icudt75l.dat").is_file()
@@ -816,7 +821,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     markers = {
                         "MemtrackProxyService took to complete",
                         "Unable to load Power.Stats.HAL. Setting rail availability to false",
-                        "IntentFirewall: Read new rules",
+                        "IntentFirewall: Read new rules (A:1 B:0 S:0)",
                         "inotify_add_watch: máscara fora do contrato de arquivos concedidos",
                     }
                     watch_mask_verified = False

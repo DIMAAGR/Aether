@@ -2,7 +2,7 @@ use super::{Descriptors, FileResource};
 use crate::subsystems::linux::{PAGE_SIZE, Pending};
 use std::{fs::File, sync::Arc};
 
-fn absolute(path: &[u8]) -> bool {
+pub(super) fn absolute(path: &[u8]) -> bool {
     path.first() == Some(&b'/')
         && !path[1..]
             .split(|&b| b == b'/')
@@ -56,6 +56,7 @@ impl Descriptors {
                 file: Arc::new(file),
                 owner,
                 observed_inode: None,
+                private_mode: None,
                 transferable: false,
             },
         );

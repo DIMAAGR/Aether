@@ -30,10 +30,18 @@ impl Descriptors {
         if !directory.file.metadata().map_err(|_| -5)?.is_dir() {
             return Err(-20);
         }
+        let private_names;
         let names: &[&[u8]] = match entry.name.as_slice() {
             binder_policy::PERMISSIONS if self.binder_domain.is_some() => PERMISSION_NAMES,
             ICU_ZONES => ZONE_NAMES,
             b"/apex/com.android.i18n/etc/icu" => &[b"icudt75l.dat"],
+            path if self.private_directories.contains_key(path) => {
+                private_names = self.private_directories[path]
+                    .iter()
+                    .map(Vec::as_slice)
+                    .collect::<Vec<_>>();
+                &private_names
+            }
             _ => return Err(-13), // No directory listing was granted.
         };
         // Only consider names exported by this session. Never enumerate a host directory.

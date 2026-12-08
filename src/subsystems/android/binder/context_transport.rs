@@ -456,6 +456,24 @@ fn serve_endpoint(
     let mut lease: Option<Lease> = None;
     let mut opcode = [0];
     let result = (|| -> io::Result<()> {
+        // Only disconnects on replies to this worker end its session normally.
+        // Admission, policy-service and malformed-input errors still propagate.
+        let reply = |result: io::Result<()>| -> io::Result<bool> {
+            match result {
+                Ok(()) => Ok(true),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::NotConnected
+                    ) =>
+                {
+                    Ok(false)
+                }
+                Err(error) => Err(error),
+            }
+        };
         while let Ok(()) = channel.read_exact(&mut opcode) {
             // The worker obtains this TID from its attached Linux thread.
             let tid = if matches!(
@@ -472,140 +490,150 @@ fn serve_endpoint(
             } else {
                 0
             };
-            let code = match opcode[0] {
-                THREAD_EXIT => {
-                    notify_frames(endpoint, stacks.remove(&tid).into_iter().flatten());
-                    for message in endpoint.cancel_thread(tid)? {
-                        notify_undelivered(endpoint, message);
-                    }
-                    if let Some((_, thread, _)) = &mut asynchronous_caller
-                        && *thread == tid
-                    {
-                        *thread = 0;
-                    }
-                    0
-                }
-                INSTALL => {
-                    let mut data = [0; 20];
-                    channel.read_exact(&mut data)?;
-                    let node = ContextNode {
-                        flags: u32::from_le_bytes(data[..4].try_into().expect("flags do nó")),
-                        binder: u64::from_le_bytes(data[4..12].try_into().expect("endereço do nó")),
-                        cookie: u64::from_le_bytes(data[12..].try_into().expect("cookie do nó")),
-                    };
-                    match authority.install_context(node, identity, Some(endpoint)) {
-                        Ok(owned) => {
-                            lease = Some(owned);
-                            0
+            let code =
+                match opcode[0] {
+                    THREAD_EXIT => {
+                        notify_frames(endpoint, stacks.remove(&tid).into_iter().flatten());
+                        for message in endpoint.cancel_thread(tid)? {
+                            notify_undelivered(endpoint, message);
                         }
-                        Err(ContextError::Busy) => 1,
-                        Err(ContextError::Denied) => 2,
-                        Err(ContextError::DifferentUid) => 3,
-                        Err(ContextError::PolicyUnavailable) => 4,
-                    }
-                }
-                RELEASE => {
-                    authority.revoke(lease.take());
-                    received_slots.clear();
-                    asynchronous_caller = None;
-                    notify_dead(
-                        endpoint,
-                        false,
-                        std::mem::take(&mut stacks).into_values().flatten(),
-                    );
-                    0
-                }
-                LOOPER_ENTERED => {
-                    endpoint.mark_looper_entered();
-                    0
-                }
-                REQUIRE_MANAGER_POLICY => authority
-                    .require_manager_policy(identity)
-                    .map_or_else(policy_error, |()| 0),
-                COMPUTE_ACCESS => {
-                    let request = read_access_frame(&mut channel)?;
-                    match authority.compute_access(
-                        &request,
-                        identity,
-                        stacks
-                            .get(&tid)
-                            .and_then(|frames| frames.last())
-                            .and_then(TransactionFrame::caller)
-                            .map(|peer| peer.endpoint.principal)
-                            .or_else(|| {
-                                asynchronous_caller
-                                    .filter(|(_, thread, _)| *thread == tid)
-                                    .map(|(_, _, principal)| principal)
-                            }),
-                    ) {
-                        Ok(result) => {
-                            let mut frame = Vec::with_capacity(3 + result.len());
-                            frame.push(0);
-                            frame.extend_from_slice(&(result.len() as u16).to_le_bytes());
-                            frame.extend_from_slice(&result);
-                            channel.write_all(&frame)?;
-                            continue;
+                        if let Some((_, thread, _)) = &mut asynchronous_caller
+                            && *thread == tid
+                        {
+                            *thread = 0;
                         }
-                        Err(error) => policy_error(error),
+                        0
                     }
-                }
-                CALL | REPLY => {
-                    let mut numbers = [0; 12];
-                    channel.read_exact(&mut numbers)?;
-                    let handle = u32::from_le_bytes(numbers[..4].try_into().unwrap());
-                    let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
-                    let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
-                    let parcel = parcel::read_parcel(&channel)?;
-                    let transactions = stacks.entry(tid).or_default();
-                    let outcome = if !parcel::valid_transaction_flags(flags, opcode[0] == REPLY) {
-                        Err(io::ErrorKind::InvalidInput.into())
-                    } else if opcode[0] == CALL {
-                        if transactions.len() >= MAX_CHAIN_DEPTH {
-                            Err(io::ErrorKind::WouldBlock.into())
-                        } else {
-                            let transaction = Arc::new(());
-                            let caller = transactions.last().and_then(TransactionFrame::caller);
+                    INSTALL => {
+                        let mut data = [0; 20];
+                        channel.read_exact(&mut data)?;
+                        let node = ContextNode {
+                            flags: u32::from_le_bytes(data[..4].try_into().expect("flags do nó")),
+                            binder: u64::from_le_bytes(
+                                data[4..12].try_into().expect("endereço do nó"),
+                            ),
+                            cookie: u64::from_le_bytes(
+                                data[12..].try_into().expect("cookie do nó"),
+                            ),
+                        };
+                        match authority.install_context(node, identity, Some(endpoint)) {
+                            Ok(owned) => {
+                                lease = Some(owned);
+                                0
+                            }
+                            Err(ContextError::Busy) => 1,
+                            Err(ContextError::Denied) => 2,
+                            Err(ContextError::DifferentUid) => 3,
+                            Err(ContextError::PolicyUnavailable) => 4,
+                        }
+                    }
+                    RELEASE => {
+                        authority.revoke(lease.take());
+                        received_slots.clear();
+                        asynchronous_caller = None;
+                        notify_dead(
+                            endpoint,
+                            false,
+                            std::mem::take(&mut stacks).into_values().flatten(),
+                        );
+                        0
+                    }
+                    LOOPER_ENTERED => {
+                        endpoint.mark_looper_entered();
+                        0
+                    }
+                    REQUIRE_MANAGER_POLICY => authority
+                        .require_manager_policy(identity)
+                        .map_or_else(policy_error, |()| 0),
+                    COMPUTE_ACCESS => {
+                        let request = read_access_frame(&mut channel)?;
+                        match authority.compute_access(
+                            &request,
+                            identity,
+                            stacks
+                                .get(&tid)
+                                .and_then(|frames| frames.last())
+                                .and_then(TransactionFrame::caller)
+                                .map(|peer| peer.endpoint.principal)
+                                .or_else(|| {
+                                    asynchronous_caller
+                                        .filter(|(_, thread, _)| *thread == tid)
+                                        .map(|(_, _, principal)| principal)
+                                }),
+                        ) {
+                            Ok(result) => {
+                                let mut frame = Vec::with_capacity(3 + result.len());
+                                frame.push(0);
+                                frame.extend_from_slice(&(result.len() as u16).to_le_bytes());
+                                frame.extend_from_slice(&result);
+                                if !reply(channel.write_all(&frame))? {
+                                    break;
+                                }
+                                continue;
+                            }
+                            Err(error) => policy_error(error),
+                        }
+                    }
+                    CALL | REPLY => {
+                        let mut numbers = [0; 12];
+                        channel.read_exact(&mut numbers)?;
+                        let handle = u32::from_le_bytes(numbers[..4].try_into().unwrap());
+                        let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
+                        let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
+                        let parcel = parcel::read_parcel(&channel)?;
+                        let transactions = stacks.entry(tid).or_default();
+                        let outcome = if !parcel::valid_transaction_flags(flags, opcode[0] == REPLY)
+                        {
+                            Err(io::ErrorKind::InvalidInput.into())
+                        } else if opcode[0] == CALL {
+                            if transactions.len() >= MAX_CHAIN_DEPTH {
+                                Err(io::ErrorKind::WouldBlock.into())
+                            } else {
+                                let transaction = Arc::new(());
+                                let caller = transactions.last().and_then(TransactionFrame::caller);
+                                authority
+                                    .send_call(
+                                        Caller {
+                                            endpoint: endpoint.clone(),
+                                            tid,
+                                            transaction: Arc::downgrade(&transaction),
+                                        },
+                                        handle,
+                                        code,
+                                        flags,
+                                        parcel,
+                                        caller,
+                                    )
+                                    .map(|target| {
+                                        if flags & ONE_WAY == 0 {
+                                            transactions.push(TransactionFrame::Outbound(
+                                                target,
+                                                transaction,
+                                            ));
+                                        }
+                                    })
+                            }
+                        } else if let Some(TransactionFrame::Inbound(reply, allows_files)) =
+                            transactions.last()
+                        {
                             authority
-                                .send_call(
-                                    Caller {
-                                        endpoint: endpoint.clone(),
-                                        tid,
-                                        transaction: Arc::downgrade(&transaction),
-                                    },
-                                    handle,
-                                    code,
-                                    flags,
-                                    parcel,
-                                    caller,
-                                )
-                                .map(|target| {
-                                    if flags & ONE_WAY == 0 {
-                                        transactions
-                                            .push(TransactionFrame::Outbound(target, transaction));
-                                    }
+                                .send_reply(endpoint, tid, reply, parcel, *allows_files)
+                                .map(|()| {
+                                    transactions.pop();
                                 })
-                        }
-                    } else if let Some(TransactionFrame::Inbound(reply, allows_files)) =
-                        transactions.last()
-                    {
-                        authority
-                            .send_reply(endpoint, tid, reply, parcel, *allows_files)
-                            .map(|()| {
-                                transactions.pop();
-                            })
-                    } else {
-                        Err(io::ErrorKind::InvalidInput.into())
-                    };
-                    outcome.map_or_else(policy_error, |()| 0)
-                }
-                RECEIVE | NODE_WORK => {
-                    let nodes_only = opcode[0] == NODE_WORK;
-                    let slot = read_slot(&mut channel)?;
-                    if !nodes_only && received_slots.contains_key(&slot) {
-                        return Err(io::ErrorKind::InvalidData.into());
+                        } else {
+                            Err(io::ErrorKind::InvalidInput.into())
+                        };
+                        outcome.map_or_else(policy_error, |()| 0)
                     }
-                    let transactions = stacks.entry(tid).or_default();
-                    match endpoint.take(!nodes_only, |message| {
+                    RECEIVE | NODE_WORK => {
+                        let nodes_only = opcode[0] == NODE_WORK;
+                        let slot = read_slot(&mut channel)?;
+                        if !nodes_only && received_slots.contains_key(&slot) {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                        let transactions = stacks.entry(tid).or_default();
+                        match endpoint.take(!nodes_only, |message| {
                         if let Message::NodeWork(_, target) = message {
                             return target.is_none_or(|target| target == tid);
                         }
@@ -651,7 +679,7 @@ fn serve_endpoint(
                                     call.flags & ACCEPT_FDS != 0,
                                 ));
                             }
-                            send_received(&mut channel, &record)?;
+                            if !reply(send_received(&mut channel, &record))? { break; }
                             continue;
                         }
                         Some(Message::Reply { mut parcel, .. }) => {
@@ -668,7 +696,7 @@ fn serve_endpoint(
                                 parcel,
                                 security_context: Vec::new(),
                             };
-                            send_received(&mut channel, &record)?;
+                            if !reply(send_received(&mut channel, &record))? { break; }
                             continue;
                         }
                         Some(Message::NodeWork(object, _)) => {
@@ -676,15 +704,15 @@ fn serve_endpoint(
                             let mut frame = vec![NODE_WORK, acquire, release];
                             frame.extend_from_slice(&object.node.binder.to_le_bytes());
                             frame.extend_from_slice(&object.node.cookie.to_le_bytes());
-                            channel.write_all(&frame)?;
+                            if !reply(channel.write_all(&frame))? { break; }
                             continue;
                         }
                         Some(Message::Death(cookie)) => {
-                            send_death(&mut channel, 11, cookie)?;
+                            if !reply(send_death(&mut channel, 11, cookie))? { break; }
                             continue;
                         }
                         Some(Message::DeathCleared(cookie)) => {
-                            send_death(&mut channel, 12, cookie)?;
+                            if !reply(send_death(&mut channel, 12, cookie))? { break; }
                             endpoint.forget_watch(cookie);
                             continue;
                         }
@@ -694,59 +722,59 @@ fn serve_endpoint(
                         }
                         None => 7,
                     }
-                }
-                FREE_BUFFER => {
-                    let slot = read_slot(&mut channel)?;
-                    let Some(references) = received_slots.remove(&slot) else {
-                        return Err(io::ErrorKind::InvalidData.into());
-                    };
-                    drop(references);
-                    if asynchronous_caller.is_some_and(|(owner, _, _)| owner == slot) {
-                        asynchronous_caller = None;
                     }
-                    0
-                }
-                ACK_NODE => {
-                    let mut bytes = [0; 17];
-                    channel.read_exact(&mut bytes)?;
-                    match bytes[0] {
-                        super::WEAK | super::STRONG => endpoint
-                            .acknowledge(
-                                u64::from_le_bytes(bytes[1..9].try_into().unwrap()),
-                                u64::from_le_bytes(bytes[9..].try_into().unwrap()),
-                                bytes[0],
-                            )
-                            .map_or_else(policy_error, |()| 0),
-                        _ => 5,
+                    FREE_BUFFER => {
+                        let slot = read_slot(&mut channel)?;
+                        let Some(references) = received_slots.remove(&slot) else {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        };
+                        drop(references);
+                        if asynchronous_caller.is_some_and(|(owner, _, _)| owner == slot) {
+                            asynchronous_caller = None;
+                        }
+                        0
                     }
-                }
-                CHANGE_REFERENCE => {
-                    let mut data = [0; 5];
-                    channel.read_exact(&mut data)?;
-                    let handle = u32::from_le_bytes(data[1..].try_into().unwrap());
-                    endpoint
-                        .change_reference(handle, data[0])
+                    ACK_NODE => {
+                        let mut bytes = [0; 17];
+                        channel.read_exact(&mut bytes)?;
+                        match bytes[0] {
+                            super::WEAK | super::STRONG => endpoint
+                                .acknowledge(
+                                    u64::from_le_bytes(bytes[1..9].try_into().unwrap()),
+                                    u64::from_le_bytes(bytes[9..].try_into().unwrap()),
+                                    bytes[0],
+                                )
+                                .map_or_else(policy_error, |()| 0),
+                            _ => 5,
+                        }
+                    }
+                    CHANGE_REFERENCE => {
+                        let mut data = [0; 5];
+                        channel.read_exact(&mut data)?;
+                        let handle = u32::from_le_bytes(data[1..].try_into().unwrap());
+                        endpoint
+                            .change_reference(handle, data[0])
+                            .map_or_else(policy_error, |()| 0)
+                    }
+                    DEATH_WATCH => {
+                        let mut data = [0; 13];
+                        channel.read_exact(&mut data)?;
+                        let handle = u32::from_le_bytes(data[1..5].try_into().unwrap());
+                        let cookie = u64::from_le_bytes(data[5..].try_into().unwrap());
+                        match data[0] {
+                            1 => endpoint.watch_death(handle, cookie),
+                            2 => endpoint.update_watch(Some(handle), cookie),
+                            3 => endpoint.update_watch(None, cookie),
+                            _ => Err(io::ErrorKind::InvalidInput.into()),
+                        }
                         .map_or_else(policy_error, |()| 0)
-                }
-                DEATH_WATCH => {
-                    let mut data = [0; 13];
-                    channel.read_exact(&mut data)?;
-                    let handle = u32::from_le_bytes(data[1..5].try_into().unwrap());
-                    let cookie = u64::from_le_bytes(data[5..].try_into().unwrap());
-                    match data[0] {
-                        1 => endpoint.watch_death(handle, cookie),
-                        2 => endpoint.update_watch(Some(handle), cookie),
-                        3 => endpoint.update_watch(None, cookie),
-                        _ => Err(io::ErrorKind::InvalidInput.into()),
                     }
-                    .map_or_else(policy_error, |()| 0)
-                }
-                _ => return Err(io::ErrorKind::InvalidData.into()),
-            };
+                    _ => return Err(io::ErrorKind::InvalidData.into()),
+                };
             if stacks.get(&tid).is_some_and(Vec::is_empty) {
                 stacks.remove(&tid);
             }
-            if channel.write_all(&[code]).is_err() {
+            if !reply(channel.write_all(&[code]))? {
                 break;
             }
         }

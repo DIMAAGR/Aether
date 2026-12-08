@@ -715,6 +715,30 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::BinderFixturePrincipal::Shell
                     },
                 )?;
+                if server_bootstrap_probe && snapshot.join("data/system/ifw").try_exists()? {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    let directory = snapshot.join("data/system/ifw");
+                    let rules = fs::OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                        .open(&directory)?;
+                    let file = fs::OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc::O_NOFOLLOW)
+                        .open(directory.join("aether.xml"))?;
+                    use std::os::unix::fs::FileExt;
+                    let expected = include_bytes!("../fixtures/system-server/intent-firewall.xml");
+                    let mut bytes = vec![0; expected.len()];
+                    file.read_exact_at(&mut bytes, 0)?;
+                    if file.metadata()?.len() != bytes.len() as u64 || bytes != expected {
+                        return Err("conteúdo fora da fixture privada de regras".into());
+                    }
+                    aether::linux::publish_private_system_directory(
+                        b"/data/system/ifw",
+                        rules,
+                        vec![(b"aether.xml".to_vec(), file)],
+                    )?;
+                }
             } else if asset_manager_probe {
                 let owned_paths: Vec<_> =
                     FRAMEWORK_PROPERTIES.iter().map(|(path, _)| *path).collect();

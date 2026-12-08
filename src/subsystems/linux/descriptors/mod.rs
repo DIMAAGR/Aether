@@ -5,6 +5,7 @@ use crate::subsystems::android::binder;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod directory;
 mod exports;
+mod private_directory;
 pub(super) use directory::getdents;
 
 use std::collections::BTreeMap;
@@ -26,6 +27,7 @@ const O_DIRECTORY: u32 = 0o40000;
 pub(super) struct FileResource {
     pub(super) file: Arc<File>,
     pub(super) owner: Option<(u32, u32)>,
+    pub(super) private_mode: Option<u32>,
     transferable: bool,
     pub(super) observed_inode: Option<(u64, u64)>,
 }
@@ -92,6 +94,7 @@ pub(super) struct Descriptors {
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
     filesystems: BTreeMap<Vec<u8>, [u8; 120]>,
+    private_directories: BTreeMap<Vec<u8>, Vec<Vec<u8>>>,
     relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
 }
 
@@ -109,6 +112,7 @@ impl Descriptors {
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
             filesystems: BTreeMap::new(),
+            private_directories: BTreeMap::new(),
             relro: BTreeMap::new(),
         }
     }
@@ -143,6 +147,7 @@ impl Descriptors {
                         file: Arc::new(stream.file),
                         owner: None,
                         observed_inode: None,
+                        private_mode: None,
                         transferable: false,
                     }),
                     name: format!("/dev/fd/{fd}").into_bytes(),
@@ -652,6 +657,7 @@ impl Descriptors {
                         file: Arc::new(file),
                         owner: None,
                         observed_inode: None,
+                        private_mode: None,
                         transferable: true,
                     }),
                     name: format!("fd:[{fd}]").into_bytes(),

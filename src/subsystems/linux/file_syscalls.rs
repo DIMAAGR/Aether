@@ -262,11 +262,11 @@ fn write_stat(file: &FileResource, address: usize, fd: Option<i32>) -> Result<i6
     for (offset, value) in [
         (
             16,
-            if stat.is_dir() {
+            file.private_mode.unwrap_or(if stat.is_dir() {
                 0o40555u32
             } else {
                 0o100444u32
-            },
+            }),
         ),
         (20, stat.nlink() as u32),
         (24, uid),

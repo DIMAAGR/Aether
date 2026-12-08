@@ -303,6 +303,21 @@ pub fn publish_private_observed_file(path: &[u8], file: std::fs::File) -> std::i
         .publish_observed(path, file)
 }
 
+/// Publishes a private system_data_file directory and its explicitly granted
+/// children after authenticated admission. The trusted session builder opens
+/// each handle relative to its private root and retains control of all writes.
+#[doc(hidden)]
+pub fn publish_private_system_directory(
+    path: &[u8],
+    directory: std::fs::File,
+    children: Vec<(Vec<u8>, std::fs::File)>,
+) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_system_directory(path, directory, children)
+}
+
 /// Transfers an already connected and authorized Unix stream to the guest worker.
 /// The trusted caller owns admission and peer authentication. The guest receives
 /// a nonblocking descriptor with close-on-exec, and cannot select another endpoint.
