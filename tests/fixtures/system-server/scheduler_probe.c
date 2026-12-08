@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 enum {
+    SET_THREAD_CPUSET = 0x41455443,
     SET_THREAD_GROUP = 0x41455453,
     BACKGROUND = 0,
     FOREGROUND = 1,
@@ -22,6 +23,10 @@ static int peer_result;
 
 static long set_group(long tid, int group) {
     return syscall(SYS_prctl, SET_THREAD_GROUP, tid, group, 0, 0);
+}
+
+static int cpuset_denied(long tid, int group, int expected) {
+    return syscall(SYS_prctl, SET_THREAD_CPUSET, tid, group, 0, 0) == -1 && errno == expected;
 }
 
 static void *peer(void *unused) {
@@ -40,7 +45,7 @@ int main(int argc, char **argv) {
     long tid = syscall(SYS_gettid);
     if (strcmp(argv[1], "shell") == 0) {
         long before = syscall(SYS_getpriority, PRIO_PROCESS, 0);
-        if (set_group(tid, TOP_APP) != -1 || errno != EACCES ||
+        if (!cpuset_denied(tid, 2, EACCES) || set_group(tid, TOP_APP) != -1 || errno != EACCES ||
             syscall(SYS_setpriority, PRIO_PROCESS, tid, -2) != -1 || errno != EACCES ||
             syscall(SYS_getpriority, PRIO_PROCESS, 0) != before) return 3;
         puts("scheduler: unprivileged thread unchanged");
@@ -59,7 +64,10 @@ int main(int argc, char **argv) {
     if (pthread_create(&other, NULL, peer, NULL) != 0) return 6;
     while (atomic_load(&peer_tid) == 0) sched_yield();
     int result = 0;
-    if (set_group(atomic_load(&peer_tid), TOP_APP) != -1 || errno != EOPNOTSUPP ||
+    if (!cpuset_denied(atomic_load(&peer_tid), 2, EOPNOTSUPP) ||
+        !cpuset_denied(tid, 2, EOPNOTSUPP) || !cpuset_denied(INT_MAX, 2, ESRCH) ||
+        !cpuset_denied(tid, INT_MAX, EINVAL) ||
+        set_group(atomic_load(&peer_tid), TOP_APP) != -1 || errno != EOPNOTSUPP ||
         set_group(tid, FOREGROUND) != 0 || set_group(tid, TOP_APP) != 0 ||
         syscall(SYS_setpriority, PRIO_PROCESS, tid, 3) != 0 ||
         syscall(SYS_getpriority, PRIO_PROCESS, tid) != 17) result = 7;

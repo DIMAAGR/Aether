@@ -10,7 +10,7 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
-case "$mode" in queue|assets|binder|binder-system-server|asset-manager|process|system-server) ;; *) exit 2 ;; esac
+case "$mode" in queue|assets|binder|binder-system-server|asset-manager|process|system-server|system-server-cpuset) ;; *) exit 2 ;; esac
 
 fetch() {
     repository=$1
@@ -199,11 +199,11 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ]; then
         set -- "$@" -DAETHER_SYSTEM_SERVER_SERVICE_MANAGER "$work/android_os_ServiceManager.cpp"
         library_output=libaether_system_server_binder.so
     fi
-elif [ "$mode" = process ] || [ "$mode" = system-server ]; then
+elif [ "$mode" = process ] || [ "$mode" = system-server ] || [ "$mode" = system-server-cpuset ]; then
     library=libaether_framework_process.so
     set -- tests/fixtures/framework-probe/register_process.cpp \
         "$headers/system-core/libutils/binder/Unicode.cpp" -Wl,--as-needed
-    if [ "$mode" = system-server ]; then
+    if [ "$mode" != process ]; then
         library=libaether_system_server_process.so
         fetch frameworks/base core/jni/android_util_Process.cpp android_util_Process.cpp 0b97cdd22d8c38cd3f707b122235a3c645d72254d76cb4867ef89b957e0ce9c5
         fetch system/core libprocessgroup/include/processgroup/sched_policy.h sched_policy.h 69024cd1b355840d715f8c6bb636b027079a0e7130ebfa6131d5cf42b8b992e0
@@ -225,6 +225,14 @@ elif [ "$mode" = process ] || [ "$mode" = system-server ]; then
             -e 's/int res = SetTaskProfiles(tid, {get_sched_policy_profile_name((SchedPolicy)grp)}, true) ? 0 : -1;/long res = syscall(SYS_prctl, AETHER_SET_THREAD_GROUP, tid, grp, 0, 0);/' \
             -e 's/signalExceptionForGroupError(env, -res, tid);/signalExceptionForGroupError(env, errno, tid);/' \
             > "$work/process_priority.inc"
+        if [ "$mode" = system-server-cpuset ]; then
+            library_output=libaether_system_server_process_cpuset.so
+            sed -n '/^void android_os_Process_setThreadGroupAndCpuset(/,/^}/p' "$upstream/android_util_Process.cpp" |
+                sed -e 's/int res = SetTaskProfiles(tid, {get_cpuset_policy_profile_name((SchedPolicy)grp)}, true) ? 0 : -1;/long res = syscall(SYS_prctl, AETHER_SET_THREAD_CPUSET, tid, grp, 0, 0);/' \
+                    -e 's/signalExceptionForGroupError(env, -res, tid);/signalExceptionForGroupError(env, errno, tid);/' \
+                >> "$work/process_priority.inc"
+            set -- "$@" -DAETHER_SYSTEM_SERVER_CPUSET
+        fi
         sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^int androidSetThreadPriority(/,/^}/p' \
             "$headers/system-core/libutils/Threads.cpp" > "$work/process_priority_backend.inc"
         set -- "$@" -DAETHER_SYSTEM_SERVER_PRIORITY -I"$work" -I"$upstream/include_platform"

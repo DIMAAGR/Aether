@@ -812,20 +812,28 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     fs::File::open(probe)?,
                 )?;
                 if framework_launcher {
-                    let (guest, digest) = if system_server_launcher {
-                        (
-                            SYSTEM_SERVER_PROCESS,
-                            "9a517e4cae846ba499c5ace1711d4bfd902fc995fd0c677369c380f2a1213aa1",
-                        )
+                    let (guest, name, digest) = if system_server_launcher {
+                        if std::env::var_os("AETHER_TEST_PROCESS_CPUSET").is_some() {
+                            (
+                                SYSTEM_SERVER_PROCESS,
+                                "libaether_system_server_process_cpuset.so",
+                                "ff1042491009bc9ef14f7b5fa1d36b7386baccf1de5f545ccc2e7dbcd68cafbf",
+                            )
+                        } else {
+                            (
+                                SYSTEM_SERVER_PROCESS,
+                                "libaether_system_server_process.so",
+                                "9a517e4cae846ba499c5ace1711d4bfd902fc995fd0c677369c380f2a1213aa1",
+                            )
+                        }
                     } else {
                         (
                             FRAMEWORK_PROCESS,
+                            "libaether_framework_process.so",
                             "c11a786c1634bf3efb93e12f19c8f70ef634e7925aa949e98789543b1ed6e54e",
                         )
                     };
-                    let process_jni = artifacts
-                        .join("framework-probe")
-                        .join(guest.rsplit('/').next().expect("nome da biblioteca"));
+                    let process_jni = artifacts.join("framework-probe").join(name);
                     if sha256(&fs::read(&process_jni)?) != digest {
                         return Err("JNI de nome do processo fora da prova fixada".into());
                     }

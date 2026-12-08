@@ -243,3 +243,9 @@ O mesmo ELF, compilado com NDK r28c para API 35, observou CREATE, MODIFY, MOVED_
 ### Recarga de regras em execução
 
 A fixture moveu o próprio XML para a extensão .tmp e o restaurou somente depois que o parser registrou zero regras. O RuleObserver e o FirewallHandler originais consumiram os eventos e o parser registrou, em ordem, uma regra de Activity, zero e uma. O controle confirmou a revogação no mesmo prazo usado pelo leitor Bionic. Na primeira tentativa, a fixture observou as três contagens, mas a espera adicional do harness fez o leitor expirar com 119. A reprodução aprovada mede o prazo desde o lançamento do processo. O método checkStartActivity consulta o snapshot do PackageManagerInternal. As decisões de permitir e bloquear aguardam a composição desse serviço. [Evidência](evidencias/030-binder-system-server.tsv)
+
+### Tratamento de cpuset pelo Activity Manager
+
+O perfil CPUSET_SP_SYSTEM da imagem usa o cgroup system-background e um timer slack de 50.000 ns. A referência reportou CPUs 0–3 para os dois grupos consultados. A operação no worker verifica a identidade da sessão e a existência da thread. Para um TID admitido, o backend retorna EOPNOTSUPP antes de modificar qualquer política. O JNI mantém a validação e as exceções upstream. O AMS registrou a indisponibilidade, publicou AppOps e completou StartActivityManager. O SystemServer iniciou DataLoaderManagerService e alcançou startIncrementalService. O erro de readProcFile na thread CpuTracker e o contrato de contabilidade de CPU continuam abertos.
+
+Dois domínios simultâneos exercitaram EACCES para shell, ESRCH para TID desconhecido, EINVAL para grupo inválido e EOPNOTSUPP para o próprio TID e um par admitido. O teste do escalonador conferiu também as transições existentes de prioridade. O controle do bootstrap verificou o recolhimento e a revogação da prontidão na falha seguinte. [Resultados](evidencias/030-binder-system-server.tsv)

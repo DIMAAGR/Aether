@@ -6,6 +6,7 @@ use thread_policy::{DiskPolicy, LatencyPolicy, Policy};
 
 /// Command in the private prctl ABI of the pinned Process JNI module.
 pub(in crate::subsystems::linux) const SET_THREAD_GROUP: u64 = 0x4145_5453;
+pub(in crate::subsystems::linux) const SET_THREAD_CPUSET: u64 = 0x4145_5443;
 const ESRCH: i64 = 3;
 const EINVAL: i64 = 22;
 const EOPNOTSUPP: i64 = 95;
@@ -147,4 +148,22 @@ pub(crate) fn set_group(target: i32, requested: i32) -> Result<i64, Pending> {
     }
     entry.scheduling.group = Some(group);
     Ok(0)
+}
+
+/// The Android profile joins a CPU cgroup and sets per-thread timer slack.
+/// Check authority and target before reporting that this combination is unavailable.
+pub(crate) fn set_cpuset(target: i32, requested: i32) -> Result<i64, Pending> {
+    if !admitted() {
+        return Ok(-EACCES);
+    }
+    if !(-1..=7).contains(&requested) {
+        return Ok(-EINVAL);
+    }
+    let target = if target == 0 { tid()? as i32 } else { target };
+    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(if threads.attached.contains_key(&target) {
+        -EOPNOTSUPP
+    } else {
+        -ESRCH
+    })
 }

@@ -508,6 +508,16 @@ def reference_properties(logs):
 
 
 BOOTSTRAP_TIMEOUTS = {
+    "incremental-jni": (
+        "MemtrackProxyService took to complete",
+        "Unable to load Power.Stats.HAL. Setting rail availability to false",
+        "IntentFirewall: Read new rules (A:1 B:0 S:0)",
+        "Setting background thread cpuset failed",
+        "AppOpsService published",
+        "StartActivityManager took to complete",
+        "StartDataLoaderManagerService took to complete",
+        "No implementation found for long com.android.server.SystemServer.startIncrementalService()",
+    ),
     "ams-cpuset-jni": (
         "MemtrackProxyService took to complete",
         "Unable to load Power.Stats.HAL. Setting rail availability to false",
@@ -551,7 +561,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
-                       expect_file_observer_stop=False):
+                       expect_file_observer_stop=False, process_cpuset=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -796,6 +806,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 env["AETHER_TEST_SESSION_PROPERTY_CLIENT_FD"] = str(property_client.fileno())
             if native_system_server:
                 env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = native_system_server
+            if process_cpuset:
+                env["AETHER_TEST_PROCESS_CPUSET"] = "1"
             revoke_at = time.monotonic() + 7
             probe = stack.enter_context(process(args, inherited, logs, "managed", env))
             peer.close()
@@ -834,7 +846,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 missing = set(BOOTSTRAP_TIMEOUTS[expected_timeout])
                 with (logs / "managed.stderr").open() as stderr:
                     for line in stderr:
-                        if expected_timeout == "ams-cpuset-jni" and "Driver returned error (BAD_VALUE)" in line:
+                        if expected_timeout in ("ams-cpuset-jni", "incremental-jni") and "Driver returned error (BAD_VALUE)" in line:
                             raise RuntimeError("unexpected Binder BAD_VALUE")
                         if expected_timeout == "memtrack-jni" and "Cannot register AIDL android.frameworks.stats." in line:
                             raise RuntimeError("SystemServer could not register IStats")
@@ -953,6 +965,7 @@ def main():
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
     parser.add_argument("--framework-assets", type=Path)
+    parser.add_argument("--process-cpuset", action="store_true")
     parser.add_argument("--exercise-rule-updates", action="store_true")
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
@@ -968,6 +981,8 @@ def main():
     timeouts.add_argument("--expect-memtrack-jni-timeout", dest="expected_timeout",
                           action="store_const", const="memtrack-jni")
     parser.add_argument("--system-server-no-trace", action="store_true")
+    timeouts.add_argument("--expect-incremental-jni-timeout", dest="expected_timeout",
+                          action="store_const", const="incremental-jni")
     timeouts.add_argument("--expect-ams-cpuset-jni-timeout", dest="expected_timeout",
                           action="store_const", const="ams-cpuset-jni")
     timeouts.add_argument("--expect-file-observer-stop", action="store_true")
@@ -997,6 +1012,10 @@ def main():
         args.system_server_native == "istats" and args.apex_archive
     ):
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
+    if args.expected_timeout == "incremental-jni" and not args.process_cpuset:
+        parser.error("--expect-incremental-jni-timeout requires --process-cpuset")
+    if args.process_cpuset and (args.system_server_native != "memory-pressure" or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
+        parser.error("--process-cpuset requires the advanced bootstrap and a compatible oracle")
     if args.exercise_rule_updates and args.expected_timeout != "ams-cpuset-jni":
         parser.error("--exercise-rule-updates requires the AMS cpuset diagnostic")
     if args.system_server_no_trace and not args.system_server_bootstrap:
@@ -1065,7 +1084,7 @@ def main():
                            property_store=args.property_store, native_system_server=args.system_server_native,
                            expected_timeout=args.expected_timeout,
                            system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive,
-                           expect_file_observer_stop=args.expect_file_observer_stop)
+                           expect_file_observer_stop=args.expect_file_observer_stop, process_cpuset=args.process_cpuset)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

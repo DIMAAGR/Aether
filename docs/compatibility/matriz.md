@@ -114,6 +114,7 @@ ENV · O `doctor` classifica estrutura ZIP/manifesto, cabeçalho DEX e layout AR
 | Leitura dinâmica de /proc/meminfo, espaço do volume e contabilidade por processo | UNIMPLEMENTED | MemTotal dinâmico, smaps, coleta de CPU e estatísticas reais de uso e espaço livre ainda exigem contratos e diferenciais. Os 100 ticks/s do perfil só fixam a unidade. |
 | Monitores BPF e PSI, medidores de energia | UPSTREAM_FALLBACK | OomConnection, LowMemDetector e BatteryStats trataram a indisponibilidade. Pressão real por processo e leituras do HAL seguem sem implementação. |
 | Estado gravável por sessão | HYBRID | O Property Service grava valores admitidos em uma área privada. Um diretório privado admite escrita, remoção e renomeação por descritores locais e política da sessão. A montagem geral de dados e a sua geometria dinâmica continuam pendentes. |
+| Posicionamento de threads por cpuset | UPSTREAM_FALLBACK | O perfil Android agrupa cpuset e timer slack. O worker confere UID/domínio e TID e reporta a indisponibilidade da operação conjunta. O AMS original trata a exceção. |
 | Inventário APEX e HALs | HYBRID | O contrato APEX cobre o ART 0004 e seu arquivo. Inventário completo pendente. O serviço Java PowerStats e o proxy Memtrack alcançaram o registro no perfil de prova. O fornecimento de telemetria de hardware segue pendente. |
 | Activity e pacote | UNIMPLEMENTED | O bootstrap publicou activity_task. Publicação de activity, resolução autorizada no Package Manager da sessão e lançamento sob a identidade do APK continuam sem prova. |
 

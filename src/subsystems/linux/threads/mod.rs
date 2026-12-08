@@ -1,7 +1,7 @@
 //! Identidades e esperas no único espaço de endereços convidado deste perfil.
 mod clone;
 mod scheduling;
-pub(super) use scheduling::{SET_THREAD_GROUP, priority, set_group};
+pub(super) use scheduling::{SET_THREAD_CPUSET, SET_THREAD_GROUP, priority, set_cpuset, set_group};
 mod futex;
 pub(super) use clone::clone_bionic;
 pub(super) use futex::futex;
