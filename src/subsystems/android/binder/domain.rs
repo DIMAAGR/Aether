@@ -120,6 +120,13 @@ impl Domain {
         }
     }
 
+    pub(crate) fn suspend_blocker(&self, acquire: bool, name: &[u8]) -> std::io::Result<()> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.suspend_blocker(acquire, name)
+    }
+
     pub(crate) fn submit_parcel(
         &self,
         tid: i64,
@@ -314,6 +321,18 @@ impl Authority {
             eprintln!("binder readiness revocation: {error}");
         }
         drop(lease);
+    }
+
+    pub(super) fn authorize_suspend_blocker(
+        &self,
+        principal: FixturePrincipal,
+    ) -> std::io::Result<()> {
+        let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
+        if policy.suspend_blocker(principal)? {
+            Ok(())
+        } else {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        }
     }
 
     pub(super) fn set_session_property(

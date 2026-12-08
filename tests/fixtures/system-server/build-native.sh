@@ -2,11 +2,13 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
 aether_profile=$aether_mode
+aether_variant=$aether_profile
+if [ "$aether_variant" = suspend-blocker ]; then aether_profile=incremental; fi
 case "$aether_profile" in meminfo|memory-pressure|incremental) aether_mode=memtrack ;; esac
 aether_work=target/differential/aet-030/native-server
 aether_upstream=target/differential/framework-probe/upstream
@@ -58,7 +60,7 @@ stage_frozen_aidl() (
 )
 set -- tests/fixtures/system-server/register_native.cpp
 if [ "$aether_mode" = hwui-policy ] || [ "$aether_mode" = power-stats ] || [ "$aether_mode" = istats ] || [ "$aether_mode" = memtrack ]; then
-    aether_out="${aether_out%selective.so}$aether_profile.so"
+    aether_out="${aether_out%selective.so}$aether_variant.so"
     aether_core=target/differential/aet-029/upstream/system-core
     aether_base=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
     test "$(git -C "$aether_core" rev-parse HEAD)" = fc7bc8c4bfb4c6095e34ea784509dae56f25b486
@@ -217,6 +219,13 @@ SOURCES
         sed -n '/^static jlong android_server_SystemServer_startIncrementalService(/,/^}/p' \
             "$aether_source" > "$aether_work/incremental-start.inc"
         set -- "$@" -DAETHER_INCREMENTAL "$service"
+        if [ "$aether_variant" = suspend-blocker ]; then
+            power_jni=com_android_server_power_PowerManagerService.cpp
+            stage_pressure_source d7dd3775dc7d24cca91f971d7b78c55f4d1e8bcfe4dfcdb9c56ce2b1bd3f0625 frameworks/base "services/core/jni/$power_jni" "$power_jni"
+            sed -n '/{"nativeAcquireSuspendBlocker"/{p;n;p;}; /{"nativeReleaseSuspendBlocker"/{p;n;p;}' \
+                "$aether_upstream/$power_jni" > "$aether_work/suspend-blocker-methods.inc"
+            set -- "$@" -DAETHER_SUSPEND_BLOCKERS tests/fixtures/system-server/suspend_blocker.cpp
+        fi
     fi
 elif [ "$aether_mode" != selective ]; then
     echo "invalid native SystemServer profile: $aether_mode" >&2

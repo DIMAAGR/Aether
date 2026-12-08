@@ -38,6 +38,10 @@ int register_android_server_BatteryStatsService(JNIEnv* env);
 }
 #endif
 
+#ifdef AETHER_SUSPEND_BLOCKERS
+bool register_suspend_blockers(JNIEnv*);
+#endif
+
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
     if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_4) != JNI_OK || env == nullptr) {
@@ -89,6 +93,9 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         android::register_android_server_am_OomConnection(env) != 0 || env->ExceptionCheck()) {
         return JNI_ERR;
     }
+#endif
+#ifdef AETHER_SUSPEND_BLOCKERS
+    if (!register_suspend_blockers(env)) return JNI_ERR;
 #endif
     return JNI_VERSION_1_4;
 }

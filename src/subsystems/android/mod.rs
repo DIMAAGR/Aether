@@ -4,3 +4,4 @@ pub(crate) mod binder;
 pub mod package;
 #[doc(hidden)]
 pub mod properties;
+pub(crate) mod suspend_blocker;

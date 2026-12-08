@@ -38,6 +38,8 @@ const LOOPER_ENTERED: u8 = 11;
 const THREAD_EXIT: u8 = 12;
 const ACK_NODE: u8 = 13;
 const NODE_WORK: u8 = 14;
+const ACQUIRE_SUSPEND_BLOCKER: u8 = 15;
+const RELEASE_SUSPEND_BLOCKER: u8 = 16;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -91,6 +93,26 @@ impl RemoteContext {
             0 => read_access_frame(channel),
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             5 => Err(io::ErrorKind::InvalidInput.into()),
+            _ => Err(io::ErrorKind::Other.into()),
+        })
+    }
+
+    pub(super) fn suspend_blocker(&self, acquire: bool, name: &[u8]) -> io::Result<()> {
+        let len = u8::try_from(name.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let mut frame = vec![
+            if acquire {
+                ACQUIRE_SUSPEND_BLOCKER
+            } else {
+                RELEASE_SUSPEND_BLOCKER
+            },
+            len,
+        ];
+        frame.extend_from_slice(name);
+        self.exchange(&frame, |_, code| match code {
+            0 => Ok(()),
+            2 => Err(io::ErrorKind::PermissionDenied.into()),
+            5 => Err(io::ErrorKind::InvalidInput.into()),
+            7 => Err(io::ErrorKind::WouldBlock.into()),
             _ => Err(io::ErrorKind::Other.into()),
         })
     }
@@ -450,6 +472,7 @@ fn serve_endpoint(
     mut channel: UnixStream,
 ) -> io::Result<()> {
     let identity = endpoint.principal;
+    let mut blockers = crate::subsystems::android::suspend_blocker::SuspendBlockers::default();
     let mut stacks = BTreeMap::<i64, Vec<TransactionFrame>>::new();
     let mut received_slots = BTreeMap::<u32, Vec<parcel::BufferReference>>::new();
     let mut asynchronous_caller = None;
@@ -503,6 +526,29 @@ fn serve_endpoint(
                             *thread = 0;
                         }
                         0
+                    }
+                    ACQUIRE_SUSPEND_BLOCKER | RELEASE_SUSPEND_BLOCKER => {
+                        let mut len = [0];
+                        channel.read_exact(&mut len)?;
+                        let mut name = vec![0; usize::from(len[0])];
+                        channel.read_exact(&mut name)?;
+                        let acquire = opcode[0] == ACQUIRE_SUSPEND_BLOCKER;
+                        // Release is always available to the owning endpoint, even if policy
+                        // becomes unavailable after acquisition.
+                        let allowed = if acquire {
+                            authority.authorize_suspend_blocker(identity)
+                        } else {
+                            Ok(())
+                        };
+                        match allowed.and_then(|()| blockers.change(acquire, &name)) {
+                            Ok(()) => 0,
+                            Err(error) => {
+                                if error.kind() == io::ErrorKind::Other {
+                                    eprintln!("suspend blocker: {error}");
+                                }
+                                policy_error(error)
+                            }
+                        }
                     }
                     INSTALL => {
                         let mut data = [0; 20];

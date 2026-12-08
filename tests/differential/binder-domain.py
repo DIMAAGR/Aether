@@ -508,6 +508,11 @@ def reference_properties(logs):
 
 
 BOOTSTRAP_TIMEOUTS = {
+    "power-init-jni": (
+        "AppOpsService published",
+        "StartIncrementalService took to complete",
+        "No implementation found for void com.android.server.power.PowerManagerService.nativeInit()",
+    ),
     "suspend-blocker-jni": (
         "Setting background thread cpuset failed",
         "IntentFirewall: Read new rules (A:1 B:0 S:0)",
@@ -604,7 +609,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     system_area = areas / "u:object_r:system_prop:s0"
     if property_service:
         read_only_areas = {"fingerprint_prop": "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6"}
-        if native_system_server == "incremental":
+        if native_system_server in ("incremental", "suspend-blocker"):
             read_only_areas["build_vendor_prop"] = "ad2230d3173964bfca84b7006984b4021bfdeed77cdabbd3bb31b9ee2673989a"
         for context, digest in read_only_areas.items():
             payload = (framework / context).read_bytes()
@@ -628,7 +633,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "data/system").mkdir(mode=0o700)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write("dir /data/system 1000 1000\n")
-        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental"):
+        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker"):
             guest = "/system/etc/vintf/manifest.xml"
             source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
             target = snapshot / guest[1:]
@@ -637,7 +642,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
-        if native_system_server in ("meminfo", "memory-pressure", "incremental"):
+        if native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker"):
             # A captured input for the bootstrap fixture. Project only this file.
             meminfo = (ROOT / "tests/fixtures/system-server/meminfo.android15").read_bytes()
             digest = hashlib.sha256(meminfo).hexdigest()
@@ -647,7 +652,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "proc/meminfo").write_bytes(meminfo)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file /proc/meminfo {digest} 0 0\n")
-        if native_system_server in ("memory-pressure", "incremental"):
+        if native_system_server in ("memory-pressure", "incremental", "suspend-blocker"):
             rules_dir = snapshot / "data/system/ifw"
             rules_dir.mkdir(mode=0o700)
             rule = rules_dir / "aether.xml"
@@ -858,15 +863,20 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 missing = set(BOOTSTRAP_TIMEOUTS[expected_timeout])
                 with (logs / "managed.stderr").open() as stderr:
                     for line in stderr:
-                        if expected_timeout in ("ams-cpuset-jni", "incremental-jni", "suspend-blocker-jni") and "Driver returned error (BAD_VALUE)" in line:
+                        if expected_timeout in ("ams-cpuset-jni", "incremental-jni", "suspend-blocker-jni", "power-init-jni") and "Driver returned error (BAD_VALUE)" in line:
                             raise RuntimeError("unexpected Binder BAD_VALUE")
                         if expected_timeout == "memtrack-jni" and "Cannot register AIDL android.frameworks.stats." in line:
                             raise RuntimeError("SystemServer could not register IStats")
                         missing.difference_update([marker for marker in missing if marker in line])
                 if missing:
                     raise RuntimeError(f"unexpected bootstrap timeout, missing {sorted(missing)}")
+                if expected_timeout == "power-init-jni":
+                    observe = runpy.run_path(str(HERE / "suspend-blocker.py"))["observe"]
+                    observe(broker.pid, 1)
                 probe.kill()
                 status = probe.wait(timeout=3)
+                if expected_timeout == "power-init-jni":
+                    observe(broker.pid, 0)
                 assert status == -9
                 print(f"SystemServer: expected {expected_timeout} timeout, worker reaped")
             else:
@@ -982,7 +992,7 @@ def main():
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     parser.add_argument("--system-server-native",
-                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental"))
+                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker"))
     timeouts = parser.add_mutually_exclusive_group()
     timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
                           action="store_const", const="ui-thread")
@@ -993,6 +1003,8 @@ def main():
     timeouts.add_argument("--expect-memtrack-jni-timeout", dest="expected_timeout",
                           action="store_const", const="memtrack-jni")
     parser.add_argument("--system-server-no-trace", action="store_true")
+    timeouts.add_argument("--expect-power-init-jni-timeout", dest="expected_timeout",
+                          action="store_const", const="power-init-jni")
     timeouts.add_argument("--expect-suspend-blocker-jni-timeout", dest="expected_timeout",
                           action="store_const", const="suspend-blocker-jni")
     timeouts.add_argument("--expect-incremental-jni-timeout", dest="expected_timeout",
@@ -1007,7 +1019,7 @@ def main():
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
     if args.apex_archive and not (
-        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental")
+        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker")
     ):
         parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
@@ -1026,13 +1038,15 @@ def main():
         args.system_server_native == "istats" and args.apex_archive
     ):
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
+    if args.expected_timeout == "power-init-jni" and args.system_server_native != "suspend-blocker":
+        parser.error("--expect-power-init-jni-timeout requires the suspend-blocker profile")
     if args.expected_timeout == "suspend-blocker-jni" and args.system_server_native != "incremental":
         parser.error("--expect-suspend-blocker-jni-timeout requires the incremental profile")
-    if args.system_server_native == "incremental" and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
+    if args.system_server_native in ("incremental", "suspend-blocker") and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
         parser.error("incremental requires --process-cpuset and a compatible oracle")
     if args.expected_timeout == "incremental-jni" and not args.process_cpuset:
         parser.error("--expect-incremental-jni-timeout requires --process-cpuset")
-    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
+    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental", "suspend-blocker") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
         parser.error("--process-cpuset requires the advanced bootstrap and a compatible oracle")
     if args.exercise_rule_updates and args.expected_timeout != "ams-cpuset-jni":
         parser.error("--exercise-rule-updates requires the AMS cpuset diagnostic")

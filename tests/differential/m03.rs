@@ -399,6 +399,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("suspend-blocker") => Some((
+                "libandroid_servers-suspend-blocker.so",
+                "c3abe5b8e843646fdb1dff2ad329754bff3ec8191c18a0f47972cbdd180d31d0",
+                0x14000..0x18000,
+            )),
             Ok("incremental") => Some((
                 "libandroid_servers-incremental.so",
                 "3fd1c4efa3f48322ae81ea7f729f21707be5ab13fdd961e550dc30f099f3dae9",
@@ -425,9 +430,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
-    let server_incremental = system_server_jni
-        .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-incremental.so");
+    let server_incremental = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
+        matches!(
+            *name,
+            "libandroid_servers-incremental.so" | "libandroid_servers-suspend-blocker.so"
+        )
+    });
     let server_pressure = server_incremental
         || system_server_jni
             .as_ref()

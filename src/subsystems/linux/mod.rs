@@ -24,6 +24,7 @@ mod runtime;
 mod signals;
 mod sockets;
 mod streams;
+mod suspend_blocker;
 mod threads;
 mod timerfd;
 use descriptors::Descriptors;

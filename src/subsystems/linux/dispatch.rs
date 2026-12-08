@@ -192,6 +192,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         227 => memory(AddressSpace::msync_probe),
         // PR_GET_DUMPABLE: o perfil de prova não executa imagens set-ID.
         // Esta é a disposição Linux inicial, independente de core dumps Darwin.
+        PRCTL if args[0] == super::suspend_blocker::SUSPEND_BLOCKER => {
+            super::suspend_blocker::change(args)
+        }
         PRCTL if args[0] == threads::SET_THREAD_GROUP => {
             threads::set_group(args[1] as i32, args[2] as i32)
         }

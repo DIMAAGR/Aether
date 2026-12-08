@@ -58,6 +58,23 @@ impl Policy {
         self.query(&format!("{context} {context} binder set_context_mgr"))
     }
 
+    pub(super) fn suspend_blocker(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
+        if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != 1000 {
+            return Ok(false);
+        }
+        let caller = principal.context();
+        for access in [
+            "u:object_r:hal_system_suspend_service:s0 service_manager find",
+            "u:r:system_suspend:s0 binder call",
+            "u:r:system_suspend:s0 binder transfer",
+        ] {
+            if !self.query(&format!("{caller} {access}"))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub(super) fn binder_call(
         &mut self,
         caller: FixturePrincipal,

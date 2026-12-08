@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.aether.powerprobe">
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <application android:label="Aether Power Probe">
+        <activity android:name="android.app.Activity" android:exported="true" android:permission="android.permission.DUMP" />
+        <receiver android:name=".ProbeReceiver" android:exported="true" android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

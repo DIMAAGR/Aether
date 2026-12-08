@@ -1,6 +1,7 @@
 //! Backend Darwin.
 
 pub(crate) mod fd_events;
+pub(crate) mod idle_sleep;
 pub mod memory;
 pub(crate) mod private_files;
 pub(crate) mod process;
