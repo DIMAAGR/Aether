@@ -594,7 +594,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "data/system").mkdir(mode=0o700)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write("dir /data/system 1000 1000\n")
-        if native_system_server == "istats":
+        if native_system_server in ("istats", "memtrack"):
             guest = "/system/etc/vintf/manifest.xml"
             source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
             target = snapshot / guest[1:]
@@ -868,7 +868,7 @@ def main():
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     parser.add_argument("--system-server-native",
-                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats"))
+                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack"))
     timeouts = parser.add_mutually_exclusive_group()
     timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
                           action="store_const", const="ui-thread")
@@ -886,7 +886,7 @@ def main():
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
     if args.apex_archive and not (
-        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats")
+        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack")
     ):
         parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):

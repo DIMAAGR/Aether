@@ -400,15 +400,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("memtrack") => Some((
+                "libandroid_servers-memtrack.so",
+                "645de0b4699d74b7a26178d571da561bb2fab42a246613b5418658b7305e9e1f",
+                0x8000..0xc000,
+            )),
             Err(std::env::VarError::NotPresent) => None,
             _ => return Err("controle de JNI do SystemServer inválido".into()),
         }
     } else {
         None
     };
-    let server_istats = system_server_jni
+    let server_memtrack = system_server_jni
         .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-istats.so");
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-memtrack.so");
+    let server_istats = server_memtrack
+        || system_server_jni
+            .as_ref()
+            .is_some_and(|(name, _, _)| *name == "libandroid_servers-istats.so");
     let server_power_stats = server_istats
         || system_server_jni
             .as_ref()
@@ -863,19 +872,29 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, relro)?;
                     }
-                    if server_istats {
-                        for entry in include_str!("activity-istats-native.lock").lines() {
+                    let service_manifests = [
+                        (server_istats, include_str!("activity-istats-native.lock")),
+                        (
+                            server_memtrack,
+                            include_str!("activity-memtrack-native.lock"),
+                        ),
+                    ];
+                    for (_, manifest) in service_manifests
+                        .into_iter()
+                        .filter(|(enabled, _)| *enabled)
+                    {
+                        for entry in manifest.lines() {
                             let columns: Vec<_> = entry.split_ascii_whitespace().collect();
                             let [digest, guest, start, end] = columns.as_slice() else {
-                                return Err("manifesto nativo de IStats inválido".into());
+                                return Err("manifesto de serviço nativo inválido".into());
                             };
                             let name = guest
                                 .strip_prefix("/system/lib64/")
-                                .ok_or("biblioteca de IStats fora do namespace do sistema")?;
+                                .ok_or("biblioteca de serviço fora do namespace do sistema")?;
                             let file = staged.join(name);
                             if sha256(&fs::read(&file)?) != *digest {
                                 return Err(format!(
-                                    "biblioteca de IStats fora da referência: {name}"
+                                    "biblioteca de serviço fora da referência: {name}"
                                 )
                                 .into());
                             }

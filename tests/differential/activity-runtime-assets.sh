@@ -67,3 +67,6 @@ while read -r digest path _start _end; do
     fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-istats-native.lock
 fetch /apex/com.android.art/javalib/service-art.jar c22380b6666d6b1eaea44ab086b107fb827eaa91f578142221f5c8e607d768be
+while read -r digest path _start _end; do
+    fetch "$path" "$digest" </dev/null
+done < tests/differential/activity-memtrack-native.lock
