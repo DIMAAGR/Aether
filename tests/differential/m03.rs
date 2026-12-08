@@ -390,15 +390,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "a3b6ce84a92083dd5d65b1b08a115750ce4e7c6ffb21f940741e45b25acd7ce1",
                 0..0x4000,
             )),
+            Ok("power-stats") => Some((
+                "libandroid_servers-power-stats.so",
+                "0fc92217d8b1e3cb83bd0e7346f15f3aa2b68e0c29510e3fe56bee8abd97ce60",
+                0x4000..0x8000,
+            )),
             Err(std::env::VarError::NotPresent) => None,
             _ => return Err("controle de JNI do SystemServer inválido".into()),
         }
     } else {
         None
     };
-    let server_art_service = system_server_jni
+    let server_power_stats = system_server_jni
         .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-hwui-policy.so");
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-power-stats.so");
+    let server_art_service = server_power_stats
+        || system_server_jni
+            .as_ref()
+            .is_some_and(|(name, _, _)| *name == "libandroid_servers-hwui-policy.so");
     let framework_launcher = activity_thread_probe || process_name_probe || system_server_launcher;
     let asset_manager_probe = asset_manager_probe
         || hosted_resources_probe
@@ -829,6 +838,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_readonly_file(guest, fs::File::open(path)?)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, relro.clone())?;
+                    }
+                    if server_power_stats {
+                        let name = "android.hardware.power.stats@1.0.so";
+                        let file = staged.join(name);
+                        let digest =
+                            "293567567cb8bc443176958c6e63a42a203ea962f609b27c22f17b9840e9d926";
+                        if sha256(&fs::read(&file)?) != digest {
+                            return Err("biblioteca PowerStats fora da referência fixada".into());
+                        }
+                        let guest = b"/system/lib64/android.hardware.power.stats@1.0.so";
+                        let relro =
+                            process::art_file_relro(digest).ok_or("RELRO de PowerStats ausente")?;
+                        aether::linux::publish_readonly_file(guest, fs::File::open(file)?)?;
+                        aether::linux::publish_filesystem(guest, system_fs)?;
+                        aether::linux::publish_file_relro(guest, relro)?;
                     }
                     if server_bootstrap_probe
                         && std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD").is_some()

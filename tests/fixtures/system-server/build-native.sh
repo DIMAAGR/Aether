@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
@@ -27,8 +27,8 @@ sed -n -e '1,/^[[:space:]]*\*\//p' \
     -e '/^static void android_server_SystemServer_initZygoteChildHeapProfiling(/,/^}/p' \
     "$aether_source" > "$aether_work/heap-init.inc"
 set -- tests/fixtures/system-server/register_native.cpp
-if [ "$aether_mode" = hwui-policy ]; then
-    aether_out="${aether_out%selective.so}hwui-policy.so"
+if [ "$aether_mode" = hwui-policy ] || [ "$aether_mode" = power-stats ]; then
+    aether_out="${aether_out%selective.so}$aether_mode.so"
     aether_core=target/differential/aet-029/upstream/system-core
     aether_base=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
     test "$(git -C "$aether_core" rev-parse HEAD)" = fc7bc8c4bfb4c6095e34ea784509dae56f25b486
@@ -71,6 +71,23 @@ SOURCES
         -I"$aether_core/libutils/include" -I"$aether_core/libcutils/include" \
         tests/fixtures/system-server/register_hwui_policy.cpp "$aether_upstream/MemoryPolicy.cpp" \
         "$aether_images/system/lib64/libbase.so" "$aether_images/system/lib64/libc++.so"
+    if [ "$aether_mode" = power-stats ]; then
+        aether_platform_lib="$(dirname "$aether_out")"
+        aether_power_source=com_android_server_powerstats_PowerStatsService.cpp
+        if [ ! -s "$aether_upstream/$aether_power_source" ]; then
+            curl -fsSL --max-time 30 "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/jni/$aether_power_source?format=TEXT" \
+                -o "$aether_work/power-stats.b64"
+            base64 -D -i "$aether_work/power-stats.b64" -o "$aether_upstream/$aether_power_source"
+        fi
+        test "$(shasum -a 256 "$aether_upstream/$aether_power_source" | cut -d ' ' -f1)" = cfdd602c5006f7ca5e5ac941cdec7cdad77956957e6a0bbf6e9dac5339740d0b
+        sh tests/fixtures/system-server/fetch-power-stats-headers.sh "$aether_work/power-stats-headers"
+        test "$(shasum -a 256 "$aether_platform_lib/android.hardware.power.stats@1.0.so" | cut -d ' ' -f1)" = 293567567cb8bc443176958c6e63a42a203ea962f609b27c22f17b9840e9d926
+        set -- "$@" -DAETHER_POWER_STATS -I"$aether_work/power-stats-headers" \
+            -I"$aether_core/libutils/binder/include" \
+            -I target/differential/aet-029/upstream/system-logging/liblog/include \
+            "$aether_upstream/$aether_power_source" "$aether_platform_lib/android.hardware.power.stats@1.0.so" \
+            "$aether_platform_lib/libhidlbase.so" "$aether_images/system/lib64/libutils.so"
+    fi
 elif [ "$aether_mode" != selective ]; then
     echo "invalid native SystemServer profile: $aether_mode" >&2
     exit 2

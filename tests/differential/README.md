@@ -399,6 +399,19 @@ Acrescente `--apex-archive "$AETHER_ART_0004_APEX"` ao comando de `--system-serv
 
 O coletor de assets de Activity inclui o JAR de configuração da referência. O perfil diagnóstico provisiona `/data/system` privado antes do bootstrap, como faz o Android init. A projeção atual é somente leitura. Operações com armazenamento mutável continuam em aberto.
 
+### Inicialização de PowerStats
+
+```sh
+sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" power-stats
+python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_PROPERTY_AREAS" \
+  --framework-assets "$AETHER_FRAMEWORK_ASSETS" --property-service \
+  --system-server-native power-stats --system-server-no-trace \
+  --apex-archive "$AETHER_ART_0004_APEX" --expect-istats-jni-timeout \
+  --logs target/differential/power-stats-no-hal
+```
+
+O controle verifica a ausência reportada pelo JNI upstream, a conclusão de `StartPowerStatsService` e o próximo bloqueio exato em `startIStatsService()`. Esse perfil não demonstra medições de energia.
+
 ### Mediação de perfis de thread
 
 Execute `sh tests/fixtures/system-server/build-scheduler.sh` e `python3 tests/differential/binder-domain.py --scheduler --logs target/differential/thread-scheduling` para testar dois domínios sobrepostos. O oráculo cobre `TOP_APP`, transição de grupo, nice, concorrência, herança e recusas. Os testes Rust de `platforms::macos::thread_policy` conferem o estado nativo, o escopo e a restauração após falha. A opção `--system-server-no-trace` desliga o trace de syscalls somente no worker do SystemServer. Os logs Java, as verificações de propriedades e o resultado do bootstrap seguem separados no harness.

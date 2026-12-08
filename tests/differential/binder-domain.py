@@ -517,6 +517,12 @@ BOOTSTRAP_TIMEOUTS = {
         "ApexManagerTiming: getActiveApexInfos_noCache",
         "ServiceManagerCppClient: Waited one second for apexservice ",
     ),
+    "istats-jni": (
+        "HidlServiceManagement: getService: defaultServiceManager() is null",
+        "PowerStatsService: nativeInit failed to connect to power.stats HAL",
+        "StartPowerStatsService took to complete",
+        "No implementation found for void com.android.server.SystemServer.startIStatsService()",
+    ),
 }
 
 
@@ -846,12 +852,14 @@ def main():
     parser.add_argument("--framework-assets", type=Path)
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
-    parser.add_argument("--system-server-native", choices=("stock", "selective", "hwui-policy"))
+    parser.add_argument("--system-server-native", choices=("stock", "selective", "hwui-policy", "power-stats"))
     timeouts = parser.add_mutually_exclusive_group()
     timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
                           action="store_const", const="ui-thread")
     timeouts.add_argument("--expect-apex-service-timeout", dest="expected_timeout",
                           action="store_const", const="apex-service")
+    timeouts.add_argument("--expect-istats-jni-timeout", dest="expected_timeout",
+                          action="store_const", const="istats-jni")
     parser.add_argument("--system-server-no-trace", action="store_true")
     args = parser.parse_args()
     if args.reference_properties:
@@ -859,16 +867,20 @@ def main():
         return
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
-    if args.apex_archive and not (args.apex_service or args.system_server_native == "hwui-policy"):
-        parser.error("--apex-archive requires the isolated service or the hwui-policy SystemServer profile")
+    if args.apex_archive and not (args.apex_service or args.system_server_native in ("hwui-policy", "power-stats")):
+        parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
         parser.error("--apex-archive cannot be combined with a historical bootstrap timeout control")
     if args.property_service and not args.system_server_bootstrap:
         parser.error("--property-service requires --system-server-bootstrap")
     if (args.property_store or args.system_server_native) and not args.property_service:
         parser.error("--property-store and --system-server-native require --property-service")
-    if args.expected_timeout and args.system_server_native != "hwui-policy":
+    if args.expected_timeout in ("ui-thread", "apex-service") and args.system_server_native != "hwui-policy":
         parser.error("bootstrap timeout controls require --system-server-native hwui-policy")
+    if args.expected_timeout == "istats-jni" and not (
+        args.system_server_native == "power-stats" and args.apex_archive
+    ):
+        parser.error("--expect-istats-jni-timeout requires the power-stats profile and --apex-archive")
     if args.system_server_no_trace and not args.system_server_bootstrap:
         parser.error("--system-server-no-trace requires --system-server-bootstrap")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()

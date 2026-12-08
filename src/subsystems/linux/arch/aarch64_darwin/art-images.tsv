@@ -84,3 +84,5 @@ fc32833e9c05e81cb9368e7ad4585c4a47a6938a90056f1a990b9ca2c9efa2d3 320 160 8000 c0
 0dd406db29e7f38f678750656dbed826b3c4098f70c8ce4470a8eda8318ed0e9 648 408 8000 c000 /data/local/tmp/aether-diff/libaether_properties_probe.so
 28a96d52bdf9cf0e1ab3ccd3357fc75282e69951c185eeb42f1ee12863ab9bc5 a90 670 0 4000 /system/lib64/libandroid_servers.so
 a3b6ce84a92083dd5d65b1b08a115750ce4e7c6ffb21f940741e45b25acd7ce1 fd4 d0c 0 4000 /system/lib64/libandroid_servers.so
+0fc92217d8b1e3cb83bd0e7346f15f3aa2b68e0c29510e3fe56bee8abd97ce60 3580 3a20 4000 8000 /system/lib64/libandroid_servers.so
+293567567cb8bc443176958c6e63a42a203ea962f609b27c22f17b9840e9d926 c000 ccc0 1c000 20000 /system/lib64/android.hardware.power.stats@1.0.so

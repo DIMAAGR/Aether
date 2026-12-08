@@ -162,3 +162,11 @@ A captura Android de 16 KiB confirmou `framework-configinfrastructure.jar` no bo
 O próximo ponto observado é `PowerStatsHALWrapper.PowerStatsHAL10WrapperImpl.nativeInit`, alcançado quando a consulta do HAL AIDL de PowerStats não encontra fornecedor. A inicialização JNI original e suas dependências ainda precisam ser compostas. A ocorrência independente de `EBUSY` em threads do Installer continua aberta.
 
 Evidência local: `run-20261207-210541.kjQhmNNA` (JAR na referência), `run-20261207-210755.C9afKAde` (registro de FeatureFlags e `mkdirat`), `run-20261207-210947.kP5rUNbn` (registro de UriGrants e dependência PowerStats) e `run-20261207-211200.2X11biUb` (M00).
+
+### Inicialização JNI de PowerStats
+
+O perfil `power-stats` compila a unidade JNI original do Android 15 r1 e registra suas cinco operações. Usa a biblioteca HIDL 1.0 de PowerStats coletada no Android de 16 KiB e `libhidlbase` original. Os headers gerados das interfaces HIDL 1.0 são fixados no snapshot VNDK, com os headers de apoio do Android 15. O loader conferiu SHA-256, spans executáveis, W^X e RELRO nas entradas admitidas.
+
+A referência publicou o endpoint AIDL `android.hardware.power.stats.IPowerStats/default`. A sessão Aether atual não tem esse HAL ou `/dev/hwbinder`. O cliente HIDL original verificou a disponibilidade do transporte e retornou ausência. O JNI registrou a indisponibilidade conforme a lógica upstream. O serviço Java registrou `powerstats` e o bootstrap avançou até `SystemServer.startIStatsService()`. O controle recolheu o worker e verificou publicação e revogação Bionic. Telemetria de hardware, IStats e continuidade do bootstrap permanecem abertas.
+
+Evidência local: `run-20261207-211409.mNEomMSp` (referência, incluindo `/data/system` com modo 0775 e UID/GID 1000), `run-20261207-211555.Qo42XagH` (build JNI), `run-20261207-211641.pTc2lYYp` (primeira execução), `run-20261207-211745.tXS0jpnt` (controle e limpeza) e `run-20261207-211758.iPM0gxTS` (M00). [Busca HIDL upstream](https://android.googlesource.com/platform/system/libhidl/+/refs/tags/android-15.0.0_r1/transport/ServiceManagement.cpp)

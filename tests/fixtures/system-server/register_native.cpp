@@ -7,6 +7,11 @@
 #ifdef AETHER_HWUI_POLICY
 bool register_hwui_policy(JNIEnv* env);
 #endif
+#ifdef AETHER_POWER_STATS
+namespace android {
+int register_android_server_PowerStatsService(JNIEnv* env);
+}
+#endif
 
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
@@ -23,6 +28,11 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     }
 #ifdef AETHER_HWUI_POLICY
     if (!register_hwui_policy(env)) {
+        return JNI_ERR;
+    }
+#endif
+#ifdef AETHER_POWER_STATS
+    if (android::register_android_server_PowerStatsService(env) != 0 || env->ExceptionCheck()) {
         return JNI_ERR;
     }
 #endif
