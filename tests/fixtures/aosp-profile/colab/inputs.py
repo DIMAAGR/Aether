@@ -4,12 +4,14 @@ import argparse
 import copy
 import hashlib
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 from car_sdk import CAR, JAR, MODULE, UI_AAR
+from workspace import GRAPH
 
 HERE = Path(__file__).resolve().parent
 ART = HERE.parents[1] / "dex-probe/art_high_heap"
@@ -74,6 +76,14 @@ def additions(base, r1, dest, supplied):
     return names
 
 
+def apk_variant_dir(path):
+    directory = path.parent
+    # Soong r1 can insert a configuration hash below the variant directory.
+    if re.fullmatch(r"[0-9a-f]{32}", directory.name):
+        return directory.parent
+    return directory
+
+
 def select(ninja, graph, tree):
     command = [ninja, "-f", graph, "-t"]
     candidates = {app: [] for app in APPS}
@@ -86,11 +96,11 @@ def select(ninja, graph, tree):
             if rule.startswith("g.") and rule.endswith(".Error"):
                 errors.add(path)
             if path.endswith("-unsigned.apk"):
-                parts = Path(path).parts
-                if len(parts) >= 6 and parts[-3] in APPS:
-                    app = parts[-3]
+                variant = apk_variant_dir(Path(path))
+                app = variant.parent.name
+                if app in APPS and Path(path).name == f"{app}-unsigned.apk":
                     source, _ = APPS[app]
-                    if path.startswith(f"out/soong/.intermediates/{source}/") and parts[-2].startswith("android_common"):
+                    if path.startswith(f"out/soong/.intermediates/{source}/") and variant.name.startswith("android_common"):
                         candidates[app].append(path)
         if listing.wait():
             raise RuntimeError("Ninja could not list build targets")
@@ -138,7 +148,7 @@ def main():
         paths = {str(Path(p)) for p in blueprints}
         if f"{MODULE}/Android.bp" not in paths or any(p.startswith(f"{CAR}/") for p in paths):
             raise ValueError("unexpected Car modules discovered by the Soong finder")
-        mapping = select("prebuilts/build-tools/linux-x86/bin/ninja", "out/combined-module_arm64.ninja", args.tree)
+        mapping = select("prebuilts/build-tools/linux-x86/bin/ninja", GRAPH, args.tree)
         for app, path in mapping.items():
             print(app, path, sep="\t")
     elif args.cmd == "inventory":

@@ -84,35 +84,51 @@ fi
 .repo/repo/repo manifest -r -o "$state/actual.xml"
 cmp "$state/resolved.xml" "$state/actual.xml"
 python3 "$here/export.py" revisions "$root/state/manifest.resolved.xml" "$state/resolved.xml" "$state/additions.xml"
+# Every project except the adapted ART must be clean apart from the recipe's own
+# Finder markers (Car and recorded consumer pruning).
 .repo/repo/repo forall -e -c '
-    case "$REPO_PATH" in
-        art) exit 0 ;;
-        packages/services/Car)
-            git diff --cached --quiet || exit 1
-            set -- . ":(top,exclude,literal).find-ignore" ;;
-        *) set -- . ;;
-    esac
-    changes=$(git status --porcelain --untracked-files=normal -- "$@") && test -z "$changes"'
-# Both a fresh 250-project selection and the original 251-project checkout
-# use the same compile classpath. Keep the synchronized Car repository intact.
+    case "$REPO_PATH" in art) exit 0 ;; esac
+    git status --porcelain=v1 --untracked-files=all | while IFS= read -r line; do
+        printf "%s\t%s\n" "$REPO_PATH" "$line"
+    done' > "$state/status.tsv"
+python3 "$here/workspace.py" status "$tree" "$state" < "$state/status.tsv"
+# Both a fresh 250-project selection and a larger synchronized checkout use the
+# same compile classpath. Keep the synchronized Car repository intact.
 python3 "$here/car_sdk.py" "$tree" "$state/resolved.xml"
+python3 "$here/workspace.py" product "$tree" "$state/resolved.xml"
 resources=$(python3 "$art/colab/resources.py" build --auto)
 eval "$resources"
 source "$art/colab/build.env"
 export "${art_env[@]}" "${module_env[@]}"
 export OUT_DIR=out GOMAXPROCS="$AETHER_GO_PROCS" NINJA_HIGHMEM_NUM_JOBS="$AETHER_HIGHMEM_JOBS"
-unset ALLOW_MISSING_DEPENDENCIES SOONG_ALLOW_MISSING_DEPENDENCIES
+unset ALLOW_MISSING_DEPENDENCIES SOONG_ALLOW_MISSING_DEPENDENCIES UNBUNDLED_BUILD_SDKS_FROM_SOURCE
 source build/envsetup.sh
-# r1 banchan hardcodes trunk_staging. Preserve module_arm64 but select the
-# actual AP3A flags used by the Mac fixture, then request the three source APEXes.
-lunch module_arm64-ap3a-userdebug
+# module_arm64 builds the SDK from source once frameworks/base exists, which pulls
+# the stubs of every mainline module. The local product differs only there.
+# r1 banchan hardcodes trunk_staging; select the AP3A flags used by the Mac fixture.
+lunch aether_m05_arm64-ap3a-userdebug
 export TARGET_BUILD_APPS='com.android.permission com.android.extservices_tplus com.android.adservices'
 [[ $(get_build_var TARGET_ARCH) == arm64 && $TARGET_RELEASE == ap3a ]]
-timeout --signal=INT --kill-after=2m "$AETHER_WINDOW" build/soong/soong_ui.bash --make-mode -j"$AETHER_JOBS" nothing
+[[ $(get_build_var TARGET_BUILD_USE_PREBUILT_SDKS) == true ]]
+[[ $(get_build_var TARGET_DEVICE) == module_arm64 ]]
+sha256sum prebuilts/sdk/current/system/android.jar
+rounds=${AETHER_PRUNE_ROUNDS:-25}
+for ((round = 1; ; round++)); do
+    soong_log="$state/soong-$(date -u +%Y%m%dT%H%M%SZ)-$round.log"
+    if timeout --signal=INT --kill-after=2m "$AETHER_WINDOW" build/soong/soong_ui.bash --make-mode \
+            -j"$AETHER_JOBS" nothing 2>&1 | tee "$soong_log"; then
+        break
+    fi
+    # Fails closed on timeouts, required directories and unrecognized diagnostics.
+    (( round < rounds ))
+    python3 "$here/workspace.py" prune "$tree" "$state" "$soong_log"
+done
+echo "Soong analysis completed after $round round(s); pruned directories:"
+cat "$state/pruned.tsv" 2>/dev/null || true
 python3 "$here/inputs.py" edges "$tree" > "$state/edges.tsv"
 mapfile -t targets < <(cut -f2 "$state/edges.tsv")
 ninja=prebuilts/build-tools/linux-x86/bin/ninja
-"$ninja" -n -f out/combined-module_arm64.ninja "${targets[@]}" > "$state/ninja-plan.log"
+"$ninja" -n -f out/combined-aether_m05_arm64.ninja "${targets[@]}" > "$state/ninja-plan.log"
 wc -l "$state/ninja-plan.log"
 cp "$state/ninja-plan.log" "$exports/plan-$(sha256sum "$state/resolved.xml" | cut -c1-16).log"
 [[ $mode == build ]] || exit 0

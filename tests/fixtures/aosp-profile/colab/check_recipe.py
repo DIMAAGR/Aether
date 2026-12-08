@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise selection against a saved r1 export and the original Android Ninja."""
 import argparse
+import json
 from contextlib import contextmanager
 from pathlib import Path
 import shutil
@@ -11,6 +12,7 @@ import xml.etree.ElementTree as ET
 from export import inspect, revisions, save
 from inputs import APPS, additions, select
 from car_sdk import CAR, CAR_REV, JAR, MARKER, MODULE, UI_AAR, prepare
+import workspace
 
 
 @contextmanager
@@ -67,6 +69,70 @@ def check_car(work, resolved, sdk_jar):
     print("fresh and synchronized profiles, offline retry, source/output preservation and invalid inputs verified")
 
 
+# Diagnostics copied from the Colab plan logs of 8 December 2026.
+LOG = """\x1b[31merror:\x1b[0m packages/modules/Bluetooth/system/pdl/hci/Android.bp:62:8: module "gd_hci_packets_python3_gen": cmd: unknown location label ":pdlc" is not in srcs, out, tools or tool_files.
+error: packages/modules/Bluetooth/system/pdl/hci/Android.bp:62:8: module "gd_hci_packets_python3_gen": cmd: unknown location label ":pdl_python_generator" is not in srcs, out, tools or tool_files.
+internal error: panic in GenerateBuildActions for module "microdroid_gki-android14-6.1-pkvm_experimental_kernel_signed" variant "android_arm64_armv8-a"
+FAILED: out/soong/build.aether_m05_arm64.ninja
+fatal errors encountered
+"""
+
+
+def check_workspace(work):
+    tree = work / "ws/aosp"
+    state = work / "ws/state"
+    for d in ("packages/modules/Bluetooth/system/pdl/hci", "packages/modules/Virtualization/microdroid",
+              "frameworks/base/core", "packages/modules/Permission/PermissionController/tests"):
+        (tree / d).mkdir(parents=True)
+    state.mkdir()
+    (tree / "packages/modules/Virtualization/microdroid/Android.bp").write_text(
+        'avb_add_hash_footer {\n    name: "microdroid_gki-android14-6.1-pkvm_experimental_kernel_signed",\n}\n')
+    (tree / "frameworks/base/AconfigFlags.bp").write_text('java_aconfig_library {\n    name: "com.android.input.flags-aconfig-java",\n}\n')
+    listing = tree / "out/.module_paths/Android.bp.list"
+    listing.parent.mkdir(parents=True)
+    listing.write_text("packages/modules/Virtualization/microdroid/Android.bp\nframeworks/base/Android.bp\n")
+    log = work / "soong.log"
+    log.write_text(LOG)
+    workspace.prune(tree, state, log)
+    assert set(workspace.load_pruned(state)) == {"packages/modules/Bluetooth/system/pdl/hci",
+                                                 "packages/modules/Virtualization/microdroid"}
+    with rejects("unresolved"):
+        workspace.prune(tree, state, log)
+    for line in ('internal error: panic in GenerateBuildActions for module "com.android.input.flags-aconfig-java" variant "android_common"',
+                 "error: build/make/core/Android.bp:1:1: x", "error: frameworks/base/packages/SettingsLib/Foo/Android.bp:1:1: x",
+                 "build/make/core/tasks/tools/compatibility.mk:87: error: writing to readonly directory", "ninja: error: loading",
+                 'internal error: panic in GenerateBuildActions for module "absent" variant "android_common"'):
+        log.write_text(line + "\nFAILED: out/soong/build.ninja\n")
+        with rejects("unresolved"):
+            workspace.prune(tree, state, log)
+    log.write_text("error: packages/modules/Permission/PermissionController/tests/Android.bp:3:1: x\n")
+    workspace.prune(tree, state, log)
+    log.write_text("FAILED: out/soong/build.ninja\nfatal errors encountered\n")
+    with rejects("unresolved"):
+        workspace.prune(tree, state, log)
+    status = [f"{d}\t?? .find-ignore" for d in ("packages/modules/Bluetooth/system/pdl/hci",)]
+    with rejects("missing"):
+        workspace.check_status(tree, state, status)
+    status = [f"{p.rsplit('/', 1)[0]}\t?? {p.rsplit('/', 1)[1]}" for p in
+              (f"{d}/.find-ignore" for d in workspace.load_pruned(state))]
+    workspace.check_status(tree, state, status)
+    with rejects("unexpected checkout"):
+        workspace.check_status(tree, state, status + ["frameworks/base\t M core/Foo.java"])
+    workspace.unprune(tree, state, "packages/modules/Permission/PermissionController/tests")
+    assert not (tree / "packages/modules/Permission/PermissionController/tests/.find-ignore").exists()
+    resolved = work / "ws/resolved.xml"
+    ET.ElementTree(ET.Element("manifest")).write(resolved)
+    workspace.publish_product(tree, resolved)
+    workspace.publish_product(tree, resolved)
+    (tree / workspace.PRODUCT_DIR / "AndroidProducts.mk").write_text("changed")
+    with rejects("modified product"):
+        workspace.publish_product(tree, resolved)
+    ET.ElementTree(ET.fromstring('<manifest><project path="device/aether"/></manifest>')).write(resolved)
+    with rejects("overlaps"):
+        workspace.publish_product(tree, resolved)
+    print("consumer pruning, protected directories, checkout status and local product verified")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("old", type=Path)
@@ -90,6 +156,7 @@ def main():
         current.write(resolved)
         revisions(args.old, resolved, extra)
         check_car(work, resolved, args.car_sdk_jar)
+        check_workspace(work)
         original = current.getroot().find("project")
         original.set("revision", "0" * 40)
         current.write(work / "drift.xml")
@@ -105,7 +172,9 @@ def main():
         expected = {}
         for app, (repo, apex) in APPS.items():
             parent = f"out/soong/.intermediates/{repo}/{app}"
-            good = f"{parent}/android_common_apex30/{app}-unsigned.apk"
+            # r1 places some variants below a configuration hash directory.
+            suffix = "/e18b8e8d84cb9f664aa09a397b08c165" if app == "PermissionController" else ""
+            good = f"{parent}/android_common_apex30{suffix}/{app}-unsigned.apk"
             other = f"{parent}/android_common/{app}-unsigned.apk"
             dep = "car_header" if app == "PermissionController" else "src"
             graph.extend([f"build {p}: make {dep}" for p in (good, other)])
@@ -121,7 +190,7 @@ def main():
         graph_file.write_text(contents.replace("build car_header: make", "build car_header: g.android.Error"))
         with rejects("Soong Error rule"):
             select(ninja, "build.ninja", work)
-        graph_file.write_text(contents)
+        graph_file.write_text(contents + f"build {parent}/android_common_apex30/Other-unsigned.apk: make src\n")
         assert select(ninja, "build.ninja", work) == expected
         print("4 APEX dependency paths selected; 4 unrelated candidates excluded")
         (work / "edges.tsv").write_text("".join(f"{k}\t{p}\n" for k, p in expected.items()))
@@ -131,9 +200,20 @@ def main():
         shutil.copyfile(args.own_unsigned_apk, apk)
         exports = work / "exports"
         exports.mkdir()
+        sdk = work / workspace.SYSTEM_SDK
+        sdk.parent.mkdir(parents=True)
+        sdk.write_bytes(b"prebuilt system SDK")
+        (work / workspace.PRUNED).write_text("packages/modules/Virtualization/microdroid\tpanic\n")
         save(work, work, exports, app, expected[app])
         directory, = exports.glob("*/*/*")
-        assert inspect(directory)["module"] == app
+        record = inspect(directory)
+        assert record["module"] == app and record["soong_product"] == workspace.PRODUCT
+        assert record["find_ignore"] == ["packages/modules/Virtualization/microdroid"]
+        tampered = dict(record, soong_product="module_arm64")
+        (directory / "candidate.json").write_text(json.dumps(tampered))
+        with rejects("unexpected Soong product"):
+            inspect(directory)
+        (directory / "candidate.json").write_text(json.dumps(record))
         (directory / "candidate.apk").write_bytes(b"broken")
         try:
             inspect(directory)

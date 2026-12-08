@@ -27,26 +27,22 @@ Em um workspace já sincronizado, `plan` confere o manifesto de 251 projetos e a
 
 O modo apps-only do r1 ativa internamente a resolução tardia de dependências quando `TARGET_BUILD_APPS` está preenchido. Uma dependência ausente pode gerar uma regra Ninja `Error` mesmo que o dry run termine com zero. A receita verifica a lista de Blueprints descoberta, os caminhos dos três APEX até os quatro APKs e as regras de erro nos respectivos pré-requisitos transitivos. Confere também que o grafo do PermissionController contém tanto o JAR quanto o AAR. As falhas de dependência identificadas nas regras alcançáveis aparecem no log. A confirmação do plano corrigido depende da sua execução no SSD do Colab. [Configuração apps-only](https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/core/config.mk#560) · [Geração das regras de erro](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/android/module_context.go#345)
 
-### Célula para o notebook já aberto
+## SDK pré-compilado e poda de consumidores
 
-A célula abaixo troca a revisão do checkout **da receita Aether** usado no notebook anterior e executa somente o plano no workspace AOSP existente. O download do SDK, quando necessário, usa a revisão e o SHA-256 registrados acima.
+Na mesma sessão, depois da correção do Car, o plano falhou mais 25 vezes. Cada falha levou a sincronizar mais um fornecedor, e o checkout chegou a 301 dos 1.425 projetos do r1. Os 235 originais mantiveram as revisões. A última análise parou num panic de `rule_builder` em `microdroid_gki-android14-6.1-pkvm_experimental_kernel_signed`, do Virtualization. Os logs e a cópia integral desse workspace estão em `MyDrive/Aether/m05-r1/retomada-20261208T195008Z`.
 
-```python
-import subprocess
-from pathlib import Path
+A causa comum está na configuração do produto. No r1, `module_common.mk` liga `UNBUNDLED_BUILD_SDKS_FROM_SOURCE` sempre que `frameworks/base/Android.bp` existe. A seleção inclui `frameworks/base` por SettingsLib e pelas declarações aconfig usadas pelo PermissionController. Com o SDK compilado a partir do fonte, `system_current` depende de `android_system_stubs_current`, que reúne os stubs de todos os módulos mainline. No plano de 19:31 UTC, o fechamento do PermissionController continha 69 regras de erro. As regras de stubs de sistema e module-lib listavam contribuições ausentes de IPsec, AppSearch, Bluetooth, MediaProvider, UWB, Wifi e de outros módulos mainline. Os projetos sincronizados para fornecer esses stubs trouxeram consumidores próprios que interrompem a análise inteira: o `pdl` do Bluetooth, o kernel do microdroid, as matrizes VINTF e os tipos HIDL. [Seletor do r1](https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/target/product/module_common.mk#33) · [config.mk](https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/core/config.mk#588) · [SdkSpec.UsePrebuilt](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/android/sdk_version.go#209)
 
-repo = Path('/content/aether-m05-recipe-b6b135a')
-revision = 'e3295a06c9e4d4d23e546aee83c45cac767b10b8'
-def git(*args):
-    return subprocess.run(['git', '-C', repo, *args], check=True)
+**Produto local.** [`aether_m05_arm64`](product/aether_m05_arm64.mk) reproduz `module_common.mk` e `module_arm64.mk`, exceto por esse seletor, e mantém o dispositivo `module_arm64`. Em build unbundled, o `config.mk` do r1 define então `TARGET_BUILD_USE_PREBUILT_SDKS`, e o Soong resolve `system_current` em `prebuilts/sdk/current/system`. Esse é o comportamento do `tapas` upstream para aplicativos fora da imagem. A receita publica os dois makefiles em `device/aether/m05`, fora de qualquer projeto, confere a variável com `get_build_var` e registra no log e em cada candidato o SHA-256 do `android.jar` usado. O código-fonte dos quatro APKs, de SettingsLib e dos flags continua sendo compilado.
 
-git('diff', '--quiet', 'HEAD', '--')
-git('fetch', '--depth=1', 'https://github.com/DIMAAGR/Aether.git', revision)
-git('checkout', '--detach', revision)
-script = repo / 'tests/fixtures/aosp-profile/colab/build.sh'
-def stage(name):
-    subprocess.run([script, name], check=True)
-stage('plan')
-```
+**Poda de consumidores.** O Soong analisa todo `Android.bp` encontrado, inclusive módulos que nenhum dos quatro APKs usa. Depois de cada análise com falha, [workspace.py](workspace.py) associa cada diagnóstico fatal a um diretório consumidor. Esse diretório pode ser o do arquivo Blueprint citado, o de um `Android.mk` citado pelo Kati ou o diretório que declara literalmente o módulo de um panic. A receita grava ali o marcador `.find-ignore` do Finder upstream e registra o diagnóstico em `m05-state/pruned.tsv`. A poda é recusada para os quatro diretórios de pacote e seus ancestrais, para a raiz de `frameworks/base`, para qualquer ponto de `build`, SettingsLib, `prebuilts/sdk` e as entradas Aether. Também são recusados diagnósticos sem arquivo, módulos ausentes ou declarados em mais de um diretório, makefiles incluídos, falhas sem diagnóstico reconhecido e timeouts. O limite é de 25 rodadas. A verificação de limpeza do checkout aceita somente os marcadores registrados com o conteúdo da receita. `workspace.py unprune` retira uma poda.
 
-Quando o plano termina com sucesso, o log com as ações previstas aparece em `MyDrive/Aether/m05-r1/plan-<hash>.log`. O log com timestamp contém a saída da etapa, inclusive em caso de falha. `stage('build')` usa a mesma receita e os mesmos intermediários.
+A poda não decide sozinha o que pode ficar de fora. A seleção em [inputs.py](inputs.py) continua exigindo que o fechamento Ninja de cada APK esteja livre de regras `Error` do Soong. Se uma poda remover o fornecedor de uma dependência real, o plano para e mostra o comando da regra. Os candidatos exportados registram produto, SHA-256 do SDK de sistema e diretórios podados. O seletor e o exportador também aceitam o diretório de hash de configuração que o r1 insere abaixo da variante, como em `android_common_apex30/e18b8e8d…/PermissionController-unsigned.apk`. Essa correção existia só como patch local no Colab.
+
+**Alternativas e revisão.** Continuar sincronizando fornecedores não tinha limite visível: cada projeto acrescentou consumidores novos. Um checkout completo de 1.425 projetos dispensaria a poda, mas exige mais espaço do que os 124 GiB livres no SSD da sessão. Os APKs passam a ser compilados contra a API de sistema publicada em `prebuilts/sdk`, e não contra stubs gerados no mesmo build. Revise esta escolha se o SHA-256 registrado não corresponder ao SDK 35 da referência ou se a admissão de um APK revelar referência a API ausente nesse SDK.
+
+No Mac, [check_recipe.py](check_recipe.py) exercitou a poda com as linhas dos logs do Colab, as recusas, a verificação de limpeza, a publicação do produto, a variante com hash e a proveniência exportada. O plano com o produto local ainda precisa rodar no SSD do Colab. A quantidade de podas, o conteúdo do `prebuilts/sdk/current` do r1 e o fechamento dos quatro APKs serão conhecidos nessa execução.
+
+### Retomada no Colab
+
+O [notebook](m05_packages.ipynb) reutiliza o runtime de 8 de dezembro, se ele ainda existir. Em um runtime novo, recupera a cópia integral de 301 projetos com o script salvo pela sessão, que confere as 40 partes antes de extrair. O checkout salvo da receita contém o patch local do seletor. A célula de carregamento o descarta, recusa qualquer outra alteração e fixa a revisão nova. `stage('plan')` executa as rodadas de análise e grava o plano Ninja em `MyDrive/Aether/m05-r1/plan-<hash>.log`. `stage('build')` usa os mesmos intermediários.

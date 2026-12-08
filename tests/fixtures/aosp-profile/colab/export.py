@@ -11,8 +11,9 @@ import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 
-from inputs import APPS, BASE_MANIFEST, checked
+from inputs import APPS, BASE_MANIFEST, apk_variant_dir, checked
 from car_sdk import provenance
+from workspace import PRODUCT, SYSTEM_SDK, load_pruned
 
 
 def revisions(base, resolved, additions):
@@ -49,12 +50,18 @@ def inspect(directory, aapt=None):
     # Older exports predate this SDK input and retain their original metadata.
     if "car_compile_sdk" in record and record["car_compile_sdk"] != provenance():
         raise ValueError("unexpected Car compile SDK provenance")
+    # Exports from module_arm64 predate the prebuilt-SDK product and its pruning record.
+    if "soong_product" in record and (record["soong_product"] != PRODUCT
+                                      or record["release"] != "ap3a"
+                                      or not isinstance(record.get("find_ignore"), list)
+                                      or len(record.get("system_sdk_sha256", "")) != 64):
+        raise ValueError("unexpected Soong product provenance")
     source, apex = APPS[app]
     edge = record["edge"]
     path = Path(edge)
     if (path.is_absolute() or ".." in path.parts or len(path.parts) < 6
             or not edge.startswith(f"out/soong/.intermediates/{source}/")
-            or path.parts[-3] != app or not path.name.endswith("-unsigned.apk")
+            or apk_variant_dir(path).parent.name != app or path.name != f"{app}-unsigned.apk"
             or record["apex"] != apex or record["release"] != "ap3a"):
         raise ValueError("invalid upstream packaging edge")
     for file, value in record["sha256"].items():
@@ -87,7 +94,8 @@ def save(tree, state, drive, app, edge):
             shutil.copyfile(state / name, staged / name)
         hashes = {p.name: digest(p) for p in staged.iterdir()}
         record = dict(module=app, edge=edge, apex=APPS[app][1], release="ap3a", sha256=hashes,
-                      car_compile_sdk=provenance())
+                      car_compile_sdk=provenance(), soong_product=PRODUCT,
+                      system_sdk_sha256=digest(tree / SYSTEM_SDK), find_ignore=sorted(load_pruned(state)))
         (staged / "candidate.json").write_text(json.dumps(record, indent=2) + "\n")
         inspect(staged)
         final = drive / hashes["resolved.xml"] / app / hashes["candidate.apk"]
