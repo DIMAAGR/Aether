@@ -417,6 +417,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("display-device") => Some((
+                "libandroid_servers-display-device.so",
+                "583e5740cc0c6eba9f5a48fb2257ca80bedd6ef24dac7c2703ec0e03c066fb51",
+                0x1c000..0x20000,
+            )),
             Ok("display-events") => Some((
                 "libandroid_servers-display-events.so",
                 "f51ea94e22d79acd1ab9bb886959941bd2e3e65227c291119dcce0147a03fa7c",
@@ -481,6 +486,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 | "libandroid_servers-private-display.so"
                 | "libandroid_servers-display-color.so"
                 | "libandroid_servers-display-events.so"
+                | "libandroid_servers-display-device.so"
         )
     });
     let server_incremental = server_power_init

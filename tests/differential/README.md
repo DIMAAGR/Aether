@@ -470,3 +470,5 @@ Rode `python3 tests/differential/private-display.py --logs DIRETORIO_NOVO` para 
 O perfil `display-color` usa a mesma receita de compilação e o controle `--expect-display-events-jni-timeout`. O teste exige StartDisplayManager, a fase WaitForDisplay e o primeiro JNI ausente no receptor de eventos. Dois pares de processos shell conferem publicação e retirada de `power` e `display`.
 
 Para exercitar a notificação de desconexão, rode `private-display.py`. O perfil `display-events` com `--expect-display-enumeration-jni-timeout` exige que o adaptador original inscreva seu receptor na MessageQueue e chegue à enumeração dos dispositivos. A verificação de posse usa leitores de um pipe do compositor e exige HUP e EOF, inclusive após SIGKILL.
+
+O perfil `display-device` com `--expect-display-charset-jni-timeout` verifica as dimensões, densidade e flags observadas pelo DisplayDeviceRepository e a atribuição do grupo lógico. O dispositivo tem um único modo geométrico com frequência indefinida. O controle também exige o caminho de persistência das dimensões e verifica a retirada dos serviços.

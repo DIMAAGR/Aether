@@ -1,0 +1,149 @@
+// Platform inputs for Android's LocalDisplayAdapter, scoped to the authenticated
+// compositor port. The Binder object is an opaque device token in this VM.
+#include <jni.h>
+#include <nativehelper/JNIHelp.h>
+#include <mutex>
+#include <sys/prctl.h>
+#include <stdint.h>
+#include <errno.h>
+
+namespace {
+struct Descriptor {
+    uint8_t identity[16];
+    uint32_t logical_id, width, height, density_dpi;
+};
+static_assert(sizeof(Descriptor) == 32);
+constexpr jlong port = 0; // PhysicalDisplayId::fromPort(0) in the guest namespace
+std::mutex tokenMutex;
+jweak tokenRef;
+
+bool connected(JNIEnv* env, Descriptor& descriptor) {
+    if (prctl(0x41454449, &descriptor, sizeof(descriptor), 0UL, 0UL) == 0) return true;
+    if (errno != EACCES)
+        jniThrowException(env, "java/lang/IllegalStateException", "display authority unavailable");
+    return false;
+}
+
+jobject construct(JNIEnv* env, jclass type) {
+    if (!type) return nullptr;
+    jmethodID ctor = env->GetMethodID(type, "<init>", "()V");
+    return ctor ? env->NewObject(type, ctor) : nullptr;
+}
+
+jlongArray ids(JNIEnv* env, jclass) {
+    Descriptor descriptor;
+    bool live = connected(env, descriptor);
+    if (env->ExceptionCheck()) return nullptr;
+    auto result = env->NewLongArray(live ? 1 : 0);
+    if (live && result) env->SetLongArrayRegion(result, 0, 1, &port);
+    return result;
+}
+
+jobject token(JNIEnv* env, jclass, jlong id) {
+    Descriptor descriptor;
+    if (id != port || !connected(env, descriptor)) return nullptr;
+    std::lock_guard guard(tokenMutex);
+    if (tokenRef) {
+        auto existing = env->NewLocalRef(tokenRef);
+        if (existing || env->ExceptionCheck()) return existing;
+        env->DeleteWeakGlobalRef(tokenRef);
+        tokenRef = nullptr;
+    }
+    auto object = construct(env, env->FindClass("android/os/Binder"));
+    if (!object) return nullptr;
+    tokenRef = env->NewWeakGlobalRef(object);
+    return tokenRef ? object : nullptr;
+}
+
+bool owns(JNIEnv* env, jobject handle) {
+    Descriptor descriptor;
+    if (!handle || !connected(env, descriptor)) return false;
+    std::lock_guard guard(tokenMutex);
+    return tokenRef && env->IsSameObject(tokenRef, handle);
+}
+
+jobject staticInfo(JNIEnv* env, jclass, jlong id) {
+    Descriptor d;
+    if (id != port || !connected(env, d)) return nullptr;
+    auto type = env->FindClass("android/view/SurfaceControl$StaticDisplayInfo");
+    auto info = construct(env, type);
+    if (!info) return nullptr;
+    auto density = env->GetFieldID(type, "density", "F");
+    if (!density) return nullptr;
+    env->SetFloatField(info, density, d.density_dpi / 160.0f);
+    auto internal = env->GetFieldID(type, "isInternal", "Z");
+    if (!internal) return nullptr;
+    env->SetBooleanField(info, internal, JNI_TRUE);
+    return info; // secure=false, no product or protected buffer claims
+}
+
+bool intField(JNIEnv* env, jclass type, jobject object, const char* name, jint value) {
+    auto field = env->GetFieldID(type, name, "I");
+    if (field) env->SetIntField(object, field, value);
+    return field && !env->ExceptionCheck();
+}
+
+bool floatField(JNIEnv* env, jclass type, jobject object, const char* name, jfloat value) {
+    auto field = env->GetFieldID(type, name, "F");
+    if (field) env->SetFloatField(object, field, value);
+    return field && !env->ExceptionCheck();
+}
+
+bool objectField(JNIEnv* env, jclass type, jobject object, const char* name, const char* signature,
+                 jobject value) {
+    if (env->ExceptionCheck()) return false;
+    auto field = env->GetFieldID(type, name, signature);
+    if (field) env->SetObjectField(object, field, value);
+    return field && !env->ExceptionCheck();
+}
+
+jobject dynamicInfo(JNIEnv* env, jclass, jlong id) {
+    Descriptor d;
+    if (id != port || !connected(env, d)) return nullptr;
+    auto modeClass = env->FindClass("android/view/SurfaceControl$DisplayMode");
+    auto mode = construct(env, modeClass);
+    if (!mode || !intField(env, modeClass, mode, "width", d.width) ||
+        !intField(env, modeClass, mode, "height", d.height) ||
+        !floatField(env, modeClass, mode, "xDpi", d.density_dpi) ||
+        !floatField(env, modeClass, mode, "yDpi", d.density_dpi) ||
+        !objectField(env, modeClass, mode, "supportedHdrTypes", "[I", env->NewIntArray(0)))
+        return nullptr;
+    // Only logical geometry is active. There is no rendering rate, panel
+    // vblank, presentation deadline or protected composition capability.
+    auto modes = env->NewObjectArray(1, modeClass, mode);
+    if (!modes) return nullptr;
+    auto type = env->FindClass("android/view/SurfaceControl$DynamicDisplayInfo");
+    auto info = construct(env, type);
+    if (!info || !objectField(env, type, info, "supportedDisplayModes",
+                              "[Landroid/view/SurfaceControl$DisplayMode;", modes)) return nullptr;
+    auto nativeColor = env->NewIntArray(1); // Android COLOR_MODE_DEFAULT (0)
+    if (!nativeColor || !objectField(env, type, info, "supportedColorModes", "[I", nativeColor) ||
+        !intField(env, type, info, "preferredBootDisplayMode", -1)) return nullptr;
+    return info;
+}
+
+jobject desired(JNIEnv* env, jclass, jobject handle) {
+    if (!owns(env, handle)) return nullptr;
+    return construct(env, env->FindClass("android/view/SurfaceControl$DesiredDisplayModeSpecs"));
+}
+
+jboolean brightness(JNIEnv* env, jclass, jobject handle) {
+    owns(env, handle);
+    return JNI_FALSE; // no backlight
+}
+}
+
+bool register_display_device(JNIEnv* env) {
+    const JNINativeMethod control[] = {
+        {"nativeGetPhysicalDisplayIds", "()[J", reinterpret_cast<void*>(ids)},
+        {"nativeGetPhysicalDisplayToken", "(J)Landroid/os/IBinder;", reinterpret_cast<void*>(token)},
+    };
+    const JNINativeMethod surface[] = {
+        {"nativeGetStaticDisplayInfo", "(J)Landroid/view/SurfaceControl$StaticDisplayInfo;", reinterpret_cast<void*>(staticInfo)},
+        {"nativeGetDynamicDisplayInfo", "(J)Landroid/view/SurfaceControl$DynamicDisplayInfo;", reinterpret_cast<void*>(dynamicInfo)},
+        {"nativeGetDesiredDisplayModeSpecs", "(Landroid/os/IBinder;)Landroid/view/SurfaceControl$DesiredDisplayModeSpecs;", reinterpret_cast<void*>(desired)},
+        {"nativeGetDisplayBrightnessSupport", "(Landroid/os/IBinder;)Z", reinterpret_cast<void*>(brightness)},
+    };
+    return jniRegisterNativeMethods(env, "com/android/server/display/DisplayControl", control, 2) == 0 &&
+           jniRegisterNativeMethods(env, "android/view/SurfaceControl", surface, 4) == 0 && !env->ExceptionCheck();
+}

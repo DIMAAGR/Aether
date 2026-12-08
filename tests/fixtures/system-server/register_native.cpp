@@ -50,6 +50,9 @@ bool register_suspend_blockers(JNIEnv*);
 bool register_private_display(JNIEnv*);
 #endif
 
+#ifdef AETHER_DISPLAY_DEVICE
+bool register_display_device(JNIEnv*);
+#endif
 #ifdef AETHER_DISPLAY_EVENTS
 bool register_display_events(JNIEnv*);
 #endif
@@ -123,6 +126,9 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 #endif
 #ifdef AETHER_DISPLAY_EVENTS
     if (!register_display_events(env)) return JNI_ERR;
+#endif
+#ifdef AETHER_DISPLAY_DEVICE
+    if (!register_display_device(env)) return JNI_ERR;
 #endif
     return JNI_VERSION_1_4;
 }
