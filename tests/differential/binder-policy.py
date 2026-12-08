@@ -160,13 +160,13 @@ def main():
         return
     if args.system_server_properties:
         with authority() as (channel, worker):
-            for context in ("system_prop", "dalvik_runtime_prop"):
+            for context in ("system_prop", "dalvik_runtime_prop", "binder_cache_system_server_prop"):
                 target = f"u:object_r:{context}:s0 property_service set"
                 expect(channel, f"u:r:system_server:s0 {target}", 1)
                 expect(channel, f"u:r:shell:s0 {target}", 0)
         if worker.returncode != 0:
             raise RuntimeError("property policy authority failed during cleanup")
-        print("property policy: system_server allowed and shell denied for both reference contexts")
+        print("property policy: system_server allowed and shell denied in all tested reference contexts")
         return
     with authority() as (first, first_worker), authority() as (second, second_worker):
         expect(first, f"u:r:shell:s0 {ACTIVITY} service_manager find", 1)

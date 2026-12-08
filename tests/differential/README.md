@@ -395,6 +395,8 @@ python3 tests/differential/binder-domain.py --apex-service "$AETHER_PROPERTY_ARE
 
 O resultado esperado inclui a consulta autorizada pelo cliente `system_server`, a descoberta negada a `shell`, a remoção após a morte do fornecedor e a revogação de prontidão observada por Bionic.
 
+Acrescente `--apex-archive "$AETHER_ART_0004_APEX"` ao comando de `--system-server-bootstrap` para compor o mesmo fornecedor na sessão do SystemServer. Nesse perfil, a consulta AIDL, o XML e o arquivo exposto ao convidado descrevem o ART 0004. O controle `--expect-feature-flags-timeout` verifica esse avanço e o nonce Bionic antes de recolher o perfil que ainda não carrega `framework-configinfrastructure.jar`.
+
 ### Mediação de perfis de thread
 
 Execute `sh tests/fixtures/system-server/build-scheduler.sh` e `python3 tests/differential/binder-domain.py --scheduler --logs target/differential/thread-scheduling` para testar dois domínios sobrepostos. O oráculo cobre `TOP_APP`, transição de grupo, nice, concorrência, herança e recusas. Os testes Rust de `platforms::macos::thread_policy` conferem o estado nativo, o escopo e a restauração após falha. A opção `--system-server-no-trace` desliga o trace de syscalls somente no worker do SystemServer. Os logs Java, as verificações de propriedades e o resultado do bootstrap seguem separados no harness.

@@ -36,3 +36,13 @@ O harness coletou eventos de AIDL, Binder, ActivityManager, WindowManager e carr
 Pacote, permissões, janela, display e input também aparecem no trace. As chamadas de janela da referência incluem infraestrutura gráfica. O recorte headless ainda exige prova para determinar os contratos mínimos. A captura não lê conteúdo de parcels ou respostas nem demonstra autorização em uma sessão do Aether. O inventário estático agora lista a classe de Activity explícita em `inspect`, inclusive a do Activity Probe, cujo manifesto não declara `MAIN/LAUNCHER`. [Harness](../tests/differential/activity-probe.sh) · [Analisador](../tests/differential/activity-binder-trace.py) · [Manifesto de evidências](evidencias/028-029-framework.tsv)
 
 A prova seguinte identificou uma dependência anterior à abertura do transporte. A inicialização do cliente libbinder aguarda o estado publicado pelo `servicemanager` na área de propriedades Android. A sessão precisa disponibilizar metadados e contexto próprios do convidado, além da futura capacidade de transação. [Diagnóstico da AET-029](029-binder-transacao.md#localização-do-timeout)
+
+## Dependências observadas no bootstrap do SystemServer
+
+| Operação | Componente Android | Adaptação observada no Aether | Pendência |
+| --- | --- | --- | --- |
+| Descobrir e consultar `apexservice` | `ApexManager`, AIDL `IApexService`, Service Manager e `apexd` | Inventário e acesso a arquivo do ART 0004 por sessão, com autorização Binder da referência | Inventário de todos os módulos do perfil e demais operações que o bootstrap exigir |
+| Publicar a invalidação do cache de compatibilidade | `PlatformCompat`, `PropertyInvalidatedCache`, Bionic e política Android | Área privada do contexto `binder_cache_system_server_prop`, escrita pelo `system_server`, com tipo, posse da área e negação a `shell` conferidos | Prova de lançamento completo do app e observação da invalidação no cliente |
+| Resolver o listener de DeviceConfig | `FeatureFlagsService` e `framework-configinfrastructure.jar` | Falha de resolução registrada no bootstrap. O JAR original foi identificado na referência | Compor e testar a dependência e o serviço efetivamente exigido |
+
+Esses resultados pertencem ao bootstrap da sessão. A cadeia completa da Activity ainda depende de AET-030 e AET-031. [Evidência](030-inicializacao-sessao.md#consulta-apex-no-systemserver-e-invalidação-de-cache)

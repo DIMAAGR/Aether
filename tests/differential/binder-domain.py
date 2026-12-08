@@ -14,6 +14,7 @@ import subprocess
 import struct
 from threading import Barrier
 import time
+import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 LOCAL = runpy.run_path(str(HERE / "binder-policy.py"))
@@ -375,35 +376,57 @@ def registered_service(driver, logs, abrupt):
 
 
 APEX_ROLES = ("apexd", "shell", "system_server", "system_server")
+ART_APEX = ("com.android.art", "352090000", "/system/apex/com.android.art.apex")
 
 
-def apex_service(driver, logs, archive, env, stack, peers):
-    provider, denied, authorized, observer = peers
+def stage_apex_inventory(logs, snapshot, archive):
     inventory = logs / "projected-apex.tsv"
-    expected = "com.android.art\t352090000\t/system/apex/com.android.art.apex"
-    inventory.write_text(expected + "\n")
-    env = dict(env, AETHER_TEST_PROJECTED_APEX=str(archive.resolve()),
-               AETHER_TEST_APEX_INVENTORY=str(inventory))
+    inventory.write_text("\t".join(ART_APEX) + "\n")
+    name, version, path = ART_APEX
+    root = ET.Element("apex-info-list")
+    ET.SubElement(root, "apex-info", moduleName=name, modulePath=path,
+                  preinstalledModulePath=path, versionCode=version, versionName="",
+                  isFactory="true", isActive="true", provideSharedApexLibs="false")
+    payload = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    info_path = "/apex/apex-info-list.xml"
+    manifest = snapshot / "manifest.txt"
+    rows = manifest.read_text().splitlines()
+    [old] = [row for row in rows if row.startswith(f"file {info_path} ")]
+    rows[rows.index(old)] = f"file {info_path} {hashlib.sha256(payload).hexdigest()}"
+    (snapshot / info_path[1:]).write_bytes(payload)
+    manifest.write_text("\n".join(rows) + "\n")
+    return {"AETHER_TEST_PROJECTED_APEX": str(archive.resolve()),
+            "AETHER_TEST_APEX_INVENTORY": str(inventory)}
 
-    def launch(endpoint, program, role, mode, name):
-        fd = endpoint.fileno()
-        args = [driver, "linux-launch", program, str(fd), role, mode]
-        worker = stack.enter_context(process(args, [fd], logs, name, env))
-        endpoint.close()
-        return worker
 
-    service = launch(provider, "apex-service", "apexd", "-", "provider")
+def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, name):
+    fd = endpoint.fileno()
+    args = [driver, "linux-launch", program, str(fd), role, mode]
+    worker = stack.enter_context(process(args, [fd], logs, name, env))
+    endpoint.close()
+    return worker
+
+
+def start_apex_provider(driver, logs, env, stack, provider):
+    service = launch_apex_worker(driver, logs, env, stack, provider, "apex-service", "apexd", "-", "provider")
     await_line(service, logs / "provider.stdout", "apex-service: registered immutable inventory")
-    shell = launch(denied, "apex-query", "shell", "hidden", "shell")
+    return service
+
+
+def apex_service(driver, logs, env, stack, peers):
+    provider, denied, authorized, observer = peers
+    service = start_apex_provider(driver, logs, env, stack, provider)
+    shell = launch_apex_worker(driver, logs, env, stack, denied, "apex-query", "shell", "hidden", "shell")
     check_status(shell, 0, "unprivileged APEX discovery")
-    system = launch(authorized, "apex-query", "system_server", "active", "system")
+    system = launch_apex_worker(driver, logs, env, stack, authorized,
+                                "apex-query", "system_server", "active", "system")
     check_status(system, 0, "authenticated APEX query")
-    archive_path = expected.rsplit("\t", 1)[1]
     observed = [line for line in (logs / "system.stdout").read_text().splitlines() if "\t" in line]
-    assert observed == [f"{expected}\t{archive_path}"], observed
+    assert observed == ["\t".join((*ART_APEX, ART_APEX[2]))], observed
     service.kill()
     check_status(service, -9, "APEX provider")
-    remaining = launch(observer, "apex-query", "system_server", "revoked", "observer")
+    remaining = launch_apex_worker(driver, logs, env, stack, observer,
+                                   "apex-query", "system_server", "revoked", "observer")
     check_status(remaining, 0, "APEX discovery after provider death")
     print("APEX service: projected archive discovered by system_server, hidden from shell, removed after death")
 
@@ -494,7 +517,19 @@ BOOTSTRAP_TIMEOUTS = {
         "ApexManagerTiming: getActiveApexInfos_noCache",
         "ServiceManagerCppClient: Waited one second for apexservice ",
     ),
+    "feature-flags": (
+        "ApexManagerTiming: getActiveApexInfos_noCache took to complete",
+        "SystemServerTiming: StartFeatureFlagsService",
+        "NoClassDefFoundError: Failed resolution of: Landroid/provider/DeviceConfig$OnPropertiesChangedListener;",
+    ),
 }
+
+
+def property_value(data, name):
+    record = data.index(name + b"\0") - 96
+    serial, = struct.unpack_from("<I", data, record)
+    assert serial & 1 == 0, (name, serial)
+    return data[record + 4:record + 4 + (serial >> 24)]
 
 
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
@@ -544,8 +579,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         # Do not import live SystemServer counters from the emulator.
         empty_area = bytearray(128 * 1024)
         struct.pack_into("<IIII", empty_area, 0, 20 + 92, 0, 0x504F5250, 0xFC6ED0AB)
-        mutable = ["system_prop", "debug_prop", "dalvik_runtime_prop", "timezone_prop"]
+        cache_context = "binder_cache_system_server_prop"
+        cache_area = areas / f"u:object_r:{cache_context}:s0"
+        mutable = ["system_prop", "debug_prop", "dalvik_runtime_prop", "timezone_prop", cache_context]
         system_area.write_bytes(empty_area)
+        cache_area.write_bytes(empty_area)
         if property_store:
             property_store = property_store.resolve()
             property_store.mkdir(mode=0o700, exist_ok=True)
@@ -556,6 +594,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             f"/dev/__properties__/u:object_r:{name}:s0\n" for name in mutable))
     initial = serial_area.read_bytes()
     env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
+    if apex_archive:
+        env.update(stage_apex_inventory(logs, snapshot, apex_archive))
     with ExitStack() as stack:
         address, manager_address = socket.socketpair()
         stack.enter_context(address)
@@ -566,7 +606,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if provider:
             roles = (*roles, "system_server")
         if apex_archive:
-            roles = (*roles, *APEX_ROLES)
+            roles = (*roles, "apexd") if framework else (*roles, *APEX_ROLES)
         properties = None
         if property_service:
             property_peer, property_client = [
@@ -666,8 +706,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 assert response.read(1) == b""
             stalled_client.close()
             print("property wire: incomplete request timed out while other participants progressed")
-        if apex_archive:
-            apex_service(driver, logs, apex_archive, env, stack, managed_peers)
+        apex_provider = None
+        if apex_archive and framework:
+            apex_provider = start_apex_provider(driver, logs, env, stack, managed_peers.pop())
+        if apex_archive and not framework:
+            apex_service(driver, logs, env, stack, managed_peers)
         elif managed_peers:
             peer, *provider_peers = managed_peers
             if provider_peers:
@@ -731,13 +774,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     data = system_area.read_bytes()
                     for key in ("start_count", "start_elapsed", "start_uptime"):
                         name = f"sys.system_server.{key}".encode()
-                        record = data.index(name + b"\0") - 96
-                        serial, = struct.unpack_from("<I", data, record)
-                        value = data[record + 4:record + 4 + (serial >> 24)]
-                        assert serial & 1 == 0 and value.isdigit(), (key, serial, value)
+                        value = property_value(data, name)
+                        assert value.isdigit(), (key, value)
                         if key == "start_count":
                             assert value == b"1", value
                         print(f"Bionic SystemServer published {name.decode()}={value.decode()}")
+                    if expected_timeout == "feature-flags":
+                        nonce = property_value(cache_area.read_bytes(), b"cache_key.is_compat_change_enabled")
+                        assert nonce.removeprefix(b"-").isdigit(), nonce
+                        print(f"Bionic SystemServer published cache invalidation nonce={nonce.decode()}")
                     if property_store:
                         persistent = (property_store / "persistent_properties").read_bytes()
                         assert b"persist.sys.timezone\x12\x03GMT" in persistent
@@ -760,6 +805,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print(f"binder probe against stock Service Manager with isolated provider=False: exit={status}")
                 check_status(probe, 1, "managed Binder Probe without activity")
                 assert "java.lang.AssertionError: Binder probe status 2" in (logs / "managed.stderr").read_text()
+        if apex_provider:
+            apex_provider.terminate()
+            check_status(apex_provider, -15, "APEX provider at session shutdown")
         manager.kill()
         check_status(manager, -9, "original Service Manager")
         check_status(client, 0, "property reader")
@@ -804,13 +852,21 @@ def main():
                           action="store_const", const="ui-thread")
     timeouts.add_argument("--expect-apex-service-timeout", dest="expected_timeout",
                           action="store_const", const="apex-service")
+    timeouts.add_argument("--expect-feature-flags-timeout", dest="expected_timeout",
+                          action="store_const", const="feature-flags")
     parser.add_argument("--system-server-no-trace", action="store_true")
     args = parser.parse_args()
     if args.reference_properties:
         reference_properties(args.logs)
         return
-    if bool(args.apex_archive) != bool(args.apex_service):
-        parser.error("--apex-service and --apex-archive must be used together")
+    if args.apex_service and not args.apex_archive:
+        parser.error("--apex-service requires --apex-archive")
+    if args.apex_archive and not (args.apex_service or args.system_server_native == "hwui-policy"):
+        parser.error("--apex-archive requires the isolated service or the hwui-policy SystemServer profile")
+    if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
+        parser.error("--apex-archive cannot be combined with a historical bootstrap timeout control")
+    if args.expected_timeout == "feature-flags" and not args.apex_archive:
+        parser.error("--expect-feature-flags-timeout requires --apex-archive")
     if args.property_service and not args.system_server_bootstrap:
         parser.error("--property-service requires --system-server-bootstrap")
     if (args.property_store or args.system_server_native) and not args.property_service:
@@ -876,7 +932,7 @@ def main():
                            framework=args.framework_assets, framework_mode="server-bootstrap", property_service=args.property_service,
                            property_store=args.property_store, native_system_server=args.system_server_native,
                            expected_timeout=args.expected_timeout,
-                           system_server_no_trace=args.system_server_no_trace)
+                           system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

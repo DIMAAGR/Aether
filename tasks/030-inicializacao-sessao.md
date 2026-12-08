@@ -144,3 +144,13 @@ O cliente com identidade `system_server` consultou `getActivePackages` e verific
 A prova usa um único módulo e mantém o bootstrap original separado. Faltam a composição do inventário consumido pelo SystemServer, sua consistência com a projeção de arquivos e as provas dos contratos adicionais observados durante o bootstrap.
 
 Evidência local de 7 dez. 2026: `run-20261207-205207.BOO7Y74X` (contêiner), `run-20261207-205827.ZG6kjIi3` (ELFs), `run-20261207-205532.Npi9uOgz` (Android), `run-20261207-205946.ednheYF4` (Aether), `run-20261207-210028.Ie1nnAZu` (contêiner divergente, recusado) e `run-20261207-210028.iMa5FQxw` (M00).
+
+### Consulta APEX no SystemServer e invalidação de cache
+
+O perfil diagnóstico publica a mesma projeção ART em `apex-info-list.xml`, no namespace de arquivos e no serviço Binder. O SystemServer original atravessou a consulta AIDL `getActivePackages` e iniciou `PlatformCompat`. A primeira execução identificou o arquivo ausente do contexto de cache Binder. A referência de 16 KiB confirmou `cache_key.is_compat_change_enabled` como `string` em `binder_cache_system_server_prop`, com área de 128 KiB e UID/GID 0 no convidado. O avaliador da política permite a escrita ao `system_server` e nega a `shell`.
+
+A projeção cria a área vazia no diretório privado da sessão. O Property Service existente continua resolvendo propriedade e tipo por `property_info` e verificando SELinux antes da publicação. O SystemServer publicou o nonce de invalidação pelo Bionic original. Em seguida registrou `platform_compat`, `file_integrity` e `device_identifiers`. O controle confirmou uma falha de resolução de `DeviceConfig$OnPropertiesChangedListener` em `FeatureFlagsService`, recolheu os workers e verificou a revogação da prontidão. A thread de `Installer` também observou `EBUSY` no Binder. O transporte atual admite uma única thread por processo e o `installd` ainda não está composto neste perfil.
+
+O recorte APEX continua limitado ao ART 0004. A composição completa dos módulos, a inicialização dos serviços e o lifecycle continuam pendentes.
+
+Evidência local de 7 dez. 2026: `run-20261207-210226.uckm9vvP` (primeira consulta e área ausente), `run-20261207-210409.ArVINJld` (referência da propriedade), `run-20261207-210417.lZIrp7dS` (política), `run-20261207-210551.dXMK7AGC` (consulta, nonce e limpeza) e `run-20261207-210620.coLTDH9e` (M00).

@@ -213,6 +213,20 @@ fn inherited_policy_stream(
     Ok(inherited_binder_fd(value)?.into())
 }
 
+fn publish_projected_art_apex(archive: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Seek};
+
+    let mut file = fs::File::open(archive)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    if sha256(&bytes) != PROJECTED_ART_APEX_DIGEST {
+        return Err("pacote diverge da APEX ART 0004".into());
+    }
+    file.rewind()?;
+    aether::linux::publish_readonly_file(PROJECTED_ART_APEX.as_bytes(), file)?;
+    Ok(())
+}
+
 fn publish_binder_session_snapshot(
     directory: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -635,6 +649,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             {
                 let fd = fd.into_string().map_err(|_| "descritor Binder inválido")?;
                 publish_binder_session_snapshot(&snapshot)?;
+                if server_bootstrap_probe
+                    && let Some(archive) = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
+                {
+                    publish_projected_art_apex(std::path::Path::new(&archive))?;
+                }
                 if let Some(fd) = std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD") {
                     let fd = fd
                         .into_string()
@@ -1403,14 +1422,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             }
             let archive = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
                 .ok_or("pacote da projeção APEX ausente")?;
-            let mut file = fs::File::open(archive)?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
-            if sha256(&bytes) != PROJECTED_ART_APEX_DIGEST {
-                return Err("pacote diverge da APEX ART 0004".into());
-            }
-            file.rewind()?;
-            aether::linux::publish_readonly_file(PROJECTED_ART_APEX.as_bytes(), file)?;
+            publish_projected_art_apex(std::path::Path::new(&archive))?;
             aether::linux::admit_binder_remote_fixture(inherited_policy_stream(&args[0])?, role)?;
             let entry = if profile == "apex-service" {
                 APEX_PROVIDER_ENTRY
