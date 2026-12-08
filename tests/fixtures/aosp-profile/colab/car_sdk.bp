@@ -1,0 +1,7 @@
+// Public optional SDK on the compile classpath of PermissionController-lib.
+java_import {
+    name: "android.car-stubs",
+    jars: ["android.car.jar"],
+    sdk_version: "current",
+    installable: false,
+}

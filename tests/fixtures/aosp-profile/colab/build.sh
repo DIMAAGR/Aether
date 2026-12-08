@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Resume in the AET-023/024 SSD workspace. Drive checkpoints of ART are read-only.
 set -eo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 here=$(cd "$(dirname "$0")" && pwd)
 art=$(cd "$here/../../dex-probe/art_high_heap" && pwd)
 root=/content/aether-art-r1
@@ -83,7 +84,18 @@ fi
 .repo/repo/repo manifest -r -o "$state/actual.xml"
 cmp "$state/resolved.xml" "$state/actual.xml"
 python3 "$here/export.py" revisions "$root/state/manifest.resolved.xml" "$state/resolved.xml" "$state/additions.xml"
-.repo/repo/repo forall -e -c 'if [ "$REPO_PATH" != art ]; then test -z "$(git status --porcelain --untracked-files=normal)"; fi'
+.repo/repo/repo forall -e -c '
+    case "$REPO_PATH" in
+        art) exit 0 ;;
+        packages/services/Car)
+            git diff --cached --quiet || exit 1
+            set -- . ":(top,exclude,literal).find-ignore" ;;
+        *) set -- . ;;
+    esac
+    changes=$(git status --porcelain --untracked-files=normal -- "$@") && test -z "$changes"'
+# Both a fresh 250-project selection and the original 251-project checkout
+# use the same compile classpath. Keep the synchronized Car repository intact.
+python3 "$here/car_sdk.py" "$tree" "$state/resolved.xml"
 resources=$(python3 "$art/colab/resources.py" build --auto)
 eval "$resources"
 source "$art/colab/build.env"

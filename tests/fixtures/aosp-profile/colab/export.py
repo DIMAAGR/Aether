@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from inputs import APPS, BASE_MANIFEST, checked
+from car_sdk import provenance
 
 
 def revisions(base, resolved, additions):
@@ -45,6 +46,9 @@ PACKAGES = {"PermissionController": "com.android.permissioncontroller", "ExtServ
 def inspect(directory, aapt=None):
     record = json.loads((directory / "candidate.json").read_text())
     app = record["module"]
+    # Older exports predate this SDK input and retain their original metadata.
+    if "car_compile_sdk" in record and record["car_compile_sdk"] != provenance():
+        raise ValueError("unexpected Car compile SDK provenance")
     source, apex = APPS[app]
     edge = record["edge"]
     path = Path(edge)
@@ -82,7 +86,8 @@ def save(tree, state, drive, app, edge):
         for name in ("resolved.xml", "additions.xml"):
             shutil.copyfile(state / name, staged / name)
         hashes = {p.name: digest(p) for p in staged.iterdir()}
-        record = dict(module=app, edge=edge, apex=APPS[app][1], release="ap3a", sha256=hashes)
+        record = dict(module=app, edge=edge, apex=APPS[app][1], release="ap3a", sha256=hashes,
+                      car_compile_sdk=provenance())
         (staged / "candidate.json").write_text(json.dumps(record, indent=2) + "\n")
         inspect(staged)
         final = drive / hashes["resolved.xml"] / app / hashes["candidate.apk"]
