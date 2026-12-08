@@ -1,0 +1,48 @@
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/epoll.h>
+#include <sys/inotify.h>
+#include <unistd.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s errno=%d\n", __LINE__, #x, errno); return 1; } } while (0)
+
+int main(int argc, char **argv) {
+    CHECK(argc == 2);
+    char a[512], b[512];
+    CHECK(snprintf(a, sizeof(a), "%s/a.xml", argv[1]) < (int)sizeof(a));
+    CHECK(snprintf(b, sizeof(b), "%s/b.xml", argv[1]) < (int)sizeof(b));
+    int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    unsigned mask = IN_CREATE | IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE;
+    int wd = inotify_add_watch(fd, argv[1], mask);
+    CHECK(wd > 0);
+    int ep = epoll_create1(EPOLL_CLOEXEC);
+    struct epoll_event ready = {.events = EPOLLIN, .data.u64 = 49};
+    CHECK(ep >= 0 && epoll_ctl(ep, EPOLL_CTL_ADD, fd, &ready) == 0);
+    int writer = open(a, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    CHECK(writer >= 0);
+    CHECK(write(writer, "rules", 5) == 5);
+    CHECK(rename(a, b) == 0);
+    CHECK(close(writer) == 0 && unlink(b) == 0);
+    CHECK(inotify_rm_watch(fd, wd) == 0);
+    CHECK(epoll_wait(ep, &ready, 1, 0) == 1 && ready.data.u64 == 49);
+    const unsigned masks[] = {IN_CREATE, IN_MODIFY, IN_MOVED_FROM, IN_MOVED_TO, IN_CLOSE_WRITE, IN_DELETE, IN_IGNORED};
+    const char *names[] = {"a.xml", "a.xml", "a.xml", "b.xml", "b.xml", "b.xml", ""};
+    unsigned cookie = 0;
+    for (unsigned i = 0; i < sizeof(masks)/sizeof(*masks); ++i) {
+        union { struct inotify_event e; char bytes[32]; } event;
+        int length = read(fd, &event, i == 6 ? 16 : sizeof(event));
+        CHECK(length == (i == 6 ? 16 : 32) && event.e.len == (unsigned)length-16);
+        CHECK(event.e.wd == wd && event.e.mask == masks[i]);
+        if (i != 6) CHECK(strcmp(event.e.name, names[i]) == 0);
+        if (masks[i] == IN_MOVED_FROM) { cookie = event.e.cookie; CHECK(cookie != 0); }
+        else if (masks[i] == IN_MOVED_TO) CHECK(event.e.cookie == cookie);
+        else CHECK(event.e.cookie == 0);
+    }
+    CHECK(epoll_wait(ep, &ready, 1, 0) == 0);
+    CHECK(close(fd) == 0 && close(ep) == 0);
+    puts("directory-observer: create modify move-pair close-renamed delete ignored names poll-queue");
+    return 0;
+}

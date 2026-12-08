@@ -86,7 +86,9 @@ pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let result = match procfs::Node::at(name) {
             Some(node) => files.open_proc(node, args[2] as u32),
-            None => files.open(name, args[2] as u32),
+            None => files
+                .private_open(name, args[2] as u32, args[3] as u32)
+                .unwrap_or_else(|| files.open(name, args[2] as u32)),
         };
         drop(files);
         if super::trace_enabled() {
@@ -114,13 +116,18 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
         {
             return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
         }
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(mode_bits) = files.by_path(name).and_then(|f| f.private_mode) {
+            // Private grants are owned by the authenticated system_server UID.
+            return Ok(if mode & !(mode_bits >> 6) & 7 == 0 {
+                0
+            } else {
+                -EACCES
+            });
+        }
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
-        let exists = name == b"/dev/urandom"
-            || procfs::Node::at(name).is_some()
-            || FILES
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .has_path(name);
+        let exists =
+            name == b"/dev/urandom" || procfs::Node::at(name).is_some() || files.has_path(name);
         if !exists {
             return Ok(-2);
         }
@@ -384,4 +391,51 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
             unsafe { copy::write(at as usize, bytes) }
         },
     )
+}
+
+pub(super) fn private_unlink(args: [u64; 6]) -> Result<i64, Pending> {
+    if args[2] != 0 {
+        return Err(Pending("unlinkat: flags fora do perfil"));
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .private_remove(name)
+    })
+}
+
+pub(super) fn private_rename(args: [u64; 6], flags: u32) -> Result<i64, Pending> {
+    if flags > 1 {
+        return Err(Pending("renameat2: flags fora do perfil"));
+    }
+    with_path(args[1] as usize, args[0] as i32, |old| {
+        with_path(args[3] as usize, args[2] as i32, |new| {
+            FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .private_rename(old, new, flags == 0)
+        })
+    })
+}
+
+pub(super) fn private_write(fd: i32, address: usize, count: u64) -> Result<i64, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if files
+        .resource(fd)
+        .is_none_or(|f| f.private_mode != Some(0o100600))
+    {
+        return Ok(-EBADF);
+    }
+    if count > 1024 * 1024 {
+        return Ok(-27);
+    }
+    let mut bytes = vec![0; count as usize];
+    if !bytes.is_empty()
+        && (!space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes))
+    {
+        return Ok(-EFAULT);
+    }
+    Ok(files.private_write(fd, &bytes))
 }

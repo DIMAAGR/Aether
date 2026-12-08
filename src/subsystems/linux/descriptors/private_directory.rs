@@ -1,4 +1,4 @@
-//! Read-only projection of private system data from session-owned handles.
+//! Mediated projection of private system data from session-owned handles.
 //! Android access vectors come from the pinned enforcing policy of the caller.
 use super::{Descriptors, FileResource};
 use std::{collections::BTreeSet, fs::File, io, os::unix::fs::MetadataExt, sync::Arc};
@@ -9,6 +9,10 @@ const FILE_CLASS: u16 = 6;
 // Bit positions are the reference selinuxfs permission numbers minus one.
 const READ_OPEN_GETATTR: u32 = (1 << 1) | (1 << 18) | (1 << 4);
 const SEARCH: u32 = 1 << 28;
+const WATCH: u32 = 1 << 20;
+const WRITE: u32 = 1 << 2;
+const CHANGE_NAMES: u32 = (1 << 25) | (1 << 26);
+const CHANGE_FILE: u32 = (1 << 3) | (1 << 5) | (1 << 11) | (1 << 13); // create, setattr, unlink, rename
 
 impl Descriptors {
     pub(in crate::subsystems::linux) fn publish_system_directory(
@@ -26,8 +30,11 @@ impl Descriptors {
             return Err(denied());
         }
         for (class, required) in [
-            (DIRECTORY_CLASS, READ_OPEN_GETATTR | SEARCH),
-            (FILE_CLASS, READ_OPEN_GETATTR),
+            (
+                DIRECTORY_CLASS,
+                READ_OPEN_GETATTR | SEARCH | WATCH | WRITE | CHANGE_NAMES,
+            ),
+            (FILE_CLASS, READ_OPEN_GETATTR | WRITE | WATCH | CHANGE_FILE),
         ] {
             let query = format!(
                 "{} u:object_r:system_data_file:s0 {class} {required:x}",
@@ -72,28 +79,299 @@ impl Descriptors {
             }
             let child_path = [path, b"/", &name].concat();
             let meta = file.metadata()?;
+            let linked =
+                crate::platforms::private_files::open(&directory, &name, true, false, false)?
+                    .metadata()?;
             if self.has_path(&child_path)
                 || !crate::platforms::unix_rights::read_only_regular(&file)?
+                || (linked.dev(), linked.ino()) != (meta.dev(), meta.ino())
+                || meta.uid() != stat.uid()
                 || meta.nlink() != 1
                 || meta.mode() & 0o7777 != 0o600
             {
                 return Err(denied());
             }
-            entries.push((child_path, file, 0o100600));
+            entries.push((child_path, file, 0o100600, (meta.dev(), meta.ino())));
         }
-        entries.push((path.to_vec(), directory, 0o40700));
-        let make_entry = |file, mode| FileResource {
+        entries.push((path.to_vec(), directory, 0o40700, (stat.dev(), stat.ino())));
+        let make_entry = |file: File, mode, key| FileResource {
             file: Arc::new(file),
             owner: Some((SYSTEM_UID, SYSTEM_UID)),
             private_mode: Some(mode),
             transferable: false,
-            observed_inode: None,
+            observed_inode: Some(key),
         };
-        for (name, file, mode) in entries {
-            self.exports.insert(name, make_entry(file, mode));
+        for (name, file, mode, key) in entries {
+            self.exports.insert(name, make_entry(file, mode, key));
         }
-        self.private_directories
-            .insert(path.to_vec(), names.into_iter().collect());
+        self.private_directories.insert(path.to_vec(), names);
         Ok(())
+    }
+}
+
+fn errno(error: io::Error) -> i64 {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => -13,
+        io::ErrorKind::AlreadyExists => -17,
+        io::ErrorKind::NotFound => -2,
+        io::ErrorKind::StorageFull => -28,
+        io::ErrorKind::Interrupted => -4,
+        _ => -5,
+    }
+}
+
+impl Descriptors {
+    fn private_child<'a>(&self, path: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+        let slash = path.iter().rposition(|&b| b == b'/')?;
+        let parent = &path[..slash];
+        self.private_directories
+            .contains_key(parent)
+            .then_some((parent, &path[slash + 1..]))
+    }
+
+    pub(super) fn notify_parent(&self, path: &[u8], mask: u32, cookie: u32) {
+        if let Some((parent, name)) = self.private_child(path)
+            && let Some(key) = self.exports[parent].observed_inode
+        {
+            self.notify_observers(key, mask, name, cookie);
+        }
+    }
+
+    pub(in crate::subsystems::linux) fn private_open(
+        &mut self,
+        path: &[u8],
+        flags: u32,
+        mode: u32,
+    ) -> Option<Result<i64, crate::linux::Pending>> {
+        self.private_child(path)?;
+        Some(self.open_private_file(path, flags, mode))
+    }
+
+    fn open_private_file(
+        &mut self,
+        path: &[u8],
+        flags: u32,
+        mode: u32,
+    ) -> Result<i64, crate::linux::Pending> {
+        use super::{Content, Descriptor, O_CLOEXEC, O_DIRECTORY, O_LARGEFILE, O_NOFOLLOW, O_PATH};
+        use crate::subsystems::linux::inotify;
+        const CREAT: u32 = 0x40;
+        const EXCL: u32 = 0x80;
+        const TRUNC: u32 = 0x200;
+        let (parent, name) = self.private_child(path).expect("granted parent");
+        if !super::exports::absolute(path) {
+            return Ok(-13);
+        }
+        if name.len() > 255 {
+            return Ok(-36);
+        }
+        if flags & O_PATH != 0 {
+            return self.open(path, flags);
+        }
+        if flags & !(3 | O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_DIRECTORY | CREAT | EXCL | TRUNC)
+            != 0
+        {
+            return Err(crate::linux::Pending(
+                "openat: flags fora do diretório privado",
+            ));
+        }
+        if flags & 3 == 3 || (flags & TRUNC != 0 && flags & 3 == 0) {
+            return Ok(-22);
+        }
+        let created = !self.exports.contains_key(path);
+        if created && flags & CREAT == 0 {
+            return Ok(-2);
+        }
+        if !created && flags & (CREAT | EXCL) == CREAT | EXCL {
+            return Ok(-17);
+        }
+        if flags & O_DIRECTORY != 0 {
+            return Ok(if created { -2 } else { -20 });
+        }
+        if created && mode & 0o7777 != 0o600 {
+            return Err(crate::linux::Pending("criação requer modo privado 0600"));
+        }
+        if created && self.private_directories[parent].len() >= 1024 {
+            return Ok(-28);
+        }
+        let Some(fd) = self.next_fd() else {
+            return Ok(-24);
+        };
+        let directory = &self.exports[parent].file;
+        let file = match crate::platforms::private_files::open(
+            directory,
+            name,
+            flags & 3 != 1,
+            flags & 3 != 0,
+            created,
+        ) {
+            Ok(file) => file,
+            Err(e) => return Ok(errno(e)),
+        };
+        let metadata = file
+            .metadata()
+            .map_err(|_| crate::linux::Pending("fstat privado"))?;
+        let key = (metadata.dev(), metadata.ino());
+        if !metadata.is_file()
+            || metadata.nlink() != 1
+            || metadata.mode() & 0o7777 != 0o600
+            || (!created && self.exports[path].observed_inode != Some(key))
+        {
+            return Ok(-13);
+        }
+        if flags & TRUNC != 0
+            && let Err(e) = file.set_len(0)
+        {
+            return Ok(errno(e));
+        }
+        let open = FileResource {
+            file: Arc::new(file),
+            owner: Some((SYSTEM_UID, SYSTEM_UID)),
+            observed_inode: Some(key),
+            private_mode: Some(0o100600),
+            transferable: false,
+        };
+        if created {
+            self.exports.insert(path.to_vec(), open.clone());
+            self.private_directories
+                .get_mut(parent)
+                .unwrap()
+                .insert(name.to_vec());
+            self.notify_parent(path, inotify::CREATE, 0);
+        }
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: Content::File(open),
+                name: path.to_vec(),
+                offset: 0,
+                cloexec: flags & O_CLOEXEC != 0,
+                status_flags: O_LARGEFILE | (flags & (3 | O_NOFOLLOW)),
+            },
+        );
+        self.notify_file(&self.opened[&fd], inotify::OPEN);
+        if !created && flags & TRUNC != 0 {
+            self.notify_parent(path, inotify::MODIFY, 0);
+        }
+        Ok(i64::from(fd))
+    }
+
+    pub(in crate::subsystems::linux) fn private_remove(
+        &mut self,
+        path: &[u8],
+    ) -> Result<i64, crate::linux::Pending> {
+        let (parent, name) = self.private_child(path).ok_or(crate::linux::Pending(
+            "unlinkat fora do diretório concedido",
+        ))?;
+        if !super::exports::absolute(path) {
+            return Ok(-13);
+        }
+        if !self.exports.contains_key(path) {
+            return Ok(-2);
+        }
+        if let Err(e) = crate::platforms::private_files::remove(&self.exports[parent].file, name) {
+            return Ok(errno(e));
+        }
+        self.notify_parent(path, crate::linux::inotify::DELETE, 0);
+        self.exports.remove(path);
+        self.private_directories
+            .get_mut(parent)
+            .unwrap()
+            .remove(name);
+        Ok(0)
+    }
+
+    pub(in crate::subsystems::linux) fn private_rename(
+        &mut self,
+        old: &[u8],
+        new: &[u8],
+        replace: bool,
+    ) -> Result<i64, crate::linux::Pending> {
+        let Some((from, old_name)) = self.private_child(old) else {
+            return Err(crate::linux::Pending("rename sem origem concedida"));
+        };
+        let Some((to, new_name)) = self.private_child(new) else {
+            return Err(crate::linux::Pending("rename sem destino concedido"));
+        };
+        if !super::exports::absolute(old) || !super::exports::absolute(new) {
+            return Ok(-13);
+        }
+        if new_name.len() > 255 {
+            return Ok(-36);
+        }
+        if !self.exports.contains_key(old) {
+            return Ok(-2);
+        }
+        if !replace && self.exports.contains_key(new) {
+            return Ok(-17);
+        }
+        if from != to
+            && !self.exports.contains_key(new)
+            && self.private_directories[to].len() >= 1024
+        {
+            return Ok(-28);
+        }
+        if let Err(e) = crate::platforms::private_files::rename(
+            &self.exports[from].file,
+            old_name,
+            &self.exports[to].file,
+            new_name,
+            replace && self.exports.contains_key(new),
+        ) {
+            return Ok(errno(e));
+        }
+        if old == new {
+            return Ok(0);
+        }
+        let file = self.exports.remove(old).unwrap();
+        let key = file.observed_inode;
+        self.exports.insert(new.to_vec(), file);
+        self.private_directories
+            .get_mut(from)
+            .unwrap()
+            .remove(old_name);
+        self.private_directories
+            .get_mut(to)
+            .unwrap()
+            .insert(new_name.to_vec());
+        for desc in self.opened.values_mut() {
+            if desc.name == old
+                && matches!(&desc.content,super::Content::File(f) if f.observed_inode == key)
+            {
+                desc.name = new.to_vec();
+            }
+        }
+        self.move_cookie = self.move_cookie.wrapping_add(1).max(1);
+        self.notify_parent(old, crate::linux::inotify::MOVED_FROM, self.move_cookie);
+        self.notify_parent(new, crate::linux::inotify::MOVED_TO, self.move_cookie);
+        Ok(0)
+    }
+
+    pub(in crate::subsystems::linux) fn private_write(&mut self, fd: i32, bytes: &[u8]) -> i64 {
+        use std::os::unix::fs::FileExt;
+        let Some(desc) = self.opened.get_mut(&fd) else {
+            return -9;
+        };
+        let super::Content::File(f) = &desc.content else {
+            return -9;
+        };
+        if f.private_mode != Some(0o100600) || desc.status_flags & 3 == 0 {
+            return -9;
+        }
+        // Bound session storage before growing a file through this interface.
+        const MAX_FILE_SIZE: u64 = 1024 * 1024;
+        if desc.offset.saturating_add(bytes.len() as u64) > MAX_FILE_SIZE {
+            return -27;
+        }
+        match f.file.write_at(bytes, desc.offset) {
+            Ok(n) => {
+                desc.offset += n as u64;
+                if n != 0 {
+                    self.notify_file(&self.opened[&fd], crate::linux::inotify::MODIFY);
+                }
+                n as i64
+            }
+            Err(e) => errno(e),
+        }
     }
 }

@@ -305,7 +305,7 @@ pub fn publish_private_observed_file(path: &[u8], file: std::fs::File) -> std::i
 
 /// Publishes a private system_data_file directory and its explicitly granted
 /// children after authenticated admission. The trusted session builder opens
-/// each handle relative to its private root and retains control of all writes.
+/// each handle under its private root and delegates exclusive mutation to this worker.
 #[doc(hidden)]
 pub fn publish_private_system_directory(
     path: &[u8],

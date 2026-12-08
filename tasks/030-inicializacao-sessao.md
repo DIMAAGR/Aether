@@ -17,6 +17,7 @@ Subcritérios de execução
 
 - [x] Registrar a ordem do recorte Binder headless e observar prontidão, falha de admissão e expiração do leitor em sessões próprias. [Supervisão](#supervisão-do-recorte-binder)
 - [x] Observar a revogação da prontidão e o recolhimento dos processos após a parada do SystemServer em FileObserver. [Controle](evidencias/030-binder-system-server.tsv)
+- [x] Comparar com Android a ordem, os nomes e o cookie de movimento nas operações de diretório privado. [Prova](#eventos-de-diretório-privado)
 - [ ] Repetir encerramento normal, falha parcial e timeout com o APK admitido e os serviços de Activity e pacote da sessão final.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
@@ -230,3 +231,9 @@ No controle Darwin sobre o diretório, criação, os dois movimentos e remoção
 A sessão de prova cria `/data/system/ifw` com modo 0700 e o arquivo próprio `aether.xml` com modo 0600. O compositor do SystemServer verifica a fixture, o principal autenticado, UID 1000 e os vetores de acesso ao tipo `system_data_file` antes de publicar os descritores de leitura. A enumeração projeta somente os filhos concedidos. O XML contém um filtro de Activity para a ação `dev.aether.activityprobe.DENIED`. O parser e o resolvedor originais registraram uma regra de Activity e zero de broadcast e serviço. A prova de carregamento termina antes da decisão sobre um Intent. [Regra de teste](../tests/fixtures/system-server/intent-firewall.xml)
 
 Na primeira execução que leu a regra, um participante fechou seu canal enquanto a autoridade respondia. O controle registrou EPIPE na saída da autoridade. A escrita de respostas com payload passou a tratar a desconexão do destinatário pelo mesmo caminho de revogação das respostas curtas. O controle seguinte exigiu a contagem exata de regras, a parada no watch de diretório e a revogação da prontidão. [Manifesto](evidencias/030-binder-system-server.tsv)
+
+### Eventos de diretório privado
+
+No Aether o descritor do diretório limita as operações nativas a um componente por chamada. O domínio e os vetores de acesso do Android autorizam a concessão. O worker usa openat sem seguir links, renameatx_np e unlinkat, serializa as mudanças em seu namespace e enfileira o evento após a operação. As marcas acompanham os inodes e os movimentos compartilham um cookie. O perfil exige que todas as escritas na árvore privada passem pelo worker. Mudanças externas do host seguem fora do contrato. Diretórios concedidos permitem até 1.024 entradas e a escrita fica limitada a 1 MiB por arquivo.
+
+O mesmo ELF, compilado com NDK r28c para API 35, observou CREATE, MODIFY, MOVED_FROM, MOVED_TO, CLOSE_WRITE, DELETE e IGNORED na ordem esperada. O fechamento reportou o novo nome mesmo com o descritor aberto antes da renomeação. O teste também exigiu o despertar e a drenagem de epoll. A tentativa de conceder o diretório a shell falhou no Aether. No SystemServer, a construção de IntentFirewall terminou e o AMS chamou o JNI de cpuset. A execução de controle recolheu o worker e confirmou a revogação no leitor Bionic. [Fixture](../tests/fixtures/file-observer/directory.c) · [Manifesto](evidencias/030-binder-system-server.tsv)

@@ -11,6 +11,16 @@ use std::{
     sync::Mutex,
 };
 
+pub(super) const ISDIR: u32 = 0x4000_0000;
+pub(super) const MODIFY: u32 = 0x2;
+pub(super) const CLOSE_WRITE: u32 = 0x8;
+pub(super) const MOVED_FROM: u32 = 0x40;
+pub(super) const MOVED_TO: u32 = 0x80;
+pub(super) const CREATE: u32 = 0x100;
+pub(super) const DELETE: u32 = 0x200;
+const FILE_EVENTS: u32 = OPEN | CLOSE_NOWRITE;
+const DIRECTORY_EVENTS: u32 =
+    FILE_EVENTS | CREATE | MODIFY | CLOSE_WRITE | MOVED_FROM | MOVED_TO | DELETE;
 pub(super) const CLOSE_NOWRITE: u32 = 0x10;
 pub(super) const OPEN: u32 = 0x20;
 const IGNORED: u32 = 0x8000;
@@ -22,10 +32,35 @@ const MAX_WATCHES: usize = 8192;
 pub(super) const NONBLOCK: u32 = 0x800;
 pub(super) const CLOEXEC: u32 = 0x80000;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 struct Event {
     wd: i32,
     mask: u32,
+    name: Vec<u8>,
+    cookie: u32,
+}
+
+impl Event {
+    fn name_len(&self) -> usize {
+        if self.name.is_empty() {
+            0
+        } else {
+            (self.name.len() + 1).next_multiple_of(EVENT_BYTES)
+        }
+    }
+
+    fn len(&self) -> usize {
+        EVENT_BYTES + self.name_len()
+    }
+
+    fn serialize(&self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(&self.wd.to_le_bytes());
+        bytes.extend_from_slice(&self.mask.to_le_bytes());
+        bytes.extend_from_slice(&self.cookie.to_le_bytes());
+        bytes.extend_from_slice(&(self.name_len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&self.name);
+        bytes.resize(bytes.len() + self.name_len() - self.name.len(), 0);
+    }
 }
 
 struct State {
@@ -64,7 +99,7 @@ impl Observer {
 
     fn add(&self, inode: (u64, u64), mask: u32) -> i64 {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let events = mask & (OPEN | CLOSE_NOWRITE);
+        let events = mask & DIRECTORY_EVENTS;
         if let Some((wd, current)) = state.watches.get_mut(&inode) {
             *current = if mask & MASK_ADD == 0 {
                 events
@@ -93,6 +128,8 @@ impl Observer {
             Event {
                 wd: -1,
                 mask: OVERFLOW,
+                name: Vec::new(),
+                cookie: 0,
             }
         } else {
             event
@@ -116,12 +153,20 @@ impl Observer {
         state.events.push_back(event);
     }
 
-    pub(super) fn notify(&self, inode: (u64, u64), mask: u32) {
+    pub(super) fn notify(&self, inode: (u64, u64), mask: u32, name: &[u8], cookie: u32) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(&(wd, selected)) = state.watches.get(&inode)
             && selected & mask != 0
         {
-            self.enqueue(&mut state, Event { wd, mask });
+            self.enqueue(
+                &mut state,
+                Event {
+                    wd,
+                    mask,
+                    name: name.to_vec(),
+                    cookie,
+                },
+            );
         }
     }
 
@@ -135,18 +180,26 @@ impl Observer {
             return -EINVAL;
         };
         state.watches.remove(&inode);
-        self.enqueue(&mut state, Event { wd, mask: IGNORED });
+        self.enqueue(
+            &mut state,
+            Event {
+                wd,
+                mask: IGNORED,
+                name: Vec::new(),
+                cookie: 0,
+            },
+        );
         0
     }
 
     pub(super) fn available(&self) -> i32 {
-        (self
-            .state
+        self.state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .events
-            .len()
-            * EVENT_BYTES) as i32
+            .iter()
+            .map(Event::len)
+            .sum::<usize>() as i32
     }
 
     pub(super) fn read(&self, address: usize, len: usize, nonblock: bool) -> Result<i64, Pending> {
@@ -154,15 +207,17 @@ impl Observer {
             let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if !state.events.is_empty() {
-                let count = state.events.len().min(len / EVENT_BYTES);
+                let mut bytes = Vec::new();
+                let mut count = 0;
+                for event in &state.events {
+                    if event.len() > len - bytes.len() {
+                        break;
+                    }
+                    event.serialize(&mut bytes);
+                    count += 1;
+                }
                 if count == 0 {
                     return Ok(-EINVAL);
-                }
-                let mut bytes = Vec::with_capacity(count * EVENT_BYTES);
-                for event in state.events.iter().take(count) {
-                    bytes.extend_from_slice(&event.wd.to_le_bytes());
-                    bytes.extend_from_slice(&event.mask.to_le_bytes());
-                    bytes.extend_from_slice(&[0; 8]); // no move cookie or name on a file watch
                 }
                 if !space.accessible(address, bytes.len(), true)?
                     // SAFETY: SPACE pins the entire writable guest output during the copy.
@@ -237,30 +292,33 @@ pub(super) fn add(args: [u64; 6]) -> Result<i64, Pending> {
             Ok(v) => v,
             Err(e) => return Ok(e),
         };
-        if mask & !(OPEN | CLOSE_NOWRITE | MASK_ADD) != 0 {
+        let Some(resource) = files.by_path(path) else {
+            return Ok(-2);
+        };
+        let directory = files.private_directories.contains_key(path);
+        let supported = if directory {
+            DIRECTORY_EVENTS
+        } else {
+            FILE_EVENTS
+        };
+        if mask & !(supported | MASK_ADD) != 0 {
             return Err(Pending(
                 "inotify_add_watch: máscara fora do contrato de arquivos concedidos",
             ));
         }
-        let Some(resource) = files.by_path(path) else {
-            return Ok(-2);
-        };
-        if !resource
-            .file
-            .metadata()
-            .map_err(|_| Pending("inotify: metadados indisponíveis"))?
-            .is_file()
-        {
-            return Err(Pending(
-                "inotify_add_watch de diretório requer eventos com nome",
-            ));
-        }
         let Some(inode) = resource.observed_inode else {
             return Err(Pending(
-                "inotify_add_watch requer arquivo privado com operações mediadas",
+                "inotify_add_watch requer recurso privado com operações mediadas",
             ));
         };
-        Ok(observer.add(inode, mask))
+        let wd = observer.add(inode, mask);
+        if wd > 0 && super::trace_enabled() {
+            eprintln!(
+                "linux: inotify watch path={:?} mask={mask:#x} wd={wd}",
+                String::from_utf8_lossy(path)
+            );
+        }
+        Ok(wd)
     })
 }
 

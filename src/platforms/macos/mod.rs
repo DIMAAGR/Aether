@@ -2,6 +2,7 @@
 
 pub(crate) mod fd_events;
 pub mod memory;
+pub(crate) mod private_files;
 pub(crate) mod process;
 pub(crate) mod signals;
 pub(crate) mod thread_pointer;

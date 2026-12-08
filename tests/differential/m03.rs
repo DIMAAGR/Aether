@@ -1506,6 +1506,27 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "directory-observer" if args.len() == 3 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/directory-observer";
+            const DIR: &str = "/data/system/probe-private";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            let principal = binder_fixture_principal(&args[0])?;
+            aether::linux::admit_binder_context_fixture(
+                inherited_policy_stream(&args[1])?,
+                principal,
+            )?;
+            aether::linux::publish_private_system_directory(
+                DIR.as_bytes(),
+                fs::File::open(&args[2])?,
+                Vec::new(),
+            )?;
+            (
+                ENTRY,
+                artifacts.join("aet-030/directory-observer"),
+                &[ENTRY, DIR][..],
+                &[][..],
+            )
+        }
         "file-observer" if args.len() == 1 => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/file-observer-probe";
             const FILE: &str = "/data/local/tmp/aether-diff/observed-file";

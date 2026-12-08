@@ -440,13 +440,13 @@ sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" memor
 python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_PROPERTY_AREAS" \
   --framework-assets "$AETHER_FRAMEWORK_ASSETS" --property-service \
   --system-server-native memory-pressure --system-server-no-trace \
-  --apex-archive "$AETHER_ART_0004_APEX" --expect-file-observer-stop \
+  --apex-archive "$AETHER_ART_0004_APEX" --expect-ams-cpuset-jni-timeout \
   --logs target/differential/system-server-file-observer
 tests/verify.sh --android
 ```
 
-O controle passa se observar o JNI carregado, o tratamento real do HAL de energia ausente, a leitura de uma regra de Activity da fixture por IntentFirewall, a parada em `inotify_add_watch` com a máscara 0x3c8 e código 3 e a revogação da prontidão. O APK precisa de uma execução separada para provar lifecycle. Os identificadores dos resultados e os limites de cada prova estão no [manifesto](../../tasks/evidencias/030-binder-system-server.tsv).
+O controle passa se observar o JNI carregado, o tratamento real do HAL de energia ausente, a leitura de uma regra de Activity da fixture por IntentFirewall, a falha JNI em `Process.setThreadGroupAndCpuset` no construtor do Activity Manager e a revogação da prontidão após o supervisor recolher o worker. O APK precisa de uma execução separada para provar lifecycle. Os identificadores dos resultados e os limites de cada prova estão no [manifesto](../../tasks/evidencias/030-binder-system-server.tsv).
 
 Execute `sh tests/differential/intent-firewall-events.sh` para observar os cinco eventos de arquivo consumidos por RuleObserver em um diretório temporário próprio do Android. A prova espera a instalação do watch antes de criar o XML, verifica os nomes após os movimentos e remove a fixture ao terminar.
 
-Com a referência em execução, rode `python3 tests/differential/file-observer.py`. O script executa o mesmo ELF de 16 KiB nos dois ambientes. O worker recebe um arquivo regular privado em modo 0600 e um descritor somente leitura. O teste compara os eventos de abertura e fechamento, a remoção da marca, a legibilidade em poll e epoll e a drenagem da fila. A prova do diretório Darwin roda separadamente com `python3 tests/differential/host/file-observer.py`.
+Com a referência em execução, rode `python3 tests/differential/file-observer.py`. O script executa dois ELFs de 16 KiB nos dois ambientes. O segundo cria, escreve, renomeia, fecha e remove um arquivo, confere sete registros e relaciona os cookies do movimento. O controle da identidade shell verifica a recusa da concessão privada no Aether. O worker recebe um arquivo regular privado em modo 0600 e um descritor somente leitura. O teste compara os eventos de abertura e fechamento, a remoção da marca, a legibilidade em poll e epoll e a drenagem da fila. A prova do diretório Darwin roda separadamente com `python3 tests/differential/host/file-observer.py`.

@@ -94,7 +94,8 @@ pub(super) struct Descriptors {
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
     filesystems: BTreeMap<Vec<u8>, [u8; 120]>,
-    private_directories: BTreeMap<Vec<u8>, Vec<Vec<u8>>>,
+    pub(super) private_directories: BTreeMap<Vec<u8>, std::collections::BTreeSet<Vec<u8>>>,
+    move_cookie: u32,
     relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
 }
 
@@ -113,6 +114,7 @@ impl Descriptors {
             aliases: BTreeMap::new(),
             filesystems: BTreeMap::new(),
             private_directories: BTreeMap::new(),
+            move_cookie: 0,
             relro: BTreeMap::new(),
         }
     }
@@ -309,10 +311,26 @@ impl Descriptors {
         if let Content::File(resource) = &fd.content
             && let Some(key) = resource.observed_inode
         {
-            for instance in self.opened.values() {
-                if let Content::Observer(observer) = &instance.content {
-                    observer.notify(key, mask);
-                }
+            let mask = if resource.private_mode == Some(0o40700) {
+                mask | super::inotify::ISDIR
+            } else {
+                mask
+            };
+            self.notify_observers(key, mask, &[], 0);
+            if self
+                .exports
+                .get(&fd.name)
+                .is_some_and(|current| current.observed_inode == Some(key))
+            {
+                self.notify_parent(&fd.name, mask, 0);
+            }
+        }
+    }
+
+    fn notify_observers(&self, key: (u64, u64), mask: u32, name: &[u8], cookie: u32) {
+        for instance in self.opened.values() {
+            if let Content::Observer(observer) = &instance.content {
+                observer.notify(key, mask, name, cookie);
             }
         }
     }
@@ -797,6 +815,12 @@ impl Descriptors {
         if let Content::Binder(binder, _) = &descriptor.content {
             return Some(super::memory::MappingSource::Binder(Arc::clone(binder)));
         }
+        if self
+            .resource(number)
+            .is_some_and(|f| f.private_mode.is_some())
+        {
+            return None;
+        }
         let file = self.resolve_io(number)?;
         Some(super::memory::MappingSource::File(
             super::memory::FileMapping {
@@ -856,7 +880,14 @@ impl Descriptors {
             }
         }
         let descriptor = self.opened.remove(&number)?;
-        self.notify_file(&descriptor, super::inotify::CLOSE_NOWRITE);
+        self.notify_file(
+            &descriptor,
+            if descriptor.status_flags & 3 != 0 {
+                super::inotify::CLOSE_WRITE
+            } else {
+                super::inotify::CLOSE_NOWRITE
+            },
+        );
         if matches!(descriptor.content, Content::Epoll(..)) {
             self.epoll_count -= 1;
         }
@@ -1014,6 +1045,9 @@ impl Descriptors {
         else {
             return Ok(-EBADF);
         };
+        if entry.status_flags & 3 == 1 {
+            return Ok(-EBADF);
+        }
         let at = offset.unwrap_or(entry.offset);
         let consumed = match &entry.content {
             Content::UnconnectedUnix(_) => return Ok(-107), // ENOTCONN

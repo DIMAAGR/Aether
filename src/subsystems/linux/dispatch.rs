@@ -95,6 +95,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         GETTID => threads::tid(),
         29 if args[1] == 0x541b => available(args[0] as i32, args[2] as usize), // FIONREAD
         29 => super::binder::ioctl(args),
+        35 => super::file_syscalls::private_unlink(args),
+        38 => super::file_syscalls::private_rename(args, 0),
+        276 => super::file_syscalls::private_rename(args, args[4] as u32),
         34 => readonly_system_directory(args, true),
         53 => readonly_system_directory(args, false),
         26 => super::inotify::create(args),
@@ -155,7 +158,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             let [fd, address, count, ..] = args;
             super::binder_policy::try_write(fd as i32, address as usize, count)
                 .or_else(|| super::eventfd::try_write(fd as i32, address as usize, count))
-                .unwrap_or(Ok(-super::errno::EBADF))
+                .unwrap_or_else(|| {
+                    super::file_syscalls::private_write(fd as i32, address as usize, count)
+                })
         }
         64 | 66 => streams::write(args, number == 66),
         62 => FILES.lock().unwrap_or_else(|e| e.into_inner()).seek(

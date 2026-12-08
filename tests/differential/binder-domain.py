@@ -508,6 +508,13 @@ def reference_properties(logs):
 
 
 BOOTSTRAP_TIMEOUTS = {
+    "ams-cpuset-jni": (
+        "MemtrackProxyService took to complete",
+        "Unable to load Power.Stats.HAL. Setting rail availability to false",
+        "IntentFirewall: Read new rules (A:1 B:0 S:0)",
+        "No implementation found for void android.os.Process.setThreadGroupAndCpuset(int, int)",
+        "ActivityManagerService.<init>(ActivityManagerService.java:2636)",
+    ),
     "ui-thread": (
         "SystemServerTiming: startBootstrapServices",
         "SystemServerTiming: StartWatchdog",
@@ -802,6 +809,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 missing = set(BOOTSTRAP_TIMEOUTS[expected_timeout])
                 with (logs / "managed.stderr").open() as stderr:
                     for line in stderr:
+                        if expected_timeout == "ams-cpuset-jni" and "Driver returned error (BAD_VALUE)" in line:
+                            raise RuntimeError("unexpected Binder BAD_VALUE")
                         if expected_timeout == "memtrack-jni" and "Cannot register AIDL android.frameworks.stats." in line:
                             raise RuntimeError("SystemServer could not register IStats")
                         missing.difference_update([marker for marker in missing if marker in line])
@@ -933,6 +942,8 @@ def main():
     timeouts.add_argument("--expect-memtrack-jni-timeout", dest="expected_timeout",
                           action="store_const", const="memtrack-jni")
     parser.add_argument("--system-server-no-trace", action="store_true")
+    timeouts.add_argument("--expect-ams-cpuset-jni-timeout", dest="expected_timeout",
+                          action="store_const", const="ams-cpuset-jni")
     timeouts.add_argument("--expect-file-observer-stop", action="store_true")
     args = parser.parse_args()
     if args.reference_properties:
@@ -962,10 +973,10 @@ def main():
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
     if args.system_server_no_trace and not args.system_server_bootstrap:
         parser.error("--system-server-no-trace requires --system-server-bootstrap")
-    if args.expect_file_observer_stop and not (
+    if (args.expect_file_observer_stop or args.expected_timeout == "ams-cpuset-jni") and not (
         args.system_server_native == "memory-pressure" and args.apex_archive
     ):
-        parser.error("--expect-file-observer-stop requires the memory-pressure profile and --apex-archive")
+        parser.error("the IntentFirewall controls require the memory-pressure profile and --apex-archive")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.scheduler:
         scheduler(driver, args.logs)
