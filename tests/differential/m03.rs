@@ -837,6 +837,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     },
                 )?;
                 if server_bootstrap_probe
+                    && std::env::var_os("AETHER_TEST_DISPLAY_STORAGE").is_some()
+                {
+                    aether::linux::grant_private_display_state()?;
+                }
+                if server_bootstrap_probe
                     && std::env::var_os("AETHER_TEST_COMPILER_PROPERTIES").is_some()
                 {
                     use std::os::unix::fs::{FileExt, OpenOptionsExt};

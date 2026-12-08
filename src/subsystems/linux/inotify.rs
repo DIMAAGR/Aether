@@ -295,7 +295,7 @@ pub(super) fn add(args: [u64; 6]) -> Result<i64, Pending> {
         let Some(resource) = files.by_path(path) else {
             return Ok(-2);
         };
-        let directory = files.private_directories.contains_key(path);
+        let directory = files.grants_directory_watch(path);
         let supported = if directory {
             DIRECTORY_EVENTS
         } else {

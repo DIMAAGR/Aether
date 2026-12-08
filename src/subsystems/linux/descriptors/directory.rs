@@ -35,8 +35,13 @@ impl Descriptors {
             binder_policy::PERMISSIONS if self.binder_domain.is_some() => PERMISSION_NAMES,
             ICU_ZONES => ZONE_NAMES,
             b"/apex/com.android.i18n/etc/icu" => &[b"icudt75l.dat"],
-            path if self.private_directories.contains_key(path) => {
+            path if self
+                .private_directories
+                .get(path)
+                .is_some_and(|d| d.enumerated()) =>
+            {
                 private_names = self.private_directories[path]
+                    .entries
                     .iter()
                     .map(Vec::as_slice)
                     .collect::<Vec<_>>();

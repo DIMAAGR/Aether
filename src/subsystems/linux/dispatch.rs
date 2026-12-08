@@ -137,6 +137,10 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
                 files.fcntl(fd, cmd)
             }
         }
+        82 => FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .sync_private_file(args[0] as i32),
         44 => fstatfs(args[0] as i32, args[1] as usize),
         43 => statfs(args[0] as usize, args[1] as usize),
         48 => faccessat(args),

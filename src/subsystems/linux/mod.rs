@@ -396,6 +396,16 @@ pub fn publish_private_system_directory(
         .publish_system_directory(path, directory, children)
 }
 
+/// Allow the original DisplayManager AtomicFile to persist logical configuration
+/// under the already projected, exclusively owned system directory.
+#[doc(hidden)]
+pub fn grant_private_display_state() -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_display_state()
+}
+
 /// Transfers an already connected and authorized Unix stream to the guest worker.
 /// The trusted caller owns admission and peer authentication. The guest receives
 /// a nonblocking descriptor with close-on-exec, and cannot select another endpoint.

@@ -94,7 +94,7 @@ pub(super) struct Descriptors {
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
     filesystems: BTreeMap<Vec<u8>, [u8; 120]>,
-    pub(super) private_directories: BTreeMap<Vec<u8>, std::collections::BTreeSet<Vec<u8>>>,
+    private_directories: BTreeMap<Vec<u8>, private_directory::PrivateDirectory>,
     move_cookie: u32,
     relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
 }

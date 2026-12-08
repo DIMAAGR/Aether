@@ -11,6 +11,7 @@ import re
 import runpy
 import shutil
 import socket
+import stat
 import subprocess
 import struct
 from threading import Barrier
@@ -621,7 +622,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
-                       expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False):
+                       expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -884,6 +885,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         str(framework.resolve()), framework_mode]
             else:
                 args = [driver, "linux-launch", "dex-high-heap", "binder"]
+            if display_storage:
+                env["AETHER_TEST_DISPLAY_STORAGE"] = "1"
             if compiler_properties:
                 env["AETHER_TEST_COMPILER_PROPERTIES"] = "1"
             if system_server_no_trace:
@@ -982,6 +985,18 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError(f"expected {expected_timeout} timeout, SystemServer exit={status}")
             if framework and server:
                 print(f"SystemServer confined startup: exit={status}")
+                if display_storage:
+                    system = snapshot / "data/system"
+                    state = system / "display-manager-state.xml"
+                    metadata = state.lstat()
+                    if (not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600
+                            or metadata.st_nlink != 1 or metadata.st_size != 271):
+                        raise RuntimeError("unexpected private display state metadata")
+                    if hashlib.sha256(state.read_bytes()).hexdigest() != "65c0b67ebc6b1e4517da989d29b5a72d5cb81f0b45b57128c8b3716120d0204c":
+                        raise RuntimeError("display state differs from the ABX decoded by Android")
+                    if set(p.name for p in system.iterdir()) != {"ifw", state.name}:
+                        raise RuntimeError("unexpected write in the private system directory")
+                    print("DisplayManager committed the Android-verified 271-byte ABX with mode 0600")
                 if compiler_properties:
                     with (logs / "managed.stderr").open() as stderr:
                         required = {"WaitForDisplay took to complete", "PackageManagerTiming: createSubComponents"}
@@ -1095,6 +1110,7 @@ def main():
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
     parser.add_argument("--framework-assets", type=Path)
+    parser.add_argument("--display-storage", action="store_true")
     parser.add_argument("--revoke-display", action="store_true")
     parser.add_argument("--compiler-properties", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
@@ -1162,6 +1178,8 @@ def main():
         args.system_server_native == "istats" and args.apex_archive
     ):
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
+    if args.display_storage and (not args.system_server_bootstrap or args.system_server_native != "display-xml"):
+        parser.error("--display-storage requires the display-xml SystemServer")
     if args.revoke_display and (not args.system_server_bootstrap or args.expected_timeout != "compiler-settings"):
         parser.error("--revoke-display requires the compiler-settings control after phase 100")
     if args.compiler_properties and (not args.system_server_bootstrap or args.system_server_native != "display-xml"):
@@ -1259,7 +1277,8 @@ def main():
                            expected_timeout=args.expected_timeout,
                            system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive,
                            expect_file_observer_stop=args.expect_file_observer_stop, process_cpuset=args.process_cpuset,
-                           compiler_properties=args.compiler_properties, revoke_display=args.revoke_display)
+                           compiler_properties=args.compiler_properties, revoke_display=args.revoke_display,
+                           display_storage=args.display_storage)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

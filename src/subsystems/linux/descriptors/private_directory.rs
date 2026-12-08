@@ -14,12 +14,69 @@ const WRITE: u32 = 1 << 2;
 const CHANGE_NAMES: u32 = (1 << 25) | (1 << 26);
 const CHANGE_FILE: u32 = (1 << 3) | (1 << 5) | (1 << 11) | (1 << 13); // create, setattr, unlink, rename
 
+pub(super) struct PrivateDirectory {
+    pub(super) entries: BTreeSet<Vec<u8>>,
+    // None grants immediate regular children. Explicit sets are confined to
+    // a single projection within an otherwise read-only directory.
+    allowed: Option<BTreeSet<Vec<u8>>>,
+}
+
+impl PrivateDirectory {
+    fn accepts(&self, name: &[u8]) -> bool {
+        self.allowed
+            .as_ref()
+            .is_none_or(|allowed| allowed.contains(name))
+    }
+
+    pub(super) fn enumerated(&self) -> bool {
+        self.allowed.is_none()
+    }
+}
+
 impl Descriptors {
     pub(in crate::subsystems::linux) fn publish_system_directory(
         &mut self,
         path: &[u8],
         directory: File,
         children: Vec<(Vec<u8>, File)>,
+    ) -> io::Result<()> {
+        self.publish_directory(path, directory, children, None)
+    }
+
+    pub(in crate::subsystems::linux) fn grant_display_state(&mut self) -> io::Result<()> {
+        let root = b"/data/system".as_slice();
+        let directory = self.exports.get(root).ok_or(io::ErrorKind::NotFound)?;
+        if !self.binder_domain().is_some_and(|d| d.is_system_server())
+            || directory.owner != Some((SYSTEM_UID, SYSTEM_UID))
+            || directory.private_mode.is_some()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let handle = directory.file.try_clone()?;
+        let names = [
+            b"display-manager-state.xml".to_vec(),
+            b"display-manager-state.xml.new".to_vec(),
+            b"display-manager-state.xml.bak".to_vec(),
+        ]
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+        let mut existing = Vec::new();
+        for name in &names {
+            match crate::platforms::private_files::open(&handle, name, true, false, false) {
+                Ok(file) => existing.push((name.clone(), file)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        self.publish_directory(root, handle, existing, Some(names))
+    }
+
+    fn publish_directory(
+        &mut self,
+        path: &[u8],
+        directory: File,
+        children: Vec<(Vec<u8>, File)>,
+        allowed: Option<BTreeSet<Vec<u8>>>,
     ) -> io::Result<()> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
         let domain = self.binder_domain().ok_or_else(denied)?;
@@ -38,9 +95,9 @@ impl Descriptors {
         ] {
             domain.require_initial_access("u:object_r:system_data_file:s0", class, required)?;
         }
-        if !path.starts_with(b"/data/system/")
+        if (allowed.is_none() && (!path.starts_with(b"/data/system/") || self.has_path(path)))
             || !super::exports::absolute(path)
-            || self.has_path(path)
+            || self.private_directories.contains_key(path)
             || children.len() > 1024
         {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -77,7 +134,10 @@ impl Descriptors {
             }
             entries.push((child_path, file, 0o100600, (meta.dev(), meta.ino())));
         }
-        entries.push((path.to_vec(), directory, 0o40700, (stat.dev(), stat.ino())));
+        if allowed.is_none() {
+            entries.push((path.to_vec(), directory, 0o40700, (stat.dev(), stat.ino())));
+        }
+
         let make_entry = |file: File, mode, key| FileResource {
             file: Arc::new(file),
             owner: Some((SYSTEM_UID, SYSTEM_UID)),
@@ -88,7 +148,13 @@ impl Descriptors {
         for (name, file, mode, key) in entries {
             self.exports.insert(name, make_entry(file, mode, key));
         }
-        self.private_directories.insert(path.to_vec(), names);
+        self.private_directories.insert(
+            path.to_vec(),
+            PrivateDirectory {
+                entries: names,
+                allowed,
+            },
+        );
         Ok(())
     }
 }
@@ -105,12 +171,19 @@ fn errno(error: io::Error) -> i64 {
 }
 
 impl Descriptors {
+    pub(in crate::subsystems::linux) fn grants_directory_watch(&self, path: &[u8]) -> bool {
+        self.private_directories
+            .get(path)
+            .is_some_and(|d| d.enumerated())
+    }
+
     fn private_child<'a>(&self, path: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
         let slash = path.iter().rposition(|&b| b == b'/')?;
         let parent = &path[..slash];
         self.private_directories
-            .contains_key(parent)
-            .then_some((parent, &path[slash + 1..]))
+            .get(parent)
+            .filter(|directory| directory.accepts(&path[slash + 1..]))
+            .map(|_| (parent, &path[slash + 1..]))
     }
 
     pub(super) fn notify_parent(&self, path: &[u8], mask: u32, cookie: u32) {
@@ -172,10 +245,17 @@ impl Descriptors {
         if flags & O_DIRECTORY != 0 {
             return Ok(if created { -2 } else { -20 });
         }
-        if created && mode & 0o7777 != 0o600 {
+        // libcore opens AtomicFile with 0666. This named session grant has
+        // a private creation mask of 0077 and a physical backing mode of 0600.
+        let create_mode = if self.private_directories[parent].allowed.is_some() {
+            mode & !0o077
+        } else {
+            mode
+        };
+        if created && create_mode & 0o7777 != 0o600 {
             return Err(crate::linux::Pending("criação requer modo privado 0600"));
         }
-        if created && self.private_directories[parent].len() >= 1024 {
+        if created && self.private_directories[parent].entries.len() >= 1024 {
             return Ok(-28);
         }
         let Some(fd) = self.next_fd() else {
@@ -220,6 +300,7 @@ impl Descriptors {
             self.private_directories
                 .get_mut(parent)
                 .unwrap()
+                .entries
                 .insert(name.to_vec());
             self.notify_parent(path, inotify::CREATE, 0);
         }
@@ -261,6 +342,7 @@ impl Descriptors {
         self.private_directories
             .get_mut(parent)
             .unwrap()
+            .entries
             .remove(name);
         Ok(0)
     }
@@ -290,8 +372,14 @@ impl Descriptors {
             return Ok(-17);
         }
         if from != to
+            && (self.private_directories[from].allowed.is_some()
+                || self.private_directories[to].allowed.is_some())
+        {
+            return Ok(-13);
+        }
+        if from != to
             && !self.exports.contains_key(new)
-            && self.private_directories[to].len() >= 1024
+            && self.private_directories[to].entries.len() >= 1024
         {
             return Ok(-28);
         }
@@ -313,10 +401,12 @@ impl Descriptors {
         self.private_directories
             .get_mut(from)
             .unwrap()
+            .entries
             .remove(old_name);
         self.private_directories
             .get_mut(to)
             .unwrap()
+            .entries
             .insert(new_name.to_vec());
         for desc in self.opened.values_mut() {
             if desc.name == old
@@ -329,6 +419,25 @@ impl Descriptors {
         self.notify_parent(old, crate::linux::inotify::MOVED_FROM, self.move_cookie);
         self.notify_parent(new, crate::linux::inotify::MOVED_TO, self.move_cookie);
         Ok(0)
+    }
+
+    pub(in crate::subsystems::linux) fn sync_private_file(
+        &self,
+        fd: i32,
+    ) -> Result<i64, crate::linux::Pending> {
+        let Some(desc) = self.opened.get(&fd) else {
+            return Ok(-9);
+        };
+        if desc.status_flags & super::O_PATH != 0 {
+            return Ok(-9);
+        }
+        let super::Content::File(resource) = &desc.content else {
+            return Ok(-22);
+        };
+        if resource.private_mode != Some(0o100600) {
+            return Err(crate::linux::Pending("fsync fora do arquivo privado"));
+        }
+        Ok(resource.file.sync_all().map_or_else(errno, |()| 0))
     }
 
     pub(in crate::subsystems::linux) fn private_write(&mut self, fd: i32, bytes: &[u8]) -> i64 {

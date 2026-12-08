@@ -305,3 +305,9 @@ Sem a área de configuração, o PackageManager rejeitou os filtros de compilaç
 ### Revogação com o processo vivo
 
 O compositor reteve uma referência fraca de revogação ao entregar o display ao endpoint. O controle autorizou a retirada no canal do hospedeiro após a conclusão da fase 100. O repositório original removeu `local:0` na thread de display antes do encerramento supervisionado do processo. No controle com duas sessões, os leitores da primeira receberam EOF após a retirada e a segunda manteve a sua identidade, métricas e assinatura de eventos. O controle com SIGKILL continuou observando EOF sem intervenção do compositor. [Resultados](evidencias/030-binder-system-server.tsv)
+
+### Estado estável do display
+
+O perfil `--display-storage` concede os três nomes da transação AtomicFile do display no diretório privado da sessão. O diretório é aberto pelo compositor, a política autoriza os acessos e somente o processo admitido recebe o recurso. O arquivo final ocupou 271 bytes em modo 0600 após fsync e rename. O Android de referência executou seu próprio `abx2xml` sobre a saída hospedada e confirmou as dimensões estáveis de 1080 × 2400. A comparação com `dumpsys display` apresentou os mesmos valores. [Evidências](evidencias/030-binder-system-server.tsv)
+
+O controle de metadados por statx na referência constatou o atributo VERITY ativo em `0.xml`, `userlist.xml` e ambas as cópias de reserva sob `/data/system/users`. Esses arquivos têm UID e GID 1000 e modo 0771. O XML do display tem o mesmo dono, modo 0600 e o atributo desativado. A consulta usou a identidade shell e somente metadados. Um pedido de ativação por shell em uma fixture própria recebeu EACCES. A referência não concedeu a essa identidade inspeção do conteúdo dos cadastros. [ResilientAtomicFile upstream](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/pm/ResilientAtomicFile.java)
