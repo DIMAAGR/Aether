@@ -1,6 +1,9 @@
 //! Parcels, referências e filas de entrega do domínio Binder experimental.
 
-use super::{ContextNode, FixturePrincipal};
+use super::{
+    ContextNode, FixturePrincipal,
+    node_refs::{NodeHold, NodeRefs, STRONG, WEAK},
+};
 use crate::platforms::{
     fd_events::{read_marker, write_marker},
     unix_rights,
@@ -31,13 +34,14 @@ const MAX_DEATH_SUBSCRIPTIONS: usize = 32;
 pub(crate) struct Parcel {
     pub bytes: Vec<u8>,
     pub offsets: Vec<u64>,
-    pub references: Vec<u32>,
+    pub(super) references: Vec<BufferReference>,
     pub file: Option<Arc<File>>,
 }
 
 pub(super) struct Object {
     pub owner: Weak<Endpoint>,
     pub node: ContextNode,
+    pub(super) refs: Mutex<NodeRefs>,
     death: Mutex<ObjectDeath>,
 }
 
@@ -112,7 +116,30 @@ struct Objects {
     subscriptions: BTreeMap<u64, Arc<DeathSubscription>>,
 }
 
+pub(super) enum BufferReference {
+    Imported(Weak<Endpoint>, u32),
+    Local { _hold: NodeHold },
+}
+
+impl Drop for BufferReference {
+    fn drop(&mut self) {
+        if let Self::Imported(receiver, handle) = self
+            && let Some(receiver) = receiver.upgrade()
+        {
+            let _ = receiver.update(*handle, |reference| {
+                reference.parcels = reference
+                    .parcels
+                    .checked_sub(1)
+                    .ok_or(io::ErrorKind::InvalidInput)?;
+                Ok(())
+            });
+        }
+    }
+}
+
 struct Reference {
+    _weak_hold: NodeHold,
+    strong_hold: Option<NodeHold>,
     object: Arc<Object>,
     parcels: u32,
     strong: u32,
@@ -120,6 +147,22 @@ struct Reference {
 }
 
 impl Parcel {
+    pub(crate) fn new(bytes: Vec<u8>, offsets: Vec<u64>) -> Self {
+        Self {
+            bytes,
+            offsets,
+            references: Vec::new(),
+            file: None,
+        }
+    }
+
+    pub(super) fn pin_target(&mut self, object: &Arc<Object>) -> io::Result<()> {
+        self.references.push(BufferReference::Local {
+            _hold: object.hold(STRONG, None)?,
+        });
+        Ok(())
+    }
+
     pub(crate) fn file_offset(&self) -> io::Result<Option<usize>> {
         let mut file = None;
         let mut end = 0;
@@ -148,6 +191,7 @@ impl Parcel {
     pub(super) fn transfer(
         &mut self,
         sender: &Arc<Endpoint>,
+        tid: i64,
         recipient: &Arc<Endpoint>,
         mut authorize: impl FnMut(bool) -> io::Result<bool>,
     ) -> io::Result<()> {
@@ -166,12 +210,12 @@ impl Parcel {
         let result = self.offsets.iter().try_for_each(|&offset| {
             let at = offset as usize;
             let data = &mut self.bytes[at..at + OBJECT_SIZE];
-            Self::translate_object(data, sender, recipient, &mut authorize).map(|handle| {
+            Self::translate_object(data, sender, tid, recipient, &mut authorize).map(|handle| {
                 self.references.extend(handle);
             })
         });
         if result.is_err() {
-            recipient.drop_buffer_references(self.references.drain(..));
+            self.references.clear();
         }
         result
     }
@@ -179,9 +223,10 @@ impl Parcel {
     fn translate_object(
         data: &mut [u8],
         sender: &Arc<Endpoint>,
+        tid: i64,
         recipient: &Arc<Endpoint>,
         authorize: &mut impl FnMut(bool) -> io::Result<bool>,
-    ) -> io::Result<Option<u32>> {
+    ) -> io::Result<Option<BufferReference>> {
         use io::ErrorKind;
         let word = |at| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
         let long = |at| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
@@ -203,10 +248,22 @@ impl Parcel {
         };
         let owner = object.owner.upgrade().ok_or(ErrorKind::NotConnected)?;
         let (kind, address, cookie, reference) = if Arc::ptr_eq(&owner, recipient) {
-            (TYPE_BINDER, object.node.binder, object.node.cookie, None)
+            (
+                TYPE_BINDER,
+                object.node.binder,
+                object.node.cookie,
+                Some(BufferReference::Local {
+                    _hold: object.hold(STRONG, (kind == TYPE_BINDER).then_some(tid))?,
+                }),
+            )
         } else {
-            let handle = recipient.import(object)?;
-            (TYPE_HANDLE, u64::from(handle), 0, Some(handle))
+            let handle = recipient.import(object, (kind == TYPE_BINDER).then_some(tid))?;
+            (
+                TYPE_HANDLE,
+                u64::from(handle),
+                0,
+                Some(BufferReference::Imported(Arc::downgrade(recipient), handle)),
+            )
         };
         data[..4].copy_from_slice(&kind.to_le_bytes());
         data[8..16].copy_from_slice(&address.to_le_bytes());
@@ -215,24 +272,43 @@ impl Parcel {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct Caller {
+    pub endpoint: Arc<Endpoint>,
+    pub tid: i64,
+    pub transaction: Weak<()>,
+}
+
 pub(super) struct Incoming {
     pub code: u32,
     pub flags: u32,
     pub parcel: Parcel,
     pub target: ContextNode,
-    pub reply: Arc<Endpoint>,
-    pub reentrant: bool,
+    pub reply: Caller,
+    pub return_to: Option<Weak<()>>,
 }
 
 pub(super) enum Message {
+    NodeWork(Arc<Object>, Option<i64>),
     Call(Incoming),
     Reply {
         sender: Arc<Endpoint>,
+        destination: Weak<()>,
         parcel: Parcel,
     },
-    Dead(Arc<Endpoint>),
+    Dead(Arc<Endpoint>, Weak<()>),
     Death(u64),
     DeathCleared(u64),
+}
+
+impl Message {
+    fn destination(&self) -> Option<&Weak<()>> {
+        match self {
+            Self::Reply { destination, .. } | Self::Dead(_, destination) => Some(destination),
+            Self::Call(call) => call.return_to.as_ref(),
+            _ => None,
+        }
+    }
 }
 
 struct Inbox {
@@ -284,11 +360,20 @@ impl Endpoint {
             return Err(ErrorKind::InvalidInput.into());
         }
         let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(object) = objects.exported.get(&node.binder) {
+        if let Some(object) = objects.exported.get(&node.binder)
+            && !(Arc::strong_count(object) == 1
+                && object.refs.lock().unwrap_or_else(|e| e.into_inner()).idle())
+        {
             if object.node.cookie != node.cookie {
-                return Err(ErrorKind::InvalidInput.into());
+                return Err(io::ErrorKind::InvalidInput.into());
             }
-            return Ok(Arc::clone(object));
+            return Ok(object.clone());
+        }
+        if objects.exported.len() >= MAX_OBJECTS {
+            objects.exported.retain(|_, obj| {
+                Arc::strong_count(obj) != 1
+                    || !obj.refs.lock().unwrap_or_else(|e| e.into_inner()).idle()
+            });
         }
         if objects.exported.len() >= MAX_OBJECTS {
             return Err(ErrorKind::WouldBlock.into());
@@ -297,18 +382,22 @@ impl Endpoint {
             owner: Arc::downgrade(self),
             node,
             death: Mutex::default(),
+            refs: Mutex::default(),
         });
         objects.exported.insert(node.binder, Arc::clone(&object));
         Ok(object)
     }
 
-    fn import(&self, object: Arc<Object>) -> io::Result<u32> {
+    fn import(&self, object: Arc<Object>, tid: Option<i64>) -> io::Result<u32> {
         let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((&handle, reference)) = objects
             .imported
             .iter_mut()
             .find(|(_, old)| Arc::ptr_eq(&old.object, &object))
         {
+            if reference.strong_hold.is_none() {
+                reference.strong_hold = Some(object.hold(STRONG, tid)?);
+            }
             reference.parcels = reference
                 .parcels
                 .checked_add(1)
@@ -326,6 +415,8 @@ impl Endpoint {
         objects.imported.insert(
             handle,
             Reference {
+                strong_hold: Some(object.hold(STRONG, tid)?),
+                _weak_hold: object.hold(WEAK, tid)?,
                 object,
                 parcels: 1,
                 strong: 0,
@@ -346,16 +437,14 @@ impl Endpoint {
             .ok_or(io::ErrorKind::InvalidInput.into())
     }
 
-    pub(super) fn drop_buffer_references(&self, handles: impl IntoIterator<Item = u32>) {
-        for handle in handles {
-            let _ = self.update(handle, |reference| {
-                reference.parcels = reference
-                    .parcels
-                    .checked_sub(1)
-                    .ok_or(io::ErrorKind::InvalidInput)?;
-                Ok(())
-            });
-        }
+    pub(super) fn acknowledge(&self, binder: u64, cookie: u64, kind: u8) -> io::Result<()> {
+        let objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+        objects
+            .exported
+            .get(&binder)
+            .filter(|o| o.node.cookie == cookie)
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .acknowledge(kind)
     }
 
     pub(super) fn change_reference(&self, handle: u32, operation: u8) -> io::Result<()> {
@@ -363,6 +452,14 @@ impl Endpoint {
             return Ok(()); // The context reference is bound to the domain.
         }
         self.update(handle, |reference| {
+            if operation == 2 && reference.strong_hold.is_none() {
+                reference.strong_hold = Some(
+                    reference
+                        .object
+                        .hold(STRONG, None)
+                        .map_err(|error| error.kind())?,
+                );
+            }
             let value = match operation {
                 1 | 4 => &mut reference.weak,
                 2 | 3 => &mut reference.strong,
@@ -442,6 +539,7 @@ impl Endpoint {
         let exported = {
             let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
             objects.subscriptions.clear();
+            objects.imported.clear();
             std::mem::take(&mut objects.exported)
         };
         for object in exported.values() {
@@ -460,10 +558,50 @@ impl Endpoint {
             .get_mut(&handle)
             .ok_or(io::ErrorKind::InvalidInput)?;
         change(reference)?;
+        if reference.strong == 0 && reference.parcels == 0 {
+            reference.strong_hold = None;
+        }
         if reference.strong == 0 && reference.weak == 0 && reference.parcels == 0 {
             objects.imported.remove(&handle);
         }
         Ok(())
+    }
+
+    // Remove replies already queued when their caller unwinds. Drop the Parcels
+    // outside the inbox lock, as releasing their nodes can enqueue more work.
+    pub(super) fn cancel_thread(&self, tid: i64) -> io::Result<Vec<Message>> {
+        let mut inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        let was_empty = inbox.messages.is_empty();
+        let mut cancelled = Vec::new();
+        let mut retained = VecDeque::new();
+        while let Some(message) = inbox.messages.pop_front() {
+            if message
+                .destination()
+                .is_some_and(|route| route.strong_count() == 0)
+            {
+                cancelled.push(message);
+            } else {
+                retained.push_back(message);
+            }
+        }
+        inbox.messages = retained;
+        if !was_empty
+            && inbox.messages.is_empty()
+            && let Some([read, _]) = &self.notification
+        {
+            read_marker(read.as_fd())?;
+        }
+        // An exporter must process its first acquisition before discarding its
+        // outgoing Parcel. Revoke the channel if that delivery was abandoned.
+        if inbox
+            .messages
+            .iter()
+            .any(|msg| matches!(msg, Message::NodeWork(_, Some(owner)) if *owner == tid))
+        {
+            drop(inbox);
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(cancelled)
     }
 
     pub fn post(&self, message: Message) -> io::Result<()> {
@@ -471,14 +609,32 @@ impl Endpoint {
         if !inbox.alive {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let ordinary = matches!(&message, Message::Call(call) if !call.reentrant);
+        if message
+            .destination()
+            .is_some_and(|route| route.strong_count() == 0)
+        {
+            if matches!(message, Message::Reply { .. } | Message::Dead(..)) {
+                // A thread can exit while the reply's objects are being translated.
+                // Consume the completed reply; no later thread can receive it.
+                return Ok(());
+            }
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        let ordinary = matches!(&message, Message::Call(call) if call.return_to.is_none());
         let queued = inbox
             .messages
             .iter()
-            .filter(|item| !matches!(item, Message::Death(_) | Message::DeathCleared(_)))
+            .filter(|item| {
+                !matches!(
+                    item,
+                    Message::Death(_) | Message::DeathCleared(_) | Message::NodeWork(_, _)
+                )
+            })
             .count();
-        if !matches!(message, Message::Death(_) | Message::DeathCleared(_))
-            && queued >= if ordinary { 8 } else { 24 }
+        if !matches!(
+            message,
+            Message::Death(_) | Message::DeathCleared(_) | Message::NodeWork(_, _)
+        ) && queued >= if ordinary { 8 } else { 24 }
         {
             return Err(io::ErrorKind::WouldBlock.into());
         }
@@ -492,13 +648,23 @@ impl Endpoint {
         Ok(())
     }
 
-    pub fn take(&self, eligible: impl Fn(&Message) -> bool) -> io::Result<Option<Message>> {
+    pub fn take(
+        &self,
+        wait: bool,
+        eligible: impl Fn(&Message) -> bool,
+    ) -> io::Result<Option<Message>> {
         let inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
         let (mut inbox, _) = self
             .changed
-            .wait_timeout_while(inbox, Duration::from_millis(500), |state| {
-                state.alive && !state.messages.iter().any(&eligible)
-            })
+            .wait_timeout_while(
+                inbox,
+                if wait {
+                    Duration::from_millis(5)
+                } else {
+                    Duration::ZERO
+                },
+                |state| state.alive && !state.messages.iter().any(&eligible),
+            )
             .unwrap_or_else(|e| e.into_inner());
         let message = inbox
             .messages
@@ -516,16 +682,27 @@ impl Endpoint {
 
     pub fn drain(&self, closing: bool) -> VecDeque<Message> {
         let mut inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        let was_empty = inbox.messages.is_empty();
+        let mut drained = std::mem::take(&mut inbox.messages);
         if closing {
             inbox.alive = false;
             self.changed.notify_all();
+        } else {
+            // Releasing the context lease does not disconnect the exporting process.
+            (inbox.messages, drained) = drained.into_iter().partition(|message| {
+                matches!(
+                    message,
+                    Message::NodeWork(..) | Message::Death(_) | Message::DeathCleared(_)
+                )
+            });
         }
-        if !inbox.messages.is_empty()
+        if !was_empty
+            && inbox.messages.is_empty()
             && let Some([read, _]) = &self.notification
         {
             let _ = read_marker(read.as_fd());
         }
-        std::mem::take(&mut inbox.messages)
+        drained
     }
 }
 
@@ -557,6 +734,12 @@ pub(crate) struct ReceivedParcel {
 }
 
 pub(crate) enum Delivery {
+    Node {
+        binder: u64,
+        cookie: u64,
+        acquire: u8,
+        release: u8,
+    },
     Parcel(ReceivedParcel),
     DeadReply,
     Death(u64),
@@ -619,4 +802,105 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
         stream.write_all(&offset.to_le_bytes())?;
     }
     write_payload(stream, &parcel.bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parcel_with(kind: u32, address: u64, cookie: u64) -> Parcel {
+        let mut bytes = vec![0; OBJECT_SIZE];
+        bytes[..4].copy_from_slice(&kind.to_le_bytes());
+        bytes[8..16].copy_from_slice(&address.to_le_bytes());
+        bytes[16..].copy_from_slice(&cookie.to_le_bytes());
+        Parcel::new(bytes, vec![0])
+    }
+
+    fn transitions(owner: &Endpoint) -> Option<(u8, u8)> {
+        match owner.take(false, |_| true).unwrap()? {
+            Message::NodeWork(node, _) => Some(node.take_transitions()),
+            _ => panic!("unexpected Binder delivery"),
+        }
+    }
+
+    #[test]
+    fn abandoned_transaction_does_not_consume_a_successor_threads_reply() {
+        let client = Endpoint::new(1, FixturePrincipal::Shell, None);
+        let service = Endpoint::new(2, FixturePrincipal::SystemServer, None);
+        let abandoned = Arc::new(());
+        let next = Arc::new(());
+        let reply = |ticket: &Arc<()>| Message::Reply {
+            sender: service.clone(),
+            destination: Arc::downgrade(ticket),
+            parcel: Parcel::new(vec![], vec![]),
+        };
+        client.post(reply(&abandoned)).unwrap();
+        let late = reply(&abandoned);
+        client.post(reply(&next)).unwrap();
+        drop(abandoned);
+        assert_eq!(client.cancel_thread(7).unwrap().len(), 1);
+        client.post(late).unwrap();
+        let delivered = client.take(false, |_| true).unwrap().unwrap();
+        assert!(
+            delivered
+                .destination()
+                .unwrap()
+                .ptr_eq(&Arc::downgrade(&next))
+        );
+        assert!(client.take(false, |_| true).unwrap().is_none());
+    }
+
+    #[test]
+    fn local_return_stays_pinned_until_the_last_buffer_and_acknowledgement() {
+        let owner = Endpoint::new(1, FixturePrincipal::SystemServer, None);
+        let manager = Endpoint::new(2, FixturePrincipal::ServiceManager, None);
+        let mut exported = parcel_with(TYPE_BINDER, 100, 200);
+        exported
+            .transfer(&owner, 7, &manager, |_| Ok(true))
+            .unwrap();
+        let handle = u32::from_le_bytes(exported.bytes[8..12].try_into().unwrap());
+        assert!(owner.drain(false).is_empty());
+        assert_eq!(transitions(&owner), Some((WEAK | STRONG, 0)));
+        manager.change_reference(handle, 2).unwrap();
+        drop(exported);
+
+        let mut returned = parcel_with(TYPE_HANDLE, handle.into(), 0);
+        returned
+            .transfer(&manager, 4, &owner, |_| Ok(true))
+            .unwrap();
+        assert_eq!(returned.bytes, parcel_with(TYPE_BINDER, 100, 200).bytes);
+        manager.change_reference(handle, 3).unwrap();
+        assert!(manager.object(handle).is_err());
+        assert!(manager.acknowledge(100, 200, STRONG).is_err());
+        assert!(owner.acknowledge(100, 201, STRONG).is_err());
+        owner.acknowledge(100, 200, WEAK).unwrap();
+        assert!(owner.acknowledge(100, 200, WEAK).is_err());
+        assert_eq!(transitions(&owner), None);
+        drop(returned);
+        assert_eq!(transitions(&owner), None);
+        owner.acknowledge(100, 200, STRONG).unwrap();
+        assert_eq!(transitions(&owner), Some((0, STRONG | WEAK)));
+
+        let mut reused = parcel_with(TYPE_BINDER, 100, 300);
+        reused.transfer(&owner, 8, &manager, |_| Ok(true)).unwrap();
+        assert_ne!(reused.bytes[8..12], handle.to_le_bytes());
+    }
+
+    #[test]
+    fn imported_weak_reference_outlives_the_strong_one() {
+        let owner = Endpoint::new(1, FixturePrincipal::SystemServer, None);
+        let peer = Endpoint::new(2, FixturePrincipal::Shell, None);
+        let mut parcel = parcel_with(TYPE_BINDER, 64, 128);
+        parcel.transfer(&owner, 5, &peer, |_| Ok(true)).unwrap();
+        let handle = u32::from_le_bytes(parcel.bytes[8..12].try_into().unwrap());
+        assert_eq!(transitions(&owner), Some((WEAK | STRONG, 0)));
+        owner.acknowledge(64, 128, WEAK).unwrap();
+        owner.acknowledge(64, 128, STRONG).unwrap();
+        peer.change_reference(handle, 1).unwrap();
+        drop(parcel);
+        assert_eq!(transitions(&owner), Some((0, STRONG)));
+        assert!(peer.object(handle).is_err());
+        peer.revoke_exports();
+        assert_eq!(transitions(&owner), Some((0, WEAK)));
+    }
 }

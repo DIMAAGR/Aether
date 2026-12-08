@@ -36,6 +36,51 @@ fn with_path(
     Ok(-36)
 }
 
+pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i64, Pending> {
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if super::trace_enabled() {
+            eprintln!(
+                "linux: {} {:?} mode={:#o}",
+                if mkdir { "mkdirat" } else { "fchmodat" },
+                String::from_utf8_lossy(name),
+                args[2]
+            );
+        }
+        let root = b"/data/system";
+        if !files
+            .binder_domain()
+            .is_some_and(|domain| domain.is_system_server())
+            || !files.has_path(root)
+            || !(name == root || name.starts_with(b"/data/system/"))
+            || name[1..]
+                .split(|byte| *byte == b'/')
+                .any(|part| matches!(part, b"" | b"." | b".."))
+        {
+            return Err(Pending("alteração fora do diretório de sistema admitido"));
+        }
+        if files.has_path(name) {
+            return Ok(if mkdir { -17 } else { -30 }); // EEXIST or EROFS
+        }
+        if !mkdir {
+            return Ok(-2); // ENOENT
+        }
+        let parent = &name[..name.iter().rposition(|&b| b == b'/').unwrap()];
+        let Some(parent) = files.by_path(parent) else {
+            return Ok(-2);
+        };
+        if !parent
+            .file
+            .metadata()
+            .map_err(|_| Pending("metadados do diretório indisponíveis"))?
+            .is_dir()
+        {
+            return Ok(-20);
+        }
+        Ok(-30) // EROFS: only read-only resources have been projected.
+    })
+}
+
 pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -109,7 +154,14 @@ pub(super) fn statfs(path: usize, address: usize) -> Result<i64, Pending> {
         let info = FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .filesystem_by_path(name)?;
+            .filesystem_by_path(name);
+        if super::trace_enabled() && info.is_err() {
+            eprintln!(
+                "linux: statfs {:?} sem metadados",
+                String::from_utf8_lossy(name)
+            );
+        }
+        let info = info?;
         let Some(info) = info else { return Ok(-2) };
         write_filesystem(address, &info)
     })

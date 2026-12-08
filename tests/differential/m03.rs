@@ -400,6 +400,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("memory-pressure") => Some((
+                "libandroid_servers-memory-pressure.so",
+                "2b918c428f18613cae09721351e344b9d0afc4e6b73f29d4f75f84cf09350fc7",
+                0x14000..0x18000,
+            )),
+            Ok("meminfo") => Some((
+                "libandroid_servers-meminfo.so",
+                "849af1666bcb188fb229de92254c31d1e5be11feaa00a1af1e42b795e572a772",
+                0x8000..0x10000,
+            )),
             Ok("memtrack") => Some((
                 "libandroid_servers-memtrack.so",
                 "645de0b4699d74b7a26178d571da561bb2fab42a246613b5418658b7305e9e1f",
@@ -411,9 +421,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
-    let server_memtrack = system_server_jni
+    let server_pressure = system_server_jni
         .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-memtrack.so");
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-memory-pressure.so");
+    let server_meminfo = server_pressure
+        || system_server_jni
+            .as_ref()
+            .is_some_and(|(name, _, _)| *name == "libandroid_servers-meminfo.so");
+    let server_memtrack = server_meminfo
+        || system_server_jni
+            .as_ref()
+            .is_some_and(|(name, _, _)| *name == "libandroid_servers-memtrack.so");
     let server_istats = server_memtrack
         || system_server_jni
             .as_ref()
@@ -872,7 +890,40 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, relro)?;
                     }
+                    if server_pressure {
+                        for row in include_str!("activity-icu-zoneinfo.lock").lines() {
+                            let (digest, guest) =
+                                row.split_once("  ").ok_or("registro ICU inválido")?;
+                            let path =
+                                staged.join(guest.rsplit('/').next().ok_or("nome ICU ausente")?);
+                            let mut file = fs::File::open(path)?;
+                            let mut bytes = Vec::new();
+                            std::io::Read::read_to_end(&mut file, &mut bytes)?;
+                            if sha256(&bytes) != digest {
+                                return Err(
+                                    format!("recurso ICU fora da referência: {guest}").into()
+                                );
+                            }
+                            aether::linux::publish_readonly_file_with_owner(
+                                guest.as_bytes(),
+                                file,
+                                1000,
+                                1000,
+                            )?;
+                        }
+                    }
+                    let meminfo = include_str!("activity-runtime-native.lock")
+                        .lines()
+                        .find(|line| {
+                            line.split_whitespace().nth(1) == Some("/system/lib64/libmeminfo.so")
+                        })
+                        .ok_or("libmeminfo ausente do manifesto do framework")?;
                     let service_manifests = [
+                        (server_meminfo, meminfo),
+                        (
+                            server_pressure,
+                            include_str!("activity-memory-pressure-native.lock"),
+                        ),
                         (server_istats, include_str!("activity-istats-native.lock")),
                         (
                             server_memtrack,

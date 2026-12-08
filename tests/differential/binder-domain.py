@@ -219,7 +219,7 @@ def parcels(driver, logs, terminate=None):
         print("binder parcels: two clients transacted with the same context owner using authenticated identities")
 
 
-def manager_probe(driver, logs, lookup):
+def manager_probe(driver, logs, stage):
     logs.mkdir(parents=True)
     with ExitStack() as stack:
         broker, (owner, a, b), notify = domain(
@@ -231,13 +231,15 @@ def manager_probe(driver, logs, lookup):
         notify.close()
         await_line(manager, logs / "manager.stderr", "linux: nr=203 retorno=0xfffffffffffffffe")
         for label, endpoint in (("a", a), ("b", b)):
-            stage = "manager-lookup" if lookup else "manager-ping"
             args, fds = command(driver, endpoint, "shell", stage)
             peer = stack.enter_context(process(args, fds, logs, f"client-{label}"))
             endpoint.close()
             check_status(peer, 0, f"manager ping client {label}")
-            expected = ("binder-uapi: checkService absent=null manager=handle ping=ok" if lookup
-                        else "binder-uapi: original manager ping=ok")
+            expected = {
+                "manager-lookup": "binder-uapi: checkService absent=null manager=handle ping=ok",
+                "manager-ping": "binder-uapi: original manager ping=ok",
+                "manager-threads": "binder-uapi: concurrent calls received their own ping and interface replies",
+            }[stage]
             if expected not in (logs / f"client-{label}.stdout").read_text():
                 raise RuntimeError(f"Service Manager {stage} did not complete for {label}")
         manager.kill()
@@ -540,7 +542,8 @@ def property_value(data, name):
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
-                       system_server_no_trace=False, apex_archive=None):
+                       system_server_no_trace=False, apex_archive=None,
+                       expect_file_observer_stop=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -594,7 +597,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "data/system").mkdir(mode=0o700)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write("dir /data/system 1000 1000\n")
-        if native_system_server in ("istats", "memtrack"):
+        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure"):
             guest = "/system/etc/vintf/manifest.xml"
             source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
             target = snapshot / guest[1:]
@@ -603,6 +606,31 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
+        if native_system_server in ("meminfo", "memory-pressure"):
+            # A captured input for the bootstrap fixture. Project only this file.
+            meminfo = (ROOT / "tests/fixtures/system-server/meminfo.android15").read_bytes()
+            digest = hashlib.sha256(meminfo).hexdigest()
+            if digest != "4a9d52a7e48ac3a7c3b3edf4d96d363b9362a45b82dd92272c6eccc4535c4b17":
+                raise RuntimeError("SystemServer meminfo input differs from the reference capture")
+            (snapshot / "proc").mkdir(exist_ok=True)
+            (snapshot / "proc/meminfo").write_bytes(meminfo)
+            with (snapshot / "manifest.txt").open("a") as manifest:
+                manifest.write(f"file /proc/meminfo {digest} 0 0\n")
+        if native_system_server == "memory-pressure":
+            # ICU4J enumerates the directory before opening the pinned ICU data.
+            directory = "/apex/com.android.i18n/etc/icu"
+            assert (snapshot / directory[1:] / "icudt75l.dat").is_file()
+            with (snapshot / "manifest.txt").open("a") as manifest:
+                manifest.write(f"dir {directory} 0 2000\n")
+                if apex_archive:
+                    capture = (ROOT / "tests/fixtures/system-server/data-system-statfs.android15").read_bytes()
+                    if hashlib.sha256(capture).hexdigest() != "8dd55617b758b245571d849c99754c0174e8cae3c26c72db279df436ffbe55dc":
+                        raise RuntimeError("SystemServer statfs input differs from the reference capture")
+                    info = bytearray.fromhex(capture.decode("ascii"))
+                    # The snapshot has the reference geometry but the session mount is read-only.
+                    flags, = struct.unpack_from("<Q", info, 80)
+                    struct.pack_into("<Q", info, 80, flags | 1)  # ST_RDONLY
+                    manifest.write(f"fs /data/system {info.hex()}\n")
         if property_store:
             property_store = property_store.resolve()
             property_store.mkdir(mode=0o700, exist_ok=True)
@@ -782,6 +810,22 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError(f"expected {expected_timeout} timeout, SystemServer exit={status}")
             if framework and framework_mode == "server-bootstrap":
                 print(f"SystemServer confined startup: exit={status}")
+                if expect_file_observer_stop:
+                    check_status(probe, 3, "FileObserver boundary")
+                    markers = {
+                        "MemtrackProxyService took to complete",
+                        "Unable to load Power.Stats.HAL. Setting rail availability to false",
+                        "IntentFirewall: Read new rules",
+                        "linux: syscall pendente nr=26 args=[80000,",
+                    }
+                    with (logs / "managed.stderr").open() as stderr:
+                        for line in stderr:
+                            if "Driver returned error (BAD_VALUE)" in line:
+                                raise RuntimeError("unexpected Binder BAD_VALUE")
+                            markers.difference_update([m for m in markers if m in line])
+                    if markers:
+                        raise RuntimeError(f"unexpected bootstrap stop, missing {markers}")
+                    print("FileObserver requested inotify_init1(IN_CLOEXEC); Activity Manager is not ready")
                 if native_system_server:
                     with (logs / "managed.stderr").open() as stderr:
                         native_result = next((line for line in stderr
@@ -847,6 +891,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--scheduler", action="store_true")
     modes.add_argument("--parcels", action="store_true")
+    modes.add_argument("--manager-threads", action="store_true")
     modes.add_argument("--manager-ping", action="store_true")
     modes.add_argument("--manager-lookup", action="store_true")
     modes.add_argument("--transfer", action="store_true")
@@ -868,7 +913,7 @@ def main():
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     parser.add_argument("--system-server-native",
-                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack"))
+                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure"))
     timeouts = parser.add_mutually_exclusive_group()
     timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
                           action="store_const", const="ui-thread")
@@ -879,6 +924,7 @@ def main():
     timeouts.add_argument("--expect-memtrack-jni-timeout", dest="expected_timeout",
                           action="store_const", const="memtrack-jni")
     parser.add_argument("--system-server-no-trace", action="store_true")
+    timeouts.add_argument("--expect-file-observer-stop", action="store_true")
     args = parser.parse_args()
     if args.reference_properties:
         reference_properties(args.logs)
@@ -886,7 +932,7 @@ def main():
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
     if args.apex_archive and not (
-        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack")
+        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure")
     ):
         parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
@@ -907,6 +953,10 @@ def main():
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
     if args.system_server_no_trace and not args.system_server_bootstrap:
         parser.error("--system-server-no-trace requires --system-server-bootstrap")
+    if args.expect_file_observer_stop and not (
+        args.system_server_native == "memory-pressure" and args.apex_archive
+    ):
+        parser.error("--expect-file-observer-stop requires the memory-pressure profile and --apex-archive")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.scheduler:
         scheduler(driver, args.logs)
@@ -964,14 +1014,16 @@ def main():
                            framework=args.framework_assets, framework_mode="server-bootstrap", property_service=args.property_service,
                            property_store=args.property_store, native_system_server=args.system_server_native,
                            expected_timeout=args.expected_timeout,
-                           system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive)
+                           system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive,
+                           expect_file_observer_stop=args.expect_file_observer_stop)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)
         registered_service(driver, args.logs / "abrupt", True)
         return
-    if args.manager_ping or args.manager_lookup:
-        manager_probe(driver, args.logs, args.manager_lookup)
+    if args.manager_ping or args.manager_lookup or args.manager_threads:
+        stage = "manager-threads" if args.manager_threads else "manager-lookup" if args.manager_lookup else "manager-ping"
+        manager_probe(driver, args.logs, stage)
         return
     overlap = Barrier(2, timeout=15)
     with ThreadPoolExecutor(max_workers=2) as jobs:

@@ -1,9 +1,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/android/binder.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <uchar.h>
 #include <sys/eventfd.h>
 #include <sys/epoll.h>
 #include <sys/timerfd.h>
@@ -151,7 +153,7 @@ static int binder_write(int fd, uint32_t command, const void *payload, size_t le
 
 static int binder_read(int fd, uint32_t expected, struct binder_transaction_data *transaction) {
     unsigned char packet[256];
-    for (unsigned int attempt = 0; attempt < 3; ++attempt) {
+    for (unsigned int attempt = 0; attempt < 64; ++attempt) {
         struct binder_write_read bwr = {.read_size = sizeof(packet), .read_buffer = (binder_uintptr_t)packet};
         if (ioctl(fd, BINDER_WRITE_READ, &bwr) != 0) return -1;
         size_t offset = 0;
@@ -160,6 +162,17 @@ static int binder_read(int fd, uint32_t expected, struct binder_transaction_data
             memcpy(&code, packet + offset, sizeof(code));
             offset += sizeof(code);
             if (code == BR_NOOP || (code == BR_TRANSACTION_COMPLETE && code != expected)) continue;
+            if (code == BR_INCREFS || code == BR_ACQUIRE || code == BR_RELEASE || code == BR_DECREFS) {
+                struct binder_ptr_cookie node;
+                if (offset + sizeof(node) > bwr.read_consumed) return -1;
+                memcpy(&node, packet + offset, sizeof(node));
+                offset += sizeof(node);
+                if (code == BR_INCREFS || code == BR_ACQUIRE) {
+                    uint32_t ack = code == BR_INCREFS ? BC_INCREFS_DONE : BC_ACQUIRE_DONE;
+                    if (binder_write(fd, ack, &node, sizeof(node)) != 0) return -1;
+                }
+                continue;
+            }
             if (code != expected) return -1;
             if (code == BR_DEAD_REPLY || code == BR_TRANSACTION_COMPLETE) return 0;
             if (offset + sizeof(*transaction) > bwr.read_consumed) return -1;
@@ -287,6 +300,54 @@ static int manager_ping(void) {
     if (binder_write(fd, BC_FREE_BUFFER, &response.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0 ||
         munmap(arena, size) != 0 || close(fd) != 0) return 52;
     puts("binder-uapi: original manager ping=ok");
+    return 0;
+}
+
+// Both requests are pending on the same open file before either thread reads.
+struct concurrent_ping {
+    pthread_barrier_t submitted;
+    int fd;
+    uintptr_t base;
+    size_t size;
+};
+
+static int concurrent_request(struct concurrent_ping *probe, int descriptor) {
+    struct binder_transaction_data tx = {.code = descriptor ? 0x5f4e5446u : 0x5f504e47u};
+    int sent = binder_write(probe->fd, BC_TRANSACTION, &tx, sizeof(tx));
+    pthread_barrier_wait(&probe->submitted);
+    if (sent != 0 || binder_read(probe->fd, BR_REPLY, &tx) != 0) return 1;
+    static const char16_t name[] = u"android.os.IServiceManager";
+    if (tx.offsets_size != 0 || (tx.flags & TF_STATUS_CODE) != 0 ||
+        tx.data.ptr.buffer < probe->base || tx.data_size > probe->size ||
+        tx.data.ptr.buffer - probe->base > probe->size - tx.data_size) return 2;
+    if (descriptor) {
+        uint32_t length;
+        if (tx.data_size < sizeof(length) + sizeof(name)) return 3;
+        const unsigned char *data = (const void *)tx.data.ptr.buffer;
+        memcpy(&length, data, sizeof(length));
+        if (length != sizeof(name)/sizeof(*name)-1 || memcmp(data + 4, name, sizeof(name)) != 0) return 4;
+    } else if (tx.data_size != 0) return 5;
+    return binder_write(probe->fd, BC_FREE_BUFFER, &tx.data.ptr.buffer, sizeof(binder_uintptr_t)) != 0;
+}
+
+static void *descriptor_thread(void *arg) {
+    return (void *)(intptr_t)concurrent_request(arg, 1);
+}
+
+static int manager_threads(void) {
+    struct concurrent_ping probe = {.fd = check_open(), .size = 2 * (size_t)sysconf(_SC_PAGESIZE)};
+    if (probe.fd < 0 || pthread_barrier_init(&probe.submitted, NULL, 2) != 0) return 128;
+    void *arena = mmap(NULL, probe.size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, probe.fd, 0);
+    if (arena == MAP_FAILED) return 129;
+    probe.base = (uintptr_t)arena;
+    pthread_t other;
+    if (pthread_create(&other, NULL, descriptor_thread, &probe) != 0) return 130;
+    int status = concurrent_request(&probe, 0);
+    void *child;
+    if (pthread_join(other, &child) != 0 || child != NULL || status != 0) return 131;
+    if (pthread_barrier_destroy(&probe.submitted) != 0 || munmap(arena, probe.size) != 0 ||
+        close(probe.fd) != 0) return 132;
+    puts("binder-uapi: concurrent calls received their own ping and interface replies");
     return 0;
 }
 
@@ -756,6 +817,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "oneway-server") == 0) return oneway_fixture(1);
     if (argc == 2 && strcmp(argv[1], "oneway-client") == 0) return oneway_fixture(0);
     if (argc == 2 && strncmp(argv[1], "transfer-", 9) == 0) return transfer_fixture(argv[1]);
+    if (argc == 2 && strcmp(argv[1], "manager-threads") == 0) return manager_threads();
     if (argc == 2 && strcmp(argv[1], "manager-lookup") == 0) return manager_lookup();
     if (argc == 2 && strcmp(argv[1], "manager-ping") == 0) return manager_ping();
     if (argc == 2 && strcmp(argv[1], "parcel-hold") == 0) return parcel_fixture(1, 0, 1);

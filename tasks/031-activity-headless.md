@@ -89,3 +89,7 @@ O controle da entrada original de `ActivityThread` resolveu as classes Mainline 
 ## Dependência gráfica no contexto headless
 
 O SystemServer original chegou a `createSystemContext`. `ActivityThread.systemMain` chama `ThreadedRenderer.initForSystemProcess`, que aplica a política de memória do HWUI por processo antes de criar a ActivityThread. O setter upstream altera o estado usado pelo CacheManager. O recorte HWUI reutilizou a política de memória upstream e permitiu criar o contexto do sistema. O SystemServer entrou no bootstrap de serviços críticos. A aplicação do perfil de escalonamento da thread de UI e o lifecycle do APK ainda dependem de prova. [Prova e limites](030-inicializacao-sessao.md#jni-nativo-do-systemserver-e-entrada-do-contexto-do-sistema)
+
+## Inicialização dos gerenciadores de Activity
+
+O SystemServer registrou `activity_task`, recuperou o objeto local de PlatformCompat e passou por ProcessStatsService e chegou a FileObserver dentro de IntentFirewall. Na imagem Android de referência, o mesmo APK confirmou pacote, recurso, Intent, Context e a ordem de criação a destruição com `finishing=true`. A sessão do Aether ainda precisa publicar o Activity Manager e entregar os callbacks à aplicação sob sua identidade. [Evidência comparada](030-inicializacao-sessao.md#transações-concorrentes-e-retorno-ao-exportador)

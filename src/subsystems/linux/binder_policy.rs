@@ -37,12 +37,12 @@ pub(super) struct Access {
 }
 
 impl Access {
-    fn submit(&mut self, domain: &Domain, bytes: &[u8]) -> i64 {
+    fn submit(&mut self, domain: &Domain, tid: i64, bytes: &[u8]) -> i64 {
         if self.submitted {
             return -16; // EBUSY: uma consulta por descrição aberta.
         }
         self.submitted = true;
-        match domain.compute_access(bytes) {
+        match domain.compute_access(tid, bytes) {
             Ok(response) => {
                 self.response = response;
                 bytes.len() as i64
@@ -87,58 +87,9 @@ fn write(
         return Ok(-EFAULT);
     }
     drop(space);
-    Ok(access
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .submit(domain, bytes))
-}
-
-pub(super) fn getdents(args: [u64; 6]) -> Result<i64, Pending> {
-    // linux_dirent64: ino, next position, reclen, type and NUL-terminated name.
-    const NAMES: [(&[u8], u8); 5] = [
-        (b".", 4),
-        (b"..", 4),
-        (b"add", 8),
-        (b"find", 8),
-        (b"list", 8),
-    ];
-    const RECORD: usize = 24;
-    let [fd, address, count, ..] = args;
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(offset) = files.selinux_permissions_offset(fd as i32) else {
-        return Err(Pending("getdents64 fora do diretório SELinux admitido"));
-    };
-    let next = (*offset as usize).min(NAMES.len());
-    if next == NAMES.len() {
-        return Ok(0);
-    }
-    let mut entries = [0u8; NAMES.len() * RECORD];
-    let mut written = 0;
-    for (i, &(name, kind)) in NAMES
-        .iter()
-        .enumerate()
-        .skip(next)
-        .take(count as usize / RECORD)
-    {
-        let record = &mut entries[written..written + RECORD];
-        record[..8].copy_from_slice(&(i as u64 + 1).to_le_bytes());
-        record[8..16].copy_from_slice(&(i as u64 + 1).to_le_bytes());
-        record[16..18].copy_from_slice(&(RECORD as u16).to_le_bytes());
-        record[18] = kind;
-        record[19..19 + name.len()].copy_from_slice(name);
-        written += RECORD;
-    }
-    if written == 0 {
-        return Ok(-EINVAL);
-    }
-    if !space.accessible(address as usize, written, true)? {
-        return Ok(-EFAULT);
-    }
-    // SAFETY: destination stays writable while SPACE is held.
-    if !unsafe { copy::write(address as usize, &entries[..written]) } {
-        return Ok(-EFAULT);
-    }
-    *offset += (written / RECORD) as u64;
-    Ok(written as i64)
+    Ok(access.lock().unwrap_or_else(|e| e.into_inner()).submit(
+        domain,
+        super::threads::tid()?,
+        bytes,
+    ))
 }

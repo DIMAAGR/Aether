@@ -300,7 +300,7 @@ pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, ..] = args;
-    if family == AF_UNIX && kind == (SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK) && protocol == 0 {
+    if family == AF_UNIX && kind & !(SOCK_CLOEXEC | SOCK_NONBLOCK) == SOCK_DGRAM && protocol == 0 {
         // O perfil não fornece sockets datagrama Unix. A tentativa de log do
         // Bionic pode continuar pelo fallback sem reservar um descritor.
         return Ok(-EAFNOSUPPORT);
@@ -495,7 +495,11 @@ mod tests {
             0,
             0,
         ];
-        assert_eq!(create(request), Ok(-EAFNOSUPPORT));
+        for flags in [0, SOCK_CLOEXEC, SOCK_NONBLOCK, SOCK_CLOEXEC | SOCK_NONBLOCK] {
+            let mut datagram = request;
+            datagram[1] = SOCK_DGRAM | flags;
+            assert_eq!(create(datagram), Ok(-EAFNOSUPPORT));
+        }
         let mut other = request;
         other[0] = 2;
         assert!(create(other).is_err());

@@ -3,7 +3,9 @@ use super::sockets::Endpoint;
 use crate::platforms::unix_stream::Listener;
 use crate::subsystems::android::binder;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
+mod directory;
 mod exports;
+pub(super) use directory::getdents;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -173,6 +175,16 @@ impl Descriptors {
         self.binder_admitted
     }
 
+    pub(super) fn binder_thread_exit(&self, tid: i64) {
+        for description in self.opened.values() {
+            if let Content::Binder(file, _) = &description.content {
+                file.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .thread_exit(tid);
+            }
+        }
+    }
+
     pub(super) fn binder(&self, number: i32) -> Option<Arc<Mutex<binder::OpenFile>>> {
         match &self.opened.get(&number)?.content {
             Content::Binder(file, _) => Some(Arc::clone(file)),
@@ -327,12 +339,6 @@ impl Descriptors {
             Content::EventCounter(file) => Some(Arc::clone(file)),
             _ => None,
         }
-    }
-
-    pub(super) fn selinux_permissions_offset(&mut self, fd: i32) -> Option<&mut u64> {
-        self.binder_domain.as_ref()?;
-        let descriptor = self.opened.get_mut(&fd)?;
-        (descriptor.name == super::binder_policy::PERMISSIONS).then_some(&mut descriptor.offset)
     }
 
     pub(super) fn selinux_access(

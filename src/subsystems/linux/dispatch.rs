@@ -1,6 +1,7 @@
 use super::clock::{clock_gettime, gettimeofday, nanosleep};
 use super::file_syscalls::{
-    available, faccessat, fstat, fstatat, fstatfs, openat, read, readlinkat, statfs,
+    available, faccessat, fstat, fstatat, fstatfs, openat, read, readlinkat,
+    readonly_system_directory, statfs,
 };
 use super::{
     AddressSpace, FILES, GETPID, GETTID, GUEST_UID, MMAP, MPROTECT, MREMAP, MUNMAP, PRCTL, Pending,
@@ -94,6 +95,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         GETTID => threads::tid(),
         29 if args[1] == 0x541b => available(args[0] as i32, args[2] as usize), // FIONREAD
         29 => super::binder::ioctl(args),
+        34 => readonly_system_directory(args, true),
+        53 => readonly_system_directory(args, false),
         19 => super::eventfd::create(args),
         20 => super::epoll::create(args),
         21 => super::epoll::control(args),
@@ -157,7 +160,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             args[1] as i64,
             args[2] as u32,
         ),
-        61 => super::binder_policy::getdents(args),
+        61 => super::descriptors::getdents(args),
         63 | 67 => read(args, number == 67),
         73 => super::fd_events::poll(args),
         78 => readlinkat(args),
@@ -193,7 +196,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         PRCTL if args[0] == 56 => Ok(0),   // Tagged addresses estão desativados.
         160 => runtime::uname(args[0] as usize),
         163 => runtime::getrlimit(args[0], args[1] as usize),
-        282 => Ok(-38), // O backend não fornece userfaultfd.
+        280 if args[0] == 7 => Ok(-38), // BPF_OBJ_GET: no guest BPF object store.
+        282 => Ok(-38),                 // O backend não fornece userfaultfd.
         // Ausência da syscall permite ao ART usar seu checkpoint de classes.
         // Nenhum comando pode registrar ou alegar uma barreira entre threads.
         283 => Ok(-38), // membarrier

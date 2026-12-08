@@ -31,6 +31,7 @@ pub(super) fn build(
         aux.push((AT_AETHER_TEST_RETURN, 1));
     } else {
         // A sessão não executa imagens set-ID nem promove credenciais.
+        aux.push((17, 100)); // AT_CLKTCK, USER_HZ da ABI Linux arm64.
         aux.push((23, 0)); // AT_SECURE
         aux.push((25, 0)); // AT_RANDOM
     }

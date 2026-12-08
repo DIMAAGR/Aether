@@ -2,16 +2,13 @@
 
 use super::{
     context_transport::RemoteContext,
-    parcel::{Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
+    parcel::{Caller, Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
 };
 use crate::subsystems::android::properties::Readiness;
 use std::{
     os::unix::net::UnixStream,
-    sync::{
-        Arc, Mutex, Weak,
-        atomic::{AtomicI64, Ordering},
-    },
+    sync::{Arc, Mutex, Weak},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +74,6 @@ impl Authority {
 pub(crate) struct Domain {
     principal: FixturePrincipal,
     owner: ContextOwner,
-    transport_thread: AtomicI64,
 }
 
 impl Domain {
@@ -85,7 +81,6 @@ impl Domain {
         Ok(Self {
             principal,
             owner: ContextOwner::Local(Authority::new(channel, None)?),
-            transport_thread: AtomicI64::new(0),
         })
     }
 
@@ -96,23 +91,7 @@ impl Domain {
         Ok(Self {
             principal,
             owner: ContextOwner::Remote(Arc::new(RemoteContext::new(channel)?)),
-            transport_thread: AtomicI64::new(0),
         })
-    }
-
-    /// O transporte experimental usa uma pilha de transações por worker.
-    /// Fixa a thread antes que um segundo leitor possa consumir suas respostas.
-    pub(crate) fn admit_transport_thread(&self, tid: i64) -> bool {
-        matches!(self.owner, ContextOwner::Local(_))
-            || match self.transport_thread.compare_exchange(
-                0,
-                tid,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => true,
-                Err(owner) => owner == tid,
-            }
     }
 
     pub(crate) fn require_manager_policy(&self) -> std::io::Result<()> {
@@ -134,15 +113,16 @@ impl Domain {
         self.principal.uid()
     }
 
-    pub(crate) fn compute_access(&self, request: &[u8]) -> std::io::Result<Vec<u8>> {
+    pub(crate) fn compute_access(&self, tid: i64, request: &[u8]) -> std::io::Result<Vec<u8>> {
         match &self.owner {
             ContextOwner::Local(local) => local.compute_access(request, self.principal, None),
-            ContextOwner::Remote(remote) => remote.compute_access(request),
+            ContextOwner::Remote(remote) => remote.compute_access(tid, request),
         }
     }
 
     pub(crate) fn submit_parcel(
         &self,
+        tid: i64,
         reply: bool,
         handle: u32,
         code: u32,
@@ -152,7 +132,21 @@ impl Domain {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
-        remote.submit_parcel(reply, handle, code, flags, parcel)
+        remote.submit_parcel(tid, reply, handle, code, flags, parcel)
+    }
+
+    pub(crate) fn thread_exit(&self, tid: i64) -> std::io::Result<()> {
+        match &self.owner {
+            ContextOwner::Local(_) => Ok(()),
+            ContextOwner::Remote(remote) => remote.thread_exit(tid),
+        }
+    }
+
+    pub(crate) fn acknowledge(&self, binder: u64, cookie: u64, kind: u8) -> std::io::Result<()> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.acknowledge(binder, cookie, kind)
     }
 
     pub(crate) fn free_buffer(&self, slot: u32) -> std::io::Result<()> {
@@ -188,11 +182,16 @@ impl Domain {
         }
     }
 
-    pub(crate) fn receive_parcel(&self, slot: u32) -> std::io::Result<Option<Delivery>> {
+    pub(crate) fn receive_parcel(
+        &self,
+        tid: i64,
+        slot: u32,
+        nodes_only: bool,
+    ) -> std::io::Result<Option<Delivery>> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
-        remote.receive_parcel(slot)
+        remote.receive_parcel(tid, slot, nodes_only)
     }
 
     pub(crate) fn install_context(&self, node: ContextNode) -> Result<Lease, ContextError> {
@@ -363,15 +362,16 @@ impl Authority {
 
     pub(super) fn send_call(
         &self,
-        endpoint: &Arc<Endpoint>,
+        source: Caller,
         handle: u32,
         code: u32,
         flags: u32,
         mut parcel: Parcel,
-        parent: Option<&Arc<Endpoint>>,
+        parent: Option<&Caller>,
     ) -> std::io::Result<Arc<Endpoint>> {
         use std::io::ErrorKind;
         let context = self.context.lock().map_err(|_| ErrorKind::Other)?;
+        let endpoint = &source.endpoint;
         let (node, target) = if handle == 0 {
             let node = context.node.upgrade().ok_or(ErrorKind::NotConnected)?;
             (
@@ -380,6 +380,7 @@ impl Authority {
             )
         } else {
             let object = endpoint.object(handle)?;
+            parcel.pin_target(&object)?;
             (
                 object.node,
                 object.owner.upgrade().ok_or(ErrorKind::NotConnected)?,
@@ -389,7 +390,7 @@ impl Authority {
         if !policy.binder_call(endpoint.principal, target.principal)? {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        parcel.transfer(endpoint, &target, |file| {
+        parcel.transfer(endpoint, source.tid, &target, |file| {
             if file {
                 if node.flags & FLAT_BINDER_FLAG_ACCEPTS_FDS == 0 {
                     return Ok(false);
@@ -399,31 +400,35 @@ impl Authority {
                 policy.binder_transfer(endpoint.principal, target.principal)
             }
         })?;
-        let references = parcel.references.clone();
         let result = target.post(Message::Call(Incoming {
             code,
             flags,
             parcel,
             target: node,
-            reply: Arc::clone(endpoint),
-            reentrant: flags & super::parcel::ONE_WAY == 0
-                && parent.is_some_and(|caller| Arc::ptr_eq(caller, &target)),
+            reply: source,
+            return_to: parent
+                .filter(|caller| {
+                    flags & super::parcel::ONE_WAY == 0 && Arc::ptr_eq(&caller.endpoint, &target)
+                })
+                .map(|caller| caller.transaction.clone()),
         }));
-        if result.is_err() {
-            target.drop_buffer_references(references);
-        }
         result.map(|()| target)
     }
 
     pub(super) fn send_reply(
         &self,
         endpoint: &Arc<Endpoint>,
-        recipient: &Arc<Endpoint>,
+        tid: i64,
+        caller: &Caller,
         mut parcel: Parcel,
         allows_files: bool,
     ) -> std::io::Result<()> {
         let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
-        parcel.transfer(endpoint, recipient, |file| {
+        if caller.transaction.strong_count() == 0 {
+            return Ok(());
+        }
+        let recipient = &caller.endpoint;
+        parcel.transfer(endpoint, tid, recipient, |file| {
             if file {
                 if !allows_files {
                     return Ok(false);
@@ -433,14 +438,10 @@ impl Authority {
                 policy.binder_transfer(endpoint.principal, recipient.principal)
             }
         })?;
-        let references = parcel.references.clone();
-        let result = recipient.post(Message::Reply {
+        recipient.post(Message::Reply {
             sender: Arc::clone(endpoint),
+            destination: caller.transaction.clone(),
             parcel,
-        });
-        if result.is_err() {
-            recipient.drop_buffer_references(references);
-        }
-        result
+        })
     }
 }

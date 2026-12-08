@@ -5,6 +5,7 @@
 
 // This platform entry point is exported by the pinned Android 15 libbinder_ndk.
 extern binder_status_t AServiceManager_addService(AIBinder *, const char *) __attribute__((weak));
+extern AIBinder *AServiceManager_checkService(const char *) __attribute__((weak));
 extern void ABinderProcess_joinThreadPool(void) __attribute__((weak));
 
 
@@ -26,7 +27,7 @@ static binder_status_t transact(AIBinder *binder, transaction_code_t code,
 }
 
 int main(void) {
-    if (!AServiceManager_addService || !ABinderProcess_joinThreadPool) return 5;
+    if (!AServiceManager_addService || !AServiceManager_checkService || !ABinderProcess_joinThreadPool) return 5;
     AIBinder_Class *contract = AIBinder_Class_define(
         "dev.aether.fixture.PingEndpoint", create, destroy, transact);
     if (!contract) return 1;
@@ -38,6 +39,16 @@ int main(void) {
         AIBinder_decStrong(service);
         return 3;
     }
+    // The registry now owns the service. Re-acquire it through the upstream
+    // Service Manager and check that libbinder returns the original local node.
+    AIBinder_Weak *identity = AIBinder_Weak_new(service);
+    AIBinder_decStrong(service);
+    service = AServiceManager_checkService("activity");
+    AIBinder *original = AIBinder_Weak_promote(identity);
+    if (!service || !original || service != original || AIBinder_isRemote(service)) return 6;
+    AIBinder_decStrong(original);
+    AIBinder_Weak_delete(identity);
+    puts("binder-provider: registry retained the original local node");
     puts("binder-provider: registered upstream Binder endpoint");
     fflush(stdout);
     ABinderProcess_joinThreadPool();

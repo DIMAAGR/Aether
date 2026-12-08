@@ -98,6 +98,7 @@ impl Drop for Attachment {
     fn drop(&mut self) {
         super::signals::detach();
         let thread = THREAD.take().expect("thread anexada");
+        super::binder::detach(i64::from(thread.tid));
         let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
         if self.stack.is_some() || threads.attached.len() > 1 {
             let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());

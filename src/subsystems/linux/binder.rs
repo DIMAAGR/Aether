@@ -4,13 +4,37 @@ use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
     ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_OFFSETS, MAX_PARCEL, OpenFile,
-    Parcel, VERSION, valid_transaction_flags,
+    Parcel, STRONG, VERSION, WEAK, valid_transaction_flags,
 };
-use std::sync::Mutex;
+use std::{cell::Cell, sync::Mutex, time::Duration};
+
+thread_local! {
+    static HAS_TRANSPORT: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn detach(tid: i64) {
+    if !HAS_TRANSPORT.replace(false) {
+        return;
+    }
+    let domain = {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        files.binder_thread_exit(tid);
+        files.binder_domain()
+    };
+    if let Some(domain) = domain {
+        let _ = domain.thread_exit(tid);
+    }
+}
 
 const BINDER_WRITE_READ: u32 = 0xc030_6201;
 const BINDER_THREAD_EXIT: u32 = 0x4004_6208;
 const BINDER_ENABLE_ONEWAY_SPAM_DETECTION: u32 = 0x4004_6210;
+const BC_INCREFS_DONE: u32 = 0x4010_6308;
+const BC_ACQUIRE_DONE: u32 = 0x4010_6309;
+const BR_INCREFS: u32 = 0x8010_7207;
+const BR_ACQUIRE: u32 = 0x8010_7208;
+const BR_RELEASE: u32 = 0x8010_7209;
+const BR_DECREFS: u32 = 0x8010_720a;
 const BC_ENTER_LOOPER: u32 = 0x630c;
 const BC_TRANSACTION: u32 = 0x4040_6300;
 const BC_REPLY: u32 = 0x4040_6301;
@@ -67,7 +91,10 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
             -ENOTTY
         });
     };
-    let domain = if matches!(request, BINDER_SET_CONTEXT_MGR_EXT | BINDER_WRITE_READ) {
+    let domain = if matches!(
+        request,
+        BINDER_SET_CONTEXT_MGR_EXT | BINDER_WRITE_READ | BINDER_THREAD_EXIT
+    ) {
         files.binder_domain()
     } else {
         None
@@ -143,10 +170,15 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
         }
         BINDER_THREAD_EXIT => {
             drop(space);
+            let tid = threads::tid()?;
+            HAS_TRANSPORT.set(false);
+            if domain.is_some_and(|domain| domain.thread_exit(tid).is_err()) {
+                return Ok(-EIO);
+            }
             binder
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .thread_exit(threads::tid()?);
+                .thread_exit(tid);
             Ok(0)
         }
         _ => Err(Pending("ioctl Binder fora do recorte experimental")),
@@ -201,11 +233,10 @@ fn write_read(
         ));
     }
     let tid = threads::tid()?;
-    if domain.is_some_and(|domain| !domain.admit_transport_thread(tid)) {
-        return Ok(-EBUSY);
-    }
+    HAS_TRANSPORT.set(domain.is_some());
     let mut status = 0;
     let mut published = None;
+    let mut last_command = None;
     while consumed < size {
         let Some(command_address) = buffer.checked_add(consumed) else {
             status = -EFAULT;
@@ -217,6 +248,7 @@ fn write_read(
             break;
         }
         let command = u32::from_le_bytes(command);
+        last_command = Some(command);
         let Some(next) = (command_address as usize).checked_add(4) else {
             status = -EFAULT;
             break;
@@ -240,6 +272,32 @@ fn write_read(
                     .unwrap_or_else(|e| e.into_inner())
                     .looper_command(tid, operation);
                 0
+            }
+            BC_INCREFS_DONE | BC_ACQUIRE_DONE if size - consumed >= 20 => {
+                let Some(domain) = domain else {
+                    return Err(Pending("confirmação de nó exige domínio Binder"));
+                };
+                let mut pair = [0; 16];
+                if !read_bytes(next, &mut pair)? {
+                    status = -EFAULT;
+                    break;
+                }
+                let kind = if command == BC_ACQUIRE_DONE {
+                    STRONG
+                } else {
+                    WEAK
+                };
+                if let Err(error) =
+                    domain.acknowledge(u64_field(&pair, 0), u64_field(&pair, 1), kind)
+                {
+                    status = if error.kind() == std::io::ErrorKind::InvalidInput {
+                        -EINVAL
+                    } else {
+                        -EIO
+                    };
+                    break;
+                }
+                16
             }
             BC_ACQUIRE_RESULT => {
                 status = -EINVAL;
@@ -276,7 +334,6 @@ fn write_read(
                         break;
                     }
                 };
-                drop(binder);
                 if let Some(domain) = domain
                     && domain.free_buffer(slot).is_err()
                 {
@@ -342,6 +399,14 @@ fn write_read(
     }
     header[8..16].copy_from_slice(&consumed.to_le_bytes());
     if status < 0 {
+        if super::trace_enabled()
+            && let Some(command) = last_command
+        {
+            eprintln!(
+                "binder: write stopped tid={tid} command={command:#x} consumed={consumed}/{size} errno={}",
+                -status
+            );
+        }
         header[32..40].fill(0);
     } else if u64_field(&header, 3) != 0 {
         let Some(domain) = domain else {
@@ -360,9 +425,9 @@ fn write_read(
     }
     let written = write_bytes(address, &header);
     if !matches!(written, Ok(true))
-        && let Some(buffer) = published
+        && let Some(buffer) = published.take()
     {
-        close_failed_delivery(binder, domain, buffer);
+        publication_failed(binder, domain, buffer)?;
     }
     Ok(if written? { status } else { -EFAULT })
 }
@@ -397,15 +462,13 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
     if !read_bytes(u64_field(&transaction, 7) as usize, &mut table)? {
         return Ok(-EFAULT);
     }
-    let mut parcel = Parcel {
+    let mut parcel = Parcel::new(
         bytes,
-        offsets: table
+        table
             .chunks_exact(8)
             .map(|offset| u64::from_le_bytes(offset.try_into().unwrap()))
             .collect(),
-        references: Vec::new(),
-        file: None,
-    };
+    );
     use std::io::ErrorKind;
     match parcel.file_offset() {
         Ok(Some(index)) => {
@@ -425,7 +488,7 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
         Err(_) => return Ok(-EINVAL),
     }
     Ok(domain
-        .submit_parcel(reply, handle, code, flags, &parcel)
+        .submit_parcel(threads::tid()?, reply, handle, code, flags, &parcel)
         .map_or_else(
             |error| match error.kind() {
                 ErrorKind::PermissionDenied => -EACCES,
@@ -443,7 +506,37 @@ struct PublishedBuffer {
     fd: Option<i32>,
 }
 
-type ReadResult = Result<(u64, Option<PublishedBuffer>), i64>;
+enum Published {
+    Parcel(PublishedBuffer),
+    References,
+}
+
+type ReadResult = Result<(u64, Option<Published>), i64>;
+
+fn publication_failed(
+    binder: &Mutex<OpenFile>,
+    domain: Option<&Domain>,
+    published: Published,
+) -> Result<(), Pending> {
+    match published {
+        Published::Parcel(buffer) => close_failed_delivery(binder, domain, buffer),
+        // The authority has issued a native ownership transition. Continuing
+        // after ambiguous delivery could expose an object without its retain.
+        Published::References => return Err(Pending("entrega de posse Binder interrompida")),
+    }
+    Ok(())
+}
+
+// A waiting thread owns its slot until it has published the parcel or returned.
+struct ReservedSlot<'a>(&'a Mutex<OpenFile>, u32);
+
+impl Drop for ReservedSlot<'_> {
+    fn drop(&mut self) {
+        if let Some(receiver) = self.0.lock().unwrap_or_else(|e| e.into_inner()).receiver() {
+            receiver.unreserve(self.1);
+        }
+    }
+}
 
 fn receive_parcel(
     binder: &Mutex<OpenFile>,
@@ -473,40 +566,80 @@ fn receive_parcel(
     if prefix != 0 {
         output.extend_from_slice(&BR_NOOP.to_le_bytes());
     }
-    let completion = {
-        let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
-        let count = file.completions.entry(tid).or_default();
-        let pending = *count != 0;
-        if pending {
-            *count -= 1;
-        }
-        pending
-    };
+    let completion = binder
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .completions
+        .get(&tid)
+        .is_some_and(|count| *count != 0);
     let mut published = None;
     if completion {
-        output.extend_from_slice(&BR_TRANSACTION_COMPLETE.to_le_bytes());
-    } else {
-        let slot = {
-            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-            let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
-            let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
-            let Some(slot) = receiver.next_slot() else {
-                return Ok(Err(-EBUSY));
-            };
-            let base = receiver.address(slot);
-            if !space.binder_receiver_at(base, &receiver.file, base - receiver.base) {
-                return Ok(Err(-EFAULT));
+        // IPCThreadState may drop the outgoing Parcel as soon as it sees COMPLETE.
+        // Deliver this thread's pending acquisitions before that point.
+        match domain.receive_parcel(tid, 0, true) {
+            Ok(Some(Delivery::Node {
+                binder,
+                cookie,
+                acquire,
+                release,
+            })) => {
+                append_node(&mut output, binder, cookie, acquire, release);
+                published = Some(Published::References);
             }
-            slot
-        };
-        let delivery = loop {
-            match domain.receive_parcel(slot) {
-                Ok(Some(parcel)) => break parcel,
+            Ok(None) => {
+                if let Some(count) = binder
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .completions
+                    .get_mut(&tid)
+                {
+                    *count -= 1;
+                }
+                output.extend_from_slice(&BR_TRANSACTION_COMPLETE.to_le_bytes());
+            }
+            _ => return Ok(Err(-EIO)),
+        }
+    } else {
+        let (reservation, delivery) = loop {
+            let slot = {
+                let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+                let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
+                let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
+                if receiver.full() {
+                    return Ok(Err(-EBUSY));
+                }
+                let slot = receiver.reserve();
+                if let Some(slot) = slot {
+                    let base = receiver.address(slot);
+                    if !space.binder_receiver_at(base, &receiver.file, base - receiver.base) {
+                        receiver.unreserve(slot);
+                        return Ok(Err(-EFAULT));
+                    }
+                }
+                slot
+            };
+            let Some(slot) = slot else {
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
+            };
+            let reservation = ReservedSlot(binder, slot);
+            match domain.receive_parcel(tid, slot, false) {
+                Ok(Some(delivery)) => break (reservation, delivery),
                 Ok(None) => {}
                 Err(_) => return Ok(Err(-EIO)),
             }
         };
+        let slot = reservation.1;
         match delivery {
+            Delivery::Node {
+                binder,
+                cookie,
+                acquire,
+                release,
+            } => {
+                append_node(&mut output, binder, cookie, acquire, release);
+                published = Some(Published::References);
+            }
             Delivery::DeadReply => output.extend_from_slice(&BR_DEAD_REPLY.to_le_bytes()),
             Delivery::Death(cookie) | Delivery::DeathCleared(cookie) => {
                 let command = if matches!(delivery, Delivery::Death(_)) {
@@ -571,7 +704,7 @@ fn receive_parcel(
                     close_failed_delivery(binder, Some(domain), buffer);
                     return Err(Pending("publicação do parcel indisponível"));
                 }
-                published = Some(buffer);
+                published = Some(Published::Parcel(buffer));
                 let command = if parcel.reply {
                     BR_REPLY
                 } else if parcel.security_context.is_empty() {
@@ -603,15 +736,30 @@ fn receive_parcel(
     }
     let written = write_bytes(address as usize, &output);
     if !matches!(written, Ok(true))
-        && let Some(buffer) = published
+        && let Some(buffer) = published.take()
     {
-        close_failed_delivery(binder, Some(domain), buffer);
+        publication_failed(binder, Some(domain), buffer)?;
     }
     Ok(if written? {
         Ok((offset + output.len() as u64, published))
     } else {
         Err(-EFAULT)
     })
+}
+
+fn append_node(bytes: &mut Vec<u8>, binder: u64, cookie: u64, acquire: u8, release: u8) {
+    for (mask, kind, command) in [
+        (acquire, WEAK, BR_INCREFS),
+        (acquire, STRONG, BR_ACQUIRE),
+        (release, STRONG, BR_RELEASE),
+        (release, WEAK, BR_DECREFS),
+    ] {
+        if mask & kind != 0 {
+            bytes.extend_from_slice(&command.to_le_bytes());
+            bytes.extend_from_slice(&binder.to_le_bytes());
+            bytes.extend_from_slice(&cookie.to_le_bytes());
+        }
+    }
 }
 
 fn close_failed_delivery(
@@ -622,7 +770,8 @@ fn close_failed_delivery(
     if let Some(fd) = buffer.fd {
         FILES.lock().unwrap_or_else(|e| e.into_inner()).close(fd);
     }
-    if let Some(receiver) = binder.lock().unwrap_or_else(|e| e.into_inner()).receiver() {
+    let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(receiver) = file.receiver() {
         let _ = receiver.clear(buffer.slot);
     }
     if let Some(domain) = domain {

@@ -70,3 +70,9 @@ fetch /apex/com.android.art/javalib/service-art.jar c22380b6666d6b1eaea44ab086b1
 while read -r digest path _start _end; do
     fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-memtrack-native.lock
+while read -r digest path _start _end; do
+    fetch "$path" "$digest" </dev/null
+done < tests/differential/activity-memory-pressure-native.lock
+while read -r digest path; do
+    fetch "$path" "$digest" </dev/null
+done < tests/differential/activity-icu-zoneinfo.lock

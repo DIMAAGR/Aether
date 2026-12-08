@@ -21,6 +21,11 @@ static int valid(struct timespec value) {
 }
 
 void inspect_entry(void) {
+#ifndef AETHER_DIAGNOSTIC_CLOCK_CONTRACT
+    if (getauxval(AT_CLKTCK) != 100 || sysconf(_SC_CLK_TCK) != 100) _exit(27);
+    static const char ticks[] = "clock_ticks: AT_CLKTCK=100 sysconf=100\n";
+    if (write(STDOUT_FILENO, ticks, sizeof ticks - 1) != sizeof ticks - 1) _exit(28);
+#endif
     struct {
         uint64_t head;
         struct timespec value;

@@ -19,6 +19,20 @@ bool register_istats(JNIEnv* env);
 bool register_memtrack(JNIEnv* env);
 #endif
 
+#ifdef AETHER_MEMINFO
+bool register_meminfo(JNIEnv* env);
+#endif
+
+#ifdef AETHER_MEMORY_PRESSURE
+namespace android {
+int register_android_server_am_LowMemDetector(JNIEnv* env);
+int register_android_server_am_OomConnection(JNIEnv* env);
+int register_android_os_Debug(JNIEnv* env);
+int register_android_os_FileObserver(JNIEnv* env);
+int register_android_server_BatteryStatsService(JNIEnv* env);
+}
+#endif
+
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
     if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_4) != JNI_OK || env == nullptr) {
@@ -49,6 +63,22 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 #endif
 #ifdef AETHER_MEMTRACK
     if (!register_memtrack(env)) {
+        return JNI_ERR;
+    }
+#endif
+#ifdef AETHER_MEMINFO
+    if (!register_meminfo(env)) {
+        return JNI_ERR;
+    }
+#endif
+#ifdef AETHER_MEMORY_PRESSURE
+    if (android::register_android_os_Debug(env) != 0 || env->ExceptionCheck() ||
+        android::register_android_os_FileObserver(env) != 0 || env->ExceptionCheck() ||
+        android::register_android_server_BatteryStatsService(env) != 0 || env->ExceptionCheck()) {
+        return JNI_ERR;
+    }
+    if (android::register_android_server_am_LowMemDetector(env) != 0 || env->ExceptionCheck() ||
+        android::register_android_server_am_OomConnection(env) != 0 || env->ExceptionCheck()) {
         return JNI_ERR;
     }
 #endif

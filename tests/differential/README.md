@@ -419,3 +419,32 @@ O perfil `memtrack` compõe também o proxy da referência no mesmo bootstrap. E
 ### Mediação de perfis de thread
 
 Execute `sh tests/fixtures/system-server/build-scheduler.sh` e `python3 tests/differential/binder-domain.py --scheduler --logs target/differential/thread-scheduling` para testar dois domínios sobrepostos. O oráculo cobre `TOP_APP`, transição de grupo, nice, concorrência, herança e recusas. Os testes Rust de `platforms::macos::thread_policy` conferem o estado nativo, o escopo e a restauração após falha. A opção `--system-server-no-trace` desliga o trace de syscalls somente no worker do SystemServer. Os logs Java, as verificações de propriedades e o resultado do bootstrap seguem separados no harness.
+
+### Transações concorrentes e controle de FileObserver
+
+Com a referência e o Service Manager preparados conforme a seção de Binder, execute o mesmo ELF nos dois ambientes. Use diretórios de saída novos.
+
+```sh
+sh tests/fixtures/binder-uapi/build.sh
+python3 tests/differential/binder-uapi.py --side android --manager-threads --logs target/differential/threads-android
+python3 tests/differential/binder-domain.py --manager-threads --logs target/differential/threads-aether
+python3 tests/differential/binder-domain.py --managed-with-provider "$AETHER_PROPERTY_AREAS" --logs target/differential/ndk-owner
+```
+
+O controle exige respostas distintas de ping e de interface. O provedor NDK solta a referência forte local antes de consultar o objeto no Service Manager. A prova de sessão também exige a revogação observável da prontidão.
+
+Para o bootstrap, use as variáveis e os pré-requisitos da prova de PowerStats, com os assets de Activity coletados pelo script atualizado. O coletor verifica as bibliotecas de pressão de memória e os quatro arquivos de fuso horário da referência.
+
+```sh
+sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" memory-pressure
+python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_PROPERTY_AREAS" \
+  --framework-assets "$AETHER_FRAMEWORK_ASSETS" --property-service \
+  --system-server-native memory-pressure --system-server-no-trace \
+  --apex-archive "$AETHER_ART_0004_APEX" --expect-file-observer-stop \
+  --logs target/differential/system-server-file-observer
+tests/verify.sh --android
+```
+
+O controle passa se observar o JNI carregado, o tratamento real do HAL de energia ausente, a entrada de IntentFirewall, a parada em `inotify_init1` com código 3 e a revogação da prontidão. O APK precisa de uma execução separada para provar lifecycle. Os identificadores dos resultados e os limites de cada prova estão no [manifesto](../../tasks/evidencias/030-binder-system-server.tsv).
+
+Execute `sh tests/differential/intent-firewall-events.sh` para observar os cinco eventos de arquivo consumidos por RuleObserver em um diretório temporário próprio do Android. A prova espera a instalação do watch antes de criar o XML, verifica os nomes após os movimentos e remove a fixture ao terminar.

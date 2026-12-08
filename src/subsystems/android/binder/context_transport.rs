@@ -4,7 +4,8 @@ use super::{
     ContextError, ContextNode, FixturePrincipal,
     domain::{Authority, Lease},
     parcel::{
-        self, ACCEPT_FDS, Delivery, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel, ReceivedParcel,
+        self, ACCEPT_FDS, Caller, Delivery, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel,
+        ReceivedParcel,
     },
 };
 use crate::{
@@ -18,7 +19,7 @@ use std::{
     net::Shutdown,
     os::fd::{AsFd, OwnedFd},
     os::unix::net::UnixStream,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -34,6 +35,9 @@ const FREE_BUFFER: u8 = 8;
 const CHANGE_REFERENCE: u8 = 9;
 const DEATH_WATCH: u8 = 10;
 const LOOPER_ENTERED: u8 = 11;
+const THREAD_EXIT: u8 = 12;
+const ACK_NODE: u8 = 13;
+const NODE_WORK: u8 = 14;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -74,12 +78,13 @@ impl RemoteContext {
         })
     }
 
-    pub(super) fn compute_access(&self, request: &[u8]) -> io::Result<Vec<u8>> {
+    pub(super) fn compute_access(&self, tid: i64, request: &[u8]) -> io::Result<Vec<u8>> {
         if request.len() > MAX_ACCESS_SIZE {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut frame = Vec::with_capacity(3 + request.len());
         frame.push(COMPUTE_ACCESS);
+        frame.extend_from_slice(&tid.to_le_bytes());
         frame.extend_from_slice(&(request.len() as u16).to_le_bytes());
         frame.extend_from_slice(request);
         self.exchange(&frame, |channel, code| match code {
@@ -92,6 +97,7 @@ impl RemoteContext {
 
     pub(super) fn submit_parcel(
         &self,
+        tid: i64,
         reply: bool,
         handle: u32,
         code: u32,
@@ -102,6 +108,7 @@ impl RemoteContext {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut frame = vec![if reply { REPLY } else { CALL }];
+        frame.extend_from_slice(&tid.to_le_bytes());
         frame.extend_from_slice(&handle.to_le_bytes());
         frame.extend_from_slice(&code.to_le_bytes());
         frame.extend_from_slice(&flags.to_le_bytes());
@@ -116,10 +123,40 @@ impl RemoteContext {
         })
     }
 
-    pub(super) fn receive_parcel(&self, slot: u32) -> io::Result<Option<Delivery>> {
-        self.exchange(&slot_frame(RECEIVE, slot), |channel, kind| {
+    pub(super) fn thread_exit(&self, tid: i64) -> io::Result<()> {
+        let mut frame = vec![THREAD_EXIT];
+        frame.extend_from_slice(&tid.to_le_bytes());
+        self.exchange(&frame, |_, status| {
+            if status == 0 {
+                Ok(())
+            } else {
+                Err(io::ErrorKind::InvalidData.into())
+            }
+        })
+    }
+
+    pub(super) fn receive_parcel(
+        &self,
+        tid: i64,
+        slot: u32,
+        nodes_only: bool,
+    ) -> io::Result<Option<Delivery>> {
+        let mut frame = vec![if nodes_only { NODE_WORK } else { RECEIVE }];
+        frame.extend_from_slice(&tid.to_le_bytes());
+        frame.extend_from_slice(&slot.to_le_bytes());
+        self.exchange(&frame, |channel, kind| {
             if kind == 7 {
                 return Ok(None);
+            }
+            if kind == NODE_WORK {
+                let mut bytes = [0; 18];
+                channel.read_exact(&mut bytes)?;
+                return Ok(Some(Delivery::Node {
+                    binder: u64::from_le_bytes(bytes[2..10].try_into().unwrap()),
+                    cookie: u64::from_le_bytes(bytes[10..].try_into().unwrap()),
+                    acquire: bytes[0],
+                    release: bytes[1],
+                }));
             }
             if kind == 10 {
                 return Ok(Some(Delivery::DeadReply));
@@ -186,6 +223,17 @@ impl RemoteContext {
             5 => Err(io::ErrorKind::InvalidInput.into()),
             7 => Err(io::ErrorKind::WouldBlock.into()),
             _ => Err(io::ErrorKind::Other.into()),
+        })
+    }
+
+    pub(super) fn acknowledge(&self, binder: u64, cookie: u64, kind: u8) -> io::Result<()> {
+        let mut frame = vec![ACK_NODE, kind];
+        frame.extend_from_slice(&binder.to_le_bytes());
+        frame.extend_from_slice(&cookie.to_le_bytes());
+        self.exchange(&frame, |_, status| match status {
+            0 => Ok(()),
+            5 => Err(io::ErrorKind::InvalidInput.into()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
         })
     }
 
@@ -402,14 +450,41 @@ fn serve_endpoint(
     mut channel: UnixStream,
 ) -> io::Result<()> {
     let identity = endpoint.principal;
-    let mut transactions = Vec::new();
-    let mut received_slots = BTreeMap::<u32, Vec<u32>>::new();
+    let mut stacks = BTreeMap::<i64, Vec<TransactionFrame>>::new();
+    let mut received_slots = BTreeMap::<u32, Vec<parcel::BufferReference>>::new();
     let mut asynchronous_caller = None;
     let mut lease: Option<Lease> = None;
     let mut opcode = [0];
     let result = (|| -> io::Result<()> {
         while let Ok(()) = channel.read_exact(&mut opcode) {
+            // The worker obtains this TID from its attached Linux thread.
+            let tid = if matches!(
+                opcode[0],
+                COMPUTE_ACCESS | CALL | REPLY | RECEIVE | NODE_WORK | THREAD_EXIT
+            ) {
+                let mut bytes = [0; 8];
+                channel.read_exact(&mut bytes)?;
+                let tid = i64::from_le_bytes(bytes);
+                if tid <= 0 {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                tid
+            } else {
+                0
+            };
             let code = match opcode[0] {
+                THREAD_EXIT => {
+                    notify_frames(endpoint, stacks.remove(&tid).into_iter().flatten());
+                    for message in endpoint.cancel_thread(tid)? {
+                        notify_undelivered(endpoint, message);
+                    }
+                    if let Some((_, thread, _)) = &mut asynchronous_caller
+                        && *thread == tid
+                    {
+                        *thread = 0;
+                    }
+                    0
+                }
                 INSTALL => {
                     let mut data = [0; 20];
                     channel.read_exact(&mut data)?;
@@ -431,11 +506,13 @@ fn serve_endpoint(
                 }
                 RELEASE => {
                     authority.revoke(lease.take());
-                    endpoint.drop_buffer_references(
-                        std::mem::take(&mut received_slots).into_values().flatten(),
-                    );
+                    received_slots.clear();
                     asynchronous_caller = None;
-                    notify_dead(endpoint, false, transactions.drain(..));
+                    notify_dead(
+                        endpoint,
+                        false,
+                        std::mem::take(&mut stacks).into_values().flatten(),
+                    );
                     0
                 }
                 LOOPER_ENTERED => {
@@ -450,11 +527,16 @@ fn serve_endpoint(
                     match authority.compute_access(
                         &request,
                         identity,
-                        transactions
-                            .last()
+                        stacks
+                            .get(&tid)
+                            .and_then(|frames| frames.last())
                             .and_then(TransactionFrame::caller)
-                            .map(|peer| peer.principal)
-                            .or_else(|| asynchronous_caller.map(|(_, principal)| principal)),
+                            .map(|peer| peer.endpoint.principal)
+                            .or_else(|| {
+                                asynchronous_caller
+                                    .filter(|(_, thread, _)| *thread == tid)
+                                    .map(|(_, _, principal)| principal)
+                            }),
                     ) {
                         Ok(result) => {
                             let mut frame = Vec::with_capacity(3 + result.len());
@@ -474,18 +556,32 @@ fn serve_endpoint(
                     let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
                     let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
                     let parcel = parcel::read_parcel(&channel)?;
+                    let transactions = stacks.entry(tid).or_default();
                     let outcome = if !parcel::valid_transaction_flags(flags, opcode[0] == REPLY) {
                         Err(io::ErrorKind::InvalidInput.into())
                     } else if opcode[0] == CALL {
                         if transactions.len() >= MAX_CHAIN_DEPTH {
                             Err(io::ErrorKind::WouldBlock.into())
                         } else {
+                            let transaction = Arc::new(());
                             let caller = transactions.last().and_then(TransactionFrame::caller);
                             authority
-                                .send_call(endpoint, handle, code, flags, parcel, caller)
+                                .send_call(
+                                    Caller {
+                                        endpoint: endpoint.clone(),
+                                        tid,
+                                        transaction: Arc::downgrade(&transaction),
+                                    },
+                                    handle,
+                                    code,
+                                    flags,
+                                    parcel,
+                                    caller,
+                                )
                                 .map(|target| {
                                     if flags & ONE_WAY == 0 {
-                                        transactions.push(TransactionFrame::Outbound(target));
+                                        transactions
+                                            .push(TransactionFrame::Outbound(target, transaction));
                                     }
                                 })
                         }
@@ -493,7 +589,7 @@ fn serve_endpoint(
                         transactions.last()
                     {
                         authority
-                            .send_reply(endpoint, reply, parcel, *allows_files)
+                            .send_reply(endpoint, tid, reply, parcel, *allows_files)
                             .map(|()| {
                                 transactions.pop();
                             })
@@ -502,12 +598,20 @@ fn serve_endpoint(
                     };
                     outcome.map_or_else(policy_error, |()| 0)
                 }
-                RECEIVE => {
+                RECEIVE | NODE_WORK => {
+                    let nodes_only = opcode[0] == NODE_WORK;
                     let slot = read_slot(&mut channel)?;
-                    if received_slots.contains_key(&slot) {
+                    if !nodes_only && received_slots.contains_key(&slot) {
                         return Err(io::ErrorKind::InvalidData.into());
                     }
-                    match endpoint.take(|message| {
+                    let transactions = stacks.entry(tid).or_default();
+                    match endpoint.take(!nodes_only, |message| {
+                        if let Message::NodeWork(_, target) = message {
+                            return target.is_none_or(|target| target == tid);
+                        }
+                        if nodes_only {
+                            return false;
+                        }
                         if asynchronous_caller.is_some()
                             && matches!(message, Message::Call(call) if call.flags & ONE_WAY != 0)
                         {
@@ -525,21 +629,22 @@ fn serve_endpoint(
                                 cookie: node.cookie,
                                 code: call.code,
                                 flags: call.flags,
-                                pid: if one_way { 0 } else { call.reply.pid },
-                                uid: call.reply.principal.uid(),
+                                pid: if one_way { 0 } else { call.reply.endpoint.pid },
+                                uid: call.reply.endpoint.principal.uid(),
                                 reply: false,
                                 parcel: call.parcel,
                                 security_context: if node.flags & 0x1000 == 0 {
                                     Vec::new()
                                 } else {
                                     let mut sid =
-                                        call.reply.principal.context().as_bytes().to_vec();
+                                        call.reply.endpoint.principal.context().as_bytes().to_vec();
                                     sid.push(0);
                                     sid
                                 },
                             };
                             if one_way {
-                                asynchronous_caller = Some((slot, call.reply.principal));
+                                asynchronous_caller =
+                                    Some((slot, tid, call.reply.endpoint.principal));
                             } else {
                                 transactions.push(TransactionFrame::Inbound(
                                     call.reply,
@@ -566,6 +671,14 @@ fn serve_endpoint(
                             send_received(&mut channel, &record)?;
                             continue;
                         }
+                        Some(Message::NodeWork(object, _)) => {
+                            let (acquire, release) = object.take_transitions();
+                            let mut frame = vec![NODE_WORK, acquire, release];
+                            frame.extend_from_slice(&object.node.binder.to_le_bytes());
+                            frame.extend_from_slice(&object.node.cookie.to_le_bytes());
+                            channel.write_all(&frame)?;
+                            continue;
+                        }
                         Some(Message::Death(cookie)) => {
                             send_death(&mut channel, 11, cookie)?;
                             continue;
@@ -575,7 +688,7 @@ fn serve_endpoint(
                             endpoint.forget_watch(cookie);
                             continue;
                         }
-                        Some(Message::Dead(_)) => {
+                        Some(Message::Dead(_, _)) => {
                             transactions.pop();
                             10
                         }
@@ -587,11 +700,25 @@ fn serve_endpoint(
                     let Some(references) = received_slots.remove(&slot) else {
                         return Err(io::ErrorKind::InvalidData.into());
                     };
-                    endpoint.drop_buffer_references(references);
-                    if asynchronous_caller.is_some_and(|(owner, _)| owner == slot) {
+                    drop(references);
+                    if asynchronous_caller.is_some_and(|(owner, _, _)| owner == slot) {
                         asynchronous_caller = None;
                     }
                     0
+                }
+                ACK_NODE => {
+                    let mut bytes = [0; 17];
+                    channel.read_exact(&mut bytes)?;
+                    match bytes[0] {
+                        super::WEAK | super::STRONG => endpoint
+                            .acknowledge(
+                                u64::from_le_bytes(bytes[1..9].try_into().unwrap()),
+                                u64::from_le_bytes(bytes[9..].try_into().unwrap()),
+                                bytes[0],
+                            )
+                            .map_or_else(policy_error, |()| 0),
+                        _ => 5,
+                    }
                 }
                 CHANGE_REFERENCE => {
                     let mut data = [0; 5];
@@ -616,6 +743,9 @@ fn serve_endpoint(
                 }
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             };
+            if stacks.get(&tid).is_some_and(Vec::is_empty) {
+                stacks.remove(&tid);
+            }
             if channel.write_all(&[code]).is_err() {
                 break;
             }
@@ -627,8 +757,8 @@ fn serve_endpoint(
         eprintln!("binder context authority: owner disconnected");
     }
     authority.revoke(lease.take());
-    endpoint.drop_buffer_references(std::mem::take(&mut received_slots).into_values().flatten());
-    notify_dead(endpoint, true, transactions.drain(..));
+    received_slots.clear();
+    notify_dead(endpoint, true, stacks.into_values().flatten());
     endpoint.revoke_exports();
     result
 }
@@ -657,20 +787,19 @@ fn send_received(channel: &mut UnixStream, parcel: &ReceivedParcel) -> io::Resul
     parcel::write_payload(channel, &parcel.security_context)
 }
 
-// This profile has one active Binder execution chain per worker. A nested
-// call can only return through the active caller, not an unrelated mailbox entry.
+// Reentrant work and replies follow the synchronous caller back to its own thread.
 const MAX_CHAIN_DEPTH: usize = 16;
 
 enum TransactionFrame {
-    Inbound(std::sync::Arc<Endpoint>, bool),
-    Outbound(std::sync::Arc<Endpoint>),
+    Inbound(Caller, bool),
+    Outbound(std::sync::Arc<Endpoint>, Arc<()>),
 }
 
 impl TransactionFrame {
-    fn caller(&self) -> Option<&std::sync::Arc<Endpoint>> {
+    fn caller(&self) -> Option<&Caller> {
         match self {
             Self::Inbound(caller, _) => Some(caller),
-            Self::Outbound(_) => None,
+            Self::Outbound(..) => None,
         }
     }
 }
@@ -682,14 +811,25 @@ fn eligible_transaction(
 ) -> bool {
     use std::sync::Arc;
     match (current, message) {
-        (None, Message::Call(_) | Message::Death(_) | Message::DeathCleared(_)) => true,
-        (Some(TransactionFrame::Outbound(target)), Message::Call(call)) => {
-            depth < MAX_CHAIN_DEPTH && call.reentrant && Arc::ptr_eq(target, &call.reply)
+        (None, Message::Call(call)) => call.return_to.is_none(),
+        (None, Message::Death(_) | Message::DeathCleared(_)) => true,
+        (Some(TransactionFrame::Outbound(target, ticket)), Message::Call(call)) => {
+            depth < MAX_CHAIN_DEPTH
+                && call
+                    .return_to
+                    .as_ref()
+                    .is_some_and(|parent| parent.as_ptr() == Arc::as_ptr(ticket))
+                && Arc::ptr_eq(target, &call.reply.endpoint)
         }
         (
-            Some(TransactionFrame::Outbound(target)),
-            Message::Reply { sender, .. } | Message::Dead(sender),
-        ) => Arc::ptr_eq(target, sender),
+            Some(TransactionFrame::Outbound(target, ticket)),
+            Message::Reply {
+                sender,
+                destination: recipient,
+                ..
+            }
+            | Message::Dead(sender, recipient),
+        ) => recipient.as_ptr() == Arc::as_ptr(ticket) && Arc::ptr_eq(target, sender),
         _ => false,
     }
 }
@@ -699,22 +839,32 @@ fn notify_dead(
     closing: bool,
     active: impl Iterator<Item = TransactionFrame>,
 ) {
+    notify_frames(endpoint, active);
+    for message in endpoint.drain(closing) {
+        notify_undelivered(endpoint, message);
+    }
+}
+
+fn notify_undelivered(endpoint: &Arc<Endpoint>, message: Message) {
+    if let Message::Call(call) = message
+        && call.flags & ONE_WAY == 0
+    {
+        let _ = call
+            .reply
+            .endpoint
+            .post(Message::Dead(endpoint.clone(), call.reply.transaction));
+    }
+}
+
+fn notify_frames(
+    endpoint: &std::sync::Arc<Endpoint>,
+    active: impl Iterator<Item = TransactionFrame>,
+) {
     for frame in active {
         if let TransactionFrame::Inbound(caller, _) = frame {
-            let _ = caller.post(Message::Dead(endpoint.clone()));
-        }
-    }
-    for message in endpoint.drain(closing) {
-        match message {
-            Message::Call(call) => {
-                endpoint.drop_buffer_references(call.parcel.references);
-                if call.flags & ONE_WAY == 0 {
-                    let _ = call.reply.post(Message::Dead(endpoint.clone()));
-                }
-            }
-            Message::Reply { parcel, .. } => endpoint.drop_buffer_references(parcel.references),
-            Message::Dead(_) => {}
-            Message::Death(_) | Message::DeathCleared(_) => {}
+            let _ = caller
+                .endpoint
+                .post(Message::Dead(endpoint.clone(), caller.transaction));
         }
     }
 }

@@ -38,7 +38,7 @@ elf="$out/clock-contract"
     -fvisibility=hidden -fno-stack-protector -nostdlib -Wall -Wextra -Werror \
     -Wl,-e,_start,-z,now,-z,max-page-size=16384,--build-id=sha1,--dynamic-linker,/system/bin/linker64 \
     tests/fixtures/process-entry/start.S tests/fixtures/dex-probe/clock_contract.c -lc -o "$elf"
-digest=c491ab3ce1653ef53cc380be1035bb25954c84bd552aef42a52f5d277e152df5
+digest=194f34c8182b9c023f0fa2a58db3bcee77c4191345f3d9e0c2ca6c19d5eac4eb
 printf '%s  %s\n' "$digest" "$elf" | shasum -a 256 -c -
 serial=$(tests/differential/reference.sh serial)
 adb="$sdk_root/platform-tools/adb"
@@ -62,7 +62,9 @@ print(next(row["executable"] for row in map(json.loads, sys.stdin)
            if row.get("executable") and row["target"]["name"] == "differential"))' < "$out/driver.json")
 "$driver" linux-launch art-clock > "$out/macos.stdout" 2> "$out/macos.stderr"
 expected='clock_cpu: 0 EFAULT timespec=16 canaries=ok advance=ok signal=resumed'
-printf '%s\n' 'clock_route: vDSO +0x418 svc #0' "$expected" | cmp - "$out/android.stdout"
+ticks='clock_ticks: AT_CLKTCK=100 sysconf=100'
+grep -Fxq "$ticks" "$out/macos.stdout"
+printf '%s\n' "$ticks" 'clock_route: vDSO +0x418 svc #0' "$expected" | cmp - "$out/android.stdout"
 grep -Fxq "sha256: $digest" "$out/macos.stdout"
 grep -Fxq 'clock_route: no AT_SYSINFO_EHDR' "$out/macos.stdout"
 grep -Fxq "$expected" "$out/macos.stdout"

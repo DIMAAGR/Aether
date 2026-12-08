@@ -2,7 +2,9 @@
 
 mod context_transport;
 mod domain;
+mod node_refs;
 mod parcel;
+pub(crate) use node_refs::{STRONG, WEAK};
 mod policy;
 
 pub(crate) use context_transport::supervise;
@@ -32,13 +34,23 @@ pub(crate) struct Receiver {
     pub(crate) file: Arc<File>,
     capacity: usize,
     active: std::collections::BTreeSet<usize>,
+    reserved: std::collections::BTreeSet<usize>,
 }
 
 impl Receiver {
-    pub(crate) fn next_slot(&self) -> Option<u32> {
-        (0..self.capacity)
-            .find(|slot| !self.active.contains(slot))
-            .map(|slot| slot as u32)
+    pub(crate) fn full(&self) -> bool {
+        self.active.len() == self.capacity
+    }
+
+    pub(crate) fn reserve(&mut self) -> Option<u32> {
+        let slot = (0..self.capacity)
+            .find(|slot| !self.active.contains(slot) && !self.reserved.contains(slot))?;
+        self.reserved.insert(slot);
+        Some(slot as u32)
+    }
+
+    pub(crate) fn unreserve(&mut self, slot: u32) {
+        self.reserved.remove(&(slot as usize));
     }
 
     pub(crate) fn address(&self, slot: u32) -> usize {
@@ -48,7 +60,7 @@ impl Receiver {
     pub(crate) fn publish(&mut self, slot: u32, bytes: &[u8]) -> io::Result<()> {
         let slot = slot as usize;
         let page = crate::subsystems::linux::PAGE_SIZE;
-        if slot >= self.capacity || self.active.contains(&slot) || bytes.len() > page {
+        if !self.reserved.contains(&slot) || self.active.contains(&slot) || bytes.len() > page {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut buffer = vec![0; page];
@@ -131,7 +143,8 @@ impl OpenFile {
             base,
             file,
             capacity: (len / crate::subsystems::linux::PAGE_SIZE).min(32),
-            active: std::collections::BTreeSet::new(),
+            active: Default::default(),
+            reserved: Default::default(),
         });
     }
 

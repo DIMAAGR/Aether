@@ -2,10 +2,12 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
+aether_profile=$aether_mode
+case "$aether_profile" in meminfo|memory-pressure) aether_mode=memtrack ;; esac
 aether_work=target/differential/aet-030/native-server
 aether_upstream=target/differential/framework-probe/upstream
 aether_bionic=target/differential/art/high-heap/aosp/bionic/libc/platform
@@ -26,6 +28,16 @@ done
 sed -n -e '1,/^[[:space:]]*\*\//p' \
     -e '/^static void android_server_SystemServer_initZygoteChildHeapProfiling(/,/^}/p' \
     "$aether_source" > "$aether_work/heap-init.inc"
+stage_pressure_source() (
+    digest=$1 repo=$2 path=$3 name=$4
+    input="$aether_upstream/$name"
+    mkdir -p "$(dirname "$input")"
+    if [ ! -s "$input" ]; then
+        curl -fsSL --max-time 30 "https://android.googlesource.com/platform/$repo/+/android-15.0.0_r1/$path?format=TEXT" -o "$aether_work/meminfo.b64"
+        base64 -D -i "$aether_work/meminfo.b64" -o "$input"
+    fi
+    printf '%s  %s\n' "$digest" "$input" | shasum -a 256 -c
+)
 stage_frozen_aidl() (
     module_work=$1
     module_version=$2
@@ -46,7 +58,7 @@ stage_frozen_aidl() (
 )
 set -- tests/fixtures/system-server/register_native.cpp
 if [ "$aether_mode" = hwui-policy ] || [ "$aether_mode" = power-stats ] || [ "$aether_mode" = istats ] || [ "$aether_mode" = memtrack ]; then
-    aether_out="${aether_out%selective.so}$aether_mode.so"
+    aether_out="${aether_out%selective.so}$aether_profile.so"
     aether_core=target/differential/aet-029/upstream/system-core
     aether_base=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
     test "$(git -C "$aether_core" rev-parse HEAD)" = fc7bc8c4bfb4c6095e34ea784509dae56f25b486
@@ -140,6 +152,64 @@ SOURCES
         done < tests/differential/activity-memtrack-native.lock
         set -- "$@" -DAETHER_MEMTRACK -I"$aether_memtrack" -I"$aether_memtrack/include" \
             tests/fixtures/system-server/register_memtrack.cpp
+    fi
+    if [ "$aether_profile" = meminfo ] || [ "$aether_profile" = memory-pressure ]; then
+        while read -r digest repo path name; do
+            stage_pressure_source "$digest" "$repo" "$path" "$name"
+        done <<'SOURCES'
+4214f7e63f952bc8659a5aa8a21f5733cf82351a488f881c269f215d6890b425 frameworks/base core/jni/android_os_Debug.cpp android_os_Debug.cpp
+3076bc948aafa07aef3ce4f86bfae99f2abf233aed745be3f8a94117fc30a104 system/memory/libmeminfo include/meminfo/sysmeminfo.h sysmeminfo.h
+SOURCES
+        sed -n -e '1,/^[[:space:]]*\*\//p' \
+            -e '/^\/\/ The 1:1 mapping of MEMINFO_/,/^};/p' \
+            -e '/^static void android_os_Debug_getMemInfo(/,/^}/p' \
+            "$aether_upstream/android_os_Debug.cpp" > "$aether_work/debug-meminfo.inc"
+        aether_pin=$(awk '$2 == "/system/lib64/libmeminfo.so" {print $1}' tests/differential/activity-runtime-native.lock)
+        printf '%s  %s\n' "$aether_pin" "$aether_platform_lib/libmeminfo.so" | shasum -a 256 -c
+        set -- "$@" -DAETHER_MEMINFO tests/fixtures/system-server/register_meminfo.cpp "$aether_platform_lib/libmeminfo.so"
+    fi
+    if [ "$aether_profile" = memory-pressure ]; then
+        while read -r digest repo path name; do
+            stage_pressure_source "$digest" "$repo" "$path" "$name"
+        done <<'SOURCES'
+e4200468677e1303cdd281c8d63f7781404596a1c0cba4bbc6bf232aedebe16c system/memory/libmeminfo include/meminfo/androidprocheaps.h meminfo/androidprocheaps.h
+4c80bd72a6424b550ea908dfe95f5a9b80d687b8e6ecc84916c2e5c94127c509 system/memory/libmemtrack include/memtrack/memtrack.h memtrack/memtrack.h
+18e13a8708ea3e5f0ca475482dfb1e83c1b7a22ff7ced9e76b2e59b3e3f1dede frameworks/base core/jni/android_util_FileObserver.cpp android_util_FileObserver.cpp
+61743c72d2c3a23451523c9c6873007c5a3018854af461de58146677792df7d0 frameworks/base services/core/jni/com_android_server_am_BatteryStatsService.cpp com_android_server_am_BatteryStatsService.cpp
+b9c1c33619049a88d7c7d9f7363e148b22a765ecc60ccc6cda70070e61610628 frameworks/base services/core/jni/com_android_server_am_OomConnection.cpp com_android_server_am_OomConnection.cpp
+c365d1ddd57401f3059146b46e9ca87759e61c2f09d60e06e2b57540c3983b98 frameworks/base services/core/jni/com_android_server_am_LowMemDetector.cpp com_android_server_am_LowMemDetector.cpp
+cb02538ba8a85a2158acce9f312c83fef951e9df0675db58f2c6adcdaa5c7c0c system/memory/libmeminfo libmemevents/include/memevents/memevents.h memevents/memevents.h
+7bbd17e326480609faf4513f42ca96a0dce532054e4c0397fda1724ab3ecc770 system/memory/libmeminfo libmemevents/include/memevents/bpf_types.h memevents/bpf_types.h
+e1186f5e07995cd7904304e4db5a90d61c564ce9f1661d40f545937a84de6a96 system/memory/lmkd libpsi/include/psi/psi.h psi/psi.h
+SOURCES
+        while read -r digest path _start _end; do
+            printf '%s  %s\n' "$digest" "$aether_platform_lib/${path##*/}" | shasum -a 256 -c
+        done < tests/differential/activity-memory-pressure-native.lock
+        # Keep the original field validation and PID-based memory collector.
+        sed -n -e '1,/^[[:space:]]*\*\//p' \
+            -e '/^using namespace android::meminfo;/,/^static jfieldID hasSwappedOutPss_field;/p' \
+            -e '/^struct graphics_memory_pss$/,/^static void android_os_Debug_getDirtyPages(/ { /^static void android_os_Debug_getDirtyPages(/!p; }' \
+            -e '/^int register_android_os_Debug(/,/^}/p' \
+            "$aether_upstream/android_os_Debug.cpp" > "$aether_work/debug-process.inc"
+        sed -n -e '1,/^[[:space:]]*\*\//p' \
+            -e '/^std::mutex gPowerStatsHalMutex;/,/^sp<PowerHalDeathRecipient> gDeathRecipient/p' \
+            -e '/^static bool checkPowerStatsHalResultLocked(/,/^static const JNINativeMethod method_table/ { /^static const JNINativeMethod method_table/!p; }' \
+            -e '/^int register_android_server_BatteryStatsService(/,/^}/p' \
+            "$aether_upstream/com_android_server_am_BatteryStatsService.cpp" > "$aether_work/battery-rails.inc"
+        test "$(shasum -a 256 "$aether_platform_lib/libmemtrack.so" | cut -d' ' -f1)" = 3696d467a21782cfb02d807e995990cfc2e98a0310c6f4a8026051457b53fd26
+        set -- "$@" tests/fixtures/system-server/register_process_stats.cpp \
+            tests/fixtures/system-server/register_battery_rails.cpp "$aether_platform_lib/libmemtrack.so"
+        # Only the upstream JNI wrappers are needed by this registration unit.
+        test "$(shasum -a 256 "$aether_upstream/jni_wrappers.h" | cut -d' ' -f1)" = d5bde485332cec5df45d31d86917b3edeb4af6195f4c0ed6cf229b873cdb4002
+        sed 's|^#include <core_jni_helpers.h>|#include "jni_wrappers.h"|' \
+            "$aether_upstream/com_android_server_am_OomConnection.cpp" > "$aether_work/oom-connection.cpp"
+        sed 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"|' \
+            "$aether_upstream/android_util_FileObserver.cpp" > "$aether_work/file-observer.cpp"
+        set -- "$@" "$aether_work/file-observer.cpp" -DAETHER_MEMORY_PRESSURE -I"$aether_upstream/include_platform" \
+            -I"$aether_upstream/header_only_include" -include type_traits \
+            "$aether_upstream/com_android_server_am_LowMemDetector.cpp" \
+            "$aether_work/oom-connection.cpp" \
+            "$aether_platform_lib/libmemevents.so" "$aether_platform_lib/libpsi.so"
     fi
 elif [ "$aether_mode" != selective ]; then
     echo "invalid native SystemServer profile: $aether_mode" >&2
