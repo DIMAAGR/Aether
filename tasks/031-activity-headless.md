@@ -14,6 +14,12 @@ Provar lançamento e callbacks da Activity antes da integração gráfica.
 - [ ] Registrar divergências de framework, recursos ou serviços e identificar sua origem.
 - [ ] Usar o APK e os eventos da AET-027 para comparar contexto, recursos, entrega de Intent, callbacks, finish e encerramento. A prova headless deve exercitar os contratos de sessão e registrar a resposta das dependências visuais e de serviço requeridas pelo framework. [Host Native First](../docs/compatibility/host-native-first.md)
 
+Subcritérios de comparação
+
+- [x] Registrar o oráculo do mesmo APK na referência, incluindo recurso, Intent e callbacks até destruição com `finishing=true`. [AET-027](027-fixture-activity.md)
+- [x] Identificar no bootstrap a ausência de Activity Manager e registrar a divergência anterior ao primeiro callback. [Entrada do ActivityThread](#entrada-do-activitythread-e-descoberta-de-serviço)
+- [ ] Observar attach, bind, Application, Context, entrega do Intent, callbacks, finish e destruição pelo framework no Aether e comparar com a referência.
+
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Preparação do bootstrap do framework

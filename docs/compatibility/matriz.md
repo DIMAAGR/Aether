@@ -101,3 +101,19 @@ LNX · Sinais AArch64. A falha por endereço nulo entrega SIGSEGV na pilha alter
 BIN/LNX · Namespaces Bionic. A fixture resolve dois ELF de mesmo SONAME para 7 e 35, rejeita símbolo oculto e o caminho do outro namespace, e termina com 42 nos dois ambientes. [AET-013](../../tasks/013-namespaces-linker.md)
 
 ENV · O `doctor` classifica estrutura ZIP/manifesto, cabeçalho DEX e layout ARM64 verificáveis, incompatibilidades e condições indeterminadas. [AET-021](../../tasks/021-diagnostico-doctor.md)
+
+## Implementações no bootstrap do Activity Manager
+
+| Contrato | Classe | Evidência e alcance |
+| --- | --- | --- |
+| Espera por descritores na thread do Looper | NATIVE | Darwin fornece pipe, poll e kqueue. A tradução de eventos epoll pertence a Linux. [Looper](../../src/subsystems/linux/epoll.rs) |
+| Regras de IntentFirewall e consumo de FileObserver | UPSTREAM | Classes e JNI do perfil Android. O construtor chegou à inicialização do observador. A recarga e as decisões de permitir e negar ainda precisam ser executadas na sessão. |
+| Consulta Binder local, identidade e descoberta de serviços | HYBRID | Service Manager e libbinder upstream, mediação em Rust, transporte e processos do host. A fixture provou a recuperação de referência e duas transações concorrentes. |
+| Memória global e geometria ext4 de /data/system | STATIC_FIXTURE | Bytes de /proc/meminfo e de statfs coletados no Android. O perfil de diagnóstico projeta o volume somente leitura. |
+| Leitura dinâmica de /proc/meminfo, espaço do volume e contabilidade por processo | UNIMPLEMENTED | MemTotal dinâmico, smaps, coleta de CPU e estatísticas reais de uso e espaço livre ainda exigem contratos e diferenciais. Os 100 ticks/s do perfil só fixam a unidade. |
+| Monitores BPF e PSI, medidores de energia | UPSTREAM_FALLBACK | OomConnection, LowMemDetector e BatteryStats trataram a indisponibilidade. Pressão real por processo e leituras do HAL seguem sem implementação. |
+| Estado gravável por sessão | HYBRID | O Property Service grava valores admitidos em uma área privada. A projeção somente leitura de /data/system ainda requer um diretório de regras com escrita autorizada, observação, revogação e limpeza. |
+| Inventário APEX e HALs | HYBRID | O contrato APEX cobre o ART 0004 e seu arquivo. Inventário completo pendente. O serviço Java PowerStats e o proxy Memtrack alcançaram o registro no perfil de prova. O fornecimento de telemetria de hardware segue pendente. |
+| Activity e pacote | UNIMPLEMENTED | O bootstrap publicou activity_task. Publicação de activity, resolução autorizada no Package Manager da sessão e lançamento sob a identidade do APK continuam sem prova. |
+
+O manifesto distingue a inspeção estática, os testes da referência, a execução hospedada e os controles diferenciais. [Resultados do bootstrap](../../tasks/evidencias/030-binder-system-server.tsv) · [Dependências da janela do APK](../../tasks/028-inventario-framework.md#janela-de-lançamento-e-encerramento)

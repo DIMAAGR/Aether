@@ -13,6 +13,12 @@ Inicializar somente os componentes observados no caminho da fixture.
 - [ ] Demonstrar que a fixture alcança a etapa esperada sem inicialização global de uma imagem Android.
 - [ ] Compor os componentes upstream e as operações do host de forma estática, com autorização e posse por sessão. Registrar os componentes necessários ao recorte, provar encerramento e revogação em falha parcial e timeouts e verificar que a mesma composição funciona sem frontend gráfico. [Host Native First](../docs/compatibility/host-native-first.md)
 
+Subcritérios de execução
+
+- [x] Registrar a ordem do recorte Binder headless e observar prontidão, falha de admissão e expiração do leitor em sessões próprias. [Supervisão](#supervisão-do-recorte-binder)
+- [x] Observar a revogação da prontidão e o recolhimento dos processos após a parada do SystemServer em FileObserver. [Controle](evidencias/030-binder-system-server.tsv)
+- [ ] Repetir encerramento normal, falha parcial e timeout com o APK admitido e os serviços de Activity e pacote da sessão final.
+
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 
 A AET-029 localizou a primeira dependência de bootstrap. O supervisor deve possuir o namespace e o endpoint por sessão. A ordem a validar é disponibilizar as propriedades Android e sua notificação, iniciar e autorizar o gerenciador, publicar prontidão e só então liberar o cliente. A mesma posse deve permitir revogar o endpoint e recolher clientes e serviços após encerramento normal, falha parcial ou timeout. A evidência atual localiza a espera do cliente e ainda não demonstra essa composição. [Diagnóstico da AET-029](029-binder-transacao.md#fronteiras-da-implementação)

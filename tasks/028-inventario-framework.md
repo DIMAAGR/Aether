@@ -1,6 +1,6 @@
 # AET-028 — Rastrear os contratos do primeiro APK
 
-**Estado** — Em investigação.
+**Estado** — Concluída.
 
 **Dependências** — [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md).
 
@@ -10,9 +10,9 @@ Identificar a cadeia de framework, serviços, recursos e propriedades usada pelo
 
 ## Critérios de conclusão
 
-- [ ] Registrar chamadas, dependências observadas e política inicial de SDK_INT no recorte.
-- [ ] Separar hipóteses de contratos efetivamente observados e atualizar o grafo.
-- [ ] Para cada dependência da janela de lançamento e encerramento, registrar o contrato observável, o componente AOSP responsável, a operação que pode ser delegada ao host e a lacuna que impede equivalência. Usar a captura da fixture para escolher a primeira transação da AET-029. [Host Native First](../docs/compatibility/host-native-first.md)
+- [x] Registrar chamadas, dependências observadas e política inicial de SDK_INT no recorte.
+- [x] Separar hipóteses de contratos efetivamente observados e atualizar o grafo.
+- [x] Para cada dependência da janela de lançamento e encerramento, registrar o contrato observável, o componente AOSP responsável, a operação que pode ser delegada ao host e a lacuna que impede equivalência. Usar a captura da fixture para escolher a primeira transação da AET-029. [Host Native First](../docs/compatibility/host-native-first.md)
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 
@@ -20,7 +20,7 @@ Identificar a cadeia de framework, serviços, recursos e propriedades usada pelo
 
 O APK da AET-027 demonstrou no Android de referência a resolução do componente no manifesto, inicialização de `Application`, leitura de recurso compilado, entrega de ação, URI e extra do `Intent`, e o fluxo de `finish()` via looper. O processo Android observou `SDK_INT=35`, coerente com a API mínima e alvo da fixture. Esse valor é o oráculo da referência. Para o Aether, a política deve associar a API declarada ao perfil de contratos efetivamente presente.
 
-O diferencial ainda precisa identificar transações, identidade do chamador e respostas de serviços efetivamente usadas. O sucesso de `am start -W` e os callbacks observados delimitam a janela para essa captura. [AET-027](027-fixture-activity.md) · [Grafo](../docs/compatibility/componentes.md)
+A primeira captura delimitou as transações, a identidade do chamador e as respostas a investigar. O sucesso de `am start -W` e os callbacks observados delimitam a janela para essa captura. [AET-027](027-fixture-activity.md) · [Grafo](../docs/compatibility/componentes.md)
 
 ## Prova AIDL e Binder na referência
 
@@ -49,3 +49,40 @@ A prova seguinte identificou uma dependência anterior à abertura do transporte
 | Inicializar ProcessList, AppProfiler e ActiveServices | Debug JNI, libmeminfo, Bionic e ICU4J | Entrada de memória fixada, 100 ticks/s no vetor auxiliar e enumeração privada de recursos ICU | Contabilidade de memória por processo e configuração para o lançamento da Activity |
 
 Esses resultados pertencem ao bootstrap da sessão. A cadeia completa da Activity ainda depende de AET-030 e AET-031. [Evidência](030-inicializacao-sessao.md#consulta-apex-no-systemserver-e-invalidação-de-cache)
+
+## Janela de lançamento e encerramento
+
+O reprocessamento do trace final da AET-027 identificou 80 das 113 requisições, distribuídas por 60 métodos. As 33 restantes conservam direção, código e tamanhos quando disponíveis. Os dados publicados não permitem atribuir um método a essas requisições. O processo observou 79 respostas no intervalo. A primeira prova de transporte escolhida foi a descoberta do serviço seguida de ping, antes de tentar reproduzir os parcels de attach e bind. [Prova do Binder](029-binder-transacao.md#prontidão-e-binder-probe-gerenciado)
+
+| Interfaces observadas na referência | Contrato e responsável Android | Operação delegável ao host e lacuna no Aether |
+| --- | --- | --- |
+| IActivityManager, IActivityTaskManager, IActivityClientController, IApplicationThread | AMS e ATM associam o processo ao pacote, entregam o bind e as transações; ActivityThread executa o lifecycle e informa a saída | Processo, IPC e espera no host. Falta publicação de activity, admissão sob o UID do app e comparação da sequência completa. |
+| IPackageManager | Package Manager resolve pacote e UID, informa features e registra carga de DEX | Arquivo e mapeamento do APK admitido. Registro, identidade e visibilidade na sessão em aberto. |
+| IWindowManager, IWindowSession, IWindow, IDisplayManager, IDisplayEventConnection, ISurfaceComposer, IGraphicsStats | WMS, DisplayManager, SurfaceFlinger e GraphicsStats negociam janela, composição, vsync e estatísticas | Superfície, monitor e relógio são candidatos a operações nativas. O trace registra uma execução gráfica. A dependência mínima headless e a equivalência visual do M06 exigem provas distintas. |
+| IAccessibilityManager, IInputMethodManager | AccessibilityManagerService e InputMethodManagerService registram clientes e informam configuração de foco e entrada | Entrada e foco nativos dependem da política Android da janela. Efeito da ausência desses serviços no lançamento headless em aberto. |
+| IConnectivityManager, INetworkManagementService | ConnectivityService informa configuração de proxy e NetworkManagementService aplica a política de tráfego por UID | Transporte de rede pode usar sockets do host. Configuração e autorização por UID na sessão permanecem abertas. |
+| IContentCaptureManager, IVoiceInteractionManagerService | Serviços de captura de conteúdo e de interação por voz recebem registros e notificações da Activity | Comunicação e espera pelo host, com autorização no serviço Android. Necessidade para a fixture headless ainda por demonstrar. |
+| AssetManager, Resources, Context e Build | Framework resolve recurso compilado, recurso do sistema, pacote, Intent e SDK da fixture | Arquivos e mapeamentos do namespace privado. SDK 35 identifica este perfil. Falta observar a leitura no Context real do app no Aether. |
+
+O índice por método abaixo preserva o número de chamadas da captura final. O manifesto identifica o comando e o log da reanálise. [Evidência](evidencias/028-029-framework.tsv)
+
+| Interface | Métodos (chamadas) |
+| --- | --- |
+| IAccessibilityManager | addClient (1), getFocusColor (1), getFocusStrokeWidth (1), getRecommendedTimeoutMillis (1) |
+| IActivityClientController | activityDestroyed (1), activityPaused (1), activityResumed (1), activityTopResumedStateLost (1), finishActivity (1), getDisplayId (1), reportSizeConfigurations (1), setTaskDescription (2) |
+| IActivityManager | attachApplication (1), checkPermissionForDevice (3), finishAttachApplication (1), getContentProvider (1), reportStartInfoViewTimestamps (1), setRenderThread (1) |
+| IActivityTaskManager | getActivityClientController (1) |
+| IApplicationThread | bindApplication (1), scheduleEnterAnimationComplete (1), scheduleTransaction (4), scheduleTrimMemory (1), setProcessState (2) |
+| IConnectivityManager | getProxyForNetwork (1) |
+| IContentCaptureManager | registerContentCaptureOptionsCallback (1) |
+| IDisplayEventConnection | requestNextVsync (4), stealReceiveChannel (2) |
+| IDisplayManager | getDisplayIds (1), getDisplayInfo (1), getOverlaySupport (1), getPreferredWideGamutColorSpaceId (1), registerCallbackWithEventMask (1) |
+| IGraphicsStats | requestBufferForProcess (1) |
+| IInputMethodManager | addClient (1), isImeTraceEnabled (1) |
+| INetworkManagementService | setUidCleartextNetworkPolicy (1) |
+| IPackageManager | getApplicationInfo (2), getPackageInfo (1), getPackagesForUid (1), getSdkSandboxPackageName (1), hasSystemFeature (3), notifyDexLoad (1) |
+| ISurfaceComposer | createConnection (1), createDisplayEventConnection (2), getCompositionPreference (1), getDynamicDisplayInfoFromId (1), getMaxAcquiredBufferCount (1), getPhysicalDisplayIds (1), getStaticDisplayInfo (1) |
+| IVoiceInteractionManagerService | notifyActivityEventChanged (4) |
+| IWindow | dispatchAppVisibility (1) |
+| IWindowManager | getCurrentAnimatorScale (1), hasNavigationBar (1), openSession (1) |
+| IWindowSession | addToDisplayAsUser (1), finishDrawing (1), relayout (2), remove (1), setOnBackInvokedCallbackInfo (2) |

@@ -75,7 +75,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Concluída | [AET-020](020-inventario-apk.md) |
-| AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Em investigação | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
+| AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Concluída | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
 | AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Concluída | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
 | AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Em andamento | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md) |
 | AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Em andamento | [AET-030](030-inicializacao-sessao.md) |

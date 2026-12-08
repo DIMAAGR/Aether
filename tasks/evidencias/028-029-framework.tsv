@@ -147,3 +147,5 @@ SystemServer original em domínio admitido parou na primeira escrita Bionic sem 
 Contextos e tipos das propriedades de bootstrap do SystemServer confirmados no Android de 16 KiB	run-20261207-185858.2p5hhgXu	0	target/differential/aet-031-system-properties.JJdkpZSv
 M00 após acrescentar a inspeção de services.jar e o diagnóstico de SystemServer	run-20261207-185947.wiIJ89or	0	target/differential/correctness.json
 Política Android permite escrever nos contextos de bootstrap a system_server e recusa shell	run-20261207-190017.k9Me7V2Q	0	target/differential/aet-029/uapi/source/policy
+Reanálise da captura final da AET-027, 113 requisições, 80 atribuídas a 60 métodos e 79 respostas	run-20261207-234445.kMK5RkUD	0	target/differential/aet-028/launch-final/binder.json
+Baseline M00 ao fechar o inventário AET-028, 148 testes convencionais e 30 da receita ART	run-20261207-234501.glbNLDED	0	target/differential/correctness.json

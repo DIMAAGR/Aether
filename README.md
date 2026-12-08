@@ -390,9 +390,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 118 | 53 | 4 | 4 | 22 | 34 | 0 | 5 |
+| 118 | 54 | 3 | 3 | 22 | 34 | 0 | 5 |
 
-Overall `█████████░░░░░░░░░░░` 45% (53/118)
+Overall `█████████░░░░░░░░░░░` 46% (54/118)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -403,13 +403,13 @@ Overall `█████████░░░░░░░░░░░` 45% (53/1
 | M02 · System Compatibility | `████████████████████` 100% (6/6) |
 | M03 · Managed Runtime | `████████████████████` 100% (3/3) |
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
-| M05 · Android Application Lifecycle | `██████████░░░░░░░░░░` 50% (3/6) |
+| M05 · Android Application Lifecycle | `█████████████░░░░░░░` 67% (4/6) |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
 | M10 · Developer Workflow | `░░░░░░░░░░░░░░░░░░░░` 0% (0/12) |
-| Android Runtime | `█████████░░░░░░░░░░░` 47% (8/17) |
+| Android Runtime | `███████████░░░░░░░░░` 53% (9/17) |
 | Architecture | `████████████████████` 100% (11/11) |
 | Compatibility | `██████████████████░░` 89% (24/27) |
 | Desktop Integration | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
@@ -430,7 +430,7 @@ Overall `█████████░░░░░░░░░░░` 45% (53/1
 | [AET-025](tasks/025-jni-minimo.md) · [#28](https://github.com/DIMAAGR/Aether/issues/28) | Verify the first JNI call | Completed |
 | [AET-026](tasks/026-jit-memoria-executavel.md) · [#29](https://github.com/DIMAAGR/Aether/issues/29) | Verify JIT code publication and W^X | Conditional |
 | [AET-027](tasks/027-fixture-activity.md) · [#30](https://github.com/DIMAAGR/Aether/issues/30) | Prepare the first Activity APK | Completed |
-| [AET-028](tasks/028-inventario-framework.md) · [#31](https://github.com/DIMAAGR/Aether/issues/31) | Trace the first APK's runtime contracts | In progress |
+| [AET-028](tasks/028-inventario-framework.md) · [#31](https://github.com/DIMAAGR/Aether/issues/31) | Trace the first APK's runtime contracts | Completed |
 | [AET-029](tasks/029-binder-transacao.md) · [#32](https://github.com/DIMAAGR/Aether/issues/32) | Verify the first service transaction | Completed |
 | [AET-030](tasks/030-inicializacao-sessao.md) · [#33](https://github.com/DIMAAGR/Aether/issues/33) | Compose a minimal Android session | In progress |
 | [AET-031](tasks/031-activity-headless.md) · [#34](https://github.com/DIMAAGR/Aether/issues/34) | Verify the headless Activity lifecycle | In progress |
@@ -618,7 +618,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | M09 | Application Management | 📋 Planned |
 | M10 | Developer Workflow | 📋 Planned |
 
-The Activity Probe runs on the Android 15 reference and records Application setup, resources, Intent delivery and the callback sequence through destruction. Aether-side framework and Binder work is in progress. [Activity Probe](tasks/027-fixture-activity.md) · [Framework contract inventory](tasks/028-inventario-framework.md)
+The Activity Probe runs on the Android 15 reference and records Application setup, resources, Intent delivery and the callback sequence through destruction. The launch and teardown inventory attributes 80 of 113 Binder requests to 60 methods. Aether's Activity launch is still open. [Contract inventory](tasks/028-inventario-framework.md#janela-de-lançamento-e-encerramento) [Activity Probe](tasks/027-fixture-activity.md) · [Framework contract inventory](tasks/028-inventario-framework.md)
 
 The Activity Probe trace identifies the Binder transactions used during launch and teardown. The Binder Probe finds the service and receives a ping reply on the Android reference. Aether's Properties Probe matches Bionic property lookup, timed waits and host publication in a private session copy. The Unix Stream Probe matches data exchange, cancellation and read-only file descriptor transfer through a host-admitted socket. Two Aether workers completed a transaction, a reentrant callback, and a service-death notification using upstream Binder RPC over a private Unix socket. The upstream Binder `ProcessState` also initializes through the experimental UAPI, with differential checks for looper commands and read-only receive memory. A separate native `libsepol` probe evaluates the Android reference policy for service lookup and registration. The original Service Manager initializes SELinux through that evaluator, acquires the Binder context from a shared authority, and dispatches a native timer. Three workers observed one domain context and its revocation. A second domain had its own context concurrently. Two Aether clients used the original Service Manager to look up its registered Binder object and ping it by handle, matching the Android reference. A separate three-worker probe forwarded and invoked the same Binder object, and the mediator reported authenticated caller identity and death of the context owner. The experimental UAPI also delivered ordered one-way calls and a reentrant callback between workers. The original Service Manager accepted an independently hosted fixture service under Android policy, rejected unauthorized registration, and removed the service after both orderly and abrupt death. The UAPI transferred a host-granted read-only descriptor with Android policy and recipient opt-in enforced. The original Service Manager now publishes readiness in a private Bionic property area and revocation clears it. The managed Binder Probe matched the Android reference using its existing DEX and JNI library. Aether used a separate fixture provider with upstream Binder ping, while the Android reference used the real Activity Manager. The headless Binder session also passed startup-failure and timeout cleanup checks. The selected headless bootstrap resolves the original framework classes and runs upstream MessageQueue JNI on Aether and Android. Upstream ApkAssets and StringBlock read the Activity Probe's compiled resource strings and matched the missing-file error on Android. The selective JNI bootstrap also passed the Binder object and identity round-trip and dispatched immediate and scheduled callbacks through the upstream Looper. Upstream XmlBlock also decoded the Activity Probe's binary manifest on Aether and Android. The hosted BoringSSL build passed its integrity check and matched Android's SHA-256 result through Conscrypt. Android's Resources resolved the application and system tables in both environments. The upstream ActivityThread reached service discovery in an isolated Aether Binder domain. The original SystemServer published its three startup properties through Bionic in an isolated Aether session. The session property service matched the Android reference for allowed and denied writes, validation errors and serial notifications. The SystemServer advanced through its native wait, build fingerprint check and main-thread priority setup the framework’s Java service registry and the first native service registration. It created the system context, registered its Binder dumper service and started the watchdog with the experimental thread policy. The upstream Service Manager JNI now reaches the authorized APEX service lookup. A separate Binder proof serves the verified ART 0004 archive to an authorized client and verifies denial and cleanup. With the experimental ART inventory, the original SystemServer passes PlatformCompat and publishes its cache invalidation nonce through Bionic. The reference DeviceConfig JAR and private system directory let startup register FeatureFlagsService and UriGrantsManagerService. The original PowerStats initialization detects the absent HAL and the framework completes PowerStatsService startup. The original IStats AIDL service registers against the session VINTF declaration. The original Memtrack proxy also registers, and the SystemServer starts AccessCheckingService and ActivityTaskManagerService. ActivityManagerService now recovers its own PlatformCompat Binder node. The same native probe received distinct replies to concurrent calls on Android and Aether. The upstream constructor passed ProcessStatsService and reached IntentFirewall, where FileObserver requests inotify. M05 still requires an Activity Manager ready to launch the APK under its own identity and complete its headless lifecycle. [Bootstrap evidence](tasks/030-inicializacao-sessao.md#transações-concorrentes-e-retorno-ao-exportador) · [Session property service](tasks/030-inicializacao-sessao.md#property-service-por-sessão) The Hello, Counter, Input and Layout APKs passed the initial Android UI checks. Their Aether runtime coverage remains open. [Property and Binder results](tasks/029-binder-transacao.md) · [Visual Probe results](tasks/069-fixture-visual-probe.md)
 
