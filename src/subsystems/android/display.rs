@@ -1,0 +1,64 @@
+//! Logical Android display owned by the session compositor. No pixel storage,
+//! host display ID or window handle is part of this capability.
+use std::io;
+
+/// Immutable native orientation and logical density in Android units.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DisplayConfiguration {
+    width: u32,
+    height: u32,
+    density_dpi: u32,
+}
+
+impl DisplayConfiguration {
+    pub fn new(width: u32, height: u32, density_dpi: u32) -> io::Result<Self> {
+        if !(1..=16384).contains(&width)
+            || !(1..=16384).contains(&height)
+            || !(1..=1280).contains(&density_dpi)
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Self {
+            width,
+            height,
+            density_dpi,
+        })
+    }
+}
+
+/// Unique, non-cloneable grant. Moving it into the authenticated endpoint
+/// binds its lifetime to that channel, including an incomplete handshake.
+pub struct PrivateDisplay {
+    identity: [u8; 16],
+    configuration: DisplayConfiguration,
+}
+
+impl PrivateDisplay {
+    pub(crate) fn new(configuration: DisplayConfiguration) -> io::Result<Self> {
+        let mut identity = [0; 16];
+        crate::platforms::process::entropy(&mut identity)?;
+        Ok(Self {
+            identity,
+            configuration,
+        })
+    }
+
+    pub(crate) fn descriptor(&self) -> [u8; 32] {
+        let mut bytes = [0; 32];
+        bytes[..16].copy_from_slice(&self.identity);
+        // Android's DEFAULT_DISPLAY has ID 0 in each isolated display namespace.
+        for (field, value) in bytes[16..].chunks_exact_mut(4).zip([
+            0,
+            self.configuration.width,
+            self.configuration.height,
+            self.configuration.density_dpi,
+        ]) {
+            field.copy_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    }
+
+    pub(crate) fn owns(&self, identity: &[u8; 16]) -> bool {
+        self.identity == *identity
+    }
+}

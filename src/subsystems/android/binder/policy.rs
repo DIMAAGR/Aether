@@ -58,6 +58,23 @@ impl Policy {
         self.query(&format!("{context} {context} binder set_context_mgr"))
     }
 
+    pub(super) fn manage_display(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
+        if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != 1000 {
+            return Ok(false);
+        }
+        let caller = principal.context();
+        for access in [
+            "u:object_r:display_service:s0 service_manager add",
+            "u:object_r:surfaceflinger_service:s0 service_manager find",
+            "u:r:surfaceflinger:s0 binder call",
+        ] {
+            if !self.query(&format!("{caller} {access}"))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub(super) fn suspend_blocker(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
         if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != 1000 {
             return Ok(false);

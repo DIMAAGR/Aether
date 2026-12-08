@@ -120,6 +120,13 @@ impl Domain {
         }
     }
 
+    pub(crate) fn display_descriptor(&self) -> std::io::Result<[u8; 32]> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.display_descriptor()
+    }
+
     pub(crate) fn suspend_blocker(&self, acquire: bool, name: &[u8]) -> std::io::Result<()> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
@@ -321,6 +328,15 @@ impl Authority {
             eprintln!("binder readiness revocation: {error}");
         }
         drop(lease);
+    }
+
+    pub(super) fn authorize_display(&self, principal: FixturePrincipal) -> std::io::Result<()> {
+        let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
+        if policy.manage_display(principal)? {
+            Ok(())
+        } else {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        }
     }
 
     pub(super) fn authorize_suspend_blocker(

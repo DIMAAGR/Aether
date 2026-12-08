@@ -96,6 +96,19 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
         };
         let mut descriptors = std::collections::BTreeSet::new();
         descriptors.insert(policy.parse::<i32>()?);
+        let (display, rest) = match rest {
+            [flag, owner, rest @ ..] if flag == "--private-display" => {
+                let config = aether::android::display::DisplayConfiguration::new(1080, 2400, 420)?;
+                (
+                    Some((
+                        owner.parse::<usize>()?,
+                        aether::display::private_display(config)?,
+                    )),
+                    rest,
+                )
+            }
+            _ => (None, rest),
+        };
         let (properties, rest) = match rest {
             [flag, directory, property_peers, store, rest @ ..] if flag == "--properties" => {
                 let mut peers = Vec::new();
@@ -167,14 +180,17 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             // lengths and gives every worker read-only views before guest entry.
             unsafe {
                 if let Some((root, peers, userdata)) = properties {
-                    aether::linux::supervise_session_properties_fixture(
+                    aether::linux::supervise_session_with_display(
                         policy,
                         admitted,
                         (endpoint, context, serial),
                         root,
                         userdata,
                         peers,
+                        display,
                     )?;
+                } else if display.is_some() {
+                    return Err("perfil de prontidão sem composição de display".into());
                 } else {
                     aether::linux::supervise_binder_readiness_fixture(
                         policy, admitted, endpoint, context, serial,
@@ -183,6 +199,8 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             }
         } else if properties.is_some() {
             return Err("o perfil exige a área serial de propriedades da sessão".into());
+        } else if let Some((owner, display)) = display {
+            aether::linux::supervise_private_display(policy, admitted, owner, display)?;
         } else {
             aether::linux::supervise_binder_context_fixture(policy, admitted)?;
         }
@@ -399,6 +417,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("private-display") => Some((
+                "libandroid_servers-private-display.so",
+                "040b5abf9c784d8bd4c47bddaeadb3d6ba60290cb16831841dd20a92696a07fe",
+                0x14000..0x1c000,
+            )),
             Ok("power-bootstrap") => Some((
                 "libandroid_servers-power-bootstrap.so",
                 "cd7b64f456d2e6bd9cfeab8b67d5c7dd7de1cc5ba3c3feb536f2b07b6386c459",
@@ -443,7 +466,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let server_power_init = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
         matches!(
             *name,
-            "libandroid_servers-power-init.so" | "libandroid_servers-power-bootstrap.so"
+            "libandroid_servers-power-init.so"
+                | "libandroid_servers-power-bootstrap.so"
+                | "libandroid_servers-private-display.so"
         )
     });
     let server_incremental = server_power_init
@@ -1649,6 +1674,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ART_ENV,
             )
         }
+        "power-query" if args.len() == 2 => {
+            let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
+                .ok_or("snapshot do observador ausente")?;
+            publish_binder_session_snapshot(&std::path::PathBuf::from(snapshot))?;
+            aether::linux::admit_binder_remote_fixture(
+                inherited_policy_stream(&args[0])?,
+                aether::linux::BinderFixturePrincipal::Shell,
+            )?;
+            let entry = "/data/local/tmp/aether-diff/power-query";
+            property_argv = [entry, args[1].as_str()];
+            (
+                entry,
+                artifacts.join("aet-030/power-query"),
+                &property_argv[..],
+                ART_ENV,
+            )
+        }
         "apex-service" | "apex-query" if args.len() == 3 => {
             use std::io::{Read, Seek};
 
@@ -1842,6 +1884,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     | "binder-provider"
                     | "apex-service"
                     | "apex-query"
+                    | "power-query"
                     | "hwui-memory-policy"
                     | "scheduler-probe"
                     | "activity-bootstrap"

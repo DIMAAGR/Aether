@@ -12,6 +12,7 @@ mod descriptors;
 #[cfg(feature = "runner-diagnostics")]
 mod diagnostics;
 mod dispatch;
+mod display;
 mod epoll;
 mod errno;
 mod eventfd;
@@ -192,7 +193,27 @@ pub fn supervise_binder_context_fixture(
         Option<[std::os::fd::OwnedFd; 2]>,
     )>,
 ) -> std::io::Result<()> {
-    crate::subsystems::android::binder::supervise(policy, participants, None, Vec::new())
+    crate::subsystems::android::binder::supervise(policy, participants, None, Vec::new(), None)
+}
+
+#[doc(hidden)]
+pub fn supervise_private_display(
+    policy: std::os::unix::net::UnixStream,
+    participants: Vec<(
+        std::os::unix::net::UnixStream,
+        BinderFixturePrincipal,
+        Option<[std::os::fd::OwnedFd; 2]>,
+    )>,
+    owner: usize,
+    display: crate::android::display::PrivateDisplay,
+) -> std::io::Result<()> {
+    crate::android::binder::supervise(
+        policy,
+        participants,
+        None,
+        Vec::new(),
+        Some((owner, display)),
+    )
 }
 
 /// Runs a scoped property endpoint for the first, admitted Service Manager.
@@ -219,6 +240,7 @@ pub unsafe fn supervise_binder_readiness_fixture(
         participants,
         Some((endpoint, property)),
         Vec::new(),
+        None,
     )
 }
 
@@ -238,6 +260,37 @@ pub unsafe fn supervise_session_properties_fixture(
     private_userdata: Option<std::path::PathBuf>,
     property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
 ) -> std::io::Result<()> {
+    // SAFETY: this entry preserves the caller's property-area invariants.
+    unsafe {
+        supervise_session_with_display(
+            policy,
+            participants,
+            readiness,
+            areas,
+            private_userdata,
+            property_participants,
+            None,
+        )
+    }
+}
+
+/// # Safety
+/// The caller owns the private fixed-size property areas for the entire session.
+/// The optional display is moved exclusively to the compositor-selected participant.
+#[doc(hidden)]
+pub unsafe fn supervise_session_with_display(
+    policy: std::os::unix::net::UnixStream,
+    participants: Vec<(
+        std::os::unix::net::UnixStream,
+        BinderFixturePrincipal,
+        Option<[std::os::fd::OwnedFd; 2]>,
+    )>,
+    readiness: (std::os::unix::net::UnixStream, std::fs::File, std::fs::File),
+    areas: std::path::PathBuf,
+    private_userdata: Option<std::path::PathBuf>,
+    property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
+    display: Option<(usize, crate::android::display::PrivateDisplay)>,
+) -> std::io::Result<()> {
     use crate::subsystems::android::properties::{Readiness, SessionAreas};
     let areas = SessionAreas::open(areas)?;
     let (endpoint, context, serial) = readiness;
@@ -249,6 +302,7 @@ pub unsafe fn supervise_session_properties_fixture(
         participants,
         Some((endpoint, properties)),
         property_participants,
+        display,
     )
 }
 

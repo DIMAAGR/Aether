@@ -58,7 +58,7 @@ def command(driver, endpoint, role, stage):
     return [driver, "linux-launch", "binder-remote-context", role, str(fd), stage], [fd]
 
 
-def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None):
+def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None, display_owner=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -67,6 +67,8 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     boundaries = [server.fileno() for server, _ in pairs]
     policy_fd = policy.fileno()
     args = [driver, "binder-domain", str(policy_fd)]
+    if display_owner is not None:
+        args.extend(("--private-display", str(display_owner)))
     participants = [f"{fd}:{role}" for fd, role in zip(boundaries, roles)]
     notification = None
     extra = []
@@ -508,6 +510,12 @@ def reference_properties(logs):
 
 
 BOOTSTRAP_TIMEOUTS = {
+    "color-space-jni": (
+        "AetherDisplay: logical display 0 1080x2400 density=420, no layer backend",
+        "StartPowerManager took to complete",
+        "StartDisplayManager",
+        "No implementation found for long android.graphics.ColorSpace$Rgb$Native.nativeCreate(",
+    ),
     "surface-control-jni": (
         "AetherPower: Power HAL absent in session",
         "StartPowerManager took to complete",
@@ -621,7 +629,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     system_area = areas / "u:object_r:system_prop:s0"
     if property_service:
         read_only_areas = {"fingerprint_prop": "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6"}
-        if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap"):
+        if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display"):
             read_only_areas["build_vendor_prop"] = "ad2230d3173964bfca84b7006984b4021bfdeed77cdabbd3bb31b9ee2673989a"
         for context, digest in read_only_areas.items():
             payload = (framework / context).read_bytes()
@@ -645,7 +653,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "data/system").mkdir(mode=0o700)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write("dir /data/system 1000 1000\n")
-        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap"):
+        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display"):
             guest = "/system/etc/vintf/manifest.xml"
             source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
             target = snapshot / guest[1:]
@@ -654,7 +662,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
-        if native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap"):
+        if native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display"):
             # A captured input for the bootstrap fixture. Project only this file.
             meminfo = (ROOT / "tests/fixtures/system-server/meminfo.android15").read_bytes()
             digest = hashlib.sha256(meminfo).hexdigest()
@@ -664,7 +672,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "proc/meminfo").write_bytes(meminfo)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file /proc/meminfo {digest} 0 0\n")
-        if native_system_server in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap"):
+        if native_system_server in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display"):
             rules_dir = snapshot / "data/system/ifw"
             rules_dir.mkdir(mode=0o700)
             rule = rules_dir / "aether.xml"
@@ -707,6 +715,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "system_server")
         if apex_archive:
             roles = (*roles, "apexd") if framework else (*roles, *APEX_ROLES)
+        query_power = expected_timeout in ("surface-control-jni", "color-space-jni")
+        if query_power:
+            roles = (*roles, "shell", "shell")
         properties = None
         if property_service:
             property_peer, property_client = [
@@ -722,12 +733,25 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
-                readiness=(address, context, serial), properties=properties)
+                readiness=(address, context, serial), properties=properties,
+                display_owner=roles.index("system_server") if native_system_server == "private-display" else None)
         if property_service:
             property_peer.close()
             for shell_peer, _ in shell_channels:
                 shell_peer.close()
         owner, observer, *managed_peers = peers
+        if query_power:
+            power_peers = managed_peers[-2:]
+            del managed_peers[-2:]
+            def check_power(state):
+                peer = power_peers.pop(0)
+                fd = peer.fileno()
+                worker = stack.enter_context(process(
+                    [driver, "linux-launch", "power-query", str(fd), state], [fd], logs,
+                    "power-" + state, env))
+                peer.close()
+                check_status(worker, 0, "power service " + state)
+                print((logs / ("power-" + state + ".stdout")).read_text().strip())
         address.close()
         deadline = time.monotonic() + 5
         while serial_area.read_bytes() == initial:
@@ -875,20 +899,24 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 missing = set(BOOTSTRAP_TIMEOUTS[expected_timeout])
                 with (logs / "managed.stderr").open() as stderr:
                     for line in stderr:
-                        if expected_timeout in ("ams-cpuset-jni", "incremental-jni", "suspend-blocker-jni", "power-init-jni", "auto-suspend-jni", "surface-control-jni") and "Driver returned error (BAD_VALUE)" in line:
+                        if expected_timeout in ("ams-cpuset-jni", "incremental-jni", "suspend-blocker-jni", "power-init-jni", "auto-suspend-jni", "surface-control-jni", "color-space-jni") and "Driver returned error (BAD_VALUE)" in line:
                             raise RuntimeError("unexpected Binder BAD_VALUE")
                         if expected_timeout == "memtrack-jni" and "Cannot register AIDL android.frameworks.stats." in line:
                             raise RuntimeError("SystemServer could not register IStats")
                         missing.difference_update([marker for marker in missing if marker in line])
                 if missing:
                     raise RuntimeError(f"unexpected bootstrap timeout, missing {sorted(missing)}")
-                if expected_timeout in ("power-init-jni", "auto-suspend-jni", "surface-control-jni"):
+                if expected_timeout in ("power-init-jni", "auto-suspend-jni", "surface-control-jni", "color-space-jni"):
                     observe = runpy.run_path(str(HERE / "suspend-blocker.py"))["observe"]
                     observe(broker.pid, 1)
+                if query_power:
+                    check_power("active")
                 probe.kill()
                 status = probe.wait(timeout=3)
-                if expected_timeout in ("power-init-jni", "auto-suspend-jni", "surface-control-jni"):
+                if expected_timeout in ("power-init-jni", "auto-suspend-jni", "surface-control-jni", "color-space-jni"):
                     observe(broker.pid, 0)
+                if query_power:
+                    check_power("revoked")
                 assert status == -9
                 print(f"SystemServer: expected {expected_timeout} timeout, worker reaped")
             else:
@@ -1004,7 +1032,7 @@ def main():
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     parser.add_argument("--system-server-native",
-                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap"))
+                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display"))
     timeouts = parser.add_mutually_exclusive_group()
     timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
                           action="store_const", const="ui-thread")
@@ -1015,6 +1043,8 @@ def main():
     timeouts.add_argument("--expect-memtrack-jni-timeout", dest="expected_timeout",
                           action="store_const", const="memtrack-jni")
     parser.add_argument("--system-server-no-trace", action="store_true")
+    timeouts.add_argument("--expect-color-space-jni-timeout", dest="expected_timeout",
+                          action="store_const", const="color-space-jni")
     timeouts.add_argument("--expect-surface-control-jni-timeout", dest="expected_timeout",
                           action="store_const", const="surface-control-jni")
     timeouts.add_argument("--expect-auto-suspend-jni-timeout", dest="expected_timeout",
@@ -1035,7 +1065,7 @@ def main():
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
     if args.apex_archive and not (
-        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap")
+        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display")
     ):
         parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
@@ -1054,6 +1084,8 @@ def main():
         args.system_server_native == "istats" and args.apex_archive
     ):
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
+    if args.expected_timeout == "color-space-jni" and args.system_server_native != "private-display":
+        parser.error("--expect-color-space-jni-timeout requires the private-display profile")
     if args.expected_timeout == "surface-control-jni" and args.system_server_native != "power-bootstrap":
         parser.error("--expect-surface-control-jni-timeout requires the power-bootstrap profile")
     if args.expected_timeout == "auto-suspend-jni" and args.system_server_native != "power-init":
@@ -1062,11 +1094,11 @@ def main():
         parser.error("--expect-power-init-jni-timeout requires the suspend-blocker profile")
     if args.expected_timeout == "suspend-blocker-jni" and args.system_server_native != "incremental":
         parser.error("--expect-suspend-blocker-jni-timeout requires the incremental profile")
-    if args.system_server_native in ("incremental", "suspend-blocker", "power-init", "power-bootstrap") and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
+    if args.system_server_native in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display") and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
         parser.error("incremental requires --process-cpuset and a compatible oracle")
     if args.expected_timeout == "incremental-jni" and not args.process_cpuset:
         parser.error("--expect-incremental-jni-timeout requires --process-cpuset")
-    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
+    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
         parser.error("--process-cpuset requires the advanced bootstrap and a compatible oracle")
     if args.exercise_rule_updates and args.expected_timeout != "ams-cpuset-jni":
         parser.error("--exercise-rule-updates requires the AMS cpuset diagnostic")

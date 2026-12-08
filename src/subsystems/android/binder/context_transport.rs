@@ -42,6 +42,9 @@ const ACQUIRE_SUSPEND_BLOCKER: u8 = 15;
 const RELEASE_SUSPEND_BLOCKER: u8 = 16;
 const DISABLE_AUTO_SUSPEND: u8 = 17;
 const ENABLE_AUTO_SUSPEND: u8 = 18;
+const DESCRIBE_DISPLAY: u8 = 19;
+const VERIFY_DISPLAY: u8 = 20;
+const REVOKE_DISPLAY: u8 = 21;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -96,6 +99,17 @@ impl RemoteContext {
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             5 => Err(io::ErrorKind::InvalidInput.into()),
             _ => Err(io::ErrorKind::Other.into()),
+        })
+    }
+
+    pub(super) fn display_descriptor(&self) -> io::Result<[u8; 32]> {
+        self.exchange(&[DESCRIBE_DISPLAY], |channel, status| {
+            if status != 0 {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            let mut descriptor = [0; 32];
+            channel.read_exact(&mut descriptor)?;
+            Ok(descriptor)
         })
     }
 
@@ -379,7 +393,16 @@ pub(crate) fn supervise(
     participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
     readiness: Option<(UnixStream, Readiness)>,
     property_participants: Vec<(UnixStream, FixturePrincipal)>,
+    mut display: Option<(usize, crate::android::display::PrivateDisplay)>,
 ) -> io::Result<()> {
+    if let Some((index, _)) = &display {
+        if !participants
+            .get(*index)
+            .is_some_and(|(_, role, _)| matches!(role, FixturePrincipal::SystemServer))
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
     let (mut property_channel, readiness) = match readiness {
         Some((stream, property)) => {
             if !participants.first().is_some_and(|(_, role, notify)| {
@@ -392,6 +415,9 @@ pub(crate) fn supervise(
         None => (None, None),
     };
     let authority = Authority::new(policy, readiness)?;
+    if let Some((index, _)) = &display {
+        authority.authorize_display(participants[*index].1)?;
+    }
     std::thread::scope(|scope| {
         let property_workers: Vec<_> = property_participants
             .into_iter()
@@ -406,10 +432,18 @@ pub(crate) fn supervise(
             .collect();
         let workers: Vec<_> = participants
             .into_iter()
-            .map(|(channel, identity, notification)| {
+            .enumerate()
+            .map(|(index, (channel, identity, notification))| {
+                let grant = if display.as_ref().is_some_and(|(owner, _)| *owner == index) {
+                    display.take().map(|(_, value)| value)
+                } else {
+                    None
+                };
                 let authority = &authority;
                 let property = property_channel.take();
-                scope.spawn(move || serve(authority, channel, identity, notification, property))
+                scope.spawn(move || {
+                    serve(authority, channel, identity, notification, property, grant)
+                })
             })
             .collect();
         for worker in workers {
@@ -432,6 +466,7 @@ fn serve(
     identity: FixturePrincipal,
     notification: Option<[OwnedFd; 2]>,
     property: Option<UnixStream>,
+    display: Option<crate::android::display::PrivateDisplay>,
 ) -> io::Result<()> {
     let mut pid = [0; 4];
     // The session can cancel a participant before its trusted worker starts.
@@ -452,13 +487,13 @@ fn serve(
     }
     let endpoint = Endpoint::new(pid, identity, notification);
     let Some(property) = property else {
-        return serve_endpoint(authority, &endpoint, channel);
+        return serve_endpoint(authority, &endpoint, channel, display);
     };
     let revoke = property.try_clone()?;
     std::thread::scope(|scope| {
         let publisher =
             scope.spawn(|| serve_readiness(property, || authority.publish_readiness(&endpoint)));
-        let result = serve_endpoint(authority, &endpoint, channel);
+        let result = serve_endpoint(authority, &endpoint, channel, display);
         let _ = revoke.shutdown(Shutdown::Both);
         let publication = publisher
             .join()
@@ -471,6 +506,7 @@ fn serve_endpoint(
     authority: &Authority,
     endpoint: &std::sync::Arc<Endpoint>,
     mut channel: UnixStream,
+    mut display: Option<crate::android::display::PrivateDisplay>,
 ) -> io::Result<()> {
     let identity = endpoint.principal;
     let mut blockers = crate::subsystems::android::suspend_blocker::SuspendBlockers::default();
@@ -527,6 +563,29 @@ fn serve_endpoint(
                             *thread = 0;
                         }
                         0
+                    }
+                    DESCRIBE_DISPLAY => {
+                        if let Some(grant) = &display {
+                            let mut frame = [0; 33];
+                            frame[1..].copy_from_slice(&grant.descriptor());
+                            if !reply(channel.write_all(&frame))? {
+                                break;
+                            }
+                            continue;
+                        }
+                        2
+                    }
+                    VERIFY_DISPLAY | REVOKE_DISPLAY => {
+                        let mut id = [0; 16];
+                        channel.read_exact(&mut id)?;
+                        if !display.as_ref().is_some_and(|grant| grant.owns(&id)) {
+                            2
+                        } else {
+                            if opcode[0] == REVOKE_DISPLAY {
+                                display.take();
+                            }
+                            0
+                        }
                     }
                     ACQUIRE_SUSPEND_BLOCKER
                     | RELEASE_SUSPEND_BLOCKER

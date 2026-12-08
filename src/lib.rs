@@ -11,7 +11,7 @@ mod platforms;
 mod shared;
 mod subsystems;
 
-pub use core::app::{doctor, probe, supervisor};
+pub use core::app::{display, doctor, probe, supervisor};
 pub use core::foundation::FailureClass;
 pub use subsystems::android;
 /// Capacidades de execução e entradas públicas do processo convidado.
