@@ -1,7 +1,7 @@
 //! Session-private working views of committed verity objects. Staging handles
 //! live only in the admitted worker. The durable authority has separate handles.
 use super::{Content, Descriptors, FileResource, O_PATH};
-use crate::subsystems::linux::verity::{IntegrityEnvironment, digest::measure};
+use crate::subsystems::linux::verity::{IntegrityEnvironment, SealedObject};
 use std::{
     collections::BTreeSet,
     fs::File,
@@ -34,9 +34,15 @@ fn snapshot(file: &File) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
-pub(super) fn verified_view(file: &FileResource) -> io::Result<Vec<u8>> {
-    let data = snapshot(&file.file)?;
-    if Some(measure(&data)) != file.sealed {
+pub(super) fn verified_view(
+    file: &FileResource,
+    authority: Option<&IntegrityEnvironment>,
+) -> io::Result<Vec<u8>> {
+    let seal = file.sealed.ok_or(io::ErrorKind::InvalidData)?;
+    let data = authority
+        .ok_or(io::ErrorKind::InvalidData)?
+        .verified(seal)?;
+    if snapshot(&file.file)? != data {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(data)
@@ -125,6 +131,7 @@ impl Descriptors {
             FileResource {
                 file: std::sync::Arc::new(zero),
                 owner: Some((1000, 1000)),
+                system_mode: None,
                 private_mode: Some(0o40700),
                 transferable: false,
                 sealed: None,
@@ -230,7 +237,7 @@ impl Descriptors {
         self.integrity.is_some() && path.rsplitn(2, |&b| b == b'/').nth(1) == Some(USERS)
     }
 
-    fn update_open_inode(&mut self, path: &[u8], mode: u32, sealed: Option<[u8; 32]>) {
+    fn update_open_inode(&mut self, path: &[u8], mode: u32, sealed: Option<SealedObject>) {
         let resource = self.exports.get_mut(path).expect("registered entry");
         resource.private_mode = Some(mode);
         resource.sealed = sealed;
@@ -286,8 +293,12 @@ impl Descriptors {
         if f.sealed.is_some() {
             return -17;
         }
-        if self.opened.values().any(|desc| desc.status_flags & 3 != 0 &&
-            matches!(&desc.content, Content::File(other) if other.observed_inode==f.observed_inode)) { return -26; }
+        let has_writer = self.opened.values().any(|desc| {
+            desc.status_flags & 3 != 0 && matches!(&desc.content, Content::File(other) if other.observed_inode == f.observed_inode)
+        });
+        if has_writer {
+            return -26;
+        }
         let mode = f.private_mode.unwrap();
         if mode & 0o200 == 0
             || !self
@@ -301,15 +312,24 @@ impl Descriptors {
             return -5;
         };
         let path = d.name.clone();
-        let Ok(digest) = self
-            .integrity
-            .as_mut()
-            .unwrap()
-            .replace(&path, &data, mode & 0o777)
-        else {
+        // ResilientAtomicFile unlinks its old backup after fsync but before
+        // enabling verity. On reopen this recovery name must remain visible
+        // until the new primary and its measurement have been committed.
+        let backup = [path.as_slice(), b".backup"].concat();
+        let retire = !self.exports.contains_key(&backup)
+            && matches!(
+                path.rsplit(|&b| b == b'/').next(),
+                Some(b"0.xml" | b"userlist.xml")
+            );
+        let Ok(object) = self.integrity.as_mut().unwrap().replace_and_retire(
+            &path,
+            &data,
+            mode & 0o777,
+            retire.then_some(backup.as_slice()),
+        ) else {
             return -5;
         };
-        self.update_open_inode(&path, mode, Some(digest));
+        self.update_open_inode(&path, mode, Some(object));
         0
     }
 }
@@ -362,6 +382,7 @@ mod tests {
         let meta = writer.metadata().unwrap();
         let resource = FileResource {
             file: Arc::new(File::open(&backing).unwrap()),
+            system_mode: None,
             private_mode: Some(0o100771),
             owner: Some((1000, 1000)),
             sealed: None,
@@ -402,6 +423,24 @@ mod tests {
         let mut buf = [0; 3];
         assert_eq!(table.read(3, &mut buf, None, |v| v == b"cat"), Ok(3));
         assert_eq!(table.read(alias, &mut buf, None, |v| v == b"alo"), Ok(3));
+        let object = fs::read_dir(root.join("objects"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .as_encoded_bytes()
+                    .starts_with(b"b-")
+            })
+            .unwrap();
+        fs::write(&object, b"altered").unwrap();
+        assert_eq!(
+            table.read(alias, &mut buf, Some(0), |_| panic!(
+                "corrupt authority object"
+            )),
+            Ok(-5)
+        );
+        fs::write(object, b"catalog").unwrap();
         fs::write(backing, b"changed").unwrap();
         assert_eq!(
             table.read(alias, &mut buf, None, |_| panic!("unverified bytes")),

@@ -198,6 +198,16 @@ mod tests {
 
     #[test]
     fn persistence_replays_staged_values_and_keeps_independent_stores() {
+        // Other libtest cases may fork while this test holds the flock. In a
+        // dedicated process the final close has no unrelated inherited peers.
+        crate::shared::testing::isolated(
+            module_path!(),
+            "persistence_replays_staged_values_and_keeps_independent_stores",
+            check_restart,
+        );
+    }
+
+    fn check_restart() {
         let root = std::env::temp_dir().join(format!(
             "aether-property-{}-{}",
             std::process::id(),

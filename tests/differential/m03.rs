@@ -457,6 +457,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("package-abi") => Some((
+                "libandroid_servers-package-abi.so",
+                "64a3fed4f4e73a67b79116256a2bcd32b53310e01bc7a37b234c94fa4ac1921e",
+                0x20000..0x24000,
+            )),
+            Ok("package-signature") => Some((
+                "libandroid_servers-package-signature.so",
+                "16bfcc108869ab7d682dfef610a76c5f33aff1562b5549e18289f6bbe70205b1",
+                0x1c000..0x20000,
+            )),
             Ok("user-verity") => Some((
                 "libandroid_servers-user-verity.so",
                 "5ea1debd26f7b0e5904e137a37261e4ea6dbe06c712ee4d3da4f3572c53690a8",
@@ -539,6 +549,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 | "libandroid_servers-display-device.so"
                 | "libandroid_servers-display-xml.so"
                 | "libandroid_servers-user-verity.so"
+                | "libandroid_servers-package-signature.so"
+                | "libandroid_servers-package-abi.so"
         )
     });
     let server_incremental = server_power_init
@@ -783,14 +795,20 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             );
         }
     }
+    let platform_scan =
+        server_bootstrap_probe && std::env::var_os("AETHER_TEST_PLATFORM_SCAN").is_some();
     let binder_env;
-    let art_env = if class == "BinderProbe" {
+    let art_env = if class == "BinderProbe" || platform_scan {
         binder_env = ART_ENV
             .iter()
             .copied()
             .map(|env| {
                 if env.starts_with("ANDROID_ROOT=") {
-                    "ANDROID_ROOT=/data/local/tmp/aether-diff/binder-root"
+                    if platform_scan {
+                        "ANDROID_ROOT=/system"
+                    } else {
+                        "ANDROID_ROOT=/data/local/tmp/aether-diff/binder-root"
+                    }
                 } else {
                     env
                 }
@@ -894,7 +912,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     use std::os::unix::fs::OpenOptionsExt;
                     for (path, digest) in [
                         (
-                            "/data/local/tmp/aether-diff/art-root/etc/selinux/plat_mac_permissions.xml",
+                            if platform_scan {
+                                "/system/etc/selinux/plat_mac_permissions.xml"
+                            } else {
+                                "/data/local/tmp/aether-diff/art-root/etc/selinux/plat_mac_permissions.xml"
+                            },
                             "2fd5ca8e7157079fed9bd3595c83918c71017edfb8d08d765727e86fead78bc3",
                         ),
                         (
@@ -1398,14 +1420,54 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let staged = std::path::Path::new(&args[1]);
                     if asset_manager_probe {
                         let archive = staged.join("framework-res.apk");
-                        if sha256(&fs::read(&archive)?)
+                        let archive_bytes = fs::read(&archive)?;
+                        if sha256(&archive_bytes)
                             != "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"
                         {
                             return Err("framework-res.apk fora da referência fixada".into());
                         }
                         let guest = FRAMEWORK_RESOURCES.as_bytes();
-                        aether::linux::publish_readonly_file(guest, fs::File::open(archive)?)?;
-                        aether::linux::publish_filesystem(guest, system_fs)?;
+                        if platform_scan {
+                            aether::linux::publish_readonly_file_with_owner(
+                                b"/system",
+                                fs::File::open(snapshot.join("system"))?,
+                                0,
+                                0,
+                            )?;
+                            aether::linux::publish_filesystem(b"/system", system_fs)?;
+                            aether::linux::grant_platform_framework(
+                                fs::File::open(snapshot.join("system/framework"))?,
+                                &archive_bytes,
+                                system_fs,
+                            )?;
+                            // nativeloader opens this reference profile with O_NOFOLLOW.
+                            let list = snapshot.join(
+                                "data/local/tmp/aether-diff/art-root/etc/public.libraries.txt",
+                            );
+                            use std::io::{Read, Seek};
+                            let mut file = fs::File::open(list)?;
+                            let mut data = Vec::new();
+                            (&mut file).take(4097).read_to_end(&mut data)?;
+                            if sha256(&data)
+                                != "9d4143aac2a190539fa9b064e0d421e5da3b8fb18f49275f1c108481fb0dc575"
+                            {
+                                return Err("lista de bibliotecas públicas fora do perfil".into());
+                            }
+                            file.rewind()?;
+                            aether::linux::publish_readonly_file_with_owner(
+                                b"/system/etc/public.libraries.txt",
+                                file,
+                                0,
+                                0,
+                            )?;
+                            aether::linux::publish_filesystem(
+                                b"/system/etc/public.libraries.txt",
+                                system_fs,
+                            )?;
+                        } else {
+                            aether::linux::publish_readonly_file(guest, fs::File::open(archive)?)?;
+                            aether::linux::publish_filesystem(guest, system_fs)?;
+                        }
                     }
                     let asset_component = if asset_manager_probe || manifest_probe {
                         (

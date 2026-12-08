@@ -141,6 +141,7 @@ impl Descriptors {
         let make_entry = |file: File, mode, key| FileResource {
             file: Arc::new(file),
             owner: Some((SYSTEM_UID, SYSTEM_UID)),
+            system_mode: None,
             private_mode: Some(mode),
             sealed: None,
             transferable: false,
@@ -247,7 +248,9 @@ impl Descriptors {
             if flags & (3 | TRUNC) != 0 {
                 return Ok(-1);
             }
-            if super::protected::verified_view(&self.exports[path]).is_err() {
+            if super::protected::verified_view(&self.exports[path], self.integrity.as_ref())
+                .is_err()
+            {
                 return Ok(-5);
             }
         }
@@ -301,6 +304,7 @@ impl Descriptors {
             file: Arc::new(file),
             owner: Some((SYSTEM_UID, SYSTEM_UID)),
             observed_inode: Some(key),
+            system_mode: None,
             private_mode: self
                 .exports
                 .get(path)
@@ -351,7 +355,14 @@ impl Descriptors {
         if let Err(e) = crate::platforms::private_files::remove(&self.exports[parent].file, name) {
             return Ok(errno(e));
         }
+        // The guest namespace changes immediately. Preserve the authenticated
+        // recovery copy across a crash until its new primary is sealed.
+        let pending_replacement = path.strip_suffix(b".backup").is_some_and(|primary| {
+            self.exports[path].is_sealed()
+                && self.exports.get(primary).is_some_and(|f| !f.is_sealed())
+        });
         if self.record_path(path)
+            && !pending_replacement
             && self
                 .integrity
                 .as_mut()
@@ -505,6 +516,146 @@ impl Descriptors {
                 n as i64
             }
             Err(e) => errno(e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::subsystems::linux::verity::IntegrityEnvironment;
+    use std::{
+        fs,
+        os::unix::{fs::DirBuilderExt, process::ExitStatusExt},
+        path::Path,
+        process::Command,
+    };
+
+    const USERS: &[u8] = b"/data/system/users";
+    const PRIMARY: &[u8] = b"/data/system/users/0.xml";
+    const BACKUP: &[u8] = b"/data/system/users/0.xml.backup";
+    const CHILD_DIR: &str = "AETHER_TEST_VERITY_RECOVERY_DIR";
+
+    fn reopen(root: &Path) -> IntegrityEnvironment {
+        let id = fs::read(root.join("id")).unwrap().try_into().unwrap();
+        IntegrityEnvironment::open(
+            File::open(root.join("anchor")).unwrap(),
+            File::open(root.join("objects")).unwrap(),
+            id,
+        )
+        .unwrap()
+    }
+
+    fn interrupt_writer(root: &Path, finish: bool) {
+        let mut table = Descriptors::new();
+        let directory = File::open(root.join("work")).unwrap();
+        table.integrity = Some(reopen(root));
+        let stat = directory.metadata().unwrap();
+        table.exports.insert(
+            USERS.to_vec(),
+            FileResource {
+                file: Arc::new(directory),
+                owner: Some((1000, 1000)),
+                system_mode: None,
+                private_mode: Some(0o40775),
+                sealed: None,
+                transferable: false,
+                observed_inode: Some((stat.dev(), stat.ino())),
+            },
+        );
+        table.private_directories.insert(
+            USERS.to_vec(),
+            PrivateDirectory {
+                entries: BTreeSet::new(),
+                allowed: Some([b"0.xml".to_vec(), b"0.xml.backup".to_vec()].into()),
+            },
+        );
+        let stage = |table: &mut Descriptors, bytes: &[u8]| {
+            let fd = table.private_open(PRIMARY, 0x41, 0o600).unwrap().unwrap() as i32;
+            assert!(fd >= 3);
+            assert_eq!(table.private_write(fd, bytes), bytes.len() as i64);
+            assert_eq!(table.chmod_record(fd, 0o771), 0);
+            assert_eq!(table.sync_private_file(fd), Ok(0));
+            assert_eq!(table.close(fd), 0);
+            table.private_open(PRIMARY, 0, 0).unwrap().unwrap() as i32
+        };
+        let reader = stage(&mut table, b"old");
+        assert_eq!(table.enable_verity(reader), 0);
+        assert_eq!(table.private_rename(PRIMARY, BACKUP, false), Ok(0));
+        let new_reader = stage(&mut table, b"new");
+        assert_eq!(table.private_remove(BACKUP), Ok(0));
+        assert_eq!(table.private_open(BACKUP, 0, 0), Some(Ok(-2)));
+        if finish {
+            assert_eq!(table.enable_verity(new_reader), 0);
+            assert_eq!(
+                table.read(reader, &mut [0; 3], Some(0), |data| data == b"old"),
+                Ok(3)
+            );
+        }
+        // SAFETY: raise takes only a signal number. Terminate this fixture child
+        // while every descriptor and the exclusive authority lock are still live.
+        unsafe { libc::raise(libc::SIGKILL) };
+        panic!("SIGKILL returned");
+    }
+
+    #[test]
+    fn interruption_between_backup_removal_and_seal_recovers_one_generation() {
+        if let Some(dir) = std::env::var_os(CHILD_DIR) {
+            interrupt_writer(
+                Path::new(&dir),
+                std::env::var_os("AETHER_TEST_VERITY_FINISH").is_some(),
+            );
+            return;
+        }
+        for finish in [false, true] {
+            let mut random = [0; 8];
+            crate::platforms::process::entropy(&mut random).unwrap();
+            let root = std::env::temp_dir()
+                .join(format!("aether-verity-{:016x}", u64::from_ne_bytes(random)));
+            for path in [
+                &root,
+                &root.join("anchor"),
+                &root.join("objects"),
+                &root.join("work"),
+            ] {
+                fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+            }
+            let env = IntegrityEnvironment::create(
+                File::open(root.join("anchor")).unwrap(),
+                File::open(root.join("objects")).unwrap(),
+            )
+            .unwrap();
+            fs::write(root.join("id"), env.identity()).unwrap();
+            drop(env);
+            let mut child = Command::new(std::env::current_exe().unwrap());
+            let name = "subsystems::linux::descriptors::private_directory::recovery_tests::interruption_between_backup_removal_and_seal_recovers_one_generation";
+            child
+                .args(["--exact", name])
+                .env(CHILD_DIR, &root)
+                .env_remove("AETHER_TEST_VERITY_FINISH");
+            if finish {
+                child.env("AETHER_TEST_VERITY_FINISH", "1");
+            }
+            let status = child.output().unwrap();
+            assert_eq!(
+                status.status.signal(),
+                Some(libc::SIGKILL),
+                "{}",
+                String::from_utf8_lossy(&status.stdout)
+            );
+            let env = reopen(&root);
+            let (name, expected, absent) = if finish {
+                (PRIMARY, b"new", BACKUP)
+            } else {
+                (BACKUP, b"old", PRIMARY)
+            };
+            assert_eq!(env.read(name).unwrap(), expected);
+            assert_eq!(
+                env.read(absent).unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
+            drop(env);
+            fs::remove_dir_all(root).unwrap();
         }
     }
 }

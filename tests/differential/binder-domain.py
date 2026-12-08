@@ -660,7 +660,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     system_area = areas / "u:object_r:system_prop:s0"
     if property_service:
         read_only_areas = {"fingerprint_prop": "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6"}
-        if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"):
+        if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
             read_only_areas["build_vendor_prop"] = "ad2230d3173964bfca84b7006984b4021bfdeed77cdabbd3bb31b9ee2673989a"
         for context, digest in read_only_areas.items():
             payload = (framework / context).read_bytes()
@@ -684,7 +684,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "data/system").mkdir(mode=0o700)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write("dir /data/system 1000 1000\n")
-        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"):
+        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
             guest = "/system/etc/vintf/manifest.xml"
             source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
             target = snapshot / guest[1:]
@@ -693,7 +693,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
-        if native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"):
+        if native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
             # A captured input for the bootstrap fixture. Project only this file.
             meminfo = (ROOT / "tests/fixtures/system-server/meminfo.android15").read_bytes()
             digest = hashlib.sha256(meminfo).hexdigest()
@@ -703,7 +703,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "proc/meminfo").write_bytes(meminfo)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file /proc/meminfo {digest} 0 0\n")
-        if native_system_server in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"):
+        if native_system_server in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
             rules_dir = snapshot / "data/system/ifw"
             rules_dir.mkdir(mode=0o700)
             rule = rules_dir / "aether.xml"
@@ -768,7 +768,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control,
-                display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity") else None)
+                display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
         if broker_control is not None:
             broker_control.close()
             host_control.settimeout(3)
@@ -892,6 +892,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         str(framework.resolve()), framework_mode]
             else:
                 args = [driver, "linux-launch", "dex-high-heap", "binder"]
+            if permission_service and native_system_server in ("package-signature", "package-abi"):
+                env["AETHER_TEST_PLATFORM_SCAN"] = "1"
+                (snapshot / "system/framework").mkdir(mode=0o700)
             if permission_service:
                 env["AETHER_TEST_PERMISSION_SERVICE"]="1"
             if user_store:
@@ -1060,6 +1063,18 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if required:
                             raise RuntimeError(f"PackageManager did not reach {sorted(required)}")
                     print("PackageManager validated compiler settings and entered createSubComponents")
+                if permission_service and native_system_server == "package-abi":
+                    transcript = (logs / "managed.stderr").read_text(errors="replace")
+                    markers = (
+                        "/system/framework/framework-res.apk changed; collecting certs",
+                        "Finished scanning system apps.",
+                        "Finished scanning non-system apps.",
+                        "There must be exactly one installer; found []",
+                    )
+                    missing = [marker for marker in markers if marker not in transcript]
+                    if missing or not re.search(r"Finished scanning system apps\.[^\n]*packageCount: 2\b", transcript):
+                        raise RuntimeError(f"incomplete two-package scan: {missing}")
+                    print("PackageManager scanned the ART APEX and platform APK and required an installer")
                 if expect_file_observer_stop:
                     check_status(probe, 3, "FileObserver boundary")
                     markers = {
@@ -1174,7 +1189,7 @@ def main():
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     parser.add_argument("--system-server-native",
-                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"))
+                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"))
     timeouts = parser.add_mutually_exclusive_group()
     timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
                           action="store_const", const="ui-thread")
@@ -1216,7 +1231,7 @@ def main():
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
     if args.apex_archive and not (
-        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity")
+        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi")
     ):
         parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
@@ -1237,17 +1252,17 @@ def main():
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
     if args.expected_timeout == "permission-class" and not (args.user_store and args.system_server_native == "user-verity"):
         parser.error("--expect-permission-class-timeout requires --user-store and its JNI profile")
-    if args.permission_service and (args.system_server_native!="user-verity" or not args.user_store or args.expected_timeout=="permission-class"):
+    if args.permission_service and (args.system_server_native not in ("user-verity", "package-signature", "package-abi") or not args.user_store or args.expected_timeout=="permission-class"):
         parser.error("--permission-service requires the user-verity profile and user store")
     if args.reopen_users and not args.user_store:
         parser.error("--reopen-users requires --user-store")
     if args.user_store and not (args.system_server_bootstrap and args.compiler_properties):
         parser.error("--user-store requires SystemServer and the compiler properties")
-    if args.display_storage and (not args.system_server_bootstrap or args.system_server_native not in ("display-xml", "user-verity")):
+    if args.display_storage and (not args.system_server_bootstrap or args.system_server_native not in ("display-xml", "user-verity", "package-signature", "package-abi")):
         parser.error("--display-storage requires the display-xml SystemServer")
     if args.revoke_display and (not args.system_server_bootstrap or args.expected_timeout != "compiler-settings"):
         parser.error("--revoke-display requires the compiler-settings control after phase 100")
-    if args.compiler_properties and (not args.system_server_bootstrap or args.system_server_native not in ("display-xml","user-verity")):
+    if args.compiler_properties and (not args.system_server_bootstrap or args.system_server_native not in ("display-xml", "user-verity", "package-signature", "package-abi")):
         parser.error("--compiler-properties requires the display-xml SystemServer")
     if args.expected_timeout == "compiler-settings" and (args.system_server_native != "display-xml" or args.compiler_properties):
         parser.error("--expect-compiler-settings-timeout requires the display-xml profile")
@@ -1267,11 +1282,11 @@ def main():
         parser.error("--expect-power-init-jni-timeout requires the suspend-blocker profile")
     if args.expected_timeout == "suspend-blocker-jni" and args.system_server_native != "incremental":
         parser.error("--expect-suspend-blocker-jni-timeout requires the incremental profile")
-    if args.system_server_native in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity") and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
+    if args.system_server_native in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
         parser.error("incremental requires --process-cpuset and a compatible oracle")
     if args.expected_timeout == "incremental-jni" and not args.process_cpuset:
         parser.error("--expect-incremental-jni-timeout requires --process-cpuset")
-    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
+    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
         parser.error("--process-cpuset requires the advanced bootstrap and a compatible oracle")
     if args.exercise_rule_updates and args.expected_timeout != "ams-cpuset-jni":
         parser.error("--exercise-rule-updates requires the AMS cpuset diagnostic")

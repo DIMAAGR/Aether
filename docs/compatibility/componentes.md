@@ -25,6 +25,8 @@ Referências dos cortes. [ELF e ABI](../research/viabilidade.md) · [ART, depend
 
 Durante a execução da fixture, o Bionic consome memória, identidade, sinais, descritores e o gate de x18. O namespace da sessão fornece os arquivos e as propriedades da build pinada. A AET-015 possui o mapeamento de arquivo, com o descritor resolvido pela AET-067. [Contratos de memória](../../tasks/015-contratos-linux-memoria.md) · [Bootstrap](../../tasks/012-bionic-e-linker.md)
 
+No bootstrap de pacote, o coletor consome as políticas MAC e o cadastro de usuários protegido, enumera o framework imutável, consulta os certificados da plataforma e procura os aplicativos privilegiados de instalação e permissões. A identidade das assinaturas continua sujeita ao domínio da plataforma. [Caminho observado e decisões de reuso](../../tasks/030-inicializacao-sessao.md#varredura-do-pacote-da-plataforma)
+
 ## Estratégia por componente
 
 A matriz Host Native First registra, por capacidade, a semântica que permanece no Android e as operações que podem ser fornecidas por meios nativos. O grafo continua identificando as dependências efetivamente acionadas por cada fixture. [Matriz de reaproveitamento](host-native-first.md)

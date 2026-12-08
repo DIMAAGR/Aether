@@ -28,9 +28,10 @@ const O_DIRECTORY: u32 = 0o40000;
 pub(super) struct FileResource {
     pub(super) file: Arc<File>,
     pub(super) owner: Option<(u32, u32)>,
+    pub(super) system_mode: Option<u32>,
     pub(super) private_mode: Option<u32>,
     transferable: bool,
-    sealed: Option<[u8; 32]>,
+    sealed: Option<super::verity::SealedObject>,
     pub(super) observed_inode: Option<(u64, u64)>,
 }
 
@@ -96,6 +97,7 @@ pub(super) struct Descriptors {
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
     filesystems: BTreeMap<Vec<u8>, [u8; 120]>,
+    framework_scan: bool,
     private_directories: BTreeMap<Vec<u8>, private_directory::PrivateDirectory>,
     integrity: Option<super::verity::IntegrityEnvironment>,
     move_cookie: u32,
@@ -116,6 +118,7 @@ impl Descriptors {
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
             filesystems: BTreeMap::new(),
+            framework_scan: false,
             private_directories: BTreeMap::new(),
             integrity: None,
             move_cookie: 0,
@@ -153,6 +156,7 @@ impl Descriptors {
                         file: Arc::new(stream.file),
                         owner: None,
                         observed_inode: None,
+                        system_mode: None,
                         private_mode: None,
                         sealed: None,
                         transferable: false,
@@ -680,6 +684,7 @@ impl Descriptors {
                         file: Arc::new(file),
                         owner: None,
                         observed_inode: None,
+                        system_mode: None,
                         private_mode: None,
                         sealed: None,
                         transferable: true,
@@ -1119,7 +1124,7 @@ impl Descriptors {
                 return Err(super::Pending("read de socket ou pipe fora do perfil"));
             }
             Content::File(file) if file.sealed.is_some() => {
-                let data = match protected::verified_view(file) {
+                let data = match protected::verified_view(file, self.integrity.as_ref()) {
                     Ok(bytes) => bytes,
                     Err(_) => return Ok(-5),
                 };

@@ -56,11 +56,55 @@ impl Descriptors {
                 file: Arc::new(file),
                 owner,
                 observed_inode: None,
+                system_mode: None,
                 private_mode: None,
                 sealed: None,
                 transferable: false,
             },
         );
+        Ok(())
+    }
+
+    pub(in crate::subsystems::linux) fn grant_platform_framework(
+        &mut self,
+        directory: File,
+        bytes: &[u8],
+        volume: [u8; 120],
+    ) -> std::io::Result<()> {
+        use crate::shared::algorithms::digest::sha256_hex;
+        use std::io::ErrorKind;
+        const APK: &[u8] = b"/system/framework/framework-res.apk";
+        // Exact APK from the locked image, independently verified with apksigner.
+        const DIGEST: &str = "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746";
+        let parent = super::directory::SYSTEM_FRAMEWORK;
+        let domain = self
+            .binder_domain()
+            .filter(|d| d.is_system_server())
+            .ok_or(ErrorKind::PermissionDenied)?;
+        if self.has_path(parent) || self.has_path(APK) || self.framework_scan || volume[80] & 1 == 0
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let read = (1 << 1) | (1 << 4) | (1 << 18);
+        domain.require_initial_access("u:object_r:system_file:s0", 8, read | (1 << 28))?;
+        domain.require_initial_access("u:object_r:system_file:s0", 6, read | (1 << 10))?;
+        if bytes.len() > 64 * 1024 * 1024 || sha256_hex(bytes) != DIGEST {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let archive = crate::platforms::private_files::readonly_snapshot(&directory, bytes)?;
+        self.publish(parent, directory, Some((0, 0)))?;
+        self.publish(APK, archive, Some((0, 0)))?;
+        self.exports
+            .get_mut(parent)
+            .expect("published framework")
+            .system_mode = Some(0o40755);
+        self.exports
+            .get_mut(APK)
+            .expect("published platform APK")
+            .system_mode = Some(0o100644);
+        self.filesystems.insert(parent.to_vec(), volume);
+        self.filesystems.insert(APK.to_vec(), volume);
+        self.framework_scan = true;
         Ok(())
     }
 

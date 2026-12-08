@@ -126,6 +126,10 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
             return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
         }
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(bits) = files.by_path(name).and_then(|f| f.system_mode) {
+            // UID 1000 accesses the immutable system partition as a non-owner.
+            return Ok(if mode & !(bits & 7) == 0 { 0 } else { -EACCES });
+        }
         if let Some(mode_bits) = files.by_path(name).and_then(|f| f.private_mode) {
             // Private grants are owned by the authenticated system_server UID.
             return Ok(if mode & !(mode_bits >> 6) & 7 == 0 {
@@ -278,13 +282,22 @@ fn write_stat(file: &FileResource, address: usize, fd: Option<i32>) -> Result<i6
     for (offset, value) in [
         (
             16,
-            file.private_mode.unwrap_or(if stat.is_dir() {
-                0o40555u32
-            } else {
-                0o100444u32
-            }),
+            file.private_mode
+                .or(file.system_mode)
+                .unwrap_or(if stat.is_dir() {
+                    0o40555u32
+                } else {
+                    0o100444u32
+                }),
         ),
-        (20, stat.nlink() as u32),
+        (
+            20,
+            if file.system_mode == Some(0o100644) {
+                1
+            } else {
+                stat.nlink() as u32
+            },
+        ),
         (24, uid),
         (28, gid),
         (56, stat.blksize() as u32),
@@ -478,18 +491,28 @@ pub(super) fn statx_record(args: [u64; 6]) -> Result<i64, Pending> {
                 -2
             });
         };
-        if !file.private_regular() {
-            return Err(Pending("statx fora do arquivo privado"));
+        if !file.private_regular() && file.system_mode.is_none() {
+            return Err(Pending("statx fora do recurso projetado"));
         }
         let supported = files.verity_capable(file);
         let (uid, gid) = file.owner.ok_or(Pending("statx sem dono privado"))?;
         let stat = file.file.metadata().map_err(|_| Pending("statx privado"))?;
-        let mode = file.private_mode.unwrap() as u16;
+        let mode = file
+            .private_mode
+            .or(file.system_mode)
+            .expect("projected mode") as u16;
         let mut out = [0u8; 256];
         for (i, n) in [
             (0, 0x7ffu32),
             (4, stat.blksize() as u32),
-            (16, stat.nlink() as u32),
+            (
+                16,
+                if file.system_mode == Some(0o100644) {
+                    1
+                } else {
+                    stat.nlink() as u32
+                },
+            ),
             (20, uid),
             (24, gid),
         ] {

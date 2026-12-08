@@ -376,7 +376,8 @@ pub fn publish_package_manager_properties(file: std::fs::File) -> std::io::Resul
 pub fn publish_package_install_policy(path: &[u8], file: std::fs::File) -> std::io::Result<()> {
     use std::io::ErrorKind;
     let label = match path {
-        b"/data/local/tmp/aether-diff/art-root/etc/selinux/plat_mac_permissions.xml"
+        b"/system/etc/selinux/plat_mac_permissions.xml"
+        | b"/data/local/tmp/aether-diff/art-root/etc/selinux/plat_mac_permissions.xml"
         | b"/system_ext/etc/selinux/system_ext_mac_permissions.xml" => {
             "u:object_r:mac_perms_file:s0"
         }
@@ -393,6 +394,20 @@ pub fn publish_package_install_policy(path: &[u8], file: std::fs::File) -> std::
         return Err(ErrorKind::PermissionDenied.into());
     }
     files.publish(path, file, Some((0, 0)))
+}
+
+/// Admit the exact reference platform package into the session's immutable system
+/// projection. The scratch directory is private to this supervisor and worker.
+#[doc(hidden)]
+pub fn grant_platform_framework(
+    directory: std::fs::File,
+    archive: &[u8],
+    volume: [u8; 120],
+) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_platform_framework(directory, archive, volume)
 }
 
 /// Grants a read-only regular file whose guest opens and closes are exclusively

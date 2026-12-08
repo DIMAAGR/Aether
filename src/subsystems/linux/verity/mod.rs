@@ -3,3 +3,4 @@
 pub(super) mod digest;
 mod store;
 pub use store::IntegrityEnvironment;
+pub(in crate::subsystems::linux) use store::SealedObject;

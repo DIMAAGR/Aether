@@ -16,6 +16,14 @@
 | Upstream First | Preferir correções e adaptações upstream quando couber. Para código externo, registrar origem, revisão, licença, avisos e patches locais. Comparar manutenção do porte com o custo de uma adaptação pequena. |
 | Menor privilégio e compatibilidade por testes | Dar ao runner acesso apenas ao necessário. Publicar suporte a um comportamento com caso reproduzível, referência e limites conhecidos. |
 
+## Investigação orientada pelo contrato
+
+Cada bloqueador começa com o comportamento original, a fronteira de autorização e os consumidores transitivos próximos. Consulte o inventário da tarefa e o Aether Local Context antes de pesquisar arquivos, símbolos ou revisões já examinados. Recupere os resultados locais por tema, mantendo o log bruto como evidência. Credenciais e URLs ficam fora do índice local.
+
+Investigue de forma direcionada o upstream, o recurso público do host e uma implementação externa pertinente. Registre revisão, símbolo, arquitetura, maturidade, licença, partes aproveitadas, limites e motivo da escolha na tarefa ou na proveniência. As decisões de reaproveitamento usam DIRECT_REUSE, SELECTIVE_REUSE, HOST_NATIVE_REPLACEMENT, HYBRID_ADAPTATION, ARCHITECTURAL_REFERENCE, BEHAVIORAL_REFERENCE ou REJECT. Ao reaproveitar código, preserve os avisos aplicáveis e documente as dependências e a manutenção assumida.
+
+Agrupe operações do mesmo caminho, reutilize capturas e binários identificados por digest e avance para uma prova direcionada assim que uma alternativa atender ao contrato. A entrega consolidada requer a regressão completa. O diferencial continua usando o Android autorizado como oráculo. Registre otimizações com benefício ainda incerto no planejamento do respectivo marco. [Primeira aplicação ao PackageManager](../../tasks/030-inicializacao-sessao.md#varredura-do-pacote-da-plataforma)
+
 ## Segurança e recursos
 
 Tratar APKs, ELF, código executado e mensagens do runner como entradas potencialmente hostis. Na primeira prova, a execução fica restrita a artefatos próprios e controlados. O processo filho contém falhas como sinais e encerramentos anormais. Restrições de arquivos, rede, descritores e dispositivos exigem mecanismos do hospedeiro. No macOS, um bundle ad hoc com App Sandbox permitiu executar o Native Probe de seus recursos e negou a abertura de uma cópia externa pelo worker. O teste de acesso a recursos pelo código convidado segue na AET-038. [Perfil do runner e memória executável](../../tasks/037-perfil-runner-macos.md) · [App Sandbox e arquivos](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)

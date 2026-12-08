@@ -5,6 +5,7 @@ use crate::subsystems::linux::{
     errno::{EBADF, EFAULT, EINVAL},
 };
 
+pub(super) const SYSTEM_FRAMEWORK: &[u8] = b"/system/framework";
 const ICU_ZONES: &[u8] = b"/apex/com.android.tzdata/etc/tz/versioned/8/icu";
 const PERMISSION_NAMES: &[&[u8]] = &[b"add", b"find", b"list"];
 const ZONE_NAMES: &[&[u8]] = &[
@@ -33,6 +34,9 @@ impl Descriptors {
         let private_names;
         let names: &[&[u8]] = match entry.name.as_slice() {
             binder_policy::PERMISSIONS if self.binder_domain.is_some() => PERMISSION_NAMES,
+            SYSTEM_FRAMEWORK if self.framework_scan => {
+                &[b"framework-res.apk", b"framework.jar", b"services.jar"]
+            }
             ICU_ZONES => ZONE_NAMES,
             b"/apex/com.android.i18n/etc/icu" => &[b"icudt75l.dat"],
             path if self
@@ -72,7 +76,18 @@ impl Descriptors {
             let start = bytes.len();
             bytes.resize(start + length, 0);
             let record = &mut bytes[start..];
-            record[..8].copy_from_slice(&next.to_le_bytes());
+            let inode = if self.framework_scan
+                && entry.name == SYSTEM_FRAMEWORK
+                && name != b"."
+                && name != b".."
+            {
+                use std::os::unix::fs::MetadataExt;
+                let path = [SYSTEM_FRAMEWORK, b"/", name].concat();
+                self.exports[&path].file.metadata().map_err(|_| -5)?.ino()
+            } else {
+                next
+            };
+            record[..8].copy_from_slice(&inode.to_le_bytes());
             record[8..16].copy_from_slice(&next.to_le_bytes());
             record[16..18].copy_from_slice(&(length as u16).to_le_bytes());
             record[18] = kind;
@@ -108,6 +123,35 @@ pub(in crate::subsystems::linux) fn getdents(args: [u64; 6]) -> Result<i64, Pend
 mod tests {
     use super::*;
     use std::fs::File;
+
+    #[test]
+    fn platform_listing_requires_its_grant_and_publishes_only_admitted_children() {
+        let mut files = Descriptors::new();
+        files
+            .publish(SYSTEM_FRAMEWORK, File::open(".").unwrap(), Some((0, 0)))
+            .unwrap();
+        for name in [b"framework-res.apk".as_slice(), b"extra.apk"] {
+            files
+                .publish(
+                    &[SYSTEM_FRAMEWORK, b"/", name].concat(),
+                    File::open("Cargo.toml").unwrap(),
+                    Some((0, 0)),
+                )
+                .unwrap();
+        }
+        let fd = files.open(SYSTEM_FRAMEWORK, 0).unwrap() as i32;
+        assert_eq!(files.directory_records(fd, 512).unwrap_err(), -13);
+        files.framework_scan = true;
+        let (bytes, offset, next) = files.directory_records(fd, 512).unwrap();
+        assert_eq!(next, 3);
+        assert_eq!(&bytes[67..85], b"framework-res.apk\0");
+        *offset = next;
+        assert!(files.directory_records(fd, 512).unwrap().0.is_empty());
+        assert_eq!(
+            files.open(b"/system/framework/framework-res.apk", 2),
+            Ok(-13)
+        );
+    }
 
     #[test]
     fn icu_directory_lists_only_granted_names_and_resumes_at_record_boundaries() {

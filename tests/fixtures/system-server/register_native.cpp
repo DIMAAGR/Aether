@@ -54,6 +54,12 @@ bool register_private_display(JNIEnv*);
 bool register_charset(JNIEnv*);
 #ifdef AETHER_USER_VERITY
 bool register_verity(JNIEnv*);
+#ifdef AETHER_PACKAGE_SIGNATURE
+bool register_incfs_signature(JNIEnv*);
+#ifdef AETHER_PACKAGE_ABI
+bool register_package_abi(JNIEnv*);
+#endif
+#endif
 #endif
 #endif
 #ifdef AETHER_DISPLAY_DEVICE
@@ -140,6 +146,12 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     if (!register_charset(env)) return JNI_ERR;
 #ifdef AETHER_USER_VERITY
     if (!register_verity(env)) return JNI_ERR;
+#ifdef AETHER_PACKAGE_SIGNATURE
+    if (!register_incfs_signature(env)) return JNI_ERR;
+#ifdef AETHER_PACKAGE_ABI
+    if (!register_package_abi(env)) return JNI_ERR;
+#endif
+#endif
 #endif
 #endif
     return JNI_VERSION_1_4;

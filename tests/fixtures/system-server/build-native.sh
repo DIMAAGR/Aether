@@ -2,12 +2,18 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker|power-init|power-bootstrap|private-display|display-color|display-events|display-device|display-xml|user-verity]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker|power-init|power-bootstrap|private-display|display-color|display-events|display-device|display-xml|user-verity|package-signature|package-abi]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
 aether_profile=$aether_mode
 aether_variant=$aether_profile
+aether_requested=$aether_variant
+aether_package_signature=false
+if [ "$aether_variant" = package-signature ] || [ "$aether_variant" = package-abi ]; then
+    aether_variant=user-verity
+    aether_package_signature=true
+fi
 case "$aether_variant" in suspend-blocker|power-init|power-bootstrap|private-display|display-color|display-events|display-device|display-xml|user-verity) aether_profile=incremental ;; esac
 case "$aether_profile" in meminfo|memory-pressure|incremental) aether_mode=memtrack ;; esac
 aether_work=target/differential/aet-030/native-server
@@ -60,7 +66,7 @@ stage_frozen_aidl() (
 )
 set -- tests/fixtures/system-server/register_native.cpp
 if [ "$aether_mode" = hwui-policy ] || [ "$aether_mode" = power-stats ] || [ "$aether_mode" = istats ] || [ "$aether_mode" = memtrack ]; then
-    aether_out="${aether_out%selective.so}$aether_variant.so"
+    aether_out="${aether_out%selective.so}$aether_requested.so"
     aether_core=target/differential/aet-029/upstream/system-core
     aether_base=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
     test "$(git -C "$aether_core" rev-parse HEAD)" = fc7bc8c4bfb4c6095e34ea784509dae56f25b486
@@ -245,6 +251,30 @@ SOURCES
                                 if [ "$aether_variant" = user-verity ]; then
                                     stage_pressure_source 372d5e9568db0ed8ee7f5529c26c9e2c03009f8d77b8cef61c03d1b683a98fa2 frameworks/base core/jni/com_android_internal_security_VerityUtils.cpp VerityUtils.cpp
                                     sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^int enableFsverityForFd(/,/^}/p' "$aether_upstream/VerityUtils.cpp" > "$aether_work/enable-verity.inc"
+                                    if "$aether_package_signature"; then
+                                        stage_pressure_source 2e3bed67c6ab61214ddec38b7bb0f261bd9def586b81bd02c01ed6c5a8d416ce frameworks/base core/jni/android_os_incremental_IncrementalManager.cpp IncrementalManager.cpp
+                                        stage_pressure_source 82856bd1cb1dcc07d9e20c8d4f7923da26ba327d2626f41d7f6cbf1a812c0a7a system/incremental_delivery incfs/include/incfs_ndk.h incfs_ndk.h
+                                        sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^static jboolean nativeIsIncrementalPath(/,/^}/p' -e '/^static jbyteArray nativeUnsafeGetFileSignature(/,/^}/p' "$aether_upstream/IncrementalManager.cpp" > "$aether_work/incfs-signature.inc"
+                                        printf '%s  %s\n' 4d38aad1fc3a99015467b639a3eabf8e2d9c705f6fd59583b4b6ab38c0163d19 "$aether_platform_lib/libincfs.so" | shasum -a 256 -c
+                                        if [ "$aether_requested" = package-abi ]; then
+                                            stage_pressure_source 488f308fae0705b539d0fb55252c538b708147f8075097b5eceb631eedac34ec frameworks/base core/jni/com_android_internal_content_NativeLibraryHelper.cpp NativeLibraryHelper.cpp
+                                            header_archive="$aether_upstream/androidfw-headers.tar.gz"
+                                            printf '%s  %s\n' 221e13899129c1d7e99e2149cdadfec06b7675320e863006a717673146fa31da "$header_archive" 531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced "$aether_platform_lib/libandroidfw.so" | shasum -a 256 -c
+                                            mkdir -p "$aether_work/package-headers/androidfw"
+                                            tar -xzf "$header_archive" -C "$aether_work/package-headers/androidfw"
+                                            sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^enum install_status_t/,/^};/p' -e '/^class NativeLibrariesIterator {/,/^};/p' -e '/^static int findSupportedAbi(/,/^}/p' -e '/^enum bitcode_scan_result_t/,/^};/p' "$aether_upstream/NativeLibraryHelper.cpp" > "$aether_work/package-abi.inc"
+                                            for method in findSupportedAbi hasRenderscriptBitcode openApk close; do
+                                                case "$method" in
+                                                    openApk) result=jlong ;;
+                                                    close) result=void ;;
+                                                    *) result=jint ;;
+                                                esac
+                                                sed -n "/^com_android_internal_content_NativeLibraryHelper_${method}(/,/^}/p" "$aether_upstream/NativeLibraryHelper.cpp" | sed "1s/^/static $result /" >> "$aether_work/package-abi.inc"
+                                            done
+                                            set -- "$@" -DAETHER_PACKAGE_ABI -I"$aether_work/package-headers" -I"$aether_upstream/fw-headers" tests/fixtures/system-server/register_package_abi.cpp "$aether_platform_lib/libandroidfw.so"
+                                        fi
+                                        set -- "$@" -DAETHER_PACKAGE_SIGNATURE tests/fixtures/system-server/register_incfs_signature.cpp "$aether_platform_lib/libincfs.so"
+                                    fi
                                     set -- "$@" -DAETHER_USER_VERITY tests/fixtures/system-server/register_verity.cpp
                                 fi
                                 set -- "$@" -DAETHER_DISPLAY_XML tests/fixtures/system-server/register_charset.cpp

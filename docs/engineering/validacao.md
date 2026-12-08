@@ -76,3 +76,5 @@ Regras comuns às tarefas da trilha:
 - **Método.** As variantes rodam intercaladas na mesma sessão da máquina, com `art-high-heap-bench.py` como harness do ART e o Android de referência ao lado. Registrar amostras brutas, mediana, dispersão, build, máquina, memória livre e versão do sistema.
 - **Não bloqueiam a evolução funcional.** Nenhuma tarefa funcional depende delas. Uma dependência nova exige um motivo técnico concreto registrado nas duas tarefas.
 
+
+O scanner de sistema usa a procedência da partição no caminho de coleta de certificados. No M05, a concessão fixa os bytes do APK de plataforma e confere o contexto Android antes de expor o diretório. O pacote que atende a um intent privilegiado deve conservar manifesto, autorização, identidade de assinatura e localização coerentes com essa plataforma. A comparação dos titulares no AVD é uma prova de referência independente da admissão no host. [AET-030](../../tasks/030-inicializacao-sessao.md#varredura-do-pacote-da-plataforma)

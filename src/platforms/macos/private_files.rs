@@ -81,3 +81,63 @@ pub(crate) fn rename(
         Ok(())
     }
 }
+
+/// Return a read-only capability to a nameless regular file. The supervisor
+/// supplies a private directory. No writable handle survives publication.
+pub(crate) fn readonly_snapshot(dir: &File, bytes: &[u8]) -> io::Result<File> {
+    use std::{io::Write, os::unix::fs::MetadataExt};
+    let meta = dir.metadata()?;
+    // SAFETY: geteuid takes no arguments and transfers no ownership.
+    if !meta.is_dir() || meta.mode() & 0o7777 != 0o700 || meta.uid() != unsafe { libc::geteuid() } {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let mut nonce = [0; 16];
+    super::process::entropy(&mut nonce)?;
+    let name = format!("aether-{:032x}", u128::from_ne_bytes(nonce));
+    let mut writer = open(dir, name.as_bytes(), false, true, true)?;
+    let reader = open(dir, name.as_bytes(), true, false, false);
+    remove(dir, name.as_bytes())?;
+    let reader = reader?;
+    let read_meta = reader.metadata()?;
+    let write_meta = writer.metadata()?;
+    if read_meta.nlink() != 0
+        || (read_meta.dev(), read_meta.ino()) != (write_meta.dev(), write_meta.ino())
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    writer.write_all(bytes)?;
+    drop(writer);
+    Ok(reader)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        io::Read,
+        os::unix::fs::{DirBuilderExt, MetadataExt},
+    };
+
+    #[test]
+    fn snapshot_retains_verified_bytes_with_no_link_or_writer() {
+        let mut nonce = [0; 8];
+        super::super::process::entropy(&mut nonce).unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "aether-snapshot-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let directory = File::open(&root).unwrap();
+        let mut input = b"signed fixture".to_vec();
+        let mut file = readonly_snapshot(&directory, &input).unwrap();
+        input.fill(0);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        assert_eq!(file.metadata().unwrap().nlink(), 0);
+        assert!(crate::platforms::unix_rights::read_only_regular(&file).unwrap());
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"signed fixture");
+        fs::remove_dir(root).unwrap();
+    }
+}

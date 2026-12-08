@@ -17,9 +17,15 @@ type Entries = BTreeMap<Vec<u8>, Record>;
 
 #[derive(Clone)]
 struct Record {
+    object: SealedObject,
+    mode: u32,
+}
+
+/// Pinned identity of committed bytes, retained by open handles across unlink.
+#[derive(Clone, Copy)]
+pub(in crate::subsystems::linux) struct SealedObject {
     measurement: Hash,
     inode: u64,
-    mode: u32,
 }
 
 fn invalid() -> io::Error {
@@ -93,8 +99,8 @@ fn encode(identity: &[u8; 16], generation: u64, entries: &Entries) -> Vec<u8> {
     for (name, record) in entries {
         bytes.extend((name.len() as u16).to_le_bytes());
         bytes.extend(name);
-        bytes.extend(record.measurement);
-        bytes.extend(record.inode.to_le_bytes());
+        bytes.extend(record.object.measurement);
+        bytes.extend(record.object.inode.to_le_bytes());
         bytes.extend(record.mode.to_le_bytes());
     }
     bytes
@@ -122,8 +128,10 @@ fn decode(mut input: &[u8], identity: &[u8; 16], generation: u64) -> io::Result<
         let len = u16::from_le_bytes(fixed(&mut input)?) as usize;
         let name = field(&mut input, len)?;
         let record = Record {
-            measurement: fixed(&mut input)?,
-            inode: u64::from_le_bytes(fixed(&mut input)?),
+            object: SealedObject {
+                measurement: fixed(&mut input)?,
+                inode: u64::from_le_bytes(fixed(&mut input)?),
+            },
             mode: u32::from_le_bytes(fixed(&mut input)?),
         };
         if !valid_name(name)
@@ -220,7 +228,7 @@ impl IntegrityEnvironment {
         }
         store.entries = decode(&manifest, &identity, store.generation)?;
         for record in store.entries.values() {
-            store.verified(record)?;
+            store.verified(record.object)?;
         }
         Ok(store)
     }
@@ -266,14 +274,17 @@ impl IntegrityEnvironment {
         if self.usable { Ok(()) } else { Err(invalid()) }
     }
 
-    fn verified(&self, record: &Record) -> io::Result<Vec<u8>> {
+    pub(in crate::subsystems::linux) fn verified(
+        &self,
+        object: SealedObject,
+    ) -> io::Result<Vec<u8>> {
         self.check()?;
         let (data, inode) = read_object(
             &self.objects,
-            &object_name(b"b-", &record.measurement),
+            &object_name(b"b-", &object.measurement),
             MAX_BYTES,
         )?;
-        if inode != record.inode || measure(&data) != record.measurement {
+        if inode != object.inode || measure(&data) != object.measurement {
             return Err(invalid());
         }
         Ok(data)
@@ -281,8 +292,21 @@ impl IntegrityEnvironment {
 
     /// Host-only replacement after the caller has checked write/namespace authority.
     pub fn replace(&mut self, name: &[u8], data: &[u8], mode: u32) -> io::Result<[u8; 32]> {
+        self.replace_and_retire(name, data, mode, None)
+            .map(|object| object.measurement)
+    }
+
+    /// Publish the replacement and retire its recovery name in one generation.
+    pub(in crate::subsystems::linux) fn replace_and_retire(
+        &mut self,
+        name: &[u8],
+        data: &[u8],
+        mode: u32,
+        retire: Option<&[u8]>,
+    ) -> io::Result<SealedObject> {
         self.check()?;
         if !valid_name(name)
+            || retire.is_some_and(|old| !valid_name(old) || old == name)
             || data.len() > MAX_BYTES
             || mode & !0o777 != 0
             || (self.entries.len() >= MAX_ENTRIES && !self.entries.contains_key(name))
@@ -292,16 +316,13 @@ impl IntegrityEnvironment {
         let measurement = measure(data);
         let inode = self.install_object(&object_name(b"b-", &measurement), data)?;
         let mut entries = self.entries.clone();
-        entries.insert(
-            name.to_vec(),
-            Record {
-                measurement,
-                inode,
-                mode,
-            },
-        );
+        if let Some(old) = retire {
+            entries.remove(old);
+        }
+        let object = SealedObject { measurement, inode };
+        entries.insert(name.to_vec(), Record { object, mode });
         self.commit(entries)?;
-        Ok(measurement)
+        Ok(object)
     }
 
     pub(in crate::subsystems::linux) fn change_name(
@@ -331,16 +352,16 @@ impl IntegrityEnvironment {
 
     pub(in crate::subsystems::linux) fn records(
         &self,
-    ) -> impl Iterator<Item = (&[u8], [u8; 32], u32)> {
+    ) -> impl Iterator<Item = (&[u8], SealedObject, u32)> {
         self.entries
             .iter()
-            .map(|(name, record)| (name.as_slice(), record.measurement, record.mode))
+            .map(|(name, record)| (name.as_slice(), record.object, record.mode))
     }
 
     /// Returns only bytes that were verified in the same buffer.
     pub fn read(&self, name: &[u8]) -> io::Result<Vec<u8>> {
         let record = self.entries.get(name).ok_or(io::ErrorKind::NotFound)?;
-        self.verified(record)
+        self.verified(record.object)
     }
 }
 
