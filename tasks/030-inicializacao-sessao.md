@@ -18,6 +18,8 @@ Subcritérios de execução
 - [x] Registrar a ordem do recorte Binder headless e observar prontidão, falha de admissão e expiração do leitor em sessões próprias. [Supervisão](#supervisão-do-recorte-binder)
 - [x] Observar a revogação da prontidão e o recolhimento dos processos após a parada do SystemServer em FileObserver. [Controle](evidencias/030-binder-system-server.tsv)
 - [x] Comparar com Android a ordem, os nomes e o cookie de movimento nas operações de diretório privado. [Prova](#eventos-de-diretório-privado)
+- [x] Observar o recarregamento de XML por RuleObserver e FirewallHandler durante a execução do SystemServer. [Prova](#recarga-de-regras-em-execução)
+- [ ] Verificar decisões de permitir e bloquear no caminho que consulta PackageManagerInternal.
 - [ ] Repetir encerramento normal, falha parcial e timeout com o APK admitido e os serviços de Activity e pacote da sessão final.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
@@ -237,3 +239,7 @@ Na primeira execução que leu a regra, um participante fechou seu canal enquant
 No Aether o descritor do diretório limita as operações nativas a um componente por chamada. O domínio e os vetores de acesso do Android autorizam a concessão. O worker usa openat sem seguir links, renameatx_np e unlinkat, serializa as mudanças em seu namespace e enfileira o evento após a operação. As marcas acompanham os inodes e os movimentos compartilham um cookie. O perfil exige que todas as escritas na árvore privada passem pelo worker. Mudanças externas do host seguem fora do contrato. Diretórios concedidos permitem até 1.024 entradas e a escrita fica limitada a 1 MiB por arquivo.
 
 O mesmo ELF, compilado com NDK r28c para API 35, observou CREATE, MODIFY, MOVED_FROM, MOVED_TO, CLOSE_WRITE, DELETE e IGNORED na ordem esperada. O fechamento reportou o novo nome mesmo com o descritor aberto antes da renomeação. O teste também exigiu o despertar e a drenagem de epoll. A tentativa de conceder o diretório a shell falhou no Aether. No SystemServer, a construção de IntentFirewall terminou e o AMS chamou o JNI de cpuset. A execução de controle recolheu o worker e confirmou a revogação no leitor Bionic. [Fixture](../tests/fixtures/file-observer/directory.c) · [Manifesto](evidencias/030-binder-system-server.tsv)
+
+### Recarga de regras em execução
+
+A fixture moveu o próprio XML para a extensão .tmp e o restaurou somente depois que o parser registrou zero regras. O RuleObserver e o FirewallHandler originais consumiram os eventos e o parser registrou, em ordem, uma regra de Activity, zero e uma. O controle confirmou a revogação no mesmo prazo usado pelo leitor Bionic. Na primeira tentativa, a fixture observou as três contagens, mas a espera adicional do harness fez o leitor expirar com 119. A reprodução aprovada mede o prazo desde o lançamento do processo. O método checkStartActivity consulta o snapshot do PackageManagerInternal. As decisões de permitir e bloquear aguardam a composição desse serviço. [Evidência](evidencias/030-binder-system-server.tsv)

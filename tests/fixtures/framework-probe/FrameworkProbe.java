@@ -242,6 +242,25 @@ public final class FrameworkProbe {
         System.out.println("framework: upstream Looper dispatched ordered callbacks and quit");
     }
 
+    // The supervisor waits for the original RuleObserver to start before sending
+    // each byte. Drive real file operations without invoking firewall callbacks.
+    private static void exerciseRuleUpdates() {
+        Thread writer = new Thread(() -> {
+            String active = "/data/system/ifw/aether.xml";
+            String parked = "/data/system/ifw/aether.tmp";
+            try {
+                if (System.in.read() != '1') throw new IOException("rule update command");
+                android.system.Os.rename(active, parked);
+                if (System.in.read() != '2') throw new IOException("rule restore command");
+                android.system.Os.rename(parked, active);
+                System.out.println("framework: restored private rule by rename");
+            } catch (Exception error) {
+                throw new AssertionError(error);
+            }
+        }, "aether-ifw-writer");
+        writer.start();
+    }
+
     public static void main(String[] args) throws Exception {
         Class<?> context = resolve("android.content.Context");
         Class<?> activity = resolve("android.app.Activity");
@@ -262,12 +281,13 @@ public final class FrameworkProbe {
             checkProcessName();
         } else if (args.length == 2 && args[0].equals("server-classes")) {
             checkServerClasses(args[1]);
-        } else if (args.length == 5 && args[0].equals("server-bootstrap")) {
+        } else if (args.length == 5 && (args[0].equals("server-bootstrap") || args[0].equals("server-rule-updates"))) {
             System.load(args[1]);
             System.load(args[2]);
             System.load(args[3]);
             ClassLoader loader = checkServerClasses(args[4]);
             Thread.currentThread().setContextClassLoader(loader);
+            if (args[0].equals("server-rule-updates")) exerciseRuleUpdates();
             System.out.println("framework: entering upstream SystemServer.main");
             Class.forName("com.android.server.SystemServer", true, loader)
                     .getMethod("main", String[].class).invoke(null, (Object) new String[0]);

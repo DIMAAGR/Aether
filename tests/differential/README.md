@@ -440,12 +440,12 @@ sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" memor
 python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_PROPERTY_AREAS" \
   --framework-assets "$AETHER_FRAMEWORK_ASSETS" --property-service \
   --system-server-native memory-pressure --system-server-no-trace \
-  --apex-archive "$AETHER_ART_0004_APEX" --expect-ams-cpuset-jni-timeout \
+  --apex-archive "$AETHER_ART_0004_APEX" --expect-ams-cpuset-jni-timeout --exercise-rule-updates \
   --logs target/differential/system-server-file-observer
 tests/verify.sh --android
 ```
 
-O controle passa se observar o JNI carregado, o tratamento real do HAL de energia ausente, a leitura de uma regra de Activity da fixture por IntentFirewall, a falha JNI em `Process.setThreadGroupAndCpuset` no construtor do Activity Manager e a revogação da prontidão após o supervisor recolher o worker. O APK precisa de uma execução separada para provar lifecycle. Os identificadores dos resultados e os limites de cada prova estão no [manifesto](../../tasks/evidencias/030-binder-system-server.tsv).
+O controle passa se observar o JNI carregado, o tratamento real do HAL de energia ausente, a leitura de uma regra de Activity da fixture por IntentFirewall, a falha JNI em `Process.setThreadGroupAndCpuset` no construtor do Activity Manager e a revogação da prontidão após o supervisor recolher o worker. O modo de atualização exige que o parser registre 1, 0 e 1 regras ao renomear o XML para .tmp e de volta, durante a mesma execução. O APK precisa de uma execução separada para provar lifecycle. Os identificadores dos resultados e os limites de cada prova estão no [manifesto](../../tasks/evidencias/030-binder-system-server.tsv).
 
 Execute `sh tests/differential/intent-firewall-events.sh` para observar os cinco eventos de arquivo consumidos por RuleObserver em um diretório temporário próprio do Android. A prova espera a instalação do watch antes de criar o XML, verifica os nomes após os movimentos e remove a fixture ao terminar.
 

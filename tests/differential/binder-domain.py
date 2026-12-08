@@ -554,6 +554,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        expect_file_observer_stop=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
+    server = framework_mode in ("server-bootstrap", "server-rule-updates")
     if managed:
         fixture = ROOT / "target/differential/managed-probes/binder"
         for name, digest in (
@@ -662,7 +663,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         stack.enter_context(manager_address)
         roles = ("servicemanager", "shell")
         if managed or framework:
-            roles = (*roles, "system_server" if framework_mode == "server-bootstrap" else "shell")
+            roles = (*roles, "system_server" if server else "shell")
         if provider:
             roles = (*roles, "system_server")
         if apex_archive:
@@ -795,14 +796,38 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 env["AETHER_TEST_SESSION_PROPERTY_CLIENT_FD"] = str(property_client.fileno())
             if native_system_server:
                 env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = native_system_server
+            revoke_at = time.monotonic() + 7
             probe = stack.enter_context(process(args, inherited, logs, "managed", env))
             peer.close()
             if property_service:
                 property_client.close()
+            if framework_mode == "server-rule-updates":
+                stderr = logs / "managed.stderr"
+                # The constructor returns only after startWatching. The next AMS
+                # step is an independent synchronization point, even without tracing.
+                await_line(probe, stderr, "android.os.Process.setThreadGroupAndCpuset(int, int)")
+                empty = "IntentFirewall: Read new rules (A:0 B:0 S:0)"
+                loaded = "IntentFirewall: Read new rules (A:1 B:0 S:0)"
+                probe.stdin.write(b"1")
+                probe.stdin.flush()
+                await_line(probe, stderr, empty)
+                probe.stdin.write(b"2")
+                probe.stdin.flush()
+                await_line(probe, logs / "managed.stdout", "framework: restored private rule by rename")
+                limit = time.monotonic() + 3
+                while time.monotonic() < limit:
+                    counts = [line.split("IntentFirewall: ")[-1] for line in stderr.read_text().splitlines()
+                              if "IntentFirewall: Read new rules" in line]
+                    if counts == [value.split(": ", 1)[1] for value in (loaded, empty, loaded)]:
+                        break
+                    time.sleep(0.025)
+                else:
+                    raise RuntimeError(f"unexpected IFW reload sequence {counts}")
+                print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
             try:
                 # In the forced-timeout control, revoke before the independent
                 # readiness observer reaches its own fixed ten-second deadline.
-                status = probe.wait(timeout=7 if expected_timeout else 12)
+                status = probe.wait(timeout=max(0, revoke_at - time.monotonic()) if expected_timeout else 12)
             except subprocess.TimeoutExpired:
                 if not expected_timeout:
                     raise
@@ -823,7 +848,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             else:
                 if expected_timeout:
                     raise RuntimeError(f"expected {expected_timeout} timeout, SystemServer exit={status}")
-            if framework and framework_mode == "server-bootstrap":
+            if framework and server:
                 print(f"SystemServer confined startup: exit={status}")
                 if expect_file_observer_stop:
                     check_status(probe, 3, "FileObserver boundary")
@@ -897,9 +922,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         check_status(broker, 0, "context authority")
         assert "readiness withdrawn=false" in (logs / "reader.stdout").read_text()
     print("binder readiness: Bionic observed false, true after context admission, and false after revocation")
-    if framework_mode == "server-bootstrap" and status != 0 and not property_service:
+    if server and status != 0 and not property_service:
         raise RuntimeError(f"SystemServer did not complete, status={status}; see {logs}")
-    if framework_mode == "server-bootstrap" and property_service:
+    if server and property_service:
         print(f"SystemServer completion remains a separate result: exit={status}; see {logs}")
 
 
@@ -928,6 +953,7 @@ def main():
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
     parser.add_argument("--framework-assets", type=Path)
+    parser.add_argument("--exercise-rule-updates", action="store_true")
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     parser.add_argument("--system-server-native",
@@ -971,6 +997,8 @@ def main():
         args.system_server_native == "istats" and args.apex_archive
     ):
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
+    if args.exercise_rule_updates and args.expected_timeout != "ams-cpuset-jni":
+        parser.error("--exercise-rule-updates requires the AMS cpuset diagnostic")
     if args.system_server_no_trace and not args.system_server_bootstrap:
         parser.error("--system-server-no-trace requires --system-server-bootstrap")
     if (args.expect_file_observer_stop or args.expected_timeout == "ams-cpuset-jni") and not (
@@ -1031,7 +1059,9 @@ def main():
         if args.framework_assets is None:
             parser.error("--system-server-bootstrap requires --framework-assets")
         exercise_readiness(driver, args.logs, args.system_server_bootstrap,
-                           framework=args.framework_assets, framework_mode="server-bootstrap", property_service=args.property_service,
+                           framework=args.framework_assets,
+                           framework_mode="server-rule-updates" if args.exercise_rule_updates else "server-bootstrap",
+                           property_service=args.property_service,
                            property_store=args.property_store, native_system_server=args.system_server_native,
                            expected_timeout=args.expected_timeout,
                            system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive,

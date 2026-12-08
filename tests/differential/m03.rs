@@ -365,8 +365,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         matches!(args, [case, _, mode] if case == "framework" && mode == "process-name");
     let server_classes_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "server-classes");
-    let server_bootstrap_probe =
-        matches!(args, [case, _, mode] if case == "framework" && mode == "server-bootstrap");
+    let server_bootstrap_probe = matches!(args, [case, _, mode] if case == "framework" && matches!(mode.as_str(), "server-bootstrap" | "server-rule-updates"));
     if server_bootstrap_probe && std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD").is_none()
     {
         return Err("SystemServer requer domínio Binder concedido pelo supervisor".into());
@@ -576,7 +575,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [_, _, _] if process_name_probe => art_argv.push("process-name"),
             [_, _, _] if server_classes_probe => art_argv.extend(["server-classes", SERVER_JAR]),
             [_, _, _] if server_bootstrap_probe => art_argv.extend([
-                "server-bootstrap",
+                args[2].as_str(),
                 FRAMEWORK_BINDER,
                 FRAMEWORK_ASSET_MANAGER,
                 FRAMEWORK_QUEUE,
@@ -804,7 +803,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "419db4880c098f2ac031c0c36d47dde67381f9be71ce3b598b0743ec77c5becf"
+                    != "53c7213fb1c91e5508b01b0906a1c52ba9c14d76e0d81d090bfab5d10746a304"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }
