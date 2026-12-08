@@ -26,3 +26,27 @@ O único arquivo em `PermissionController/src` que importa `android.car` é `Dri
 Em um workspace já sincronizado, `plan` confere o manifesto de 251 projetos e a revisão exata do checkout Car. A receita reutiliza o JAR do SDK local quando o hash confere ou baixa os 65.501 bytes da revisão fixada. Publica o JAR verificado e seu Blueprint juntos. Em `packages/services/Car`, o único arquivo criado é o marcador `.find-ignore` reconhecido pelo Finder do Soong. O checkout permanece disponível para outros perfis. Para voltar a um perfil que compila Car das fontes, retire o módulo local `aether_m05_car_sdk` e o marcador da receita antes de gerar o grafo desse perfil. Em uma sincronização nova, bastam 235 projetos originais e 15 adicionais para esta seleção inicial. [Finder upstream](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/ui/build/finder.go#49)
 
 O modo apps-only do r1 ativa internamente a resolução tardia de dependências quando `TARGET_BUILD_APPS` está preenchido. Uma dependência ausente pode gerar uma regra Ninja `Error` mesmo que o dry run termine com zero. A receita verifica a lista de Blueprints descoberta, os caminhos dos três APEX até os quatro APKs e as regras de erro nos respectivos pré-requisitos transitivos. Confere também que o grafo do PermissionController contém tanto o JAR quanto o AAR. As falhas de dependência identificadas nas regras alcançáveis aparecem no log. A confirmação do plano corrigido depende da sua execução no SSD do Colab. [Configuração apps-only](https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/core/config.mk#560) · [Geração das regras de erro](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/android/module_context.go#345)
+
+### Célula para o notebook já aberto
+
+A célula abaixo troca a revisão do checkout **da receita Aether** usado no notebook anterior e executa somente o plano no workspace AOSP existente. O download do SDK, quando necessário, usa a revisão e o SHA-256 registrados acima.
+
+```python
+import subprocess
+from pathlib import Path
+
+repo = Path('/content/aether-m05-recipe-b6b135a')
+revision = 'e3295a06c9e4d4d23e546aee83c45cac767b10b8'
+def git(*args):
+    return subprocess.run(['git', '-C', repo, *args], check=True)
+
+git('diff', '--quiet', 'HEAD', '--')
+git('fetch', '--depth=1', 'https://github.com/DIMAAGR/Aether.git', revision)
+git('checkout', '--detach', revision)
+script = repo / 'tests/fixtures/aosp-profile/colab/build.sh'
+def stage(name):
+    subprocess.run([script, name], check=True)
+stage('plan')
+```
+
+Quando o plano termina com sucesso, o log com as ações previstas aparece em `MyDrive/Aether/m05-r1/plan-<hash>.log`. O log com timestamp contém a saída da etapa, inclusive em caso de falha. `stage('build')` usa a mesma receita e os mesmos intermediários.
