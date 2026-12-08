@@ -51,7 +51,11 @@ pub(crate) struct IdleSleepAssertion(Option<u32>);
 impl IdleSleepAssertion {
     pub(crate) fn acquire() -> io::Result<Self> {
         // IOPMLib.h defines kIOPMAssertionTypePreventUserIdleSystemSleep as this CFString.
-        let kind = StringRef::new(c"PreventUserIdleSystemSleep")?;
+        Self::create(c"PreventUserIdleSystemSleep")
+    }
+
+    fn create(assertion_type: &CStr) -> io::Result<Self> {
+        let kind = StringRef::new(assertion_type)?;
         let name = StringRef::new(c"Aether SystemServer partial wake lock")?;
         let mut id = 0;
         // SAFETY: both strings live through the call and the output is writable.
@@ -88,5 +92,20 @@ impl Drop for IdleSleepAssertion {
             eprintln!("failed to revoke idle sleep assertion: {error}");
             std::process::abort();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_rejection_does_not_create_an_owner() {
+        let result = IdleSleepAssertion::create(c"AetherFixtureUnsupportedAssertionType");
+        assert!(result.is_err_and(|error| {
+            error
+                .to_string()
+                .starts_with("IOPMAssertionCreateWithName returned")
+        }));
     }
 }

@@ -40,6 +40,8 @@ const ACK_NODE: u8 = 13;
 const NODE_WORK: u8 = 14;
 const ACQUIRE_SUSPEND_BLOCKER: u8 = 15;
 const RELEASE_SUSPEND_BLOCKER: u8 = 16;
+const DISABLE_AUTO_SUSPEND: u8 = 17;
+const ENABLE_AUTO_SUSPEND: u8 = 18;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -99,14 +101,13 @@ impl RemoteContext {
 
     pub(super) fn suspend_blocker(&self, acquire: bool, name: &[u8]) -> io::Result<()> {
         let len = u8::try_from(name.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-        let mut frame = vec![
-            if acquire {
-                ACQUIRE_SUSPEND_BLOCKER
-            } else {
-                RELEASE_SUSPEND_BLOCKER
-            },
-            len,
-        ];
+        let opcode = match (name.is_empty(), acquire) {
+            (true, true) => DISABLE_AUTO_SUSPEND,
+            (true, false) => ENABLE_AUTO_SUSPEND,
+            (false, true) => ACQUIRE_SUSPEND_BLOCKER,
+            (false, false) => RELEASE_SUSPEND_BLOCKER,
+        };
+        let mut frame = vec![opcode, len];
         frame.extend_from_slice(name);
         self.exchange(&frame, |_, code| match code {
             0 => Ok(()),
@@ -527,15 +528,25 @@ fn serve_endpoint(
                         }
                         0
                     }
-                    ACQUIRE_SUSPEND_BLOCKER | RELEASE_SUSPEND_BLOCKER => {
+                    ACQUIRE_SUSPEND_BLOCKER
+                    | RELEASE_SUSPEND_BLOCKER
+                    | DISABLE_AUTO_SUSPEND
+                    | ENABLE_AUTO_SUSPEND => {
                         let mut len = [0];
                         channel.read_exact(&mut len)?;
                         let mut name = vec![0; usize::from(len[0])];
                         channel.read_exact(&mut name)?;
-                        let acquire = opcode[0] == ACQUIRE_SUSPEND_BLOCKER;
+                        let lockout =
+                            matches!(opcode[0], DISABLE_AUTO_SUSPEND | ENABLE_AUTO_SUSPEND);
+                        let acquire =
+                            matches!(opcode[0], ACQUIRE_SUSPEND_BLOCKER | DISABLE_AUTO_SUSPEND);
                         // Release is always available to the owning endpoint, even if policy
                         // becomes unavailable after acquisition.
-                        let allowed = if acquire {
+                        let allowed = if lockout != name.is_empty() {
+                            Err(io::ErrorKind::InvalidInput.into())
+                        } else if !matches!(identity, FixturePrincipal::SystemServer) {
+                            Err(io::ErrorKind::PermissionDenied.into())
+                        } else if acquire {
                             authority.authorize_suspend_blocker(identity)
                         } else {
                             Ok(())

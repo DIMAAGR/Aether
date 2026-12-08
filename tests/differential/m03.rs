@@ -399,6 +399,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("power-bootstrap") => Some((
+                "libandroid_servers-power-bootstrap.so",
+                "cd7b64f456d2e6bd9cfeab8b67d5c7dd7de1cc5ba3c3feb536f2b07b6386c459",
+                0x14000..0x18000,
+            )),
+            Ok("power-init") => Some((
+                "libandroid_servers-power-init.so",
+                "1b3be657902c6595a7ecdc42a54795e37e0dfd7597ee6f262c8985af251dfe76",
+                0x14000..0x18000,
+            )),
             Ok("suspend-blocker") => Some((
                 "libandroid_servers-suspend-blocker.so",
                 "c3abe5b8e843646fdb1dff2ad329754bff3ec8191c18a0f47972cbdd180d31d0",
@@ -430,12 +440,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
-    let server_incremental = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
+    let server_power_init = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
         matches!(
             *name,
-            "libandroid_servers-incremental.so" | "libandroid_servers-suspend-blocker.so"
+            "libandroid_servers-power-init.so" | "libandroid_servers-power-bootstrap.so"
         )
     });
+    let server_incremental = server_power_init
+        || system_server_jni.as_ref().is_some_and(|(name, _, _)| {
+            matches!(
+                *name,
+                "libandroid_servers-incremental.so" | "libandroid_servers-suspend-blocker.so"
+            )
+        });
     let server_pressure = server_incremental
         || system_server_jni
             .as_ref()
@@ -968,6 +985,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         .ok_or("libmeminfo ausente do manifesto do framework")?;
                     let service_manifests = [
                         (server_meminfo, meminfo),
+                        (
+                            server_power_init,
+                            include_str!("activity-power-init-native.lock"),
+                        ),
                         (
                             server_pressure,
                             include_str!("activity-memory-pressure-native.lock"),

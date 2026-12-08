@@ -7,7 +7,12 @@ pub(super) const SUSPEND_BLOCKER: u64 = 0x4145_5457;
 
 pub(super) fn change(args: [u64; 6]) -> Result<i64, Pending> {
     let [_, operation, address, length, reserved, _] = args;
-    if operation > 1 || reserved != 0 || !(1..=MAX_NAME as u64).contains(&length) {
+    let valid_input = match operation {
+        0 | 1 => (1..=MAX_NAME as u64).contains(&length),
+        2 | 3 => length == 0 && address == 0,
+        _ => false,
+    };
+    if !valid_input || reserved != 0 {
         return Ok(-22);
     }
     let domain = FILES
@@ -18,7 +23,7 @@ pub(super) fn change(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-13);
     };
     let mut name = vec![0; length as usize];
-    {
+    if !name.is_empty() {
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         if !space.accessible(address as usize, name.len(), false)?
             || !copy::read(address as usize, &mut name)
@@ -26,13 +31,15 @@ pub(super) fn change(args: [u64; 6]) -> Result<i64, Pending> {
             return Ok(-14);
         }
     }
-    Ok(match domain.suspend_blocker(operation == 1, &name) {
-        Ok(()) => 0,
-        Err(e) => match e.kind() {
-            ErrorKind::PermissionDenied => -13,
-            ErrorKind::InvalidInput => -22,
-            ErrorKind::WouldBlock => -11,
-            _ => -5,
+    Ok(
+        match domain.suspend_blocker(matches!(operation, 1 | 3), &name) {
+            Ok(()) => 0,
+            Err(e) => match e.kind() {
+                ErrorKind::PermissionDenied => -13,
+                ErrorKind::InvalidInput => -22,
+                ErrorKind::WouldBlock => -11,
+                _ => -5,
+            },
         },
-    })
+    )
 }

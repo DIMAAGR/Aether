@@ -1,13 +1,14 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../../.."
-[ "$#" -eq 1 ] || { echo "usage: $0 HEADER_DIRECTORY" >&2; exit 2; }
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo "usage: $0 HEADER_DIRECTORY" >&2; exit 2; }
 google=https://android.googlesource.com/platform
 vndk="$google/prebuilts/vndk/v30/+/68f677b4f959ebacdc4a4bc0d16d302b6c9de4d9/arm64/include/out/soong/.intermediates"
 tag=refs/tags/android-15.0.0_r1
 while read -r digest group path; do
     case "$digest" in ''|'#'*) continue ;; esac
     case "$group" in
+        power) source="$vndk/hardware/interfaces/power/1.0/android.hardware.power@1.0_genc++_headers/gen" ;;
         stats) source="$vndk/hardware/interfaces/power/stats/1.0/android.hardware.power.stats@1.0_genc++_headers/gen" ;;
         base) source="$vndk/system/libhidl/transport/base/1.0/android.hidl.base@1.0_genc++_headers/gen" ;;
         manager) source="$vndk/system/libhidl/transport/manager/1.0/android.hidl.manager@1.0_genc++_headers/gen" ;;
@@ -22,4 +23,4 @@ while read -r digest group path; do
         base64 -D -i "$file.b64" -o "$file"
     fi
     printf '%s  %s\n' "$digest" "$file" | shasum -a 256 -c
-done < tests/fixtures/system-server/power-stats-headers.lock
+done < "${2:-tests/fixtures/system-server/power-stats-headers.lock}"

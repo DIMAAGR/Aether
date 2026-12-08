@@ -38,6 +38,10 @@ int register_android_server_BatteryStatsService(JNIEnv* env);
 }
 #endif
 
+#ifdef AETHER_POWER_INIT
+bool register_power_init(JNIEnv*);
+#endif
+
 #ifdef AETHER_SUSPEND_BLOCKERS
 bool register_suspend_blockers(JNIEnv*);
 #endif
@@ -96,6 +100,9 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 #endif
 #ifdef AETHER_SUSPEND_BLOCKERS
     if (!register_suspend_blockers(env)) return JNI_ERR;
+#endif
+#ifdef AETHER_POWER_INIT
+    if (!register_power_init(env)) return JNI_ERR;
 #endif
     return JNI_VERSION_1_4;
 }

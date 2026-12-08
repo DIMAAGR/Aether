@@ -12,7 +12,9 @@ pub(super) struct SuspendBlockers {
 
 impl SuspendBlockers {
     pub(super) fn change(&mut self, acquire: bool, name: &[u8]) -> io::Result<()> {
-        if name.is_empty() || name.len() > MAX_NAME || name.contains(&0) {
+        // The authority reserves the empty key for its separate autosuspend
+        // lockout. Ordinary JNI names can never select it.
+        if name.len() > MAX_NAME || name.contains(&0) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         if acquire {
@@ -27,6 +29,9 @@ impl SuspendBlockers {
             }
             self.names.insert(name.to_vec());
         } else {
+            if name.is_empty() && !self.names.contains(name) {
+                return Ok(()); // enabling an already enabled idle policy is idempotent
+            }
             if !self.names.contains(name) {
                 return Err(io::ErrorKind::InvalidInput.into());
             }

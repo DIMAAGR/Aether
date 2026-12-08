@@ -63,6 +63,7 @@ def exercise(logs):
         observe(a.pid, 0)
         request(shell, True, b"shared", expected=2)
         request(owner, True, b"bad\0name", expected=5)
+        request(owner, True, b"", expected=5)
         observe(a.pid, 0)
         request(owner, True, b"shared")
         first = observe(a.pid, 1)
@@ -75,7 +76,20 @@ def exercise(logs):
         request(owner, False, b"shared")
         request(owner, False, b"shared", expected=5)
         assert observe(a.pid, 1) == first
+        # The autosuspend lockout is an independent, idempotent partial lease.
+        def autosuspend(peer, enable, status=0):
+            peer.sendall(bytes([18 if enable else 17, 0]))
+            if peer.recv(1) != bytes([status]):
+                raise RuntimeError("unexpected autosuspend result")
+        autosuspend(shell, False, 2)
+        autosuspend(owner, False)
+        autosuspend(owner, False)
         request(owner, False, b"second")
+        assert observe(a.pid, 1) == first
+        autosuspend(same_session, True)
+        assert observe(a.pid, 1) == first
+        autosuspend(owner, True)
+        autosuspend(owner, True)
         observe(a.pid, 0)
         request(same_session, True, b"shared")
         observe(a.pid, 1)

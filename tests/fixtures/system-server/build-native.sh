@@ -2,13 +2,13 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker|power-init|power-bootstrap]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
 aether_profile=$aether_mode
 aether_variant=$aether_profile
-if [ "$aether_variant" = suspend-blocker ]; then aether_profile=incremental; fi
+case "$aether_variant" in suspend-blocker|power-init|power-bootstrap) aether_profile=incremental ;; esac
 case "$aether_profile" in meminfo|memory-pressure|incremental) aether_mode=memtrack ;; esac
 aether_work=target/differential/aet-030/native-server
 aether_upstream=target/differential/framework-probe/upstream
@@ -219,11 +219,18 @@ SOURCES
         sed -n '/^static jlong android_server_SystemServer_startIncrementalService(/,/^}/p' \
             "$aether_source" > "$aether_work/incremental-start.inc"
         set -- "$@" -DAETHER_INCREMENTAL "$service"
-        if [ "$aether_variant" = suspend-blocker ]; then
+        if [ "$aether_variant" != incremental ]; then
             power_jni=com_android_server_power_PowerManagerService.cpp
             stage_pressure_source d7dd3775dc7d24cca91f971d7b78c55f4d1e8bcfe4dfcdb9c56ce2b1bd3f0625 frameworks/base "services/core/jni/$power_jni" "$power_jni"
             sed -n '/{"nativeAcquireSuspendBlocker"/{p;n;p;}; /{"nativeReleaseSuspendBlocker"/{p;n;p;}' \
                 "$aether_upstream/$power_jni" > "$aether_work/suspend-blocker-methods.inc"
+            if [ "$aether_variant" = power-init ] || [ "$aether_variant" = power-bootstrap ]; then
+                if [ "$aether_variant" = power-bootstrap ]; then set -- "$@" -DAETHER_POWER_BOOTSTRAP; fi
+                sh tests/fixtures/system-server/fetch-power-stats-headers.sh "$aether_work/power-hal-headers" tests/fixtures/system-server/power-init-headers.lock
+                hidl_power="$aether_platform_lib/android.hardware.power@1.0.so"
+                printf '%s  %s\n' aae017560fc7badd0458928ea240f4022bf613a52699471ee292b9483a18bb61 "$hidl_power" | shasum -a 256 -c
+                set -- "$@" -DAETHER_POWER_INIT -I"$aether_work/power-hal-headers" tests/fixtures/system-server/power_init.cpp "$hidl_power"
+            fi
             set -- "$@" -DAETHER_SUSPEND_BLOCKERS tests/fixtures/system-server/suspend_blocker.cpp
         fi
     fi
