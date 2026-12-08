@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Run the same inotify probes on the private Android reference and the Aether worker."""
 from pathlib import Path
+from contextlib import ExitStack
 import hashlib
 import os
 import runpy
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,7 +14,7 @@ HERE = ROOT / "tests/differential"
 PROBE = ROOT / "target/differential/aet-030/file-observer-probe"
 EXPECTED = "file-observer: open close_nowrite ignored ordered poll epoll cloexec nonblock"
 DIR_PROBE = PROBE.with_name("directory-observer")
-DIR_EXPECTED = "directory-observer: create modify move-pair close-renamed delete ignored names poll-queue"
+DIR_EXPECTED = "directory-observer: create modify move-pair close-renamed delete ignored names poll-queue threaded-cancel"
 
 
 def build(source, executable):
@@ -41,21 +43,39 @@ def main():
         output.check_returncode()
         assert EXPECTED in output.stdout.splitlines()
 
-        private = Path(tmp) / "private"
-        private.mkdir(mode=0o700)
         authority = runpy.run_path(str(HERE / "binder-policy.py"))["authority"]
-        for role in ("shell", "system_server"):
-            with authority() as (channel, _):
+        harness = runpy.run_path(str(HERE / "binder-domain.py"))
+        with ExitStack() as stack:
+            sessions = []
+            for name in ("first", "second"):
+                logs = Path(tmp) / name
+                logs.mkdir(mode=0o700)
+                private = logs / "private"
+                private.mkdir(mode=0o700)
+                if name == "first":
+                    with authority() as (channel, _):
+                        fd = channel.fileno()
+                        result = subprocess.run([driver, "linux-launch", "directory-observer",
+                                                 "shell", str(fd), private], pass_fds=(fd,),
+                                                cwd=ROOT, capture_output=True, text=True, timeout=20)
+                        assert result.returncode == 4 and "denied" in result.stderr.lower(), result.stderr
+                channel, _ = stack.enter_context(authority())
                 fd = channel.fileno()
-                command = [driver, "linux-launch", "directory-observer", role, str(fd), private]
-                result = subprocess.run(command, pass_fds=(fd,), cwd=ROOT, capture_output=True,
-                                        text=True, timeout=20)
-                print(result.stdout, end="")
-                if role == "shell":
-                    assert result.returncode == 4 and "denied" in result.stderr.lower(), result.stderr
-                elif result.returncode or DIR_EXPECTED not in result.stdout.splitlines():
-                    raise RuntimeError(result.stderr)
+                command = [driver, "linux-launch", "directory-observer", "system_server",
+                           str(fd), private, "gated"]
+                worker = stack.enter_context(harness["process"](command, [fd], logs, "observer"))
+                sessions.append((worker, logs, private))
+                harness["await_line"](worker, logs / "observer.stdout", "directory-observer: watch installed")
+            for worker, logs, private in sessions:
+                worker.stdin.write(b"G")
+                worker.stdin.flush()
+                status = worker.wait(timeout=15)
+                print((logs / "observer.stderr").read_text(), end="", file=sys.stderr)
+                output = (logs / "observer.stdout").read_text()
+                print(output, end="")
+                assert status == 0 and DIR_EXPECTED in output.splitlines(), (logs, status)
                 assert not list(private.iterdir())
+        print("directory-observer: independent queues in overlapping sessions")
     subprocess.run([HERE / "reference.sh", "check"], check=True)
     serial = subprocess.check_output([HERE / "reference.sh", "serial"], text=True).strip()
     sdk = os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or Path.home() / "Library/Android/sdk"

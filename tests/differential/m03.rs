@@ -1537,7 +1537,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "directory-observer" if args.len() == 3 => {
+        "directory-observer" if args.len() == 3 || (args.len() == 4 && args[3] == "gated") => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/directory-observer";
             const DIR: &str = "/data/system/probe-private";
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
@@ -1554,7 +1554,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             (
                 ENTRY,
                 artifacts.join("aet-030/directory-observer"),
-                &[ENTRY, DIR][..],
+                if args.len() == 4 {
+                    &[ENTRY, DIR, "gated"][..]
+                } else {
+                    &[ENTRY, DIR][..]
+                },
                 &[][..],
             )
         }

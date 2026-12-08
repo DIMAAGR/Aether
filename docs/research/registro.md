@@ -26,6 +26,8 @@ R01 e Q02 têm agora um ponto de reprodução no linker original. O primeiro con
 
 | R14 | SEC, SVC, HW, ENV | Uma ponte do host usa seus privilégios para executar uma operação que a sessão Android não tem direito de solicitar, ou mantém o recurso após revogação. | Confrontar identidade, permissão Android e autorização nativa. Testar negação em ambos os lados, isolamento entre sessões, cancelamento e encerramento. | Dependente da capacidade. [ADR 018](../decisions/decisoes.md#adr-018--host-native-first--native-capability-reuse) |
 
+Na AET-030, o primeiro suspend blocker do PowerManager expôs uma decisão de R14. Uma asserção PreventUserIdleSystemSleep pertence ao processo que a adquire e pode impedir o repouso ocioso do Mac inteiro. O alcance autorizado da capacidade de energia e a comprovação de liberação em morte do worker condicionam sua projeção. [Bootstrap](../../tasks/030-inicializacao-sessao.md#serviço-incremental-e-início-do-powermanager)
+
 ## Questões abertas
 
 | ID | Questão | Evidência que permite decidir |

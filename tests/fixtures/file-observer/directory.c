@@ -1,6 +1,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/epoll.h>
@@ -9,8 +11,38 @@
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s errno=%d\n", __LINE__, #x, errno); return 1; } } while (0)
 
+struct reader {
+    int fd;
+    atomic_int started;
+    ssize_t size;
+    struct inotify_event event;
+};
+
+static void *read_cancellation(void *argument) {
+    struct reader *reader = argument;
+    atomic_store(&reader->started, 1);
+    reader->size = read(reader->fd, &reader->event, sizeof(reader->event));
+    return NULL;
+}
+
+static int check_cancellation(const char *path) {
+    struct reader reader = { .fd = inotify_init1(IN_CLOEXEC) };
+    CHECK(reader.fd >= 0);
+    int wd = inotify_add_watch(reader.fd, path, IN_CREATE);
+    CHECK(wd > 0);
+    pthread_t thread;
+    CHECK(pthread_create(&thread, NULL, read_cancellation, &reader) == 0);
+    while (!atomic_load(&reader.started)) sched_yield();
+    CHECK(inotify_rm_watch(reader.fd, wd) == 0);
+    CHECK(pthread_join(thread, NULL) == 0);
+    CHECK(reader.size == sizeof(reader.event) && reader.event.wd == wd &&
+          reader.event.mask == IN_IGNORED && reader.event.len == 0);
+    CHECK(close(reader.fd) == 0);
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    CHECK(argc == 2);
+    CHECK(argc == 2 || (argc == 3 && strcmp(argv[2], "gated") == 0));
     char a[512], b[512];
     CHECK(snprintf(a, sizeof(a), "%s/a.xml", argv[1]) < (int)sizeof(a));
     CHECK(snprintf(b, sizeof(b), "%s/b.xml", argv[1]) < (int)sizeof(b));
@@ -21,6 +53,13 @@ int main(int argc, char **argv) {
     int ep = epoll_create1(EPOLL_CLOEXEC);
     struct epoll_event ready = {.events = EPOLLIN, .data.u64 = 49};
     CHECK(ep >= 0 && epoll_ctl(ep, EPOLL_CTL_ADD, fd, &ready) == 0);
+    if (argc == 3) {
+        puts("directory-observer: watch installed");
+        fflush(stdout);
+        char command;
+        CHECK(read(STDIN_FILENO, &command, 1) == 1 && command == 'G');
+        CHECK(epoll_wait(ep, &ready, 1, 0) == 0);
+    }
     int writer = open(a, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     CHECK(writer >= 0);
     CHECK(write(writer, "rules", 5) == 5);
@@ -43,6 +82,7 @@ int main(int argc, char **argv) {
     }
     CHECK(epoll_wait(ep, &ready, 1, 0) == 0);
     CHECK(close(fd) == 0 && close(ep) == 0);
-    puts("directory-observer: create modify move-pair close-renamed delete ignored names poll-queue");
+    CHECK(check_cancellation(argv[1]) == 0);
+    puts("directory-observer: create modify move-pair close-renamed delete ignored names poll-queue threaded-cancel");
     return 0;
 }

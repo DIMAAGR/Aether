@@ -18,6 +18,7 @@ Subcritérios de execução
 - [x] Registrar a ordem do recorte Binder headless e observar prontidão, falha de admissão e expiração do leitor em sessões próprias. [Supervisão](#supervisão-do-recorte-binder)
 - [x] Observar a revogação da prontidão e o recolhimento dos processos após a parada do SystemServer em FileObserver. [Controle](evidencias/030-binder-system-server.tsv)
 - [x] Comparar com Android a ordem, os nomes e o cookie de movimento nas operações de diretório privado. [Prova](#eventos-de-diretório-privado)
+- [x] Verificar filas isoladas com observadores simultâneos e entrega de IN_IGNORED entre threads. [Diferencial](#eventos-de-diretório-privado)
 - [x] Observar o recarregamento de XML por RuleObserver e FirewallHandler durante a execução do SystemServer. [Prova](#recarga-de-regras-em-execução)
 - [ ] Verificar decisões de permitir e bloquear no caminho que consulta PackageManagerInternal.
 - [x] Observar o retorno ao SystemServer após a consulta original de disponibilidade de IncFS. [Prova](#serviço-incremental-e-início-do-powermanager)
@@ -240,6 +241,8 @@ Na primeira execução que leu a regra, um participante fechou seu canal enquant
 No Aether o descritor do diretório limita as operações nativas a um componente por chamada. O domínio e os vetores de acesso do Android autorizam a concessão. O worker usa openat sem seguir links, renameatx_np e unlinkat, serializa as mudanças em seu namespace e enfileira o evento após a operação. As marcas acompanham os inodes e os movimentos compartilham um cookie. O perfil exige que todas as escritas na árvore privada passem pelo worker. Mudanças externas do host seguem fora do contrato. Diretórios concedidos permitem até 1.024 entradas e a escrita fica limitada a 1 MiB por arquivo.
 
 O mesmo ELF, compilado com NDK r28c para API 35, observou CREATE, MODIFY, MOVED_FROM, MOVED_TO, CLOSE_WRITE, DELETE e IGNORED na ordem esperada. O fechamento reportou o novo nome mesmo com o descritor aberto antes da renomeação. O teste também exigiu o despertar e a drenagem de epoll. A tentativa de conceder o diretório a shell falhou no Aether. No SystemServer, a construção de IntentFirewall terminou e o AMS chamou o JNI de cpuset. A execução de controle recolheu o worker e confirmou a revogação no leitor Bionic. [Fixture](../tests/fixtures/file-observer/directory.c) · [Manifesto](evidencias/030-binder-system-server.tsv)
+
+A extensão da fixture instalou duas marcas simultâneas no mesmo caminho convidado, em diretórios do host pertencentes a sessões diferentes. Enquanto a segunda aguardava, a primeira completou todas as operações e terminou. A segunda verificou que sua fila continuava vazia antes de iniciar suas próprias operações. Nos dois ambientes, a thread leitora recebeu IN_IGNORED, com o descritor de marca correto e sem nome, após a outra thread cancelar a marca. O join e o fechamento do descritor concluíram.
 
 ### Recarga de regras em execução
 
