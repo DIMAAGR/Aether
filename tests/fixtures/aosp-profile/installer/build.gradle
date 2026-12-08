@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application' version '8.8.2'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+}
+android {
+    namespace 'com.android.packageinstaller'
+    compileSdk 35
+    defaultConfig { applicationId 'com.android.packageinstaller'; minSdk 35; targetSdk 35; versionCode 35; versionName "15" }
+    sourceSets.main {
+        manifest.srcFile '../../installer-src/AndroidManifest.xml'
+        java.srcDirs = ['../../installer-src/src', '../flags', '../annotations']
+        res.srcDirs = ['../installer-res']
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+    buildTypes { release { minifyEnabled false } }
+}
+dependencies {
+    implementation "androidx.appcompat:appcompat:1.7.0-rc01"
+
+    implementation 'org.tukaani:xz:1.9'
+    implementation 'androidx.fragment:fragment:1.8.0-rc01'
+    implementation 'androidx.leanback:leanback:1.2.0-alpha03'
+    implementation 'androidx.lifecycle:lifecycle-livedata:2.9.0-alpha01'
+    implementation 'androidx.lifecycle:lifecycle-extensions:2.2.0'
+}

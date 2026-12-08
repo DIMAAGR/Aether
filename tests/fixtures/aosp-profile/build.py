@@ -2,6 +2,7 @@
 """Build the experimental Android 15 fixture from pinned source, outside either guest."""
 import argparse
 import base64
+import errno
 import hashlib
 import io
 import os
@@ -24,16 +25,19 @@ SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") 
            Path.home() / "Library/Android/sdk")
 TOOLS = SDK / "build-tools/35.0.0"
 TAG = "refs/tags/android-15.0.0_r1"
-AOSP = "https://android.googlesource.com/platform/"
 # Only these source modules and the upstream MAC generator enter this recipe.
 SOURCES = {
-    "framework-res-src.tar.gz": ("frameworks/base", "core/res", "d25bd183c5f3af2f1b2bf45f1c4854faaf03b697ca7bcd9e5b86e7792f4d6e77"),
-    "extshared-src.tar.gz": ("frameworks/base", "packages/ExtShared", "3d9a7fba51b878d9be8ac5b95a2831aeba98d28bcb37bab2b3ddcfbe57161461"),
-    "ap3a-flags.tar.gz": ("build/release", "aconfig/ap3a", "66be289fc6764f239859f3fda2f49267e537e7ba5a78abbc69a9b3924484c366"),
-    "root-flags.tar.gz": ("build/release", "aconfig/root", "3fd2ce4627869bd86f9cd6b18e3a038e10dc8ed4400bdd2e5f16f3f439f7b7b7"),
-    "mac-platform.xml": ("system/sepolicy", "private/mac_permissions.xml", "b098d3d780cccce917fc7193a3d24e9927e200bd789949b0a6269f72ce8cb37e"),
-    "insertkeys.py": ("system/sepolicy", "tools/insertkeys.py", "84d0de744ba66685d4f39b5991449eb72981fe6ec2c40b35353eb94c12326457"),
+    "framework-res-src.tar.gz": ("platform/frameworks/base", "core/res", "d25bd183c5f3af2f1b2bf45f1c4854faaf03b697ca7bcd9e5b86e7792f4d6e77"),
+    "extshared-src.tar.gz": ("platform/frameworks/base", "packages/ExtShared", "3d9a7fba51b878d9be8ac5b95a2831aeba98d28bcb37bab2b3ddcfbe57161461"),
+    "ap3a-flags.tar.gz": ("platform/build/release", "aconfig/ap3a", "66be289fc6764f239859f3fda2f49267e537e7ba5a78abbc69a9b3924484c366"),
+    "root-flags.tar.gz": ("platform/build/release", "aconfig/root", "3fd2ce4627869bd86f9cd6b18e3a038e10dc8ed4400bdd2e5f16f3f439f7b7b7"),
+    "privapp-platform.xml": ("platform/frameworks/base", "data/etc/privapp-permissions-platform.xml", "a1c5e0729f570d5ea234019446508133b96f167399081118b9db26eaec092955"),
+    "mac-platform.xml": ("platform/system/sepolicy", "private/mac_permissions.xml", "b098d3d780cccce917fc7193a3d24e9927e200bd789949b0a6269f72ce8cb37e"),
+    "insertkeys.py": ("platform/system/sepolicy", "tools/insertkeys.py", "84d0de744ba66685d4f39b5991449eb72981fe6ec2c40b35353eb94c12326457"),
 }
+INSTALLER_SOURCE = ("platform/frameworks/base", "packages/PackageInstaller",
+                    "bc4366f4c561e554ae9af0c50ddd2b95824e0f51036a6d35ef664868cb65a549")
+INSTALLER_UNSIGNED = "03fb196ace726a5f6e3ef18bf84157a6ec3a395d64fbc0578f999602f4f35702"
 TOOLS_LOCK = {
     TOOLS / "aapt2": "729a6a8deba828992c50cb448d4ef3947003ec5a0d1deead7534897c8fc3486f",
     TOOLS / "zipalign": "ea862f622391afb05568179f5dbe941a6ecbc19238e9819d14747296190e8a44",
@@ -63,9 +67,9 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def sources(cache, work):
+def sources(cache, work, inputs=SOURCES):
     cache.mkdir(parents=True, exist_ok=True)
-    for name, (repo, path, expected) in SOURCES.items():
+    for name, (repo, path, expected) in inputs.items():
         cached = cache / name
         archive = name.endswith(".tar.gz")
         if cached.exists():
@@ -74,7 +78,7 @@ def sources(cache, work):
             route = f"+archive/{TAG}/{path}.tar.gz" if archive else f"+/{TAG}/{path}?format=TEXT"
             data = output("curl", "--fail", "--silent", "--show-error", "--location",
                           "--proto", "=https", "--proto-redir", "=https", "--max-time", "120",
-                          AOSP + repo + "/" + route)
+                          "https://android.googlesource.com/" + repo + "/" + route)
             if not archive:
                 data = base64.b64decode(data.strip(), validate=True)
         if archive:
@@ -221,21 +225,36 @@ def extshared(work, platform):
     return apk
 
 
-def build(cache):
+def build(cache, installer):
     auth = check_authority()
     for tool, digest in TOOLS_LOCK.items():
         require(sha(tool.read_bytes()) == digest, f"toolchain digest mismatch: {tool.name}")
     BUILDS.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILDS) as tmp:
         work = Path(tmp)
+        if installer:
+            # Copy once and authenticate the very bytes that will be signed. The
+            # signer accepts only the reviewed fixture built from the upstream source.
+            binary = work / "PackageInstaller.apk"
+            shutil.copyfile(installer, binary)
+            require(sha(binary.read_bytes()) == INSTALLER_UNSIGNED, "unapproved installer artifact")
         sources(cache, work)
         product = work / "product"
         signer = mac_policy(auth, work, product)
         platform = framework(work)
         shared = extshared(work, platform)
-        for package, unsigned, rel, source in (
-                ("android", platform, "system/framework/framework-res.apk", "framework-res-src"),
-                ("android.ext.shared", shared, "system/app/ExtShared/ExtShared.apk", "extshared-src")):
+        modules = [
+            ("android", platform, "system/framework/framework-res.apk", "framework-res-src"),
+            ("android.ext.shared", shared, "system/app/ExtShared/ExtShared.apk", "extshared-src"),
+        ]
+        if installer:
+            sources(cache, work, {"installer-source.tar.gz": INSTALLER_SOURCE})
+            modules.append(("com.android.packageinstaller", binary,
+                            "system/priv-app/PackageInstaller/PackageInstaller.apk", "installer-source"))
+            allowlist = product / "system/etc/permissions/privapp-permissions-platform.xml"
+            allowlist.parent.mkdir(parents=True)
+            shutil.copyfile(work / "privapp-platform.xml", allowlist)
+        for package, unsigned, rel, source in modules:
             require(output(TOOLS / "aapt2", "dump", "packagename", unsigned).decode().strip() == package,
                     f"unexpected manifest for {package}")
             dest = product / rel
@@ -259,12 +278,14 @@ def build(cache):
         for file in sorted(p for p in product.rglob("*") if p.is_file()):
             h.update(str(file.relative_to(product)).encode() + b"\0" + hashlib.sha256(file.read_bytes()).digest())
         final = BUILDS / h.hexdigest()
-        if final.exists():
+        try:
+            product.rename(final)
+        except OSError as error:
+            if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                raise
             expected = {p.relative_to(product): p.read_bytes() for p in product.rglob("*") if p.is_file()}
             actual = {p.relative_to(final): p.read_bytes() for p in final.rglob("*") if p.is_file()}
             require(actual == expected, "previously published fixture changed")
-        else:
-            product.rename(final)
         print(f"platform_cert_sha256={signer}\nprofile={final.relative_to(ROOT)}")
 
 
@@ -274,12 +295,13 @@ def main():
     commands.add_parser("init-authority")
     build_cmd = commands.add_parser("build")
     build_cmd.add_argument("--cache", type=Path, default=BUILDS / "sources")
+    build_cmd.add_argument("--installer", type=Path, help="exact reviewed unsigned upstream fixture")
     opts = parser.parse_args()
     os.umask(0o077)
     if opts.command == "init-authority":
         init_authority()
     else:
-        build(opts.cache.resolve())
+        build(opts.cache.resolve(), opts.installer)
 
 
 if __name__ == "__main__":

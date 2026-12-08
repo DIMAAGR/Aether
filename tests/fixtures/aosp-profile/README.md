@@ -21,3 +21,17 @@ python3 tests/differential/aosp-profile.py "$produto" "$framework_google" --andr
 ```
 
 A sonda executa o verificador de assinatura completa e SigningDetails da referência em arquivos temporários de shell. A imagem e os pacotes instalados do oráculo ficam preservados. A opção sem `--android` executa a parte local da prova. A decisão de autoridade e os requisitos de admissão no bootstrap constam na [ADR 025](../../../docs/decisions/decisoes.md#adr-025--autoridade-experimental-das-fixtures-aosp).
+
+## Instalador privilegiado do perfil
+
+A receita seletiva usa Gradle 8.14.1, o JDK 21 do Android Studio, o system SDK da revisão r1 e o aconfig de produção da mesma revisão. O catálogo Gradle contém os SHA-256 do grafo observado para AGP, Kotlin, AndroidX, XZ e dependências transitivas. O SDK público instalado fica intacto. Os repositórios Maven e Gitiles são necessários no primeiro build. Os builds seguintes podem reutilizar os dois caches locais.
+
+```sh
+python3 tests/fixtures/aosp-profile/installer.py --gradle "$gradle_8_14_1" --jdk "$jdk_21"
+python3 tests/fixtures/aosp-profile/build.py build --installer \
+  target/m05-aosp-profile/03fb196ace726a5f6e3ef18bf84157a6ec3a395d64fbc0578f999602f4f35702.apk
+```
+
+A aplicação inclui o fonte Java/Kotlin de PackageInstaller, flags de produção, recursos do produto default e filtros originais de Activity. A etapa `packageRelease` gera um APK sem assinatura. O compositor aceita somente o SHA-256 desse build, copia a allowlist original para a partição system e assina a cópia na posição priv-app. A prova do AVD analisa o arquivo como arquivo temporário e testa os dois intents com os filtros do próprio parser Android.
+
+A mesclagem AndroidX acrescenta um provedor privado de inicialização e a permissão de assinatura do receptor dinâmico do próprio pacote. O provedor tem `exported=false`. A auditoria lint de distribuição do frontend Gradle reportou recursos de televisão sem valor default e traduções extras. O build da fixture reproduz os bytes de empacotamento. A validação da interface do instalador e a distribuição do aplicativo continuam fora da capacidade demonstrada.

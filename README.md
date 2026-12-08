@@ -620,7 +620,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 
 The Android PackageManager scanned the ART APEX and the reference platform APK with its original certificate collector and native ABI inspection. Startup reached the requirement for one privileged installer. [Package scan evidence](tasks/030-inicializacao-sessao.md#varredura-do-pacote-da-plataforma)
 
-The experimental AOSP fixture builds the platform resources and ExtShared from source. The Android reference verified their shared signing identity, rejected a modified DEX and denied signature capability across the Google and fixture authorities. The hosted PackageManager still requires its privileged role holders. [Fixture recipe and test](tests/fixtures/aosp-profile/README.md)
+The experimental AOSP fixture builds the platform resources and ExtShared from source. The Android reference verified their shared signing identity, rejected a modified DEX and denied signature capability across the Google and fixture authorities. The upstream installer also builds locally. The reference parser matched its install and uninstall intents. The hosted PackageManager still requires the remaining privileged role holders. [Fixture recipe and test](tests/fixtures/aosp-profile/README.md)
 
 The hosted upstream UserManager committed its two binary XML files and their reserve copies through the Android verity ioctl. A fresh worker reopened the same environment and read the catalog after supervised termination. The host-side integrity store detects modified data and stale manifests. Its measurements matched the Android reference library for eight inputs from zero bytes to 1 MiB. [AET-030 integrity evidence](tasks/030-inicializacao-sessao.md#integridade-persistente)
 

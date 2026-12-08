@@ -73,7 +73,15 @@ def compare(product, oracle, work):
     damage_dex(shared, bad)
     status = subprocess.run([*BUILD["APKSIGNER"], "verify", "--min-sdk-version", "35", bad])
     require(status.returncode == 1, "damaged APK must fail cryptographic verification")
-    return platform, shared, bad
+    files = [platform, shared, bad]
+    installer = product / "system/priv-app/PackageInstaller/PackageInstaller.apk"
+    if installer.exists():
+        require(certificate(installer) == cert, "wrong installer signer")
+        allowlist = product / "system/etc/permissions/privapp-permissions-platform.xml"
+        expected = BUILD["SOURCES"]["privapp-platform.xml"][2]
+        require(hashlib.sha256(allowlist.read_bytes()).hexdigest() == expected, "modified privapp allowlist")
+        files.append(installer)
+    return files
 
 
 def android(files, work):
@@ -81,7 +89,7 @@ def android(files, work):
     serial = output(REFERENCE, "serial").decode().strip()
     require(bool(serial), "missing reference AVD")
     adb = [SDK / "platform-tools/adb", "-s", serial]
-    run("javac", "--release", "11", "-d", work, FIXTURE / "ProfileSignatures.java")
+    run("javac", "--release", "11", "-cp", SDK / "platforms/android-35/android.jar", "-d", work, FIXTURE / "ProfileSignatures.java")
     probe = work / "probe.jar"
     run("java", "-cp", BUILD["D8"], "com.android.tools.r8.D8", "--min-api", "35",
         "--lib", SDK / "platforms/android-35/android.jar", "--output", probe, work / "ProfileSignatures.class")
