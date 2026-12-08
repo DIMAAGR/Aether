@@ -1,0 +1,410 @@
+use super::digest::{Hash, measure};
+use crate::platforms::{memory, private_files as native, process};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{self, Read, Write},
+    os::{fd::AsFd, unix::fs::MetadataExt},
+};
+
+const MAX_BYTES: usize = 1024 * 1024;
+const MAX_ENTRIES: usize = 128;
+const MAX_NAME: usize = 1024;
+const MAGIC: &[u8; 8] = b"AETVRT01";
+const HEAD: &[u8] = b"head";
+type Entries = BTreeMap<Vec<u8>, Record>;
+
+#[derive(Clone)]
+struct Record {
+    measurement: Hash,
+    inode: u64,
+    mode: u32,
+}
+
+fn invalid() -> io::Error {
+    io::ErrorKind::InvalidData.into()
+}
+
+fn valid_name(name: &[u8]) -> bool {
+    name.len() <= MAX_NAME
+        && name.first() == Some(&b'/')
+        && name[1..]
+            .split(|&b| b == b'/')
+            .all(|p| !matches!(p, b"" | b"." | b"..") && !p.contains(&0))
+}
+
+fn hex(bytes: &[u8]) -> Vec<u8> {
+    const HEX: &[u8] = b"0123456789abcdef";
+    bytes
+        .iter()
+        .flat_map(|b| [HEX[(b >> 4) as usize], HEX[(b & 15) as usize]])
+        .collect()
+}
+
+fn read_object(dir: &File, name: &[u8], limit: usize) -> io::Result<(Vec<u8>, u64)> {
+    let file = native::open(dir, name, true, false, false)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.mode() & 0o7777 != 0o600
+        || metadata.nlink() != 1
+        || metadata.uid() != dir.metadata()?.uid()
+        || metadata.len() > limit as u64
+    {
+        return Err(invalid());
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(invalid());
+    }
+    Ok((bytes, metadata.ino()))
+}
+
+// Install fully written bytes by rename relative to a private, pinned directory.
+// A crash before rename leaves an unreferenced staging name.
+fn publish(dir: &File, name: &[u8], bytes: &[u8], replace: bool) -> io::Result<u64> {
+    let mut nonce = [0; 16];
+    process::entropy(&mut nonce)?;
+    let stage = [b"stage-".as_slice(), &hex(&nonce)].concat();
+    let mut file = native::open(dir, &stage, false, true, true)?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        let ino = file.metadata()?.ino();
+        native::rename(dir, &stage, dir, name, replace)?;
+        dir.sync_all()?;
+        Ok(ino)
+    })();
+    if result.is_err() {
+        let _ = native::remove(dir, &stage);
+    }
+    result
+}
+
+fn object_name(prefix: &[u8], hash: &Hash) -> Vec<u8> {
+    [prefix, &hex(hash)].concat()
+}
+
+fn encode(identity: &[u8; 16], generation: u64, entries: &Entries) -> Vec<u8> {
+    let mut bytes = MAGIC.to_vec();
+    bytes.extend(identity);
+    bytes.extend(generation.to_le_bytes());
+    for (name, record) in entries {
+        bytes.extend((name.len() as u16).to_le_bytes());
+        bytes.extend(name);
+        bytes.extend(record.measurement);
+        bytes.extend(record.inode.to_le_bytes());
+        bytes.extend(record.mode.to_le_bytes());
+    }
+    bytes
+}
+
+fn field<'a>(input: &mut &'a [u8], size: usize) -> io::Result<&'a [u8]> {
+    let (bytes, rest) = input.split_at_checked(size).ok_or_else(invalid)?;
+    *input = rest;
+    Ok(bytes)
+}
+
+fn fixed<const N: usize>(input: &mut &[u8]) -> io::Result<[u8; N]> {
+    field(input, N)?.try_into().map_err(|_| invalid())
+}
+
+fn decode(mut input: &[u8], identity: &[u8; 16], generation: u64) -> io::Result<Entries> {
+    if field(&mut input, 8)? != MAGIC
+        || field(&mut input, 16)? != identity
+        || u64::from_le_bytes(fixed(&mut input)?) != generation
+    {
+        return Err(invalid());
+    }
+    let mut entries = Entries::new();
+    while !input.is_empty() {
+        let len = u16::from_le_bytes(fixed(&mut input)?) as usize;
+        let name = field(&mut input, len)?;
+        let record = Record {
+            measurement: fixed(&mut input)?,
+            inode: u64::from_le_bytes(fixed(&mut input)?),
+            mode: u32::from_le_bytes(fixed(&mut input)?),
+        };
+        if !valid_name(name)
+            || record.mode & !0o777 != 0
+            || entries.len() >= MAX_ENTRIES
+            || entries.insert(name.to_vec(), record).is_some()
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(entries)
+}
+
+/// Environment-scoped authority. Both directories must be exclusively owned by the
+/// compositor and omitted from every guest export. The caller retains the returned
+/// identity outside guest storage for subsequent sessions.
+pub struct IntegrityEnvironment {
+    anchor: File,
+    objects: File,
+    identity: [u8; 16],
+    generation: u64,
+    entries: Entries,
+    usable: bool,
+}
+
+impl IntegrityEnvironment {
+    fn acquire(anchor: File, objects: File, identity: [u8; 16]) -> io::Result<Self> {
+        let a = anchor.metadata()?;
+        let o = objects.metadata()?;
+        // SAFETY: geteuid has no arguments or ownership requirements.
+        let uid = unsafe { libc::geteuid() };
+        if [&a, &o]
+            .iter()
+            .any(|m| !m.is_dir() || m.uid() != uid || m.mode() & 0o7777 != 0o700)
+            || (a.dev(), a.ino()) == (o.dev(), o.ino())
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        memory::file::lock_exclusive(anchor.as_fd())?;
+        memory::file::lock_exclusive(objects.as_fd())?;
+        Ok(Self {
+            anchor,
+            objects,
+            identity,
+            generation: 0,
+            entries: Entries::new(),
+            usable: true,
+        })
+    }
+
+    /// Explicit creation cannot overwrite the head of an existing environment.
+    pub fn create(anchor: File, objects: File) -> io::Result<Self> {
+        let mut identity = [0; 16];
+        process::entropy(&mut identity)?;
+        let mut store = Self::acquire(anchor, objects, identity)?;
+        match native::open(&store.anchor, HEAD, true, false, false) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+            Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+        }
+        store.commit(Entries::new())?;
+        Ok(store)
+    }
+
+    pub fn identity(&self) -> [u8; 16] {
+        self.identity
+    }
+
+    /// Admit the environment only after checking all reachable records.
+    pub fn open(anchor: File, objects: File, identity: [u8; 16]) -> io::Result<Self> {
+        let mut store = Self::acquire(anchor, objects, identity)?;
+        let (head, _) = read_object(&store.anchor, HEAD, 80)?;
+        let mut head = head.as_slice();
+        let meta = store.objects.metadata()?;
+        if field(&mut head, 8)? != MAGIC
+            || field(&mut head, 16)? != identity
+            || u64::from_le_bytes(fixed(&mut head)?) != meta.dev()
+            || u64::from_le_bytes(fixed(&mut head)?) != meta.ino()
+        {
+            return Err(invalid());
+        }
+        store.generation = u64::from_le_bytes(fixed(&mut head)?);
+        let hash: Hash = fixed(&mut head)?;
+        if !head.is_empty() || store.generation == 0 {
+            return Err(invalid());
+        }
+        let (manifest, _) = read_object(
+            &store.objects,
+            &object_name(b"m-", &hash),
+            32 + MAX_ENTRIES * (46 + MAX_NAME),
+        )?;
+        if Hash::from(Sha256::digest(&manifest)) != hash {
+            return Err(invalid());
+        }
+        store.entries = decode(&manifest, &identity, store.generation)?;
+        for record in store.entries.values() {
+            store.verified(record)?;
+        }
+        Ok(store)
+    }
+
+    fn commit(&mut self, entries: Entries) -> io::Result<()> {
+        self.check()?;
+        let generation = self.generation.checked_add(1).ok_or_else(invalid)?;
+        let bytes = encode(&self.identity, generation, &entries);
+        let hash = Sha256::digest(&bytes).into();
+        self.install_object(&object_name(b"m-", &hash), &bytes)?;
+        let mut head = MAGIC.to_vec();
+        head.extend(self.identity);
+        let object_meta = self.objects.metadata()?;
+        head.extend(object_meta.dev().to_le_bytes());
+        head.extend(object_meta.ino().to_le_bytes());
+        head.extend(generation.to_le_bytes());
+        head.extend(hash);
+        // An error after rename can leave either complete generation on disk.
+        // The owner must reopen it before performing any further operation.
+        self.usable = false;
+        publish(&self.anchor, HEAD, &head, self.generation != 0)?;
+        self.entries = entries;
+        self.generation = generation;
+        self.usable = true;
+        Ok(())
+    }
+
+    fn install_object(&self, name: &[u8], data: &[u8]) -> io::Result<u64> {
+        match publish(&self.objects, name, data, false) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                let (existing, ino) = read_object(&self.objects, name, data.len())?;
+                if existing != data {
+                    return Err(invalid());
+                }
+                self.objects.sync_all()?;
+                Ok(ino)
+            }
+            other => other,
+        }
+    }
+
+    fn check(&self) -> io::Result<()> {
+        if self.usable { Ok(()) } else { Err(invalid()) }
+    }
+
+    fn verified(&self, record: &Record) -> io::Result<Vec<u8>> {
+        self.check()?;
+        let (data, inode) = read_object(
+            &self.objects,
+            &object_name(b"b-", &record.measurement),
+            MAX_BYTES,
+        )?;
+        if inode != record.inode || measure(&data) != record.measurement {
+            return Err(invalid());
+        }
+        Ok(data)
+    }
+
+    /// Host-only replacement after the caller has checked write/namespace authority.
+    pub fn replace(&mut self, name: &[u8], data: &[u8], mode: u32) -> io::Result<[u8; 32]> {
+        self.check()?;
+        if !valid_name(name)
+            || data.len() > MAX_BYTES
+            || mode & !0o777 != 0
+            || (self.entries.len() >= MAX_ENTRIES && !self.entries.contains_key(name))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let measurement = measure(data);
+        let inode = self.install_object(&object_name(b"b-", &measurement), data)?;
+        let mut entries = self.entries.clone();
+        entries.insert(
+            name.to_vec(),
+            Record {
+                measurement,
+                inode,
+                mode,
+            },
+        );
+        self.commit(entries)?;
+        Ok(measurement)
+    }
+
+    /// Returns only bytes that were verified in the same buffer.
+    pub fn read(&self, name: &[u8]) -> io::Result<Vec<u8>> {
+        let record = self.entries.get(name).ok_or(io::ErrorKind::NotFound)?;
+        self.verified(record)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::DirBuilderExt, path::PathBuf};
+
+    struct Fixture(PathBuf);
+    impl Fixture {
+        fn new() -> Self {
+            let mut random = [0; 16];
+            process::entropy(&mut random).unwrap();
+            let root = std::env::temp_dir().join(String::from_utf8(hex(&random)).unwrap());
+            for dir in [&root, &root.join("anchor"), &root.join("objects")] {
+                fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
+            }
+            Self(root)
+        }
+        fn dir(&self, name: &str) -> File {
+            File::open(self.0.join(name)).unwrap()
+        }
+        fn create(&self) -> io::Result<IntegrityEnvironment> {
+            IntegrityEnvironment::create(self.dir("anchor"), self.dir("objects"))
+        }
+        fn open(&self, id: [u8; 16]) -> io::Result<IntegrityEnvironment> {
+            IntegrityEnvironment::open(self.dir("anchor"), self.dir("objects"), id)
+        }
+        fn object(&self, name: Vec<u8>) -> PathBuf {
+            self.0
+                .join("objects")
+                .join(String::from_utf8(name).unwrap())
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_corruption_substitution_and_metadata_rollback() {
+        let fixture = Fixture::new();
+        let mut authority = fixture.create().unwrap();
+        let id = authority.identity();
+        let path = b"/system/private/entry";
+        let old = authority.replace(path, b"first", 0o700).unwrap();
+        let old_manifest = encode(&id, authority.generation, &authority.entries);
+        let new = authority.replace(path, b"other", 0o600).unwrap();
+        let object = fixture.object(object_name(b"b-", &new));
+        let manifest = fixture.object(object_name(
+            b"m-",
+            &Sha256::digest(encode(&id, authority.generation, &authority.entries)).into(),
+        ));
+        let new_manifest = fs::read(&manifest).unwrap();
+        assert_ne!(old, new);
+        fs::write(&object, b"first").unwrap();
+        assert!(authority.read(path).is_err());
+        drop(authority);
+        assert!(fixture.open(id).is_err());
+        fs::write(&object, b"other").unwrap();
+        assert_eq!(fixture.open(id).unwrap().read(path).unwrap(), b"other");
+        fs::write(&manifest, old_manifest).unwrap();
+        assert!(fixture.open(id).is_err());
+        fs::write(&manifest, new_manifest).unwrap();
+        // A new inode with identical content and permissions is a different object.
+        let other = fixture.object(b"replacement".to_vec());
+        fs::copy(&object, &other).unwrap();
+        fs::rename(other, &object).unwrap();
+        assert!(fixture.open(id).is_err());
+    }
+
+    #[test]
+    fn requires_environment_identity_exclusion_and_explicit_creation() {
+        let one = Fixture::new();
+        let two = Fixture::new();
+        let mut a = one.create().unwrap();
+        let mut b = two.create().unwrap();
+        let id = a.identity();
+        let other = b.identity();
+        assert_ne!(id, other);
+        assert!(one.open(id).is_err());
+        assert!(a.replace(b"/a/../b", b"bad", 0o700).is_err());
+        assert!(a.replace(b"/a", b"bad", 0o4777).is_err());
+        a.replace(b"/entry", b"session A", 0o771).unwrap();
+        b.replace(b"/entry", b"session B", 0o771).unwrap();
+        drop(a);
+        assert!(one.create().is_err());
+        assert!(one.open(other).is_err());
+        assert_eq!(b.read(b"/entry").unwrap(), b"session B");
+        drop(b);
+        assert!(IntegrityEnvironment::open(one.dir("anchor"), two.dir("objects"), id).is_err());
+        // Unpublished objects and staging names from an interrupted transaction
+        // cannot change the snapshot selected on reopen.
+        fs::write(one.object(b"stage-interrupted".to_vec()), b"truncated").unwrap();
+        assert_eq!(one.open(id).unwrap().read(b"/entry").unwrap(), b"session A");
+        fs::remove_file(one.0.join("anchor/head")).unwrap();
+        assert!(one.open(id).is_err());
+    }
+}

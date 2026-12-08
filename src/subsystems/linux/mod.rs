@@ -28,6 +28,7 @@ mod streams;
 mod suspend_blocker;
 mod threads;
 mod timerfd;
+pub mod verity;
 use descriptors::Descriptors;
 pub use dispatch::syscall;
 pub use threads::run as run_thread;
