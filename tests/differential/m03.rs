@@ -417,6 +417,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("display-color") => Some((
+                "libandroid_servers-display-color.so",
+                "01fe5f9668c53a1ba91a34cae7a7a6bc446ceb6827b594e15f98f72da6bca1e6",
+                0x18000..0x1c000,
+            )),
             Ok("private-display") => Some((
                 "libandroid_servers-private-display.so",
                 "040b5abf9c784d8bd4c47bddaeadb3d6ba60290cb16831841dd20a92696a07fe",
@@ -469,6 +474,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             "libandroid_servers-power-init.so"
                 | "libandroid_servers-power-bootstrap.so"
                 | "libandroid_servers-private-display.so"
+                | "libandroid_servers-display-color.so"
         )
     });
     let server_incremental = server_power_init

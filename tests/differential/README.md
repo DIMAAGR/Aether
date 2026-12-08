@@ -466,3 +466,5 @@ A receita posterior usa `power-init` com `--expect-auto-suspend-jni-timeout` par
 ### Display privado por sessão
 
 Rode `python3 tests/differential/private-display.py --logs DIRETORIO_NOVO` para testar a concessão lógica, os limites entre participantes e a revogação. Compile o observador de energia com `sh tests/fixtures/system-server/build-power-query.sh` e o JNI `private-display` com a receita do SystemServer. O controle `--expect-color-space-jni-timeout` observa a geometria no construtor do DisplayManager e exige a revogação da prontidão e da asserção nativa. O observador em outro processo consulta o nome `power` antes e depois da morte do SystemServer. A consulta de registro e a capacidade de receber chamadas são provas distintas.
+
+O perfil `display-color` usa a mesma receita de compilação e o controle `--expect-display-events-jni-timeout`. O teste exige StartDisplayManager, a fase WaitForDisplay e o primeiro JNI ausente no receptor de eventos. Dois pares de processos shell conferem publicação e retirada de `power` e `display`.

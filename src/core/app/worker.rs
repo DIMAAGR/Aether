@@ -208,7 +208,8 @@ unsafe fn probe_impl(
             | "c9357880de91ce3da570aac829e4e91962e73d8a6d2818ce058f0b081a01c9b5" // Binder UAPI bootstrap
             | "45bd0b3ae3932cf6c8427cb07cb4afc33606278c39bfb3c9497d47e56a0a3fe1" // Binder provider
             | "9151e94fa0c5f4f38b9e72b867909102c8d94778de966e8738f360ad1f619d0d" // APEX inventory provider
-            | "9e2362c7abc935d8a8c4690e8ad7d1a6eebcd6c8557441b7cdbabcac07e89348" // Power publication observer
+            | "9e2362c7abc935d8a8c4690e8ad7d1a6eebcd6c8557441b7cdbabcac07e89348" // Original power publication observer
+            | "c0bdcfb6b2f5197693ed9844249c31ffa5fc358201ff0a06f976fd8ee9195d44" // Power and display observer
             | "9729138ce4e3bdcbcf6a8954d285179dd1b34378ddd9da8edd4795a36dd9ad9a" // APEX inventory query
             | "345823c54d6817cccdfe88b446c0c7572d26458438ea878c2c5a0c172e4ac2e3" // Framework bootstrap
             | SYSTEM_SERVER_LAUNCHER

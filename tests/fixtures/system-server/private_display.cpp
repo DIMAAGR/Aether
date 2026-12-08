@@ -51,6 +51,14 @@ jintArray compositionDataspaces(JNIEnv* env, jclass) {
     return env->NewIntArray(0);
 }
 
+#ifdef AETHER_COLOR_SPACE
+jboolean bootModeSupport(JNIEnv* env, jclass) {
+    Descriptor current;
+    display(env, &current);
+    return JNI_FALSE; // session configuration cannot select a persistent boot mode
+}
+#endif
+
 jobject overlaySupport(JNIEnv* env, jclass) {
     Descriptor current;
     display(env, &current);
@@ -64,6 +72,9 @@ bool register_private_display(JNIEnv* env) {
         {"nativeCreate", "(Landroid/view/SurfaceSession;Ljava/lang/String;IIIIJLandroid/os/Parcel;)J",
          reinterpret_cast<void*>(nativeCreate)},
         {"nativeGetCompositionDataspaces", "()[I", reinterpret_cast<void*>(compositionDataspaces)},
+#ifdef AETHER_COLOR_SPACE
+        {"nativeGetBootDisplayModeSupport", "()Z", reinterpret_cast<void*>(bootModeSupport)},
+#endif
         {"nativeGetOverlaySupport", "()Landroid/hardware/OverlayProperties;", reinterpret_cast<void*>(overlaySupport)},
     };
     return jniRegisterNativeMethods(env, "android/view/SurfaceControl", methods,
