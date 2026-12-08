@@ -395,7 +395,9 @@ python3 tests/differential/binder-domain.py --apex-service "$AETHER_PROPERTY_ARE
 
 O resultado esperado inclui a consulta autorizada pelo cliente `system_server`, a descoberta negada a `shell`, a remoção após a morte do fornecedor e a revogação de prontidão observada por Bionic.
 
-Acrescente `--apex-archive "$AETHER_ART_0004_APEX"` ao comando de `--system-server-bootstrap` para compor o mesmo fornecedor na sessão do SystemServer. Nesse perfil, a consulta AIDL, o XML e o arquivo exposto ao convidado descrevem o ART 0004. O controle `--expect-feature-flags-timeout` verifica esse avanço e o nonce Bionic antes de recolher o perfil que ainda não carrega `framework-configinfrastructure.jar`.
+Acrescente `--apex-archive "$AETHER_ART_0004_APEX"` ao comando de `--system-server-bootstrap` para compor o mesmo fornecedor na sessão do SystemServer. Nesse perfil, a consulta AIDL, o XML e o arquivo exposto ao convidado descrevem o ART 0004. O controle histórico `--expect-feature-flags-timeout`, da revisão `133c857`, registrou a falha anterior à inclusão de `framework-configinfrastructure.jar`.
+
+O coletor de assets de Activity inclui o JAR de configuração da referência. O perfil diagnóstico provisiona `/data/system` privado antes do bootstrap, como faz o Android init. A projeção atual é somente leitura. Operações com armazenamento mutável continuam em aberto.
 
 ### Mediação de perfis de thread
 

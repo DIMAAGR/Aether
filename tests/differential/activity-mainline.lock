@@ -1,4 +1,5 @@
 d73b49bd7b726ccdfd269e5aedc9be8d2aeb4e1a06867dd364532f585d1135a8 /apex/com.android.btservices/javalib/framework-bluetooth.jar
+8cba4e843dd29236a17d31ad95fb5d59569a603a4b2ee16df6616eb0c6788972 /apex/com.android.configinfrastructure/javalib/framework-configinfrastructure.jar
 7edb83533db2ba1960f9bf12c2f46692cdc4f817e5c5173ee738756386761dbd /apex/com.android.media/javalib/updatable-media.jar
 ca3a59437289234884503e2ad90f4ebb0b4d662cb74db66c7fcae738b73d2485 /apex/com.android.nfcservices/javalib/framework-nfc.jar
 7de0a2048466e68c2ab50551fc1a93c5c195dce2a09e3b6fd2e3c8a633268f55 /apex/com.android.os.statsd/javalib/framework-statsd.jar

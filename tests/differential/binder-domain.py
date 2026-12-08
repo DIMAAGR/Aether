@@ -517,11 +517,6 @@ BOOTSTRAP_TIMEOUTS = {
         "ApexManagerTiming: getActiveApexInfos_noCache",
         "ServiceManagerCppClient: Waited one second for apexservice ",
     ),
-    "feature-flags": (
-        "ApexManagerTiming: getActiveApexInfos_noCache took to complete",
-        "SystemServerTiming: StartFeatureFlagsService",
-        "NoClassDefFoundError: Failed resolution of: Landroid/provider/DeviceConfig$OnPropertiesChangedListener;",
-    ),
 }
 
 
@@ -584,6 +579,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         mutable = ["system_prop", "debug_prop", "dalvik_runtime_prop", "timezone_prop", cache_context]
         system_area.write_bytes(empty_area)
         cache_area.write_bytes(empty_area)
+        if apex_archive:
+            # Android init creates /data/system before SystemServer starts.
+            (snapshot / "data/system").mkdir(mode=0o700)
+            with (snapshot / "manifest.txt").open("a") as manifest:
+                manifest.write("dir /data/system 1000 1000\n")
         if property_store:
             property_store = property_store.resolve()
             property_store.mkdir(mode=0o700, exist_ok=True)
@@ -779,7 +779,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if key == "start_count":
                             assert value == b"1", value
                         print(f"Bionic SystemServer published {name.decode()}={value.decode()}")
-                    if expected_timeout == "feature-flags":
+                    if apex_archive:
                         nonce = property_value(cache_area.read_bytes(), b"cache_key.is_compat_change_enabled")
                         assert nonce.removeprefix(b"-").isdigit(), nonce
                         print(f"Bionic SystemServer published cache invalidation nonce={nonce.decode()}")
@@ -852,8 +852,6 @@ def main():
                           action="store_const", const="ui-thread")
     timeouts.add_argument("--expect-apex-service-timeout", dest="expected_timeout",
                           action="store_const", const="apex-service")
-    timeouts.add_argument("--expect-feature-flags-timeout", dest="expected_timeout",
-                          action="store_const", const="feature-flags")
     parser.add_argument("--system-server-no-trace", action="store_true")
     args = parser.parse_args()
     if args.reference_properties:
@@ -865,8 +863,6 @@ def main():
         parser.error("--apex-archive requires the isolated service or the hwui-policy SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
         parser.error("--apex-archive cannot be combined with a historical bootstrap timeout control")
-    if args.expected_timeout == "feature-flags" and not args.apex_archive:
-        parser.error("--expect-feature-flags-timeout requires --apex-archive")
     if args.property_service and not args.system_server_bootstrap:
         parser.error("--property-service requires --system-server-bootstrap")
     if (args.property_store or args.system_server_native) and not args.property_service:

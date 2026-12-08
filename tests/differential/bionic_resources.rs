@@ -156,6 +156,18 @@ pub(super) fn publish_snapshot_except(
                 name.as_bytes(),
                 fs::File::open(directory.join(name.trim_start_matches('/')))?,
             )?,
+            ["dir", name, uid, gid] => {
+                let file = fs::File::open(directory.join(name.trim_start_matches('/')))?;
+                if !file.metadata()?.is_dir() {
+                    return Err(format!("diretório de sessão esperado: {name}").into());
+                }
+                publish_readonly_file_with_owner(
+                    name.as_bytes(),
+                    file,
+                    uid.parse()?,
+                    gid.parse()?,
+                )?;
+            }
             ["file", name, ..] if mutable_areas.contains(name) => {}
             ["file", name, digest, ownership @ ..] => {
                 let mut file = fs::File::open(directory.join(name.trim_start_matches('/')))?;

@@ -154,3 +154,11 @@ A projeção cria a área vazia no diretório privado da sessão. O Property Ser
 O recorte APEX continua limitado ao ART 0004. A composição completa dos módulos, a inicialização dos serviços e o lifecycle continuam pendentes.
 
 Evidência local de 7 dez. 2026: `run-20261207-210226.uckm9vvP` (primeira consulta e área ausente), `run-20261207-210409.ArVINJld` (referência da propriedade), `run-20261207-210417.lZIrp7dS` (política), `run-20261207-210551.dXMK7AGC` (consulta, nonce e limpeza) e `run-20261207-210620.coLTDH9e` (M00).
+
+### DeviceConfig e diretório inicial do sistema
+
+A captura Android de 16 KiB confirmou `framework-configinfrastructure.jar` no boot classpath. O JAR com SHA-256 `8cba4e84…` define `DeviceConfig$OnPropertiesChangedListener` e foi adicionado aos classpaths fixados. O SystemServer registrou o serviço de flags e avançou a `UriGrantsManagerService`. A primeira execução nessa fase parou em `mkdirat`. A origem é `SystemServiceManager.ensureSystemDir`, que usa `/data/system`. No Android, `init` já cria esse diretório com posse `system:system` antes do SystemServer. O compositor da prova passou a montar um diretório privado com essa identidade lógica e acesso somente leitura. A inicialização de `UriGrantsManagerService` e seu registro Binder passaram nesse recorte. A escrita de estado dentro do diretório e as demais operações de userdata continuam abertas. [Android init](https://android.googlesource.com/platform/system/core/+/refs/heads/android15-release/rootdir/init.rc#932)
+
+O próximo ponto observado é `PowerStatsHALWrapper.PowerStatsHAL10WrapperImpl.nativeInit`, alcançado quando a consulta do HAL AIDL de PowerStats não encontra fornecedor. A inicialização JNI original e suas dependências ainda precisam ser compostas. A ocorrência independente de `EBUSY` em threads do Installer continua aberta.
+
+Evidência local: `run-20261207-210541.kjQhmNNA` (JAR na referência), `run-20261207-210755.C9afKAde` (registro de FeatureFlags e `mkdirat`), `run-20261207-210947.kP5rUNbn` (registro de UriGrants e dependência PowerStats) e `run-20261207-211200.2X11biUb` (M00).

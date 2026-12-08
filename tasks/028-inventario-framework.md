@@ -43,6 +43,7 @@ A prova seguinte identificou uma dependência anterior à abertura do transporte
 | --- | --- | --- | --- |
 | Descobrir e consultar `apexservice` | `ApexManager`, AIDL `IApexService`, Service Manager e `apexd` | Inventário e acesso a arquivo do ART 0004 por sessão, com autorização Binder da referência | Inventário de todos os módulos do perfil e demais operações que o bootstrap exigir |
 | Publicar a invalidação do cache de compatibilidade | `PlatformCompat`, `PropertyInvalidatedCache`, Bionic e política Android | Área privada do contexto `binder_cache_system_server_prop`, escrita pelo `system_server`, com tipo, posse da área e negação a `shell` conferidos | Prova de lançamento completo do app e observação da invalidação no cliente |
-| Resolver o listener de DeviceConfig | `FeatureFlagsService` e `framework-configinfrastructure.jar` | Falha de resolução registrada no bootstrap. O JAR original foi identificado na referência | Compor e testar a dependência e o serviço efetivamente exigido |
+| Resolver o listener de DeviceConfig | `FeatureFlagsService` e `framework-configinfrastructure.jar` | JAR original fixado. Serviço de flags registrado pelo SystemServer | Provar uso do serviço na janela completa do app, se observado |
+| Obter o diretório de estado do sistema | Android init e `SystemServiceManager.ensureSystemDir` | `/data/system` privado e somente leitura, com identidade `system:system`. `UriGrantsManagerService` alcançou o registro original | Escrituras de estado e autorização por app na sessão |
 
 Esses resultados pertencem ao bootstrap da sessão. A cadeia completa da Activity ainda depende de AET-030 e AET-031. [Evidência](030-inicializacao-sessao.md#consulta-apex-no-systemserver-e-invalidação-de-cache)
