@@ -54,3 +54,14 @@ tests/verify.sh --android
 ```
 
 A captura da imagem reproduz os bytes adotados por extração conferida pelos locks. A reconstrução do componente usa as fontes e os patches pinados. O verificador de proveniência confere os pacotes de origem, exporta os cinco avisos comprimidos e verifica os arquivos do Cargo, com resultados distintos da execução do runtime. [Registro da execução](../../tasks/evidencias/063-proveniencia.txt)
+
+## Perfil de pacotes da AET-030
+
+| Fonte e revisão | Uso na composição |
+| --- | --- |
+| AOSP frameworks/base, build/release e system/sepolicy, android-15.0.0_r1 | SELECTIVE_REUSE. AAPT2 compila os módulos framework-res e ExtShared, com recursos remotos, assets, classe Java e manifestos upstream. A receita preserva os NOTICE dos módulos e executa insertkeys.py da revisão sobre a política MAC da plataforma. Os artefatos locais têm certificados específicos do checkout. [Receita](../../tests/fixtures/aosp-profile/README.md) |
+| AIM, 2f3f43ae687909eeabd3b721e4af608b0a50ee33, Apache-2.0 | ARCHITECTURAL_REFERENCE. O scanner separa origem física, assinatura e estado persistido. O facade de PackageManager delega decisões a um dono nativo. O Aether precisa que o PackageManager original resolva os titulares no boot. [Projeto e provas](https://github.com/hahnlee/aim/blob/2f3f43ae687909eeabd3b721e4af608b0a50ee33/docs/m4-packagemanager.md) |
+| ATL, b87f0455fda749b8138eba52dee45e0105861656, GPLv3 | A implementação de PackageInstaller consultada devolve uma lista vazia de sessões e registra callbacks sem ação. Esse recorte atende outra superfície de API. [Fonte](https://gitlab.com/android_translation_layer/android_translation_layer/-/blob/b87f0455fda749b8138eba52dee45e0105861656/src/api-impl/android/content/pm/PackageInstaller.java) |
+| apklayer, e08d73fffb8a97abb421055e56e326d72aa40e1c, AGPL-3.0-or-later | ARCHITECTURAL_REFERENCE. O adaptador consulta ou cria sessões pelo HubClient da instância. Esse caminho depende do hub e não fornece o APK privilegiado que o resolvedor AOSP exige. [Adaptador](https://github.com/erfanoabdi/apklayer/blob/e08d73fffb8a97abb421055e56e326d72aa40e1c/runtime/host/java/apklayer/host/ShadowHostPackageInstaller.java) |
+
+Os três projetos de compatibilidade serviram como referências de implementação. O perfil experimental usa o código e os artefatos públicos dos módulos AOSP selecionados. Os locks e APKs do oráculo continuam identificando a imagem Google original. [Decisão e limites](../decisions/decisoes.md#adr-025--autoridade-experimental-das-fixtures-aosp)

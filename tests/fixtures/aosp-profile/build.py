@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Build the experimental Android 15 fixture from pinned source, outside either guest."""
+import argparse
+import base64
+import hashlib
+import io
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import ssl
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[3]
+BUILDS = ROOT / "target/m05-aosp-profile"
+SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or
+           Path.home() / "Library/Android/sdk")
+TOOLS = SDK / "build-tools/35.0.0"
+TAG = "refs/tags/android-15.0.0_r1"
+AOSP = "https://android.googlesource.com/platform/"
+# Only these source modules and the upstream MAC generator enter this recipe.
+SOURCES = {
+    "framework-res-src.tar.gz": ("frameworks/base", "core/res", "d25bd183c5f3af2f1b2bf45f1c4854faaf03b697ca7bcd9e5b86e7792f4d6e77"),
+    "extshared-src.tar.gz": ("frameworks/base", "packages/ExtShared", "3d9a7fba51b878d9be8ac5b95a2831aeba98d28bcb37bab2b3ddcfbe57161461"),
+    "ap3a-flags.tar.gz": ("build/release", "aconfig/ap3a", "66be289fc6764f239859f3fda2f49267e537e7ba5a78abbc69a9b3924484c366"),
+    "root-flags.tar.gz": ("build/release", "aconfig/root", "3fd2ce4627869bd86f9cd6b18e3a038e10dc8ed4400bdd2e5f16f3f439f7b7b7"),
+    "mac-platform.xml": ("system/sepolicy", "private/mac_permissions.xml", "b098d3d780cccce917fc7193a3d24e9927e200bd789949b0a6269f72ce8cb37e"),
+    "insertkeys.py": ("system/sepolicy", "tools/insertkeys.py", "84d0de744ba66685d4f39b5991449eb72981fe6ec2c40b35353eb94c12326457"),
+}
+TOOLS_LOCK = {
+    TOOLS / "aapt2": "729a6a8deba828992c50cb448d4ef3947003ec5a0d1deead7534897c8fc3486f",
+    TOOLS / "zipalign": "ea862f622391afb05568179f5dbe941a6ecbc19238e9819d14747296190e8a44",
+    TOOLS / "lib/apksigner.jar": "00ef9948f843fe395d2440ae3ef41405b8040a6d5d46493bd1902ac0ee6deae7",
+    SDK / "build-tools/36.1.0/lib/d8.jar": "e0c2803fbf9a1258051c3202daad46a2e00f33a0eb91258ac9fd373df0a832ce",
+    SDK / "platforms/android-35/android.jar": "4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b",
+}
+D8 = SDK / "build-tools/36.1.0/lib/d8.jar"
+ROLES = ("platform", "sdk_sandbox", "bluetooth", "media", "network_stack", "nfc")
+APKSIGNER = ["java", "-jar", TOOLS / "lib/apksigner.jar"]
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def run(*args):
+    subprocess.run(args, check=True, stdin=subprocess.DEVNULL)
+
+
+def output(*args):
+    return subprocess.check_output(args, stdin=subprocess.DEVNULL)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sources(cache, work):
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, (repo, path, expected) in SOURCES.items():
+        cached = cache / name
+        archive = name.endswith(".tar.gz")
+        if cached.exists():
+            data = cached.read_bytes()
+        else:
+            route = f"+archive/{TAG}/{path}.tar.gz" if archive else f"+/{TAG}/{path}?format=TEXT"
+            data = output("curl", "--fail", "--silent", "--show-error", "--location",
+                          "--proto", "=https", "--proto-redir", "=https", "--max-time", "120",
+                          AOSP + repo + "/" + route)
+            if not archive:
+                data = base64.b64decode(data.strip(), validate=True)
+        if archive:
+            # Gitiles regenerates tar/gzip metadata. Authenticate paths, types, modes
+            # and every file's contents before extracting anything.
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+                digest = hashlib.sha256()
+                seen = set()
+                for entry in sorted(tar, key=lambda e: e.name):
+                    require(entry.name not in seen and (entry.isdir() or entry.isfile()),
+                            f"unexpected archive member in {name}")
+                    seen.add(entry.name)
+                    kind = "d" if entry.isdir() else "f"
+                    digest.update(f"{kind} {entry.mode & 0o777:o} {entry.name}".encode() + b"\0")
+                    if entry.isfile():
+                        digest.update(hashlib.sha256(tar.extractfile(entry).read()).digest())
+                require(digest.hexdigest() == expected, f"source tree mismatch: {name}")
+                tar.extractall(work / name.removesuffix(".tar.gz"), filter="data")
+        else:
+            require(sha(data) == expected, f"source digest mismatch: {name}")
+            (work / name).write_bytes(data)
+        if not cached.exists():
+            with tempfile.NamedTemporaryFile(dir=cache, delete=False) as f:
+                f.write(data)
+            os.replace(f.name, cached)
+
+
+def identity():
+    git_dir = Path(output("git", "-C", ROOT, "rev-parse", "--absolute-git-dir").decode().strip())
+    return git_dir / "aether-m05-fixture-authority-v1"
+
+
+def init_authority():
+    auth = identity()
+    # Building never creates or rotates an identity. Concurrent initializers publish
+    # a complete, non-empty directory: rename cannot replace a non-empty directory.
+    require(not os.path.lexists(auth), "fixture authority already exists")
+    with tempfile.TemporaryDirectory(dir=auth.parent) as tmp:
+        staged = Path(tmp) / "authority"
+        staged.mkdir(mode=0o700)
+        (staged / "password").write_text(secrets.token_urlsafe(48) + "\n")
+        for role in ROLES:
+            run("keytool", "-genkeypair", "-keystore", staged / "fixture.p12", "-storetype", "PKCS12",
+                "-storepass:file", staged / "password", "-alias", role, "-keyalg", "RSA",
+                "-keysize", "3072", "-validity", "3650", "-dname", f"CN=Aether M05 Fixture {role}")
+        staged.rename(auth)
+
+
+def check_authority():
+    auth = identity()
+    for path, mode in ((auth, stat.S_IFDIR | 0o700),
+                       (auth / "password", stat.S_IFREG | 0o600),
+                       (auth / "fixture.p12", stat.S_IFREG | 0o600)):
+        info = path.lstat()
+        require(info.st_uid == os.getuid() and info.st_mode == mode, f"unsafe authority: {path.name}")
+    return auth
+
+
+def mac_policy(auth, work, product):
+    policy = work / "mac-platform.xml"
+    nodes = ET.parse(policy).getroot().findall("signer")
+    require({n.get("signature") for n in nodes} == {"@" + r.upper() for r in ROLES},
+            "unbound upstream MAC signer")
+    config = work / "keys.conf"
+    subjects = {}
+    for role in ROLES:
+        der = output("keytool", "-exportcert", "-keystore", auth / "fixture.p12",
+                     "-storepass:file", auth / "password", "-alias", role)
+        (work / f"{role}.pem").write_text(ssl.DER_cert_to_PEM_cert(der))
+        subjects[role] = der
+    require(len(set(subjects.values())) == len(ROLES), "aliased MAC authorities")
+    config.write_text("".join(f"[@{r.upper()}]\nALL: {r}.pem\n" for r in ROLES))
+    target = product / "system/etc/selinux/plat_mac_permissions.xml"
+    target.parent.mkdir(parents=True)
+    run(sys.executable, "-I", work / "insertkeys.py", "-d", work, "-t", "user", "-o", target, config, policy)
+    expected = {der: role for role, der in subjects.items()}
+    actual = {bytes.fromhex(n.attrib["signature"]): n.find("seinfo").attrib["value"]
+              for n in ET.parse(target).getroot().findall("signer")}
+    require(actual == expected, "compiled MAC policy differs from upstream assignments")
+    return sha(subjects["platform"])
+
+
+def feature_flags(work, manifest):
+    names = set(re.findall(r'android:featureFlag="([\w.]+)"', manifest.read_text()))
+    # aconfig DEFAULT_FLAG_STATE is DISABLED. The AP3A release overlays root.
+    flags = dict.fromkeys(names, "false")
+    for directory in ("root-flags", "ap3a-flags"):
+        seen = set()
+        for entry in (work / directory).rglob("*.textproto"):
+            for block in re.findall(r'flag_value\s*\{([^{}]*)\}', entry.read_text()):
+                package = re.search(r'\bpackage:\s*"([^"]+)"', block)
+                name = re.search(r'\bname:\s*"([^"]+)"', block)
+                if package and name:
+                    key = package[1] + "." + name[1]
+                    if key in flags:
+                        require(key not in seen, f"duplicate release flag: {key}")
+                        seen.add(key)
+                        state = re.search(r'\bstate:\s*(ENABLED|DISABLED)\b', block)
+                        require(state is not None, f"missing release state: {key}")
+                        flags[key] = str(state[1] == "ENABLED").lower()
+    return ",".join(f"{k}={v}" for k, v in sorted(flags.items()))
+
+
+def framework(work):
+    src = work / "framework-res-src"
+    aapt = TOOLS / "aapt2"
+    for name in ("colors", "extra", "raw", "values"):
+        (work / name).mkdir()
+    for name in ("public.xml", "colors.xml"):
+        run(aapt, "compile", src / "remote_color_resources_res/values" / name, "-o", work / "colors")
+    run(aapt, "link", "--manifest", src / "RemoteThemeColorsAndroidManifest.xml", "-o", work / "colors.apk",
+        *sorted((work / "colors").glob("*.flat")))
+    with zipfile.ZipFile(work / "colors.apk") as archive:
+        raw = work / "raw/remote_views_color_resources.arsc"
+        raw.write_bytes(archive.read("resources.arsc"))
+    symbols = work / "values/symbols.xml"
+    shutil.copyfile(src / "remote_color_resources_res/symbols.xml", symbols)
+    run(aapt, "compile", raw, symbols, "-o", work / "extra")
+    run(aapt, "compile", "--dir", src / "res", "-o", work / "resources.zip")
+    apk = work / "framework.apk"
+    manifest = src / "AndroidManifest.xml"
+    run(aapt, "link", "--manifest", manifest, "--private-symbols", "com.android.internal",
+        "--no-auto-version", "--auto-add-overlay", "--enable-sparse-encoding",
+        "--min-sdk-version", "35", "--target-sdk-version", "35", "--version-code", "35",
+        "--version-name", "15", "--feature-flags", feature_flags(work, manifest), "-A", src / "assets",
+        "-o", apk, work / "resources.zip", *sorted((work / "extra").glob("*.flat")))
+    return apk
+
+
+def extshared(work, platform):
+    src = work / "extshared-src"
+    apk = work / "shared.apk"
+    run(TOOLS / "aapt2", "compile", "--dir", src / "res", "-o", work / "shared.zip")
+    run(TOOLS / "aapt2", "link", "--shared-lib", "--min-sdk-version", "35", "--target-sdk-version",
+        "35", "-I", platform, "--manifest", src / "AndroidManifest.xml", "-o", apk, work / "shared.zip")
+    classes = work / "classes"
+    classes.mkdir()
+    run("javac", "--release", "11", "-d", classes, *sorted((src / "src").rglob("*.java")))
+    run("java", "-cp", D8, "com.android.tools.r8.D8", "--release", "--min-api",
+        "35", "--lib", SDK / "platforms/android-35/android.jar", "--output", work / "dex.zip",
+        *sorted(classes.rglob("*.class")))
+    with zipfile.ZipFile(work / "dex.zip") as dex, zipfile.ZipFile(apk, "a") as archive:
+        archive.writestr(zipfile.ZipInfo("classes.dex"), dex.read("classes.dex"))
+    return apk
+
+
+def build(cache):
+    auth = check_authority()
+    for tool, digest in TOOLS_LOCK.items():
+        require(sha(tool.read_bytes()) == digest, f"toolchain digest mismatch: {tool.name}")
+    BUILDS.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BUILDS) as tmp:
+        work = Path(tmp)
+        sources(cache, work)
+        product = work / "product"
+        signer = mac_policy(auth, work, product)
+        platform = framework(work)
+        shared = extshared(work, platform)
+        for package, unsigned, rel, source in (
+                ("android", platform, "system/framework/framework-res.apk", "framework-res-src"),
+                ("android.ext.shared", shared, "system/app/ExtShared/ExtShared.apk", "extshared-src")):
+            require(output(TOOLS / "aapt2", "dump", "packagename", unsigned).decode().strip() == package,
+                    f"unexpected manifest for {package}")
+            dest = product / rel
+            dest.parent.mkdir(parents=True)
+            aligned = work / "aligned.apk"
+            run(TOOLS / "zipalign", "-f", "-P", "16", "4", unsigned, aligned)
+            run(*APKSIGNER, "sign", "--ks", auth / "fixture.p12", "--ks-pass", "file:" + str(auth / "password"),
+                "--ks-key-alias", "platform", "--min-sdk-version", "35", "--v2-signing-enabled", "true",
+                "--v3-signing-enabled", "true", "--v4-signing-enabled", "false", "--out", dest, aligned)
+            result = output(*APKSIGNER, "verify", "--min-sdk-version", "35", "--verbose", "--print-certs", dest)
+            certs = re.findall(rb"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$", result, re.M)
+            require(certs == [signer.encode()] and b"(APK Signature Scheme v3): true" in result,
+                    "verified APK signer or scheme mismatch")
+            run(TOOLS / "zipalign", "-c", "-P", "16", "4", dest)
+            notice = product / "notices" / package / "NOTICE"
+            notice.parent.mkdir(parents=True)
+            shutil.copyfile(work / source / "NOTICE", notice)
+            print(f"apk={package} unsigned={sha(aligned.read_bytes())} signed={sha(dest.read_bytes())}")
+        # Content-addressed by both APKs and policy. Identical rebuilds reuse the complete publication.
+        h = hashlib.sha256()
+        for file in sorted(p for p in product.rglob("*") if p.is_file()):
+            h.update(str(file.relative_to(product)).encode() + b"\0" + hashlib.sha256(file.read_bytes()).digest())
+        final = BUILDS / h.hexdigest()
+        if final.exists():
+            expected = {p.relative_to(product): p.read_bytes() for p in product.rglob("*") if p.is_file()}
+            actual = {p.relative_to(final): p.read_bytes() for p in final.rglob("*") if p.is_file()}
+            require(actual == expected, "previously published fixture changed")
+        else:
+            product.rename(final)
+        print(f"platform_cert_sha256={signer}\nprofile={final.relative_to(ROOT)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init-authority")
+    build_cmd = commands.add_parser("build")
+    build_cmd.add_argument("--cache", type=Path, default=BUILDS / "sources")
+    opts = parser.parse_args()
+    os.umask(0o077)
+    if opts.command == "init-authority":
+        init_authority()
+    else:
+        build(opts.cache.resolve())
+
+
+if __name__ == "__main__":
+    main()

@@ -14,6 +14,8 @@ A AET-028 concluiu o inventário das interfaces observadas na janela da Activity
 
 No M05, o inventário parte do caminho real do Activity Probe e separa contrato Android de transporte, armazenamento e processo do host. No M06, o Visual Probe fornece o oráculo de pixels, callbacks e entrada para a apresentação nativa. Registrar a avaliação de reuso em cada tarefa antes de selecionar o backend. [Host Native First](../compatibility/host-native-first.md)
 
+A autoridade experimental de fixtures AOSP foi exercitada com a plataforma e ExtShared. O M05 depende da resolução dos papéis privilegiados pelo PackageManager e do ciclo completo da Activity. [ADR 025](../decisions/decisoes.md#adr-025--autoridade-experimental-das-fixtures-aosp)
+
 ## Provas incrementais
 
 O [Aether Probe](../engineering/aether-probe.md) fornece fixtures permanentes e controladas. As dependências abaixo são condições para validar cada marco. A preparação de fontes e a inspeção de artefatos podem avançar em paralelo quando houver evidência suficiente.

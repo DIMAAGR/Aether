@@ -10,6 +10,8 @@ O [roadmap](../docs/roadmap/roadmap.md) descreve os marcos do projeto. Este quad
 
 **Planejada** indica trabalho previsto. **Condicional** depende de uma necessidade ou prova registrada na tarefa. **Adiada** fica para uma fase posterior. Use **Em andamento**, **Bloqueada** e **Concluída** para acompanhar a execução. Ao bloquear, indique a dependência concreta.
 
+A AET-030 já possui uma [fixture AOSP de plataforma e ExtShared](030-inicializacao-sessao.md#perfil-experimental-de-pacotes-aosp) com verificação positiva e negativa da assinatura no AVD. A composição dos demais papéis e a publicação de package e activity seguem em andamento.
+
 ## Primeiro marco · ELF ARM64 no Apple Silicon
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
