@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Framework declaration for the upstream IStats v2 provider composed in this profile. -->
+<manifest version="8.0" type="framework">
+    <hal format="aidl">
+        <name>android.frameworks.stats</name>
+        <version>2</version>
+        <fqname>IStats/default</fqname>
+    </hal>
+</manifest>

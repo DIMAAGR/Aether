@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
@@ -27,7 +27,7 @@ sed -n -e '1,/^[[:space:]]*\*\//p' \
     -e '/^static void android_server_SystemServer_initZygoteChildHeapProfiling(/,/^}/p' \
     "$aether_source" > "$aether_work/heap-init.inc"
 set -- tests/fixtures/system-server/register_native.cpp
-if [ "$aether_mode" = hwui-policy ] || [ "$aether_mode" = power-stats ]; then
+if [ "$aether_mode" = hwui-policy ] || [ "$aether_mode" = power-stats ] || [ "$aether_mode" = istats ]; then
     aether_out="${aether_out%selective.so}$aether_mode.so"
     aether_core=target/differential/aet-029/upstream/system-core
     aether_base=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
@@ -71,7 +71,7 @@ SOURCES
         -I"$aether_core/libutils/include" -I"$aether_core/libcutils/include" \
         tests/fixtures/system-server/register_hwui_policy.cpp "$aether_upstream/MemoryPolicy.cpp" \
         "$aether_images/system/lib64/libbase.so" "$aether_images/system/lib64/libc++.so"
-    if [ "$aether_mode" = power-stats ]; then
+    if [ "$aether_mode" != hwui-policy ]; then
         aether_platform_lib="$(dirname "$aether_out")"
         aether_power_source=com_android_server_powerstats_PowerStatsService.cpp
         if [ ! -s "$aether_upstream/$aether_power_source" ]; then
@@ -87,6 +87,39 @@ SOURCES
             -I target/differential/aet-029/upstream/system-logging/liblog/include \
             "$aether_upstream/$aether_power_source" "$aether_platform_lib/android.hardware.power.stats@1.0.so" \
             "$aether_platform_lib/libhidlbase.so" "$aether_images/system/lib64/libutils.so"
+    fi
+    if [ "$aether_mode" = istats ]; then
+        aether_istats="$aether_work/istats-source"
+        aether_native=target/differential/aet-029/upstream/frameworks-native
+        test "$(git -C "$aether_native" rev-parse HEAD)" = f7274fca5e36082674740bc6c976f73c4578d009
+        test -z "$(git -C "$aether_native" status --porcelain --untracked-files=all -- libs/binder/ndk)"
+        while read -r aether_pin aether_url aether_path; do
+            aether_header="$aether_istats/$aether_path"
+            if [ ! -s "$aether_header" ]; then
+                mkdir -p "$(dirname "$aether_header")"
+                curl -fsSL --max-time 30 "$aether_url?format=TEXT" -o "$aether_header.b64"
+                base64 -D -i "$aether_header.b64" -o "$aether_header"
+            fi
+            printf '%s  %s\n' "$aether_pin" "$aether_header" | shasum -a 256 -c
+        done < tests/fixtures/system-server/istats-sources.lock
+        mkdir -p "$aether_istats/gen" "$aether_istats/include"
+        "$sdk_root/build-tools/35.0.0/aidl" --lang=ndk --structured --stability=vintf --version=2 \
+            --hash="$(cat "$aether_istats/aidl-v2.hash")" -I "$aether_istats/aidl" \
+            -o "$aether_istats/gen" -h "$aether_istats/include" "$aether_istats"/aidl/android/frameworks/stats/*.aidl
+        sed -n -e '1,/^[[:space:]]*\*\//p' \
+            -e '/^static void startStatsAidlService(/,/^}/p' \
+            -e '/^static void startStatsHidlService(/,/^}/p' \
+            -e '/^static void android_server_SystemServer_startIStatsService(/,/^}/p' \
+            "$aether_source" > "$aether_istats/istats.inc"
+        while read -r aether_pin aether_guest _start _end; do
+            aether_library="$aether_platform_lib/${aether_guest##*/}"
+            printf '%s  %s\n' "$aether_pin" "$aether_library" | shasum -a 256 -c
+            set -- "$@" "$aether_library"
+        done < tests/differential/activity-istats-native.lock
+        set -- "$@" -DAETHER_ISTATS -I"$aether_istats" -I"$aether_istats/include" \
+            -I"$aether_native/libs/binder/ndk/include_cpp" \
+            -I"$aether_native/libs/binder/ndk/include_platform" \
+            tests/fixtures/system-server/register_istats.cpp "$aether_images/system/lib64/libbinder_ndk.so"
     fi
 elif [ "$aether_mode" != selective ]; then
     echo "invalid native SystemServer profile: $aether_mode" >&2

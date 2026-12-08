@@ -523,6 +523,10 @@ BOOTSTRAP_TIMEOUTS = {
         "StartPowerStatsService took to complete",
         "No implementation found for void com.android.server.SystemServer.startIStatsService()",
     ),
+    "memtrack-jni": (
+        "StartIStatsService took to complete",
+        "No implementation found for void com.android.server.SystemServer.startMemtrackProxyService()",
+    ),
 }
 
 
@@ -590,6 +594,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "data/system").mkdir(mode=0o700)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write("dir /data/system 1000 1000\n")
+        if native_system_server == "istats":
+            guest = "/system/etc/vintf/manifest.xml"
+            source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
+            target = snapshot / guest[1:]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            payload = source.read_bytes()
+            target.write_bytes(payload)
+            with (snapshot / "manifest.txt").open("a") as manifest:
+                manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
         if property_store:
             property_store = property_store.resolve()
             property_store.mkdir(mode=0o700, exist_ok=True)
@@ -755,6 +768,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 missing = set(BOOTSTRAP_TIMEOUTS[expected_timeout])
                 with (logs / "managed.stderr").open() as stderr:
                     for line in stderr:
+                        if expected_timeout == "memtrack-jni" and "Cannot register AIDL android.frameworks.stats." in line:
+                            raise RuntimeError("SystemServer could not register IStats")
                         missing.difference_update([marker for marker in missing if marker in line])
                 if missing:
                     raise RuntimeError(f"unexpected bootstrap timeout, missing {sorted(missing)}")
@@ -852,7 +867,8 @@ def main():
     parser.add_argument("--framework-assets", type=Path)
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
-    parser.add_argument("--system-server-native", choices=("stock", "selective", "hwui-policy", "power-stats"))
+    parser.add_argument("--system-server-native",
+                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats"))
     timeouts = parser.add_mutually_exclusive_group()
     timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
                           action="store_const", const="ui-thread")
@@ -860,6 +876,8 @@ def main():
                           action="store_const", const="apex-service")
     timeouts.add_argument("--expect-istats-jni-timeout", dest="expected_timeout",
                           action="store_const", const="istats-jni")
+    timeouts.add_argument("--expect-memtrack-jni-timeout", dest="expected_timeout",
+                          action="store_const", const="memtrack-jni")
     parser.add_argument("--system-server-no-trace", action="store_true")
     args = parser.parse_args()
     if args.reference_properties:
@@ -867,7 +885,9 @@ def main():
         return
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
-    if args.apex_archive and not (args.apex_service or args.system_server_native in ("hwui-policy", "power-stats")):
+    if args.apex_archive and not (
+        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats")
+    ):
         parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
         parser.error("--apex-archive cannot be combined with a historical bootstrap timeout control")
@@ -881,6 +901,10 @@ def main():
         args.system_server_native == "power-stats" and args.apex_archive
     ):
         parser.error("--expect-istats-jni-timeout requires the power-stats profile and --apex-archive")
+    if args.expected_timeout == "memtrack-jni" and not (
+        args.system_server_native == "istats" and args.apex_archive
+    ):
+        parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
     if args.system_server_no_trace and not args.system_server_bootstrap:
         parser.error("--system-server-no-trace requires --system-server-bootstrap")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()

@@ -412,6 +412,8 @@ python3 tests/differential/binder-domain.py --system-server-bootstrap "$AETHER_P
 
 O controle verifica a ausência reportada pelo JNI upstream, a conclusão de `StartPowerStatsService` e o próximo bloqueio exato em `startIStatsService()`. Esse perfil não demonstra medições de energia.
 
+Para compor IStats, execute o mesmo build e o controle com o perfil `istats` no lugar de `power-stats`. Use `--expect-memtrack-jni-timeout` para verificar que o registro AIDL passou com o manifesto VINTF e que a próxima entrada ainda ausente é `startMemtrackProxyService()`.
+
 ### Mediação de perfis de thread
 
 Execute `sh tests/fixtures/system-server/build-scheduler.sh` e `python3 tests/differential/binder-domain.py --scheduler --logs target/differential/thread-scheduling` para testar dois domínios sobrepostos. O oráculo cobre `TOP_APP`, transição de grupo, nice, concorrência, herança e recusas. Os testes Rust de `platforms::macos::thread_policy` conferem o estado nativo, o escopo e a restauração após falha. A opção `--system-server-no-trace` desliga o trace de syscalls somente no worker do SystemServer. Os logs Java, as verificações de propriedades e o resultado do bootstrap seguem separados no harness.

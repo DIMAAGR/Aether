@@ -12,6 +12,9 @@ namespace android {
 int register_android_server_PowerStatsService(JNIEnv* env);
 }
 #endif
+#ifdef AETHER_ISTATS
+bool register_istats(JNIEnv* env);
+#endif
 
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
@@ -33,6 +36,11 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 #endif
 #ifdef AETHER_POWER_STATS
     if (android::register_android_server_PowerStatsService(env) != 0 || env->ExceptionCheck()) {
+        return JNI_ERR;
+    }
+#endif
+#ifdef AETHER_ISTATS
+    if (!register_istats(env)) {
         return JNI_ERR;
     }
 #endif

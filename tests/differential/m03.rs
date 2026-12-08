@@ -395,15 +395,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "0fc92217d8b1e3cb83bd0e7346f15f3aa2b68e0c29510e3fe56bee8abd97ce60",
                 0x4000..0x8000,
             )),
+            Ok("istats") => Some((
+                "libandroid_servers-istats.so",
+                "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
+                0x8000..0xc000,
+            )),
             Err(std::env::VarError::NotPresent) => None,
             _ => return Err("controle de JNI do SystemServer inválido".into()),
         }
     } else {
         None
     };
-    let server_power_stats = system_server_jni
+    let server_istats = system_server_jni
         .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-power-stats.so");
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-istats.so");
+    let server_power_stats = server_istats
+        || system_server_jni
+            .as_ref()
+            .is_some_and(|(name, _, _)| *name == "libandroid_servers-power-stats.so");
     let server_art_service = server_power_stats
         || system_server_jni
             .as_ref()
@@ -853,6 +862,30 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_readonly_file(guest, fs::File::open(file)?)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, relro)?;
+                    }
+                    if server_istats {
+                        for entry in include_str!("activity-istats-native.lock").lines() {
+                            let columns: Vec<_> = entry.split_ascii_whitespace().collect();
+                            let [digest, guest, start, end] = columns.as_slice() else {
+                                return Err("manifesto nativo de IStats inválido".into());
+                            };
+                            let name = guest
+                                .strip_prefix("/system/lib64/")
+                                .ok_or("biblioteca de IStats fora do namespace do sistema")?;
+                            let file = staged.join(name);
+                            if sha256(&fs::read(&file)?) != *digest {
+                                return Err(format!(
+                                    "biblioteca de IStats fora da referência: {name}"
+                                )
+                                .into());
+                            }
+                            let relro =
+                                u64::from_str_radix(start, 16)?..u64::from_str_radix(end, 16)?;
+                            let guest = guest.as_bytes();
+                            aether::linux::publish_readonly_file(guest, fs::File::open(file)?)?;
+                            aether::linux::publish_filesystem(guest, system_fs)?;
+                            aether::linux::publish_file_relro(guest, relro)?;
+                        }
                     }
                     if server_bootstrap_probe
                         && std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD").is_some()
