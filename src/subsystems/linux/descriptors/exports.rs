@@ -57,6 +57,7 @@ impl Descriptors {
                 owner,
                 observed_inode: None,
                 private_mode: None,
+                sealed: None,
                 transferable: false,
             },
         );

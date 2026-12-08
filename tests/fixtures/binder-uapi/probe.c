@@ -367,7 +367,14 @@ static int readiness_fixture(void) {
         return 118;
     puts("binder-uapi: readiness published=true and manager answered");
     fflush(stdout);
-    if (!__system_property_wait(property, changed, &serial, &timeout) || serial == changed ||
+#ifdef AETHER_PACKAGE_BOOT_READER
+    // The upstream Installer waits ten seconds per connection attempt. Keep
+    // the same revocation and serial assertions across a longer observed boot.
+    const struct timespec revocation_timeout = {.tv_sec = 120};
+#else
+#define revocation_timeout timeout
+#endif
+    if (!__system_property_wait(property, changed, &serial, &revocation_timeout) || serial == changed ||
         __system_property_get(name, value) != 5 || strcmp(value, "false") != 0)
         return 119;
     puts("binder-uapi: readiness withdrawn=false");

@@ -22,6 +22,15 @@ pub(in crate::subsystems::linux) fn set_cwd(value: &str) -> Result<(), Pending> 
         .map_err(|_| Pending("diretório corrente já configurado"))
 }
 
+pub(in crate::subsystems::linux) fn child_of_cwd(name: &[u8]) -> Option<Vec<u8>> {
+    if matches!(name, b"" | b"." | b"..") || name.contains(&b'/') {
+        return None;
+    }
+    let cwd = CWD.get()?.strip_suffix(&[0])?;
+    let parent = cwd.strip_suffix(b"/").unwrap_or(cwd);
+    Some([parent, b"/", name].concat())
+}
+
 pub(in crate::subsystems::linux) fn getcwd(address: usize, size: u64) -> Result<i64, Pending> {
     let cwd = CWD
         .get()

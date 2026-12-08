@@ -514,6 +514,10 @@ def reference_properties(logs):
 
 
 BOOTSTRAP_TIMEOUTS = {
+    "permission-class": (
+        "PackageManagerTiming: createSubComponents",
+        "ClassNotFoundException: com.android.permission.persistence.RuntimePermissionsPersistence",
+    ),
     "compiler-settings": (
         "Setting new display group 0 for display 0", "WaitForDisplay took to complete",
         "StartPackageManagerService", "PMS compiler filter settings are bad.",
@@ -622,7 +626,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
-                       expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False):
+                       expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -656,7 +660,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     system_area = areas / "u:object_r:system_prop:s0"
     if property_service:
         read_only_areas = {"fingerprint_prop": "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6"}
-        if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml"):
+        if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"):
             read_only_areas["build_vendor_prop"] = "ad2230d3173964bfca84b7006984b4021bfdeed77cdabbd3bb31b9ee2673989a"
         for context, digest in read_only_areas.items():
             payload = (framework / context).read_bytes()
@@ -680,7 +684,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "data/system").mkdir(mode=0o700)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write("dir /data/system 1000 1000\n")
-        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml"):
+        if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"):
             guest = "/system/etc/vintf/manifest.xml"
             source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
             target = snapshot / guest[1:]
@@ -689,7 +693,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
-        if native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml"):
+        if native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"):
             # A captured input for the bootstrap fixture. Project only this file.
             meminfo = (ROOT / "tests/fixtures/system-server/meminfo.android15").read_bytes()
             digest = hashlib.sha256(meminfo).hexdigest()
@@ -699,7 +703,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             (snapshot / "proc/meminfo").write_bytes(meminfo)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file /proc/meminfo {digest} 0 0\n")
-        if native_system_server in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml"):
+        if native_system_server in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"):
             rules_dir = snapshot / "data/system/ifw"
             rules_dir.mkdir(mode=0o700)
             rule = rules_dir / "aether.xml"
@@ -764,7 +768,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control,
-                display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml") else None)
+                display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity") else None)
         if broker_control is not None:
             broker_control.close()
             host_control.settimeout(3)
@@ -794,7 +798,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             time.sleep(0.025)
         initialized = (ready_area.read_bytes(), serial_area.read_bytes())
         args, fds = command(driver, observer, "shell", "readiness")
-        client = stack.enter_context(process(args, fds, logs, "reader", env))
+        reader_env=dict(env)
+        if permission_service:
+            reader_env["AETHER_TEST_PACKAGE_BOOT_READER"]="1"
+        client = stack.enter_context(process(args, fds, logs, "reader", reader_env))
         observer.close()
         await_line(client, logs / "reader.stdout", "readiness initial=false unauthorized write rejected")
         fd, poll_fd, prop_fd = owner.fileno(), notify.fileno(), manager_address.fileno()
@@ -885,6 +892,19 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         str(framework.resolve()), framework_mode]
             else:
                 args = [driver, "linux-launch", "dex-high-heap", "binder"]
+            if permission_service:
+                env["AETHER_TEST_PERMISSION_SERVICE"]="1"
+            if user_store:
+                user_store = user_store.resolve()
+                if not reopen_users:
+                    user_store.mkdir(mode=0o700)
+                    for sub in ("anchor", "objects"):
+                        (user_store / sub).mkdir(mode=0o700)
+                (snapshot / "data/system/users").mkdir(mode=0o700)
+                (snapshot / "data/system/users/0").mkdir(mode=0o700)
+                env["AETHER_TEST_USER_STORE"] = str(user_store)
+                if reopen_users:
+                    env["AETHER_TEST_REOPEN_USERS"] = "1"
             if display_storage:
                 env["AETHER_TEST_DISPLAY_STORAGE"] = "1"
             if compiler_properties:
@@ -942,7 +962,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             if remaining:
                                 time.sleep(0.025)
                     revoke_at = time.monotonic()
-                status = probe.wait(timeout=max(0, revoke_at - time.monotonic()) if expected_timeout else 12)
+                status = probe.wait(timeout=max(0, revoke_at - time.monotonic()) if expected_timeout else (90 if permission_service else 12))
             except subprocess.TimeoutExpired:
                 if not expected_timeout:
                     raise
@@ -983,6 +1003,39 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             else:
                 if expected_timeout:
                     raise RuntimeError(f"expected {expected_timeout} timeout, SystemServer exit={status}")
+            if expected_timeout == "permission-class":
+                data=(logs / "managed.stderr").read_text(errors="replace")
+                if "Failed to verity-protect" in data or "Failed to write reserve copy" in data:
+                    raise RuntimeError("the upstream integrity or reserve operation failed")
+                if reopen_users and "userlist.xml not found" in data:
+                    raise RuntimeError("the existing user catalog was not read")
+                users=snapshot / "data/system/users"
+                head=(user_store / "anchor/head").read_bytes()
+                manifest=(user_store / "objects" / ("m-"+head[-32:].hex())).read_bytes()
+                if hashlib.sha256(manifest).digest()!=head[-32:]:
+                    raise RuntimeError("manifest hash differs from committed head")
+                committed={}
+                cursor=32
+                while cursor<len(manifest):
+                    size,=struct.unpack_from("<H",manifest,cursor)
+                    cursor+=2
+                    name=manifest[cursor:cursor+size].decode()
+                    cursor+=size
+                    digest=manifest[cursor:cursor+32].hex()
+                    inode,mode=struct.unpack_from("<QI",manifest,cursor+32)
+                    cursor+=44
+                    committed[name]=(digest,inode,mode)
+                expected={base+suffix for base in ("0.xml","userlist.xml") for suffix in ("",".reservecopy")}
+                if set(committed)!={"/data/system/users/"+name for name in expected}:
+                    raise RuntimeError("missing protected UserManager entries")
+                for name in sorted(expected):
+                    digest,inode,mode=committed["/data/system/users/"+name]
+                    obj=user_store/"objects"/("b-"+digest)
+                    data=(users/name).read_bytes()
+                    if (mode!=0o771 or obj.stat().st_ino!=inode or obj.read_bytes()!=data
+                            or data!=(users/name.split(".reservecopy")[0]).read_bytes() or data[:4]!=b"ABX\0"):
+                        raise RuntimeError("unexpected protected content or metadata for "+name)
+                    print(f"UserManager committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
             if framework and server:
                 print(f"SystemServer confined startup: exit={status}")
                 if display_storage:
@@ -994,7 +1047,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         raise RuntimeError("unexpected private display state metadata")
                     if hashlib.sha256(state.read_bytes()).hexdigest() != "65c0b67ebc6b1e4517da989d29b5a72d5cb81f0b45b57128c8b3716120d0204c":
                         raise RuntimeError("display state differs from the ABX decoded by Android")
-                    if set(p.name for p in system.iterdir()) != {"ifw", state.name}:
+                    if set(p.name for p in system.iterdir()) != {"ifw", state.name} | ({"users"} if user_store else set()):
                         raise RuntimeError("unexpected write in the private system directory")
                     print("DisplayManager committed the Android-verified 271-byte ABX with mode 0600")
                 if compiler_properties:
@@ -1110,6 +1163,9 @@ def main():
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
     parser.add_argument("--framework-assets", type=Path)
+    parser.add_argument("--user-store", type=Path, metavar="HOST_ENVIRONMENT")
+    parser.add_argument("--permission-service", action="store_true")
+    parser.add_argument("--reopen-users", action="store_true")
     parser.add_argument("--display-storage", action="store_true")
     parser.add_argument("--revoke-display", action="store_true")
     parser.add_argument("--compiler-properties", action="store_true")
@@ -1118,7 +1174,7 @@ def main():
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
     parser.add_argument("--system-server-native",
-                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml"))
+                        choices=("stock", "selective", "hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity"))
     timeouts = parser.add_mutually_exclusive_group()
     timeouts.add_argument("--expect-ui-thread-timeout", dest="expected_timeout",
                           action="store_const", const="ui-thread")
@@ -1129,6 +1185,7 @@ def main():
     timeouts.add_argument("--expect-memtrack-jni-timeout", dest="expected_timeout",
                           action="store_const", const="memtrack-jni")
     parser.add_argument("--system-server-no-trace", action="store_true")
+    timeouts.add_argument("--expect-permission-class-timeout", dest="expected_timeout", action="store_const", const="permission-class")
     timeouts.add_argument("--expect-compiler-settings-timeout", dest="expected_timeout",
                           action="store_const", const="compiler-settings")
     timeouts.add_argument("--expect-display-charset-jni-timeout", dest="expected_timeout",
@@ -1159,7 +1216,7 @@ def main():
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
     if args.apex_archive and not (
-        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml")
+        args.apex_service or args.system_server_native in ("hwui-policy", "power-stats", "istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity")
     ):
         parser.error("--apex-archive requires the isolated service or an advanced SystemServer profile")
     if args.apex_archive and args.expected_timeout in ("ui-thread", "apex-service"):
@@ -1178,11 +1235,19 @@ def main():
         args.system_server_native == "istats" and args.apex_archive
     ):
         parser.error("--expect-memtrack-jni-timeout requires the istats profile and --apex-archive")
-    if args.display_storage and (not args.system_server_bootstrap or args.system_server_native != "display-xml"):
+    if args.expected_timeout == "permission-class" and not (args.user_store and args.system_server_native == "user-verity"):
+        parser.error("--expect-permission-class-timeout requires --user-store and its JNI profile")
+    if args.permission_service and (args.system_server_native!="user-verity" or not args.user_store or args.expected_timeout=="permission-class"):
+        parser.error("--permission-service requires the user-verity profile and user store")
+    if args.reopen_users and not args.user_store:
+        parser.error("--reopen-users requires --user-store")
+    if args.user_store and not (args.system_server_bootstrap and args.compiler_properties):
+        parser.error("--user-store requires SystemServer and the compiler properties")
+    if args.display_storage and (not args.system_server_bootstrap or args.system_server_native not in ("display-xml", "user-verity")):
         parser.error("--display-storage requires the display-xml SystemServer")
     if args.revoke_display and (not args.system_server_bootstrap or args.expected_timeout != "compiler-settings"):
         parser.error("--revoke-display requires the compiler-settings control after phase 100")
-    if args.compiler_properties and (not args.system_server_bootstrap or args.system_server_native != "display-xml"):
+    if args.compiler_properties and (not args.system_server_bootstrap or args.system_server_native not in ("display-xml","user-verity")):
         parser.error("--compiler-properties requires the display-xml SystemServer")
     if args.expected_timeout == "compiler-settings" and (args.system_server_native != "display-xml" or args.compiler_properties):
         parser.error("--expect-compiler-settings-timeout requires the display-xml profile")
@@ -1202,11 +1267,11 @@ def main():
         parser.error("--expect-power-init-jni-timeout requires the suspend-blocker profile")
     if args.expected_timeout == "suspend-blocker-jni" and args.system_server_native != "incremental":
         parser.error("--expect-suspend-blocker-jni-timeout requires the incremental profile")
-    if args.system_server_native in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml") and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
+    if args.system_server_native in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity") and (not args.process_cpuset or args.expected_timeout == "incremental-jni"):
         parser.error("incremental requires --process-cpuset and a compatible oracle")
     if args.expected_timeout == "incremental-jni" and not args.process_cpuset:
         parser.error("--expect-incremental-jni-timeout requires --process-cpuset")
-    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
+    if args.process_cpuset and (args.system_server_native not in ("memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity") or not args.apex_archive or args.expected_timeout == "ams-cpuset-jni"):
         parser.error("--process-cpuset requires the advanced bootstrap and a compatible oracle")
     if args.exercise_rule_updates and args.expected_timeout != "ams-cpuset-jni":
         parser.error("--exercise-rule-updates requires the AMS cpuset diagnostic")
@@ -1278,7 +1343,7 @@ def main():
                            system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive,
                            expect_file_observer_stop=args.expect_file_observer_stop, process_cpuset=args.process_cpuset,
                            compiler_properties=args.compiler_properties, revoke_display=args.revoke_display,
-                           display_storage=args.display_storage)
+                           display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

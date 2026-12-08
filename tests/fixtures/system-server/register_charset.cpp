@@ -4,6 +4,9 @@
 #include <jni.h>
 #include <nativehelper/JNIHelp.h>
 #include <stdint.h>
+#ifdef AETHER_USER_VERITY
+#include <stdlib.h>
+#endif
 #include <sys/prctl.h>
 
 namespace {
@@ -37,11 +40,39 @@ jint encode(JNIEnv* env, jclass, jstring text, jint chars, jlong buffer, jint of
     }
     return bytes;
 }
+#ifdef AETHER_USER_VERITY
+jstring decode(JNIEnv* env, jclass, jlong buffer, jint offset, jint count) {
+    if (buffer <= 0 || offset < 0 || count < 0 || count > 1024 * 1024 ||
+            uint64_t(buffer) > UINTPTR_MAX - uint32_t(offset)) {
+        jniThrowException(env, "java/lang/IllegalArgumentException", "invalid string extent");
+        return nullptr;
+    }
+    if (count == 0) return env->NewStringUTF("");
+    char* bytes = static_cast<char*>(malloc(size_t(count) + 1));
+    if (!bytes) {
+        jniThrowException(env, "java/lang/OutOfMemoryError", "UTF buffer");
+        return nullptr;
+    }
+    int status = prctl(0x41454355, bytes, uintptr_t(buffer) + uint32_t(offset), size_t(count), 1UL);
+    jstring value = nullptr;
+    if (status == 0) {
+        bytes[count] = 0;
+        value = env->NewStringUTF(bytes);
+    } else {
+        jniThrowException(env, "java/lang/IllegalArgumentException", "invalid guest UTF buffer");
+    }
+    free(bytes);
+    return value;
+}
+#endif
 }
 
 bool register_charset(JNIEnv* env) {
     const JNINativeMethod methods[] = {
         {"toModifiedUtf8Bytes", "(Ljava/lang/String;IJII)I", reinterpret_cast<void*>(encode)},
+#ifdef AETHER_USER_VERITY
+        {"fromModifiedUtf8Bytes", "(JII)Ljava/lang/String;", reinterpret_cast<void*>(decode)},
+#endif
     };
-    return jniRegisterNativeMethods(env, "android/util/CharsetUtils", methods, 1) == 0 && !env->ExceptionCheck();
+    return jniRegisterNativeMethods(env, "android/util/CharsetUtils", methods, sizeof(methods)/sizeof(methods[0])) == 0 && !env->ExceptionCheck();
 }

@@ -94,7 +94,21 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         GETPID => Ok(i64::from(process::pid())),
         GETTID => threads::tid(),
         29 if args[1] == 0x541b => available(args[0] as i32, args[2] as usize), // FIONREAD
+        291 => super::file_syscalls::statx_record(args),
+        29 if args[1] == 0xc004_6686 => {
+            let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            Ok(match files.resource(args[0] as i32) {
+                Some(f) if files.verity_capable(f) => -13, // No MEASURE_VERITY xperm on system_data_file.
+                Some(_) => -25,
+                None => -9,
+            })
+        }
+        29 if args[1] == 0x4080_6685 => super::file_syscalls::enable_verity(args),
         29 => super::binder::ioctl(args),
+        52 => Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .chmod_record(args[0] as i32, args[1] as u32)),
         35 => super::file_syscalls::private_unlink(args),
         38 => super::file_syscalls::private_rename(args, 0),
         276 => super::file_syscalls::private_rename(args, args[4] as u32),
@@ -129,7 +143,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
             let fd = args[0] as i32;
             let cmd = args[1] as u32;
-            if cmd == 2 {
+            if cmd == 0 || cmd == 1030 {
+                files.dup_record(fd, args[2] as i32, cmd == 1030)
+            } else if cmd == 2 {
                 Ok(files.set_fd_flags(fd, args[2]))
             } else if cmd == 4 {
                 files.set_status_flags(fd, args[2])
@@ -137,6 +153,15 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
                 files.fcntl(fd, cmd)
             }
         }
+        23 => FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .dup_record(args[0] as i32, 0, false),
+        71 if args[2] == 0 => FILES.lock().unwrap_or_else(|e| e.into_inner()).sendfile(
+            args[0] as i32,
+            args[1] as i32,
+            args[3],
+        ),
         82 => FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -194,7 +219,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         MREMAP => memory(AddressSpace::mremap),
         233 => memory(AddressSpace::madvise),
         227 => memory(AddressSpace::msync_probe),
-        PRCTL if args[0] == 0x4145_4355 && args[4] == 0 => {
+        PRCTL if args[0] == 0x4145_4355 && args[4] <= 1 => {
             if !super::FILES
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -203,10 +228,14 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             {
                 return Ok(-13);
             }
-            SPACE
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .copy_encoded_string(args[1] as usize, args[2] as usize, args[3] as usize)
+            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+            if args[4] == 0 {
+                space.copy_encoded_string(args[1] as usize, args[2] as usize, args[3] as usize)
+            } else if args[3] <= 1024 * 1024 {
+                space.copy_string_bytes(args[1] as usize, args[2] as usize, args[3] as usize, false)
+            } else {
+                Ok(-22)
+            }
         }
         PRCTL if matches!(args[0], super::display::DESCRIBE | super::display::WATCH) => {
             super::display::control(args)

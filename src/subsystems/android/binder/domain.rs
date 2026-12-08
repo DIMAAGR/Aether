@@ -154,6 +154,13 @@ impl Domain {
         remote.display_descriptor()
     }
 
+    pub(crate) fn require_verity_policy(&self) -> std::io::Result<()> {
+        match &self.owner {
+            ContextOwner::Remote(remote) => remote.require_verity_policy(),
+            ContextOwner::Local(local) => local.require_verity_policy(self.principal),
+        }
+    }
+
     pub(crate) fn watch_display(&self) -> std::io::Result<std::fs::File> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
@@ -370,6 +377,20 @@ impl Authority {
             Ok(())
         } else {
             Err(std::io::ErrorKind::PermissionDenied.into())
+        }
+    }
+
+    pub(super) fn require_verity_policy(&self, principal: FixturePrincipal) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        if self
+            .policy
+            .lock()
+            .map_err(|_| ErrorKind::Other)?
+            .enable_system_data_verity(principal)?
+        {
+            Ok(())
+        } else {
+            Err(ErrorKind::PermissionDenied.into())
         }
     }
 

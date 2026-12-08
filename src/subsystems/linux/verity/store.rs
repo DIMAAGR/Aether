@@ -304,6 +304,39 @@ impl IntegrityEnvironment {
         Ok(measurement)
     }
 
+    pub(in crate::subsystems::linux) fn change_name(
+        &mut self,
+        old: &[u8],
+        new: Option<&[u8]>,
+    ) -> io::Result<()> {
+        self.check()?;
+        if !valid_name(old) || new.is_some_and(|n| !valid_name(n)) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if new == Some(old) {
+            return Ok(());
+        }
+        let mut entries = self.entries.clone();
+        let record = entries.remove(old);
+        match (record, new) {
+            (Some(r), Some(n)) => {
+                entries.insert(n.to_vec(), r);
+            }
+            (Some(_), None) => (),
+            (None, Some(n)) if entries.remove(n).is_some() => (),
+            _ => return Ok(()),
+        }
+        self.commit(entries)
+    }
+
+    pub(in crate::subsystems::linux) fn records(
+        &self,
+    ) -> impl Iterator<Item = (&[u8], [u8; 32], u32)> {
+        self.entries
+            .iter()
+            .map(|(name, record)| (name.as_slice(), record.measurement, record.mode))
+    }
+
     /// Returns only bytes that were verified in the same buffer.
     pub fn read(&self, name: &[u8]) -> io::Result<Vec<u8>> {
         let record = self.entries.get(name).ok_or(io::ErrorKind::NotFound)?;

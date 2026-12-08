@@ -59,6 +59,15 @@ pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i
         {
             return Err(Pending("alteração fora do diretório de sistema admitido"));
         }
+        if !mkdir
+            && name == b"/data/system/users"
+            && args[2] == 0o775
+            && files
+                .by_path(name)
+                .is_some_and(|f| f.private_mode == Some(0o40775))
+        {
+            return Ok(0);
+        }
         if files.has_path(name) {
             return Ok(if mkdir { -17 } else { -30 }); // EEXIST or EROFS
         }
@@ -162,7 +171,7 @@ pub(super) fn statfs(path: usize, address: usize) -> Result<i64, Pending> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .filesystem_by_path(name);
-        if super::trace_enabled() && info.is_err() {
+        if info.is_err() {
             eprintln!(
                 "linux: statfs {:?} sem metadados",
                 String::from_utf8_lossy(name)
@@ -401,10 +410,17 @@ pub(super) fn private_unlink(args: [u64; 6]) -> Result<i64, Pending> {
         if super::trace_enabled() {
             eprintln!("linux: unlinkat {:?}", String::from_utf8_lossy(name));
         }
-        FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .private_remove(name)
+        let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if args[0] as i32 == -100 && !name.starts_with(b"/") {
+            let Some(path) = super::runtime::child_of_cwd(name) else {
+                return Ok(-13);
+            };
+            if !files.has_path(&path) {
+                return Ok(-2);
+            }
+            return files.private_remove(&path);
+        }
+        files.private_remove(name)
     })
 }
 
@@ -425,10 +441,7 @@ pub(super) fn private_rename(args: [u64; 6], flags: u32) -> Result<i64, Pending>
 pub(super) fn private_write(fd: i32, address: usize, count: u64) -> Result<i64, Pending> {
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    if files
-        .resource(fd)
-        .is_none_or(|f| f.private_mode != Some(0o100600))
-    {
+    if files.resource(fd).is_none_or(|f| !f.private_regular()) {
         return Ok(-EBADF);
     }
     if count > 1024 * 1024 {
@@ -441,4 +454,99 @@ pub(super) fn private_write(fd: i32, address: usize, count: u64) -> Result<i64, 
         return Ok(-EFAULT);
     }
     Ok(files.private_write(fd, &bytes))
+}
+
+/// statx for regular files inside the integrity grant. The Linux mask reports
+/// only the fields projected for this namespace. Birth time stays unspecified.
+pub(super) fn statx_record(args: [u64; 6]) -> Result<i64, Pending> {
+    use std::os::unix::fs::MetadataExt;
+    let flags = args[2] as u32;
+    if flags & !(0x100 | 0x1000 | 0x800) != 0 || args[3] & 0x80000000 != 0 {
+        return Ok(-22);
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let file = if name.is_empty() && flags & 0x1000 != 0 {
+            files.resource(args[0] as i32)
+        } else {
+            files.by_path(name)
+        };
+        let Some(file) = file else {
+            return Ok(if name.is_empty() && flags & 0x1000 != 0 {
+                -9
+            } else {
+                -2
+            });
+        };
+        if !file.private_regular() {
+            return Err(Pending("statx fora do arquivo privado"));
+        }
+        let supported = files.verity_capable(file);
+        let (uid, gid) = file.owner.ok_or(Pending("statx sem dono privado"))?;
+        let stat = file.file.metadata().map_err(|_| Pending("statx privado"))?;
+        let mode = file.private_mode.unwrap() as u16;
+        let mut out = [0u8; 256];
+        for (i, n) in [
+            (0, 0x7ffu32),
+            (4, stat.blksize() as u32),
+            (16, stat.nlink() as u32),
+            (20, uid),
+            (24, gid),
+        ] {
+            out[i..i + 4].copy_from_slice(&n.to_le_bytes());
+        }
+        out[28..30].copy_from_slice(&mode.to_le_bytes());
+        for (i, n) in [
+            (8, u64::from(file.is_sealed()) << 20),
+            (32, stat.ino()),
+            (40, stat.len()),
+            (48, stat.blocks()),
+            (56, u64::from(supported) << 20),
+        ] {
+            out[i..i + 8].copy_from_slice(&n.to_le_bytes());
+        }
+        for (i, sec, nsec) in [
+            (64, stat.atime(), stat.atime_nsec()),
+            (96, stat.ctime(), stat.ctime_nsec()),
+            (112, stat.mtime(), stat.mtime_nsec()),
+        ] {
+            out[i..i + 8].copy_from_slice(&sec.to_le_bytes());
+            out[i + 8..i + 12].copy_from_slice(&(nsec as u32).to_le_bytes());
+        }
+        // Darwin dev_t uses an 8-bit major and a 24-bit minor.
+        for (i, dev) in [(128, stat.rdev()), (136, stat.dev())] {
+            out[i..i + 4].copy_from_slice(&((dev >> 24) as u32).to_le_bytes());
+            out[i + 4..i + 8].copy_from_slice(&((dev & 0xffffff) as u32).to_le_bytes());
+        }
+        drop(files);
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        let dst = args[4] as usize;
+        if !space.accessible(dst, out.len(), true)? {
+            return Ok(-EFAULT);
+        }
+        // SAFETY: SPACE protects the entire writable result until the copy finishes.
+        Ok(if unsafe { copy::write(dst, &out) } {
+            0
+        } else {
+            -EFAULT
+        })
+    })
+}
+
+pub(super) fn enable_verity(args: [u64; 6]) -> Result<i64, Pending> {
+    let mut param = [0u8; 128];
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(args[2] as usize, param.len(), false)?
+        || !copy::read(args[2] as usize, &mut param)
+    {
+        return Ok(-EFAULT);
+    }
+    drop(space);
+    if param[..12] != [1, 0, 0, 0, 1, 0, 0, 0, 0, 16, 0, 0] || param[12..].iter().any(|b| *b != 0) {
+        return Ok(-22);
+    }
+    Ok(FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .enable_verity(args[0] as i32))
 }

@@ -29,6 +29,7 @@ const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
 const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
 const SERVER_JAR: &str = "/system/framework/services.jar";
 const SERVER_ART_JAR: &str = "/apex/com.android.art/javalib/service-art.jar";
+const SERVER_PERMISSION_JAR: &str = "/apex/com.android.permission/javalib/service-permission.jar";
 const SERVER_SERVICE_CLASSPATH: &str =
     "/system/framework/services.jar:/apex/com.android.art/javalib/service-art.jar";
 const FRAMEWORK_QUEUE: &str = "/system/lib64/libaether_framework_queue.so";
@@ -456,6 +457,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("user-verity") => Some((
+                "libandroid_servers-user-verity.so",
+                "5ea1debd26f7b0e5904e137a37261e4ea6dbe06c712ee4d3da4f3572c53690a8",
+                0x1c000..0x20000,
+            )),
             Ok("display-xml") => Some((
                 "libandroid_servers-display-xml.so",
                 "f6d846c0ed676db21e80ee1188ce7a3a72d907812da4e906c9ecf3929027e021",
@@ -532,6 +538,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 | "libandroid_servers-display-events.so"
                 | "libandroid_servers-display-device.so"
                 | "libandroid_servers-display-xml.so"
+                | "libandroid_servers-user-verity.so"
         )
     });
     let server_incremental = server_power_init
@@ -619,6 +626,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ),
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
+    let permission_classpath = (server_art_service
+        && std::env::var_os("AETHER_TEST_PERMISSION_SERVICE").is_some())
+    .then(|| format!("{SERVER_SERVICE_CLASSPATH}:{SERVER_PERMISSION_JAR}"));
     const SYSTEM_SERVER_CLASSPATH: &str = include_str!("activity-system-server-classpath.lock");
     let boot_class_path = if class == "FrameworkProbe" {
         framework_bcp = if system_server_launcher {
@@ -702,7 +712,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 FRAMEWORK_ASSET_MANAGER,
                 FRAMEWORK_QUEUE,
                 if server_art_service {
-                    SERVER_SERVICE_CLASSPATH
+                    permission_classpath
+                        .as_deref()
+                        .unwrap_or(SERVER_SERVICE_CLASSPATH)
                 } else {
                     SERVER_JAR
                 },
@@ -819,6 +831,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     && let Some(archive) = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
                 {
                     publish_projected_art_apex(std::path::Path::new(&archive))?;
+                    // This is the preinstalled archive on /system, not the active APEX mount.
+                    let system_fs =
+                        bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
+                    aether::linux::publish_filesystem(PROJECTED_ART_APEX.as_bytes(), system_fs)?;
                 }
                 if let Some(fd) = std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD") {
                     let fd = fd
@@ -836,6 +852,75 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::BinderFixturePrincipal::Shell
                     },
                 )?;
+                if server_bootstrap_probe
+                    && let Some(root) = std::env::var_os("AETHER_TEST_USER_STORE")
+                {
+                    use aether::linux::verity::IntegrityEnvironment;
+                    use std::io::Write;
+                    use std::os::unix::fs::OpenOptionsExt;
+                    let root = std::path::Path::new(&root);
+                    let dir = |path: std::path::PathBuf| {
+                        fs::OpenOptions::new()
+                            .read(true)
+                            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                            .open(path)
+                    };
+                    let anchor = dir(root.join("anchor"))?;
+                    let objects = dir(root.join("objects"))?;
+                    let env = if std::env::var_os("AETHER_TEST_REOPEN_USERS").is_some() {
+                        let id = fs::read(root.join("identity"))?
+                            .try_into()
+                            .map_err(|_| "invalid environment identity")?;
+                        IntegrityEnvironment::open(anchor, objects, id)?
+                    } else {
+                        let store = IntegrityEnvironment::create(anchor, objects)?;
+                        let mut id = fs::OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .mode(0o600)
+                            .open(root.join("identity"))?;
+                        id.write_all(&store.identity())?;
+                        id.sync_all()?;
+                        dir(root.to_path_buf())?.sync_all()?;
+                        store
+                    };
+                    aether::linux::grant_private_user_records(
+                        dir(snapshot.join("data/system/users"))?,
+                        env,
+                    )?;
+                }
+                if permission_classpath.is_some() {
+                    use std::io::Read;
+                    use std::os::unix::fs::OpenOptionsExt;
+                    for (path, digest) in [
+                        (
+                            "/data/local/tmp/aether-diff/art-root/etc/selinux/plat_mac_permissions.xml",
+                            "2fd5ca8e7157079fed9bd3595c83918c71017edfb8d08d765727e86fead78bc3",
+                        ),
+                        (
+                            "/system_ext/etc/selinux/system_ext_mac_permissions.xml",
+                            "9fc6e3bc49b67055ec3e2059f5fce7c7e5b72069697d82f963aec4dd2d61fcf0",
+                        ),
+                        (
+                            "/vendor/etc/selinux/vendor_mac_permissions.xml",
+                            "5dd587b84d7db230355c039d84f381367af4338725a21e9a7c71c2baeb582c44",
+                        ),
+                    ] {
+                        let file = fs::OpenOptions::new()
+                            .read(true)
+                            .custom_flags(libc::O_NOFOLLOW)
+                            .open(
+                                std::path::Path::new(&args[1])
+                                    .join(path.rsplit('/').next().unwrap()),
+                            )?;
+                        let mut bytes = Vec::new();
+                        (&file).take(65537).read_to_end(&mut bytes)?;
+                        if bytes.len() > 65536 || sha256(&bytes) != digest {
+                            return Err("política MAC divergente".into());
+                        }
+                        aether::linux::publish_package_install_policy(path.as_bytes(), file)?;
+                    }
+                }
                 if server_bootstrap_probe
                     && std::env::var_os("AETHER_TEST_DISPLAY_STORAGE").is_some()
                 {
@@ -1036,6 +1121,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_readonly_file(
                             SERVER_ART_JAR.as_bytes(),
                             fs::File::open(service_art)?,
+                        )?;
+                    }
+                    if permission_classpath.is_some() {
+                        let file = staged.join("service-permission.jar");
+                        if sha256(&fs::read(&file)?)
+                            != "08631e5881cb1e1c9794248af88d6acb002de82a4498553b3b1337fb2d6e8057"
+                        {
+                            return Err("service-permission.jar fora da referência".into());
+                        }
+                        aether::linux::publish_readonly_file(
+                            SERVER_PERMISSION_JAR.as_bytes(),
+                            fs::File::open(file)?,
                         )?;
                     }
                     if let Some((name, digest, relro)) = &system_server_jni {
@@ -1855,7 +1952,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             binder_rpc_argv = argv;
             (
                 BINDER_UAPI_ENTRY,
-                artifacts.join("aet-029/uapi/probe"),
+                if args[2] == "readiness"
+                    && std::env::var_os("AETHER_TEST_PACKAGE_BOOT_READER").is_some()
+                {
+                    artifacts.join("aet-029/uapi/package-reader")
+                } else {
+                    artifacts.join("aet-029/uapi/probe")
+                },
                 binder_rpc_argv.as_slice(),
                 &[][..],
             )

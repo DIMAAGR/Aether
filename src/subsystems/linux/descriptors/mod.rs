@@ -6,6 +6,7 @@ use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod directory;
 mod exports;
 mod private_directory;
+mod protected;
 pub(super) use directory::getdents;
 
 use std::collections::BTreeMap;
@@ -29,6 +30,7 @@ pub(super) struct FileResource {
     pub(super) owner: Option<(u32, u32)>,
     pub(super) private_mode: Option<u32>,
     transferable: bool,
+    sealed: Option<[u8; 32]>,
     pub(super) observed_inode: Option<(u64, u64)>,
 }
 
@@ -95,6 +97,7 @@ pub(super) struct Descriptors {
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
     filesystems: BTreeMap<Vec<u8>, [u8; 120]>,
     private_directories: BTreeMap<Vec<u8>, private_directory::PrivateDirectory>,
+    integrity: Option<super::verity::IntegrityEnvironment>,
     move_cookie: u32,
     relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
 }
@@ -114,6 +117,7 @@ impl Descriptors {
             aliases: BTreeMap::new(),
             filesystems: BTreeMap::new(),
             private_directories: BTreeMap::new(),
+            integrity: None,
             move_cookie: 0,
             relro: BTreeMap::new(),
         }
@@ -150,6 +154,7 @@ impl Descriptors {
                         owner: None,
                         observed_inode: None,
                         private_mode: None,
+                        sealed: None,
                         transferable: false,
                     }),
                     name: format!("/dev/fd/{fd}").into_bytes(),
@@ -676,6 +681,7 @@ impl Descriptors {
                         owner: None,
                         observed_inode: None,
                         private_mode: None,
+                        sealed: None,
                         transferable: true,
                     }),
                     name: format!("fd:[{fd}]").into_bytes(),
@@ -946,7 +952,7 @@ impl Descriptors {
         };
         // Linux escreve a diferença no tipo int, inclusive quando f_pos > i_size.
         let offset = match &entry.content {
-            Content::File(file) if file.transferable => (&*file.file)
+            Content::File(file) if file.transferable || file.private_regular() => (&*file.file)
                 .stream_position()
                 .map_err(|_| super::Pending("posição do descritor transferido indisponível"))?,
             _ => entry.offset,
@@ -968,7 +974,7 @@ impl Descriptors {
             return Ok(-EBADF);
         };
         if let Content::File(file) = &entry.content
-            && file.transferable
+            && (file.transferable || file.private_regular())
         {
             let origin = match how {
                 0 if offset >= 0 => SeekFrom::Start(offset as u64),
@@ -1054,7 +1060,18 @@ impl Descriptors {
         if entry.status_flags & 3 == 1 {
             return Ok(-EBADF);
         }
-        let at = offset.unwrap_or(entry.offset);
+        let private_cursor = match &entry.content {
+            Content::File(f) if f.private_regular() && offset.is_none() => {
+                Some(Arc::clone(&f.file))
+            }
+            _ => None,
+        };
+        let at = match &private_cursor {
+            Some(file) => (&**file)
+                .stream_position()
+                .map_err(|_| super::Pending("posição do arquivo privado"))?,
+            None => offset.unwrap_or(entry.offset),
+        };
         let consumed = match &entry.content {
             Content::UnconnectedUnix(_) => return Ok(-107), // ENOTCONN
             Content::EventCounter(counter) if offset.is_none() => match counter.read(bytes) {
@@ -1101,6 +1118,16 @@ impl Descriptors {
             Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
                 return Err(super::Pending("read de socket ou pipe fora do perfil"));
             }
+            Content::File(file) if file.sealed.is_some() => {
+                let data = match protected::verified_view(file) {
+                    Ok(bytes) => bytes,
+                    Err(_) => return Ok(-5),
+                };
+                let start = at.min(data.len() as u64) as usize;
+                let n = bytes.len().min(data.len() - start);
+                bytes[..n].copy_from_slice(&data[start..start + n]);
+                n
+            }
             Content::File(file) => {
                 match if file.transferable && offset.is_none() {
                     (&*file.file).read(bytes)
@@ -1126,7 +1153,11 @@ impl Descriptors {
         if consumed != 0 && !copy_out(&bytes[..consumed]) {
             return Ok(-EFAULT);
         }
-        if offset.is_none() {
+        if let Some(file) = private_cursor {
+            (&*file)
+                .seek(SeekFrom::Start(at + consumed as u64))
+                .map_err(|_| super::Pending("posição do arquivo privado"))?;
+        } else if offset.is_none() {
             entry.offset += consumed as u64;
         }
         Ok(consumed as i64)

@@ -1,0 +1,418 @@
+//! Session-private working views of committed verity objects. Staging handles
+//! live only in the admitted worker. The durable authority has separate handles.
+use super::{Content, Descriptors, FileResource, O_PATH};
+use crate::subsystems::linux::verity::{IntegrityEnvironment, digest::measure};
+use std::{
+    collections::BTreeSet,
+    fs::File,
+    io::{self, Write},
+    os::unix::fs::FileExt,
+};
+
+const USERS: &[u8] = b"/data/system/users";
+const MAX_BYTES: u64 = 1024 * 1024;
+
+impl FileResource {
+    pub(in crate::subsystems::linux) fn is_sealed(&self) -> bool {
+        self.sealed.is_some()
+    }
+    pub(in crate::subsystems::linux) fn private_regular(&self) -> bool {
+        self.private_mode.is_some_and(|m| m & 0o170000 == 0o100000)
+    }
+}
+
+fn snapshot(file: &File) -> io::Result<Vec<u8>> {
+    let size = file.metadata()?.len();
+    if size > MAX_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut data = vec![0; size as usize];
+    file.read_exact_at(&mut data, 0)?;
+    if file.metadata()?.len() != size {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(data)
+}
+
+pub(super) fn verified_view(file: &FileResource) -> io::Result<Vec<u8>> {
+    let data = snapshot(&file.file)?;
+    if Some(measure(&data)) != file.sealed {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(data)
+}
+
+impl Descriptors {
+    pub(in crate::subsystems::linux) fn grant_user_records(
+        &mut self,
+        directory: File,
+        authority: IntegrityEnvironment,
+    ) -> io::Result<()> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let domain = self.binder_domain().ok_or_else(denied)?;
+        if !crate::platforms::process::is_initial_thread()
+            || !domain.is_system_server()
+            || self.integrity.is_some()
+            || self.has_path(USERS)
+        {
+            return Err(denied());
+        }
+        domain.require_verity_policy()?;
+        let mut volume = self
+            .filesystem_by_path(b"/data/system")
+            .map_err(|_| io::ErrorKind::InvalidData)?
+            .ok_or(io::ErrorKind::NotFound)?;
+        // Same Android volume as the parent snapshot. Only this private projection
+        // permits mutations. The initial geometry remains reference fixture data.
+        volume[80] &= !1;
+        let zero = crate::platforms::private_files::open(&directory, b"0", true, false, false)?;
+        use std::os::unix::fs::MetadataExt;
+        let meta = zero.metadata()?;
+        if !meta.is_dir()
+            || meta.mode() & 0o7777 != 0o700
+            || meta.uid() != directory.metadata()?.uid()
+            || self.has_path(b"/data/system/users/0")
+        {
+            return Err(denied());
+        }
+        let mut allowed = BTreeSet::new();
+        for base in [b"0.xml".as_slice(), b"userlist.xml"] {
+            for suffix in [b"".as_slice(), b".backup", b".reservecopy"] {
+                allowed.insert([base, suffix].concat());
+            }
+        }
+        // The compositor supplies a fresh, empty working directory every session.
+        // Exclusively create the copies from the authenticated manifest; reject
+        // existing uncommitted names even when reopening the same environment.
+        for name in &allowed {
+            match crate::platforms::private_files::open(&directory, name, true, false, false) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+                Ok(_) => return Err(denied()),
+            }
+        }
+        let mut children = Vec::new();
+        let mut sealed = Vec::new();
+        for (path, digest, mode) in authority.records() {
+            let Some(name) = path.strip_prefix(b"/data/system/users/") else {
+                continue;
+            };
+            if !allowed.contains(name) {
+                return Err(denied());
+            }
+            let bytes = authority.read(path)?;
+            let mut writer =
+                crate::platforms::private_files::open(&directory, name, false, true, true)?;
+            writer.write_all(&bytes)?;
+            drop(writer);
+            children.push((
+                name.to_vec(),
+                crate::platforms::private_files::open(&directory, name, true, false, false)?,
+            ));
+            sealed.push((path.to_vec(), digest, mode));
+        }
+        self.publish_directory(USERS, directory, children, Some(allowed))?;
+        self.exports.get_mut(USERS).unwrap().private_mode = Some(0o40775);
+        for (path, digest, mode) in sealed {
+            let f = self.exports.get_mut(&path).unwrap();
+            f.sealed = Some(digest);
+            f.private_mode = Some(0o100000 | mode);
+        }
+        self.filesystems.insert(USERS.to_vec(), volume);
+        let zero_name = b"/data/system/users/0".to_vec();
+        self.exports.insert(
+            zero_name.clone(),
+            FileResource {
+                file: std::sync::Arc::new(zero),
+                owner: Some((1000, 1000)),
+                private_mode: Some(0o40700),
+                transferable: false,
+                sealed: None,
+                observed_inode: Some((meta.dev(), meta.ino())),
+            },
+        );
+        self.filesystems.insert(zero_name, volume);
+        self.integrity = Some(authority);
+        Ok(())
+    }
+
+    pub(in crate::subsystems::linux) fn dup_record(
+        &mut self,
+        fd: i32,
+        minimum: i32,
+        cloexec: bool,
+    ) -> Result<i64, crate::linux::Pending> {
+        let Some(original) = self.opened.get(&fd) else {
+            return Ok(-9);
+        };
+        let Content::File(resource) = &original.content else {
+            return Err(crate::linux::Pending("dup fora de arquivo privado"));
+        };
+        if !resource.private_regular() || !self.record_path(&original.name) {
+            return Err(crate::linux::Pending("dup fora do cadastro privado"));
+        }
+        if minimum < 0 {
+            return Ok(-22);
+        }
+        let mut next = minimum.max(3);
+        while self.opened.contains_key(&next) {
+            let Some(n) = next.checked_add(1) else {
+                return Ok(-24);
+            };
+            next = n;
+        }
+        let copy = super::Descriptor {
+            content: Content::File(resource.clone()),
+            name: original.name.clone(),
+            offset: 0,
+            cloexec,
+            status_flags: original.status_flags,
+        };
+        self.opened.insert(next, copy);
+        Ok(i64::from(next))
+    }
+
+    pub(in crate::subsystems::linux) fn sendfile(
+        &mut self,
+        output: i32,
+        input: i32,
+        count: u64,
+    ) -> Result<i64, crate::linux::Pending> {
+        use std::io::{Seek, SeekFrom};
+        let (Some(src), Some(dst)) = (self.opened.get(&input), self.opened.get(&output)) else {
+            return Ok(-9);
+        };
+        if [src, dst]
+            .iter()
+            .any(|d| !self.record_path(&d.name) || d.status_flags & O_PATH != 0)
+        {
+            return Err(crate::linux::Pending(
+                "sendfile fora de arquivos privados concedidos",
+            ));
+        }
+        let (Content::File(source), Content::File(dest)) = (&src.content, &dst.content) else {
+            return Ok(-9);
+        };
+        if src.status_flags & 3 == 1 || dst.status_flags & 3 == 0 || dest.sealed.is_some() {
+            return Ok(-9);
+        }
+        if source.observed_inode == dest.observed_inode {
+            return Ok(-22);
+        }
+        let source = source.file.clone();
+        let at = (&*source)
+            .stream_position()
+            .map_err(|_| crate::linux::Pending("posição da fonte de sendfile"))?;
+        let mut bytes = vec![0; count.min(64 * 1024) as usize];
+        let read = self.read(input, &mut bytes, Some(at), |_| true)?;
+        if read <= 0 {
+            return Ok(read);
+        }
+        let n = self.private_write(output, &bytes[..read as usize]);
+        if n > 0 {
+            (&*source)
+                .seek(SeekFrom::Start(at + n as u64))
+                .map_err(|_| crate::linux::Pending("avanço da fonte de sendfile"))?;
+        }
+        Ok(n)
+    }
+
+    pub(in crate::subsystems::linux) fn verity_capable(&self, f: &FileResource) -> bool {
+        f.sealed.is_some()
+            || self.integrity.is_some()
+                && self
+                    .exports
+                    .iter()
+                    .any(|(path, e)| self.record_path(path) && e.observed_inode == f.observed_inode)
+    }
+
+    pub(super) fn record_path(&self, path: &[u8]) -> bool {
+        self.integrity.is_some() && path.rsplitn(2, |&b| b == b'/').nth(1) == Some(USERS)
+    }
+
+    fn update_open_inode(&mut self, path: &[u8], mode: u32, sealed: Option<[u8; 32]>) {
+        let resource = self.exports.get_mut(path).expect("registered entry");
+        resource.private_mode = Some(mode);
+        resource.sealed = sealed;
+        for fd in self.opened.values_mut() {
+            if let Content::File(f) = &mut fd.content
+                && f.observed_inode == resource.observed_inode
+            {
+                f.private_mode = Some(mode);
+                f.sealed = sealed;
+            }
+        }
+    }
+
+    pub(in crate::subsystems::linux) fn chmod_record(&mut self, fd: i32, mode: u32) -> i64 {
+        let Some(d) = self.opened.get(&fd) else {
+            return -9;
+        };
+        if d.status_flags & O_PATH != 0 {
+            return -9;
+        }
+        let Content::File(f) = &d.content else {
+            return -1;
+        };
+        if !self.record_path(&d.name)
+            || !f.private_regular()
+            || f.sealed.is_some()
+            || !self
+                .exports
+                .get(&d.name)
+                .is_some_and(|current| current.observed_inode == f.observed_inode)
+            || mode != 0o771
+        {
+            return -1;
+        }
+        let path = d.name.clone();
+        self.update_open_inode(&path, 0o100000 | mode, None);
+        0
+    }
+
+    pub(in crate::subsystems::linux) fn enable_verity(&mut self, fd: i32) -> i64 {
+        let Some(d) = self.opened.get(&fd) else {
+            return -9;
+        };
+        let Content::File(f) = &d.content else {
+            return -25;
+        };
+        if !self.record_path(&d.name) || !f.private_regular() {
+            return -13;
+        }
+        if d.status_flags & O_PATH != 0 || d.status_flags & 3 == 1 {
+            return -9;
+        }
+        if f.sealed.is_some() {
+            return -17;
+        }
+        if self.opened.values().any(|desc| desc.status_flags & 3 != 0 &&
+            matches!(&desc.content, Content::File(other) if other.observed_inode==f.observed_inode)) { return -26; }
+        let mode = f.private_mode.unwrap();
+        if mode & 0o200 == 0
+            || !self
+                .exports
+                .get(&d.name)
+                .is_some_and(|current| current.observed_inode == f.observed_inode)
+        {
+            return -13;
+        }
+        let Ok(data) = snapshot(&f.file) else {
+            return -5;
+        };
+        let path = d.name.clone();
+        let Ok(digest) = self
+            .integrity
+            .as_mut()
+            .unwrap()
+            .replace(&path, &data, mode & 0o777)
+        else {
+            return -5;
+        };
+        self.update_open_inode(&path, mode, Some(digest));
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+        sync::Arc,
+    };
+
+    #[test]
+    fn seal_excludes_writers_and_rechecks_each_read_through_existing_aliases() {
+        let root =
+            std::env::temp_dir().join(format!("aether-private-verity-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                fs::remove_dir_all(&self.0).unwrap();
+            }
+        }
+        let _cleanup = Cleanup(root.clone());
+        for name in ["anchor", "objects"] {
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(root.join(name))
+                .unwrap();
+        }
+        let mut table = Descriptors::new();
+        table.integrity = Some(
+            IntegrityEnvironment::create(
+                File::open(root.join("anchor")).unwrap(),
+                File::open(root.join("objects")).unwrap(),
+            )
+            .unwrap(),
+        );
+        let path = b"/data/system/users/0.xml";
+        let backing = root.join("working");
+        let mut writer = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&backing)
+            .unwrap();
+        writer.write_all(b"catalog").unwrap();
+        let meta = writer.metadata().unwrap();
+        let resource = FileResource {
+            file: Arc::new(File::open(&backing).unwrap()),
+            private_mode: Some(0o100771),
+            owner: Some((1000, 1000)),
+            sealed: None,
+            transferable: false,
+            observed_inode: Some((meta.dev(), meta.ino())),
+        };
+        let reader = super::super::Descriptor {
+            content: Content::File(resource.clone()),
+            name: path.to_vec(),
+            offset: 0,
+            cloexec: true,
+            status_flags: 0,
+        };
+        table.exports.insert(path.to_vec(), resource.clone());
+        table.opened.insert(3, reader);
+        let alias = table.dup_record(3, 9, true).unwrap() as i32;
+        table.opened.insert(
+            4,
+            super::super::Descriptor {
+                content: Content::File(FileResource {
+                    file: Arc::new(writer),
+                    ..resource
+                }),
+                name: path.to_vec(),
+                offset: 0,
+                cloexec: true,
+                status_flags: 2,
+            },
+        );
+        assert_eq!(table.enable_verity(42), -9);
+        assert_eq!(table.enable_verity(alias), -26);
+        assert_eq!(table.close(4), 0);
+        assert_eq!(table.enable_verity(alias), 0);
+        assert_eq!(table.enable_verity(3), -17);
+        assert!(table.transferable_file(3).is_none());
+        assert!(table.mapping_source(alias).is_none());
+        assert_eq!(table.private_write(3, b"evil"), -9);
+        let mut buf = [0; 3];
+        assert_eq!(table.read(3, &mut buf, None, |v| v == b"cat"), Ok(3));
+        assert_eq!(table.read(alias, &mut buf, None, |v| v == b"alo"), Ok(3));
+        fs::write(backing, b"changed").unwrap();
+        assert_eq!(
+            table.read(alias, &mut buf, None, |_| panic!("unverified bytes")),
+            Ok(-5)
+        );
+        let authority = table.integrity.as_mut().unwrap();
+        let backup = b"/data/system/users/0.xml.backup";
+        authority.change_name(path, Some(backup)).unwrap();
+        assert!(authority.read(path).is_err());
+        assert_eq!(authority.read(backup).unwrap(), b"catalog");
+        authority.change_name(backup, None).unwrap();
+        assert!(authority.read(backup).is_err());
+    }
+}

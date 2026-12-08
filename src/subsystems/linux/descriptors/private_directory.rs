@@ -71,7 +71,7 @@ impl Descriptors {
         self.publish_directory(root, handle, existing, Some(names))
     }
 
-    fn publish_directory(
+    pub(super) fn publish_directory(
         &mut self,
         path: &[u8],
         directory: File,
@@ -134,7 +134,7 @@ impl Descriptors {
             }
             entries.push((child_path, file, 0o100600, (meta.dev(), meta.ino())));
         }
-        if allowed.is_none() {
+        if !self.has_path(path) {
             entries.push((path.to_vec(), directory, 0o40700, (stat.dev(), stat.ino())));
         }
 
@@ -142,6 +142,7 @@ impl Descriptors {
             file: Arc::new(file),
             owner: Some((SYSTEM_UID, SYSTEM_UID)),
             private_mode: Some(mode),
+            sealed: None,
             transferable: false,
             observed_inode: Some(key),
         };
@@ -242,6 +243,14 @@ impl Descriptors {
         if !created && flags & (CREAT | EXCL) == CREAT | EXCL {
             return Ok(-17);
         }
+        if self.exports.get(path).is_some_and(|f| f.sealed.is_some()) {
+            if flags & (3 | TRUNC) != 0 {
+                return Ok(-1);
+            }
+            if super::protected::verified_view(&self.exports[path]).is_err() {
+                return Ok(-5);
+            }
+        }
         if flags & O_DIRECTORY != 0 {
             return Ok(if created { -2 } else { -20 });
         }
@@ -292,7 +301,12 @@ impl Descriptors {
             file: Arc::new(file),
             owner: Some((SYSTEM_UID, SYSTEM_UID)),
             observed_inode: Some(key),
-            private_mode: Some(0o100600),
+            private_mode: self
+                .exports
+                .get(path)
+                .and_then(|f| f.private_mode)
+                .or(Some(0o100600)),
+            sealed: self.exports.get(path).and_then(|f| f.sealed),
             transferable: false,
         };
         if created {
@@ -336,6 +350,18 @@ impl Descriptors {
         }
         if let Err(e) = crate::platforms::private_files::remove(&self.exports[parent].file, name) {
             return Ok(errno(e));
+        }
+        if self.record_path(path)
+            && self
+                .integrity
+                .as_mut()
+                .expect("record authority")
+                .change_name(path, None)
+                .is_err()
+        {
+            return Err(crate::linux::Pending(
+                "falha ao persistir remoção protegida",
+            ));
         }
         self.notify_parent(path, crate::linux::inotify::DELETE, 0);
         self.exports.remove(path);
@@ -395,6 +421,18 @@ impl Descriptors {
         if old == new {
             return Ok(0);
         }
+        if self.record_path(old)
+            && self
+                .integrity
+                .as_mut()
+                .expect("record authority")
+                .change_name(old, Some(new))
+                .is_err()
+        {
+            return Err(crate::linux::Pending(
+                "falha ao persistir renomeação protegida",
+            ));
+        }
         let file = self.exports.remove(old).unwrap();
         let key = file.observed_inode;
         self.exports.insert(new.to_vec(), file);
@@ -434,31 +472,33 @@ impl Descriptors {
         let super::Content::File(resource) = &desc.content else {
             return Ok(-22);
         };
-        if resource.private_mode != Some(0o100600) {
+        if !resource.private_regular() {
             return Err(crate::linux::Pending("fsync fora do arquivo privado"));
         }
         Ok(resource.file.sync_all().map_or_else(errno, |()| 0))
     }
 
     pub(in crate::subsystems::linux) fn private_write(&mut self, fd: i32, bytes: &[u8]) -> i64 {
-        use std::os::unix::fs::FileExt;
+        use std::io::{Seek, Write};
         let Some(desc) = self.opened.get_mut(&fd) else {
             return -9;
         };
         let super::Content::File(f) = &desc.content else {
             return -9;
         };
-        if f.private_mode != Some(0o100600) || desc.status_flags & 3 == 0 {
+        if !f.private_regular() || f.sealed.is_some() || desc.status_flags & 3 == 0 {
             return -9;
         }
         // Bound session storage before growing a file through this interface.
         const MAX_FILE_SIZE: u64 = 1024 * 1024;
-        if desc.offset.saturating_add(bytes.len() as u64) > MAX_FILE_SIZE {
+        let Ok(at) = (&*f.file).stream_position() else {
+            return -5;
+        };
+        if at.saturating_add(bytes.len() as u64) > MAX_FILE_SIZE {
             return -27;
         }
-        match f.file.write_at(bytes, desc.offset) {
+        match (&*f.file).write(bytes) {
             Ok(n) => {
-                desc.offset += n as u64;
                 if n != 0 {
                     self.notify_file(&self.opened[&fd], crate::linux::inotify::MODIFY);
                 }

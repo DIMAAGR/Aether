@@ -1,7 +1,9 @@
 //! Estado Linux observado pelo ART durante a inicialização.
 use crate::subsystems::linux::errno::EFAULT;
 mod identity;
-pub(super) use identity::{getcwd, name, process_name, set_cwd, set_name, thread_name};
+pub(super) use identity::{
+    child_of_cwd, getcwd, name, process_name, set_cwd, set_name, thread_name,
+};
 
 use super::{Pending, SPACE};
 use crate::platforms::memory::copy;

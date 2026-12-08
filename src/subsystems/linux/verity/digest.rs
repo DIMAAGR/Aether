@@ -2,7 +2,7 @@
 use sha2::{Digest, Sha256};
 
 const BLOCK: usize = 4096;
-pub(super) type Hash = [u8; 32];
+pub(in crate::subsystems::linux) type Hash = [u8; 32];
 
 fn block_hash(data: &[u8]) -> Hash {
     let mut block = [0u8; BLOCK];
@@ -10,7 +10,7 @@ fn block_hash(data: &[u8]) -> Hash {
     Sha256::digest(block).into()
 }
 
-pub(super) fn measure(data: &[u8]) -> Hash {
+pub(in crate::subsystems::linux) fn measure(data: &[u8]) -> Hash {
     let mut level: Vec<u8> = data.chunks(BLOCK).flat_map(block_hash).collect();
     while level.len() > 32 {
         level = level.chunks(BLOCK).flat_map(block_hash).collect();

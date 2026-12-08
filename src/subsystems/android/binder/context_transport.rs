@@ -46,6 +46,7 @@ const DESCRIBE_DISPLAY: u8 = 19;
 const VERIFY_DISPLAY: u8 = 20;
 const REVOKE_DISPLAY: u8 = 21;
 const WATCH_DISPLAY: u8 = 22;
+const REQUIRE_VERITY_POLICY: u8 = 23;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -111,6 +112,14 @@ impl RemoteContext {
             let mut descriptor = [0; 32];
             channel.read_exact(&mut descriptor)?;
             Ok(descriptor)
+        })
+    }
+
+    pub(super) fn require_verity_policy(&self) -> io::Result<()> {
+        self.exchange(&[REQUIRE_VERITY_POLICY], |_, code| match code {
+            0 => Ok(()),
+            2 => Err(io::ErrorKind::PermissionDenied.into()),
+            _ => Err(io::ErrorKind::Other.into()),
         })
     }
 
@@ -583,6 +592,9 @@ fn serve_endpoint(
                     }
                     2
                 }
+                REQUIRE_VERITY_POLICY => authority
+                    .require_verity_policy(identity)
+                    .map_or_else(policy_error, |()| 0),
                 WATCH_DISPLAY => {
                     if let Some(grant) = display.as_ref().filter(|g| g.active()) {
                         if !reply(channel.write_all(&[0]).and_then(|()| {

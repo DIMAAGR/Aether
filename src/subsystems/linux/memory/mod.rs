@@ -133,6 +133,16 @@ impl AddressSpace {
         source: usize,
         count: usize,
     ) -> Result<i64, Pending> {
+        self.copy_string_bytes(destination, source, count, true)
+    }
+
+    pub(super) fn copy_string_bytes(
+        &self,
+        destination: usize,
+        source: usize,
+        count: usize,
+        terminated: bool,
+    ) -> Result<i64, Pending> {
         use crate::platforms::memory::copy;
         if !(1..=i32::MAX as usize).contains(&count) {
             return Ok(-22);
@@ -149,7 +159,7 @@ impl AddressSpace {
             }
         }
         let mut last = [0u8];
-        if !copy::read(source + count - 1, &mut last) || last[0] != 0 {
+        if terminated && (!copy::read(source + count - 1, &mut last) || last[0] != 0) {
             return Ok(-14);
         }
         // ART owns two distinct buffers. Reject aliases before the first write.

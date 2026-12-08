@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Owned by this single-threaded evaluator, populated by sepol_load_policy.
+static policydb_t database;
+
 static int decide(const char *source, const char *target, const char *class_name,
                   const char *permission) {
     sepol_security_id_t caller, object;
@@ -22,6 +25,37 @@ static int decide(const char *source, const char *target, const char *class_name
         return -1;
     }
     return (decision.allowed & requested) == requested;
+}
+
+// The M05 profile needs one unconditional extended permission. Additional
+// conditional grants remain outside this projection. The ordinary AV check
+// retains policy constraints and the caller and target security levels.
+static int system_data_verity(const char *source, unsigned int command) {
+    const char *target = "u:object_r:system_data_file:s0";
+    if (strcmp(source, "u:r:system_server:s0") || command > UINT16_MAX ||
+            decide(source, target, "file", "ioctl") != 1) return 0;
+    type_datum_t *s = hashtab_search(database.p_types.table, "system_server");
+    type_datum_t *t = hashtab_search(database.p_types.table, "system_data_file");
+    sepol_security_class_t cls = 0;
+    if (!s || !t || !database.type_attr_map ||
+            sepol_string_to_security_class("file", &cls) || !cls) return -1;
+    for (uint32_t i = 0; i < database.te_avtab.nslot; ++i) {
+        for (avtab_ptr_t n = database.te_avtab.htable[i]; n; n = n->next) {
+            avtab_key_t *k = &n->key;
+            if (k->specified != AVTAB_XPERMS_ALLOWED || k->target_class != cls ||
+                !ebitmap_get_bit(&database.type_attr_map[s->s.value-1], k->source_type-1) ||
+                !ebitmap_get_bit(&database.type_attr_map[t->s.value-1], k->target_type-1)) continue;
+            const avtab_extended_perms_t *x = n->datum.xperms;
+            if (!x) return -1;
+            unsigned int bit;
+            if (x->specified == AVTAB_XPERMS_IOCTLDRIVER) bit = command >> 8;
+            else if (x->specified == AVTAB_XPERMS_IOCTLFUNCTION && x->driver == command >> 8)
+                bit = command & 255;
+            else continue;
+            if (x->perms[bit >> 5] & (UINT32_C(1) << (bit & 31))) return 1;
+        }
+    }
+    return 0;
 }
 
 static int check(const char *source, const char *target, const char *class_name,
@@ -44,7 +78,8 @@ static int load_policy(const char *path) {
     void *image = malloc((size_t)size);
     int result = -1;
     if (image && fread(image, 1, (size_t)size, file) == (size_t)size) {
-        result = sepol_load_policy(image, (size_t)size);
+        if (sepol_set_policydb(&database) == 0)
+            result = sepol_load_policy(image, (size_t)size);
     }
     free(image);
     fclose(file);
@@ -127,6 +162,9 @@ static int serve(int fd) {
             }
             if (!cursor && count == 5 && strcmp(tokens[0], "av") == 0) {
                 reply_size = vector_response(tokens, response);
+            } else if (!cursor && count == 2 && !strcmp(tokens[0], "enable-verity")) {
+                int outcome = system_data_verity(tokens[1], 0x6685);
+                if (outcome >= 0) response[0] = (unsigned char)outcome;
             } else if (!cursor && count == 4) {
                 int outcome = decide(tokens[0], tokens[1], tokens[2], tokens[3]);
                 if (outcome >= 0) response[0] = (unsigned char)outcome;
@@ -154,5 +192,11 @@ int main(int argc, char **argv) {
     if (!check("u:r:servicemanager:s0", "u:r:servicemanager:s0",
                "binder", "set_context_mgr", 1)) return 7;
     if (!check("u:r:shell:s0", "u:r:shell:s0", "binder", "set_context_mgr", 0)) return 8;
+    int enable = system_data_verity("u:r:system_server:s0", 0x6685);
+    int measure = system_data_verity("u:r:system_server:s0", 0x6686);
+    int shell = system_data_verity("u:r:shell:s0", 0x6685);
+    printf("system_data_file: system_server enable=%d measure=%d, shell grant=%d\n",
+           enable, measure, shell);
+    if (enable != 1 || measure != 0 || shell != 0) return 11;
     return 0;
 }

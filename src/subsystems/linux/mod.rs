@@ -371,6 +371,30 @@ pub fn publish_package_manager_properties(file: std::fs::File) -> std::io::Resul
     )
 }
 
+/// Grant one immutable install-policy input to the admitted SystemServer.
+#[doc(hidden)]
+pub fn publish_package_install_policy(path: &[u8], file: std::fs::File) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    let label = match path {
+        b"/data/local/tmp/aether-diff/art-root/etc/selinux/plat_mac_permissions.xml"
+        | b"/system_ext/etc/selinux/system_ext_mac_permissions.xml" => {
+            "u:object_r:mac_perms_file:s0"
+        }
+        b"/vendor/etc/selinux/vendor_mac_permissions.xml" => "u:object_r:vendor_configs_file:s0",
+        _ => return Err(ErrorKind::PermissionDenied.into()),
+    };
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let domain = files
+        .binder_domain()
+        .filter(|d| d.is_system_server())
+        .ok_or(ErrorKind::PermissionDenied)?;
+    domain.require_initial_access(label, 6, (1 << 1) | (1 << 4) | (1 << 18))?;
+    if !crate::platforms::unix_rights::read_only_regular(&file)? {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    files.publish(path, file, Some((0, 0)))
+}
+
 /// Grants a read-only regular file whose guest opens and closes are exclusively
 /// mediated by this worker. The supervisor must keep it private to the session.
 /// External host access and cross-worker opens are outside this grant.
@@ -405,6 +429,17 @@ pub fn grant_private_display_state() -> std::io::Result<()> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .grant_display_state()
+}
+
+/// Install the trusted compositor's environment and fresh per-session directory.
+pub fn grant_private_user_records(
+    directory: std::fs::File,
+    authority: verity::IntegrityEnvironment,
+) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_user_records(directory, authority)
 }
 
 /// Transfers an already connected and authorized Unix stream to the guest worker.

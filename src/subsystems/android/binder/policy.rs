@@ -75,6 +75,16 @@ impl Policy {
         Ok(true)
     }
 
+    pub(super) fn enable_system_data_verity(
+        &mut self,
+        principal: FixturePrincipal,
+    ) -> std::io::Result<bool> {
+        if !matches!(principal, FixturePrincipal::SystemServer) {
+            return Ok(false);
+        }
+        self.query(&format!("enable-verity {}", principal.context()))
+    }
+
     pub(super) fn suspend_blocker(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
         if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != 1000 {
             return Ok(false);
