@@ -1,6 +1,6 @@
 //! Logical Android display owned by the session compositor. No pixel storage,
 //! host display ID or window handle is part of this capability.
-use std::io;
+use std::{fs::File, io, os::fd::OwnedFd};
 
 /// Immutable native orientation and logical density in Android units.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,16 +31,27 @@ impl DisplayConfiguration {
 pub struct PrivateDisplay {
     identity: [u8; 16],
     configuration: DisplayConfiguration,
+    disconnection: File,
+    // Closing the only writer on grant revocation wakes every duplicate reader.
+    _lifetime: OwnedFd,
 }
 
 impl PrivateDisplay {
-    pub(crate) fn new(configuration: DisplayConfiguration) -> io::Result<Self> {
-        let mut identity = [0; 16];
-        crate::platforms::process::entropy(&mut identity)?;
-        Ok(Self {
+    pub(crate) fn new(
+        configuration: DisplayConfiguration,
+        identity: [u8; 16],
+        [reader, writer]: [OwnedFd; 2],
+    ) -> Self {
+        Self {
             identity,
             configuration,
-        })
+            disconnection: reader.into(),
+            _lifetime: writer,
+        }
+    }
+
+    pub(crate) fn disconnection(&self) -> &File {
+        &self.disconnection
     }
 
     pub(crate) fn descriptor(&self) -> [u8; 32] {

@@ -2,13 +2,13 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker|power-init|power-bootstrap|private-display|display-color]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker|power-init|power-bootstrap|private-display|display-color|display-events]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
 aether_profile=$aether_mode
 aether_variant=$aether_profile
-case "$aether_variant" in suspend-blocker|power-init|power-bootstrap|private-display|display-color) aether_profile=incremental ;; esac
+case "$aether_variant" in suspend-blocker|power-init|power-bootstrap|private-display|display-color|display-events) aether_profile=incremental ;; esac
 case "$aether_profile" in meminfo|memory-pressure|incremental) aether_mode=memtrack ;; esac
 aether_work=target/differential/aet-030/native-server
 aether_upstream=target/differential/framework-probe/upstream
@@ -226,10 +226,10 @@ SOURCES
                 "$aether_upstream/$power_jni" > "$aether_work/suspend-blocker-methods.inc"
             if [ "$aether_variant" != suspend-blocker ]; then
                 if [ "$aether_variant" != power-init ]; then set -- "$@" -DAETHER_POWER_BOOTSTRAP; fi
-                if [ "$aether_variant" = private-display ] || [ "$aether_variant" = display-color ]; then
+                if [ "$aether_variant" = private-display ] || [ "$aether_variant" = display-color ] || [ "$aether_variant" = display-events ]; then
                     set -- "$@" -DAETHER_PRIVATE_DISPLAY tests/fixtures/system-server/private_display.cpp
                 fi
-                if [ "$aether_variant" = display-color ]; then
+                if [ "$aether_variant" = display-color ] || [ "$aether_variant" = display-events ]; then
                     stage_pressure_source 87ebe31838898cd7960d0e476e50665fcbb8e2a84e36aa3866a209c6147fe1ba frameworks/base libs/hwui/jni/android_graphics_ColorSpace.cpp android_graphics_ColorSpace.cpp
                     sed -n -e '1,/^[[:space:]]*\*\//p' \
                         -e '/^static void unref_colorSpace(/,/^};/ { /skcms_Matrix3x3 xyzMatrix = getNativeXYZMatrix/i\
@@ -238,6 +238,14 @@ SOURCES
                             /skcms_Matrix3x3 xyzMatrix = getNativeXYZMatrix/a\
     if (env->ExceptionCheck()) return 0;
                         }' "$aether_upstream/android_graphics_ColorSpace.cpp" > "$aether_work/rgb-jni.inc"
+                    if [ "$aether_variant" = display-events ]; then
+                        queue=target/differential/framework-probe/libaether_framework_queue.so
+                        printf '%s  %s\n' 25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153 "$queue" | shasum -a 256 -c
+                        printf '%s  %s\n' 64d3ba4847e7ea6b82bacd6d626e3e920e540c1026bcae6da10858f1efb89ce1 "$aether_upstream/android_os_MessageQueue.h" | shasum -a 256 -c
+                        git -C "$aether_core" archive HEAD libsystem/include/system > "$aether_headers/libsystem.tar"
+                        tar -xf "$aether_headers/libsystem.tar" -C "$aether_headers"
+                        set -- "$@" -I"$aether_headers/libsystem/include" -DAETHER_DISPLAY_EVENTS tests/fixtures/system-server/display_events.cpp "$queue"
+                    fi
                     sh tests/fixtures/system-server/build-color-space.sh "$aether_work"
                     set -- "$@" -DAETHER_COLOR_SPACE -DNDEBUG -Itarget/differential/aet-030/skia-color -Itarget/differential/aet-030/skia-color/android -Itarget/differential/aet-030/skia-color/include/config \
                         tests/fixtures/system-server/register_color_space.cpp "$aether_work/color-space/SkChecksum.o" "$aether_work/color-space/SkColorSpace.o" "$aether_work/color-space/skcms.o" -Wl,--gc-sections

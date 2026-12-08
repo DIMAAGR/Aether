@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Verify a session display's identity, exclusive ownership and revocation."""
 import argparse
+import array
+import fcntl
+import select
 import os
 import runpy
 import socket
@@ -33,6 +36,37 @@ def describe(peer):
     return struct.unpack("<16sIIII", receive(peer, 32))
 
 
+def watch(peer, stack):
+    peer.sendall(bytes([22]))
+    status = receive(peer, 1)
+    if status == b"\x02":
+        return None
+    assert status == b"\0"
+    fds = array.array("i")
+    marker, rights, flags, _ = peer.recvmsg(1, socket.CMSG_SPACE(fds.itemsize))
+    assert marker == b"\1" and len(rights) == 1 and not flags & socket.MSG_CTRUNC
+    level, kind, payload = rights[0]
+    assert (level, kind) == (socket.SOL_SOCKET, socket.SCM_RIGHTS)
+    fds.frombytes(payload)
+    assert len(fds) == 1
+    reader = stack.enter_context(os.fdopen(fds[0], "rb", buffering=0))
+    assert fcntl.fcntl(reader, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDONLY
+    return reader
+
+
+def connected(reader):
+    poller = select.poll()
+    poller.register(reader, select.POLLIN | select.POLLHUP | select.POLLERR)
+    assert poller.poll(0) == []
+
+
+def disconnected(reader):
+    poller = select.poll()
+    poller.register(reader, select.POLLIN | select.POLLHUP | select.POLLERR)
+    assert any(events & select.POLLHUP for _, events in poller.poll(3000))
+    assert os.read(reader.fileno(), 1) == b""
+
+
 def operation(peer, opcode, identity, allowed):
     peer.sendall(bytes([opcode]) + identity)
     assert receive(peer, 1) == bytes([0 if allowed else 2])
@@ -57,7 +91,7 @@ def exercise(logs):
         assert denied.wait(timeout=3) != 0
         empty, (ungranted,) = session("no-display", ["system_server"], None)
         attach(ungranted)
-        assert describe(ungranted) is None
+        assert describe(ungranted) is None and watch(ungranted, stack) is None
         ungranted.close()
         assert empty.wait(timeout=3) == 0
 
@@ -69,29 +103,43 @@ def exercise(logs):
         assert first and second and first[0] != second[0]
         assert first[1:] == second[1:] == (0, 1080, 2400, 420)
         assert describe(shell) is None and describe(second_system) is None
+        subscribers = [watch(owner, stack), watch(owner, stack)]
+        isolated = watch(other, stack)
+        assert watch(shell, stack) is None and watch(second_system, stack) is None
+        for reader in [*subscribers, isolated]:
+            connected(reader)
         for wrong in (shell, second_system, other):
             operation(wrong, 20, first[0], False)
             operation(wrong, 21, first[0], False)
         operation(owner, 20, first[0], True)
         operation(owner, 21, first[0], True)
-        assert describe(owner) is None
+        for reader in subscribers:
+            disconnected(reader)
+        connected(isolated)
+        assert describe(owner) is None and watch(owner, stack) is None
         operation(owner, 20, first[0], False)
         assert describe(other) == second
         for peer in (owner, shell, second_system, other):
             peer.close()
         assert a.wait(timeout=3) == b.wait(timeout=3) == 0
+        disconnected(isolated)
         print("two distinct identities, default ID 0, 1080x2400 at 420 dpi; explicit revoke and normal EOF")
 
         authority, (peer, observer) = session("abrupt", ["system_server", "system_server"], 0)
         worker = stack.enter_context(subprocess.Popen(
             [sys.executable, __file__, "--worker", str(peer.fileno())], pass_fds=(peer.fileno(),),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE))
-        peer.close()
         try:
+            assert select.select([worker.stdout], [], [], 3)[0], "owner startup timed out"
             identity = bytes.fromhex(worker.stdout.readline().decode().strip())
             assert len(identity) == 16
+            peer.settimeout(3)
+            death = watch(peer, stack)
+            connected(death)
+            peer.close()
             worker.kill()
             assert worker.wait(timeout=3) < 0
+            disconnected(death)
             attach(observer)
             operation(observer, 20, identity, False)
             assert describe(observer) is None

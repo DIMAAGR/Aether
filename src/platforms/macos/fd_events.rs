@@ -15,6 +15,16 @@ pub(crate) enum PipeError {
     Unavailable,
 }
 
+impl From<PipeError> for io::Error {
+    fn from(value: PipeError) -> Self {
+        match value {
+            PipeError::PerProcessLimit => Self::from_raw_os_error(libc::EMFILE),
+            PipeError::SystemLimit => Self::from_raw_os_error(libc::ENFILE),
+            PipeError::Unavailable => Self::other("native pipe unavailable"),
+        }
+    }
+}
+
 pub(crate) fn pipe(nonblocking: bool) -> Result<[OwnedFd; 2], PipeError> {
     let Some(create) = PIPE2.get_or_init(|| {
         // SAFETY: macOS 27 exposes this public symbol with the ABI above.

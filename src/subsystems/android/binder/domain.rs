@@ -127,6 +127,13 @@ impl Domain {
         remote.display_descriptor()
     }
 
+    pub(crate) fn watch_display(&self) -> std::io::Result<std::fs::File> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.watch_display()
+    }
+
     pub(crate) fn suspend_blocker(&self, acquire: bool, name: &[u8]) -> std::io::Result<()> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());

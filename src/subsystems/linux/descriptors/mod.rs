@@ -694,26 +694,32 @@ impl Descriptors {
         [reader, writer]: [OwnedFd; 2],
         flags: u32,
     ) -> Option<[i32; 2]> {
-        let add = |this: &mut Self, fd, access| {
-            let number = this.next_fd()?;
-            this.opened.insert(
-                number,
-                Descriptor {
-                    content: Content::Pipe(Arc::new(fd)),
-                    name: format!("pipe:[{number}]").into_bytes(),
-                    offset: 0,
-                    cloexec: flags & O_CLOEXEC != 0,
-                    status_flags: (flags & 0o4000) | access,
-                },
-            );
-            Some(number)
-        };
-        let read_fd = add(self, reader, 0)?;
-        let Some(write_fd) = add(self, writer, 1) else {
+        let read_fd = self.publish_pipe_end(reader, flags, 0)?;
+        let Some(write_fd) = self.publish_pipe_end(writer, flags, 1) else {
             self.close(read_fd);
             return None;
         };
         Some([read_fd, write_fd])
+    }
+
+    pub(super) fn publish_pipe_end(
+        &mut self,
+        end: OwnedFd,
+        flags: u32,
+        access: u32,
+    ) -> Option<i32> {
+        let number = self.next_fd()?;
+        self.opened.insert(
+            number,
+            Descriptor {
+                content: Content::Pipe(Arc::new(end)),
+                name: format!("pipe:[{number}]").into_bytes(),
+                offset: 0,
+                cloexec: flags & O_CLOEXEC != 0,
+                status_flags: (flags & 0o4000) | access,
+            },
+        );
+        Some(number)
     }
 
     pub(super) fn pollable(&self, number: i32) -> Result<Option<PollDescriptor>, super::Pending> {

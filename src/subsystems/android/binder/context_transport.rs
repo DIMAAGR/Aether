@@ -45,6 +45,7 @@ const ENABLE_AUTO_SUSPEND: u8 = 18;
 const DESCRIBE_DISPLAY: u8 = 19;
 const VERIFY_DISPLAY: u8 = 20;
 const REVOKE_DISPLAY: u8 = 21;
+const WATCH_DISPLAY: u8 = 22;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -110,6 +111,14 @@ impl RemoteContext {
             let mut descriptor = [0; 32];
             channel.read_exact(&mut descriptor)?;
             Ok(descriptor)
+        })
+    }
+
+    pub(super) fn watch_display(&self) -> io::Result<File> {
+        self.exchange(&[WATCH_DISPLAY], |channel, code| match code {
+            0 => unix_rights::receive_marked_descriptor(channel.as_fd()),
+            2 => Err(io::ErrorKind::PermissionDenied.into()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
         })
     }
 
@@ -550,206 +559,208 @@ fn serve_endpoint(
             } else {
                 0
             };
-            let code =
-                match opcode[0] {
-                    THREAD_EXIT => {
-                        notify_frames(endpoint, stacks.remove(&tid).into_iter().flatten());
-                        for message in endpoint.cancel_thread(tid)? {
-                            notify_undelivered(endpoint, message);
+            let code = match opcode[0] {
+                THREAD_EXIT => {
+                    notify_frames(endpoint, stacks.remove(&tid).into_iter().flatten());
+                    for message in endpoint.cancel_thread(tid)? {
+                        notify_undelivered(endpoint, message);
+                    }
+                    if let Some((_, thread, _)) = &mut asynchronous_caller
+                        && *thread == tid
+                    {
+                        *thread = 0;
+                    }
+                    0
+                }
+                DESCRIBE_DISPLAY => {
+                    if let Some(grant) = &display {
+                        let mut frame = [0; 33];
+                        frame[1..].copy_from_slice(&grant.descriptor());
+                        if !reply(channel.write_all(&frame))? {
+                            break;
                         }
-                        if let Some((_, thread, _)) = &mut asynchronous_caller
-                            && *thread == tid
-                        {
-                            *thread = 0;
+                        continue;
+                    }
+                    2
+                }
+                WATCH_DISPLAY => {
+                    if let Some(grant) = &display {
+                        if !reply(channel.write_all(&[0]).and_then(|()| {
+                            unix_rights::send_marked_file(channel.as_fd(), grant.disconnection())
+                        }))? {
+                            break;
+                        }
+                        continue;
+                    }
+                    2
+                }
+                VERIFY_DISPLAY | REVOKE_DISPLAY => {
+                    let mut id = [0; 16];
+                    channel.read_exact(&mut id)?;
+                    if !display.as_ref().is_some_and(|grant| grant.owns(&id)) {
+                        2
+                    } else {
+                        if opcode[0] == REVOKE_DISPLAY {
+                            display.take();
                         }
                         0
                     }
-                    DESCRIBE_DISPLAY => {
-                        if let Some(grant) = &display {
-                            let mut frame = [0; 33];
-                            frame[1..].copy_from_slice(&grant.descriptor());
+                }
+                ACQUIRE_SUSPEND_BLOCKER
+                | RELEASE_SUSPEND_BLOCKER
+                | DISABLE_AUTO_SUSPEND
+                | ENABLE_AUTO_SUSPEND => {
+                    let mut len = [0];
+                    channel.read_exact(&mut len)?;
+                    let mut name = vec![0; usize::from(len[0])];
+                    channel.read_exact(&mut name)?;
+                    let lockout = matches!(opcode[0], DISABLE_AUTO_SUSPEND | ENABLE_AUTO_SUSPEND);
+                    let acquire =
+                        matches!(opcode[0], ACQUIRE_SUSPEND_BLOCKER | DISABLE_AUTO_SUSPEND);
+                    // Release is always available to the owning endpoint, even if policy
+                    // becomes unavailable after acquisition.
+                    let allowed = if lockout != name.is_empty() {
+                        Err(io::ErrorKind::InvalidInput.into())
+                    } else if !matches!(identity, FixturePrincipal::SystemServer) {
+                        Err(io::ErrorKind::PermissionDenied.into())
+                    } else if acquire {
+                        authority.authorize_suspend_blocker(identity)
+                    } else {
+                        Ok(())
+                    };
+                    match allowed.and_then(|()| blockers.change(acquire, &name)) {
+                        Ok(()) => 0,
+                        Err(error) => {
+                            if error.kind() == io::ErrorKind::Other {
+                                eprintln!("suspend blocker: {error}");
+                            }
+                            policy_error(error)
+                        }
+                    }
+                }
+                INSTALL => {
+                    let mut data = [0; 20];
+                    channel.read_exact(&mut data)?;
+                    let node = ContextNode {
+                        flags: u32::from_le_bytes(data[..4].try_into().expect("flags do nó")),
+                        binder: u64::from_le_bytes(data[4..12].try_into().expect("endereço do nó")),
+                        cookie: u64::from_le_bytes(data[12..].try_into().expect("cookie do nó")),
+                    };
+                    match authority.install_context(node, identity, Some(endpoint)) {
+                        Ok(owned) => {
+                            lease = Some(owned);
+                            0
+                        }
+                        Err(ContextError::Busy) => 1,
+                        Err(ContextError::Denied) => 2,
+                        Err(ContextError::DifferentUid) => 3,
+                        Err(ContextError::PolicyUnavailable) => 4,
+                    }
+                }
+                RELEASE => {
+                    authority.revoke(lease.take());
+                    received_slots.clear();
+                    asynchronous_caller = None;
+                    notify_dead(
+                        endpoint,
+                        false,
+                        std::mem::take(&mut stacks).into_values().flatten(),
+                    );
+                    0
+                }
+                LOOPER_ENTERED => {
+                    endpoint.mark_looper_entered();
+                    0
+                }
+                REQUIRE_MANAGER_POLICY => authority
+                    .require_manager_policy(identity)
+                    .map_or_else(policy_error, |()| 0),
+                COMPUTE_ACCESS => {
+                    let request = read_access_frame(&mut channel)?;
+                    match authority.compute_access(
+                        &request,
+                        identity,
+                        stacks
+                            .get(&tid)
+                            .and_then(|frames| frames.last())
+                            .and_then(TransactionFrame::caller)
+                            .map(|peer| peer.endpoint.principal)
+                            .or_else(|| {
+                                asynchronous_caller
+                                    .filter(|(_, thread, _)| *thread == tid)
+                                    .map(|(_, _, principal)| principal)
+                            }),
+                    ) {
+                        Ok(result) => {
+                            let mut frame = Vec::with_capacity(3 + result.len());
+                            frame.push(0);
+                            frame.extend_from_slice(&(result.len() as u16).to_le_bytes());
+                            frame.extend_from_slice(&result);
                             if !reply(channel.write_all(&frame))? {
                                 break;
                             }
                             continue;
                         }
-                        2
+                        Err(error) => policy_error(error),
                     }
-                    VERIFY_DISPLAY | REVOKE_DISPLAY => {
-                        let mut id = [0; 16];
-                        channel.read_exact(&mut id)?;
-                        if !display.as_ref().is_some_and(|grant| grant.owns(&id)) {
-                            2
+                }
+                CALL | REPLY => {
+                    let mut numbers = [0; 12];
+                    channel.read_exact(&mut numbers)?;
+                    let handle = u32::from_le_bytes(numbers[..4].try_into().unwrap());
+                    let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
+                    let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
+                    let parcel = parcel::read_parcel(&channel)?;
+                    let transactions = stacks.entry(tid).or_default();
+                    let outcome = if !parcel::valid_transaction_flags(flags, opcode[0] == REPLY) {
+                        Err(io::ErrorKind::InvalidInput.into())
+                    } else if opcode[0] == CALL {
+                        if transactions.len() >= MAX_CHAIN_DEPTH {
+                            Err(io::ErrorKind::WouldBlock.into())
                         } else {
-                            if opcode[0] == REVOKE_DISPLAY {
-                                display.take();
-                            }
-                            0
-                        }
-                    }
-                    ACQUIRE_SUSPEND_BLOCKER
-                    | RELEASE_SUSPEND_BLOCKER
-                    | DISABLE_AUTO_SUSPEND
-                    | ENABLE_AUTO_SUSPEND => {
-                        let mut len = [0];
-                        channel.read_exact(&mut len)?;
-                        let mut name = vec![0; usize::from(len[0])];
-                        channel.read_exact(&mut name)?;
-                        let lockout =
-                            matches!(opcode[0], DISABLE_AUTO_SUSPEND | ENABLE_AUTO_SUSPEND);
-                        let acquire =
-                            matches!(opcode[0], ACQUIRE_SUSPEND_BLOCKER | DISABLE_AUTO_SUSPEND);
-                        // Release is always available to the owning endpoint, even if policy
-                        // becomes unavailable after acquisition.
-                        let allowed = if lockout != name.is_empty() {
-                            Err(io::ErrorKind::InvalidInput.into())
-                        } else if !matches!(identity, FixturePrincipal::SystemServer) {
-                            Err(io::ErrorKind::PermissionDenied.into())
-                        } else if acquire {
-                            authority.authorize_suspend_blocker(identity)
-                        } else {
-                            Ok(())
-                        };
-                        match allowed.and_then(|()| blockers.change(acquire, &name)) {
-                            Ok(()) => 0,
-                            Err(error) => {
-                                if error.kind() == io::ErrorKind::Other {
-                                    eprintln!("suspend blocker: {error}");
-                                }
-                                policy_error(error)
-                            }
-                        }
-                    }
-                    INSTALL => {
-                        let mut data = [0; 20];
-                        channel.read_exact(&mut data)?;
-                        let node = ContextNode {
-                            flags: u32::from_le_bytes(data[..4].try_into().expect("flags do nó")),
-                            binder: u64::from_le_bytes(
-                                data[4..12].try_into().expect("endereço do nó"),
-                            ),
-                            cookie: u64::from_le_bytes(
-                                data[12..].try_into().expect("cookie do nó"),
-                            ),
-                        };
-                        match authority.install_context(node, identity, Some(endpoint)) {
-                            Ok(owned) => {
-                                lease = Some(owned);
-                                0
-                            }
-                            Err(ContextError::Busy) => 1,
-                            Err(ContextError::Denied) => 2,
-                            Err(ContextError::DifferentUid) => 3,
-                            Err(ContextError::PolicyUnavailable) => 4,
-                        }
-                    }
-                    RELEASE => {
-                        authority.revoke(lease.take());
-                        received_slots.clear();
-                        asynchronous_caller = None;
-                        notify_dead(
-                            endpoint,
-                            false,
-                            std::mem::take(&mut stacks).into_values().flatten(),
-                        );
-                        0
-                    }
-                    LOOPER_ENTERED => {
-                        endpoint.mark_looper_entered();
-                        0
-                    }
-                    REQUIRE_MANAGER_POLICY => authority
-                        .require_manager_policy(identity)
-                        .map_or_else(policy_error, |()| 0),
-                    COMPUTE_ACCESS => {
-                        let request = read_access_frame(&mut channel)?;
-                        match authority.compute_access(
-                            &request,
-                            identity,
-                            stacks
-                                .get(&tid)
-                                .and_then(|frames| frames.last())
-                                .and_then(TransactionFrame::caller)
-                                .map(|peer| peer.endpoint.principal)
-                                .or_else(|| {
-                                    asynchronous_caller
-                                        .filter(|(_, thread, _)| *thread == tid)
-                                        .map(|(_, _, principal)| principal)
-                                }),
-                        ) {
-                            Ok(result) => {
-                                let mut frame = Vec::with_capacity(3 + result.len());
-                                frame.push(0);
-                                frame.extend_from_slice(&(result.len() as u16).to_le_bytes());
-                                frame.extend_from_slice(&result);
-                                if !reply(channel.write_all(&frame))? {
-                                    break;
-                                }
-                                continue;
-                            }
-                            Err(error) => policy_error(error),
-                        }
-                    }
-                    CALL | REPLY => {
-                        let mut numbers = [0; 12];
-                        channel.read_exact(&mut numbers)?;
-                        let handle = u32::from_le_bytes(numbers[..4].try_into().unwrap());
-                        let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
-                        let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
-                        let parcel = parcel::read_parcel(&channel)?;
-                        let transactions = stacks.entry(tid).or_default();
-                        let outcome = if !parcel::valid_transaction_flags(flags, opcode[0] == REPLY)
-                        {
-                            Err(io::ErrorKind::InvalidInput.into())
-                        } else if opcode[0] == CALL {
-                            if transactions.len() >= MAX_CHAIN_DEPTH {
-                                Err(io::ErrorKind::WouldBlock.into())
-                            } else {
-                                let transaction = Arc::new(());
-                                let caller = transactions.last().and_then(TransactionFrame::caller);
-                                authority
-                                    .send_call(
-                                        Caller {
-                                            endpoint: endpoint.clone(),
-                                            tid,
-                                            transaction: Arc::downgrade(&transaction),
-                                        },
-                                        handle,
-                                        code,
-                                        flags,
-                                        parcel,
-                                        caller,
-                                    )
-                                    .map(|target| {
-                                        if flags & ONE_WAY == 0 {
-                                            transactions.push(TransactionFrame::Outbound(
-                                                target,
-                                                transaction,
-                                            ));
-                                        }
-                                    })
-                            }
-                        } else if let Some(TransactionFrame::Inbound(reply, allows_files)) =
-                            transactions.last()
-                        {
+                            let transaction = Arc::new(());
+                            let caller = transactions.last().and_then(TransactionFrame::caller);
                             authority
-                                .send_reply(endpoint, tid, reply, parcel, *allows_files)
-                                .map(|()| {
-                                    transactions.pop();
+                                .send_call(
+                                    Caller {
+                                        endpoint: endpoint.clone(),
+                                        tid,
+                                        transaction: Arc::downgrade(&transaction),
+                                    },
+                                    handle,
+                                    code,
+                                    flags,
+                                    parcel,
+                                    caller,
+                                )
+                                .map(|target| {
+                                    if flags & ONE_WAY == 0 {
+                                        transactions
+                                            .push(TransactionFrame::Outbound(target, transaction));
+                                    }
                                 })
-                        } else {
-                            Err(io::ErrorKind::InvalidInput.into())
-                        };
-                        outcome.map_or_else(policy_error, |()| 0)
-                    }
-                    RECEIVE | NODE_WORK => {
-                        let nodes_only = opcode[0] == NODE_WORK;
-                        let slot = read_slot(&mut channel)?;
-                        if !nodes_only && received_slots.contains_key(&slot) {
-                            return Err(io::ErrorKind::InvalidData.into());
                         }
-                        let transactions = stacks.entry(tid).or_default();
-                        match endpoint.take(!nodes_only, |message| {
+                    } else if let Some(TransactionFrame::Inbound(reply, allows_files)) =
+                        transactions.last()
+                    {
+                        authority
+                            .send_reply(endpoint, tid, reply, parcel, *allows_files)
+                            .map(|()| {
+                                transactions.pop();
+                            })
+                    } else {
+                        Err(io::ErrorKind::InvalidInput.into())
+                    };
+                    outcome.map_or_else(policy_error, |()| 0)
+                }
+                RECEIVE | NODE_WORK => {
+                    let nodes_only = opcode[0] == NODE_WORK;
+                    let slot = read_slot(&mut channel)?;
+                    if !nodes_only && received_slots.contains_key(&slot) {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    let transactions = stacks.entry(tid).or_default();
+                    match endpoint.take(!nodes_only, |message| {
                         if let Message::NodeWork(_, target) = message {
                             return target.is_none_or(|target| target == tid);
                         }
@@ -795,7 +806,9 @@ fn serve_endpoint(
                                     call.flags & ACCEPT_FDS != 0,
                                 ));
                             }
-                            if !reply(send_received(&mut channel, &record))? { break; }
+                            if !reply(send_received(&mut channel, &record))? {
+                                break;
+                            }
                             continue;
                         }
                         Some(Message::Reply { mut parcel, .. }) => {
@@ -812,7 +825,9 @@ fn serve_endpoint(
                                 parcel,
                                 security_context: Vec::new(),
                             };
-                            if !reply(send_received(&mut channel, &record))? { break; }
+                            if !reply(send_received(&mut channel, &record))? {
+                                break;
+                            }
                             continue;
                         }
                         Some(Message::NodeWork(object, _)) => {
@@ -820,15 +835,21 @@ fn serve_endpoint(
                             let mut frame = vec![NODE_WORK, acquire, release];
                             frame.extend_from_slice(&object.node.binder.to_le_bytes());
                             frame.extend_from_slice(&object.node.cookie.to_le_bytes());
-                            if !reply(channel.write_all(&frame))? { break; }
+                            if !reply(channel.write_all(&frame))? {
+                                break;
+                            }
                             continue;
                         }
                         Some(Message::Death(cookie)) => {
-                            if !reply(send_death(&mut channel, 11, cookie))? { break; }
+                            if !reply(send_death(&mut channel, 11, cookie))? {
+                                break;
+                            }
                             continue;
                         }
                         Some(Message::DeathCleared(cookie)) => {
-                            if !reply(send_death(&mut channel, 12, cookie))? { break; }
+                            if !reply(send_death(&mut channel, 12, cookie))? {
+                                break;
+                            }
                             endpoint.forget_watch(cookie);
                             continue;
                         }
@@ -838,55 +859,55 @@ fn serve_endpoint(
                         }
                         None => 7,
                     }
+                }
+                FREE_BUFFER => {
+                    let slot = read_slot(&mut channel)?;
+                    let Some(references) = received_slots.remove(&slot) else {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    };
+                    drop(references);
+                    if asynchronous_caller.is_some_and(|(owner, _, _)| owner == slot) {
+                        asynchronous_caller = None;
                     }
-                    FREE_BUFFER => {
-                        let slot = read_slot(&mut channel)?;
-                        let Some(references) = received_slots.remove(&slot) else {
-                            return Err(io::ErrorKind::InvalidData.into());
-                        };
-                        drop(references);
-                        if asynchronous_caller.is_some_and(|(owner, _, _)| owner == slot) {
-                            asynchronous_caller = None;
-                        }
-                        0
+                    0
+                }
+                ACK_NODE => {
+                    let mut bytes = [0; 17];
+                    channel.read_exact(&mut bytes)?;
+                    match bytes[0] {
+                        super::WEAK | super::STRONG => endpoint
+                            .acknowledge(
+                                u64::from_le_bytes(bytes[1..9].try_into().unwrap()),
+                                u64::from_le_bytes(bytes[9..].try_into().unwrap()),
+                                bytes[0],
+                            )
+                            .map_or_else(policy_error, |()| 0),
+                        _ => 5,
                     }
-                    ACK_NODE => {
-                        let mut bytes = [0; 17];
-                        channel.read_exact(&mut bytes)?;
-                        match bytes[0] {
-                            super::WEAK | super::STRONG => endpoint
-                                .acknowledge(
-                                    u64::from_le_bytes(bytes[1..9].try_into().unwrap()),
-                                    u64::from_le_bytes(bytes[9..].try_into().unwrap()),
-                                    bytes[0],
-                                )
-                                .map_or_else(policy_error, |()| 0),
-                            _ => 5,
-                        }
-                    }
-                    CHANGE_REFERENCE => {
-                        let mut data = [0; 5];
-                        channel.read_exact(&mut data)?;
-                        let handle = u32::from_le_bytes(data[1..].try_into().unwrap());
-                        endpoint
-                            .change_reference(handle, data[0])
-                            .map_or_else(policy_error, |()| 0)
-                    }
-                    DEATH_WATCH => {
-                        let mut data = [0; 13];
-                        channel.read_exact(&mut data)?;
-                        let handle = u32::from_le_bytes(data[1..5].try_into().unwrap());
-                        let cookie = u64::from_le_bytes(data[5..].try_into().unwrap());
-                        match data[0] {
-                            1 => endpoint.watch_death(handle, cookie),
-                            2 => endpoint.update_watch(Some(handle), cookie),
-                            3 => endpoint.update_watch(None, cookie),
-                            _ => Err(io::ErrorKind::InvalidInput.into()),
-                        }
+                }
+                CHANGE_REFERENCE => {
+                    let mut data = [0; 5];
+                    channel.read_exact(&mut data)?;
+                    let handle = u32::from_le_bytes(data[1..].try_into().unwrap());
+                    endpoint
+                        .change_reference(handle, data[0])
                         .map_or_else(policy_error, |()| 0)
+                }
+                DEATH_WATCH => {
+                    let mut data = [0; 13];
+                    channel.read_exact(&mut data)?;
+                    let handle = u32::from_le_bytes(data[1..5].try_into().unwrap());
+                    let cookie = u64::from_le_bytes(data[5..].try_into().unwrap());
+                    match data[0] {
+                        1 => endpoint.watch_death(handle, cookie),
+                        2 => endpoint.update_watch(Some(handle), cookie),
+                        3 => endpoint.update_watch(None, cookie),
+                        _ => Err(io::ErrorKind::InvalidInput.into()),
                     }
-                    _ => return Err(io::ErrorKind::InvalidData.into()),
-                };
+                    .map_or_else(policy_error, |()| 0)
+                }
+                _ => return Err(io::ErrorKind::InvalidData.into()),
+            };
             if stacks.get(&tid).is_some_and(Vec::is_empty) {
                 stacks.remove(&tid);
             }

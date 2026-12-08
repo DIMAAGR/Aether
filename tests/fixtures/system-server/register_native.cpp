@@ -50,6 +50,9 @@ bool register_suspend_blockers(JNIEnv*);
 bool register_private_display(JNIEnv*);
 #endif
 
+#ifdef AETHER_DISPLAY_EVENTS
+bool register_display_events(JNIEnv*);
+#endif
 #ifdef AETHER_COLOR_SPACE
 bool register_color_space(JNIEnv*);
 #endif
@@ -117,6 +120,9 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 #endif
 #ifdef AETHER_COLOR_SPACE
     if (!register_color_space(env)) return JNI_ERR;
+#endif
+#ifdef AETHER_DISPLAY_EVENTS
+    if (!register_display_events(env)) return JNI_ERR;
 #endif
     return JNI_VERSION_1_4;
 }
