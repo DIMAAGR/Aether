@@ -190,8 +190,20 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         MREMAP => memory(AddressSpace::mremap),
         233 => memory(AddressSpace::madvise),
         227 => memory(AddressSpace::msync_probe),
-        // PR_GET_DUMPABLE: o perfil de prova não executa imagens set-ID.
-        // Esta é a disposição Linux inicial, independente de core dumps Darwin.
+        PRCTL if args[0] == 0x4145_4355 && args[4] == 0 => {
+            if !super::FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .binder_domain()
+                .is_some_and(|domain| domain.is_system_server())
+            {
+                return Ok(-13);
+            }
+            SPACE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .copy_encoded_string(args[1] as usize, args[2] as usize, args[3] as usize)
+        }
         PRCTL if matches!(args[0], super::display::DESCRIBE | super::display::WATCH) => {
             super::display::control(args)
         }
@@ -204,6 +216,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         PRCTL if args[0] == threads::SET_THREAD_CPUSET => {
             threads::set_cpuset(args[1] as i32, args[2] as i32)
         }
+        // PR_GET_DUMPABLE: o perfil de prova não executa imagens set-ID.
+        // Esta é a disposição Linux inicial, independente de core dumps Darwin.
         PRCTL if args[0] == 3 => Ok(1),
         // Nenhum PR_SET_NO_NEW_PRIVS foi aplicado nesta sessão descartável.
         // O perfil limita a execução pelo Gate In e não implementa execve.

@@ -347,6 +347,29 @@ pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Resul
         .publish(path, file, None)
 }
 
+/// Project the reference package manager configuration in the admitted SystemServer.
+#[doc(hidden)]
+pub fn publish_package_manager_properties(file: std::fs::File) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    const CONTEXT: &str = "u:object_r:exported_pm_prop:s0";
+    // selinuxfs file class 6, read=2, getattr=5, map=11 and open=19.
+    const REQUIRED: u32 = (1 << 1) | (1 << 4) | (1 << 10) | (1 << 18);
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let domain = files
+        .binder_domain()
+        .filter(|d| d.is_system_server())
+        .ok_or(ErrorKind::PermissionDenied)?;
+    domain.require_initial_access(CONTEXT, 6, REQUIRED)?;
+    if !crate::platforms::unix_rights::read_only_regular(&file)? {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    files.publish(
+        format!("/dev/__properties__/{CONTEXT}").as_bytes(),
+        file,
+        Some((0, 0)),
+    )
+}
+
 /// Grants a read-only regular file whose guest opens and closes are exclusively
 /// mediated by this worker. The supervisor must keep it private to the session.
 /// External host access and cross-worker opens are outside this grant.

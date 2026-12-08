@@ -99,3 +99,5 @@ O SystemServer original chegou a `createSystemContext`. `ActivityThread.systemMa
 ## Inicialização dos gerenciadores de Activity
 
 O SystemServer registrou `activity_task`, recuperou o objeto local de PlatformCompat e passou por ProcessStatsService e chegou a FileObserver dentro de IntentFirewall. Na imagem Android de referência, o mesmo APK confirmou pacote, recurso, Intent, Context e a ordem de criação a destruição com `finishing=true`. A sessão do Aether ainda precisa publicar o Activity Manager e entregar os callbacks à aplicação sob sua identidade. [Evidência comparada](030-inicializacao-sessao.md#transações-concorrentes-e-retorno-ao-exportador)
+
+A composição que precede o attach concluiu WaitForDisplay e entrou no construtor do UserManager a partir do PackageManager. A prova ainda requer a publicação de `package` e `activity` e o lançamento do APK pelo framework. [Execução do SystemServer](030-inicializacao-sessao.md#fase-100-e-inicialização-do-packagemanager)

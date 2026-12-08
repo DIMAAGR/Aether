@@ -103,8 +103,6 @@ impl AddressSpace {
         Ok(Outside::Unmapped)
     }
 
-    // Valida a origem e a proteção efetiva enquanto SPACE impede alterações
-    // concorrentes no mapa. Imagens publicadas têm vida útil da sessão.
     pub(super) fn binder_receiver_at(
         &self,
         address: usize,
@@ -127,6 +125,55 @@ impl AddressSpace {
         })
     }
 
+    /// Copy ART's encoded string (including its terminator) to the worker's
+    /// nonmovable heap. Both ends must be in private guest anonymous mappings.
+    pub(super) fn copy_encoded_string(
+        &self,
+        destination: usize,
+        source: usize,
+        count: usize,
+    ) -> Result<i64, Pending> {
+        use crate::platforms::memory::copy;
+        if !(1..=i32::MAX as usize).contains(&count) {
+            return Ok(-22);
+        }
+        for (address, write) in [(destination, true), (source, false)] {
+            let Some(end) = address.checked_add(count) else {
+                return Ok(-14);
+            };
+            if !self.owned.iter().any(|m| {
+                m.backing == Backing::Anonymous && m.range.start <= address && end <= m.range.end
+            }) || !self.accessible(address, count, write)?
+            {
+                return Ok(-14);
+            }
+        }
+        let mut last = [0u8];
+        if !copy::read(source + count - 1, &mut last) || last[0] != 0 {
+            return Ok(-14);
+        }
+        // ART owns two distinct buffers. Reject aliases before the first write.
+        if destination < source + count && source < destination + count {
+            return Ok(-22);
+        }
+        let mut buffer = vec![0; count.min(PAGE_SIZE)];
+        for offset in (0..count).step_by(buffer.len()) {
+            let len = buffer.len().min(count - offset);
+            let chunk = &mut buffer[..len];
+            if !copy::read(source + offset, chunk) {
+                return Ok(-14);
+            }
+            // SAFETY: SPACE pins the checked guest ranges. The temporary is
+            // owned by the host and cannot alias either range.
+            if !unsafe { copy::write(destination + offset, chunk) } {
+                return Ok(-14);
+            }
+        }
+        Ok(0)
+    }
+
+    // Valida a origem e a proteção efetiva enquanto SPACE impede alterações
+    // concorrentes no mapa. Imagens publicadas têm vida útil da sessão.
     pub(super) fn accessible(&self, at: usize, len: usize, write: bool) -> Result<bool, Pending> {
         let Some(end) = at.checked_add(len) else {
             return Ok(false);
@@ -260,6 +307,88 @@ mod tests {
         let mut args = [0; 6];
         args[..a.len()].copy_from_slice(a);
         op(s, args).unwrap()
+    }
+
+    #[test]
+    fn encoded_string_copy_validates_both_guest_ranges_before_writing() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "encoded_string_copy_validates_both_guest_ranges_before_writing",
+            || {
+                use crate::platforms::memory::copy;
+                let mut space = AddressSpace::new();
+                let size = 5 * PAGE_SIZE;
+                let address = call(
+                    AddressSpace::mmap,
+                    &mut space,
+                    &[0, (2 * size) as u64, RW, ANON, u64::MAX, 0],
+                );
+                assert!(address > 0);
+                let source = address as usize;
+                let destination = source + size;
+                let mut input = vec![0x42; size];
+                // SAFETY: the mapping above is exclusively owned by this test.
+                assert!(unsafe { copy::write(source, &input) });
+                assert_eq!(
+                    space.copy_encoded_string(destination, source, size),
+                    Ok(-14)
+                );
+                input[size - 1] = 0;
+                // SAFETY: same mapped source.
+                assert!(unsafe { copy::write(source, &input) });
+                let foreign = input.as_ptr() as usize;
+                for (dst, src) in [
+                    (foreign, source),
+                    (destination, foreign),
+                    (usize::MAX, source),
+                ] {
+                    assert_eq!(space.copy_encoded_string(dst, src, size), Ok(-14));
+                }
+                assert_eq!(space.copy_encoded_string(source + 1, source, size), Ok(-22));
+                assert_eq!(
+                    call(
+                        AddressSpace::mprotect,
+                        &mut space,
+                        &[
+                            (destination + size - PAGE_SIZE) as u64,
+                            PAGE_SIZE as u64,
+                            PROT_READ
+                        ]
+                    ),
+                    0
+                );
+                assert_eq!(
+                    space.copy_encoded_string(destination, source, size),
+                    Ok(-14)
+                );
+                let mut output = vec![0; size];
+                assert!(copy::read(destination, &mut output));
+                assert!(output.iter().all(|&b| b == 0));
+                assert_eq!(
+                    call(
+                        AddressSpace::mprotect,
+                        &mut space,
+                        &[
+                            (destination + size - PAGE_SIZE) as u64,
+                            PAGE_SIZE as u64,
+                            RW
+                        ]
+                    ),
+                    0
+                );
+                assert_eq!(space.copy_encoded_string(destination, source, size), Ok(0));
+                assert!(copy::read(destination, &mut output));
+                assert_eq!(output, input);
+                assert_eq!(
+                    call(
+                        AddressSpace::munmap,
+                        &mut space,
+                        &[source as u64, (2 * size) as u64]
+                    ),
+                    0
+                );
+            },
+        );
     }
 
     #[test]

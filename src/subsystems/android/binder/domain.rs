@@ -120,6 +120,33 @@ impl Domain {
         }
     }
 
+    /// Authorize a host-composed resource before running the admitted guest.
+    pub(crate) fn require_initial_access(
+        &self,
+        target: &str,
+        class: u16,
+        required: u32,
+    ) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        if !crate::platforms::process::is_initial_thread() {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let query = format!("{} {target} {class} {required:x}", self.security_context());
+        let response = self.compute_access(
+            i64::from(crate::platforms::process::pid()),
+            query.as_bytes(),
+        )?;
+        let allowed = std::str::from_utf8(&response)
+            .ok()
+            .and_then(|text| text.split_whitespace().next())
+            .and_then(|word| u32::from_str_radix(word, 16).ok())
+            .ok_or(ErrorKind::InvalidData)?;
+        if allowed & required != required {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn display_descriptor(&self) -> std::io::Result<[u8; 32]> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());

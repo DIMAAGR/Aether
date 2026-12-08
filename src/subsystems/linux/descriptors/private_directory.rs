@@ -36,23 +36,7 @@ impl Descriptors {
             ),
             (FILE_CLASS, READ_OPEN_GETATTR | WRITE | WATCH | CHANGE_FILE),
         ] {
-            let query = format!(
-                "{} u:object_r:system_data_file:s0 {class} {required:x}",
-                domain.security_context()
-            );
-            // The session builder runs on the initial thread, whose Linux TID is its PID.
-            let response = domain.compute_access(
-                i64::from(crate::platforms::process::pid()),
-                query.as_bytes(),
-            )?;
-            let allowed = std::str::from_utf8(&response)
-                .ok()
-                .and_then(|text| text.split_whitespace().next())
-                .and_then(|word| u32::from_str_radix(word, 16).ok())
-                .ok_or_else(denied)?;
-            if allowed & required != required {
-                return Err(denied());
-            }
+            domain.require_initial_access("u:object_r:system_data_file:s0", class, required)?;
         }
         if !path.starts_with(b"/data/system/")
             || !super::exports::absolute(path)

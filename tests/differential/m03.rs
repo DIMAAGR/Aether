@@ -417,6 +417,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("display-xml") => Some((
+                "libandroid_servers-display-xml.so",
+                "f6d846c0ed676db21e80ee1188ce7a3a72d907812da4e906c9ecf3929027e021",
+                0x1c000..0x20000,
+            )),
             Ok("display-device") => Some((
                 "libandroid_servers-display-device.so",
                 "583e5740cc0c6eba9f5a48fb2257ca80bedd6ef24dac7c2703ec0e03c066fb51",
@@ -487,6 +492,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 | "libandroid_servers-display-color.so"
                 | "libandroid_servers-display-events.so"
                 | "libandroid_servers-display-device.so"
+                | "libandroid_servers-display-xml.so"
         )
     });
     let server_incremental = server_power_init
@@ -791,6 +797,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::BinderFixturePrincipal::Shell
                     },
                 )?;
+                if server_bootstrap_probe
+                    && std::env::var_os("AETHER_TEST_COMPILER_PROPERTIES").is_some()
+                {
+                    use std::os::unix::fs::{FileExt, OpenOptionsExt};
+                    let file = fs::OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc::O_NOFOLLOW)
+                        .open(std::path::Path::new(&args[1]).join("exported_pm_prop"))?;
+                    let mut bytes = vec![0; 128 * 1024];
+                    file.read_exact_at(&mut bytes, 0)?;
+                    if file.metadata()?.len() != bytes.len() as u64
+                        || sha256(&bytes)
+                            != "3806f0dbc75dfc6813579a9e0bd99153dd47957df32fc8d37d9eea9bb0e49b7d"
+                    {
+                        return Err("área de propriedades do PackageManager divergente".into());
+                    }
+                    aether::linux::publish_package_manager_properties(file)?;
+                }
                 if server_bootstrap_probe && snapshot.join("data/system/ifw").try_exists()? {
                     use std::os::unix::fs::OpenOptionsExt;
                     let directory = snapshot.join("data/system/ifw");

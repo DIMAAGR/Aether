@@ -53,6 +53,7 @@ while read -r digest path _start _end; do
     fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-system-server-native.lock
 fetch /dev/__properties__/u:object_r:build_vendor_prop:s0 ad2230d3173964bfca84b7006984b4021bfdeed77cdabbd3bb31b9ee2673989a build_vendor_prop
+fetch /dev/__properties__/u:object_r:exported_pm_prop:s0 3806f0dbc75dfc6813579a9e0bd99153dd47957df32fc8d37d9eea9bb0e49b7d exported_pm_prop
 fetch /dev/__properties__/u:object_r:fingerprint_prop:s0 544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6 fingerprint_prop
 while read -r digest path; do
     case "$digest" in -|'') continue ;; esac

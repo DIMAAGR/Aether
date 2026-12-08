@@ -398,6 +398,9 @@ pub(super) fn private_unlink(args: [u64; 6]) -> Result<i64, Pending> {
         return Err(Pending("unlinkat: flags fora do perfil"));
     }
     with_path(args[1] as usize, args[0] as i32, |name| {
+        if super::trace_enabled() {
+            eprintln!("linux: unlinkat {:?}", String::from_utf8_lossy(name));
+        }
         FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
