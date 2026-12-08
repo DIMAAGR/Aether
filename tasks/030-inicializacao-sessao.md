@@ -20,6 +20,7 @@ Subcritérios de execução
 - [x] Comparar com Android a ordem, os nomes e o cookie de movimento nas operações de diretório privado. [Prova](#eventos-de-diretório-privado)
 - [x] Observar o recarregamento de XML por RuleObserver e FirewallHandler durante a execução do SystemServer. [Prova](#recarga-de-regras-em-execução)
 - [ ] Verificar decisões de permitir e bloquear no caminho que consulta PackageManagerInternal.
+- [x] Observar o retorno ao SystemServer após a consulta original de disponibilidade de IncFS. [Prova](#serviço-incremental-e-início-do-powermanager)
 - [ ] Repetir encerramento normal, falha parcial e timeout com o APK admitido e os serviços de Activity e pacote da sessão final.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
@@ -249,3 +250,9 @@ A fixture moveu o próprio XML para a extensão .tmp e o restaurou somente depoi
 O perfil CPUSET_SP_SYSTEM da imagem usa o cgroup system-background e um timer slack de 50.000 ns. A referência reportou CPUs 0–3 para os dois grupos consultados. A operação no worker verifica a identidade da sessão e a existência da thread. Para um TID admitido, o backend retorna EOPNOTSUPP antes de modificar qualquer política. O JNI mantém a validação e as exceções upstream. O AMS registrou a indisponibilidade, publicou AppOps e completou StartActivityManager. O SystemServer iniciou DataLoaderManagerService e alcançou startIncrementalService. O erro de readProcFile na thread CpuTracker e o contrato de contabilidade de CPU continuam abertos.
 
 Dois domínios simultâneos exercitaram EACCES para shell, ESRCH para TID desconhecido, EINVAL para grupo inválido e EOPNOTSUPP para o próprio TID e um par admitido. O teste do escalonador conferiu também as transições existentes de prioridade. O controle do bootstrap verificou o recolhimento e a revogação da prontidão na falha seguinte. [Resultados](evidencias/030-binder-system-server.tsv)
+
+### Serviço incremental e início do PowerManager
+
+A imagem autorizada usa API inicial 35, reporta a ausência de android.software.incremental_delivery, não enumera incremental-fs em /proc/filesystems e não publica o serviço incremental. Na biblioteca ARM64 fixada, BinderIncrementalService::start consulta IncFs_IsEnabled e devolve handle zero quando o resultado é falso. A inspeção usou o objeto original e o LLVM do NDK. O controle hospedado usa service.incremental.so e libincfs.so originais com a BoringSSL hospedada e verificada na AET-031. O JNI apenas registra o ponto de entrada do SystemServer que delega a decisão ao serviço. O perfil mantém a verificação de integridade, SHA-256, metadados de RX e RELRO.
+
+A primeira execução informou API inicial zero. A área de propriedades build_vendor_prop, legível na referência, passou a entrar no perfil com hash conferido e posse Android. A repetição registrou 35. A identidade shell recebeu EACCES ao ler o arquivo da área incremental_prop na referência. Seu conteúdo permanece desconhecido. No worker o libincfs usou o padrão “on” e sua consulta de disponibilidade de filesystem falhou no namespace da sessão. Após retornar ao SystemServer, o construtor do PowerManager pediu o primeiro suspend blocker. O controle verificou a revogação no prazo. A projeção da lista de filesystems e o fornecimento de IncFS não foram demonstrados. [Evidências](evidencias/030-binder-system-server.tsv)

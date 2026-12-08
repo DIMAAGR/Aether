@@ -399,6 +399,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("incremental") => Some((
+                "libandroid_servers-incremental.so",
+                "3fd1c4efa3f48322ae81ea7f729f21707be5ab13fdd961e550dc30f099f3dae9",
+                0x14000..0x18000,
+            )),
             Ok("memory-pressure") => Some((
                 "libandroid_servers-memory-pressure.so",
                 "2b918c428f18613cae09721351e344b9d0afc4e6b73f29d4f75f84cf09350fc7",
@@ -420,9 +425,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
-    let server_pressure = system_server_jni
+    let server_incremental = system_server_jni
         .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-memory-pressure.so");
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-incremental.so");
+    let server_pressure = server_incremental
+        || system_server_jni
+            .as_ref()
+            .is_some_and(|(name, _, _)| *name == "libandroid_servers-memory-pressure.so");
     let server_meminfo = server_pressure
         || system_server_jni
             .as_ref()
@@ -1211,7 +1220,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             ),
                         ]);
                     }
-                    if original_incfs {
+                    if server_incremental {
+                        components.extend([
+                            (
+                                "/system/lib64/service.incremental.so",
+                                staged.join("service.incremental.so"),
+                                "f685dd87a27078b3c4e6a6e6e96e274fa77647697ae880ad38dbc7cd80958fee",
+                            ),
+                            (
+                                "/system/lib64/libpermission.so",
+                                staged.join("libpermission.so"),
+                                "cc13b14ae2df31f4faab8f766e7a048e9b83f5b9f7eda90930c233c6e3f95215",
+                            ),
+                        ]);
+                    }
+                    if original_incfs || server_incremental {
                         components.extend([
                             (
                                 "/system/lib64/libincfs.so",
@@ -1220,8 +1243,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             ),
                             (
                                 "/system/lib64/libcrypto.so",
-                                staged.join("libcrypto.so"),
-                                "de86aed1ec8808fc67e250b73d9f4d2e0a8c1ac574a105d6da741f40137c5a36",
+                                staged.join(if server_incremental { "hosted-libcrypto.so" } else { "libcrypto.so" }),
+                                if server_incremental { "ae1759307daad92c033b8301842c882485f984e2dcbc0db86f9036d1b24cd3d8" }
+                                else { "de86aed1ec8808fc67e250b73d9f4d2e0a8c1ac574a105d6da741f40137c5a36" },
                             ),
                         ]);
                     } else {

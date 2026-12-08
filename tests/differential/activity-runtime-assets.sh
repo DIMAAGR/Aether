@@ -52,6 +52,7 @@ done < tests/differential/activity-mainline.lock
 while read -r digest path _start _end; do
     fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-system-server-native.lock
+fetch /dev/__properties__/u:object_r:build_vendor_prop:s0 ad2230d3173964bfca84b7006984b4021bfdeed77cdabbd3bb31b9ee2673989a build_vendor_prop
 fetch /dev/__properties__/u:object_r:fingerprint_prop:s0 544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6 fingerprint_prop
 while read -r digest path; do
     case "$digest" in -|'') continue ;; esac
@@ -61,6 +62,7 @@ while read -r digest path; do
         fetch "$path" "$digest" </dev/null
     fi
 done < tests/differential/activity-system-server-classpath.lock
+fetch /system/lib64/service.incremental.so f685dd87a27078b3c4e6a6e6e96e274fa77647697ae880ad38dbc7cd80958fee service.incremental.so
 fetch /system/lib64/libandroid_servers.so 88d06f6a8ed0b2c50f835de7ecabf4f7a5832c8e9868cd5a597fd61b4b18b810 libandroid_servers-reference.so
 fetch /system/lib64/android.hardware.power.stats@1.0.so 293567567cb8bc443176958c6e63a42a203ea962f609b27c22f17b9840e9d926
 while read -r digest path _start _end; do

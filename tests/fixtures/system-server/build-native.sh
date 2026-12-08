@@ -2,12 +2,12 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
 aether_profile=$aether_mode
-case "$aether_profile" in meminfo|memory-pressure) aether_mode=memtrack ;; esac
+case "$aether_profile" in meminfo|memory-pressure|incremental) aether_mode=memtrack ;; esac
 aether_work=target/differential/aet-030/native-server
 aether_upstream=target/differential/framework-probe/upstream
 aether_bionic=target/differential/art/high-heap/aosp/bionic/libc/platform
@@ -153,7 +153,7 @@ SOURCES
         set -- "$@" -DAETHER_MEMTRACK -I"$aether_memtrack" -I"$aether_memtrack/include" \
             tests/fixtures/system-server/register_memtrack.cpp
     fi
-    if [ "$aether_profile" = meminfo ] || [ "$aether_profile" = memory-pressure ]; then
+    if [ "$aether_profile" = meminfo ] || [ "$aether_profile" = memory-pressure ] || [ "$aether_profile" = incremental ]; then
         while read -r digest repo path name; do
             stage_pressure_source "$digest" "$repo" "$path" "$name"
         done <<'SOURCES'
@@ -168,7 +168,7 @@ SOURCES
         printf '%s  %s\n' "$aether_pin" "$aether_platform_lib/libmeminfo.so" | shasum -a 256 -c
         set -- "$@" -DAETHER_MEMINFO tests/fixtures/system-server/register_meminfo.cpp "$aether_platform_lib/libmeminfo.so"
     fi
-    if [ "$aether_profile" = memory-pressure ]; then
+    if [ "$aether_profile" = memory-pressure ] || [ "$aether_profile" = incremental ]; then
         while read -r digest repo path name; do
             stage_pressure_source "$digest" "$repo" "$path" "$name"
         done <<'SOURCES'
@@ -210,6 +210,13 @@ SOURCES
             "$aether_upstream/com_android_server_am_LowMemDetector.cpp" \
             "$aether_work/oom-connection.cpp" \
             "$aether_platform_lib/libmemevents.so" "$aether_platform_lib/libpsi.so"
+    fi
+    if [ "$aether_profile" = incremental ]; then
+        service="$aether_platform_lib/service.incremental.so"
+        printf '%s  %s\n' f685dd87a27078b3c4e6a6e6e96e274fa77647697ae880ad38dbc7cd80958fee "$service" | shasum -a 256 -c
+        sed -n '/^static jlong android_server_SystemServer_startIncrementalService(/,/^}/p' \
+            "$aether_source" > "$aether_work/incremental-start.inc"
+        set -- "$@" -DAETHER_INCREMENTAL "$service"
     fi
 elif [ "$aether_mode" != selective ]; then
     echo "invalid native SystemServer profile: $aether_mode" >&2

@@ -4,6 +4,11 @@
 
 #include "heap-init.inc"
 
+#ifdef AETHER_INCREMENTAL
+extern "C" jlong Incremental_IncrementalService_Start(JNIEnv*);
+#include "incremental-start.inc"
+#endif
+
 #ifdef AETHER_HWUI_POLICY
 bool register_hwui_policy(JNIEnv* env);
 #endif
@@ -39,10 +44,13 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         return JNI_ERR;
     }
     const JNINativeMethod methods[] = {
+#ifdef AETHER_INCREMENTAL
+        {"startIncrementalService", "()J", reinterpret_cast<void*>(android_server_SystemServer_startIncrementalService)},
+#endif
         {"initZygoteChildHeapProfiling", "()V", reinterpret_cast<void*>(
                 android_server_SystemServer_initZygoteChildHeapProfiling)},
     };
-    if (jniRegisterNativeMethods(env, "com/android/server/SystemServer", methods, 1) != 0 ||
+    if (jniRegisterNativeMethods(env, "com/android/server/SystemServer", methods, sizeof(methods) / sizeof(methods[0])) != 0 ||
             env->ExceptionCheck()) {
         return JNI_ERR;
     }
