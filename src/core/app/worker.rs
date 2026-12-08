@@ -205,6 +205,8 @@ unsafe fn probe_impl(
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
             | "338483a64313d3f4295330dee8e31f8cc2cbfd34837d27d6c50d660752aa272b" // Binder UAPI bootstrap
             | "b207ed5c8b35412d4941b24c939a87a15c88f117f9614676730f1c6ed56866a2" // Binder provider
+            | "9151e94fa0c5f4f38b9e72b867909102c8d94778de966e8738f360ad1f619d0d" // APEX inventory provider
+            | "9729138ce4e3bdcbcf6a8954d285179dd1b34378ddd9da8edd4795a36dd9ad9a" // APEX inventory query
             | "345823c54d6817cccdfe88b446c0c7572d26458438ea878c2c5a0c172e4ac2e3" // Framework bootstrap
             | SYSTEM_SERVER_LAUNCHER
             | FRAMEWORK_LAUNCHER // Selective launcher without TLS or SVC instructions

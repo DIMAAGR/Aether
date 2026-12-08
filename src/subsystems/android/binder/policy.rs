@@ -13,6 +13,7 @@ pub enum FixturePrincipal {
     Shell,
     ServiceManager,
     SystemServer,
+    Apexd,
 }
 
 impl FixturePrincipal {
@@ -21,6 +22,7 @@ impl FixturePrincipal {
             Self::Shell => "u:r:shell:s0",
             Self::ServiceManager => "u:r:servicemanager:s0",
             Self::SystemServer => "u:r:system_server:s0",
+            Self::Apexd => "u:r:apexd:s0",
         }
     }
 
@@ -28,6 +30,7 @@ impl FixturePrincipal {
         match self {
             Self::Shell => 2000,
             Self::ServiceManager | Self::SystemServer => 1000,
+            Self::Apexd => 0,
         }
     }
 }

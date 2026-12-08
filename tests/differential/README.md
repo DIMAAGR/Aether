@@ -385,6 +385,16 @@ O controle exige a conclusão de `StartWatchdog`, a consulta de `ApexManager` e 
 
 Execute `python3 tests/differential/binder-policy.py --apex-service` para verificar registro, descoberta e permissão de chamada Binder na política fixada. No Android de referência, o principal `shell` recebe `Service apexservice: not found` de `service check apexservice`. A leitura do inventário por `pm list packages --apex-only --show-versioncode -f` é um controle separado.
 
+Para provar a consulta do inventário isolado, extraia `com.android.art.apex` da exportação 0004 e indique esse arquivo em `AETHER_ART_0004_APEX`. O harness confere o SHA-256 do contêiner antes do registro e mantém o resultado separado do bootstrap.
+
+```sh
+sh tests/fixtures/system-server/build-apex-service.sh
+python3 tests/differential/binder-domain.py --apex-service "$AETHER_PROPERTY_AREAS" \
+  --apex-archive "$AETHER_ART_0004_APEX" --logs target/differential/apex-inventory-aether
+```
+
+O resultado esperado inclui a consulta autorizada pelo cliente `system_server`, a descoberta negada a `shell`, a remoção após a morte do fornecedor e a revogação de prontidão observada por Bionic.
+
 ### Mediação de perfis de thread
 
 Execute `sh tests/fixtures/system-server/build-scheduler.sh` e `python3 tests/differential/binder-domain.py --scheduler --logs target/differential/thread-scheduling` para testar dois domínios sobrepostos. O oráculo cobre `TOP_APP`, transição de grupo, nice, concorrência, herança e recusas. Os testes Rust de `platforms::macos::thread_policy` conferem o estado nativo, o escopo e a restauração após falha. A opção `--system-server-no-trace` desliga o trace de syscalls somente no worker do SystemServer. Os logs Java, as verificações de propriedades e o resultado do bootstrap seguem separados no harness.

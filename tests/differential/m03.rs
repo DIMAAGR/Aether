@@ -16,6 +16,13 @@ const BINDER_MANAGER_ENTRY: &str = "/system/bin/servicemanager";
 const BINDER_PROCESS_STATE_ENTRY: &str = "/data/local/tmp/aether-diff/binder-process-state";
 const BINDER_UAPI_ENTRY: &str = "/data/local/tmp/aether-diff/binder-uapi";
 const BINDER_PROVIDER_ENTRY: &str = "/data/local/tmp/aether-diff/binder-provider";
+const APEX_PROVIDER_ENTRY: &str = "/data/local/tmp/aether-diff/apex-service";
+const APEX_QUERY_ENTRY: &str = "/data/local/tmp/aether-diff/apex-query";
+const PROJECTED_ART_APEX: &str = "/system/apex/com.android.art.apex";
+const PROJECTED_ART_APEX_DIGEST: &str =
+    "d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d";
+const PROJECTED_ART_APEX_INVENTORY: &str =
+    "com.android.art\t352090000\t/system/apex/com.android.art.apex\n";
 const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
@@ -77,6 +84,7 @@ fn binder_fixture_principal(
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
         "servicemanager" => Ok(aether::linux::BinderFixturePrincipal::ServiceManager),
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
+        "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
         _ => Err("identidade Binder não admitida".into()),
     }
 }
@@ -1371,6 +1379,52 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ART_ENV,
             )
         }
+        "apex-service" | "apex-query" if args.len() == 3 => {
+            use std::io::{Read, Seek};
+
+            let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
+                .ok_or("snapshot da projeção APEX ausente")?;
+            publish_binder_session_snapshot(&std::path::PathBuf::from(snapshot))?;
+            let role = binder_fixture_principal(&args[1])?;
+            if profile == "apex-service" {
+                if !matches!(role, aether::linux::BinderFixturePrincipal::Apexd) {
+                    return Err("o fornecedor APEX requer a identidade apexd".into());
+                }
+                let inventory = std::env::var_os("AETHER_TEST_APEX_INVENTORY")
+                    .ok_or("inventário APEX da sessão ausente")?;
+                let mut file = fs::File::open(inventory)?;
+                let mut data = Vec::new();
+                file.read_to_end(&mut data)?;
+                if data != PROJECTED_ART_APEX_INVENTORY.as_bytes() {
+                    return Err("inventário APEX divergente da projeção ART 0004".into());
+                }
+                file.rewind()?;
+                aether::linux::publish_readonly_file(b"/metadata/aether/apex-active.tsv", file)?;
+            }
+            let archive = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
+                .ok_or("pacote da projeção APEX ausente")?;
+            let mut file = fs::File::open(archive)?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            if sha256(&bytes) != PROJECTED_ART_APEX_DIGEST {
+                return Err("pacote diverge da APEX ART 0004".into());
+            }
+            file.rewind()?;
+            aether::linux::publish_readonly_file(PROJECTED_ART_APEX.as_bytes(), file)?;
+            aether::linux::admit_binder_remote_fixture(inherited_policy_stream(&args[0])?, role)?;
+            let entry = if profile == "apex-service" {
+                APEX_PROVIDER_ENTRY
+            } else {
+                APEX_QUERY_ENTRY
+            };
+            property_argv = [entry, args[2].as_str()];
+            (
+                entry,
+                artifacts.join("aet-030/apex-service").join(profile),
+                &property_argv[..],
+                ART_ENV,
+            )
+        }
         "binder-process-state" if args.is_empty() => {
             bionic_resources::publish_snapshot(&artifacts.join("art/high-heap-apex/files"))?;
             aether::linux::admit_binder_bootstrap_fixture();
@@ -1523,6 +1577,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     | "binder-process-state"
                     | "binder-service-manager"
                     | "binder-provider"
+                    | "apex-service"
+                    | "apex-query"
                     | "hwui-memory-policy"
                     | "scheduler-probe"
                     | "activity-bootstrap"

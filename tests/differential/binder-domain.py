@@ -374,6 +374,40 @@ def registered_service(driver, logs, abrupt):
     print(f"binder manager: authorized registration, dispatch, and {'abrupt' if abrupt else 'normal'} service death verified")
 
 
+APEX_ROLES = ("apexd", "shell", "system_server", "system_server")
+
+
+def apex_service(driver, logs, archive, env, stack, peers):
+    provider, denied, authorized, observer = peers
+    inventory = logs / "projected-apex.tsv"
+    expected = "com.android.art\t352090000\t/system/apex/com.android.art.apex"
+    inventory.write_text(expected + "\n")
+    env = dict(env, AETHER_TEST_PROJECTED_APEX=str(archive.resolve()),
+               AETHER_TEST_APEX_INVENTORY=str(inventory))
+
+    def launch(endpoint, program, role, mode, name):
+        fd = endpoint.fileno()
+        args = [driver, "linux-launch", program, str(fd), role, mode]
+        worker = stack.enter_context(process(args, [fd], logs, name, env))
+        endpoint.close()
+        return worker
+
+    service = launch(provider, "apex-service", "apexd", "-", "provider")
+    await_line(service, logs / "provider.stdout", "apex-service: registered immutable inventory")
+    shell = launch(denied, "apex-query", "shell", "hidden", "shell")
+    check_status(shell, 0, "unprivileged APEX discovery")
+    system = launch(authorized, "apex-query", "system_server", "active", "system")
+    check_status(system, 0, "authenticated APEX query")
+    archive_path = expected.rsplit("\t", 1)[1]
+    observed = [line for line in (logs / "system.stdout").read_text().splitlines() if "\t" in line]
+    assert observed == [f"{expected}\t{archive_path}"], observed
+    service.kill()
+    check_status(service, -9, "APEX provider")
+    remaining = launch(observer, "apex-query", "system_server", "revoked", "observer")
+    check_status(remaining, 0, "APEX discovery after provider death")
+    print("APEX service: projected archive discovered by system_server, hidden from shell, removed after death")
+
+
 def binder_files(driver, logs, allow_reply):
     logs.mkdir(parents=True)
     source = logs / "fixture.txt"
@@ -466,7 +500,7 @@ BOOTSTRAP_TIMEOUTS = {
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
-                       system_server_no_trace=False):
+                       system_server_no_trace=False, apex_archive=None):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     if managed:
@@ -531,6 +565,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "system_server" if framework_mode == "server-bootstrap" else "shell")
         if provider:
             roles = (*roles, "system_server")
+        if apex_archive:
+            roles = (*roles, *APEX_ROLES)
         properties = None
         if property_service:
             property_peer, property_client = [
@@ -630,7 +666,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 assert response.read(1) == b""
             stalled_client.close()
             print("property wire: incomplete request timed out while other participants progressed")
-        if managed_peers:
+        if apex_archive:
+            apex_service(driver, logs, apex_archive, env, stack, managed_peers)
+        elif managed_peers:
             peer, *provider_peers = managed_peers
             if provider_peers:
                 [provider_peer] = provider_peers
@@ -747,6 +785,7 @@ def main():
     modes.add_argument("--callback", action="store_true")
     modes.add_argument("--wide-parcel", action="store_true")
     modes.add_argument("--registered-service", action="store_true")
+    modes.add_argument("--apex-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--files", action="store_true")
     modes.add_argument("--reference-properties", action="store_true")
     modes.add_argument("--readiness", type=Path, metavar="ANDROID_PROPERTY_AREAS")
@@ -755,6 +794,7 @@ def main():
     modes.add_argument("--session-lifecycle", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--activity-thread-no-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
+    parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
     parser.add_argument("--framework-assets", type=Path)
     parser.add_argument("--property-service", action="store_true")
     parser.add_argument("--property-store", type=Path, metavar="PRIVATE_USERDATA")
@@ -769,6 +809,8 @@ def main():
     if args.reference_properties:
         reference_properties(args.logs)
         return
+    if bool(args.apex_archive) != bool(args.apex_service):
+        parser.error("--apex-service and --apex-archive must be used together")
     if args.property_service and not args.system_server_bootstrap:
         parser.error("--property-service requires --system-server-bootstrap")
     if (args.property_store or args.system_server_native) and not args.property_service:
@@ -803,6 +845,9 @@ def main():
         binder_files(driver, args.logs / "reject", False)
         return
     LOCAL["prepare_status"]()
+    if args.apex_service:
+        exercise_readiness(driver, args.logs, args.apex_service, apex_archive=args.apex_archive)
+        return
     if args.readiness:
         exercise_readiness(driver, args.logs, args.readiness)
         return
