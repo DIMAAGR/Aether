@@ -1,0 +1,131 @@
+"""Admission contract for the four r1 role packages exported by the Colab recipe.
+
+Each entry is taken from the module's Android.bp at android-15.0.0_r1 and from
+Soong's packaging of apps in an APEX:
+- the APK goes to app/ or priv-app/<InstallApkName>@<BUILD_ID>/ (apex.go apexFilesForAndroidApp);
+- its privapp_allowlist goes to etc/permissions;
+- JNI is embedded and stored uncompressed (app.go useEmbeddedNativeLibs);
+- an app without a certificate gets the product default certificate (app.go processMainCert).
+
+The signer refuses any candidate whose unsigned bytes are not listed in APPROVED.
+"""
+from pathlib import Path
+import struct
+import zipfile
+
+BUILD_ID = "AP3A.240905.015.A2"  # build/make/core/build_id.mk at android-15.0.0_r1
+PAGE = 16384
+TAG = "refs/tags/android-15.0.0_r1"
+
+# Roles absent from mac_permissions.xml: the product default certificate and the
+# Safety Center resources certificate. Both get the "default" seinfo upstream.
+APP_ROLES = ("testkey", "com.android.safetycenter.resources")
+
+ROLE_PACKAGES = {
+    "PermissionController": dict(
+        package="com.android.permissioncontroller", apex="com.android.permission", dir="priv-app",
+        role="platform", allowlist="privapp-permissioncontroller.xml", jni=False),
+    "SafetyCenterResources": dict(
+        package="com.android.safetycenter.resources", apex="com.android.permission", dir="priv-app",
+        role="com.android.safetycenter.resources", allowlist=None, jni=False),
+    "ExtServices-tplus": dict(
+        package="android.ext.services", apex="com.android.extservices", dir="priv-app",
+        role="testkey", allowlist="privapp-extservices.xml", jni=True),
+    "SdkSandbox": dict(
+        package="com.android.sdksandbox", apex="com.android.adservices", dir="app",
+        role="sdk_sandbox", allowlist=None, jni=False),
+}
+
+# Allowlists and license texts for the APEX content trees, pinned at r1.
+ROLE_SOURCES = {
+    "privapp-permissioncontroller.xml": (
+        "platform/packages/modules/Permission", "permissions/com.android.permissioncontroller.xml",
+        "04c79fa8040e2154aed6e25d0a77dcfb3376f3e9197142a8b6c058296fc90280"),
+    "privapp-extservices.xml": (
+        "platform/packages/modules/ExtServices", "apex/permissions/android.ext_tplus.services.xml",
+        "6df894aa3ef874db61d5a672b28eb0f69a966be0cd296bc73529b75c6223d0ae"),
+    # Permission has no NOTICE; its Android.bp applies Android-Apache-2.0.
+    "permission-LICENSE": (
+        "platform/build/soong", "licenses/LICENSE",
+        "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"),
+    "extservices-NOTICE": (
+        "platform/packages/modules/ExtServices", "NOTICE",
+        "38751245389e1e23f73e6f5384b5cbe7fa972cc4410c5adc9c04b082a0b9561a"),
+    "adservices-NOTICE": (
+        "platform/packages/modules/AdServices", "NOTICE",
+        "38751245389e1e23f73e6f5384b5cbe7fa972cc4410c5adc9c04b082a0b9561a"),
+}
+NOTICES = {"com.android.permission": "permission-LICENSE",
+           "com.android.extservices": "extservices-NOTICE",
+           "com.android.adservices": "adservices-NOTICE"}
+
+# Unsigned SHA-256 of each reviewed Colab export. Empty until the build is inspected.
+APPROVED = {}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def destination(module):
+    spec = ROLE_PACKAGES[module]
+    return Path("apex", spec["apex"], spec["dir"], f"{module}@{BUILD_ID}", module + ".apk")
+
+
+def allowlist_destination(module):
+    spec = ROLE_PACKAGES[module]
+    if spec["allowlist"] is None:
+        return None
+    return Path("apex", spec["apex"], "etc/permissions", ROLE_SOURCES[spec["allowlist"]][1].rsplit("/", 1)[1])
+
+
+def plan(records, approved=APPROVED):
+    """Check one export per role, a shared source manifest and reviewed bytes."""
+    seen = {}
+    for record in records:
+        module = record["module"]
+        require(module in ROLE_PACKAGES, f"unknown role package: {module}")
+        require(module not in seen, f"duplicate candidate: {module}")
+        seen[module] = record
+    require(set(seen) == set(ROLE_PACKAGES), f"incomplete role set: missing {sorted(set(ROLE_PACKAGES) - set(seen))}")
+    manifests = {r["sha256"]["resolved.xml"] for r in seen.values()}
+    require(len(manifests) == 1, "candidates come from different source manifests")
+    for module, record in seen.items():
+        require("soong_product" in record, f"{module}: export predates the prebuilt-SDK product")
+        require(record["apex"].removesuffix("_tplus") == ROLE_PACKAGES[module]["apex"], f"{module}: unexpected APEX")
+        require(approved.get(module) == record["sha256"]["candidate.apk"], f"unapproved candidate: {module}")
+    return [seen[m] for m in ROLE_PACKAGES]
+
+
+def check_elf(data, name):
+    require(data[:4] == b"\x7fELF" and data[4] == 2 and data[5] == 1, f"{name}: not ELF64 little-endian")
+    machine, = struct.unpack_from("<H", data, 18)
+    require(machine == 183, f"{name}: not AArch64")
+    phoff, = struct.unpack_from("<Q", data, 32)
+    phentsize, phnum = struct.unpack_from("<HH", data, 54)
+    loads = 0
+    for i in range(phnum):
+        kind, = struct.unpack_from("<I", data, phoff + i * phentsize)
+        if kind == 1:
+            align, = struct.unpack_from("<Q", data, phoff + i * phentsize + 48)
+            require(align >= PAGE and align % PAGE == 0, f"{name}: PT_LOAD alignment {align} below 16 KiB")
+            loads += 1
+    require(loads > 0, f"{name}: no PT_LOAD")
+
+
+def check_native(apk, module):
+    """Embedded JNI must be AArch64, stored and page-aligned, matching the declared role."""
+    with zipfile.ZipFile(apk) as archive, open(apk, "rb") as raw:
+        libs = [i for i in archive.infolist() if i.filename.startswith("lib/")]
+        require(bool(libs) == ROLE_PACKAGES[module]["jni"], f"{module}: unexpected native library set")
+        for info in libs:
+            require(info.filename.startswith("lib/arm64-v8a/") and info.filename.endswith(".so"),
+                    f"{module}: native library outside arm64-v8a: {info.filename}")
+            require(info.compress_type == zipfile.ZIP_STORED, f"{module}: compressed {info.filename}")
+            raw.seek(info.header_offset + 26)
+            name, extra = struct.unpack("<HH", raw.read(4))
+            require((info.header_offset + 30 + name + extra) % PAGE == 0,
+                    f"{module}: {info.filename} not 16 KiB aligned")
+            check_elf(archive.read(info), info.filename)
+        return [i.filename for i in libs]

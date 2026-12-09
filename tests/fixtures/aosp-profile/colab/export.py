@@ -13,7 +13,7 @@ import zipfile
 
 from inputs import APPS, BASE_MANIFEST, apk_variant_dir, checked
 from car_sdk import provenance
-from workspace import PRODUCT, SYSTEM_SDK, load_pruned
+from workspace import PRODUCT, SYSTEM_SDK, load_baselines, load_pruned
 
 
 def revisions(base, resolved, additions):
@@ -56,6 +56,11 @@ def inspect(directory, aapt=None):
                                       or not isinstance(record.get("find_ignore"), list)
                                       or len(record.get("system_sdk_sha256", "")) != 64):
         raise ValueError("unexpected Soong product provenance")
+    # Exports before the lint baseline step carry no such record.
+    if "lint_baselines" in record and (not isinstance(record["lint_baselines"], dict) or any(
+            not re.fullmatch(r"[0-9a-f]{64}", v) or not k.endswith("-lint-baseline.txt")
+            for k, v in record["lint_baselines"].items())):
+        raise ValueError("unexpected lint baseline provenance")
     source, apex = APPS[app]
     edge = record["edge"]
     path = Path(edge)
@@ -95,7 +100,8 @@ def save(tree, state, drive, app, edge):
         hashes = {p.name: digest(p) for p in staged.iterdir()}
         record = dict(module=app, edge=edge, apex=APPS[app][1], release="ap3a", sha256=hashes,
                       car_compile_sdk=provenance(), soong_product=PRODUCT,
-                      system_sdk_sha256=digest(tree / SYSTEM_SDK), find_ignore=sorted(load_pruned(state)))
+                      system_sdk_sha256=digest(tree / SYSTEM_SDK), find_ignore=sorted(load_pruned(state)),
+                      lint_baselines={k: v[1] for k, v in sorted(load_baselines(state).items())})
         (staged / "candidate.json").write_text(json.dumps(record, indent=2) + "\n")
         inspect(staged)
         final = drive / hashes["resolved.xml"] / app / hashes["candidate.apk"]

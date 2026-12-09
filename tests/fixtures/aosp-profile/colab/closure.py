@@ -362,6 +362,14 @@ def implicit(t, p, hidl_roots, mode):
         elif sdk == "core_platform":
             deps += ["legacy.core.platform.api.stubs", "core-lambda-stubs",
                      "legacy-core-platform-api-stubs-system-modules"]
+    # Host tools Soong invokes by path (HostToolPath, HostBinToolVariable): no module
+    # dependency names them, and an absent provider leaves a Ninja input without a rule.
+    if JAVA_TYPES.match(t) and device:
+        deps += ["soong_zip", "merge_zips", "zip2zip", "soong_javac_wrapper", "d8"]
+        if t in ("android_app", "android_library", "android_test", "android_test_helper_app"):
+            deps += ["aapt2", "manifest-merger", "manifest_fixer", "manifest_check", "zipalign", "apksigner", "r8"]
+    if p.get("jarjar_rules"):
+        deps.append("jarjar")
     if ".kt" in exts:
         deps += ["kotlin-stdlib", "kotlin-annotations"]
     if ".proto" in exts or "proto" in p:

@@ -8,6 +8,7 @@ import io
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import shutil
 import ssl
@@ -47,6 +48,9 @@ TOOLS_LOCK = {
 }
 D8 = SDK / "build-tools/36.1.0/lib/d8.jar"
 ROLES = ("platform", "sdk_sandbox", "bluetooth", "media", "network_stack", "nfc")
+CONTRACT = runpy.run_path(str(Path(__file__).resolve().parent / "roles.py"))
+APP_ROLES = CONTRACT["APP_ROLES"]
+COLAB = Path(__file__).resolve().parent / "colab"
 APKSIGNER = ["java", "-jar", TOOLS / "lib/apksigner.jar"]
 
 
@@ -106,13 +110,14 @@ def sources(cache, work, inputs=SOURCES):
             os.replace(f.name, cached)
 
 
-def identity():
+def identity(apps=False):
     git_dir = Path(output("git", "-C", ROOT, "rev-parse", "--absolute-git-dir").decode().strip())
-    return git_dir / "aether-m05-fixture-authority-v1"
+    # App-only roles live apart, so adding them never rotates the MAC authority.
+    return git_dir / ("aether-m05-fixture-app-authority-v1" if apps else "aether-m05-fixture-authority-v1")
 
 
-def init_authority():
-    auth = identity()
+def init_authority(apps=False):
+    auth = identity(apps)
     # Building never creates or rotates an identity. Concurrent initializers publish
     # a complete, non-empty directory: rename cannot replace a non-empty directory.
     require(not os.path.lexists(auth), "fixture authority already exists")
@@ -120,15 +125,15 @@ def init_authority():
         staged = Path(tmp) / "authority"
         staged.mkdir(mode=0o700)
         (staged / "password").write_text(secrets.token_urlsafe(48) + "\n")
-        for role in ROLES:
+        for role in APP_ROLES if apps else ROLES:
             run("keytool", "-genkeypair", "-keystore", staged / "fixture.p12", "-storetype", "PKCS12",
                 "-storepass:file", staged / "password", "-alias", role, "-keyalg", "RSA",
                 "-keysize", "3072", "-validity", "3650", "-dname", f"CN=Aether M05 Fixture {role}")
         staged.rename(auth)
 
 
-def check_authority():
-    auth = identity()
+def check_authority(apps=False):
+    auth = identity(apps)
     for path, mode in ((auth, stat.S_IFDIR | 0o700),
                        (auth / "password", stat.S_IFREG | 0o600),
                        (auth / "fixture.p12", stat.S_IFREG | 0o600)):
@@ -225,8 +230,47 @@ def extshared(work, platform):
     return apk
 
 
-def build(cache, installer):
+def certificate(auth, role):
+    der = output("keytool", "-exportcert", "-keystore", auth / "fixture.p12",
+                 "-storepass:file", auth / "password", "-alias", role)
+    return sha(der)
+
+
+def admit_candidates(directories, work, aapt):
+    """Copy each export once, inspect the copied bytes and check the reviewed role set."""
+    sys.path.insert(0, str(COLAB))
+    try:
+        from export import inspect
+    finally:
+        sys.path.remove(str(COLAB))
+    records = []
+    for index, directory in enumerate(directories):
+        staged = work / f"candidate-{index}"
+        shutil.copytree(directory, staged, symlinks=True)
+        require(all(p.is_file() and not p.is_symlink() for p in staged.iterdir()), "candidate is not a plain directory")
+        record = inspect(staged, aapt)
+        record["path"] = staged / "candidate.apk"
+        records.append(record)
+    return CONTRACT["plan"](records)
+
+
+def sign(auth, role, unsigned, dest, work):
+    aligned = work / "aligned.apk"
+    run(TOOLS / "zipalign", "-f", "-P", "16", "4", unsigned, aligned)
+    run(*APKSIGNER, "sign", "--ks", auth / "fixture.p12", "--ks-pass", "file:" + str(auth / "password"),
+        "--ks-key-alias", role, "--min-sdk-version", "35", "--v2-signing-enabled", "true",
+        "--v3-signing-enabled", "true", "--v4-signing-enabled", "false", "--out", dest, aligned)
+    result = output(*APKSIGNER, "verify", "--min-sdk-version", "35", "--verbose", "--print-certs", dest)
+    certs = re.findall(rb"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$", result, re.M)
+    require(certs == [certificate(auth, role).encode()] and b"(APK Signature Scheme v3): true" in result,
+            "verified APK signer or scheme mismatch")
+    run(TOOLS / "zipalign", "-c", "-P", "16", "4", dest)
+    return sha(aligned.read_bytes())
+
+
+def build(cache, installer, candidates=()):
     auth = check_authority()
+    app_auth = check_authority(apps=True) if candidates else None
     for tool, digest in TOOLS_LOCK.items():
         require(sha(tool.read_bytes()) == digest, f"toolchain digest mismatch: {tool.name}")
     BUILDS.mkdir(parents=True, exist_ok=True)
@@ -259,20 +303,34 @@ def build(cache, installer):
                     f"unexpected manifest for {package}")
             dest = product / rel
             dest.parent.mkdir(parents=True)
-            aligned = work / "aligned.apk"
-            run(TOOLS / "zipalign", "-f", "-P", "16", "4", unsigned, aligned)
-            run(*APKSIGNER, "sign", "--ks", auth / "fixture.p12", "--ks-pass", "file:" + str(auth / "password"),
-                "--ks-key-alias", "platform", "--min-sdk-version", "35", "--v2-signing-enabled", "true",
-                "--v3-signing-enabled", "true", "--v4-signing-enabled", "false", "--out", dest, aligned)
-            result = output(*APKSIGNER, "verify", "--min-sdk-version", "35", "--verbose", "--print-certs", dest)
-            certs = re.findall(rb"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$", result, re.M)
-            require(certs == [signer.encode()] and b"(APK Signature Scheme v3): true" in result,
-                    "verified APK signer or scheme mismatch")
-            run(TOOLS / "zipalign", "-c", "-P", "16", "4", dest)
+            unsigned_sha = sign(auth, "platform", unsigned, dest, work)
+            require(certificate(auth, "platform") == signer, "platform signer differs from MAC policy")
             notice = product / "notices" / package / "NOTICE"
             notice.parent.mkdir(parents=True)
             shutil.copyfile(work / source / "NOTICE", notice)
-            print(f"apk={package} unsigned={sha(aligned.read_bytes())} signed={sha(dest.read_bytes())}")
+            print(f"apk={package} unsigned={unsigned_sha} signed={sha(dest.read_bytes())}")
+        if candidates:
+            # APEX content trees for the r1 role packages. Projecting them as mounted
+            # APEXes in the session is a separate host contract.
+            records = admit_candidates(candidates, work, TOOLS / "aapt2")
+            sources(cache, work, CONTRACT["ROLE_SOURCES"])
+            for record in records:
+                module = record["module"]
+                spec = CONTRACT["ROLE_PACKAGES"][module]
+                keys = app_auth if spec["role"] in APP_ROLES else auth
+                dest = product / CONTRACT["destination"](module)
+                dest.parent.mkdir(parents=True)
+                unsigned_sha = sign(keys, spec["role"], record["path"], dest, work)
+                libs = CONTRACT["check_native"](dest, module)
+                allowlist = CONTRACT["allowlist_destination"](module)
+                if allowlist:
+                    (product / allowlist).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(work / spec["allowlist"], product / allowlist)
+                notice = product / "apex" / spec["apex"] / "NOTICE"
+                if not notice.exists():
+                    shutil.copyfile(work / CONTRACT["NOTICES"][spec["apex"]], notice)
+                print(f"apk={spec['package']} role={spec['role']} unsigned={unsigned_sha} "
+                      f"signed={sha(dest.read_bytes())} jni={len(libs)}")
         # Content-addressed by both APKs and policy. Identical rebuilds reuse the complete publication.
         h = hashlib.sha256()
         for file in sorted(p for p in product.rglob("*") if p.is_file()):
@@ -292,16 +350,20 @@ def build(cache, installer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init-authority")
+    init_cmd = commands.add_parser("init-authority")
+    init_cmd.add_argument("--apps", action="store_true", help="create the app-only role authority")
     build_cmd = commands.add_parser("build")
     build_cmd.add_argument("--cache", type=Path, default=BUILDS / "sources")
     build_cmd.add_argument("--installer", type=Path, help="exact reviewed unsigned upstream fixture")
+    build_cmd.add_argument("--candidate", type=Path, action="append", default=[],
+                           help="reviewed Colab export directory, once per role package")
     opts = parser.parse_args()
     os.umask(0o077)
     if opts.command == "init-authority":
-        init_authority()
+        init_authority(opts.apps)
     else:
-        build(opts.cache.resolve(), opts.installer)
+        require(not opts.candidate or opts.installer, "role packages require the installer")
+        build(opts.cache.resolve(), opts.installer, [c.resolve() for c in opts.candidate])
 
 
 if __name__ == "__main__":

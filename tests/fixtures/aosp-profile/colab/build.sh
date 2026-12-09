@@ -133,6 +133,17 @@ wc -l "$state/ninja-plan.log"
 cp "$state/ninja-plan.log" "$exports/plan-$(sha256sum "$state/resolved.xml" | cut -c1-16).log"
 [[ $mode == build ]] || exit 0
 while IFS=$'\t' read -r module edge; do
-    timeout --signal=INT --kill-after=2m "$AETHER_WINDOW" build/soong/soong_ui.bash --make-mode -j"$AETHER_JOBS" "$edge"
+    # Metalava lints @RequiresPermission against the published SDK, which lacks the
+    # r1 @FlaggedApi permission fields. workspace.py appends metalava's own baseline
+    # entries for exactly those and fails closed on any other failure or timeout.
+    for ((attempt = 1; ; attempt++)); do
+        build_log="$state/build-$module-$(date -u +%Y%m%dT%H%M%SZ)-$attempt.log"
+        if timeout --signal=INT --kill-after=2m "$AETHER_WINDOW" build/soong/soong_ui.bash --make-mode \
+                -j"$AETHER_JOBS" "$edge" < /dev/null 2>&1 | tee "$build_log"; then
+            break
+        fi
+        (( attempt < 3 ))
+        python3 "$here/workspace.py" baseline "$tree" "$state" "$build_log"
+    done
     python3 "$here/export.py" save "$tree" "$state" "$exports" "$module" "$edge"
 done < "$state/edges.tsv"

@@ -41,7 +41,8 @@ frameworks/av frameworks/hardware/interfaces frameworks/native hardware/interfac
 packages/modules/Bluetooth packages/modules/Media packages/modules/Virtualization
 packages/modules/Wifi prebuilts/module_sdk/ConfigInfrastructure system/connectivity/wificond
 system/hardware/interfaces system/incremental_delivery system/libhidl system/libhwbinder
-system/security system/tools/hidl system/update_engine system/vold""".split()
+system/security system/tools/hidl system/update_engine system/vold
+prebuilts/manifest-merger""".split()
 EXTRA = EXTRA + CLOSURE
 APPS = {
     "PermissionController": ("packages/modules/Permission", "com.android.permission"),
@@ -103,11 +104,13 @@ def select(ninja, graph, tree):
     command = [ninja, "-f", graph, "-t"]
     candidates = {app: [] for app in APPS}
     errors = set()
+    outputs = set()
     # The upstream apps-only configuration can defer missing dependencies to
     # Error rules. A dry run alone succeeds even when it would execute one.
     with subprocess.Popen([*command, "targets", "all"], cwd=tree, text=True, stdout=subprocess.PIPE) as listing:
         for line in listing.stdout:
             path, _, rule = line.rstrip("\n").rpartition(": ")
+            outputs.add(path)
             if rule.startswith("g.") and rule.endswith(".Error"):
                 errors.add(path)
             if path.endswith("-unsigned.apk"):
@@ -136,6 +139,13 @@ def select(ninja, graph, tree):
         edge, = matches
         inputs = set(subprocess.check_output([*command, "inputs", "-i", edge], cwd=tree, text=True).splitlines())
         failed = sorted(errors.intersection(inputs | {edge}))
+        # Soong invokes some host tools by path. Without their provider the input
+        # has neither a rule nor a file, and Ninja stops at the first one.
+        missing = sorted(p for p in inputs if p not in outputs and not (tree / p).exists())
+        if missing:
+            print(f"{app}: {len(missing)} input(s) without a rule or source file", file=sys.stderr)
+            for path in missing:
+                print(f"  {path}", file=sys.stderr)
         if failed:
             # Expand only the failing commands so the log identifies the missing
             # modules. Check every package before failing: each plan costs a
@@ -143,13 +153,14 @@ def select(ninja, graph, tree):
             print(f"{app}: {len(failed)} Soong Error rule(s) in dependency closure", file=sys.stderr)
             for output in failed:
                 subprocess.run([*command, "commands", "-s", output], cwd=tree, stdout=sys.stderr, check=True)
+        if failed or missing:
             blocked.append(app)
             continue
         if app == "PermissionController" and not {f"{MODULE}/{JAR}", UI_AAR} <= inputs:
             raise ValueError("PermissionController: missing public Car SDK or upstream car-ui-lib AAR in graph")
         result[app] = edge
     if blocked:
-        raise ValueError(f"{', '.join(blocked)}: Soong Error rule in dependency closure")
+        raise ValueError(f"{', '.join(blocked)}: Soong Error rule or missing input in dependency closure")
     return result
 
 

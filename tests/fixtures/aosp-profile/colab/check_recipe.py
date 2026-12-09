@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 from export import inspect, revisions, save
 from inputs import APPS, CLOSURE, additions, select
@@ -77,6 +78,99 @@ internal error: panic in GenerateBuildActions for module "microdroid_gki-android
 FAILED: out/soong/build.aether_m05_arm64.ninja
 fatal errors encountered
 """
+
+
+THREAD = "THREAD_NETWORK_PRIVILEGED"
+LINT_MESSAGE = (f'Cannot find permission field for "android.permission.{THREAD}" required by method '
+                "android.net.thread.ThreadNetworkController.leave(java.util.concurrent.Executor, "
+                "android.os.OutcomeReceiver<java.lang.Void,android.net.thread.ThreadNetworkException>) (may be hidden or removed)")
+LINT_ENTRY = ("MissingPermission: android.net.thread.ThreadNetworkController#leave(java.util.concurrent.Executor, "
+              "android.os.OutcomeReceiver<java.lang.Void,android.net.thread.ThreadNetworkException>):\n    " + LINT_MESSAGE + "\n")
+UPSTREAM_BASELINE = ("// Baseline format: 1.0\nBannedThrow: android.net.Foo#bar():\n"
+                     "    Methods must not mention RuntimeException subclasses in throws clauses\n")
+DEST = "packages/modules/Connectivity/framework-t/api/module-lib-lint-baseline.txt"
+
+
+def lint_log(tree, error=LINT_MESSAGE + " [MissingPermission]", failed="everything/api_lint.timestamp"):
+    sandbox = tree / "out/soong/.temp/sbox/414062129b46/out/api_lint_baseline.txt"
+    return f"""[ 98% 6126/6189] //packages/modules/Connectivity/framework-t:x metalava merged [common]
+FAILED: out/soong/.intermediates/packages/modules/Connectivity/framework-t/x/android_common/{failed} out/x.srcjar
+out/host/linux-x86/bin/sbox --sandbox-path out/soong/.temp --output-dir out/x --manifest out/x.textproto --write-if-changed
+packages/modules/Connectivity/thread/framework/java/android/net/thread/ThreadNetworkController.java:569: error: {error}
+Error: metalava detected the following problems:
+packages/modules/Connectivity/thread/framework/java/android/net/thread/ThreadNetworkController.java:569: error: {error}
+metalava wrote updated baseline to {sandbox}
+************************************************************
+       (cd $ANDROID_BUILD_TOP && cp \\
+       "out/soong/.intermediates/packages/modules/Connectivity/framework-t/x/android_common/everything/api_lint_baseline.txt" \\
+       "{DEST}")
+************************************************************
+exit status 255
+ninja: build stopped: subcommand failed.
+"""
+
+
+def check_baselines(work):
+    tree = work / "lint/aosp"
+    state = work / "lint/state"
+    state.mkdir(parents=True)
+    project = tree / "packages/modules/Connectivity"
+    (project / "framework-t/api").mkdir(parents=True)
+    (tree / DEST).write_text(UPSTREAM_BASELINE)
+    git = ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "-C", project]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "upstream"], check=True)
+    api = tree / "frameworks/base/core/api"
+    api.mkdir(parents=True)
+    for name in ("", "system-", "module-lib-"):
+        (api / f"{name}current.txt").write_text("package android {\n\n  public static final class Manifest.permission {\n"
+                                                + (f'    field @FlaggedApi("com.android.net.thread.platform.flags.thread_enabled_platform") '
+                                                   f'public static final String {THREAD} = "android.permission.{THREAD}";\n'
+                                                   if name == "system-" else "")
+                                                + '    field public static final String INTERNET = "android.permission.INTERNET";\n'
+                                                + "  }\n\n}\n")
+
+    def sdk(*names):
+        for jar in workspace.SDK_JARS:
+            (tree / jar).parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(tree / jar, "w") as archive:
+                archive.writestr(workspace.PERMISSION_CLASS, b"".join(b"\x01" + len(n).to_bytes(2, "big") + n.encode() for n in names))
+
+    sdk("INTERNET")
+    updated = tree / "out/soong/.temp/sbox/414062129b46/out/api_lint_baseline.txt"
+    updated.parent.mkdir(parents=True)
+    updated.write_text(UPSTREAM_BASELINE + "\n" + LINT_ENTRY)
+    log = work / "lint/build.log"
+    for text, message in ((lint_log(tree, failed="javac/x.jar"), "other than API lint"),
+                          (lint_log(tree, error="Missing nullability on method `x` [MissingNullability]"), "outside the flagged-permission"),
+                          (lint_log(tree, error=LINT_MESSAGE.replace(THREAD, "INTERNET") + " [MissingPermission]"), "not a flagged")):
+        log.write_text(text)
+        with rejects(message):
+            workspace.extend_baselines(tree, state, log)
+    log.write_text(lint_log(tree))
+    sdk("INTERNET", THREAD)
+    with rejects("exists in the published SDK"):
+        workspace.extend_baselines(tree, state, log)
+    sdk("INTERNET")
+    updated.write_text(UPSTREAM_BASELINE + "\n" + LINT_ENTRY + "\nMissingPermission: android.net.Foo#baz():\n    unreported\n")
+    with rejects("differs from the reported"):
+        workspace.extend_baselines(tree, state, log)
+    updated.write_text(UPSTREAM_BASELINE + "\n" + LINT_ENTRY)
+    assert (tree / DEST).read_text() == UPSTREAM_BASELINE and not (state / workspace.BASELINES).exists()
+    workspace.extend_baselines(tree, state, log)
+    assert (tree / DEST).read_text() == UPSTREAM_BASELINE + "\n" + LINT_ENTRY + "\n"
+    with rejects("already extended"):
+        workspace.extend_baselines(tree, state, log)
+    status = ["packages/modules/Connectivity\t M framework-t/api/module-lib-lint-baseline.txt"]
+    workspace.check_status(tree, state, status)
+    with rejects("missing"):
+        workspace.check_status(tree, state, [])
+    with (tree / DEST).open("a") as f:
+        f.write("MissingPermission: android.net.Foo#baz():\n    later\n")
+    with rejects("baseline differs from record"):
+        workspace.check_status(tree, state, status)
+    print("API lint baselines extended only for flagged permissions absent from the published SDK")
 
 
 def check_workspace(work):
@@ -203,6 +297,7 @@ def main():
         revisions(args.old, resolved, extra)
         check_car(work, resolved, args.car_sdk_jar)
         check_workspace(work)
+        check_baselines(work)
         check_closure(work)
         original = current.getroot().find("project")
         original.set("revision", "0" * 40)
@@ -231,6 +326,10 @@ def main():
             graph.append(f"build {apex}: phony " + " ".join(paths))
         graph_file = work / "build.ninja"
         contents = "\n".join(graph) + "\n"
+        # Source inputs exist in a checkout; only the absent provider below is missing.
+        for source in ("src", f"{MODULE}/{JAR}", UI_AAR, "unrelated.aar"):
+            (work / source).parent.mkdir(parents=True, exist_ok=True)
+            (work / source).touch()
         graph_file.write_text(contents.replace(UI_AAR, "unrelated.aar"))
         with rejects("missing public Car SDK"):
             select(ninja, "build.ninja", work)
@@ -242,6 +341,12 @@ def main():
         graph_file.write_text(contents.replace("build car_header: make", "build car_header: g.android.Error")
                               + "build src: g.android.Error\n")
         with rejects("PermissionController, ExtServices-tplus, SdkSandbox, SafetyCenterResources: Soong Error rule"):
+            select(ninja, "build.ninja", work)
+        # A host tool invoked by path without its provider has neither rule nor file.
+        tool = "out/host/linux-x86/bin/manifest-merger"
+        graph_file.write_text(contents.replace("build car_header: make", f"build car_header: make {tool}")
+                              .replace(": make src", f": make src | {tool}"))
+        with rejects("PermissionController, ExtServices-tplus, SdkSandbox, SafetyCenterResources: Soong Error rule or missing input"):
             select(ninja, "build.ninja", work)
         graph_file.write_text(contents + f"build {parent}/android_common_apex30/Other-unsigned.apk: make src\n")
         assert select(ninja, "build.ninja", work) == expected

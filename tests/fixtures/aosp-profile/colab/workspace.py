@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
-"""Adapt the partial r1 checkout to the M05 Soong profile without editing upstream files.
+"""Adapt the partial r1 checkout to the M05 Soong profile.
 
 The local product compiles system_current against prebuilts/sdk. Soong still parses
 every Android.bp it finds, so a consumer outside the four role packages can stop the
 whole analysis. Such a consumer directory receives the upstream Finder marker
 .find-ignore, recorded with the triggering error. The Ninja closure check in
 inputs.py remains the authority: a pruned provider surfaces as a reachable Error rule.
+
+The only upstream files the recipe changes are metalava API lint baselines. Metalava
+checks @RequiresPermission against the Manifest.permission fields on its classpath,
+which is now the published SDK. Fields that r1 declares with @FlaggedApi are absent
+there. Such a baseline only receives the entries metalava itself wrote for exactly
+those permissions, appended to the upstream bytes. Any other failure stops the build.
 """
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 from car_sdk import CAR, MARKER as CAR_MARKER, MODULE as CAR_MODULE
 
@@ -24,6 +33,15 @@ PRODUCT_FILES = ("AndroidProducts.mk", f"{PRODUCT}.mk")
 GRAPH = f"out/combined-{PRODUCT}.ninja"
 SYSTEM_SDK = "prebuilts/sdk/current/system/android.jar"
 PRUNED = "pruned.tsv"
+BASELINES = "baselines.tsv"
+# Where r1 declares Manifest.permission, and the published SDK jars metalava receives.
+FRAMEWORK_API = tuple(f"frameworks/base/core/api/{n}current.txt" for n in ("", "system-", "module-lib-"))
+SDK_JARS = tuple(f"prebuilts/sdk/current/{n}/android.jar" for n in ("public", "system", "module-lib"))
+PERMISSION_CLASS = "android/Manifest$permission.class"
+LINT_ERROR = re.compile(r'^\S+\.java:\d+: error: (Cannot find permission field for "android\.permission\.([A-Z0-9_]+)" '
+                        r'required by method \S.* \(may be hidden or removed\)) \[MissingPermission\]$')
+WROTE_BASELINE = re.compile(r"^metalava wrote updated baseline to (\S+)$")
+BASELINE_DEST = re.compile(r'^\s*"([^"\s]+-lint-baseline\.txt)"\)$')
 MARKER = b"Aether M05: Soong consumer outside the role package closure.\n"
 # Never pruned, nor any ancestor: the four packages and the frameworks/base root
 # with its flag declarations. Their other subdirectories remain eligible.
@@ -176,32 +194,184 @@ def unprune(tree, state, directory):
     (state / f"{PRUNED}.tmp").rename(state / PRUNED)
 
 
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_baselines(state):
+    path = state / BASELINES
+    if not path.exists():
+        return {}
+    entries = {}
+    for line in path.read_text().splitlines():
+        dest, upstream, final, names = line.split("\t")
+        entries[dest] = (upstream, final, names)
+    return entries
+
+
+def committed(tree, path):
+    """Bytes of a tracked file at its project's HEAD, from the project that owns it."""
+    directory = (tree / path).parent
+    top = Path(subprocess.check_output(["git", "-C", directory, "rev-parse", "--show-toplevel"], text=True).strip())
+    relative = (tree / path).resolve().relative_to(top.resolve())
+    return subprocess.check_output(["git", "-C", top, "show", f"HEAD:{relative.as_posix()}"])
+
+
+def baseline_entries(text):
+    """Metalava baseline entries as {header: message lines}, in file order."""
+    entries, header = {}, None
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("// Baseline format: "):
+            header = None
+        elif line.startswith(" "):
+            if header is None:
+                raise ValueError(f"baseline message without entry: {line!r}")
+            entries[header].append(line)
+        else:
+            if line in entries:
+                raise ValueError(f"duplicate baseline entry: {line}")
+            header = line
+            entries[header] = []
+    return entries
+
+
+def flagged_permissions(tree):
+    """Manifest.permission fields that r1 declares with @FlaggedApi."""
+    names = set()
+    for api in FRAMEWORK_API:
+        inside = False
+        for line in (tree / api).read_text().splitlines():
+            if line.startswith("  public static final class Manifest.permission {"):
+                inside = True
+            elif inside and line == "  }":
+                inside = False
+            elif inside and (m := re.fullmatch(r'    field @FlaggedApi\("[^"]+"\) public static final String '
+                                                r'([A-Z0-9_]+) = "android\.permission\.\1";', line)):
+                names.add(m[1])
+    return names
+
+
+def sdk_fields(tree, name):
+    """Whether any published SDK jar declares the permission field (UTF-8 constant entry)."""
+    entry = b"\x01" + len(name).to_bytes(2, "big") + name.encode()
+    found = False
+    for jar in SDK_JARS:
+        with zipfile.ZipFile(tree / jar) as archive:
+            found |= entry in archive.read(PERMISSION_CLASS)
+    return found
+
+
+def lint_failures(tree, log_text):
+    """Split a failed build log into metalava API lint failures; refuse anything else."""
+    lines = [ANSI.sub("", line).rstrip() for line in log_text.splitlines()]
+    blocks = []
+    for line in lines:
+        if line.startswith("FAILED: "):
+            outputs = line.split()[1:]
+            if not any(o.endswith("/everything/api_lint.timestamp") for o in outputs):
+                raise ValueError(f"build failure other than API lint: {line[:200]}")
+            blocks.append(dict(errors=set(), wrote=None, dest=None))
+        elif blocks:
+            block = blocks[-1]
+            if m := LINT_ERROR.match(line):
+                block["errors"].add((m[1], m[2]))
+            elif ": error: " in line or line.startswith("error: "):
+                raise ValueError(f"API lint error outside the flagged-permission rule: {line[:200]}")
+            elif m := WROTE_BASELINE.match(line):
+                block["wrote"] = Path(m[1])
+            elif m := BASELINE_DEST.match(line):
+                block["dest"] = m[1]
+    if not blocks:
+        raise ValueError("no failed build step in log")
+    sandbox = (tree / "out/soong/.temp/sbox").resolve()
+    for block in blocks:
+        if not block["errors"] or not block["wrote"] or not block["dest"]:
+            raise ValueError("API lint failure without errors, updated baseline or upstream baseline file")
+        if not block["wrote"].resolve().is_relative_to(sandbox):
+            raise ValueError(f"updated baseline outside the Soong sandbox: {block['wrote']}")
+        dest = Path(block["dest"])
+        if dest.is_absolute() or ".." in dest.parts or dest.parts[0] in ("out", "prebuilts", "build"):
+            raise ValueError(f"unexpected baseline destination: {dest}")
+    return blocks
+
+
+def extend_baselines(tree, state, log):
+    """Append metalava's own entries for flagged permissions absent from the published SDK."""
+    blocks = lint_failures(tree, log.read_text(errors="replace"))
+    recorded = load_baselines(state)
+    flagged = flagged_permissions(tree)
+    merged = {}
+    for block in blocks:
+        dest = block["dest"]
+        if dest in recorded:
+            raise ValueError(f"baseline already extended and still failing: {dest}")
+        for _, name in block["errors"]:
+            if name not in flagged:
+                raise ValueError(f"android.permission.{name} is not a flagged r1 Manifest.permission field")
+            if sdk_fields(tree, name):
+                raise ValueError(f"android.permission.{name} exists in the published SDK")
+        upstream = committed(tree, dest)
+        if (tree / dest).read_bytes() != upstream:
+            raise ValueError(f"modified upstream baseline: {dest}")
+        current = baseline_entries(upstream.decode())
+        updated = baseline_entries(block["wrote"].read_text())
+        added = {h: m for h, m in updated.items() if h not in current}
+        messages = {m[0].strip() for m in added.values() if len(m) == 1}
+        if (any(not h.startswith("MissingPermission: ") or len(m) != 1 for h, m in added.items())
+                or messages != {text for text, _ in block["errors"]}):
+            raise ValueError(f"updated baseline differs from the reported lint errors: {dest}")
+        text = "".join(f"{h}\n" + "".join(f"{l}\n" for l in m) + "\n" for h, m in added.items())
+        data = upstream + (b"" if upstream.endswith(b"\n") else b"\n") + b"\n" + text.encode()
+        names = ",".join(sorted({n for _, n in block["errors"]}))
+        if dest in merged and merged[dest][0] != data:
+            raise ValueError(f"conflicting baseline extensions: {dest}")
+        merged[dest] = (data, sha256(upstream), names)
+    with (state / BASELINES).open("a") as record:
+        for dest, (data, upstream, names) in sorted(merged.items()):
+            target = tree / dest
+            with tempfile.NamedTemporaryFile(dir=tree.parent, delete=False) as tmp:
+                tmp.write(data)
+            os.chmod(tmp.name, target.stat().st_mode & 0o777)
+            os.replace(tmp.name, target)
+            record.write(f"{dest}\t{upstream}\t{sha256(data)}\t{names}\n")
+            record.flush()
+            print(f"extended {dest}: {names}", flush=True)
+
+
 def check_status(tree, state, status_lines):
-    """Accept only the recipe's own finder markers among `git status` entries of all projects."""
+    """Accept only the recipe's finder markers and extended baselines among `git status` entries."""
     allowed = {f"{d}/.find-ignore": MARKER for d in load_pruned(state)}
     allowed[f"{CAR}/.find-ignore"] = CAR_MARKER
+    baselines = load_baselines(state)
     seen, foreign = set(), []
     for line in status_lines:
         project, _, entry = line.rstrip("\n").partition("\t")
         path = f"{project}/{entry[3:]}"
         if entry[:3] == "?? " and path in allowed and (tree / path).read_bytes() == allowed[path]:
             seen.add(path)
+        elif entry[:3] == " M " and path in baselines:
+            upstream, final, _ = baselines[path]
+            original, data = committed(tree, path), (tree / path).read_bytes()
+            if sha256(original) != upstream or sha256(data) != final or not data.startswith(original):
+                foreign.append(f"{project}: {entry} (baseline differs from record)")
+            else:
+                seen.add(path)
         else:
             foreign.append(f"{project}: {entry}")
-    missing = sorted(p for p in allowed if p not in seen and not p.startswith(f"{CAR}/"))
+    missing = sorted(p for p in [*allowed, *baselines] if p not in seen and not p.startswith(f"{CAR}/"))
     if foreign or missing:
         raise ValueError("unexpected checkout state: " + "; ".join(foreign + [f"missing {p}" for p in missing]))
-    print(f"checkout clean apart from {len(seen)} recipe finder markers", flush=True)
+    print(f"checkout clean apart from {len(seen)} recipe finder markers and baselines", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("product", "prune", "unprune", "status"):
+    for name in ("product", "prune", "unprune", "status", "baseline"):
         cmd = sub.add_parser(name)
         cmd.add_argument("tree", type=Path)
         cmd.add_argument("state" if name != "product" else "resolved", type=Path)
-        if name == "prune":
+        if name in ("prune", "baseline"):
             cmd.add_argument("log", type=Path)
         if name == "unprune":
             cmd.add_argument("directory")
@@ -212,6 +382,8 @@ def main():
         prune(args.tree, args.state, args.log)
     elif args.cmd == "unprune":
         unprune(args.tree, args.state, args.directory)
+    elif args.cmd == "baseline":
+        extend_baselines(args.tree, args.state, args.log)
     else:
         check_status(args.tree, args.state, sys.stdin.readlines())
 
