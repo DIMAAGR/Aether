@@ -13,6 +13,7 @@ sdk=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}
 image=$sdk/system-images/android-35/google_apis_ps16k/arm64-v8a
 debugfs=${AETHER_DEBUGFS:-/opt/homebrew/opt/e2fsprogs/sbin/debugfs}
 aapt2=$sdk/build-tools/35.0.0/aapt2
+dexdump=$sdk/build-tools/35.0.0/dexdump
 readelf=$(ls -d "$sdk"/ndk/*/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf | tail -1)
 flags=target/differential/aet-030-composition-research/ap3a-flags.tar.gz
 profile=target/m05-aosp-profile/16d41c0ca10c222ab8c65d9d21099c3ce43a93cb2b6cda17d866a57f91b9a3d7
@@ -76,10 +77,12 @@ tar xzf "$flags" -C "$out/ap3a"
     python3 -I "$here/system_server.py" "$out/src/SystemServer.java" "$out/system-server.json"
     echo "## Javalib Google x API r1"
     python3 -I "$here/javalib_coherence.py" "$PWD/$out" "$out/api" "$out/javalib.json"
+    echo "## Javalib Google x API r1 por descritor"
+    python3 -I "$here/javalib_descriptors.py" "$PWD/$out" "$out/api" "$out/javalib-descriptors.json"
     echo "## aconfig Google x release ap3a"
     python3 -I "$here/aconfig_values.py" "$out/ap3a" "$out/capex"
     echo "## IDs de recursos internos do framework.jar Google"
     python3 -I "$here/resource_ids.py" "$out/ref/system/framework/framework.jar" \
-        "$profile/system/framework/framework-res.apk" "$out/ref/system/framework/framework-res.apk" "$aapt2"
+        "$profile/system/framework/framework-res.apk" "$out/ref/system/framework/framework-res.apk" "$aapt2" "$dexdump"
 } | tee "$out/summary.txt"
-(cd "$out" && shasum -a 256 summary.txt elf-closure.json system-server.json javalib.json src/SystemServer.java api/*.txt > SHA256SUMS)
+(cd "$out" && shasum -a 256 summary.txt elf-closure.json system-server.json javalib.json javalib-descriptors.json src/SystemServer.java api/*.txt > SHA256SUMS)

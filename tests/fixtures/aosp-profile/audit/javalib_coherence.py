@@ -11,18 +11,7 @@ sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(_
 import dexapi
 
 audit, apidir, out = sys.argv[1], sys.argv[2], sys.argv[3]
-MODULES = {
-    "permission": (["capex/permission/payload/javalib/framework-permission.jar",
-                    "capex/permission/payload/javalib/framework-permission-s.jar",
-                    "capex/permission/payload/javalib/service-permission.jar"], "Permission-"),
-    "adservices": (["capex/adservices/payload/javalib/framework-adservices.jar",
-                    "capex/adservices/payload/javalib/framework-sdksandbox.jar",
-                    "capex/adservices/payload/javalib/service-adservices.jar",
-                    "capex/adservices/payload/javalib/service-sdksandbox.jar"], "AdServices-"),
-}
-PLATFORM = [f"ref/system/framework/{n}.jar" for n in
-            ("framework", "framework-graphics", "framework-location", "ext", "telephony-common",
-             "voip-common", "ims-common", "services")]
+from targets import MODULES, PLATFORM
 OTHER_APEX = sorted(set(glob.glob(f"{audit}/apex/*/p/javalib/*.jar")))
 
 def java_name(desc):
@@ -46,7 +35,7 @@ def api_members(prefix):
                 cls = f"{pkg}.{m.group(1)}"
                 api[cls].add(("C", "", 0))
                 continue
-            m = re.match(r"^    (method|ctor|field|enum_constant) (.*);$", line)
+            m = re.match(r"^    (method|ctor|field|enum_constant) (.*);(?: //.*)?$", line)
             if m and cls:
                 kind, rest = m.groups()
                 rest = re.sub(r"@[\w.]+(\((?:[^()]|\([^()]*\))*\))?\s*", "", rest)
