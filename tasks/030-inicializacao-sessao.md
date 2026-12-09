@@ -430,10 +430,22 @@ Leituras do fonte:
 
 Medições:
 - O fechamento Soong do APEX de permissões não tem fornecedor ausente nos 316 projetos do checkout. Os de extservices e adservices exigem os mesmos sete projetos.
-- Todo membro das APIs r1 dos módulos existe nas javalib Google 352090000.
-- As 54 referências da plataforma ao módulo Permission ficam na API r1.
+- Todo membro das APIs r1 dos módulos existe nas javalib Google 352090000 com o mesmo descritor JVM completo: 539 membros em Permission e 674 em AdServices. O controle de mutação dos retornos `void` foi acusado em 105 de 105 e em 181 de 181 casos.
+- As 54 referências da plataforma ao módulo Permission ficam na API r1, também por descritor.
 - Das 23 referências ao AdServices, as 6 fora da API vêm do `android.ext.adservices.jar` Google.
 - Os 28 flags aconfig dos dois APEX são READ_ONLY e iguais à release r1.
-- Das 7.825 constantes internas do `framework.jar` Google, 7.805 coincidem com o `framework-res` r1. As 16 restantes também diferem no controle Google × Google.
+- As 7.825 constantes internas do `framework.jar` Google coincidem com o `framework-res` r1. Quatro são atributos em staging atribuídos no `<clinit>`. As 16 diferenças do primeiro relatório vinham de guardar um só ID por nome, quando a tabela tem dois para essas cores.
 
-A ordem de entrega fica condicionada às decisões abertas no documento, a começar pela variante do ExtServices e pela montagem do payload no Mac. [Ferramenta](../tests/fixtures/aosp-profile/audit/run.sh) · [Evidências](evidencias/030-binder-system-server.tsv)
+Decisões do mantenedor, em 9 dez. 2026:
+- O perfil definitivo usa ExtServices-sminus. O ExtServices-tplus revisado fica como artefato experimental fora dele.
+- O payload é montado no Mac com as ferramentas r1.
+- installd, GPU e entrada continuam decisões dependentes das provas das respectivas tarefas.
+- A substituição seletiva de componentes internos por implementações nativas fica para depois do M06, na [AET-119](119-substituicao-seletiva-componentes.md).
+
+Com isso, o perfil passa a ter cinco pacotes de papel. AdServicesApk entra com o certificado próprio `com.android.adservices.api`. ExtServices-sminus e AdServicesApk ainda não têm bytes revisados, e o assinador recusa o perfil até a revisão.
+
+**Medição das ferramentas do payload.** `mke2fs`, `e2fsdroid`, `resize2fs` e `sefcontext_compile` foram compilados no Mac a partir das fontes r1, nas revisões do `resolved.xml` do Colab. Dois diretórios independentes produziram binários idênticos. O sistema de arquivos do payload do APEX ART `d07ebc31…` foi refeito pelas regras do `apexer` e do Soong r1. Ele saiu idêntico byte a byte aos 41.840.640 bytes montados em Linux, com as 99 entradas, os rótulos SELinux, o superbloco e a raiz do hashtree iguais. [Ferramentas](../tests/fixtures/aosp-profile/apex-tools/run.sh) · [Resultado](../docs/research/fechamento-dependencias-m05-m06.md#ferramentas-do-payload-compiladas-no-mac)
+
+**Receita.** A receita do Colab agora compila as três raízes APEX em lotes, depois de sincronizar os sete projetos. Ela exporta cada raiz com o APEX de referência, a árvore do payload e os insumos do `apexer`. O teste da receita passou com o Ninja r1. A compilação remota não foi iniciada. [Receita](../docs/research/fechamento-dependencias-m05-m06.md#receita-consolidada-do-colab) · [Garantias da projeção](../docs/research/fechamento-dependencias-m05-m06.md#garantias-de-integridade-da-projeção-nativa-dos-apex)
+
+[Ferramenta](../tests/fixtures/aosp-profile/audit/run.sh) · [Evidências](evidencias/030-binder-system-server.tsv)

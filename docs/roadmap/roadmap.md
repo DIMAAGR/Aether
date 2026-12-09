@@ -38,6 +38,10 @@ O [Aether Probe](../engineering/aether-probe.md) fornece fixtures permanentes e 
 
 A [AET-118](../../tasks/118-android-native-stabilization.md) começa após o M06 e é requisito para iniciar M07. Executa primeiro os APKs próprios e depois avalia apps Java/Kotlin open source por complexidade e contratos. A execução de APKs de terceiros só entra após a admissão da AET-062. A etapa termina quando os fluxos nativos indispensáveis ao Flutter tiverem oráculos e regressões reproduzíveis, os bloqueios críticos do recorte forem corrigidos e as demais incompatibilidades estiverem classificadas e rastreadas.
 
+### Substituição seletiva de componentes internos
+
+A [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) é uma investigação condicional, posterior ao M06. Ela avalia oferecer contratos internos do Android com serviços e bibliotecas nativos do Aether. O APK do usuário continua original, e as implementações upstream ficam como referência diferencial. Até o M06, a sessão roda os componentes upstream e estabelece a baseline funcional dessa avaliação. Nenhuma substituição entra antes disso.
+
 ### Ordem de entrega do M02
 
 A AET-012 integra os contratos provados abaixo. Cada tarefa conserva sua própria referência e seus critérios, independentemente da última syscall que o linker atingiu.

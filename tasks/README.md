@@ -86,6 +86,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
 | AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
 | AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Condicional | [AET-032](032-superficie-2d-macos.md) |
+| AET-119 | [Avaliar a substituição seletiva de componentes internos por implementações nativas](119-substituicao-seletiva-componentes.md) | Condicional. Posterior ao M06. | [AET-032](032-superficie-2d-macos.md), [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-069](069-fixture-visual-probe.md) |
 
 ## Segurança, testes e desempenho
 

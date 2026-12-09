@@ -12,19 +12,20 @@ Nada aqui é teste diferencial, e nenhum resultado conta como execução no Andr
 
 ## Método e reprodução
 
-A [ferramenta da auditoria](../../tests/fixtures/aosp-profile/audit/run.sh) confere os digests de `system.img` e `vendor.img` em [reference.lock](../../tests/differential/reference.lock) e extrai system, vendor e os 34 payloads APEX com o `debugfs` do Homebrew. Depois roda cinco análises:
+A [ferramenta da auditoria](../../tests/fixtures/aosp-profile/audit/run.sh) confere os digests de `system.img` e `vendor.img` em [reference.lock](../../tests/differential/reference.lock) e extrai system, vendor e os 34 payloads APEX com o `debugfs` do Homebrew. Depois roda seis análises:
 
 | Análise | O que mede |
 | --- | --- |
 | [elf_closure.py](../../tests/fixtures/aosp-profile/audit/elf_closure.py) | Fechamento DT_NEEDED de cada binário do caminho sobre system e APEX da referência, cruzado com as 122 imagens já admitidas em [art-images.tsv](../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv) |
 | [system_server.py](../../tests/fixtures/aosp-profile/audit/system_server.py) | Cada seção `traceBegin` do SystemServer r1, com as condições e os `try/catch` que a envolvem |
-| [javalib_coherence.py](../../tests/fixtures/aosp-profile/audit/javalib_coherence.py) | Tabelas DEX das javalib Google contra os arquivos de API r1 de cada módulo |
+| [javalib_coherence.py](../../tests/fixtures/aosp-profile/audit/javalib_coherence.py) | Tabelas DEX das javalib Google contra os arquivos de API r1 de cada módulo, por nome e aridade |
+| [javalib_descriptors.py](../../tests/fixtures/aosp-profile/audit/javalib_descriptors.py) | A mesma comparação por descritor JVM completo, com tipos de parâmetros e de retorno, e um controle de mutação |
 | [aconfig_values.py](../../tests/fixtures/aosp-profile/audit/aconfig_values.py) | `aconfig_flags.pb` dos APEX Google contra os valores da release `ap3a` do r1 |
-| [resource_ids.py](../../tests/fixtures/aosp-profile/audit/resource_ids.py) | Constantes `com.android.internal.R` do `framework.jar` Google contra as tabelas do `framework-res` AOSP r1 e Google |
+| [resource_ids.py](../../tests/fixtures/aosp-profile/audit/resource_ids.py) | Constantes `com.android.internal.R` do `framework.jar` Google, estáticas e atribuídas no `<clinit>`, contra as tabelas do `framework-res` AOSP r1 e Google |
 
 O fechamento Soong usa [closure.py](../../tests/fixtures/aosp-profile/colab/closure.py), agora com as propriedades de `apex`, `bootclasspath_fragment`, `systemserverclasspath_fragment` e `apex_key`. Ele inclui também as ferramentas de host que as regras r1 chamam pelo caminho. São as de `apex/builder.go`, `java/hiddenapi_modular.go`, `java/classpath_fragment.go` e `java/platform_compat_config.go`. O caso sintético de [check_recipe.py](../../tests/fixtures/aosp-profile/colab/check_recipe.py) verifica essas arestas.
 
-As duas execuções independentes produziram os mesmos números. A saída está em `target/differential/aet-030-closure-audit/`, com `SHA256SUMS`. [Registros](../../tasks/evidencias/030-binder-system-server.tsv)
+As duas execuções independentes produziram os mesmos números. A terceira, depois dos complementos pedidos na revisão, acrescentou a comparação por descritor e a contabilidade completa dos IDs; os demais números não mudaram. A saída está em `target/differential/aet-030-closure-audit/`, com `SHA256SUMS`. [Registros](../../tasks/evidencias/030-binder-system-server.tsv)
 
 ## Estado de partida
 
@@ -68,8 +69,8 @@ A tabela resume o grafo transitivo do que falta. A coluna Classe usa as oito cla
 | SdkSandbox r1 | D | Idem |
 | `framework-permission`, `framework-permission-s` e `service-permission` r1 | C | Fechamento estático sem fornecedor ausente no checkout de 316 projetos |
 | Contêiner `com.android.permission` | C, H, A | Payload por ferramentas upstream, assinaturas locais. Projeção pelo provedor APEX da sessão, generalizado |
-| Contêiner `com.android.extservices` | C | Ver a correção da variante abaixo. Requer 7 projetos novos |
-| Contêiner `com.android.adservices`, com AdServicesApk, javalib e JNI de TFLite e HPKE | C | Mesmos 7 projetos novos |
+| Contêiner `com.android.extservices` (`sminus`) | C | Variante do produto r1, aprovada em 9 dez. 2026. Requer 7 projetos novos |
+| Contêiner `com.android.adservices`, com AdServicesApk, SdkSandbox, javalib e JNI de TFLite e HPKE | C | Mesmos 7 projetos novos. AdServicesApk é privilegiado e tem certificado próprio (`com.android.adservices.api`), que vira um papel local a mais |
 | apexd, montagem loop e dm-verity | H, A | Verificação AVB do payload pelo compositor no Mac e projeção imutável. Hoje é assim com o ART 0004, com digest fixado |
 | derive_classpath | A | O lock fixa o BCP. A composição precisa conferir o lock contra os `classpaths/*.pb` do APEX ativo. O binário upstream está no APEX sdkext da referência |
 | Armazenamento de flags aconfig (aconfigd) | O | Medição: os 28 flags dos APEX Permission e AdServices são READ_ONLY, compilados no código |
@@ -87,6 +88,8 @@ A tabela resume o grafo transitivo do que falta. A coluna Classe usa as oito cla
 - `lib64/libtflite_support_classifiers_native.so`.
 
 A seleção anterior de `ExtServices-tplus` diverge do produto r1. `ExtServices-sminus` depende de `AdServices-core`, e por isso o fechamento dessa variante alcança os mesmos sete projetos de AdServices.
+
+**Decisão aprovada em 9 dez. 2026.** O perfil definitivo usa `ExtServices-sminus` em `com.android.extservices`, como o produto r1 e a referência. O `ExtServices-tplus` já compilado e revisado (`74231c99…`) continua como artefato experimental fora do perfil. [roles.py](../../tests/fixtures/aosp-profile/roles.py) registra o novo conjunto de papéis. ExtServices-sminus e AdServicesApk ainda não têm bytes revisados, e o assinador recusa o perfil até a revisão.
 
 ### Processos, Activity e serviços do SystemServer
 
@@ -137,16 +140,44 @@ Uma falha nelas aborta o boot. StorageManager, LockSettings, NetworkManagement, 
 
 Na rota A, o transporte esperado pelo convidado é `/dev/goldfish_pipe`, `/dev/goldfish_address_space` ou virtio-gpu. Isso foi medido nas strings do binário.
 
+### Admissão estrutural e validação de contrato das bibliotecas gráficas
+
+As 185 bibliotecas do fechamento gráfico passam por duas verificações diferentes, que não se substituem.
+
+**Admissão estrutural.** É o que o carregador do Aether já exige das 122 imagens de [art-images.tsv](../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv):
+- SHA-256 fixado da imagem de origem;
+- ELF64 AArch64 com `PT_LOAD` alinhado a 16 KiB;
+- geometria RX e RELRO aceita pelo host com W^X;
+- sítios de `x18` contabilizados. No fechamento gráfico, só `libclang_rt.ubsan_standalone` tem `x18`, com 2 sítios;
+- `DT_NEEDED` resolvido dentro do namespace do linker da sessão, sem fornecedor ausente.
+
+Admitir uma biblioteca prova só que ela pode ser mapeada e ligada. Não prova que ela funciona no Aether e não declara suporte.
+
+**Validação de contrato.** Ela exige execução com oráculo e diferencial contra a referência, na tarefa que usa o contrato:
+
+| Família | Contrato a executar | Oráculo | Tarefa |
+| --- | --- | --- | --- |
+| `libEGL`, `libGLESv2` e driver | Carregamento do driver pelo namespace `sphal`, `eglInitialize`, configuração, contexto e `eglMakeCurrent` | Leitura de pixels de um desenho conhecido, comparada com a referência | [AET-034](../../tasks/034-graficos-gles.md) |
+| Carregador Vulkan e ICD | `vkCreateInstance`, enumeração de dispositivos, swapchain sobre `ANativeWindow` | Mesmo desenho, mesma comparação | [AET-035](../../tasks/035-graficos-vulkan.md) |
+| Gralloc, `AHardwareBuffer` e `GraphicBuffer` | Alocação, formato, stride, `lock` e `unlock`, compartilhamento de FD entre processos, coerência entre CPU e GPU | Conteúdo lido no outro processo | [AET-036](../../tasks/036-buffers-compartilhados.md) |
+| Fences de sincronização | Semântica de `sync_file`: espera, merge, sinalização e timeout. O Darwin não tem `sync_file`, então esse contrato exige adaptação | Ordem de aquisição e liberação observada pelo app | [AET-036](../../tasks/036-buffers-compartilhados.md) |
+| `libgui`, BufferQueue e BLAST | Produtor e consumidor, transações, fences de aquisição e liberação | Frames entregues ao compositor | [AET-032](../../tasks/032-superficie-2d-macos.md) |
+| HWUI e Skia | RenderThread, pipeline `skiagl` ou `skiavk`, primeiro frame e invalidação | Pixels do Visual Probe | [AET-069](../../tasks/069-fixture-visual-probe.md) |
+| `libandroid`, `ANativeWindow` e Choreographer | Callbacks de vsync e cadência | Linha do tempo de frames do Visual Probe | [AET-032](../../tasks/032-superficie-2d-macos.md) |
+| `libinput` e InputChannel | Serialização de MotionEvent e KeyEvent, entrega e confirmação | Eventos recebidos pela Activity | [AET-033](../../tasks/033-entrada-e-foco.md) |
+
+Uma biblioteca admitida e não validada fica na classe D da tabela de capacidades. A rota de GPU, a forma do contrato de entrada e o allocator continuam decisões dependentes das provas dessas tarefas.
+
 ## Incompatibilidades AOSP × Google
 
 | Eixo | Resultado | Tipo |
 | --- | --- | --- |
-| API dos módulos | Todo membro das APIs r1 (public, system, module-lib, system-server) existe nas javalib Google 352090000, por nome e aridade. Os tipos não foram comparados | Medição |
-| Referências da plataforma ao módulo Permission | 54 referências de `framework.jar`, `services.jar`, demais jars do BCP e javalib de outros APEX. Todas dentro da API r1 | Medição |
-| Referências da plataforma ao módulo AdServices | 23 referências. 6 estão fora da API r1, todas de `android.ext.adservices.jar` do ExtServices Google para membros ocultos de `SandboxedSdkContext`, `SdkSandboxManager` e `SdkSandboxSystemServiceRegistry`. Com AdServices e ExtServices montados juntos das mesmas fontes r1, o par é coerente. Misturar ExtServices Google e AdServices r1 cria esse risco | Medição e inferência |
-| Membros com flag `sdk` fora da API r1 | Permission 307 e AdServices 746. Depois de excluir sobrecargas comuns, sobram 122 e 72, quase todos lambdas sintéticos, classes jarjar e constantes. Não indicam superfície nova, mas não foram resolvidos um a um | Medição e inferência |
+| API dos módulos | Todo membro das APIs r1 (public, system, module-lib, system-server) existe nas javalib Google 352090000 com o mesmo descritor JVM completo. São 539 membros em Permission (414 métodos, 125 campos, 56 classes) e 674 em AdServices (575, 99, 125). O controle troca o retorno `V` dos métodos `void` por `I`: o verificador acusou as 105 e as 181 mutações | Medição |
+| Referências da plataforma ao módulo Permission | 54 referências de `framework.jar`, `services.jar`, demais jars do BCP e javalib de outros APEX. Todas dentro da API r1, também por descritor | Medição |
+| Referências da plataforma ao módulo AdServices | 23 referências. 6 estão fora da API r1 por descritor, as mesmas 6 da comparação por aridade, todas de `android.ext.adservices.jar` do ExtServices Google: `getClientPackageName`, `getSdkName` e `getSdkPackageName` de `SandboxedSdkContext`, `getAdServicesManager` de `SdkSandboxManager` e `getInstance` e `registerServiceMutator` de `SdkSandboxSystemServiceRegistry`. Todas existem nas classes Google com o descritor referenciado. Com AdServices e ExtServices montados juntos das mesmas fontes r1, o par é coerente. Misturar ExtServices Google e AdServices r1 cria esse risco | Medição e inferência |
+| Membros com flag `sdk` fora da API r1 | Permission 236 e AdServices 713 por descritor. Permission: 138 sintéticos ou jarjar, 72 sobrescritas e código Parcelable, 24 em classes fora dos arquivos de API (`Stub`, `Proxy` e `Default` gerados pelo AIDL de `IRoleManager`, `IRoleController`, `IEnhancedConfirmationManager` e Safety Center) e 2 outros (`onCreate` e `onDestroy` de `RoleControllerService`, sobrescritas de `Service`). AdServices: 284, 97 e 332, os 332 em interfaces AIDL e parcelables internos de `android.adservices.*` e `android.app.sdksandbox`. Nenhum é superfície pública nova | Medição e inferência |
 | Flags aconfig | 28 flags nos dois APEX, todos READ_ONLY. Nenhuma divergência de estado contra a release `ap3a` do r1 | Medição |
-| IDs de recursos | Das 7.825 constantes internas não nulas do `framework.jar` Google, 7.805 coincidem com o `framework-res` r1. As 16 restantes são aliases de cores públicas em staging e aparecem também no controle Google × Google, que teve 17 | Medição |
+| IDs de recursos | As 7.825 constantes `com.android.internal.R` do `framework.jar` Google coincidem com o `framework-res` r1 e com o Google. 7.821 têm valor estático. As 4 sem valor estático são atributos públicos em staging (`adServiceTypes`, `dreamCategory`, `languageSettingsActivity` e `optional`, bloco `0x01b7`), atribuídos no `<clinit>` de `R$attr` e lidos pelo `dexdump`. Correção do relatório anterior: as 16 "diferenças" não existiam. São 16 cores do sistema com dois IDs nas duas tabelas, o público final `0x0106…` e o de staging `0x01c9…`. A análise antiga guardava um só ID por nome | Medição |
 | Valores de recursos | Mesmos 13.827 nomes e mesmos 1.557 valores `config_*` padrão. Diferença: pseudolocales `en-rXA` e `ar-rXB`, só no build Google `userdebug` | Medição |
 | Assinaturas | Contêineres, payloads e APKs internos Google têm chaves Google. O perfil usa autoridades locais por identidade. Nenhuma assinatura Google é reaproveitável nos APEX r1 | Fato |
 | Proveniência | Base Google AE3A.240806.043, perfil r1 AP3A.240905.015.A2. A coerência medida acima vale para a superfície examinada, não para o comportamento | Fato |
@@ -211,40 +242,94 @@ PermissionController, SafetyCenterResources e SdkSandbox já estão no out resta
 | Driver de GPU do convidado | Backend gfxstream de macOS (rota A) | EGL e Vulkan do convidado |
 | evdev de dispositivo físico | Eventos NSEvent da janela, entregues pela autoridade da sessão | MotionEvent e KeyEvent do InputDispatcher |
 | aconfigd e armazenamento de flags | Nenhum, os flags do recorte são READ_ONLY | Valores compilados |
-| `mke2fs`, `e2fsdroid` e `sefcontext_compile` de Linux | Proposta: compilar no Mac as mesmas fontes r1 e usar o `apexer.py` r1 | Imagem ext4 com rótulos e `canned_fs_config` |
+| `mke2fs`, `e2fsdroid`, `resize2fs` e `sefcontext_compile` de Linux | As mesmas fontes r1 compiladas no Mac. Medido para o ART, ver abaixo | Imagem ext4 com conteúdo, modos, donos, rótulos e metadados |
 
 Nenhuma substituição altera o que o app observa. Cada uma é **hipótese dependente de prova** e precisa de um diferencial com a referência antes de virar suporte.
 
+### Ferramentas do payload compiladas no Mac
+
+**Medição.** O [builder](../../tests/fixtures/aosp-profile/apex-tools/build_host.py) lê os `Android.bp` das fontes r1 com o parser de `closure.py`. Ele compila para macOS o conjunto de fontes da variante Linux do host, que é a que produziu os payloads upstream. Usa o clang do Xcode e as flags globais do Soong r1. As 11 fontes são clonadas na tag r1 e conferidas contra as revisões do `resolved.xml` do Colab. Nenhuma diverge.
+
+São elas: `bionic` (só os cabeçalhos UAPI), `system/core`, `system/libbase`, `system/logging`, `external/e2fsprogs`, `external/selinux`, `external/pcre`, `external/zlib`, `external/avb`, `external/fmtlib` e `external/boringssl`.
+
+As fontes que não compilam no macOS ficam registradas em `modules.json` e fora do link: `ashmem-host`, `event_tag_map`, `format.cc` do fmtlib e nove fontes Android de `libselinux` (`procattr`, `getfilecon`, `android_seapp` e outras). O link dos quatro binários prova que nenhuma delas é alcançada. O zlib usa o caminho sem SIMD do host x86-64. Com `-ffile-prefix-map`, dois diretórios de trabalho independentes produziram os mesmos bytes nos quatro binários:
+
+| Ferramenta | SHA-256 |
+| --- | --- |
+| `mke2fs` | `0194f562…` |
+| `e2fsdroid` | `2d922eb5…` |
+| `resize2fs` | `840e17a2…` |
+| `sefcontext_compile` | `368e2b6c…` |
+
+O [comparador](../../tests/fixtures/aosp-profile/apex-tools/payload_equivalence.py) parte do APEX ART `d07ebc31…` montado no Colab pelo `apexer` r1 em Linux. Ele extrai a árvore do payload e refaz os insumos pelas regras r1:
+- `buildFileContexts`, com o `com.android.art-file_contexts` do `system/sepolicy` fixado;
+- `buildCannedFsConfig`;
+- `CreateImageExt4` do `apexer`, com tamanho, número de inodes, UUID e `hash_seed` determinísticos e `E2FSPROGS_FAKE_TIME=1`. O `mke2fs.conf` vem do `system/extras` fixado.
+
+Depois roda as cinco etapas com as ferramentas do Mac. O resultado, em [run.sh](../../tests/fixtures/aosp-profile/apex-tools/run.sh):
+- a imagem do Mac é **idêntica byte a byte** aos 41.840.640 bytes do sistema de arquivos de referência (`9969b851…`);
+- as 99 entradas coincidem em tipo, modo, uid, gid, tamanho, conteúdo, timestamps e atributos estendidos (`security.selinux`). O superbloco também coincide;
+- o hashtree AVB recalculado sem assinatura, com o salt da referência, tem os mesmos 331.776 bytes e a mesma raiz `5bac4557…`.
+
+A assinatura do footer pertence à chave do módulo e fica fora desta comparação.
+
+**Limites.** O payload do ART não tem arquivos com capabilities de arquivo nem aplicativos. A equivalência de cada APEX dos lotes será medida da mesma forma, contra o APEX de referência exportado pelo Colab, antes da assinatura local. O tamanho inicial do `apexer` usa o `st_size` de diretórios do ext4 de Linux (um bloco), porque o APFS informa outro valor. O `resize2fs -M` fixa o tamanho final. A montagem do contêiner (`aapt2`, `zipalign`, `soong_zip`, `merge_zips` e `apex_build_info.pb`) ainda não foi reproduzida no Mac.
+
+### Garantias de integridade da projeção nativa dos APEX
+
+A projeção substitui apexd, loop e dm-verity. Ela só vira suporte se demonstrar, com casos positivos e negados executados no host, as garantias abaixo. Hoje o ART 0004 tem apenas o digest fixado do contêiner.
+
+| # | Garantia | Demonstração exigida |
+| --- | --- | --- |
+| 1 | Autenticidade do contêiner | Assinatura v3 do APEX verificada contra o certificado de contêiner do módulo fixado no perfil. O PackageParser vê o mesmo certificado |
+| 2 | Autenticidade do payload | Footer AVB e vbmeta verificados com a chave de payload do módulo. O `apex_pubkey` embutido é igual à chave fixada, não apenas uma chave válida qualquer. O algoritmo é o declarado. As chaves de payload e de contêiner são distintas |
+| 3 | Integridade do conteúdo | Raiz do hashtree recalculada sobre todos os blocos antes da projeção, ou verificação por bloco na leitura. A extração usa os mesmos bytes verificados, de uma cópia privada, sem reabrir o caminho (sem TOCTOU) |
+| 4 | Coerência de identidade | Nome e versão de `apex_manifest.pb`, pacote e `versionCode` do `AndroidManifest` do contêiner, diretório `/apex/<nome>` e entrada do perfil coincidem |
+| 5 | Metadados do sistema de arquivos | Modos, donos e rótulos SELinux do payload preservados na visão da sessão. Recusa de setuid, setgid, dispositivos, links que escapam da raiz, hard links e caminhos não normalizados |
+| 6 | Imutabilidade | Árvore projetada somente leitura, de posse do Aether, inacessível para escrita pelos processos da sessão. Armazenamento endereçado pela raiz do hashtree. Alteração detectada |
+| 7 | Recusas | Execução negativa para: byte adulterado no payload, footer adulterado, chave de payload errada, certificado de contêiner errado, nome ou versão divergentes, versão anterior à ativa, imagem truncada, entrada extra e mistura Google e AOSP numa mesma identidade. Cada caso é recusado com diagnóstico e sem projeção parcial |
+| 8 | Registro coerente | O ApexManager informa exatamente o conjunto projetado, com versões e estado ativo e de fábrica. O BCP e o classpath do SystemServer conferem com os `classpaths/*.pb` dos APEX ativos |
+| 9 | Revogação e limpeza | Revogar a chave de um módulo invalida a projeção. Ativação falha não deixa resíduo. Projeções antigas são coletadas |
+| 10 | Custódia das chaves | Chaves privadas só no Mac, com identidades persistentes por módulo. Nenhuma chave vai ao Colab ou ao repositório |
+| 11 | Reprodutibilidade | O payload montado no Mac é equivalente ao upstream Linux para o mesmo conteúdo, como medido no ART, antes da troca dos APKs e da assinatura local |
+
 ## Receita consolidada do Colab
 
-É uma proposta de uma única sessão, com retomada por checkpoint. Reaproveita `build.sh`, `workspace.py` e `export.py`:
-- marcadores por lote;
-- três tentativas;
+**Decisão aprovada em 9 dez. 2026:** opção (a). As ferramentas do payload rodam no Mac, como medido acima, e a sessão do Colab não espera assinaturas.
+
+A receita está implementada em [build.sh](../../tests/fixtures/aosp-profile/colab/build.sh), [inputs.py](../../tests/fixtures/aosp-profile/colab/inputs.py) e [export.py](../../tests/fixtures/aosp-profile/colab/export.py), com o [notebook](../../tests/fixtures/aosp-profile/colab/m05_packages.ipynb). É uma única sessão, com retomada por marcador de lote. Reaproveita:
+- três tentativas por lote;
 - baselines de lint;
 - `candidate.json` com SHA-256;
 - `resolved.xml` com as revisões.
 
 | Lote | Conteúdo | Checkpoint |
 | --- | --- | --- |
-| 0 | Restaurar fontes e out, conferir as revisões. Sincronizar os 7 projetos da revisão r1 do manifesto e rodar a análise do Soong. Fazer o plano Ninja das três raízes APEX e de seus membros, com a recusa de regras de erro e de entradas sem regra. Exportar o número de ações por raiz | `plan/` com o plano e o inventário de ferramentas |
-| 1 | `com.android.permission` | out incremental e `state/` |
-| 2 | `com.android.extservices` (`sminus`) | Idem |
-| 3 | `com.android.adservices` | Idem |
-| 4 | Exportar, por APEX: APKs sem assinatura, javalib codificadas, JNI, protos, manifesto, `file_contexts`, `canned_fs_config`, `apex_build_info.pb` e o rsp `copy_commands`. Incluir o APEX com as chaves de teste do r1 só como referência estrutural, e ainda a proveniência das ferramentas | zip com SHA-256 e `inspect.json` |
+| 0 | Restaurar o workspace e conferir as revisões. Sincronizar de antemão os 7 projetos novos com os demais fornecedores do fechamento e rodar a análise do Soong. Fazer o plano Ninja das três raízes APEX e dos cinco membros. A seleção recusa regras de erro e entradas sem regra, inclusive nas validações do APEX | `edges.tsv` e `ninja-plan.log` |
+| 1 | `com.android.permission`: PermissionController e SafetyCenterResources | `lot-com.android.permission.done` e exportação no Drive |
+| 2 | `com.android.extservices` (`sminus`): ExtServices-sminus | Idem |
+| 3 | `com.android.adservices`: AdServicesApk e SdkSandbox | Idem |
+| 4 | Reler do Drive todas as exportações do manifesto e gravar `index.json` | `index.json` com SHA-256 |
+
+Cada lote exporta os membros como APKs sem assinatura. Exporta também a raiz com:
+- o APEX com as chaves de teste do r1, só como referência estrutural;
+- a árvore `image.apex`, com javalib codificadas, JNI, protos de classpath e allowlists;
+- `file_contexts`, `canned_fs_config`, `apex_manifest.pb`, `NOTICE.html.gz` e o rsp `copy_commands`;
+- o SHA-256 das ferramentas de host.
+
+O [check_recipe.py](../../tests/fixtures/aosp-profile/colab/check_recipe.py) exercita a seleção com o Ninja r1 original. Os casos cobrem validação com ferramenta ausente, raiz duplicada, exportação, reuso, índice e adulteração.
+
+Os intermediários de PermissionController, SafetyCenterResources e SdkSandbox estão no `out` da cópia de retomada. O Ninja reaproveita o que o grafo não mudou. O reuso só conta como compatível quando o APK exportado tem os bytes já revisados. A comparação com `APPROVED` é feita no Mac.
 
 O APEX com as chaves de teste do r1 nunca entra na sessão. As chaves de teste do r1 são públicas, e nenhuma chave local vai ao Colab. No Mac, a ordem é:
 1. revisar e aprovar os SHA-256;
-2. assinar os APKs internos com as autoridades existentes;
-3. montar o payload;
-4. aplicar o footer AVB com a chave de payload do módulo;
-5. assinar o contêiner com a chave de contêiner do módulo.
+2. medir a equivalência do payload refeito no Mac com o payload de referência do lote;
+3. assinar os APKs internos com as autoridades existentes;
+4. montar o payload;
+5. aplicar o footer AVB com a chave de payload do módulo;
+6. assinar o contêiner com a chave de contêiner do módulo.
 
-**Decisão pendente — montagem do payload.**
-
-| Opção | Como funciona | Custo |
-| --- | --- | --- |
-| (a), recomendada | `e2fsdroid` e `sefcontext_compile` compilados no Mac a partir das fontes r1, com o `apexer.py` r1 | Uma ida ao Colab |
-| (b) | Payload sem assinatura gerado no Colab a partir dos APKs já assinados, enviados no meio da sessão | Uma pausa de sincronização na sessão. Se o runtime cair, é preciso voltar ao Colab |
+A compilação remota não foi iniciada.
 
 ## Estimativas
 
@@ -272,9 +357,13 @@ O APEX com as chaves de teste do r1 nunca entra na sessão. As chaves de teste d
 
 ## Questões abertas
 
-- Variante do ExtServices. Recomendação: `sminus`, que é a do produto r1 e a da referência. Isso substitui o `ExtServices-tplus` aprovado.
-- Montagem do payload: opção (a) ou (b).
-- installd: binário original com capacidades da sessão ou IInstalld do Aether.
-- Rota de GPU: A ou B.
-- Forma do contrato de entrada.
+- Montagem do contêiner no Mac: `apexer.py` r1 com `aapt2` e `zipalign` do SDK e `soong_zip` e `merge_zips` compilados das fontes r1, ou outra forma de reproduzir o contêiner. A equivalência com o `.apex` de referência decide.
+- Autoridade local do papel `com.android.adservices.api`, novo com AdServicesApk. A autoridade de apps existente não tem esse alias, e o assinador recusa o papel até ele existir, sem rotacionar os demais.
+- installd: binário original com capacidades da sessão ou IInstalld do Aether. Decisão dependente da prova da tarefa.
+- Rota de GPU: A ou B. Decisão dependente das provas da AET-034, AET-035 e AET-069.
+- Forma do contrato de entrada. Decisão da AET-033.
 - Valor de `ro.control_privapp_permissions` e conjunto de features declaradas pelo produto da sessão.
+
+## Investigação futura
+
+Depois do M06, a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) avalia substituir seletivamente componentes internos Android por serviços e bibliotecas nativos do Aether. O APK do usuário fica original, e as implementações upstream ficam como referência diferencial. O trabalho atual não antecipa nenhuma substituição: ele estabelece a baseline funcional dessa avaliação.
