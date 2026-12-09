@@ -263,6 +263,10 @@ LIST_DEPS = {
     "export_generated_headers", "imports", "uses_libs", "optional_uses_libs", "objs",
     "stub_only_libs", "api_libs", "implementation_libs", "java_libs", "interfaces",
     "system_modules", "aconfig_declarations", "api_srcs",
+    # apex, bootclasspath_fragment, systemserverclasspath_fragment and apex_key
+    "apps", "bootclasspath_fragments", "systemserverclasspath_fragments", "prebuilts",
+    "compat_configs", "native_shared_libs", "binaries", "contents", "standalone_contents",
+    "key", "stub_libs", "module",
 }
 PATH_DEPS = {"include_dirs", "system_include_dirs"}
 SKIP_PROPS = {
@@ -418,6 +422,25 @@ def implicit(t, p, hidl_roots, mode):
         deps += ["py3-stdlib", "py3-launcher-autorun"]
     if t.startswith("rust_"):
         deps += ["libstd", "libcore"]
+    # Host tools of the r1 apex, classpath fragment and compat config rules
+    # (apex/builder.go, java/hiddenapi_modular.go, java/classpath_fragment.go,
+    # java/platform_compat_config.go). An APEX built from source also
+    # signs its container with signapk.
+    if t in ("apex", "override_apex"):
+        deps += ["apexer", "avbtool", "e2fsdroid", "merge_zips", "mke2fs", "resize2fs",
+                 "sefcontext_compile", "make_f2fs", "sload_f2fs", "make_erofs", "soong_zip",
+                 "zipalign", "aapt2", "zip2zip", "jsonmodify", "conv_apex_manifest",
+                 "conv_linker_config", "deapexer", "debugfs_static", "apex_sepolicy_tests",
+                 "dexdeps", "signapk"]
+        if p.get("compressible") is True:
+            deps.append("apex_compression_tool")
+    if t == "bootclasspath_fragment":
+        deps += ["hiddenapi", "generate_hiddenapi_lists", "signature_patterns",
+                 "verify_overlaps", "metalava", "conv_classpaths_proto"]
+    if t == "systemserverclasspath_fragment":
+        deps.append("conv_classpaths_proto")
+    if t == "platform_compat_config":
+        deps.append("process-compat-config")
     if CC_TYPES.match(t) and device and not t.startswith("cc_prebuilt") and t != "cc_defaults":
         deps += ["libc", "libm", "libdl", "libc++", "crtbegin_so", "crtend_so", "crtbegin_dynamic",
                  "crtend_android", "libclang_rt.builtins"]

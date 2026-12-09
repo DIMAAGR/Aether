@@ -272,6 +272,39 @@ def check_closure(work):
     assert not report["projects"]["lib"]["have"] and report["projects"]["app"]["have"]
     print(f"static closure reached {len(found)} projects; SDK implementation, NDK platform, Windows and tests excluded")
 
+    # An APEX reaches its apps, classpath fragments, prebuilts, key and the host
+    # tools of the r1 apex and hiddenapi rules; compression only when declared.
+    apex = {
+        "mod/Android.bp": 'apex { name: "com.example", apps: ["App"], bootclasspath_fragments: ["bcp"], '
+                          'systemserverclasspath_fragments: ["ssc"], prebuilts: ["info"], key: "com.example.key", '
+                          'certificate: ":com.example.cert", compat_configs: ["compat"] }\n'
+                          'apex_key { name: "com.example.key", public_key: "k.avbpubkey", private_key: "k.pem" }\n'
+                          'android_app_certificate { name: "com.example.cert", certificate: "c" }',
+        "frag/Android.bp": 'bootclasspath_fragment { name: "bcp", contents: ["fw"], api: { stub_libs: ["fw"] } }\n'
+                           'systemserverclasspath_fragment { name: "ssc", contents: ["svc"] }\n'
+                           'java_library { name: "fw", sdk_version: "module_current" }\n'
+                           'java_library { name: "svc", sdk_version: "system_server_current" }\n'
+                           'platform_compat_config { name: "compat", src: ":fw" }',
+        "info/Android.bp": 'prebuilt_etc { name: "info", src: "i.pb" }',
+    }
+    tools = ["apexer", "avbtool", "e2fsdroid", "merge_zips", "mke2fs", "resize2fs", "sefcontext_compile",
+             "make_f2fs", "sload_f2fs", "make_erofs", "soong_zip", "zipalign", "aapt2", "zip2zip", "jsonmodify",
+             "conv_apex_manifest", "conv_linker_config", "deapexer", "debugfs_static", "apex_sepolicy_tests",
+             "dexdeps", "signapk", "hiddenapi", "generate_hiddenapi_lists", "signature_patterns",
+             "verify_overlaps", "conv_classpaths_proto", "process-compat-config", "apex_compression_tool"]
+    for path, text in apex.items():
+        (tree / path).parent.mkdir(parents=True, exist_ok=True)
+        (tree / path).write_text(text + "\n")
+    (tree / "hosttools/Android.bp").parent.mkdir(parents=True, exist_ok=True)
+    (tree / "hosttools/Android.bp").write_text("".join(f'cc_binary_host {{ name: "{t}" }}\n' for t in tools))
+    report = closure.analyze(tree, projects + ["mod", "frag", "info", "hosttools"], ["com.example"], have=["app"])
+    assert not report["parse_errors"], report["parse_errors"]
+    assert {"mod", "frag", "info", "hosttools", "app"} <= set(report["projects"]), report["projects"]
+    reached = closure.closure(*(lambda m: (m, ["com.example"], {}))(closure.load(tree)[0]))[0]
+    assert {"App", "bcp", "ssc", "fw", "svc", "info", "com.example.key", "com.example.cert", "compat"} <= set(reached)
+    assert set(tools) - {"apex_compression_tool"} <= set(reached) and "apex_compression_tool" not in reached
+    print("APEX closure reached apps, fragments, prebuilts, key, certificate and the r1 host tools")
+
 
 def main():
     parser = argparse.ArgumentParser()
