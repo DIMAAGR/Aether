@@ -97,3 +97,30 @@ No `frameworks/base` r1, esse campo é declarado com `@FlaggedApi` em `core/api/
 Abra o [notebook](m05_packages.ipynb) e use **Executar tudo**. No modo `backup`, ele reutiliza o runtime existente ou recupera a cópia integral de 301 projetos com o script salvo no Drive, que confere as 40 partes antes de extrair. O checkout salvo da receita contém o patch local do seletor e bytecode do Python. A célula de carregamento descarta somente esses arquivos, recusa qualquer outra alteração e fixa a revisão. Em seguida, `sync` acrescenta os fornecedores, `plan` executa as rodadas de análise e a verificação do fechamento, e `build` compila e exporta os candidatos. As etapas gravam seus logs em `MyDrive/Aether/m05-r1/<etapa>-<data>.log`. O modo `checkpoint` parte dos 235 projetos da APEX 0004 e sincroniza 58 projetos.
 
 No runtime de 9 de dezembro, o script de recuperação saiu com o status 2. A célula não capturava a saída. O status 2 é o do `tar` com o diagnóstico `Directory renamed before its status could be extracted`, conhecido desde a AET-024, e encerrou o script antes das verificações finais. Essa leitura da causa é uma inferência. A célula passou a exibir a saída e a gravá-la em `/content/aether-m05-recover.log`. Ela só segue para a reconciliação quando há esse diagnóstico, o status 2 e os três diretórios. A célula de reconciliação repete as verificações finais do script, e um workspace só é reutilizado com o marcador da verificação.
+
+## Receita APEX em lotes
+
+Depois da [auditoria do M05 e do M06](../../../../docs/research/fechamento-dependencias-m05-m06.md#receita-consolidada-do-colab), a receita passou a compilar as três raízes APEX do produto r1 em vez de quatro APKs isolados:
+- `com.android.permission`, com PermissionController e SafetyCenterResources;
+- `com.android.extservices`, a variante com ExtServices-sminus que o `base_system.mk` r1 instala;
+- `com.android.adservices`, com AdServicesApk e SdkSandbox.
+
+O `com.android.extservices_tplus` e o ExtServices-tplus já exportado ficam fora do perfil definitivo. A exportação antiga continua inspecionável por `EXPERIMENTAL`, em [inputs.py](inputs.py).
+
+**Lote 0.** `sync` acrescenta de antemão os sete projetos que só extservices e adservices alcançam. A lista de fornecedores passa a 50. `plan` seleciona em [inputs.py](inputs.py) o `.apex` assinado de cada raiz e o APK sem assinatura de cada membro no caminho desse `.apex`. O fechamento de cada um segue as entradas e as validações que o Ninja anexa ao APEX, como `apex_sepolicy_tests` e a validação do linkerconfig. A seleção recusa regras de erro e entradas sem regra e lista todas as raízes bloqueadas de uma vez. `edges.tsv` tem uma linha por raiz e por membro: lote, nome e saída.
+
+**Lotes 1 a 3.** `build` compila o `.apex` de uma raiz por vez. Depois exporta cada membro com `export.py save` e a raiz com `export.py save-apex`. A exportação da raiz contém:
+- o APEX assinado com as chaves de teste públicas do r1, como referência estrutural;
+- a árvore `image.apex` compactada com os modos, recusando links simbólicos e entradas especiais;
+- `file_contexts`, `canned_fs_config`, `apex_manifest.pb`, `NOTICE.html.gz` e o rsp `copy_commands`;
+- o SHA-256 de `apexer`, `avbtool`, das ferramentas ext4 e SELinux e das ferramentas do contêiner.
+
+O lote termina com `m05-state/lot-<apex>.done`, que registra o manifesto e as arestas do lote. Numa nova execução, lotes com o mesmo marcador são pulados.
+
+**Lote 4.** `export.py index` relê do Drive todas as exportações do manifesto, confere os hashes e exige exatamente os lotes selecionados. O resultado é gravado em `index.json`.
+
+**Reuso.** Os intermediários do `out` da cópia de retomada são reaproveitados pelo Ninja quando o grafo não muda. Um APK reaproveitado só conta como compatível se tiver os mesmos bytes já revisados em [roles.py](../roles.py). A comparação é feita no Mac.
+
+**Teste.** `check_recipe.py` usa o Ninja r1 original sobre um grafo sintético. Ele cobre a seleção das três raízes e dos cinco membros, a recusa por regra de erro, por ferramenta ausente num membro e por ferramenta ausente só na validação do APEX, e a recusa de raiz duplicada. Cobre também a exportação do APEX, a recusa sem a proveniência das ferramentas ou com link simbólico na árvore, o reuso de uma exportação idêntica, o índice e a adulteração. [Registros](../../../../tasks/evidencias/030-binder-system-server.tsv)
+
+A compilação remota desta receita ainda não foi executada.

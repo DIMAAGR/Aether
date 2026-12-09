@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extend the verified ART export and select only unsigned Soong packaging edges."""
+"""Extend the verified ART export and select the r1 APEX roots and their unsigned members."""
 import argparse
 import copy
 import hashlib
@@ -43,12 +43,31 @@ packages/modules/Wifi prebuilts/module_sdk/ConfigInfrastructure system/connectiv
 system/hardware/interfaces system/incremental_delivery system/libhidl system/libhwbinder
 system/security system/tools/hidl system/update_engine system/vold
 prebuilts/manifest-merger""".split()
+# Providers that only the r1 product's com.android.extservices (ExtServices-sminus
+# links AdServices-core and libhpke_jni) and com.android.adservices reach. The audit
+# of 9 December 2026 found these seven absent from the 316-project checkout, for
+# both roots. They are synchronized before the first plan.
+CLOSURE += """external/anonymous-counting-tokens external/cbor-java external/grpc-grpc-java
+external/mobile-data-download external/opencensus-java external/perfmark
+external/private-join-and-compute""".split()
 EXTRA = EXTRA + CLOSURE
+# Build lots, in order: each APEX root of the r1 product, with the directory of
+# its Android.bp. Building the signed APEX builds its members.
+APEXES = {
+    "com.android.permission": "packages/modules/Permission",
+    "com.android.extservices": "packages/modules/ExtServices/apex",
+    "com.android.adservices": "packages/modules/AdServices/apex",
+}
 APPS = {
     "PermissionController": ("packages/modules/Permission", "com.android.permission"),
-    "ExtServices-tplus": ("packages/modules/ExtServices", "com.android.extservices_tplus"),
-    "SdkSandbox": ("packages/modules/AdServices", "com.android.adservices"),
     "SafetyCenterResources": ("packages/modules/Permission", "com.android.permission"),
+    "ExtServices-sminus": ("packages/modules/ExtServices", "com.android.extservices"),
+    "AdServicesApk": ("packages/modules/AdServices", "com.android.adservices"),
+    "SdkSandbox": ("packages/modules/AdServices", "com.android.adservices"),
+}
+# Exports of the earlier APK recipe that stay inspectable without being built again.
+EXPERIMENTAL = {
+    "ExtServices-tplus": ("packages/modules/ExtServices", "com.android.extservices_tplus"),
 }
 
 
@@ -100,9 +119,48 @@ def apk_variant_dir(path):
     return directory
 
 
+def validations(command, tree, targets):
+    """Validation edges Ninja attaches to the targets (apex_sepolicy_tests and others)."""
+    found = set()
+    targets = sorted(targets)
+    for i in range(0, len(targets), 500):
+        result = subprocess.run([*command, "query", *targets[i:i + 500]], cwd=tree, text=True, capture_output=True)
+        if result.returncode:
+            raise RuntimeError(result.stderr)
+        section = None
+        for line in result.stdout.splitlines():
+            if not line.startswith(" "):
+                section = None
+            elif not line.startswith("    "):
+                section = line.strip().rstrip(":")
+            elif section == "validations":
+                found.add(line.strip())
+    return found
+
+
+def closure_inputs(command, tree, edge, outputs):
+    """Transitive inputs of an edge, following the validations Ninja also runs."""
+    def inputs(target):
+        return set(subprocess.check_output([*command, "inputs", "-i", target], cwd=tree, text=True).splitlines())
+    result, queried = inputs(edge), set()
+    pending = {edge}
+    while True:
+        built = (result | pending) & outputs - queried
+        if not built:
+            return result
+        queried |= built
+        new = validations(command, tree, built) - result
+        pending = set()
+        for v in new:
+            result |= {v} | inputs(v)
+            pending.add(v)
+
+
 def select(ninja, graph, tree):
+    """Map every APEX root and member app to its edge, refusing blocked closures."""
     command = [ninja, "-f", graph, "-t"]
     candidates = {app: [] for app in APPS}
+    apex_candidates = {apex: [] for apex in APEXES}
     errors = set()
     outputs = set()
     # The upstream apps-only configuration can defer missing dependencies to
@@ -113,6 +171,10 @@ def select(ninja, graph, tree):
             outputs.add(path)
             if rule.startswith("g.") and rule.endswith(".Error"):
                 errors.add(path)
+            for apex, directory in APEXES.items():
+                if (Path(path).name == f"{apex}.apex" and path.startswith(f"out/soong/.intermediates/{directory}/{apex}/")
+                        and Path(path).parent.name.startswith("android_common")):
+                    apex_candidates[apex].append(path)
             if path.endswith("-unsigned.apk"):
                 variant = apk_variant_dir(Path(path))
                 app = variant.parent.name
@@ -124,12 +186,40 @@ def select(ninja, graph, tree):
             raise RuntimeError("Ninja could not list build targets")
     result = {}
     blocked = []
+
+    def audit(name, edge):
+        inputs = closure_inputs(command, tree, edge, outputs)
+        failed = sorted(errors.intersection(inputs | {edge}))
+        # Soong invokes some host tools by path. Without their provider the input
+        # has neither a rule nor a file, and Ninja stops at the first one.
+        missing = sorted(p for p in inputs if p not in outputs and not (tree / p).exists())
+        if missing:
+            print(f"{name}: {len(missing)} input(s) without a rule or source file", file=sys.stderr)
+            for path in missing:
+                print(f"  {path}", file=sys.stderr)
+        if failed:
+            # Expand only the failing commands so the log identifies the missing
+            # modules. Check every root before failing: each plan costs a full
+            # Soong analysis, so one run should name all missing providers.
+            print(f"{name}: {len(failed)} Soong Error rule(s) in dependency closure", file=sys.stderr)
+            for output in failed:
+                subprocess.run([*command, "commands", "-s", output], cwd=tree, stdout=sys.stderr, check=True)
+        if failed or missing:
+            blocked.append(name)
+        return inputs
+
+    for apex, paths in apex_candidates.items():
+        if len(paths) != 1:
+            raise ValueError(f"{apex}: expected one signed APEX output, found {paths}")
+        audit(apex, paths[0])
+        result[apex] = paths[0]
     for app, paths in candidates.items():
         # APEX variations can be consolidated as apexNN. Follow the actual
-        # dependency path instead of selecting whichever APK happens to exist.
+        # dependency path of the signed APEX instead of selecting whichever APK exists.
         matches = []
         for path in paths:
-            check = subprocess.run([*command, "path", APPS[app][1], path], cwd=tree, text=True, capture_output=True)
+            check = subprocess.run([*command, "path", result[APPS[app][1]], path], cwd=tree, text=True,
+                                   capture_output=True)
             if check.returncode == 0 and check.stdout.splitlines()[-1:] == [path]:
                 matches.append(path)
             elif "does not depend on" not in check.stderr:
@@ -137,24 +227,9 @@ def select(ninja, graph, tree):
         if len(matches) != 1:
             raise ValueError(f"{app}: expected one unsigned dependency of its APEX, found {matches}")
         edge, = matches
-        inputs = set(subprocess.check_output([*command, "inputs", "-i", edge], cwd=tree, text=True).splitlines())
-        failed = sorted(errors.intersection(inputs | {edge}))
-        # Soong invokes some host tools by path. Without their provider the input
-        # has neither a rule nor a file, and Ninja stops at the first one.
-        missing = sorted(p for p in inputs if p not in outputs and not (tree / p).exists())
-        if missing:
-            print(f"{app}: {len(missing)} input(s) without a rule or source file", file=sys.stderr)
-            for path in missing:
-                print(f"  {path}", file=sys.stderr)
-        if failed:
-            # Expand only the failing commands so the log identifies the missing
-            # modules. Check every package before failing: each plan costs a
-            # full Soong analysis, so one run should name all missing providers.
-            print(f"{app}: {len(failed)} Soong Error rule(s) in dependency closure", file=sys.stderr)
-            for output in failed:
-                subprocess.run([*command, "commands", "-s", output], cwd=tree, stdout=sys.stderr, check=True)
-        if failed or missing:
-            blocked.append(app)
+        length = len(blocked)
+        inputs = audit(app, edge)
+        if len(blocked) > length:
             continue
         if app == "PermissionController" and not {f"{MODULE}/{JAR}", UI_AAR} <= inputs:
             raise ValueError("PermissionController: missing public Car SDK or upstream car-ui-lib AAR in graph")
@@ -182,8 +257,11 @@ def main():
         if f"{MODULE}/Android.bp" not in paths or any(p.startswith(f"{CAR}/") for p in paths):
             raise ValueError("unexpected Car modules discovered by the Soong finder")
         mapping = select("prebuilts/build-tools/linux-x86/bin/ninja", GRAPH, args.tree)
-        for app, path in mapping.items():
-            print(app, path, sep="\t")
+        # One line per root or member: lot (the APEX), name, edge. Roots come first.
+        for apex in APEXES:
+            print(apex, apex, mapping[apex], sep="\t")
+        for app, (_, apex) in APPS.items():
+            print(apex, app, mapping[app], sep="\t")
     elif args.cmd == "inventory":
         inventory(args.drive)
     else:

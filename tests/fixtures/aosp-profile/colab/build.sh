@@ -107,7 +107,8 @@ source build/envsetup.sh
 # the stubs of every mainline module. The local product differs only there.
 # r1 banchan hardcodes trunk_staging; select the AP3A flags used by the Mac fixture.
 lunch aether_m05_arm64-ap3a-userdebug
-export TARGET_BUILD_APPS='com.android.permission com.android.extservices_tplus com.android.adservices'
+# The r1 product's APEX roots: base_system.mk installs com.android.extservices (sminus).
+export TARGET_BUILD_APPS='com.android.permission com.android.extservices com.android.adservices'
 [[ $(get_build_var TARGET_ARCH) == arm64 && $TARGET_RELEASE == ap3a ]]
 [[ $(get_build_var TARGET_BUILD_USE_PREBUILT_SDKS) == true ]]
 [[ $(get_build_var TARGET_DEVICE) == module_arm64 ]]
@@ -125,19 +126,32 @@ for ((round = 1; ; round++)); do
 done
 echo "Soong analysis completed after $round round(s); pruned directories:"
 cat "$state/pruned.tsv" 2>/dev/null || true
-python3 "$here/inputs.py" edges "$tree" > "$state/edges.tsv"
-mapfile -t targets < <(cut -f2 "$state/edges.tsv")
+python3 "$here/inputs.py" edges "$tree" > "$state/edges.tsv.tmp"
+mv "$state/edges.tsv.tmp" "$state/edges.tsv"
+mapfile -t targets < <(cut -f3 "$state/edges.tsv")
 ninja=prebuilts/build-tools/linux-x86/bin/ninja
 "$ninja" -n -f out/combined-aether_m05_arm64.ninja "${targets[@]}" > "$state/ninja-plan.log"
 wc -l "$state/ninja-plan.log"
 cp "$state/ninja-plan.log" "$exports/plan-$(sha256sum "$state/resolved.xml" | cut -c1-16).log"
 [[ $mode == build ]] || exit 0
-while IFS=$'\t' read -r module edge; do
+# Lots 1 to 3: one APEX root each, in the order of edges.tsv. Building the signed
+# APEX builds its members; each lot then exports the root and its members. A lot
+# whose marker names the same manifest and edges is complete and is skipped on resume.
+manifest_sha=$(sha256sum "$state/resolved.xml" | cut -c1-64)
+mapfile -t lots < <(awk -F'\t' '$1 == $2 { print $1 }' "$state/edges.tsv")
+for apex in "${lots[@]}"; do
+    marker="$state/lot-$apex.done"
+    expected="$manifest_sha $(awk -F'\t' -v a="$apex" '$1 == a' "$state/edges.tsv" | sha256sum | cut -c1-64)"
+    if [[ -f $marker && $(cat "$marker") == "$expected" ]]; then
+        echo "lot $apex already exported"
+        continue
+    fi
+    edge=$(awk -F'\t' -v a="$apex" '$1 == a && $2 == a { print $3 }' "$state/edges.tsv")
     # Metalava lints @RequiresPermission against the published SDK, which lacks the
     # r1 @FlaggedApi permission fields. workspace.py appends metalava's own baseline
     # entries for exactly those and fails closed on any other failure or timeout.
     for ((attempt = 1; ; attempt++)); do
-        build_log="$state/build-$module-$(date -u +%Y%m%dT%H%M%SZ)-$attempt.log"
+        build_log="$state/build-$apex-$(date -u +%Y%m%dT%H%M%SZ)-$attempt.log"
         if timeout --signal=INT --kill-after=2m "$AETHER_WINDOW" build/soong/soong_ui.bash --make-mode \
                 -j"$AETHER_JOBS" "$edge" < /dev/null 2>&1 | tee "$build_log"; then
             break
@@ -145,5 +159,13 @@ while IFS=$'\t' read -r module edge; do
         (( attempt < 3 ))
         python3 "$here/workspace.py" baseline "$tree" "$state" "$build_log"
     done
-    python3 "$here/export.py" save "$tree" "$state" "$exports" "$module" "$edge"
-done < "$state/edges.tsv"
+    while IFS=$'\t' read -r owner module member; do
+        [[ $owner == "$apex" && $module != "$apex" ]] || continue
+        python3 "$here/export.py" save "$tree" "$state" "$exports" "$module" "$member"
+    done < "$state/edges.tsv"
+    python3 "$here/export.py" save-apex "$tree" "$state" "$exports" "$apex" "$edge"
+    echo "$expected" > "$marker.tmp"
+    mv "$marker.tmp" "$marker"
+done
+# Lot 4: index every export of this manifest after reading it back from Drive.
+python3 "$here/export.py" index "$exports" "$state/resolved.xml" $(cut -f2 "$state/edges.tsv")

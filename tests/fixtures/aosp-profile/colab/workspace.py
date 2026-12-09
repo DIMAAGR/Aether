@@ -2,7 +2,7 @@
 """Adapt the partial r1 checkout to the M05 Soong profile.
 
 The local product compiles system_current against prebuilts/sdk. Soong still parses
-every Android.bp it finds, so a consumer outside the four role packages can stop the
+every Android.bp it finds, so a consumer outside the APEX roots and their members can stop the
 whole analysis. Such a consumer directory receives the upstream Finder marker
 .find-ignore, recorded with the triggering error. The Ninja closure check in
 inputs.py remains the authority: a pruned provider surfaces as a reachable Error rule.
@@ -43,12 +43,15 @@ LINT_ERROR = re.compile(r'^\S+\.java:\d+: error: (Cannot find permission field f
 WROTE_BASELINE = re.compile(r"^metalava wrote updated baseline to (\S+)$")
 BASELINE_DEST = re.compile(r'^\s*"([^"\s]+-lint-baseline\.txt)"\)$')
 MARKER = b"Aether M05: Soong consumer outside the role package closure.\n"
-# Never pruned, nor any ancestor: the four packages and the frameworks/base root
-# with its flag declarations. Their other subdirectories remain eligible.
+# Never pruned, nor any ancestor: the three APEX roots, their member apps and the
+# frameworks/base root with its flag declarations. Their other subdirectories remain
+# eligible; a pruned provider still surfaces as an Error rule in the Ninja closure.
 REQUIRED = (
     "packages/modules/Permission/PermissionController",
     "packages/modules/Permission/SafetyCenter/Resources",
-    "packages/modules/ExtServices",
+    "packages/modules/ExtServices/apex",
+    "packages/modules/AdServices/apex",
+    "packages/modules/AdServices/adservices/apk",
     "packages/modules/AdServices/sdksandbox/SdkSandbox",
     "frameworks/base",
 )

@@ -11,8 +11,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-from export import inspect, revisions, save
-from inputs import APPS, CLOSURE, additions, select
+from export import index, inspect, inspect_apex, revisions, save, save_apex
+from inputs import APEXES, APPS, CLOSURE, additions, select
 from car_sdk import CAR, CAR_REV, JAR, MARKER, MODULE, UI_AAR, prepare
 import workspace
 
@@ -306,6 +306,57 @@ def check_closure(work):
     print("APEX closure reached apps, fragments, prebuilts, key, certificate and the r1 host tools")
 
 
+def check_apex_export(work, exports, expected):
+    """Lot export of one APEX: reference, image tree, apexer inputs and tool digests."""
+    apex = "com.android.permission"
+    edge = expected[apex]
+    variant = work / edge
+    variant = variant.parent
+    (variant / "image.apex/priv-app/PermissionController@X").mkdir(parents=True)
+    (variant / "image.apex/priv-app/PermissionController@X/PermissionController.apk").write_bytes(b"apk")
+    (variant / "image.apex/apex_manifest.pb").write_bytes(b"pb")
+    with zipfile.ZipFile(work / edge, "w") as archive:
+        for name in ("apex_payload.img", "apex_pubkey", "apex_manifest.pb", "AndroidManifest.xml"):
+            archive.writestr(name, name)
+    (variant / f"{apex}.apex.unsigned.copy_commands").write_text("mkdir -p x\n")
+    for name in ("file_contexts", "canned_fs_config", "apex_manifest.pb", "NOTICE.html.gz"):
+        (variant / name).write_bytes(name.encode())
+    tools = work / "out/host/linux-x86/bin"
+    tools.mkdir(parents=True)
+    import export as export_module
+    for tool in export_module.APEX_TOOLS[:-1]:
+        (tools / tool).write_bytes(tool.encode())
+    try:
+        save_apex(work, work, exports, apex, edge)
+    except FileNotFoundError:  # a missing host tool stops the export
+        pass
+    else:
+        raise AssertionError("exported without host tool provenance")
+    (tools / export_module.APEX_TOOLS[-1]).write_bytes(b"tool")
+    link = variant / "image.apex/link"
+    link.symlink_to("apex_manifest.pb")
+    with rejects("unexpected entry in APEX image"):
+        save_apex(work, work, exports, apex, edge)
+    link.unlink()
+    with rejects("edge differs"):
+        save_apex(work, work, exports, apex, expected["com.android.adservices"])
+    save_apex(work, work, exports, apex, edge)
+    save_apex(work, work, exports, apex, edge)  # an identical export is reused
+    directory, = exports.glob(f"*/{apex}/*")
+    record = inspect_apex(directory)
+    assert record["kind"] == "apex" and set(record["tools"]) == set(export_module.APEX_TOOLS)
+    with zipfile.ZipFile(directory / "image.zip") as archive:
+        assert archive.namelist() == ["priv-app/", "apex_manifest.pb", "priv-app/PermissionController@X/",
+                                      "priv-app/PermissionController@X/PermissionController.apk"]
+    with rejects("exports differ from the selected lots"):
+        index(exports, work / "resolved.xml", [apex, "PermissionController", "SafetyCenterResources"])
+    index(exports, work / "resolved.xml", [apex, "PermissionController"])
+    (directory / "canned_fs_config").write_bytes(b"changed")
+    with rejects("unexpected digest"):
+        inspect_apex(directory)
+    print("APEX lot export, image tree, host tool provenance, reuse and lot index verified")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("old", type=Path)
@@ -342,7 +393,8 @@ def main():
         else:
             raise AssertionError("accepted drift")
         graph = ["rule make", "  command = touch $out", "rule g.android.Error", "  command = echo missing && false",
-                 "build unrelated: g.android.Error", f"build car_header: make {MODULE}/{JAR} {UI_AAR}"]
+                 "build unrelated: g.android.Error", f"build car_header: make {MODULE}/{JAR} {UI_AAR}",
+                 "build sepolicy_tests.timestamp: make src"]
         apexes = {}
         expected = {}
         for app, (repo, apex) in APPS.items():
@@ -356,7 +408,11 @@ def main():
             apexes.setdefault(apex, []).append(good)
             expected[app] = good
         for apex, paths in apexes.items():
-            graph.append(f"build {apex}: phony " + " ".join(paths))
+            # The signed APEX builds its members and runs apex_sepolicy_tests as a validation.
+            signed = f"out/soong/.intermediates/{APEXES[apex]}/{apex}/android_common_{apex}/{apex}.apex"
+            graph.append(f"build {signed}: make " + " ".join(paths) + " |@ sepolicy_tests.timestamp")
+            graph.append(f"build {apex}: phony {signed}")
+            expected[apex] = signed
         graph_file = work / "build.ninja"
         contents = "\n".join(graph) + "\n"
         # Source inputs exist in a checkout; only the absent provider below is missing.
@@ -373,18 +429,33 @@ def main():
         assert "build src:" not in contents
         graph_file.write_text(contents.replace("build car_header: make", "build car_header: g.android.Error")
                               + "build src: g.android.Error\n")
-        with rejects("PermissionController, ExtServices-tplus, SdkSandbox, SafetyCenterResources: Soong Error rule"):
+        roots = ", ".join(APEXES)
+        with rejects(f"{roots}, PermissionController, SafetyCenterResources, ExtServices-sminus, AdServicesApk, "
+                     "SdkSandbox: Soong Error rule"):
             select(ninja, "build.ninja", work)
         # A host tool invoked by path without its provider has neither rule nor file.
         tool = "out/host/linux-x86/bin/manifest-merger"
         graph_file.write_text(contents.replace("build car_header: make", f"build car_header: make {tool}")
                               .replace(": make src", f": make src | {tool}"))
-        with rejects("PermissionController, ExtServices-tplus, SdkSandbox, SafetyCenterResources: Soong Error rule or missing input"):
+        with rejects(f"{roots}, PermissionController, SafetyCenterResources, ExtServices-sminus, AdServicesApk, "
+                     "SdkSandbox: Soong Error rule or missing input"):
+            select(ninja, "build.ninja", work)
+        # A validation that only the signed APEX runs is part of its closure.
+        tool = "out/host/linux-x86/bin/apex_sepolicy_tests"
+        graph_file.write_text(contents.replace("build sepolicy_tests.timestamp: make src",
+                                               f"build sepolicy_tests.timestamp: make src {tool}"))
+        with rejects(f"{roots}: Soong Error rule or missing input"):
+            select(ninja, "build.ninja", work)
+        duplicate = expected["com.android.adservices"].replace("android_common_com", "android_common_other_com")
+        graph_file.write_text(contents + f"build {duplicate}: make src\n")
+        with rejects("com.android.adservices: expected one signed APEX output"):
             select(ninja, "build.ninja", work)
         graph_file.write_text(contents + f"build {parent}/android_common_apex30/Other-unsigned.apk: make src\n")
         assert select(ninja, "build.ninja", work) == expected
-        print("4 APEX dependency paths selected; 4 unrelated candidates excluded")
-        (work / "edges.tsv").write_text("".join(f"{k}\t{p}\n" for k, p in expected.items()))
+        print(f"{len(APEXES)} APEX roots with validations and {len(APPS)} member paths selected; "
+              f"{len(APPS)} unrelated candidates excluded")
+        (work / "edges.tsv").write_text("".join(f"{a}\t{a}\t{expected[a]}\n" for a in APEXES)
+                                        + "".join(f"{x}\t{k}\t{expected[k]}\n" for k, (_, x) in APPS.items()))
         app = "PermissionController"
         apk = work / expected[app]
         apk.parent.mkdir(parents=True)
@@ -412,6 +483,8 @@ def main():
             print("transport damage rejected")
         else:
             raise AssertionError("accepted damage")
+        (directory / "candidate.apk").write_bytes(apk.read_bytes())
+        check_apex_export(work, exports, expected)
         subprocess.run(["bash", "-n", Path(__file__).with_name("build.sh")], check=True)
 
 
