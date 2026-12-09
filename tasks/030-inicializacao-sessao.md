@@ -418,3 +418,22 @@ No `apexer` r1, a criação da imagem do payload é separada da assinatura AVB. 
 **Coerência com as javalib Google.** A sessão roda o ART com `-Xint` e sem imagem de boot, então nenhum checksum de imagem amarra as javalib. O boot classpath fixado da sessão usa hoje as javalib Google de `com.android.permission` e de `com.android.adservices`, e o classpath do SystemServer usa `service-permission.jar` Google. Um APEX ativo construído do r1 projeta em `/apex/<módulo>/javalib` as próprias javalib. Manter as Google nesse caminho misturaria duas proveniências no mesmo módulo. É uma hipótese, a verificar, que javalib r1 e Google 352090000 expõem a mesma superfície ao framework Google, como prevê o modelo Mainline. A verificação compara classes e assinaturas dos DEX e executa o boot com as javalib do APEX r1.
 
 [Fontes inspecionadas](evidencias/030-binder-system-server.tsv)
+
+#### Fechamento de dependências antes do piloto APEX
+
+A pedido do usuário, a [auditoria do fechamento de dependências](../docs/research/fechamento-dependencias-m05-m06.md) foi feita antes de qualquer nova compilação no Colab. São medições sobre a imagem fixada e leituras do fonte r1, sem execução Android.
+
+Leituras do fonte:
+- O `base_system.mk` r1 instala `com.android.extservices`, a variante com `ExtServices-sminus`, `android.ext.adservices` e TFLite.
+- A referência Google tem a mesma composição.
+- A escolha anterior de `ExtServices-tplus` diverge do produto.
+
+Medições:
+- O fechamento Soong do APEX de permissões não tem fornecedor ausente nos 316 projetos do checkout. Os de extservices e adservices exigem os mesmos sete projetos.
+- Todo membro das APIs r1 dos módulos existe nas javalib Google 352090000.
+- As 54 referências da plataforma ao módulo Permission ficam na API r1.
+- Das 23 referências ao AdServices, as 6 fora da API vêm do `android.ext.adservices.jar` Google.
+- Os 28 flags aconfig dos dois APEX são READ_ONLY e iguais à release r1.
+- Das 7.825 constantes internas do `framework.jar` Google, 7.805 coincidem com o `framework-res` r1. As 16 restantes também diferem no controle Google × Google.
+
+A ordem de entrega fica condicionada às decisões abertas no documento, a começar pela variante do ExtServices e pela montagem do payload no Mac. [Ferramenta](../tests/fixtures/aosp-profile/audit/run.sh) · [Evidências](evidencias/030-binder-system-server.tsv)
