@@ -390,3 +390,31 @@ O construtor não consulta SafetyCenterResources. Em `SafetyCenterService.onStar
 O InitAppsHelper varre `app` e `priv-app` de cada APEX ativo informado pelo ApexManager. Isso só acontece quando o caminho pré-instalado do APEX fica numa partição de sistema. Os pacotes de `priv-app` recebem SCAN_AS_PRIVILEGED. As consultas 4, 7 e 9 dependem, portanto, de que a sessão exponha com.android.permission, com.android.extservices e com.android.adservices como APEX ativos pré-instalados. Hoje a projeção cobre somente o ART 0004.
 
 Durante o boot, o PermissionManagerServiceImpl registra cada permissão privilegiada fora da allowlist. Com `ro.control_privapp_permissions=enforce`, `onSystemReady` lança IllegalStateException. O valor dessa propriedade na área projetada para a sessão ainda não foi conferido. É uma hipótese que o instalador, os pacotes de papel e a projeção dos três APEX bastem para concluir o construtor. A próxima execução vai testar isso. [PackageManagerService](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/pm/PackageManagerService.java) · [InitAppsHelper](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/pm/InitAppsHelper.java) · [PermissionManagerServiceImpl](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/pm/permission/PermissionManagerServiceImpl.java) · [SafetyCenterService](https://android.googlesource.com/platform/packages/modules/Permission/+/android-15.0.0_r1/service/java/com/android/safetycenter/SafetyCenterService.java) · [Evidências](evidencias/030-binder-system-server.tsv)
+
+#### Contêineres APEX dos pacotes de papel
+
+**Decisão do usuário, 9 dez. 2026.** Os quatro pacotes de papel entram na sessão em contêineres APEX reais. Valem Upstream First, Host Native First e a autoridade da ADR 025, com os contratos de assinatura, AVB, classpath, privilégios, allowlists e identidade dos módulos. Publicar em `/system/priv-app` só é aceitável como diagnóstico isolado. Não serve como implementação nem como evidência de compatibilidade do PackageManager.
+
+Esta investigação é uma leitura do fonte r1, sem execução.
+- `InstallPackageHelper.scanApexPackages` passa o `modulePath` de cada `ApexInfo` ao PackageParser. Uma falha de análise lança IllegalStateException e aborta o boot.
+- O `InitAppsHelper` só varre `app` e `priv-app` de um APEX ativo depois desse scan.
+
+O contêiner precisa, portanto, ser um APK válido e assinado, com manifesto, `apex_manifest.pb`, chave pública e payload. Na referência, os três APEX são versões Google 352090000, pré-instaladas como `.capex`. O APEX do ART 0004 construído no Colab tem a mesma versão. [InstallPackageHelper](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/pm/InstallPackageHelper.java) · [ApexManager](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/pm/ApexManager.java)
+
+| APEX r1 | Apps | Bootclasspath | Systemserverclasspath | Outros |
+| --- | --- | --- | --- | --- |
+| com.android.extservices (variante tplus) | ExtServices-tplus | nenhum | nenhum | `current_sdkinfo` |
+| com.android.permission | PermissionController, SafetyCenterResources | framework-permission, framework-permission-s | service-permission | `current_sdkinfo`, compat config |
+| com.android.adservices | AdServicesApk, SdkSandbox | framework-adservices, framework-sdksandbox | service-adservices, service-sdksandbox | JNI de TFLite e HPKE, `current_sdkinfo` |
+
+Consequências para a reutilização:
+- Só o APEX de extservices pode ser empacotado apenas com o APK já compilado.
+- O de permissões precisa das três javalib do módulo.
+- O de adservices precisa ainda de AdServicesApk e de duas bibliotecas JNI. Não compilamos nenhum dos dois.
+- Empacotar só os APKs produziria um conteúdo diferente do upstream.
+
+No `apexer` r1, a criação da imagem do payload é separada da assinatura AVB. A opção `--unsigned_payload_only` gera a imagem sem chave. A assinatura é o `avbtool add_hashtree_footer`, em Python, e pode rodar no Mac com a chave da autoridade local. O payload ext4 exige `mke2fs`, `sefcontext_compile`, `e2fsdroid` e `resize2fs`. O e2fsprogs do Homebrew no Mac fornece `mke2fs`, `resize2fs` e `debugfs`, mas não `e2fsdroid` nem `sefcontext_compile`. O `out/` restaurado no Colab é o mesmo que produziu o APEX do ART com essas ferramentas. Ainda não conferi se elas estão no grafo atual. [apexer.py](https://android.googlesource.com/platform/system/apex/+/refs/tags/android-15.0.0_r1/apexer/apexer.py)
+
+**Coerência com as javalib Google.** A sessão roda o ART com `-Xint` e sem imagem de boot, então nenhum checksum de imagem amarra as javalib. O boot classpath fixado da sessão usa hoje as javalib Google de `com.android.permission` e de `com.android.adservices`, e o classpath do SystemServer usa `service-permission.jar` Google. Um APEX ativo construído do r1 projeta em `/apex/<módulo>/javalib` as próprias javalib. Manter as Google nesse caminho misturaria duas proveniências no mesmo módulo. É uma hipótese, a verificar, que javalib r1 e Google 352090000 expõem a mesma superfície ao framework Google, como prevê o modelo Mainline. A verificação compara classes e assinaturas dos DEX e executa o boot com as javalib do APEX r1.
+
+[Fontes inspecionadas](evidencias/030-binder-system-server.tsv)
