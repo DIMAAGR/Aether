@@ -28,6 +28,21 @@ packages/modules/Permission packages/modules/AdServices packages/modules/ExtServ
 packages/modules/StatsD packages/modules/SdkExtensions prebuilts/module_sdk/Permission
 prebuilts/module_sdk/AdServices prebuilts/module_sdk/SdkExtensions external/libtextclassifier
 external/tensorflow external/flatbuffers external/icing""".split()
+# Providers outside the 250-project selection in the static closure of the four
+# packages over every r1 Android.bp (closure.py). The Colab plans of 8 and 9
+# December 2026 confirmed eight of them: perfetto, gflags, libhwbinder, FP16,
+# eigen, gemmlowp, ruy and kotlinpoet.
+CLOSURE = """external/FP16 external/bzip2 external/cronet external/downloader external/eigen
+external/fft2d external/gemmlowp external/gflags external/kotlinpoet external/kotlinx.atomicfu
+external/kotlinx.coroutines external/kotlinx.serialization external/libphonenumber external/libpng
+external/libutf external/lottie external/lua external/marisa-trie external/mime-support
+external/perfetto external/rappor external/ruy external/tagsoup external/tflite-support
+frameworks/av frameworks/hardware/interfaces frameworks/native hardware/interfaces
+packages/modules/Bluetooth packages/modules/Media packages/modules/Virtualization
+packages/modules/Wifi prebuilts/module_sdk/ConfigInfrastructure system/connectivity/wificond
+system/hardware/interfaces system/incremental_delivery system/libhidl system/libhwbinder
+system/security system/tools/hidl system/update_engine system/vold""".split()
+EXTRA = EXTRA + CLOSURE
 APPS = {
     "PermissionController": ("packages/modules/Permission", "com.android.permission"),
     "ExtServices-tplus": ("packages/modules/ExtServices", "com.android.extservices_tplus"),
@@ -105,6 +120,7 @@ def select(ninja, graph, tree):
         if listing.wait():
             raise RuntimeError("Ninja could not list build targets")
     result = {}
+    blocked = []
     for app, paths in candidates.items():
         # APEX variations can be consolidated as apexNN. Follow the actual
         # dependency path instead of selecting whichever APK happens to exist.
@@ -121,13 +137,19 @@ def select(ninja, graph, tree):
         inputs = set(subprocess.check_output([*command, "inputs", "-i", edge], cwd=tree, text=True).splitlines())
         failed = sorted(errors.intersection(inputs | {edge}))
         if failed:
-            # Expand only the failing commands so the log identifies the missing modules.
+            # Expand only the failing commands so the log identifies the missing
+            # modules. Check every package before failing: each plan costs a
+            # full Soong analysis, so one run should name all missing providers.
+            print(f"{app}: {len(failed)} Soong Error rule(s) in dependency closure", file=sys.stderr)
             for output in failed:
                 subprocess.run([*command, "commands", "-s", output], cwd=tree, stdout=sys.stderr, check=True)
-            raise ValueError(f"{app}: Soong Error rule in dependency closure")
+            blocked.append(app)
+            continue
         if app == "PermissionController" and not {f"{MODULE}/{JAR}", UI_AAR} <= inputs:
             raise ValueError("PermissionController: missing public Car SDK or upstream car-ui-lib AAR in graph")
         result[app] = edge
+    if blocked:
+        raise ValueError(f"{', '.join(blocked)}: Soong Error rule in dependency closure")
     return result
 
 

@@ -41,8 +41,39 @@ A poda não decide sozinha o que pode ficar de fora. A seleção em [inputs.py](
 
 **Alternativas e revisão.** Continuar sincronizando fornecedores não tinha limite visível: cada projeto acrescentou consumidores novos. Um checkout completo de 1.425 projetos dispensaria a poda, mas exige mais espaço do que os 124 GiB livres no SSD da sessão. Os APKs passam a ser compilados contra a API de sistema publicada em `prebuilts/sdk`, e não contra stubs gerados no mesmo build. Revise esta escolha se o SHA-256 registrado não corresponder ao SDK 35 da referência ou se a admissão de um APK revelar referência a API ausente nesse SDK.
 
-No Mac, [check_recipe.py](check_recipe.py) exercitou a poda com as linhas dos logs do Colab, as recusas, a verificação de limpeza, a publicação do produto, a variante com hash e a proveniência exportada. O plano com o produto local ainda precisa rodar no SSD do Colab. A quantidade de podas, o conteúdo do `prebuilts/sdk/current` do r1 e o fechamento dos quatro APKs serão conhecidos nessa execução.
+No Mac, [check_recipe.py](check_recipe.py) exercitou a poda com as linhas dos logs do Colab, as recusas, a verificação de limpeza, a publicação do produto, a variante com hash e a proveniência exportada.
+
+### Primeiros planos com o produto local
+
+Em 8 de dezembro, no runtime com 301 projetos, a análise do Soong terminou com uma única poda, `packages/modules/Virtualization/microdroid`. O SHA-256 de `prebuilts/sdk/current/system/android.jar` foi `ec648d55442d0a4b465c129ce124200a6ca7ce25351beacb96047739114058e4`. O fechamento Ninja do PermissionController tinha três regras de erro. Os caminhos do Ninja mostraram a mesma origem para as três. O R8 do aplicativo recebe como `-libraryjars` os cabeçalhos de `framework-minus-apex`. Esses cabeçalhos exigem `perfetto_trace_javastream_protos`, o gerador do catálogo expresslog com `libgflags` e o `hidl-gen` com `libhwbinder_headers`. O Soong r1 acrescenta ao R8 os cabeçalhos de todas as `libs` transitivas das bibliotecas estáticas. [dex.go](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/java/dex.go#308)
+
+Com `external/perfetto`, `external/gflags` e `system/libhwbinder`, o fechamento do PermissionController ficou sem regras de erro. O do ExtServices-tplus apresentou duas. `libtflite_static` precisa de FP16, eigen, gemmlowp e ruy, e `androidx.room_room-compiler` precisa de `kotlinpoet-javapoet`. A verificação parava no primeiro APK bloqueado. Agora ela lista as regras de erro dos quatro antes de falhar.
+
+## Fechamento estático dos fornecedores
+
+Cada plano revelava um fornecedor por análise. [closure.py](closure.py) lê os `Android.bp` dos 1.425 projetos do manifesto r1 e calcula de uma vez o fechamento dos quatro pacotes. `fetch` baixa por clone parcial somente a árvore e os arquivos `.bp` de cada projeto. Os 1.425 projetos ocuparam 65 MB. `closure` segue as propriedades de dependência, as referências `:modulo`, os caminhos absolutos de `include_dirs`, as variáveis herdadas e todos os ramos de `select()`, `soong_config` e arquitetura, exceto os de hosts diferentes de Linux glibc. Ele acrescenta as dependências implícitas do Soong: `framework` para `sdk_version` vazio, protobuf, aidl, aconfig, hidl-gen, launcher Python e runtime C++.
+
+Algumas regras do Soong impedem que o fechamento inclua a implementação da plataforma inteira:
+
+- Uma biblioteca nativa com `sdk_version` usa o stub do NDK.
+- Uma variante de APEX usa os `stubs` das bibliotecas da plataforma.
+- Um cliente compilado contra um SDK usa os stubs gerados de uma `java_sdk_library`, a partir das fontes e do classpath dela.
+- Um cliente de `aidl_interface` usa apenas o backend pedido.
+- Um prebuilt substitui o módulo de fonte ausente do checkout.
+- O SDK Car público da receita substitui `packages/services/Car`.
+
+O fechamento alcançou 905 módulos em 143 projetos. Em relação aos 250 projetos da seleção inicial, faltavam 42. Os oito fornecedores encontrados nos planos estão entre eles, com as mesmas cadeias de módulos que os caminhos do Ninja mostraram. O fechamento Ninja limpo do PermissionController na cópia de 301 projetos é compatível com os demais fornecedores que a leitura estática atribui a ele. A cópia não tem inventário local, então essa presença é uma inferência. A lista entrou em `CLOSURE`, em [inputs.py](inputs.py), e `sync` a acrescenta às adições.
+
+A leitura estática não executa as regras escritas em Go. Catorze referências ficaram sem módulo correspondente. São nomes criados pelo próprio Soong, como `sdk_module-lib_current_*`, e referências de visibilidade. A verificação do fechamento Ninja continua sendo a autoridade. Uma regra de erro restante aparece no plano seguinte junto com as dos outros APKs. O caso sintético de `check_recipe.py` verifica a exclusão da implementação da biblioteca de SDK, da plataforma atrás do stub do NDK, do ramo Windows e dos testes.
+
+```sh
+python3 closure.py fetch aosp-manifest.xml bp
+mkdir -p bp/aether_m05_car_sdk && cp car_sdk.bp bp/aether_m05_car_sdk/Android.bp
+python3 closure.py closure bp aosp-manifest.xml --have presentes.txt \
+    --root PermissionController --root SafetyCenterResources --root ExtServices-tplus --root SdkSandbox \
+    --prune packages/modules/Virtualization/microdroid --prune packages/services/Car --json fechamento.json
+```
 
 ### Retomada no Colab
 
-O [notebook](m05_packages.ipynb) reutiliza o runtime de 8 de dezembro, se ele ainda existir. Em um runtime novo, recupera a cópia integral de 301 projetos com o script salvo pela sessão, que confere as 40 partes antes de extrair. O checkout salvo da receita contém o patch local do seletor. A célula de carregamento o descarta, recusa qualquer outra alteração e fixa a revisão nova. `stage('plan')` executa as rodadas de análise e grava o plano Ninja em `MyDrive/Aether/m05-r1/plan-<hash>.log`. `stage('build')` usa os mesmos intermediários.
+Abra o [notebook](m05_packages.ipynb) e use **Executar tudo**. No modo `backup`, ele reutiliza o runtime existente ou recupera a cópia integral de 301 projetos com o script salvo no Drive, que confere as 40 partes antes de extrair. O checkout salvo da receita contém o patch local do seletor e bytecode do Python. A célula de carregamento descarta somente esses arquivos, recusa qualquer outra alteração e fixa a revisão. Em seguida, `sync` acrescenta os fornecedores, `plan` executa as rodadas de análise e a verificação do fechamento, e `build` compila e exporta os candidatos. As etapas gravam seus logs em `MyDrive/Aether/m05-r1/<etapa>-<data>.log`. O modo `checkpoint` parte dos 235 projetos da APEX 0004 e sincroniza 57 projetos.

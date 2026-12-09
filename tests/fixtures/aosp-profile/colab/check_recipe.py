@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise selection against a saved r1 export and the original Android Ninja."""
 import argparse
+import closure
 import json
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,7 +11,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from export import inspect, revisions, save
-from inputs import APPS, additions, select
+from inputs import APPS, CLOSURE, additions, select
 from car_sdk import CAR, CAR_REV, JAR, MARKER, MODULE, UI_AAR, prepare
 import workspace
 
@@ -133,6 +134,51 @@ def check_workspace(work):
     print("consumer pruning, protected directories, checkout status and local product verified")
 
 
+def check_closure(work):
+    """Exercise the static closure on a synthetic tree with one project per rule."""
+    files = {
+        "app/Android.bp": 'android_app { name: "App", sdk_version: "system_current", static_libs: ["Lib"], '
+                          'jni_libs: ["libjni"] }',
+        "lib/Android.bp": 'lib_defaults = ["Dep"]\n'
+                          'java_defaults { name: "lib-defaults", static_libs: lib_defaults }\n'
+                          'java_library { name: "Lib", defaults: ["lib-defaults"], sdk_version: "system_current", '
+                          'libs: ["Sdk"], srcs: [":gen", "a.java"], static_libs: select(soong_config_variable("a", "b"), '
+                          '{ "x": ["Sel"], default: [] }) }\n'
+                          'genrule { name: "gen", tools: ["tool"], cmd: "$(location tool) > $(out)", out: ["a.java"] }',
+        "lib/sub/Android.bp": 'java_library { name: "Dep", srcs: ["Dep.aidl"], libs: lib_defaults_unknown }',
+        "sdk/Android.bp": 'java_sdk_library { name: "Sdk", srcs: [":sdk-src"], static_libs: ["Impl"] }\n'
+                          'filegroup { name: "sdk-src", srcs: ["S.java"] }',
+        "impl/Android.bp": 'java_library { name: "Impl" }',
+        "sel/Android.bp": 'java_library { name: "Sel", sdk_version: "current" }',
+        "tool/Android.bp": 'cc_binary_host { name: "tool", include_dirs: ["hdr/include"], '
+                           'target: { windows: { static_libs: ["libwin"] } } }',
+        "hdr/include/x.h": "",
+        "win/Android.bp": 'cc_library { name: "libwin" }',
+        "jni/Android.bp": 'cc_library_shared { name: "libjni", sdk_version: "current", shared_libs: ["libandroid"] }',
+        "ndk/Android.bp": 'ndk_library { name: "libandroid", symbol_file: "a.map.txt" }\n'
+                          'cc_library_shared { name: "libandroid", shared_libs: ["libplatform"] }',
+        "platform/Android.bp": 'cc_library_shared { name: "libplatform" }',
+        "aidltool/Android.bp": 'cc_binary_host { name: "aidl" }',
+        "metalava/Android.bp": 'java_binary_host { name: "metalava" }',
+        "tests/Android.bp": 'android_test { name: "AppTests", static_libs: ["Lib"] }',
+    }
+    tree = work / "closure"
+    for path, text in files.items():
+        (tree / path).parent.mkdir(parents=True, exist_ok=True)
+        (tree / path).write_text(text + "\n")
+    projects = ["app", "lib", "sdk", "impl", "sel", "tool", "hdr", "win", "jni", "ndk", "platform",
+                "aidltool", "metalava", "tests"]
+    report = closure.analyze(tree, projects, ["App"], have=["app"])
+    assert not report["parse_errors"], report["parse_errors"]
+    found = set(report["projects"])
+    # Implementation of an SDK library, the platform behind an NDK stub, a
+    # Windows-only branch and tests stay out; the rest is reached.
+    assert found == {"app", "lib", "sdk", "sel", "tool", "hdr", "jni", "ndk", "aidltool", "metalava"}, found
+    assert report["projects"]["hdr"]["chain"] == ["App", "Lib", "gen", "tool", "<include_dirs hdr/include>"]
+    assert not report["projects"]["lib"]["have"] and report["projects"]["app"]["have"]
+    print(f"static closure reached {len(found)} projects; SDK implementation, NDK platform, Windows and tests excluded")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("old", type=Path)
@@ -146,7 +192,7 @@ def main():
         work = Path(tmp)
         extra = work / "additions.xml"
         names = additions(args.old, ET.parse(args.r1).getroot(), extra, [])
-        assert len(names) == 15 and CAR not in names
+        assert len(names) == 15 + len(CLOSURE) and CAR not in names and set(CLOSURE) <= set(names)
         current = ET.parse(args.old)
         # Synthetic resolved revisions only for exercising the comparison.
         for project in ET.parse(extra).getroot():
@@ -157,6 +203,7 @@ def main():
         revisions(args.old, resolved, extra)
         check_car(work, resolved, args.car_sdk_jar)
         check_workspace(work)
+        check_closure(work)
         original = current.getroot().find("project")
         original.set("revision", "0" * 40)
         current.write(work / "drift.xml")
@@ -188,7 +235,13 @@ def main():
         with rejects("missing public Car SDK"):
             select(ninja, "build.ninja", work)
         graph_file.write_text(contents.replace("build car_header: make", "build car_header: g.android.Error"))
-        with rejects("Soong Error rule"):
+        with rejects("PermissionController: Soong Error rule"):
+            select(ninja, "build.ninja", work)
+        # One plan must name every blocked package, not only the first.
+        assert "build src:" not in contents
+        graph_file.write_text(contents.replace("build car_header: make", "build car_header: g.android.Error")
+                              + "build src: g.android.Error\n")
+        with rejects("PermissionController, ExtServices-tplus, SdkSandbox, SafetyCenterResources: Soong Error rule"):
             select(ninja, "build.ninja", work)
         graph_file.write_text(contents + f"build {parent}/android_common_apex30/Other-unsigned.apk: make src\n")
         assert select(ninja, "build.ninja", work) == expected
