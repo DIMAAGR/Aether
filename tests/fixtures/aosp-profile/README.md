@@ -72,3 +72,22 @@ Sem o toolchain Android, essa verificação cobre:
 - as recusas de papel ausente, duplicado, desconhecido, não aprovado, de outro manifesto, de outro APEX e de produto antigo;
 - os caminhos de instalação e a separação entre as duas autoridades;
 - as recusas de JNI fora de arm64-v8a, comprimido, desalinhado, com PT_LOAD de 4 KiB ou de outra arquitetura.
+
+### Perfil definitivo com ExtServices-sminus
+
+Em 9 de dezembro de 2026, o mantenedor aprovou a composição do produto r1: `base_system.mk` instala `com.android.extservices`, com ExtServices-sminus, `android.ext.adservices` e TFLite, e a referência Google tem a mesma composição. O perfil definitivo passou a ter cinco papéis:
+- PermissionController e SafetyCenterResources em `com.android.permission`;
+- ExtServices-sminus em `com.android.extservices`, com a allowlist `android.ext_sminus.services.xml`;
+- AdServicesApk e SdkSandbox em `com.android.adservices`. AdServicesApk é privilegiado, usa a allowlist `com.android.adservices.api.xml` e o certificado próprio `com.android.adservices.api`, que fica na autoridade de apps.
+
+O ExtServices-tplus revisado (`74231c99…`) e o perfil `16d41c0c…` ficam como artefatos experimentais, fora do perfil definitivo (`EXPERIMENTAL` em [roles.py](roles.py)). ExtServices-sminus e AdServicesApk ainda não têm bytes revisados. Por isso, o assinador recusa o perfil definitivo até a revisão da exportação da [receita APEX](colab/README.md#receita-apex-em-lotes). A autoridade de apps existente também não tem o alias `com.android.adservices.api`. Acrescentá-lo, sem rotacionar os demais, é parte dessa revisão.
+
+## Ferramentas do payload APEX no Mac
+
+[apex-tools/run.sh](apex-tools/run.sh) compila no Mac o `mke2fs`, o `e2fsdroid`, o `resize2fs` e o `sefcontext_compile` das fontes r1, nas revisões de um `resolved.xml`. Depois refaz o sistema de arquivos do payload de um APEX montado em Linux pelo `apexer` r1 e compara os dois:
+
+```sh
+tests/fixtures/aosp-profile/apex-tools/run.sh RESOLVED_XML APEX NOME_DO_FILE_CONTEXTS WORK
+```
+
+Com o APEX ART `d07ebc31…`, a imagem saiu idêntica byte a byte. O resultado está na [auditoria](../../../docs/research/fechamento-dependencias-m05-m06.md#ferramentas-do-payload-compiladas-no-mac).

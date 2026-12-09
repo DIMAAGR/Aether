@@ -25,7 +25,7 @@ def rejects(message):
 
 def record(module, apk="a" * 64, manifest="m" * 64, apex=None, product=True):
     spec = C["ROLE_PACKAGES"][module]
-    r = dict(module=module, apex=apex or (spec["apex"] + ("_tplus" if module == "ExtServices-tplus" else "")),
+    r = dict(module=module, apex=apex or spec["apex"],
              sha256={"candidate.apk": apk, "resolved.xml": manifest, "additions.xml": "x" * 64})
     if product:
         r["soong_product"] = "aether_m05_arm64"
@@ -39,11 +39,18 @@ def check_plan():
     with rejects("unapproved candidate: PermissionController"):
         C["plan"](full)  # synthetic bytes are never among the reviewed exports
     with rejects("incomplete role set"):
-        C["plan"](full[:3], approved)
+        C["plan"](full[:-1], approved)
     with rejects("duplicate candidate"):
         C["plan"](full + full[:1], approved)
     with rejects("unknown role package"):
-        C["plan"]([dict(full[0], module="AdServicesApk")] + full[1:], approved)
+        C["plan"]([dict(full[0], module="ExtServices-tplus")] + full[1:], approved)
+    # The experimental tplus export is not a member of the definitive profile.
+    sminus = next(i for i, r in enumerate(full) if r["module"] == "ExtServices-sminus")
+    with rejects("unexpected APEX"):
+        C["plan"](full[:sminus] + [record("ExtServices-sminus", approved["ExtServices-sminus"],
+                                          apex="com.android.extservices_tplus")] + full[sminus + 1:], approved)
+    with rejects("unapproved candidate: ExtServices-sminus"):
+        C["plan"](full, dict(approved, **{"ExtServices-sminus": C["EXPERIMENTAL"]["ExtServices-tplus"]["sha256"]}))
     with rejects("different source manifests"):
         C["plan"]([record(full[0]["module"], approved[full[0]["module"]], "n" * 64)] + full[1:], approved)
     with rejects("predates the prebuilt-SDK product"):
@@ -58,22 +65,28 @@ def check_layout():
     expected = {
         "PermissionController": "apex/com.android.permission/priv-app/PermissionController@AP3A.240905.015.A2/PermissionController.apk",
         "SafetyCenterResources": "apex/com.android.permission/priv-app/SafetyCenterResources@AP3A.240905.015.A2/SafetyCenterResources.apk",
-        "ExtServices-tplus": "apex/com.android.extservices/priv-app/ExtServices-tplus@AP3A.240905.015.A2/ExtServices-tplus.apk",
+        "ExtServices-sminus": "apex/com.android.extservices/priv-app/ExtServices-sminus@AP3A.240905.015.A2/ExtServices-sminus.apk",
+        "AdServicesApk": "apex/com.android.adservices/priv-app/AdServicesApk@AP3A.240905.015.A2/AdServicesApk.apk",
         "SdkSandbox": "apex/com.android.adservices/app/SdkSandbox@AP3A.240905.015.A2/SdkSandbox.apk",
     }
     assert {m: str(C["destination"](m)) for m in C["ROLE_PACKAGES"]} == expected
     assert str(C["allowlist_destination"]("PermissionController")) == \
         "apex/com.android.permission/etc/permissions/com.android.permissioncontroller.xml"
-    assert str(C["allowlist_destination"]("ExtServices-tplus")) == \
-        "apex/com.android.extservices/etc/permissions/android.ext_tplus.services.xml"
+    assert str(C["allowlist_destination"]("ExtServices-sminus")) == \
+        "apex/com.android.extservices/etc/permissions/android.ext_sminus.services.xml"
+    assert str(C["allowlist_destination"]("AdServicesApk")) == \
+        "apex/com.android.adservices/etc/permissions/com.android.adservices.api.xml"
+    # Reviewed bytes exist only for the members the earlier APK recipe produced.
+    assert set(C["APPROVED"]) == set(C["ROLE_PACKAGES"]) - {"ExtServices-sminus", "AdServicesApk"}
+    assert not set(C["EXPERIMENTAL"]) & set(C["ROLE_PACKAGES"])
     assert C["allowlist_destination"]("SdkSandbox") is None
     # Upstream MAC signers and app-only roles stay disjoint, and every role has a key.
     roles = {s["role"] for s in C["ROLE_PACKAGES"].values()}
     assert not set(C["APP_ROLES"]) & set(BUILD["ROLES"])
     assert roles <= set(C["APP_ROLES"]) | set(BUILD["ROLES"])
     assert set(C["NOTICES"]) == {s["apex"] for s in C["ROLE_PACKAGES"].values()}
-    assert set(C["NOTICES"].values()) | {s["allowlist"] for s in C["ROLE_PACKAGES"].values()} - {None} == \
-        set(C["ROLE_SOURCES"])
+    members = list(C["ROLE_PACKAGES"].values()) + list(C["EXPERIMENTAL"].values())
+    assert set(C["NOTICES"].values()) | {s["allowlist"] for s in members} - {None} == set(C["ROLE_SOURCES"])
 
 
 def elf(align=PAGE, machine=183):
@@ -104,12 +117,12 @@ def apk(path, libs, pad=True, compress=zipfile.ZIP_STORED):
 def check_native(work):
     good = work / "good.apk"
     apk(good, {"lib/arm64-v8a/libextservices_jni.so": elf()})
-    assert C["check_native"](good, "ExtServices-tplus") == ["lib/arm64-v8a/libextservices_jni.so"]
+    assert C["check_native"](good, "ExtServices-sminus") == ["lib/arm64-v8a/libextservices_jni.so"]
     none = work / "none.apk"
     apk(none, {})
     assert C["check_native"](none, "PermissionController") == []
     with rejects("unexpected native library set"):
-        C["check_native"](none, "ExtServices-tplus")
+        C["check_native"](none, "ExtServices-sminus")
     with rejects("unexpected native library set"):
         C["check_native"](good, "SdkSandbox")
     cases = {
@@ -123,7 +136,7 @@ def check_native(work):
         bad = work / "bad.apk"
         apk(bad, **kwargs)
         with rejects(message):
-            C["check_native"](bad, "ExtServices-tplus")
+            C["check_native"](bad, "ExtServices-sminus")
 
 
 def main():
