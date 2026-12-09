@@ -59,8 +59,16 @@ NOTICES = {"com.android.permission": "permission-LICENSE",
            "com.android.extservices": "extservices-NOTICE",
            "com.android.adservices": "adservices-NOTICE"}
 
-# Unsigned SHA-256 of each reviewed Colab export. Empty until the build is inspected.
-APPROVED = {}
+# Unsigned SHA-256 of each reviewed Colab export: recipe 17895140, resolved.xml 55a20f3d...,
+# with the two Connectivity lint baselines extended for THREAD_NETWORK_PRIVILEGED only.
+# Review: export.py inspect, aapt2 package and components, privileged permissions within
+# the r1 allowlists and the 16 KiB AArch64 ELF contract of the embedded JNI.
+APPROVED = {
+    "PermissionController": "7fe88cd98934ddf5bab176a04645143f786a5462ff584ca187910cd23639f0cc",
+    "SafetyCenterResources": "a16e3db21dad9b034e9c1d94742d3cc018932d668fb4465855ecc28dbfcbcd5c",
+    "ExtServices-tplus": "74231c99ab77a1857e64cc8c74e7ab3b5562edd1d263a4b8ccb7511b388653bd",
+    "SdkSandbox": "d660521c72676aae12c39c4368f314e5a6522dc895ce7d8704272f4c6d54bdf9",
+}
 
 
 def require(condition, message):

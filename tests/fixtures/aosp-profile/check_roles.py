@@ -37,7 +37,7 @@ def check_plan():
     full = [record(m, approved[m]) for m in C["ROLE_PACKAGES"]]
     assert [r["module"] for r in C["plan"](list(reversed(full)), approved)] == list(C["ROLE_PACKAGES"])
     with rejects("unapproved candidate: PermissionController"):
-        C["plan"](full)  # nothing is approved before the Colab build is reviewed
+        C["plan"](full)  # synthetic bytes are never among the reviewed exports
     with rejects("incomplete role set"):
         C["plan"](full[:3], approved)
     with rejects("duplicate candidate"):
