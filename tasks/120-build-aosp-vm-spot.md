@@ -14,7 +14,7 @@ No Colab, cada runtime novo extrai cerca de 110 GiB do Drive, refaz a análise d
 
 - **Máquina.** VM spot com 48 a 64 vCPUs e pelo menos 128 GiB de RAM, numa imagem Linux fixada. A interrupção do spot é absorvida pelos marcadores `lot-<apex>.done` da receita e pelo `out` em disco persistente.
 - **Armazenamento.** Três opções, decididas por medição:
-  - Drive, onde o checkpoint já está. Não acrescenta custo de armazenamento, mas a VM baixa cerca de 110 GiB por rodada e depende das cotas da API.
+  - Drive, onde o checkpoint já está e cujo espaço o mantenedor já paga pelo Google One. Esse espaço não vale para o Google Cloud, e por isso só o Drive evita custo novo de armazenamento. A VM usa o `rclone` para baixar as partes em paralelo e depende das cotas da API, com cerca de 750 GB por dia de upload. Um `tar --listed-incremental` pode limitar cada upload às mudanças do `out`.
   - Snapshot de disco persistente. Restaura em minutos, sem extração. Cobra por GB armazenado por mês, e os snapshots seguintes guardam só as mudanças.
   - Bucket GCS Standard na mesma região. Leitura rápida e sem custo de tráfego dentro da região. Também cobra por GB por mês.
 
@@ -27,6 +27,7 @@ No Colab, cada runtime novo extrai cerca de 110 GiB do Drive, refaz a análise d
 
 - Nenhuma chave privada vai para a VM, o bucket ou o repositório. A VM só produz artefatos sem assinatura e o APEX com as chaves de teste públicas do r1. A revisão de bytes e as assinaturas continuam no Mac.
 - Conta de serviço própria, com acesso só ao bucket e ao snapshot da receita. Nenhum dado pessoal nos metadados da VM.
+- O token do Drive usa o escopo `drive.file`, que só enxerga os arquivos criados pelo próprio `rclone`, ou pertence a uma conta separada com acesso só à pasta da receita. Ele entra na VM só durante a execução, é apagado no fim e nunca vai para o repositório nem para a imagem.
 - Nenhuma verificação é desligada para ganhar tempo: lint, metalava, validações do APEX e NOTICE continuam como no Colab.
 - O resultado precisa ser o mesmo da receita do Colab: mesmo `resolved.xml`, mesmas regras de seleção e os mesmos SHA-256 nas exportações quando as entradas forem iguais.
 
