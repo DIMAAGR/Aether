@@ -429,7 +429,7 @@ Leituras do fonte:
 - A escolha anterior de `ExtServices-tplus` diverge do produto.
 
 Medições:
-- O fechamento Soong do APEX de permissões não tem fornecedor ausente nos 316 projetos do checkout. Os de extservices e adservices exigem os mesmos sete projetos.
+- O fechamento Soong do APEX de permissões não tem fornecedor ausente nos 316 projetos do checkout. Os de extservices e adservices exigem os mesmos sete projetos. Depois do plano no Colab, extservices passou a exigir também os 30 fornecedores do `libandroid` de plataforma, pela metadata de licença do NOTICE (ver abaixo).
 - Todo membro das APIs r1 dos módulos existe nas javalib Google 352090000 com o mesmo descritor JVM completo: 539 membros em Permission e 674 em AdServices. O controle de mutação dos retornos `void` foi acusado em 105 de 105 e em 181 de 181 casos.
 - As 54 referências da plataforma ao módulo Permission ficam na API r1, também por descritor.
 - Das 23 referências ao AdServices, as 6 fora da API vêm do `android.ext.adservices.jar` Google.
@@ -445,6 +445,8 @@ Decisões do mantenedor, em 9 dez. 2026:
 Com isso, o perfil passa a ter cinco pacotes de papel. AdServicesApk entra com o certificado próprio `com.android.adservices.api`. ExtServices-sminus e AdServicesApk ainda não têm bytes revisados, e o assinador recusa o perfil até a revisão.
 
 **Medição das ferramentas do payload.** `mke2fs`, `e2fsdroid`, `resize2fs` e `sefcontext_compile` foram compilados no Mac a partir das fontes r1, nas revisões do `resolved.xml` do Colab. Dois diretórios independentes produziram binários idênticos. O sistema de arquivos do payload do APEX ART `d07ebc31…` foi refeito pelas regras do `apexer` e do Soong r1. Ele saiu idêntico byte a byte aos 41.840.640 bytes montados em Linux, com as 99 entradas, os rótulos SELinux, o superbloco e a raiz do hashtree iguais. [Ferramentas](../tests/fixtures/aosp-profile/apex-tools/run.sh) · [Resultado](../docs/research/fechamento-dependencias-m05-m06.md#ferramentas-do-payload-compiladas-no-mac)
+
+**Plano no Colab.** O plano de 9 dez. 2026 restaurou o `out`, analisou o grafo e aprovou o fechamento Ninja de permission, de adservices e dos cinco membros. `com.android.extservices` ficou bloqueado. O NOTICE do APEX depende da metadata de licença de `libextservices_jni`. Essa metadata passa pelo stub NDK `libandroid.ndk` e chega ao `libandroid` de plataforma, que era uma regra de erro por falta de `libharfbuzz_ng`, `libminikin` e `libfmq`. A dependência é do produto r1, e por isso a receita sincroniza os fornecedores em vez de podar. O `closure.py` passou a seguir o stub NDK até a implementação quando a raiz é um APEX. Os números de permission e adservices não mudaram. Para extservices, a regra encontrou 30 projetos, que agora entram em `CLOSURE`. O teste da receita passou de novo. [Cadeia e lista](../docs/research/fechamento-dependencias-m05-m06.md#fechamento-de-compilação)
 
 **Receita.** A receita do Colab agora compila as três raízes APEX em lotes, depois de sincronizar os sete projetos. Ela exporta cada raiz com o APEX de referência, a árvore do payload e os insumos do `apexer`. O teste da receita passou com o Ninja r1. A compilação remota não foi iniciada. [Receita](../docs/research/fechamento-dependencias-m05-m06.md#receita-consolidada-do-colab) · [Garantias da projeção](../docs/research/fechamento-dependencias-m05-m06.md#garantias-de-integridade-da-projeção-nativa-dos-apex)
 

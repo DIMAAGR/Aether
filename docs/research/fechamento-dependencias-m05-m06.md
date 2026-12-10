@@ -87,7 +87,7 @@ A tabela resume o grafo transitivo do que falta. A coluna Classe usa as oito cla
 - `javalib/android.ext.adservices.jar`;
 - `lib64/libtflite_support_classifiers_native.so`.
 
-A seleção anterior de `ExtServices-tplus` diverge do produto r1. `ExtServices-sminus` depende de `AdServices-core`, e por isso o fechamento dessa variante alcança os mesmos sete projetos de AdServices.
+A seleção anterior de `ExtServices-tplus` diverge do produto r1. `ExtServices-sminus` depende de `AdServices-core`, e por isso o fechamento dessa variante alcança os mesmos sete projetos de AdServices. Ela alcança também os 30 fornecedores do `libandroid` de plataforma, pela metadata de licença do NOTICE do APEX (ver [Fechamento de compilação](#fechamento-de-compilação)).
 
 **Decisão aprovada em 9 dez. 2026.** O perfil definitivo usa `ExtServices-sminus` em `com.android.extservices`, como o produto r1 e a referência. O `ExtServices-tplus` já compilado e revisado (`74231c99…`) continua como artefato experimental fora do perfil. [roles.py](../../tests/fixtures/aosp-profile/roles.py) registra o novo conjunto de papéis. ExtServices-sminus e AdServicesApk ainda não têm bytes revisados, e o assinador recusa o perfil até a revisão.
 
@@ -189,11 +189,31 @@ Uma biblioteca admitida e não validada fica na classe D da tabela de capacidade
 | Raiz | Módulos | Projetos | Ausentes no checkout de 316 projetos |
 | --- | --- | --- | --- |
 | `com.android.permission` | 976 | 146 | 0 |
-| `com.android.extservices_tplus` | 844 | 154 | 0 |
-| `com.android.extservices` (`sminus`) | 1.022 | 167 | 7 |
+| `com.android.extservices_tplus` | 1.522 | 210 | 30 |
+| `com.android.extservices` (`sminus`) | 1.700 | 223 | 37 |
 | `com.android.adservices` | 1.051 | 168 | 7 |
 
-Os sete projetos são os mesmos nas duas raízes com ausência:
+As linhas das duas variantes de ExtServices foram medidas de novo em 9 dez. 2026, depois do plano Ninja no Colab. A primeira medição dava 844 módulos e nenhum ausente para `tplus`, e 1.022 módulos com 7 ausentes para `sminus`. Ela tratava todo stub de biblioteca como terminal.
+
+O plano mostrou uma cadeia que essa regra não via. No Soong r1, o APEX gera o `NOTICE.html.gz` a partir da metadata de licença transitiva do seu conteúdo. O `libextservices_jni` compila com `sdk_version` e liga ao stub NDK `libandroid.ndk`. A metadata desse stub aponta para o `libandroid` de plataforma. O build não aplicativo aceita dependências ausentes e transforma esse módulo numa regra de erro: `module libandroid missing dependencies: libharfbuzz_ng, libminikin, libfmq`. A cadeia completa medida pelo Ninja foi:
+
+```
+com.android.extservices.apex → .apex.unsigned → NOTICE.html.gz → meta_lic do APEX
+  → meta_lic de ExtServices-sminus → meta_lic de libextservices_jni (variante sdk)
+  → meta_lic de libandroid.ndk → meta_lic de libandroid   [regra de erro]
+```
+
+Agora o `closure.py` segue o stub NDK até a biblioteca que o implementa quando a raiz é um APEX. O stub de plataforma ligado por uma variante de APEX, como o de `libcrypto`, continua terminal, porque a metadata dele cobre só a variante de stub. Com essa regra, permission e adservices ficam com os mesmos números, como o Ninja já tinha mostrado. As duas variantes de ExtServices passam a exigir os 30 fornecedores do fechamento de `libandroid`:
+- Gráficos e texto: `external/skia`, `external/harfbuzz_ng`, `frameworks/minikin`, `external/freetype` e `external/pdfium`.
+- Imagens: `external/dng_sdk`, `external/giflib`, `external/image_io`, `external/libjpeg-turbo`, `external/libyuv`, `external/piex`, `external/webp`, `external/wuffs-mirror-release-c` e `external/modp_b64`.
+- Mídia e áudio: `external/libogg`, `external/sonivox` e `external/speex`.
+- Entrada, em Rust: `external/rust/crates/android_log-sys`, `android_logger`, `downcast-rs` e `env_logger`.
+- Outros: `external/scrypt`, `hardware/libhardware`, `hardware/libhardware_legacy` e `system/libfmq`.
+- Sistema e memória: `system/media`, `system/memory/libdmabufheap`, `system/memory/libion`, `system/memory/libmemtrack` e `system/memory/libmemunreachable`.
+
+Esses projetos entram só como fornecedores da metadata de licença e das fontes que o Soong analisa. O conteúdo do APEX continua o mesmo, e nenhum deles vai para o payload. A alternativa seria podar o `libandroid` ou desligar o NOTICE, o que muda o produto r1 e não foi adotada.
+
+Os sete projetos de AdServices são os mesmos nas três raízes com ausência:
 - `external/anonymous-counting-tokens`;
 - `external/cbor-java`;
 - `external/grpc-grpc-java`;
@@ -208,10 +228,15 @@ As ferramentas de host já são alcançadas no checkout:
 - `hiddenapi` e as outras ferramentas do fragmento;
 - `process-compat-config`.
 
-Os 13 ou 14 nomes não resolvidos são os mesmos da análise anterior:
+Os 13 ou 14 nomes não resolvidos de permission e adservices são os mesmos da análise anterior:
 - nomes que o próprio Soong cria;
 - referências de visibilidade;
 - `wear-sdk`, opcional.
+
+As duas variantes de ExtServices têm 22. Os nomes a mais vêm do fechamento de `libandroid`:
+- os headers e fontes C++ que o `hidl_interface` gera;
+- a referência versionada `libmediametrics#1`;
+- `libopenssl_ssl` e `libopenssl_crypto`, que o CPython só pede nas variantes de host.
 
 O fechamento Ninja do plano continua sendo a autoridade. [Fechamentos](../../tests/fixtures/aosp-profile/colab/closure.py)
 
@@ -305,7 +330,7 @@ A receita está implementada em [build.sh](../../tests/fixtures/aosp-profile/col
 
 | Lote | Conteúdo | Checkpoint |
 | --- | --- | --- |
-| 0 | Restaurar o workspace e conferir as revisões. Sincronizar de antemão os 7 projetos novos com os demais fornecedores do fechamento e rodar a análise do Soong. Fazer o plano Ninja das três raízes APEX e dos cinco membros. A seleção recusa regras de erro e entradas sem regra, inclusive nas validações do APEX | `edges.tsv` e `ninja-plan.log` |
+| 0 | Restaurar o workspace e conferir as revisões. Sincronizar de antemão os 7 projetos de AdServices e os 30 fornecedores de `libandroid` com os demais fornecedores do fechamento e rodar a análise do Soong. Fazer o plano Ninja das três raízes APEX e dos cinco membros. A seleção recusa regras de erro e entradas sem regra, inclusive nas validações do APEX | `edges.tsv` e `ninja-plan.log` |
 | 1 | `com.android.permission`: PermissionController e SafetyCenterResources | `lot-com.android.permission.done` e exportação no Drive |
 | 2 | `com.android.extservices` (`sminus`): ExtServices-sminus | Idem |
 | 3 | `com.android.adservices`: AdServicesApk e SdkSandbox | Idem |

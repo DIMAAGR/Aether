@@ -51,6 +51,19 @@ prebuilts/manifest-merger""".split()
 CLOSURE += """external/anonymous-counting-tokens external/cbor-java external/grpc-grpc-java
 external/mobile-data-download external/opencensus-java external/perfmark
 external/private-join-and-compute""".split()
+# Providers of the license metadata that the com.android.extservices NOTICE reads:
+# libextservices_jni links the NDK stub libandroid.ndk, whose metadata points to the
+# platform libandroid (closure.py). The Colab plan of 9 December 2026 stopped at
+# libandroid (missing libharfbuzz_ng, libminikin, libfmq); the closure of
+# libandroid adds these thirty projects to the 316-project checkout.
+CLOSURE += """external/dng_sdk external/freetype external/giflib external/harfbuzz_ng
+external/image_io external/libjpeg-turbo external/libogg external/libyuv external/modp_b64
+external/pdfium external/piex external/rust/crates/android_log-sys
+external/rust/crates/android_logger external/rust/crates/downcast-rs
+external/rust/crates/env_logger external/scrypt external/skia external/sonivox external/speex
+external/webp external/wuffs-mirror-release-c frameworks/minikin hardware/libhardware
+hardware/libhardware_legacy system/libfmq system/media system/memory/libdmabufheap
+system/memory/libion system/memory/libmemtrack system/memory/libmemunreachable""".split()
 EXTRA = EXTRA + CLOSURE
 # Build lots, in order: each APEX root of the r1 product, with the directory of
 # its Android.bp. Building the signed APEX builds its members.

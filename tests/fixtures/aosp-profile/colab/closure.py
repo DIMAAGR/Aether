@@ -13,6 +13,13 @@ generated stubs, an AIDL client uses one backend, and a prebuilt replaces a
 source module absent from the checkout. The Ninja closure check of the plan
 remains the authority.
 
+Under an APEX root, a stub does not end the closure. Soong r1 builds the APEX
+NOTICE from the transitive license metadata of its contents, and the metadata
+of an NDK stub points to the library that implements it. A platform stub that
+an APEX variant links remains a stub, since its metadata covers only the stub
+variant. The Colab plan of 9 December 2026 found the NDK chain from
+com.android.extservices to the platform libandroid.
+
 Fetch the Blueprint files with the fetch command, then run the closure:
 
     closure.py fetch manifest.xml bp/
@@ -475,6 +482,8 @@ def closure(modules, roots, types, prune=(), present=lambda d: False):
             return [m for m in here if not PREBUILT.search(m["type"])] or here
         return [m for m in defs if PREBUILT.search(m["type"])] or defs
 
+    # APEX packaging reads the license metadata behind NDK stubs (see the docstring).
+    licenses = any(m["type"] in ("apex", "override_apex") for r in roots for m in modules.get(r, []))
     parents = {r: None for r in roots}
     chosen, paths, missing = {}, {}, {}
     visited = {(r, "full") for r in roots}
@@ -533,7 +542,9 @@ def closure(modules, roots, types, prune=(), present=lambda d: False):
                     nmode = "sdklib"
                 if cc and key in CC_LINK:
                     if ndk and any(x["type"] == "ndk_library" for x in tdefs):
-                        nmode = "stub"  # NDK stub generated from the symbol file
+                        # NDK stub generated from the symbol file; under an APEX
+                        # its license metadata reaches the implementing library.
+                        nmode = "full" if licenses else "stub"
                     elif in_apex and any("stubs" in x["props"] for x in tdefs):
                         nmode = "stub"  # APEX variants link against platform stubs
                 parents.setdefault(target, name)
