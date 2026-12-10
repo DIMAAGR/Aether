@@ -132,6 +132,38 @@ def init_authority(apps=False):
         staged.rename(auth)
 
 
+def aliases(keystore, password):
+    listing = output("keytool", "-list", "-keystore", keystore, "-storetype", "PKCS12",
+                     "-storepass:file", password, "-rfc").decode()
+    return {line.split(":", 1)[1].strip() for line in listing.splitlines() if line.startswith("Alias name:")}
+
+
+def add_app_roles():
+    """Add the missing app-only roles without rotating the existing identities."""
+    auth = check_authority(apps=True)
+    present = aliases(auth / "fixture.p12", auth / "password")
+    missing = [role for role in APP_ROLES if role not in present]
+    require(present <= set(APP_ROLES), "unknown app authority alias")
+    if not missing:
+        return
+    before = {role: certificate(auth, role) for role in present}
+    with tempfile.TemporaryDirectory(dir=auth) as tmp:
+        staged = Path(tmp) / "fixture.p12"
+        shutil.copyfile(auth / "fixture.p12", staged)
+        os.chmod(staged, 0o600)
+        for role in missing:
+            run("keytool", "-genkeypair", "-keystore", staged, "-storetype", "PKCS12",
+                "-storepass:file", auth / "password", "-alias", role, "-keyalg", "RSA",
+                "-keysize", "3072", "-validity", "3650", "-dname", f"CN=Aether M05 Fixture {role}")
+        require(aliases(staged, auth / "password") == present | set(missing), "unexpected staged aliases")
+        for role, der in before.items():
+            exported = output("keytool", "-exportcert", "-keystore", staged,
+                              "-storepass:file", auth / "password", "-alias", role)
+            require(sha(exported) == der, f"rotated app identity: {role}")
+        os.replace(staged, auth / "fixture.p12")
+    check_authority(apps=True)
+
+
 def check_authority(apps=False):
     auth = identity(apps)
     for path, mode in ((auth, stat.S_IFDIR | 0o700),
@@ -352,6 +384,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     init_cmd = commands.add_parser("init-authority")
     init_cmd.add_argument("--apps", action="store_true", help="create the app-only role authority")
+    commands.add_parser("add-app-roles", help="add missing app-only roles, keeping the others")
     build_cmd = commands.add_parser("build")
     build_cmd.add_argument("--cache", type=Path, default=BUILDS / "sources")
     build_cmd.add_argument("--installer", type=Path, help="exact reviewed unsigned upstream fixture")
@@ -361,6 +394,8 @@ def main():
     os.umask(0o077)
     if opts.command == "init-authority":
         init_authority(opts.apps)
+    elif opts.command == "add-app-roles":
+        add_app_roles()
     else:
         require(not opts.candidate or opts.installer, "role packages require the installer")
         build(opts.cache.resolve(), opts.installer, [c.resolve() for c in opts.candidate])

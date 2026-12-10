@@ -80,7 +80,26 @@ Em 9 de dezembro de 2026, o mantenedor aprovou a composição do produto r1: `ba
 - ExtServices-sminus em `com.android.extservices`, com a allowlist `android.ext_sminus.services.xml`;
 - AdServicesApk e SdkSandbox em `com.android.adservices`. AdServicesApk é privilegiado, usa a allowlist `com.android.adservices.api.xml` e o certificado próprio `com.android.adservices.api`, que fica na autoridade de apps.
 
-O ExtServices-tplus revisado (`74231c99…`) e o perfil `16d41c0c…` ficam como artefatos experimentais, fora do perfil definitivo (`EXPERIMENTAL` em [roles.py](roles.py)). ExtServices-sminus e AdServicesApk ainda não têm bytes revisados. Por isso, o assinador recusa o perfil definitivo até a revisão da exportação da [receita APEX](colab/README.md#receita-apex-em-lotes). A autoridade de apps existente também não tem o alias `com.android.adservices.api`. Acrescentá-lo, sem rotacionar os demais, é parte dessa revisão.
+O ExtServices-tplus revisado (`74231c99…`) e o perfil `16d41c0c…` ficam como artefatos experimentais, fora do perfil definitivo (`EXPERIMENTAL` em [roles.py](roles.py)). Os bytes de ExtServices-sminus (`fb374320…`) e AdServicesApk (`db59af9b…`) vêm da exportação `9652a8ef…` da [receita APEX](colab/README.md#receita-apex-em-lotes) e foram revisados em 10 dez. 2026 com [review_roles.py](review_roles.py):
+
+```sh
+python3 tests/fixtures/aosp-profile/review_roles.py "$exportacao" "$framework_res" "$relatorio"
+```
+
+O script confere, para os cinco papéis:
+- pacote, `sharedUserId` e ausência de `debuggable` e `testOnly`;
+- componentes exportados;
+- permissões privilegiadas, pelo nível de proteção do framework-res da sessão, contra a allowlist r1 do papel. Em app não privilegiado, as permissões privilegiadas ficam registradas como não concedíveis;
+- o JNI, com `check_native`, na cópia `zipalign -P 16 4` que o assinador produz.
+
+Os cinco passaram sem violação. Os três papéis já aprovados serviram de controle.
+- **ExtServices-sminus.** 17 permissões pedidas, 4 privilegiadas, todas na allowlist `android.ext_sminus.services.xml`, e nenhum componente exportado. Os quatro ELF do JNI estão em `arm64-v8a`, com PT_LOAD de 16 KiB.
+- **AdServicesApk.** 13 permissões pedidas e 1 privilegiada, na allowlist `com.android.adservices.api.xml`. Nenhum componente exportado e nenhum JNI.
+- **Permissão de ODP.** Os dois pedem `android.permission.ondevicepersonalization.NOTIFY_MEASUREMENT_EVENT`, que o framework-res não declara. Ela vem do módulo OnDevicePersonalization, fora do perfil, e fica sem concessão.
+
+O comando `build.py add-app-roles` acrescentou o alias `com.android.adservices.api` à autoridade de apps. Ele gera só os aliases ausentes numa cópia, confere que os certificados existentes não mudaram e substitui o keystore atomicamente. As impressões SHA-256 de `testkey` e `com.android.safetycenter.resources` continuaram as mesmas.
+
+A composição com o instalador e os cinco papéis publicou `target/m05-aosp-profile/1326e6aa…`. Os digests antes da assinatura coincidem com as cópias `zipalign` da revisão.
 
 ## Ferramentas do payload APEX no Mac
 

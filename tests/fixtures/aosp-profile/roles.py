@@ -92,6 +92,9 @@ APPROVED = {
     "PermissionController": "7fe88cd98934ddf5bab176a04645143f786a5462ff584ca187910cd23639f0cc",
     "SafetyCenterResources": "a16e3db21dad9b034e9c1d94742d3cc018932d668fb4465855ecc28dbfcbcd5c",
     "SdkSandbox": "d660521c72676aae12c39c4368f314e5a6522dc895ce7d8704272f4c6d54bdf9",
+    # Reviewed from the 9652a8ef export with review_roles.py on 10 December 2026.
+    "ExtServices-sminus": "fb3743209f0d61dd6f142b78eb3bf5302e7d7034f0ecf9701342524aa7d75573",
+    "AdServicesApk": "db59af9bbb83785788a86385d63fcf130e4396536694ce6e1b40577655fe3157",
 }
 
 

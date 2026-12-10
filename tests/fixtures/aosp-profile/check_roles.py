@@ -76,8 +76,9 @@ def check_layout():
         "apex/com.android.extservices/etc/permissions/android.ext_sminus.services.xml"
     assert str(C["allowlist_destination"]("AdServicesApk")) == \
         "apex/com.android.adservices/etc/permissions/com.android.adservices.api.xml"
-    # Reviewed bytes exist only for the members the earlier APK recipe produced.
-    assert set(C["APPROVED"]) == set(C["ROLE_PACKAGES"]) - {"ExtServices-sminus", "AdServicesApk"}
+    # Every role of the definitive profile has reviewed bytes, and nothing else does.
+    assert set(C["APPROVED"]) == set(C["ROLE_PACKAGES"])
+    assert len(set(C["APPROVED"].values())) == len(C["APPROVED"])
     assert not set(C["EXPERIMENTAL"]) & set(C["ROLE_PACKAGES"])
     assert C["allowlist_destination"]("SdkSandbox") is None
     # Upstream MAC signers and app-only roles stay disjoint, and every role has a key.
