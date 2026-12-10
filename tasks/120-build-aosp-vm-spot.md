@@ -13,7 +13,12 @@ No Colab, cada runtime novo extrai cerca de 110 GiB do Drive, refaz a análise d
 ## Proposta
 
 - **Máquina.** VM spot com 48 a 64 vCPUs e pelo menos 128 GiB de RAM, numa imagem Linux fixada. A interrupção do spot é absorvida pelos marcadores `lot-<apex>.done` da receita e pelo `out` em disco persistente.
-- **Armazenamento.** O workspace (fontes e `out`) fica num snapshot de disco persistente ou num bucket GCS na mesma região, não no Drive. O Drive continua com as exportações pequenas que o Mac baixa.
+- **Armazenamento.** Três opções, decididas por medição:
+  - Drive, onde o checkpoint já está. Não acrescenta custo de armazenamento, mas a VM baixa cerca de 110 GiB por rodada e depende das cotas da API.
+  - Snapshot de disco persistente. Restaura em minutos, sem extração. Cobra por GB armazenado por mês, e os snapshots seguintes guardam só as mudanças.
+  - Bucket GCS Standard na mesma região. Leitura rápida e sem custo de tráfego dentro da região. Também cobra por GB por mês.
+
+  O Drive continua com as exportações pequenas que o Mac baixa. O disco persistente é apagado depois do snapshot, para não cobrar enquanto a VM está desligada.
 - **Incremental.** Ao fim de cada build, o snapshot é atualizado. A rodada seguinte parte dele, e o Ninja refaz só o que mudou.
 - **Ciclo.** A VM sobe, restaura, compila, exporta e se desliga. Um alerta de orçamento acompanha o projeto.
 - **Receita.** `build.sh`, `inputs.py`, `export.py` e `workspace.py` passam a receber a raiz do workspace e o destino das exportações por parâmetro. Um wrapper `gcloud` substitui o notebook. A proveniência registra a imagem, o tipo de máquina e a zona.
@@ -28,7 +33,7 @@ No Colab, cada runtime novo extrai cerca de 110 GiB do Drive, refaz a análise d
 ## Critérios de conclusão
 
 - [ ] Registrar o projeto, a região, o tipo de máquina, a imagem e o orçamento aprovados pelo mantenedor.
-- [ ] Migrar o checkpoint do Drive para snapshot ou GCS, conferindo o índice e o SHA-256 das partes.
+- [ ] Medir a restauração a partir do Drive na VM. Comparar esse tempo, ao preço da hora da VM, com o custo mensal de snapshot ou GCS. Só migrar o checkpoint se a conta favorecer a migração, conferindo o índice e o SHA-256 das partes.
 - [ ] Parametrizar a raiz do workspace na receita e manter o notebook do Colab funcionando. Passar `check_recipe.py` e a baseline do M00.
 - [ ] Rodar o plano e o build na VM. Comparar as exportações com as do Colab e registrar tempo, núcleos, custo e interrupções.
 - [ ] Medir uma rodada incremental a partir do snapshot atualizado.
