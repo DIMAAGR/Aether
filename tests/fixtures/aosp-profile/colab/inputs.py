@@ -170,20 +170,43 @@ def closure_inputs(command, tree, edge, outputs, cache, name):
             cache["inputs"][target] = set(subprocess.check_output(
                 [*command, "inputs", "-i", target], cwd=tree, text=True).splitlines())
         return cache["inputs"][target]
-    result, queried = set(inputs(edge)), set()
+    result, queried, via = set(inputs(edge)), set(), {}
     pending = {edge}
     while True:
         built = (result | pending) & outputs - queried
         if not built:
-            return result
+            return result, via
         queried |= built
         log(f"{name}: {len(result)} inputs; validations of {len(built)} built targets "
             f"({len(built - cache['validations'].keys())} not yet queried)")
-        new = validations(command, tree, built, cache["validations"]) - result
+        validations(command, tree, built, cache["validations"])
         pending = set()
-        for v in new:
-            result |= {v} | inputs(v)
-            pending.add(v)
+        for target in sorted(built):
+            for v in cache["validations"][target]:
+                # Remember which target declares each validation, to explain a blocked path.
+                if v not in result and v not in via:
+                    via[v] = target
+                    result |= {v} | inputs(v)
+                    pending.add(v)
+
+
+def explain(command, tree, edge, output, via, cache):
+    """Dependency chain from an edge to an output, through the validations Ninja runs."""
+    def path(a, b):
+        r = subprocess.run([*command, "path", a, b], cwd=tree, text=True, capture_output=True)
+        return r.stdout.splitlines() if r.returncode == 0 else None
+
+    def short(chain):
+        return chain if len(chain) <= 12 else chain[:3] + ["..."] + chain[-8:]
+    chain = path(edge, output)
+    if chain:
+        return short(chain)
+    for v, owner in via.items():
+        if output == v or output in cache["inputs"].get(v, ()):
+            head = path(edge, owner) or [edge, "...", owner]
+            tail = path(v, output) or [v, output]
+            return short(head) + [f"validation of the target above: {v}"] + short(tail)[1:]
+    return [edge, "...", output]
 
 
 def select(ninja, graph, tree):
@@ -225,7 +248,7 @@ def select(ninja, graph, tree):
     cache = {"inputs": {}, "validations": {}}
 
     def audit(name, edge):
-        inputs = closure_inputs(command, tree, edge, outputs, cache, name)
+        inputs, via = closure_inputs(command, tree, edge, outputs, cache, name)
         failed = sorted(errors.intersection(inputs | {edge}))
         # Soong invokes some host tools by path. Without their provider the input
         # has neither a rule nor a file, and Ninja stops at the first one.
@@ -241,6 +264,9 @@ def select(ninja, graph, tree):
             print(f"{name}: {len(failed)} Soong Error rule(s) in dependency closure", file=sys.stderr)
             for output in failed:
                 subprocess.run([*command, "commands", "-s", output], cwd=tree, stdout=sys.stderr, check=True)
+                print("  dependency chain:", file=sys.stderr)
+                for node in explain(command, tree, edge, output, via, cache):
+                    print(f"    {node}", file=sys.stderr)
         if failed or missing:
             blocked.append(name)
         return inputs

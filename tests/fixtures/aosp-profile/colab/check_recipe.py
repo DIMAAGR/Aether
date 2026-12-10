@@ -448,6 +448,18 @@ def main():
                                                f"build sepolicy_tests.timestamp: make src {tool}"))
         with rejects(f"{roots}: Soong Error rule or missing input"):
             select(ninja, "build.ninja", work)
+        # An Error rule reached only through a validation inside the closure, as clang-tidy
+        # outputs of a stub library are, is rejected and its printed chain passes the validation.
+        graph_file.write_text(contents.replace("build sepolicy_tests.timestamp: make src",
+                                               "build sepolicy_tests.timestamp: make src |@ stub.tidy")
+                              + "build stub.tidy: g.android.Error\n")
+        import contextlib
+        with tempfile.TemporaryFile("w+") as chains:  # subprocess output needs a real file
+            with contextlib.redirect_stderr(chains), rejects(f"{roots}: Soong Error rule or missing input"):
+                select(ninja, "build.ninja", work)
+            chains.seek(0)
+            text = chains.read()
+        assert "    sepolicy_tests.timestamp\n    stub.tidy\n" in text, text
         duplicate = expected["com.android.adservices"].replace("android_common_com", "android_common_other_com")
         graph_file.write_text(contents + f"build {duplicate}: make src\n")
         with rejects(f"outputs named com.android.adservices.apex: {sorted([duplicate, expected['com.android.adservices']])}"):
