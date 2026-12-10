@@ -410,7 +410,7 @@ As javalibs Google mantêm os métodos nas mesmas 8 classes e usam a mesma forma
 - as três classes alteradas, com listas e conjuntos de várias implementações;
 - as duas formas de chamada em código próprio.
 
-No Aether, todas as verificações internas passaram. O Android de referência ainda não executou a prova, e o oráculo está pendente. [Caso e harness](../../tests/differential/README.md#variantes-r8-do-system-server)
+Na referência e no Aether, as verificações internas passaram. As duas transcrições de 483 linhas são idênticas (`9932505d…`), e o caso é equivalente. [Caso e harness](../../tests/differential/README.md#variantes-r8-do-system-server)
 
 **Alternativas.**
 - Compilar com o contexto r1 completo exigiria abandonar o SDK pré-compilado para todo o build. A tentativa anterior reintroduziu os stubs de todos os módulos mainline e o panic do Virtualization.

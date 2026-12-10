@@ -476,10 +476,10 @@ A prova diferencial `--r8-divergence` carrega as duas variantes no mesmo process
 - o tag AIDL;
 - `equals` nas três classes alteradas e nas duas formas de chamada.
 
-No Aether, a execução de diagnóstico terminou com status 0. Os três resumos foram emitidos, e as 483 linhas `r8:` passaram nas verificações internas:
+O Android de referência executou a prova e gravou o oráculo de 483 linhas `r8:` (`9932505d…`). No Aether, o harness reproduziu a mesma transcrição byte a byte, e o caso é equivalente. Os três resumos foram emitidos nos dois ambientes, e todas as linhas passaram nas verificações internas:
 - O despacho coincidiu entre as variantes, com `SecurityException` para token errado e `false` para código desconhecido.
 - Os nomes diferiram só pela regra do fonte, como `IAndroidFuture::#1::server` contra `::complete::server`.
 - O tag AIDL ficou desligado.
 - `equals` coincidiu em todas as implementações. As coleções com contagem registraram o mesmo número de chamadas.
 
-A execução no Android ainda não ocorreu. O disco do Mac tinha menos de 4 GiB livres para o AVD. Sem esse oráculo, o caso não está classificado como equivalente. [Caso](../tests/differential/README.md#variantes-r8-do-system-server) · [Evidências](evidencias/030-binder-system-server.tsv)
+A primeira tentativa no Android não rodou, porque o disco do Mac tinha menos de 4 GiB livres para o AVD. Com autorização, foram removidos `target/debug` e `target/differential/aet-029`. A projeção SELinux das provas do Service Manager pode ser refeita por `tests/differential/capture-binder-selinux.sh`. Os nomes emitidos com o tag AIDL ativo ficam fora do caso. [Caso](../tests/differential/README.md#variantes-r8-do-system-server) · [Evidências](evidencias/030-binder-system-server.tsv)

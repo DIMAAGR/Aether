@@ -1,0 +1,483 @@
+r8: trace tag AIDL=0x1000000 enabled=false
+r8: build names IAndroidFuture overrides=[] max=0
+r8: build names IAndroidFuture code=0 name=null trace=AIDL::java::IAndroidFuture::#0::server resolver=0
+r8: build names IAndroidFuture code=1 name=null trace=AIDL::java::IAndroidFuture::#1::server resolver=1
+r8: build names IAndroidFuture code=2 name=null trace=AIDL::java::IAndroidFuture::#2::server resolver=2
+r8: build names IAndroidFuture code=1024 name=null trace=AIDL::java::IAndroidFuture::#1024::server resolver=1024
+r8: build names IAndroidFuture code=1025 name=null trace=null resolver=1025
+r8: build names IAndroidFuture code=16777215 name=null trace=null resolver=16777215
+r8: build names IAndroidFuture code=1598968902 name=null trace=null resolver=1598968902
+r8: build names ISdkSandboxManager overrides=[] max=0
+r8: build names ISdkSandboxManager code=0 name=null trace=AIDL::java::ISdkSandboxManager::#0::server resolver=0
+r8: build names ISdkSandboxManager code=1 name=null trace=AIDL::java::ISdkSandboxManager::#1::server resolver=1
+r8: build names ISdkSandboxManager code=2 name=null trace=AIDL::java::ISdkSandboxManager::#2::server resolver=2
+r8: build names ISdkSandboxManager code=3 name=null trace=AIDL::java::ISdkSandboxManager::#3::server resolver=3
+r8: build names ISdkSandboxManager code=4 name=null trace=AIDL::java::ISdkSandboxManager::#4::server resolver=4
+r8: build names ISdkSandboxManager code=5 name=null trace=AIDL::java::ISdkSandboxManager::#5::server resolver=5
+r8: build names ISdkSandboxManager code=6 name=null trace=AIDL::java::ISdkSandboxManager::#6::server resolver=6
+r8: build names ISdkSandboxManager code=7 name=null trace=AIDL::java::ISdkSandboxManager::#7::server resolver=7
+r8: build names ISdkSandboxManager code=8 name=null trace=AIDL::java::ISdkSandboxManager::#8::server resolver=8
+r8: build names ISdkSandboxManager code=9 name=null trace=AIDL::java::ISdkSandboxManager::#9::server resolver=9
+r8: build names ISdkSandboxManager code=10 name=null trace=AIDL::java::ISdkSandboxManager::#10::server resolver=10
+r8: build names ISdkSandboxManager code=11 name=null trace=AIDL::java::ISdkSandboxManager::#11::server resolver=11
+r8: build names ISdkSandboxManager code=12 name=null trace=AIDL::java::ISdkSandboxManager::#12::server resolver=12
+r8: build names ISdkSandboxManager code=13 name=null trace=AIDL::java::ISdkSandboxManager::#13::server resolver=13
+r8: build names ISdkSandboxManager code=14 name=null trace=AIDL::java::ISdkSandboxManager::#14::server resolver=14
+r8: build names ISdkSandboxManager code=15 name=null trace=AIDL::java::ISdkSandboxManager::#15::server resolver=15
+r8: build names ISdkSandboxManager code=16 name=null trace=AIDL::java::ISdkSandboxManager::#16::server resolver=16
+r8: build names ISdkSandboxManager code=1024 name=null trace=AIDL::java::ISdkSandboxManager::#1024::server resolver=1024
+r8: build names ISdkSandboxManager code=1025 name=null trace=null resolver=1025
+r8: build names ISdkSandboxManager code=16777215 name=null trace=null resolver=16777215
+r8: build names ISdkSandboxManager code=1598968902 name=null trace=null resolver=1598968902
+r8: build names ISdkToServiceCallback overrides=[] max=0
+r8: build names ISdkToServiceCallback code=0 name=null trace=AIDL::java::ISdkToServiceCallback::#0::server resolver=0
+r8: build names ISdkToServiceCallback code=1 name=null trace=AIDL::java::ISdkToServiceCallback::#1::server resolver=1
+r8: build names ISdkToServiceCallback code=2 name=null trace=AIDL::java::ISdkToServiceCallback::#2::server resolver=2
+r8: build names ISdkToServiceCallback code=3 name=null trace=AIDL::java::ISdkToServiceCallback::#3::server resolver=3
+r8: build names ISdkToServiceCallback code=4 name=null trace=AIDL::java::ISdkToServiceCallback::#4::server resolver=4
+r8: build names ISdkToServiceCallback code=5 name=null trace=AIDL::java::ISdkToServiceCallback::#5::server resolver=5
+r8: build names ISdkToServiceCallback code=6 name=null trace=AIDL::java::ISdkToServiceCallback::#6::server resolver=6
+r8: build names ISdkToServiceCallback code=1024 name=null trace=AIDL::java::ISdkToServiceCallback::#1024::server resolver=1024
+r8: build names ISdkToServiceCallback code=1025 name=null trace=null resolver=1025
+r8: build names ISdkToServiceCallback code=16777215 name=null trace=null resolver=16777215
+r8: build names ISdkToServiceCallback code=1598968902 name=null trace=null resolver=1598968902
+r8: build names IUnloadSdkCallback overrides=[] max=0
+r8: build names IUnloadSdkCallback code=0 name=null trace=AIDL::java::IUnloadSdkCallback::#0::server resolver=0
+r8: build names IUnloadSdkCallback code=1 name=null trace=AIDL::java::IUnloadSdkCallback::#1::server resolver=1
+r8: build names IUnloadSdkCallback code=2 name=null trace=AIDL::java::IUnloadSdkCallback::#2::server resolver=2
+r8: build names IUnloadSdkCallback code=1024 name=null trace=AIDL::java::IUnloadSdkCallback::#1024::server resolver=1024
+r8: build names IUnloadSdkCallback code=1025 name=null trace=null resolver=1025
+r8: build names IUnloadSdkCallback code=16777215 name=null trace=null resolver=16777215
+r8: build names IUnloadSdkCallback code=1598968902 name=null trace=null resolver=1598968902
+r8: build names IComputeSdkStorageCallback overrides=[] max=0
+r8: build names IComputeSdkStorageCallback code=0 name=null trace=AIDL::java::IComputeSdkStorageCallback::#0::server resolver=0
+r8: build names IComputeSdkStorageCallback code=1 name=null trace=AIDL::java::IComputeSdkStorageCallback::#1::server resolver=1
+r8: build names IComputeSdkStorageCallback code=2 name=null trace=AIDL::java::IComputeSdkStorageCallback::#2::server resolver=2
+r8: build names IComputeSdkStorageCallback code=1024 name=null trace=AIDL::java::IComputeSdkStorageCallback::#1024::server resolver=1024
+r8: build names IComputeSdkStorageCallback code=1025 name=null trace=null resolver=1025
+r8: build names IComputeSdkStorageCallback code=16777215 name=null trace=null resolver=16777215
+r8: build names IComputeSdkStorageCallback code=1598968902 name=null trace=null resolver=1598968902
+r8: build names ILoadSdkInSandboxCallback overrides=[] max=0
+r8: build names ILoadSdkInSandboxCallback code=0 name=null trace=AIDL::java::ILoadSdkInSandboxCallback::#0::server resolver=0
+r8: build names ILoadSdkInSandboxCallback code=1 name=null trace=AIDL::java::ILoadSdkInSandboxCallback::#1::server resolver=1
+r8: build names ILoadSdkInSandboxCallback code=2 name=null trace=AIDL::java::ILoadSdkInSandboxCallback::#2::server resolver=2
+r8: build names ILoadSdkInSandboxCallback code=3 name=null trace=AIDL::java::ILoadSdkInSandboxCallback::#3::server resolver=3
+r8: build names ILoadSdkInSandboxCallback code=1024 name=null trace=AIDL::java::ILoadSdkInSandboxCallback::#1024::server resolver=1024
+r8: build names ILoadSdkInSandboxCallback code=1025 name=null trace=null resolver=1025
+r8: build names ILoadSdkInSandboxCallback code=16777215 name=null trace=null resolver=16777215
+r8: build names ILoadSdkInSandboxCallback code=1598968902 name=null trace=null resolver=1598968902
+r8: build names IRequestSurfacePackageFromSdkCallback overrides=[] max=0
+r8: build names IRequestSurfacePackageFromSdkCallback code=0 name=null trace=AIDL::java::IRequestSurfacePackageFromSdkCallback::#0::server resolver=0
+r8: build names IRequestSurfacePackageFromSdkCallback code=1 name=null trace=AIDL::java::IRequestSurfacePackageFromSdkCallback::#1::server resolver=1
+r8: build names IRequestSurfacePackageFromSdkCallback code=2 name=null trace=AIDL::java::IRequestSurfacePackageFromSdkCallback::#2::server resolver=2
+r8: build names IRequestSurfacePackageFromSdkCallback code=3 name=null trace=AIDL::java::IRequestSurfacePackageFromSdkCallback::#3::server resolver=3
+r8: build names IRequestSurfacePackageFromSdkCallback code=1024 name=null trace=AIDL::java::IRequestSurfacePackageFromSdkCallback::#1024::server resolver=1024
+r8: build names IRequestSurfacePackageFromSdkCallback code=1025 name=null trace=null resolver=1025
+r8: build names IRequestSurfacePackageFromSdkCallback code=16777215 name=null trace=null resolver=16777215
+r8: build names IRequestSurfacePackageFromSdkCallback code=1598968902 name=null trace=null resolver=1598968902
+r8: build names IUnloadSdkInSandboxCallback overrides=[] max=0
+r8: build names IUnloadSdkInSandboxCallback code=0 name=null trace=AIDL::java::IUnloadSdkInSandboxCallback::#0::server resolver=0
+r8: build names IUnloadSdkInSandboxCallback code=1 name=null trace=AIDL::java::IUnloadSdkInSandboxCallback::#1::server resolver=1
+r8: build names IUnloadSdkInSandboxCallback code=2 name=null trace=AIDL::java::IUnloadSdkInSandboxCallback::#2::server resolver=2
+r8: build names IUnloadSdkInSandboxCallback code=1024 name=null trace=AIDL::java::IUnloadSdkInSandboxCallback::#1024::server resolver=1024
+r8: build names IUnloadSdkInSandboxCallback code=1025 name=null trace=null resolver=1025
+r8: build names IUnloadSdkInSandboxCallback code=16777215 name=null trace=null resolver=16777215
+r8: build names IUnloadSdkInSandboxCallback code=1598968902 name=null trace=null resolver=1598968902
+r8: build dispatch IAndroidFuture transact interface handled=true reply=descriptor=com.android.permission.jarjar.com.android.internal.infra.IAndroidFuture
+r8: build dispatch IAndroidFuture transact wrong-token threw=java.lang.SecurityException
+r8: build dispatch IAndroidFuture transact unknown-code handled=false reply=empty
+r8: build dispatch IAndroidFuture transact complete handled=true reply=empty calls=1 argument=null
+r8: build dispatch IAndroidFuture execTransactInternal interface handled=true reply=descriptor=com.android.permission.jarjar.com.android.internal.infra.IAndroidFuture
+r8: build dispatch IAndroidFuture execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: build dispatch IAndroidFuture execTransactInternal unknown-code handled=false reply=empty
+r8: build dispatch IAndroidFuture execTransactInternal complete handled=true reply=empty calls=1 argument=null
+r8: build dispatch ISdkSandboxManager transact interface handled=true reply=descriptor=android.app.sdksandbox.ISdkSandboxManager
+r8: build dispatch ISdkSandboxManager transact wrong-token threw=java.lang.SecurityException
+r8: build dispatch ISdkSandboxManager transact unknown-code handled=false reply=empty
+r8: build dispatch ISdkSandboxManager execTransactInternal interface handled=true reply=descriptor=android.app.sdksandbox.ISdkSandboxManager
+r8: build dispatch ISdkSandboxManager execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: build dispatch ISdkSandboxManager execTransactInternal unknown-code handled=false reply=empty
+r8: build dispatch ISdkToServiceCallback transact interface handled=true reply=descriptor=android.app.sdksandbox.ISdkToServiceCallback
+r8: build dispatch ISdkToServiceCallback transact wrong-token threw=java.lang.SecurityException
+r8: build dispatch ISdkToServiceCallback transact unknown-code handled=false reply=empty
+r8: build dispatch ISdkToServiceCallback execTransactInternal interface handled=true reply=descriptor=android.app.sdksandbox.ISdkToServiceCallback
+r8: build dispatch ISdkToServiceCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: build dispatch ISdkToServiceCallback execTransactInternal unknown-code handled=false reply=empty
+r8: build dispatch IUnloadSdkCallback transact interface handled=true reply=descriptor=android.app.sdksandbox.IUnloadSdkCallback
+r8: build dispatch IUnloadSdkCallback transact wrong-token threw=java.lang.SecurityException
+r8: build dispatch IUnloadSdkCallback transact unknown-code handled=false reply=empty
+r8: build dispatch IUnloadSdkCallback execTransactInternal interface handled=true reply=descriptor=android.app.sdksandbox.IUnloadSdkCallback
+r8: build dispatch IUnloadSdkCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: build dispatch IUnloadSdkCallback execTransactInternal unknown-code handled=false reply=empty
+r8: build dispatch IComputeSdkStorageCallback transact interface handled=true reply=descriptor=com.android.sdksandbox.IComputeSdkStorageCallback
+r8: build dispatch IComputeSdkStorageCallback transact wrong-token threw=java.lang.SecurityException
+r8: build dispatch IComputeSdkStorageCallback transact unknown-code handled=false reply=empty
+r8: build dispatch IComputeSdkStorageCallback execTransactInternal interface handled=true reply=descriptor=com.android.sdksandbox.IComputeSdkStorageCallback
+r8: build dispatch IComputeSdkStorageCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: build dispatch IComputeSdkStorageCallback execTransactInternal unknown-code handled=false reply=empty
+r8: build dispatch ILoadSdkInSandboxCallback transact interface handled=true reply=descriptor=com.android.sdksandbox.ILoadSdkInSandboxCallback
+r8: build dispatch ILoadSdkInSandboxCallback transact wrong-token threw=java.lang.SecurityException
+r8: build dispatch ILoadSdkInSandboxCallback transact unknown-code handled=false reply=empty
+r8: build dispatch ILoadSdkInSandboxCallback execTransactInternal interface handled=true reply=descriptor=com.android.sdksandbox.ILoadSdkInSandboxCallback
+r8: build dispatch ILoadSdkInSandboxCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: build dispatch ILoadSdkInSandboxCallback execTransactInternal unknown-code handled=false reply=empty
+r8: build dispatch IRequestSurfacePackageFromSdkCallback transact interface handled=true reply=descriptor=com.android.sdksandbox.IRequestSurfacePackageFromSdkCallback
+r8: build dispatch IRequestSurfacePackageFromSdkCallback transact wrong-token threw=java.lang.SecurityException
+r8: build dispatch IRequestSurfacePackageFromSdkCallback transact unknown-code handled=false reply=empty
+r8: build dispatch IRequestSurfacePackageFromSdkCallback execTransactInternal interface handled=true reply=descriptor=com.android.sdksandbox.IRequestSurfacePackageFromSdkCallback
+r8: build dispatch IRequestSurfacePackageFromSdkCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: build dispatch IRequestSurfacePackageFromSdkCallback execTransactInternal unknown-code handled=false reply=empty
+r8: build dispatch IUnloadSdkInSandboxCallback transact interface handled=true reply=descriptor=com.android.sdksandbox.IUnloadSdkInSandboxCallback
+r8: build dispatch IUnloadSdkInSandboxCallback transact wrong-token threw=java.lang.SecurityException
+r8: build dispatch IUnloadSdkInSandboxCallback transact unknown-code handled=false reply=empty
+r8: build dispatch IUnloadSdkInSandboxCallback execTransactInternal interface handled=true reply=descriptor=com.android.sdksandbox.IUnloadSdkInSandboxCallback
+r8: build dispatch IUnloadSdkInSandboxCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: build dispatch IUnloadSdkInSandboxCallback execTransactInternal unknown-code handled=false reply=empty
+r8: build equals Broadcast same=true
+r8: build equals Broadcast differs mSourceIdsForProfileParent=false
+r8: build equals Broadcast differs mSourceIdsForProfileParentOnPageOpen=false
+r8: build equals Broadcast differs mSourceIdsForManagedProfiles=false
+r8: build equals Broadcast differs mSourceIdsForManagedProfilesOnPageOpen=false
+r8: build equals Broadcast differs mSourceIdsForPrivateProfile=false
+r8: build equals Broadcast differs mSourceIdsForPrivateProfileOnPageOpen=false
+r8: build equals Broadcast package=false
+r8: build equals Broadcast self=true null=false foreign=false
+r8: build equals DeduplicationInfo ArrayList same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo LinkedList same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo Vector same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo CopyOnWriteArrayList same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo Arrays.asList same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo List.of same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo unmodifiableList same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo synchronizedList same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo subList same=true kept=false filtered=false null=false
+r8: build equals DeduplicationInfo CountingList same=true kept=false filtered=false null=false calls=5
+r8: build equals SubDirectories HashSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories LinkedHashSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories TreeSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories ArraySet same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories Set.of same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories unmodifiableSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories synchronizedSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories HashMap.keySet same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories ArrayMap.keySet same=true missing=false extra=false internal-missing=false unknown=false
+r8: build equals SubDirectories CountingSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 names IAndroidFuture overrides=[getDefaultTransactionName, getMaxTransactionId, getTransactionName] max=0
+r8: r1 names IAndroidFuture code=0 name=null trace=AIDL::java::IAndroidFuture::#0::server resolver=null
+r8: r1 names IAndroidFuture code=1 name=complete trace=AIDL::java::IAndroidFuture::complete::server resolver=complete
+r8: r1 names IAndroidFuture code=2 name=null trace=AIDL::java::IAndroidFuture::#2::server resolver=null
+r8: r1 names IAndroidFuture code=1024 name=null trace=AIDL::java::IAndroidFuture::#1024::server resolver=null
+r8: r1 names IAndroidFuture code=1025 name=null trace=null resolver=null
+r8: r1 names IAndroidFuture code=16777215 name=null trace=null resolver=null
+r8: r1 names IAndroidFuture code=1598968902 name=null trace=null resolver=null
+r8: r1 names ISdkSandboxManager overrides=[getDefaultTransactionName, getMaxTransactionId, getTransactionName] max=14
+r8: r1 names ISdkSandboxManager code=0 name=null trace=null resolver=null
+r8: r1 names ISdkSandboxManager code=1 name=addSdkSandboxProcessDeathCallback trace=AIDL::java::ISdkSandboxManager::addSdkSandboxProcessDeathCallback::server resolver=addSdkSandboxProcessDeathCallback
+r8: r1 names ISdkSandboxManager code=2 name=removeSdkSandboxProcessDeathCallback trace=AIDL::java::ISdkSandboxManager::removeSdkSandboxProcessDeathCallback::server resolver=removeSdkSandboxProcessDeathCallback
+r8: r1 names ISdkSandboxManager code=3 name=registerAppOwnedSdkSandboxInterface trace=AIDL::java::ISdkSandboxManager::registerAppOwnedSdkSandboxInterface::server resolver=registerAppOwnedSdkSandboxInterface
+r8: r1 names ISdkSandboxManager code=4 name=unregisterAppOwnedSdkSandboxInterface trace=AIDL::java::ISdkSandboxManager::unregisterAppOwnedSdkSandboxInterface::server resolver=unregisterAppOwnedSdkSandboxInterface
+r8: r1 names ISdkSandboxManager code=5 name=loadSdk trace=AIDL::java::ISdkSandboxManager::loadSdk::server resolver=loadSdk
+r8: r1 names ISdkSandboxManager code=6 name=unloadSdk trace=AIDL::java::ISdkSandboxManager::unloadSdk::server resolver=unloadSdk
+r8: r1 names ISdkSandboxManager code=7 name=requestSurfacePackage trace=AIDL::java::ISdkSandboxManager::requestSurfacePackage::server resolver=requestSurfacePackage
+r8: r1 names ISdkSandboxManager code=8 name=getAppOwnedSdkSandboxInterfaces trace=AIDL::java::ISdkSandboxManager::getAppOwnedSdkSandboxInterfaces::server resolver=getAppOwnedSdkSandboxInterfaces
+r8: r1 names ISdkSandboxManager code=9 name=getSandboxedSdks trace=AIDL::java::ISdkSandboxManager::getSandboxedSdks::server resolver=getSandboxedSdks
+r8: r1 names ISdkSandboxManager code=10 name=syncDataFromClient trace=AIDL::java::ISdkSandboxManager::syncDataFromClient::server resolver=syncDataFromClient
+r8: r1 names ISdkSandboxManager code=11 name=isSdkSandboxServiceRunning trace=AIDL::java::ISdkSandboxManager::isSdkSandboxServiceRunning::server resolver=isSdkSandboxServiceRunning
+r8: r1 names ISdkSandboxManager code=12 name=stopSdkSandbox trace=AIDL::java::ISdkSandboxManager::stopSdkSandbox::server resolver=stopSdkSandbox
+r8: r1 names ISdkSandboxManager code=13 name=logSandboxApiLatency trace=AIDL::java::ISdkSandboxManager::logSandboxApiLatency::server resolver=logSandboxApiLatency
+r8: r1 names ISdkSandboxManager code=14 name=logSandboxActivityApiLatency trace=AIDL::java::ISdkSandboxManager::logSandboxActivityApiLatency::server resolver=logSandboxActivityApiLatency
+r8: r1 names ISdkSandboxManager code=15 name=getAdServicesManager trace=AIDL::java::ISdkSandboxManager::getAdServicesManager::server resolver=getAdServicesManager
+r8: r1 names ISdkSandboxManager code=16 name=null trace=null resolver=null
+r8: r1 names ISdkSandboxManager code=1024 name=null trace=null resolver=null
+r8: r1 names ISdkSandboxManager code=1025 name=null trace=null resolver=null
+r8: r1 names ISdkSandboxManager code=16777215 name=null trace=null resolver=null
+r8: r1 names ISdkSandboxManager code=1598968902 name=null trace=null resolver=null
+r8: r1 names ISdkToServiceCallback overrides=[getDefaultTransactionName, getMaxTransactionId, getTransactionName] max=4
+r8: r1 names ISdkToServiceCallback code=0 name=null trace=null resolver=null
+r8: r1 names ISdkToServiceCallback code=1 name=getAppOwnedSdkSandboxInterfaces trace=AIDL::java::ISdkToServiceCallback::getAppOwnedSdkSandboxInterfaces::server resolver=getAppOwnedSdkSandboxInterfaces
+r8: r1 names ISdkToServiceCallback code=2 name=getSandboxedSdks trace=AIDL::java::ISdkToServiceCallback::getSandboxedSdks::server resolver=getSandboxedSdks
+r8: r1 names ISdkToServiceCallback code=3 name=loadSdk trace=AIDL::java::ISdkToServiceCallback::loadSdk::server resolver=loadSdk
+r8: r1 names ISdkToServiceCallback code=4 name=logLatenciesFromSandbox trace=AIDL::java::ISdkToServiceCallback::logLatenciesFromSandbox::server resolver=logLatenciesFromSandbox
+r8: r1 names ISdkToServiceCallback code=5 name=logSandboxActivityApiLatencyFromSandbox trace=AIDL::java::ISdkToServiceCallback::logSandboxActivityApiLatencyFromSandbox::server resolver=logSandboxActivityApiLatencyFromSandbox
+r8: r1 names ISdkToServiceCallback code=6 name=null trace=null resolver=null
+r8: r1 names ISdkToServiceCallback code=1024 name=null trace=null resolver=null
+r8: r1 names ISdkToServiceCallback code=1025 name=null trace=null resolver=null
+r8: r1 names ISdkToServiceCallback code=16777215 name=null trace=null resolver=null
+r8: r1 names ISdkToServiceCallback code=1598968902 name=null trace=null resolver=null
+r8: r1 names IUnloadSdkCallback overrides=[getDefaultTransactionName, getMaxTransactionId, getTransactionName] max=0
+r8: r1 names IUnloadSdkCallback code=0 name=null trace=AIDL::java::IUnloadSdkCallback::#0::server resolver=null
+r8: r1 names IUnloadSdkCallback code=1 name=onUnloadSdk trace=AIDL::java::IUnloadSdkCallback::onUnloadSdk::server resolver=onUnloadSdk
+r8: r1 names IUnloadSdkCallback code=2 name=null trace=AIDL::java::IUnloadSdkCallback::#2::server resolver=null
+r8: r1 names IUnloadSdkCallback code=1024 name=null trace=AIDL::java::IUnloadSdkCallback::#1024::server resolver=null
+r8: r1 names IUnloadSdkCallback code=1025 name=null trace=null resolver=null
+r8: r1 names IUnloadSdkCallback code=16777215 name=null trace=null resolver=null
+r8: r1 names IUnloadSdkCallback code=1598968902 name=null trace=null resolver=null
+r8: r1 names IComputeSdkStorageCallback overrides=[getDefaultTransactionName, getMaxTransactionId, getTransactionName] max=0
+r8: r1 names IComputeSdkStorageCallback code=0 name=null trace=AIDL::java::IComputeSdkStorageCallback::#0::server resolver=null
+r8: r1 names IComputeSdkStorageCallback code=1 name=onStorageInfoComputed trace=AIDL::java::IComputeSdkStorageCallback::onStorageInfoComputed::server resolver=onStorageInfoComputed
+r8: r1 names IComputeSdkStorageCallback code=2 name=null trace=AIDL::java::IComputeSdkStorageCallback::#2::server resolver=null
+r8: r1 names IComputeSdkStorageCallback code=1024 name=null trace=AIDL::java::IComputeSdkStorageCallback::#1024::server resolver=null
+r8: r1 names IComputeSdkStorageCallback code=1025 name=null trace=null resolver=null
+r8: r1 names IComputeSdkStorageCallback code=16777215 name=null trace=null resolver=null
+r8: r1 names IComputeSdkStorageCallback code=1598968902 name=null trace=null resolver=null
+r8: r1 names ILoadSdkInSandboxCallback overrides=[getDefaultTransactionName, getMaxTransactionId, getTransactionName] max=1
+r8: r1 names ILoadSdkInSandboxCallback code=0 name=null trace=null resolver=null
+r8: r1 names ILoadSdkInSandboxCallback code=1 name=onLoadSdkSuccess trace=AIDL::java::ILoadSdkInSandboxCallback::onLoadSdkSuccess::server resolver=onLoadSdkSuccess
+r8: r1 names ILoadSdkInSandboxCallback code=2 name=onLoadSdkError trace=AIDL::java::ILoadSdkInSandboxCallback::onLoadSdkError::server resolver=onLoadSdkError
+r8: r1 names ILoadSdkInSandboxCallback code=3 name=null trace=null resolver=null
+r8: r1 names ILoadSdkInSandboxCallback code=1024 name=null trace=null resolver=null
+r8: r1 names ILoadSdkInSandboxCallback code=1025 name=null trace=null resolver=null
+r8: r1 names ILoadSdkInSandboxCallback code=16777215 name=null trace=null resolver=null
+r8: r1 names ILoadSdkInSandboxCallback code=1598968902 name=null trace=null resolver=null
+r8: r1 names IRequestSurfacePackageFromSdkCallback overrides=[getDefaultTransactionName, getMaxTransactionId, getTransactionName] max=1
+r8: r1 names IRequestSurfacePackageFromSdkCallback code=0 name=null trace=null resolver=null
+r8: r1 names IRequestSurfacePackageFromSdkCallback code=1 name=onSurfacePackageReady trace=AIDL::java::IRequestSurfacePackageFromSdkCallback::onSurfacePackageReady::server resolver=onSurfacePackageReady
+r8: r1 names IRequestSurfacePackageFromSdkCallback code=2 name=onSurfacePackageError trace=AIDL::java::IRequestSurfacePackageFromSdkCallback::onSurfacePackageError::server resolver=onSurfacePackageError
+r8: r1 names IRequestSurfacePackageFromSdkCallback code=3 name=null trace=null resolver=null
+r8: r1 names IRequestSurfacePackageFromSdkCallback code=1024 name=null trace=null resolver=null
+r8: r1 names IRequestSurfacePackageFromSdkCallback code=1025 name=null trace=null resolver=null
+r8: r1 names IRequestSurfacePackageFromSdkCallback code=16777215 name=null trace=null resolver=null
+r8: r1 names IRequestSurfacePackageFromSdkCallback code=1598968902 name=null trace=null resolver=null
+r8: r1 names IUnloadSdkInSandboxCallback overrides=[getDefaultTransactionName, getMaxTransactionId, getTransactionName] max=0
+r8: r1 names IUnloadSdkInSandboxCallback code=0 name=null trace=AIDL::java::IUnloadSdkInSandboxCallback::#0::server resolver=null
+r8: r1 names IUnloadSdkInSandboxCallback code=1 name=onUnloadSdk trace=AIDL::java::IUnloadSdkInSandboxCallback::onUnloadSdk::server resolver=onUnloadSdk
+r8: r1 names IUnloadSdkInSandboxCallback code=2 name=null trace=AIDL::java::IUnloadSdkInSandboxCallback::#2::server resolver=null
+r8: r1 names IUnloadSdkInSandboxCallback code=1024 name=null trace=AIDL::java::IUnloadSdkInSandboxCallback::#1024::server resolver=null
+r8: r1 names IUnloadSdkInSandboxCallback code=1025 name=null trace=null resolver=null
+r8: r1 names IUnloadSdkInSandboxCallback code=16777215 name=null trace=null resolver=null
+r8: r1 names IUnloadSdkInSandboxCallback code=1598968902 name=null trace=null resolver=null
+r8: r1 dispatch IAndroidFuture transact interface handled=true reply=descriptor=com.android.permission.jarjar.com.android.internal.infra.IAndroidFuture
+r8: r1 dispatch IAndroidFuture transact wrong-token threw=java.lang.SecurityException
+r8: r1 dispatch IAndroidFuture transact unknown-code handled=false reply=empty
+r8: r1 dispatch IAndroidFuture transact complete handled=true reply=empty calls=1 argument=null
+r8: r1 dispatch IAndroidFuture execTransactInternal interface handled=true reply=descriptor=com.android.permission.jarjar.com.android.internal.infra.IAndroidFuture
+r8: r1 dispatch IAndroidFuture execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: r1 dispatch IAndroidFuture execTransactInternal unknown-code handled=false reply=empty
+r8: r1 dispatch IAndroidFuture execTransactInternal complete handled=true reply=empty calls=1 argument=null
+r8: r1 dispatch ISdkSandboxManager transact interface handled=true reply=descriptor=android.app.sdksandbox.ISdkSandboxManager
+r8: r1 dispatch ISdkSandboxManager transact wrong-token threw=java.lang.SecurityException
+r8: r1 dispatch ISdkSandboxManager transact unknown-code handled=false reply=empty
+r8: r1 dispatch ISdkSandboxManager execTransactInternal interface handled=true reply=descriptor=android.app.sdksandbox.ISdkSandboxManager
+r8: r1 dispatch ISdkSandboxManager execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: r1 dispatch ISdkSandboxManager execTransactInternal unknown-code handled=false reply=empty
+r8: r1 dispatch ISdkToServiceCallback transact interface handled=true reply=descriptor=android.app.sdksandbox.ISdkToServiceCallback
+r8: r1 dispatch ISdkToServiceCallback transact wrong-token threw=java.lang.SecurityException
+r8: r1 dispatch ISdkToServiceCallback transact unknown-code handled=false reply=empty
+r8: r1 dispatch ISdkToServiceCallback execTransactInternal interface handled=true reply=descriptor=android.app.sdksandbox.ISdkToServiceCallback
+r8: r1 dispatch ISdkToServiceCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: r1 dispatch ISdkToServiceCallback execTransactInternal unknown-code handled=false reply=empty
+r8: r1 dispatch IUnloadSdkCallback transact interface handled=true reply=descriptor=android.app.sdksandbox.IUnloadSdkCallback
+r8: r1 dispatch IUnloadSdkCallback transact wrong-token threw=java.lang.SecurityException
+r8: r1 dispatch IUnloadSdkCallback transact unknown-code handled=false reply=empty
+r8: r1 dispatch IUnloadSdkCallback execTransactInternal interface handled=true reply=descriptor=android.app.sdksandbox.IUnloadSdkCallback
+r8: r1 dispatch IUnloadSdkCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: r1 dispatch IUnloadSdkCallback execTransactInternal unknown-code handled=false reply=empty
+r8: r1 dispatch IComputeSdkStorageCallback transact interface handled=true reply=descriptor=com.android.sdksandbox.IComputeSdkStorageCallback
+r8: r1 dispatch IComputeSdkStorageCallback transact wrong-token threw=java.lang.SecurityException
+r8: r1 dispatch IComputeSdkStorageCallback transact unknown-code handled=false reply=empty
+r8: r1 dispatch IComputeSdkStorageCallback execTransactInternal interface handled=true reply=descriptor=com.android.sdksandbox.IComputeSdkStorageCallback
+r8: r1 dispatch IComputeSdkStorageCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: r1 dispatch IComputeSdkStorageCallback execTransactInternal unknown-code handled=false reply=empty
+r8: r1 dispatch ILoadSdkInSandboxCallback transact interface handled=true reply=descriptor=com.android.sdksandbox.ILoadSdkInSandboxCallback
+r8: r1 dispatch ILoadSdkInSandboxCallback transact wrong-token threw=java.lang.SecurityException
+r8: r1 dispatch ILoadSdkInSandboxCallback transact unknown-code handled=false reply=empty
+r8: r1 dispatch ILoadSdkInSandboxCallback execTransactInternal interface handled=true reply=descriptor=com.android.sdksandbox.ILoadSdkInSandboxCallback
+r8: r1 dispatch ILoadSdkInSandboxCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: r1 dispatch ILoadSdkInSandboxCallback execTransactInternal unknown-code handled=false reply=empty
+r8: r1 dispatch IRequestSurfacePackageFromSdkCallback transact interface handled=true reply=descriptor=com.android.sdksandbox.IRequestSurfacePackageFromSdkCallback
+r8: r1 dispatch IRequestSurfacePackageFromSdkCallback transact wrong-token threw=java.lang.SecurityException
+r8: r1 dispatch IRequestSurfacePackageFromSdkCallback transact unknown-code handled=false reply=empty
+r8: r1 dispatch IRequestSurfacePackageFromSdkCallback execTransactInternal interface handled=true reply=descriptor=com.android.sdksandbox.IRequestSurfacePackageFromSdkCallback
+r8: r1 dispatch IRequestSurfacePackageFromSdkCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: r1 dispatch IRequestSurfacePackageFromSdkCallback execTransactInternal unknown-code handled=false reply=empty
+r8: r1 dispatch IUnloadSdkInSandboxCallback transact interface handled=true reply=descriptor=com.android.sdksandbox.IUnloadSdkInSandboxCallback
+r8: r1 dispatch IUnloadSdkInSandboxCallback transact wrong-token threw=java.lang.SecurityException
+r8: r1 dispatch IUnloadSdkInSandboxCallback transact unknown-code handled=false reply=empty
+r8: r1 dispatch IUnloadSdkInSandboxCallback execTransactInternal interface handled=true reply=descriptor=com.android.sdksandbox.IUnloadSdkInSandboxCallback
+r8: r1 dispatch IUnloadSdkInSandboxCallback execTransactInternal wrong-token handled=true reply=exception=java.lang.SecurityException
+r8: r1 dispatch IUnloadSdkInSandboxCallback execTransactInternal unknown-code handled=false reply=empty
+r8: r1 equals Broadcast same=true
+r8: r1 equals Broadcast differs mSourceIdsForProfileParent=false
+r8: r1 equals Broadcast differs mSourceIdsForProfileParentOnPageOpen=false
+r8: r1 equals Broadcast differs mSourceIdsForManagedProfiles=false
+r8: r1 equals Broadcast differs mSourceIdsForManagedProfilesOnPageOpen=false
+r8: r1 equals Broadcast differs mSourceIdsForPrivateProfile=false
+r8: r1 equals Broadcast differs mSourceIdsForPrivateProfileOnPageOpen=false
+r8: r1 equals Broadcast package=false
+r8: r1 equals Broadcast self=true null=false foreign=false
+r8: r1 equals DeduplicationInfo ArrayList same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo LinkedList same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo Vector same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo CopyOnWriteArrayList same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo Arrays.asList same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo List.of same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo unmodifiableList same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo synchronizedList same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo subList same=true kept=false filtered=false null=false
+r8: r1 equals DeduplicationInfo CountingList same=true kept=false filtered=false null=false calls=5
+r8: r1 equals SubDirectories HashSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories LinkedHashSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories TreeSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories ArraySet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories Set.of same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories unmodifiableSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories synchronizedSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories HashMap.keySet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories ArrayMap.keySet same=true missing=false extra=false internal-missing=false unknown=false
+r8: r1 equals SubDirectories CountingSet same=true missing=false extra=false internal-missing=false unknown=false
+r8: forms List ArrayList same=true
+r8: forms List ArrayList reordered=false
+r8: forms List ArrayList shorter=false
+r8: forms List ArrayList set=false
+r8: forms List ArrayList string=false
+r8: forms List ArrayList null=false
+r8: forms List LinkedList same=true
+r8: forms List LinkedList reordered=false
+r8: forms List LinkedList shorter=false
+r8: forms List LinkedList set=false
+r8: forms List LinkedList string=false
+r8: forms List LinkedList null=false
+r8: forms List Vector same=true
+r8: forms List Vector reordered=false
+r8: forms List Vector shorter=false
+r8: forms List Vector set=false
+r8: forms List Vector string=false
+r8: forms List Vector null=false
+r8: forms List CopyOnWriteArrayList same=true
+r8: forms List CopyOnWriteArrayList reordered=false
+r8: forms List CopyOnWriteArrayList shorter=false
+r8: forms List CopyOnWriteArrayList set=false
+r8: forms List CopyOnWriteArrayList string=false
+r8: forms List CopyOnWriteArrayList null=false
+r8: forms List Arrays.asList same=true
+r8: forms List Arrays.asList reordered=false
+r8: forms List Arrays.asList shorter=false
+r8: forms List Arrays.asList set=false
+r8: forms List Arrays.asList string=false
+r8: forms List Arrays.asList null=false
+r8: forms List List.of same=true
+r8: forms List List.of reordered=false
+r8: forms List List.of shorter=false
+r8: forms List List.of set=false
+r8: forms List List.of string=false
+r8: forms List List.of null=false
+r8: forms List unmodifiableList same=true
+r8: forms List unmodifiableList reordered=false
+r8: forms List unmodifiableList shorter=false
+r8: forms List unmodifiableList set=false
+r8: forms List unmodifiableList string=false
+r8: forms List unmodifiableList null=false
+r8: forms List synchronizedList same=true
+r8: forms List synchronizedList reordered=false
+r8: forms List synchronizedList shorter=false
+r8: forms List synchronizedList set=false
+r8: forms List synchronizedList string=false
+r8: forms List synchronizedList null=false
+r8: forms List subList same=true
+r8: forms List subList reordered=false
+r8: forms List subList shorter=false
+r8: forms List subList set=false
+r8: forms List subList string=false
+r8: forms List subList null=false
+r8: forms List CountingList same=true calls=1
+r8: forms List CountingList reordered=false calls=1
+r8: forms List CountingList shorter=false calls=1
+r8: forms List CountingList set=false calls=1
+r8: forms List CountingList string=false calls=1
+r8: forms List CountingList null=false calls=1
+r8: forms List emptyList same=false
+r8: forms List emptyList reordered=false
+r8: forms List emptyList shorter=false
+r8: forms List emptyList set=false
+r8: forms List emptyList string=false
+r8: forms List emptyList null=false
+r8: forms List OddList same=true calls=1
+r8: forms List OddList reordered=true calls=1
+r8: forms List OddList shorter=true calls=1
+r8: forms List OddList set=true calls=1
+r8: forms List OddList string=true calls=1
+r8: forms List OddList null=true calls=1
+r8: forms Set HashSet same=true
+r8: forms Set HashSet subset=false
+r8: forms Set HashSet superset=false
+r8: forms Set HashSet list=false
+r8: forms Set HashSet string=false
+r8: forms Set HashSet null=false
+r8: forms Set LinkedHashSet same=true
+r8: forms Set LinkedHashSet subset=false
+r8: forms Set LinkedHashSet superset=false
+r8: forms Set LinkedHashSet list=false
+r8: forms Set LinkedHashSet string=false
+r8: forms Set LinkedHashSet null=false
+r8: forms Set TreeSet same=true
+r8: forms Set TreeSet subset=false
+r8: forms Set TreeSet superset=false
+r8: forms Set TreeSet list=false
+r8: forms Set TreeSet string=false
+r8: forms Set TreeSet null=false
+r8: forms Set ArraySet same=true
+r8: forms Set ArraySet subset=false
+r8: forms Set ArraySet superset=false
+r8: forms Set ArraySet list=false
+r8: forms Set ArraySet string=false
+r8: forms Set ArraySet null=false
+r8: forms Set Set.of same=true
+r8: forms Set Set.of subset=false
+r8: forms Set Set.of superset=false
+r8: forms Set Set.of list=false
+r8: forms Set Set.of string=false
+r8: forms Set Set.of null=false
+r8: forms Set unmodifiableSet same=true
+r8: forms Set unmodifiableSet subset=false
+r8: forms Set unmodifiableSet superset=false
+r8: forms Set unmodifiableSet list=false
+r8: forms Set unmodifiableSet string=false
+r8: forms Set unmodifiableSet null=false
+r8: forms Set synchronizedSet same=true
+r8: forms Set synchronizedSet subset=false
+r8: forms Set synchronizedSet superset=false
+r8: forms Set synchronizedSet list=false
+r8: forms Set synchronizedSet string=false
+r8: forms Set synchronizedSet null=false
+r8: forms Set HashMap.keySet same=true
+r8: forms Set HashMap.keySet subset=false
+r8: forms Set HashMap.keySet superset=false
+r8: forms Set HashMap.keySet list=false
+r8: forms Set HashMap.keySet string=false
+r8: forms Set HashMap.keySet null=false
+r8: forms Set ArrayMap.keySet same=true
+r8: forms Set ArrayMap.keySet subset=false
+r8: forms Set ArrayMap.keySet superset=false
+r8: forms Set ArrayMap.keySet list=false
+r8: forms Set ArrayMap.keySet string=false
+r8: forms Set ArrayMap.keySet null=false
+r8: forms Set CountingSet same=true calls=1
+r8: forms Set CountingSet subset=false calls=1
+r8: forms Set CountingSet superset=false calls=1
+r8: forms Set CountingSet list=false calls=1
+r8: forms Set CountingSet string=false calls=1
+r8: forms Set CountingSet null=false calls=1
+r8: forms Set emptySet same=false
+r8: forms Set emptySet subset=false
+r8: forms Set emptySet superset=false
+r8: forms Set emptySet list=false
+r8: forms Set emptySet string=false
+r8: forms Set emptySet null=false
+r8: forms Set OddSet same=true calls=1
+r8: forms Set OddSet subset=true calls=1
+r8: forms Set OddSet superset=true calls=1
+r8: forms Set OddSet list=true calls=1
+r8: forms Set OddSet string=true calls=1
+r8: forms Set OddSet null=true calls=1
+r8: forms List null same=threw=java.lang.NullPointerException
+r8: forms List null reordered=threw=java.lang.NullPointerException
+r8: forms List null shorter=threw=java.lang.NullPointerException
+r8: forms List null set=threw=java.lang.NullPointerException
+r8: forms List null string=threw=java.lang.NullPointerException
+r8: forms List null null=threw=java.lang.NullPointerException
+r8: forms Set null same=threw=java.lang.NullPointerException
+r8: forms Set null subset=threw=java.lang.NullPointerException
+r8: forms Set null superset=threw=java.lang.NullPointerException
+r8: forms Set null list=threw=java.lang.NullPointerException
+r8: forms Set null string=threw=java.lang.NullPointerException
+r8: forms Set null null=threw=java.lang.NullPointerException
