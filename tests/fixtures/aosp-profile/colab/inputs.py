@@ -161,6 +161,7 @@ def select(ninja, graph, tree):
     command = [ninja, "-f", graph, "-t"]
     candidates = {app: [] for app in APPS}
     apex_candidates = {apex: [] for apex in APEXES}
+    apex_outputs = {apex: [] for apex in APEXES}
     errors = set()
     outputs = set()
     # The upstream apps-only configuration can defer missing dependencies to
@@ -172,8 +173,12 @@ def select(ninja, graph, tree):
             if rule.startswith("g.") and rule.endswith(".Error"):
                 errors.add(path)
             for apex, directory in APEXES.items():
-                if (Path(path).name == f"{apex}.apex" and path.startswith(f"out/soong/.intermediates/{directory}/{apex}/")
-                        and Path(path).parent.name.startswith("android_common")):
+                if Path(path).name != f"{apex}.apex":
+                    continue
+                apex_outputs[apex].append(path)
+                variant = apk_variant_dir(Path(path))
+                if (path.startswith(f"out/soong/.intermediates/{directory}/{apex}/")
+                        and variant.parent.name == apex and variant.name.startswith("android_common")):
                     apex_candidates[apex].append(path)
             if path.endswith("-unsigned.apk"):
                 variant = apk_variant_dir(Path(path))
@@ -210,7 +215,9 @@ def select(ninja, graph, tree):
 
     for apex, paths in apex_candidates.items():
         if len(paths) != 1:
-            raise ValueError(f"{apex}: expected one signed APEX output, found {paths}")
+            # Name every output with the APEX file name, so one plan shows where it is.
+            raise ValueError(f"{apex}: expected one signed APEX output, found {paths}; "
+                             f"outputs named {apex}.apex: {sorted(apex_outputs[apex])}")
         audit(apex, paths[0])
         result[apex] = paths[0]
     for app, paths in candidates.items():

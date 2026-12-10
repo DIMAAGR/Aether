@@ -159,7 +159,8 @@ def inspect_apex(directory):
     path = Path(record["edge"])
     if (record.get("kind") != "apex" or apex not in APEXES or path.is_absolute() or ".." in path.parts
             or not record["edge"].startswith(f"out/soong/.intermediates/{APEXES[apex]}/{apex}/")
-            or path.name != f"{apex}.apex" or not path.parent.name.startswith("android_common")
+            or path.name != f"{apex}.apex" or apk_variant_dir(path).parent.name != apex
+            or not apk_variant_dir(path).name.startswith("android_common")
             or record["soong_product"] != PRODUCT or record["release"] != "ap3a"):
         raise ValueError("invalid upstream APEX edge")
     if set(record["sha256"]) != APEX_EXPORT:

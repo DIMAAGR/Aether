@@ -409,7 +409,9 @@ def main():
             expected[app] = good
         for apex, paths in apexes.items():
             # The signed APEX builds its members and runs apex_sepolicy_tests as a validation.
-            signed = f"out/soong/.intermediates/{APEXES[apex]}/{apex}/android_common_{apex}/{apex}.apex"
+            # As with the APKs, r1 can place the output below a configuration hash directory.
+            hashed = "/0123456789abcdef0123456789abcdef" if apex == "com.android.extservices" else ""
+            signed = f"out/soong/.intermediates/{APEXES[apex]}/{apex}/android_common_{apex}{hashed}/{apex}.apex"
             graph.append(f"build {signed}: make " + " ".join(paths) + " |@ sepolicy_tests.timestamp")
             graph.append(f"build {apex}: phony {signed}")
             expected[apex] = signed
@@ -448,7 +450,7 @@ def main():
             select(ninja, "build.ninja", work)
         duplicate = expected["com.android.adservices"].replace("android_common_com", "android_common_other_com")
         graph_file.write_text(contents + f"build {duplicate}: make src\n")
-        with rejects("com.android.adservices: expected one signed APEX output"):
+        with rejects(f"outputs named com.android.adservices.apex: {sorted([duplicate, expected['com.android.adservices']])}"):
             select(ninja, "build.ninja", work)
         graph_file.write_text(contents + f"build {parent}/android_common_apex30/Other-unsigned.apk: make src\n")
         assert select(ninja, "build.ninja", work) == expected
