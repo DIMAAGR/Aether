@@ -110,3 +110,42 @@ tests/fixtures/aosp-profile/apex-tools/run.sh RESOLVED_XML APEX NOME_DO_FILE_CON
 ```
 
 Com o APEX ART `d07ebc31…`, a imagem saiu idêntica byte a byte. O resultado está na [auditoria](../../../docs/research/fechamento-dependencias-m05-m06.md#ferramentas-do-payload-compiladas-no-mac).
+
+## Montagem local dos APEX
+
+[apex-tools/apex.py](apex-tools/apex.py) roda no Mac o `apexer.py` r1 sem modificações. Ele usa as ferramentas compiladas por `run.sh`, o `avbtool.py` r1 e o `aapt2` 35. As fontes vêm do Gitiles nas revisões do `resolved.xml` da exportação e são conferidas por SHA-256. Os protos são compilados por `grpcio-tools`, instalado com hashes fixados de [requirements.txt](apex-tools/requirements.txt). Fontes e ferramentas chegam ao diretório de trabalho como clones do [repositório de artefatos](../../support/artifacts.py).
+
+```sh
+# payload sem assinatura contra o APEX de referência da exportação
+python3 -I tests/fixtures/aosp-profile/apex-tools/apex.py equivalence WORK EXPORT_DA_RAIZ
+# identidades locais dos três módulos, uma única vez
+python3 -I tests/fixtures/aosp-profile/apex-tools/apex.py init-authority
+# APEX assinado com os papéis do perfil publicado
+python3 -I tests/fixtures/aosp-profile/apex-tools/apex.py assemble WORK EXPORT_DA_RAIZ PERFIL
+```
+
+**Equivalência.** `equivalence` roda o `apexer --unsigned_payload_only` com a árvore, o `file_contexts`, o `canned_fs_config` e o `apex_manifest.pb` que o Soong passou ao `apexer` no Linux. O sistema de arquivos deve ser igual, byte a byte, ao payload de referência antes do footer AVB. O hashtree é recalculado sem assinatura com o salt que o `apexer` deriva do manifesto e deve ter os mesmos bytes e a mesma raiz. A assinatura da referência usa a chave de teste pública do r1 e fica fora da comparação.
+
+**Autoridade.** `init-authority` cria `.git/aether-m05-fixture-apex-authority-v1`, fora da árvore versionada, com diretório 0700 e arquivos 0600. Cada módulo tem uma chave RSA 4096 de payload AVB e um alias RSA 4096 próprio no keystore de contêiner. As duas chaves de um módulo são distintas.
+
+**Montagem.** `assemble` exige que os APKs da árvore exportada sejam exatamente os APKs de `apex/<módulo>` do perfil, já revisados e assinados pelo `build.py`, e os substitui. As allowlists do perfil devem ter os mesmos bytes das exportadas. O `apexer` monta o payload e o contêiner com o `apex_build_info.pb` da referência, a chave de payload do módulo e `--do_not_check_keyname`, que mantém a propriedade AVB `apex.key` igual ao nome do módulo, como na referência. O `apksigner` 35 assina o contêiner com v1 (`CERT`) e v3, como o `signapk` do build, preservando o alinhamento. Antes de gravar `assembly.json`, a verificação confere:
+- o certificado do contêiner com o do módulo, e o esquema v3;
+- as entradas do ZIP iguais às da referência, com `AndroidManifest.xml`, `resources.arsc`, `apex_manifest.pb`, `apex_build_info.pb` e `assets/NOTICE.html.gz` com os mesmos bytes;
+- `apex_payload.img` armazenado sem compressão e alinhado a 4096;
+- `apex_pubkey` igual à chave pública do payload do módulo;
+- `avbtool verify_image` com a chave do módulo, SHA256_RSA4096, hashtree sha256 e `apex.key` igual ao módulo;
+- módulos diferentes nas chaves de payload e de contêiner;
+- pacote e versão `352090000` pelo `aapt2`;
+- o conteúdo do payload, extraído pelo `debugfs`, igual à árvore montada.
+
+Três adulterações precisam ser recusadas: um byte invertido no payload, a chave de payload de outro módulo e o certificado de contêiner de outro módulo.
+
+Resultado de 10 dez. 2026, com a exportação `9652a8ef…` e o perfil `1326e6aa…`:
+
+| APEX | Payload refeito | APEX assinado | Contêiner | Chave do payload |
+| --- | --- | --- | --- | --- |
+| `com.android.permission` | 23.519.232 bytes idênticos, hashtree e raiz iguais | `65d530a5…` | `13b55f01…` | `1b38a04f…` |
+| `com.android.extservices` | 24.244.224 bytes idênticos, hashtree e raiz iguais | `5d5e9532…` | `b860dec7…` | `17d1da7a…` |
+| `com.android.adservices` | 22.257.664 bytes idênticos, hashtree e raiz iguais | `3c7ce36b…` | `d0649eea…` | `d8a2513c…` |
+
+As três montagens passaram em todas as verificações e recusaram as três adulterações. Uma segunda montagem de `com.android.permission`, em outro diretório de trabalho, reproduziu `65d530a5…`. Os três APEX estão no repositório de artefatos por SHA-256. Ainda não foram projetados na sessão. [Evidências](../../../tasks/evidencias/030-binder-system-server.tsv)

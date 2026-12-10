@@ -1,0 +1,6 @@
+# Runtime of the r1 apexer on the Mac: protobuf for apex_manifest_pb2 and
+# apex_build_info_pb2, and grpcio-tools for protoc. Digests checked against PyPI.
+grpcio==1.68.1 --hash=sha256:4b177f5547f1b995826ef529d2eef89cca2f830dd8b2c99ffd5fde4da734ba73
+grpcio-tools==1.68.1 --hash=sha256:92b6aab37095879ef9ee428dd171740ff794f4c7a66bc1cc7280cd0051f8cd96
+protobuf==5.28.3 --hash=sha256:a3f6857551e53ce35e60b403b8a27b0295f7d6eb63d10484f12bc6879c715687
+setuptools==75.6.0 --hash=sha256:ce74b49e8f7110f9bf04883b730f4765b774ef3ef28f722cce7c273d253aaf7d

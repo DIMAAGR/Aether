@@ -306,7 +306,23 @@ Depois roda as cinco etapas com as ferramentas do Mac. O resultado, em [run.sh](
 
 A assinatura do footer pertence à chave do módulo e fica fora desta comparação.
 
-**Limites.** O payload do ART não tem arquivos com capabilities de arquivo nem aplicativos. A equivalência de cada APEX dos lotes será medida da mesma forma, contra o APEX de referência exportado pelo Colab, antes da assinatura local. O tamanho inicial do `apexer` usa o `st_size` de diretórios do ext4 de Linux (um bloco), porque o APFS informa outro valor. O `resize2fs -M` fixa o tamanho final. A montagem do contêiner (`aapt2`, `zipalign`, `soong_zip`, `merge_zips` e `apex_build_info.pb`) ainda não foi reproduzida no Mac.
+**Limites.** O payload do ART não tem arquivos com capabilities de arquivo nem aplicativos. A equivalência de cada APEX dos lotes será medida da mesma forma, contra o APEX de referência exportado pelo Colab, antes da assinatura local. O tamanho inicial do `apexer` usa o `st_size` de diretórios do ext4 de Linux (um bloco), porque o APFS informa outro valor. O `resize2fs -M` fixa o tamanho final. Para as três raízes dos lotes, a equivalência e a montagem do contêiner foram medidas em 10 dez. 2026 (ver abaixo).
+
+### Equivalência e montagem dos lotes no Mac
+
+Medição de 10 dez. 2026, com a exportação `9652a8ef…`, sem execução Android. O [apex.py](../../tests/fixtures/aosp-profile/apex-tools/apex.py) roda o `apexer.py` r1 sem modificações, com as ferramentas acima, o `avbtool.py` r1 e o `aapt2` 35.
+
+**Payload.** Com os insumos que o Soong passou ao `apexer` no Linux, o payload sem assinatura saiu idêntico ao de referência nas três raízes. Os hashtrees recalculados com o salt do manifesto têm os mesmos bytes e as mesmas raízes.
+
+| Raiz | Bytes do sistema de arquivos | Hashtree e raiz |
+| --- | --- | --- |
+| `com.android.permission` `357ded7e…` | 23.519.232, idênticos | iguais |
+| `com.android.extservices` `8a5aba26…` | 24.244.224, idênticos | iguais |
+| `com.android.adservices` `a7df4df8…` | 22.257.664, idênticos | iguais |
+
+**Contêiner.** No r1, o `apexer` gera o manifesto binário com o `aapt2` e escreve o ZIP com o `zipfile` do Python, armazenando `apex_payload.img` sem compressão e alinhado a 4096. A montagem dispensa `soong_zip`, `merge_zips` e `zipalign`. A referência é assinada com v1 (`CERT`) e v3. O `apksigner` 35 reproduz o mesmo esquema com a chave de contêiner do módulo. Os APEX montados com os papéis do perfil `1326e6aa…` têm as mesmas entradas da referência. `AndroidManifest.xml`, `resources.arsc`, `apex_manifest.pb`, `apex_build_info.pb` e o NOTICE têm os mesmos bytes, e `apex_pubkey` traz a chave do módulo. A verificação de cada APEX e as três recusas estão no [README da fixture](../../tests/fixtures/aosp-profile/README.md#montagem-local-dos-apex). Resultados: permission `65d530a5…`, extservices `5d5e9532…` e adservices `3c7ce36b…`. Uma segunda montagem reproduziu permission.
+
+Com isso, os seis passos da [ordem no Mac](#receita-consolidada-do-colab) estão cumpridos para as três raízes, e a garantia 11, de reprodutibilidade, está medida. As demais garantias dependem da projeção pelo provedor da sessão.
 
 ### Garantias de integridade da projeção nativa dos APEX
 
@@ -390,8 +406,6 @@ A compilação remota não foi iniciada.
 
 ## Questões abertas
 
-- Montagem do contêiner no Mac: `apexer.py` r1 com `aapt2` e `zipalign` do SDK e `soong_zip` e `merge_zips` compilados das fontes r1, ou outra forma de reproduzir o contêiner. A equivalência com o `.apex` de referência decide.
-- Autoridade local do papel `com.android.adservices.api`, novo com AdServicesApk. A autoridade de apps existente não tem esse alias, e o assinador recusa o papel até ele existir, sem rotacionar os demais.
 - installd: binário original com capacidades da sessão ou IInstalld do Aether. Decisão dependente da prova da tarefa.
 - Rota de GPU: A ou B. Decisão dependente das provas da AET-034, AET-035 e AET-069.
 - Forma do contrato de entrada. Decisão da AET-033.
