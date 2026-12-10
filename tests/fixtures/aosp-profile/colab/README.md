@@ -143,6 +143,20 @@ No r1, `framework` é um `java_library` com `static_libs` `framework-minus-apex`
 
 O fechamento estático indica que esse build gera, pelo metalava, os stubs module-lib dos 26 módulos mainline a partir do fonte. A medição no grafo Ninja decide se isso é o que o mantenedor pediu para interromper.
 
+**Medição no Colab (10 dez. 2026).** No `out/` do build concluído, os quatro header jars já estavam compilados e atualizados. O dry run respondeu `ninja: no work to do`, com 0 passos e 0 metalava. O fechamento não tem regras de erro nem entradas sem regra. Os 10 mil passos anteriores já produziram os `.stubs.module_lib`, e nenhuma compilação de módulos mainline falta.
+
+`rerun` executou o R8 r1 fora de `out/` duas vezes:
+- **Controle:** o comando sem mudança. Reproduziu o build byte a byte em dex, `unused.txt` e mapping nos três módulos.
+- **Contexto r1:** a ordem de `dex.go`, com as regras r1. O `android_system_server_stubs_current` compilado a partir do fonte não está no `out/`, e o bootclasspath usou o `system-server/android.jar` pré-compilado (registrado).
+
+[r8_compare.py](../audit/r8_compare.py) comparou classes, membros, referências, código normalizado por método, `unused.txt` e mapping:
+- `service-adservices` saiu idêntico.
+- Em `service-permission` e `service-sdksandbox`, nenhuma classe ou campo mudou. Há só duas diferenças:
+  1. `getTransactionName`, `getMaxTransactionId` e o estático `getDefaultTransactionName` ficam em `IAndroidFuture$Stub` e em 7 `Stub` de sdksandbox, num total de 24 métodos. São as mesmas 8 classes em que as javalibs Google os mantêm.
+  2. 9 chamadas `invoke-interface List/Set.equals` em 3 métodos passam a `invoke-virtual Object.equals`. As javalibs Google têm a mesma forma. É o rebinding do R8 com a biblioteca core platform primeiro, e o despacho é o mesmo.
+
+[r8_library_order_probe.sh](r8_library_order_probe.sh) mostra, com o `r8.jar` r1, que o R8 usa a primeira definição de uma classe de biblioteca duplicada. O `-libraryjars` do arquivo de regras vem depois da linha de comando. Por isso, acrescentar os header jars ao `system-server.pro` não reproduz o contexto r1. No Soong r1, a ordem do `dex.go` com `proguard-raise` só existe com `useModule`, e `AlwaysUsePrebuiltSdks` é global. A integração ao build depende de decisão do mantenedor.
+
 **Alternativas.** Voltar ao SDK compilado a partir do fonte reproduz exatamente o upstream, mas traz de volta os stubs de todos os módulos mainline e o panic do Virtualization. Colocar os jars em `libs` dos três `Android.bp` mudaria também o classpath do javac e refaria a análise do Soong. `-dontwarn` ou `ignore_warnings: true` relaxariam a verificação e não foram considerados. Revise esta escolha se o `unused.txt` de algum dos três módulos tiver um método que sobrescreve um método oculto do framework.
 
 ### Retomada no Colab
