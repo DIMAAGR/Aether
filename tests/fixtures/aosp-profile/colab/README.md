@@ -115,6 +115,20 @@ O `ignore_warnings: false` não muda, e nenhuma regra `-dontwarn` é acrescentad
 
 **Diferença que permanece.** O R8 upstream também recebe o jar de implementação `framework`, `ext` e as bibliotecas core platform, que só existem com o SDK compilado a partir do fonte. Com só as APIs, o R8 pode remover um método que sobrescreve um método oculto do framework. A verificação pendente compara o `unused.txt` de cada um dos três módulos com os métodos do `framework.jar` Google da imagem de referência.
 
+**Resultado da verificação (10 dez. 2026).** [r8_unused.py](../audit/r8_unused.py) leu os `unused.txt` do build `e810c1b3` e a dex das três javalibs exportadas. Para cada método de instância removido de uma classe mantida, ele procurou na hierarquia da classe um método não privado com o mesmo nome e os mesmos parâmetros. A hierarquia atravessa a dex do programa e os jars Google `framework*.jar`, `ext.jar` e as bibliotecas core platform. O método é marcado quando a hierarquia vista pelo nosso R8, montada a partir dos quatro jars de API, não tem esse método.
+- Contagens:
+  - `service-permission`: 1.530 métodos removidos, 2 marcados.
+  - `service-adservices`: 88 removidos, nenhum marcado.
+  - `service-sdksandbox`: 2.112 removidos, 26 marcados.
+- Todos os 28 são `getTransactionName(int)` e `getMaxTransactionId()` de `Stub` AIDL, que sobrescrevem os métodos `@hide` de `android.os.Binder`. São 1 classe em permission e 13 em sdksandbox.
+- No controle, os jars Google entram também como biblioteca do R8 e nenhum método é marcado.
+- Nenhum supertipo ficou sem resolver. As 78 classes ausentes da dex não estão no mapeamento do R8, o que mostra que foram removidas inteiras.
+- As javalibs Google 352090000 mantêm os dois métodos em 8 dessas 14 classes: `IAndroidFuture$Stub` e 7 de sdksandbox. Nas outras 6, não há os dois métodos.
+
+No `Binder.java` r1 (`d08bae53…`), os dois métodos têm corpo padrão `null` e `0`. Eles só são chamados por `getTransactionTraceName` e por `execTransactInternal`, e o nome do trace só é montado com `Trace.isTagEnabled(TRACE_TAG_AIDL)`. A varredura das instruções Dalvik de todos os jars de `system/framework` e das javalibs APEX da imagem encontrou chamadas só nesses dois métodos de `Binder`. O JNI r1 de `Binder` e `Trace` não os consulta. Pela leitura do fonte, a remoção só muda o nome das fatias AIDL do servidor nesses `Stub` com o tag AIDL ativo, de `::<método>::server` para `::#<código>::server`. O despacho por `onTransact` não muda. Mesmo assim, os bytes de `service-permission.jar` e `service-sdksandbox.jar` diferem dos que o R8 upstream produziria. A equivalência do payload desses dois APEX depende da decisão abaixo.
+
+Pelo Soong r1 (`java.go` `sdkDeps`, `dex.go`), o R8 upstream recebe como `-libraryjars` os `RepackagedHeaderJars` de `config.FrameworkLibraries` (`ext` e `framework`) e das bibliotecas core platform. Com `useFiles`, não recebe nenhum deles. Esta é a condição de revisão prevista acima, e a escolha aguarda o mantenedor.
+
 **Alternativas.** Voltar ao SDK compilado a partir do fonte reproduz exatamente o upstream, mas traz de volta os stubs de todos os módulos mainline e o panic do Virtualization. Colocar os jars em `libs` dos três `Android.bp` mudaria também o classpath do javac e refaria a análise do Soong. `-dontwarn` ou `ignore_warnings: true` relaxariam a verificação e não foram considerados. Revise esta escolha se o `unused.txt` de algum dos três módulos tiver um método que sobrescreve um método oculto do framework.
 
 ### Retomada no Colab
