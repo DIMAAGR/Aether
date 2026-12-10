@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import os
 import hashlib
+import json
 from pathlib import Path
 import re
 import runpy
@@ -389,14 +390,81 @@ APEX_ROLES = ("apexd", "shell", "system_server", "system_server")
 ART_APEX = ("com.android.art", "352090000", "/system/apex/com.android.art.apex")
 
 
-def stage_apex_inventory(logs, snapshot, archive):
+ROLE_APEX = ("com.android.permission", "com.android.extservices", "com.android.adservices")
+# The worker models every /apex and /system node as system_file.
+ROLE_APEX_LABEL = "u:object_r:system_file:s0"
+
+
+def stage_role_apex(logs, snapshot, projections):
+    """Project the verified role APEX into the private session snapshot.
+
+    projection.py rechecks the pins and every byte of each projection. The
+    payload replaces whatever the base image had under /apex/<module>: one
+    module never mixes the reference image with the AOSP build. Every node
+    keeps the owner and mode the payload records."""
+    projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
+    pins = projection["load_pins"]()
+    records = []
+    for directory in projections:
+        directory = Path(directory).resolve()
+        record = json.loads((directory / "record.json").read_text())
+        try:
+            projection["verify_existing"](directory, record, pins)
+        except projection["Refused"] as error:
+            raise RuntimeError(f"role APEX projection refused: {error}") from None
+        records.append((directory, record))
+    modules = tuple(record["module"] for _, record in records)
+    if modules != ROLE_APEX:
+        raise RuntimeError(f"role APEX set differs from the profile: {modules}")
+    manifest = snapshot / "manifest.txt"
+    rows = manifest.read_text().splitlines()
+    kept, replaced = [], []
+    for row in rows:
+        path = row.split()[1]
+        if any(path == f"/apex/{m}" or path.startswith(f"/apex/{m}/") for m in modules):
+            replaced.append(row)
+        else:
+            kept.append(row)
+    listing = []
+    for directory, record in records:
+        module = record["module"]
+        guest_root = f"/apex/{module}"
+        target = snapshot / guest_root[1:]
+        if target.exists():
+            # The base snapshot is a private clone: the projection replaces the module root.
+            shutil.rmtree(target)
+        ARTIFACTS["clone"](directory / "tree", target)
+        for line in (directory / "entries.tsv").read_text().splitlines():
+            kind, path, mode, uid, gid, label, digest = line.split("\t")
+            if label != ROLE_APEX_LABEL:
+                raise RuntimeError(f"label not representable in the session: {module}{path} {label}")
+            guest = guest_root if path == "/" else guest_root + path
+            if kind == "dir":
+                kept.append(f"dir {guest} {uid} {gid} {mode}")
+            else:
+                kept.append(f"file {guest} {digest} {uid} {gid} {mode}")
+        listing.append(f"{module}\t{directory / 'container.apex'}")
+    manifest.write_text("\n".join(kept) + "\n")
+    (logs / "replaced-base-apex.txt").write_text("".join(f"{row}\n" for row in replaced))
+    role_list = logs / "role-apex.tsv"
+    role_list.write_text("".join(f"{row}\n" for row in listing))
+    return [(record["module"], str(record["version"]), f"/system/apex/{record['module']}.apex")
+            for _, record in records], role_list
+
+
+def stage_apex_inventory(logs, snapshot, archive, role_apex=()):
+    rows, env = [ART_APEX], {}
+    if role_apex:
+        roles, role_list = stage_role_apex(logs, snapshot, role_apex)
+        rows += roles
+        env["AETHER_TEST_ROLE_APEX"] = str(role_list)
     inventory = logs / "projected-apex.tsv"
-    inventory.write_text("\t".join(ART_APEX) + "\n")
-    name, version, path = ART_APEX
+    inventory.write_text("".join("\t".join(row) + "\n" for row in rows))
     root = ET.Element("apex-info-list")
-    ET.SubElement(root, "apex-info", moduleName=name, modulePath=path,
-                  preinstalledModulePath=path, versionCode=version, versionName="",
-                  isFactory="true", isActive="true", provideSharedApexLibs="false")
+    for name, version, path in rows:
+        ET.SubElement(root, "apex-info", moduleName=name, modulePath=path,
+                      preinstalledModulePath=path, versionCode=version, versionName="",
+                      isFactory="true", isActive="true", provideSharedApexLibs="false")
     payload = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     info_path = "/apex/apex-info-list.xml"
     manifest = snapshot / "manifest.txt"
@@ -406,7 +474,7 @@ def stage_apex_inventory(logs, snapshot, archive):
     (snapshot / info_path[1:]).write_bytes(payload)
     manifest.write_text("\n".join(rows) + "\n")
     return {"AETHER_TEST_PROJECTED_APEX": str(archive.resolve()),
-            "AETHER_TEST_APEX_INVENTORY": str(inventory)}
+            "AETHER_TEST_APEX_INVENTORY": str(inventory), **env}
 
 
 def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, name):
@@ -423,7 +491,7 @@ def start_apex_provider(driver, logs, env, stack, provider):
     return service
 
 
-def apex_service(driver, logs, env, stack, peers):
+def apex_service(driver, logs, env, stack, peers, expected=(ART_APEX,)):
     provider, denied, authorized, observer = peers
     service = start_apex_provider(driver, logs, env, stack, provider)
     shell = launch_apex_worker(driver, logs, env, stack, denied, "apex-query", "shell", "hidden", "shell")
@@ -432,13 +500,14 @@ def apex_service(driver, logs, env, stack, peers):
                                 "apex-query", "system_server", "active", "system")
     check_status(system, 0, "authenticated APEX query")
     observed = [line for line in (logs / "system.stdout").read_text().splitlines() if "\t" in line]
-    assert observed == ["\t".join((*ART_APEX, ART_APEX[2]))], observed
+    assert observed == ["\t".join((*row, row[2])) for row in expected], observed
     service.kill()
     check_status(service, -9, "APEX provider")
     remaining = launch_apex_worker(driver, logs, env, stack, observer,
                                    "apex-query", "system_server", "revoked", "observer")
     check_status(remaining, 0, "APEX discovery after provider death")
-    print("APEX service: projected archive discovered by system_server, hidden from shell, removed after death")
+    print(f"APEX service: {len(expected)} projected archives discovered by system_server, hidden from shell, "
+          "removed after death")
 
 
 def binder_files(driver, logs, allow_reply):
@@ -627,7 +696,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
-                       expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False):
+                       expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
+                       role_apex=()):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -736,7 +806,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     initial = serial_area.read_bytes()
     env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
     if apex_archive:
-        env.update(stage_apex_inventory(logs, snapshot, apex_archive))
+        env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex))
     with ExitStack() as stack:
         address, manager_address = socket.socketpair()
         stack.enter_context(address)
@@ -877,7 +947,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if apex_archive and framework:
             apex_provider = start_apex_provider(driver, logs, env, stack, managed_peers.pop())
         if apex_archive and not framework:
-            apex_service(driver, logs, env, stack, managed_peers)
+            apex_service(driver, logs, env, stack, managed_peers,
+                         expected=[tuple(l.split("\t")) for l in (logs / "projected-apex.tsv").read_text().splitlines()])
         elif managed_peers:
             peer, *provider_peers = managed_peers
             if provider_peers:
@@ -1179,6 +1250,9 @@ def main():
     modes.add_argument("--activity-thread-no-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
+    parser.add_argument("--role-apex", type=Path, nargs=3, default=(),
+                        metavar=("PERMISSION", "EXTSERVICES", "ADSERVICES"),
+                        help="verified projections from apex-tools/projection.py, in this order")
     parser.add_argument("--framework-assets", type=Path)
     parser.add_argument("--user-store", type=Path, metavar="HOST_ENVIRONMENT")
     parser.add_argument("--permission-service", action="store_true")
@@ -1230,6 +1304,8 @@ def main():
     if args.reference_properties:
         reference_properties(args.logs)
         return
+    if args.role_apex and not args.apex_archive:
+        parser.error("--role-apex requires --apex-archive")
     if args.apex_service and not args.apex_archive:
         parser.error("--apex-service requires --apex-archive")
     if args.apex_archive and not (
@@ -1325,7 +1401,8 @@ def main():
         return
     LOCAL["prepare_status"]()
     if args.apex_service:
-        exercise_readiness(driver, args.logs, args.apex_service, apex_archive=args.apex_archive)
+        exercise_readiness(driver, args.logs, args.apex_service, apex_archive=args.apex_archive,
+                           role_apex=args.role_apex)
         return
     if args.readiness:
         exercise_readiness(driver, args.logs, args.readiness)
@@ -1360,7 +1437,8 @@ def main():
                            system_server_no_trace=args.system_server_no_trace, apex_archive=args.apex_archive,
                            expect_file_observer_stop=args.expect_file_observer_stop, process_cpuset=args.process_cpuset,
                            compiler_properties=args.compiler_properties, revoke_display=args.revoke_display,
-                           display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service)
+                           display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service,
+                           role_apex=args.role_apex)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

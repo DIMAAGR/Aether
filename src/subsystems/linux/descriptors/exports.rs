@@ -108,6 +108,37 @@ impl Descriptors {
         Ok(())
     }
 
+    /// A node of an immutable system image, such as a verified APEX payload,
+    /// with the owner and permission bits the image records. The handle must be
+    /// a read-only regular file or a directory; setuid, setgid and sticky bits
+    /// are refused, so the guest never sees a privilege the image could not grant.
+    pub(in crate::subsystems::linux) fn publish_system(
+        &mut self,
+        path: &[u8],
+        file: File,
+        owner: (u32, u32),
+        mode: u32,
+    ) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        let metadata = file.metadata()?;
+        let kind = if metadata.is_dir() {
+            0o40000
+        } else if crate::platforms::unix_rights::read_only_regular(&file)? {
+            0o100000
+        } else {
+            return Err(ErrorKind::PermissionDenied.into());
+        };
+        if mode & !0o777 != 0 {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        self.publish(path, file, Some(owner))?;
+        self.exports
+            .get_mut(path)
+            .expect("published system node")
+            .system_mode = Some(kind | mode);
+        Ok(())
+    }
+
     pub(in crate::subsystems::linux) fn publish_observed(
         &mut self,
         path: &[u8],

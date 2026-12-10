@@ -148,4 +148,27 @@ Resultado de 10 dez. 2026, com a exportação `9652a8ef…` e o perfil `1326e6aa
 | `com.android.extservices` | 24.244.224 bytes idênticos, hashtree e raiz iguais | `5d5e9532…` | `b860dec7…` | `17d1da7a…` |
 | `com.android.adservices` | 22.257.664 bytes idênticos, hashtree e raiz iguais | `3c7ce36b…` | `d0649eea…` | `d8a2513c…` |
 
-As três montagens passaram em todas as verificações e recusaram as três adulterações. Uma segunda montagem de `com.android.permission`, em outro diretório de trabalho, reproduziu `65d530a5…`. Os três APEX estão no repositório de artefatos por SHA-256. Ainda não foram projetados na sessão. [Evidências](../../../tasks/evidencias/030-binder-system-server.tsv)
+As três montagens passaram em todas as verificações e recusaram as três adulterações. Uma segunda montagem de `com.android.permission`, em outro diretório de trabalho, reproduziu `65d530a5…`. Os três APEX estão no repositório de artefatos por SHA-256. [Evidências](../../../tasks/evidencias/030-binder-system-server.tsv)
+
+## Projeção verificada dos APEX
+
+[apex-tools/projection.py](apex-tools/projection.py) verifica cada APEX assinado e publica o payload como árvore somente leitura em `target/store/apex/<raiz do hashtree>`. Ele ocupa o lugar do apexd, do dispositivo de loop e do dm-verity. As identidades aceitas estão em [identities.tsv](apex-tools/identities.tsv) e nas chaves públicas de [identities](apex-tools/identities). O material privado continua na autoridade local.
+
+```sh
+python3 -I tests/fixtures/aosp-profile/apex-tools/projection.py project WORK RESOLVED_XML target/store/apex \
+  com.android.permission=APEX com.android.extservices=APEX com.android.adservices=APEX
+python3 -I tests/fixtures/aosp-profile/apex-tools/projection.py classpaths CLASSPATHS_TXT PROJECAO...
+python3 -I tests/fixtures/aosp-profile/apex-tools/projection.py check WORK RESOLVED_XML MODULO=APEX...
+```
+
+O contêiner é clonado para um diretório privado e lido uma vez. As verificações e a extração usam essa cópia. Em ordem: entradas do ZIP, nome e versão, certificado v3, chave do payload, assinatura AVB e hashtree completo pelo `avbtool` r1, metadados AVB e inodes do payload. O payload só pode ter diretórios e arquivos regulares com um link, nomes normalizados, sem setuid ou setgid e com rótulo SELinux. Links simbólicos são recusados. `entries.tsv` registra modo, dono, rótulo e SHA-256 de cada caminho. Reutilizar uma projeção confere de novo as identidades e todos os bytes.
+
+`check` exige o SDK, a autoridade local e o e2fsprogs do Homebrew, e por isso fica fora da baseline do M00. Os 30 casos de 10 dez. 2026 passaram: três aceitações, 17 recusas de contêiner, identidade e projeção, e dez casos de inodes em imagens ext4 próprias, um deles aceito. Toda recusa deixou o repositório de projeções inalterado e o diretório de preparo vazio.
+
+| APEX | Raiz do hashtree |
+| --- | --- |
+| `com.android.permission` | `c3c3e20b…` |
+| `com.android.extservices` | `19f6b5f6…` |
+| `com.android.adservices` | `1906bef1…` |
+
+O uso na sessão está na [suíte diferencial](../../differential/README.md#descoberta-do-serviço-apex).

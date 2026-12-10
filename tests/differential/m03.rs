@@ -23,6 +23,22 @@ const PROJECTED_ART_APEX_DIGEST: &str =
     "d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d";
 const PROJECTED_ART_APEX_INVENTORY: &str =
     "com.android.art\t352090000\t/system/apex/com.android.art.apex\n";
+// Role APEX assembled and signed on the Mac, then verified and projected by
+// tests/fixtures/aosp-profile/apex-tools/projection.py, in inventory order.
+const ROLE_APEX: [(&str, &str); 3] = [
+    (
+        "com.android.permission",
+        "65d530a5a86c2f08e97ec4d95dd9e8c670ef1eec16bb3f07d480b02c60510376",
+    ),
+    (
+        "com.android.extservices",
+        "5d5e953298ebc0a7a8e55b0b49e50d6961866e51eea2d6203d685e1c5d89dfe0",
+    ),
+    (
+        "com.android.adservices",
+        "3c7ce36bd5772e63e3933f9d26829a64e230487948e785e79ac894e85b904afe",
+    ),
+];
 const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
@@ -311,6 +327,45 @@ fn publish_projected_art_apex(archive: &std::path::Path) -> Result<(), Box<dyn s
     file.rewind()?;
     aether::linux::publish_readonly_file(PROJECTED_ART_APEX.as_bytes(), file)?;
     Ok(())
+}
+
+/// Publishes the verified role containers at /system/apex and returns the
+/// inventory rows they add after the ART 0004 row. Without a role set the
+/// session keeps the ART-only inventory.
+fn publish_role_apexes(system_fs: Option<[u8; 120]>) -> Result<String, Box<dyn std::error::Error>> {
+    use std::io::{Read, Seek};
+
+    let Some(listing) = std::env::var_os("AETHER_TEST_ROLE_APEX") else {
+        return Ok(String::new());
+    };
+    let listing = fs::read_to_string(listing)?;
+    let rows: Vec<_> = listing.lines().collect();
+    if rows.len() != ROLE_APEX.len() {
+        return Err("conjunto de APEX de papel incompleto".into());
+    }
+    let mut inventory = String::new();
+    for (row, (module, digest)) in rows.into_iter().zip(ROLE_APEX) {
+        let Some((name, host)) = row.split_once('\t') else {
+            return Err("linha inválida na lista de APEX de papel".into());
+        };
+        if name != module {
+            return Err(format!("APEX de papel fora de ordem: {name}").into());
+        }
+        let mut file = fs::File::open(host)?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        if sha256(&bytes) != digest {
+            return Err(format!("contêiner fora da projeção verificada: {module}").into());
+        }
+        file.rewind()?;
+        let guest = format!("/system/apex/{module}.apex");
+        aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
+        if let Some(stat) = system_fs {
+            aether::linux::publish_filesystem(guest.as_bytes(), stat)?;
+        }
+        inventory.push_str(&format!("{module}\t352090000\t{guest}\n"));
+    }
+    Ok(inventory)
 }
 
 fn publish_binder_session_snapshot(
@@ -888,6 +943,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let system_fs =
                         bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
                     aether::linux::publish_filesystem(PROJECTED_ART_APEX.as_bytes(), system_fs)?;
+                    publish_role_apexes(Some(system_fs))?;
                 }
                 if let Some(fd) = std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD") {
                     let fd = fd
@@ -1995,6 +2051,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 .ok_or("snapshot da projeção APEX ausente")?;
             publish_binder_session_snapshot(&std::path::PathBuf::from(snapshot))?;
             let role = binder_fixture_principal(&args[1])?;
+            let archive = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
+                .ok_or("pacote da projeção APEX ausente")?;
+            publish_projected_art_apex(std::path::Path::new(&archive))?;
+            let roles = publish_role_apexes(None)?;
             if profile == "apex-service" {
                 if !matches!(role, aether::linux::BinderFixturePrincipal::Apexd) {
                     return Err("o fornecedor APEX requer a identidade apexd".into());
@@ -2004,15 +2064,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 let mut file = fs::File::open(inventory)?;
                 let mut data = Vec::new();
                 file.read_to_end(&mut data)?;
-                if data != PROJECTED_ART_APEX_INVENTORY.as_bytes() {
-                    return Err("inventário APEX divergente da projeção ART 0004".into());
+                if data != format!("{PROJECTED_ART_APEX_INVENTORY}{roles}").as_bytes() {
+                    return Err("inventário APEX divergente das projeções verificadas".into());
                 }
                 file.rewind()?;
                 aether::linux::publish_readonly_file(b"/metadata/aether/apex-active.tsv", file)?;
             }
-            let archive = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
-                .ok_or("pacote da projeção APEX ausente")?;
-            publish_projected_art_apex(std::path::Path::new(&archive))?;
             aether::linux::admit_binder_remote_fixture(inherited_policy_stream(&args[0])?, role)?;
             let entry = if profile == "apex-service" {
                 APEX_PROVIDER_ENTRY

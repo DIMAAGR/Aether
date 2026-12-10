@@ -435,6 +435,14 @@ python3 tests/differential/binder-domain.py --apex-service "$AETHER_PROPERTY_ARE
 
 O resultado esperado inclui a consulta autorizada pelo cliente `system_server`, a descoberta negada a `shell`, a remoção após a morte do fornecedor e a revogação de prontidão observada por Bionic.
 
+Para publicar também os três APEX de papel, acrescente as projeções de [projection.py](../fixtures/aosp-profile/README.md#projeção-verificada-dos-apex), nesta ordem:
+
+```sh
+  --role-apex target/store/apex/RAIZ_PERMISSION target/store/apex/RAIZ_EXTSERVICES target/store/apex/RAIZ_ADSERVICES
+```
+
+O compositor confere de novo cada projeção e substitui tudo o que a imagem de base tinha sob `/apex/<módulo>`. O registro fica em `replaced-base-apex.txt`. O driver aceita somente os contêineres com SHA-256 fixado e um inventário igual ao conjunto publicado. O cliente autorizado deve ver os quatro módulos.
+
 Acrescente `--apex-archive "$AETHER_ART_0004_APEX"` ao comando de `--system-server-bootstrap` para compor o mesmo fornecedor na sessão do SystemServer. Nesse perfil, a consulta AIDL, o XML e o arquivo exposto ao convidado descrevem o ART 0004. O controle histórico `--expect-feature-flags-timeout`, da revisão `133c857`, registrou a falha anterior à inclusão de `framework-configinfrastructure.jar`.
 
 O coletor de assets de Activity inclui o JAR de configuração da referência. O perfil diagnóstico provisiona `/data/system` privado antes do bootstrap, como faz o Android init. A projeção atual é somente leitura. Operações com armazenamento mutável continuam em aberto.

@@ -512,6 +512,23 @@ pub fn publish_readonly_file_with_owner(
         .publish(path, file, Some((uid, gid)))
 }
 
+/// Publishes a node of an immutable system image, such as a verified APEX
+/// payload, with the Android owner and permission bits the image records.
+/// The trusted composer verifies the image before handing out the handle.
+#[doc(hidden)]
+pub fn publish_system_image_node(
+    path: &[u8],
+    file: std::fs::File,
+    uid: u32,
+    gid: u32,
+    mode: u32,
+) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_system(path, file, (uid, gid), mode)
+}
+
 /// Publica um alias interno. O alvo precisa existir no namespace convidado.
 pub fn publish_file_alias(path: &[u8], target: &[u8]) -> std::io::Result<()> {
     FILES

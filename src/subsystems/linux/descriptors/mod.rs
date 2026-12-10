@@ -1197,6 +1197,61 @@ mod tests {
     }
 
     #[test]
+    fn system_image_node_keeps_its_mode_and_refuses_privileged_bits() {
+        let mut ds = Descriptors::new();
+        ds.publish_system(
+            b"/apex/m/file",
+            File::open("Cargo.toml").unwrap(),
+            (1000, 1000),
+            0o644,
+        )
+        .unwrap();
+        ds.publish_system(b"/apex/m", File::open("src").unwrap(), (0, 2000), 0o755)
+            .unwrap();
+        let file = ds.by_path(b"/apex/m/file").unwrap();
+        assert_eq!(
+            (file.owner, file.system_mode),
+            (Some((1000, 1000)), Some(0o100644))
+        );
+        let dir = ds.by_path(b"/apex/m").unwrap();
+        assert_eq!(
+            (dir.owner, dir.system_mode),
+            (Some((0, 2000)), Some(0o40755))
+        );
+        for mode in [0o4644, 0o2644, 0o1755] {
+            let path = format!("/apex/m/bits{mode:o}");
+            assert!(
+                ds.publish_system(
+                    path.as_bytes(),
+                    File::open("Cargo.toml").unwrap(),
+                    (0, 0),
+                    mode
+                )
+                .is_err()
+            );
+            assert!(!ds.has_path(path.as_bytes()));
+        }
+        let writable = std::fs::OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open("Cargo.toml")
+            .unwrap();
+        assert!(
+            ds.publish_system(b"/apex/m/rw", writable, (0, 0), 0o644)
+                .is_err()
+        );
+        assert!(
+            ds.publish_system(
+                b"/apex/m/file",
+                File::open("Cargo.toml").unwrap(),
+                (0, 0),
+                0o644
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn export_does_not_open_host_paths_and_resolved_handle_survives_reuse() {
         let mut ds = Descriptors::new();
         ds.publish(b"/fixture", File::open("Cargo.toml").unwrap(), None)

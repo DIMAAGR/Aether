@@ -209,3 +209,12 @@ build	Idem	apex.py assemble com.android.extservices	Idem	5d5e9532…; contêiner
 build	Idem	apex.py assemble com.android.adservices	Idem	3c7ce36b…; contêiner d0649eea…; chave do payload d8a2513c…; 16 arquivos; três recusas	run-20261210-162856.wkjOmLDO
 build	Idem, outro diretório de trabalho e ambiente Python recriado	apex.py assemble com.android.permission	mesmo SHA-256 da primeira montagem	65d530a5…	run-20261210-163335.Zlw7D1hr
 regressão	macOS ARM64, JBR 21 e umask 022	tests/verify.sh após a montagem dos três APEX	verificar a baseline do M00	157 testes convencionais e cinco casos do armazém aprovados; saída ordenada igual à de run-20261210-161935.u4Vf5WUC	run-20261210-163539.SkmP2e8W
+build	macOS ARM64, avbtool.py r1, apksigner e aapt2 35.0.0, debugfs 1.47.4	projection.py check com os três APEX assinados	três projeções aceitas e cada adulteração recusada com diagnóstico, sem resíduo	30 de 30 casos	run-20261210-164638.98SfOtNC
+build	Idem	projection.py project dos três APEX	payload publicado pela raiz do hashtree	permission c3c3e20b…, extservices 19f6b5f6…, adservices 1906bef1…	run-20261210-164652.tCTdrQNP
+inspeção	classpaths da referência 528c6a04… e projeções	projection.py classpaths	jars da sessão iguais aos classpaths/*.pb de cada módulo	iguais nos três módulos	run-20261210-203453.6ISxxUpS
+prova Aether	macOS ARM64, APEX 0004 e projeções dos três APEX	binder-domain.py --apex-service --role-apex	system_server vê os quatro módulos, shell não encontra o serviço, morte do fornecedor o retira	quatro linhas na ordem esperada; shell negado; retirada confirmada	run-20261210-203454.Cs2SN8aw
+prova Aether	Idem, sem --role-apex	binder-domain.py --apex-service	inventário só com ART preservado	um módulo; shell negado; retirada confirmada	run-20261210-203456.88N5Z8cR
+recusa	Idem	--role-apex com um byte de etc/sdkinfo.pb alterado na projeção de permission	recusa antes de iniciar processos	projeção alterada: /etc/sdkinfo.pb	run-20261210-203432.tGTPOPCB
+recusa	Idem	--role-apex com extservices antes de permission	recusa antes de iniciar processos	conjunto diverge do perfil	run-20261210-203433.7mT2wP5W
+recusa	Idem	lista de contêineres apontando para outro arquivo	driver recusa o SHA-256	contêiner fora da projeção verificada: com.android.permission	run-20261210-203457.6Imd6eZp
+regressão	macOS ARM64, JBR 21 e umask 022	tests/verify.sh após a projeção dos APEX	verificar a baseline do M00	158 testes convencionais e cinco casos do armazém aprovados	run-20261210-203509.JSF5OwVR

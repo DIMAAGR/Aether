@@ -342,6 +342,22 @@ A projeção substitui apexd, loop e dm-verity. Ela só vira suporte se demonstr
 | 10 | Custódia das chaves | Chaves privadas só no Mac, com identidades persistentes por módulo. Nenhuma chave vai ao Colab ou ao repositório |
 | 11 | Reprodutibilidade | O payload montado no Mac é equivalente ao upstream Linux para o mesmo conteúdo, como medido no ART, antes da troca dos APKs e da assinatura local |
 
+**Estado em 10 dez. 2026.** O [projection.py](../../tests/fixtures/aosp-profile/README.md#projeção-verificada-dos-apex) e a prova isolada do serviço APEX cobrem parte da tabela.
+
+| # | Demonstrado | Em aberto |
+| --- | --- | --- |
+| 1 | Certificado v3 igual ao fixado, com recusa do certificado de outro módulo | O certificado visto pelo PackageParser |
+| 2 | Chave fixada, algoritmo, `apex.key` e chaves distintas, com recusas | — |
+| 3 | Hashtree completo conferido e extraído da mesma cópia privada | — |
+| 4 | Nome, versão, pacote e diretório coincidem, com recusas | — |
+| 5 | Donos e modos entregues ao worker. Todos os rótulos são `system_file`, o que o worker modela. Inodes perigosos recusados | Leitura dos metadados por um processo convidado |
+| 6 | Árvore somente leitura, endereçada pela raiz. Alteração detectada na reutilização e a cada publicação | Negação de escrita a um processo da sessão. Os modos do host não isolam processos do mesmo usuário |
+| 7 | Todos os casos listados, inclusive payload e contêiner Google sob a identidade local | Recusa de javalib Google fixada fora da projeção, ao compor o SystemServer |
+| 8 | `apexservice` informa exatamente os quatro módulos a `system_server`. Os classpaths da referência listam os mesmos jars dos `classpaths/*.pb` | ApexManager no SystemServer e execução com as javalib r1 |
+| 9 | Identidade revogada recusada. Recusa não deixa resíduo | Coleta de projeções antigas |
+| 10 | Chaves privadas fora do repositório. Só o material público é versionado | — |
+| 11 | Payloads equivalentes nas três raízes | — |
+
 ## Receita consolidada do Colab
 
 **Decisão aprovada em 9 dez. 2026:** opção (a). As ferramentas do payload rodam no Mac, como medido acima, e a sessão do Colab não espera assinaturas.

@@ -168,6 +168,19 @@ pub(super) fn publish_snapshot_except(
                     gid.parse()?,
                 )?;
             }
+            ["dir", name, uid, gid, mode] => {
+                let file = fs::File::open(directory.join(name.trim_start_matches('/')))?;
+                if !file.metadata()?.is_dir() {
+                    return Err(format!("diretório de sessão esperado: {name}").into());
+                }
+                aether::linux::publish_system_image_node(
+                    name.as_bytes(),
+                    file,
+                    uid.parse()?,
+                    gid.parse()?,
+                    u32::from_str_radix(mode, 8)?,
+                )?;
+            }
             ["file", name, ..] if mutable_areas.contains(name) => {}
             ["file", name, digest, ownership @ ..] => {
                 let mut file = fs::File::open(directory.join(name.trim_start_matches('/')))?;
@@ -184,6 +197,14 @@ pub(super) fn publish_snapshot_except(
                         file,
                         uid.parse()?,
                         gid.parse()?,
+                    )?,
+                    // A verified system image node keeps its Android permission bits.
+                    [uid, gid, mode] => aether::linux::publish_system_image_node(
+                        name.as_bytes(),
+                        file,
+                        uid.parse()?,
+                        gid.parse()?,
+                        u32::from_str_radix(mode, 8)?,
                     )?,
                     _ => return Err("posse inválida no snapshot Bionic".into()),
                 }
