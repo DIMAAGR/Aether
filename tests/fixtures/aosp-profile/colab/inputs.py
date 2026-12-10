@@ -8,6 +8,7 @@ import re
 import runpy
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 
 from car_sdk import CAR, JAR, MODULE, UI_AAR
@@ -119,37 +120,66 @@ def apk_variant_dir(path):
     return directory
 
 
-def validations(command, tree, targets):
+# Each Ninja tool call reloads the whole r1 graph, so calls are batched by argument
+# size and their answers are shared by every root and member of one selection.
+ARG_BYTES = 1_000_000
+
+
+def log(message):
+    print(f"{time.strftime('%H:%M:%S')} {message}", file=sys.stderr, flush=True)
+
+
+def batches(targets):
+    batch, size = [], 0
+    for target in targets:
+        if batch and size + len(target) + 1 > ARG_BYTES:
+            yield batch
+            batch, size = [], 0
+        batch.append(target)
+        size += len(target) + 1
+    if batch:
+        yield batch
+
+
+def validations(command, tree, targets, cache):
     """Validation edges Ninja attaches to the targets (apex_sepolicy_tests and others)."""
-    found = set()
-    targets = sorted(targets)
-    for i in range(0, len(targets), 500):
-        result = subprocess.run([*command, "query", *targets[i:i + 500]], cwd=tree, text=True, capture_output=True)
+    pending = sorted(t for t in targets if t not in cache)
+    for batch in batches(pending):
+        result = subprocess.run([*command, "query", *batch], cwd=tree, text=True, capture_output=True)
         if result.returncode:
             raise RuntimeError(result.stderr)
-        section = None
+        target = section = None
         for line in result.stdout.splitlines():
             if not line.startswith(" "):
-                section = None
+                target, section = line.rstrip(":"), None
+                cache.setdefault(target, set())
             elif not line.startswith("    "):
                 section = line.strip().rstrip(":")
             elif section == "validations":
-                found.add(line.strip())
-    return found
+                cache[target].add(line.strip())
+        missing = set(batch) - cache.keys()
+        if missing:
+            raise RuntimeError(f"Ninja query did not answer for {sorted(missing)[:3]}")
+    return set().union(*(cache[t] for t in targets)) if targets else set()
 
 
-def closure_inputs(command, tree, edge, outputs):
+def closure_inputs(command, tree, edge, outputs, cache, name):
     """Transitive inputs of an edge, following the validations Ninja also runs."""
     def inputs(target):
-        return set(subprocess.check_output([*command, "inputs", "-i", target], cwd=tree, text=True).splitlines())
-    result, queried = inputs(edge), set()
+        if target not in cache["inputs"]:
+            cache["inputs"][target] = set(subprocess.check_output(
+                [*command, "inputs", "-i", target], cwd=tree, text=True).splitlines())
+        return cache["inputs"][target]
+    result, queried = set(inputs(edge)), set()
     pending = {edge}
     while True:
         built = (result | pending) & outputs - queried
         if not built:
             return result
         queried |= built
-        new = validations(command, tree, built) - result
+        log(f"{name}: {len(result)} inputs; validations of {len(built)} built targets "
+            f"({len(built - cache['validations'].keys())} not yet queried)")
+        new = validations(command, tree, built, cache["validations"]) - result
         pending = set()
         for v in new:
             result |= {v} | inputs(v)
@@ -192,8 +222,10 @@ def select(ninja, graph, tree):
     result = {}
     blocked = []
 
+    cache = {"inputs": {}, "validations": {}}
+
     def audit(name, edge):
-        inputs = closure_inputs(command, tree, edge, outputs)
+        inputs = closure_inputs(command, tree, edge, outputs, cache, name)
         failed = sorted(errors.intersection(inputs | {edge}))
         # Soong invokes some host tools by path. Without their provider the input
         # has neither a rule nor a file, and Ninja stops at the first one.

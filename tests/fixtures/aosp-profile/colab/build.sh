@@ -22,7 +22,7 @@ if [[ $mode == inventory ]]; then
 fi
 mkdir -p "$state" "$exports"
 exec 8>"$state/lock"
-flock -n 8
+flock -n 8 || { echo "another recipe stage holds $state/lock; stop it before running $mode" >&2; exit 1; }
 log="$exports/$mode-$(date -u +%Y%m%dT%H%M%SZ).log"
 exec > >(tee "$log") 2>&1
 if [[ $mode == restore ]]; then
