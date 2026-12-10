@@ -92,6 +92,31 @@ No `frameworks/base` r1, esse campo é declarado com `@FlaggedApi` em `core/api/
 
 **Alternativas e revisão.** Voltar ao SDK compilado a partir do fonte traria de volta os stubs de todos os módulos mainline, descritos acima. Uma variável de ambiente não desliga o lint. Alterar o Soong ou o `Android.bp` mudaria o grafo de compilação. No `droidstubs.go`, o baseline entra apenas pelas opções `--baseline:api-lint` e `--update-baseline:api-lint`. A geração dos stubs não usa esse arquivo. Revise esta escolha se um APK admitido referenciar uma permissão flagged como campo, ou se aparecer um erro de lint de outro tipo.
 
+### Bibliotecas do R8 do system server
+
+O build de 10 dez. 2026 executou 10.170 de 10.981 passos e parou no R8 de `service-permission.impl`, o jar de system server de `com.android.permission`. O R8 não encontrou `android.net.ProxyInfo`, referenciado por `DevicePolicyManager.setRecommendedGlobalProxy`, nem `android.nfc.cardemulation.CardEmulation`, referenciado por `WalletRoleBehavior` do role controller. As defaults `framework-system-server-module-optimize-defaults` do r1 declaram `ignore_warnings: false`, então o R8 estrito também é upstream.
+
+Leitura do fonte r1:
+- Com o SDK compilado a partir do fonte, `system_server_current` é o módulo `android_system_server_stubs_current` ([sdk.go](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/java/sdk.go)). Os stubs não atualizáveis de `module_lib` dentro dele têm `libs: non_updatable_api_deps_on_modules` ([api/Android.bp](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/api/Android.bp)), que são `sdk_system_current_android`, `sdk_module-lib_current_framework-tethering` e `sdk_module-lib_current_framework-connectivity-t`.
+- O Soong passa ao R8 essas `libs` transitivas como `-libraryjars` ([dex.go](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/java/dex.go)). O `sdkDeps` acrescenta ainda `framework`, `ext` e as bibliotecas core platform como dependências `proguard-raise` ([java.go](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/java/java.go)).
+- Com o SDK pré-compilado, `system_server_current` é só o arquivo `prebuilts/sdk/current/system-server/android.jar`, sem dependências transitivas nem `proguard-raise`.
+
+Medição: o `prebuilts/sdk/current/system/android.jar` r1 (`ec648d55…`) contém as duas classes. O `system-server/android.jar` (`fffd8c16…`) não contém nenhuma.
+
+Nas três raízes, só `service-permission`, `service-adservices` e `service-sdksandbox` rodam o R8 estrito com `system_server_current`. Todos usam o arquivo de regras `packages/modules/common/proguard/system-server.pro`. [workspace.py](workspace.py) `r8` faz o seguinte:
+- confere o SHA-256 r1 desse arquivo e do `Android.bp` que o liga às defaults;
+- confere a lista `non_updatable_api_deps_on_modules`;
+- acrescenta aos bytes do commit uma linha `-libraryjars` para cada um dos três jars, com caminho relativo ao arquivo de regras, como o R8 resolve;
+- registra os SHA-256 de origem, de resultado e dos jars em `m05-state/r8_library.tsv`.
+
+O `ignore_warnings: false` não muda, e nenhuma regra `-dontwarn` é acrescentada. A verificação de limpeza do checkout aceita o arquivo só com o conteúdo registrado. Cada exportação registra `r8_library`. Como nenhum `Android.bp` muda, o Soong não refaz a análise, e o Ninja só repete o R8 desses módulos.
+
+[r8_library_probe.sh](r8_library_probe.sh) reproduz o caso com o `r8.jar` r1 (R8 8.6.2-dev, `4a84f757…`), a mesma versão do log do Colab. Uma classe que referencia `CardEmulation` passa pelo R8 com o `system-server/android.jar` como biblioteca e as regras incluídas a partir da raiz. Com as regras r1, o R8 falha pela classe ausente. Com as regras do `workspace.py` (`4833f55b…`), passa.
+
+**Diferença que permanece.** O R8 upstream também recebe o jar de implementação `framework`, `ext` e as bibliotecas core platform, que só existem com o SDK compilado a partir do fonte. Com só as APIs, o R8 pode remover um método que sobrescreve um método oculto do framework. A verificação pendente compara o `unused.txt` de cada um dos três módulos com os métodos do `framework.jar` Google da imagem de referência.
+
+**Alternativas.** Voltar ao SDK compilado a partir do fonte reproduz exatamente o upstream, mas traz de volta os stubs de todos os módulos mainline e o panic do Virtualization. Colocar os jars em `libs` dos três `Android.bp` mudaria também o classpath do javac e refaria a análise do Soong. `-dontwarn` ou `ignore_warnings: true` relaxariam a verificação e não foram considerados. Revise esta escolha se o `unused.txt` de algum dos três módulos tiver um método que sobrescreve um método oculto do framework.
+
 ### Retomada no Colab
 
 Abra o [notebook](m05_packages.ipynb) e use **Executar tudo**. No modo `backup`, ele reutiliza o runtime existente ou recupera a cópia integral de 301 projetos com o script salvo no Drive, que confere as 40 partes antes de extrair. O checkout salvo da receita contém o patch local do seletor e bytecode do Python. A célula de carregamento descarta somente esses arquivos, recusa qualquer outra alteração e fixa a revisão. Em seguida, `sync` acrescenta os fornecedores, `plan` executa as rodadas de análise e a verificação do fechamento, e `build` compila e exporta os candidatos. As etapas gravam seus logs em `MyDrive/Aether/m05-r1/<etapa>-<data>.log`. O modo `checkpoint` parte dos 235 projetos da APEX 0004 e sincroniza 58 projetos.

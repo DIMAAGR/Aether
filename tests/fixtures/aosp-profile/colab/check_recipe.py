@@ -173,6 +173,69 @@ def check_baselines(work):
     print("API lint baselines extended only for flagged permissions absent from the published SDK")
 
 
+def check_r8(work):
+    """R8 library jars appended to the pinned system server rules, and nothing else."""
+    tree = work / "r8/aosp"
+    state = work / "r8/state"
+    state.mkdir(parents=True)
+    rules = tree / workspace.R8_RULES
+    common = rules.parent.parent
+    rules.parent.mkdir(parents=True)
+    rules.write_bytes(b"-keep class * extends com.android.server.SystemService { *; }\n")
+    (rules.parent / "Android.bp").write_text('filegroup { srcs: ["system-api.pro", "system-server.pro"] }\n')
+    deps = tree / workspace.R8_DEPS_BP
+    deps.parent.mkdir(parents=True)
+    deps.write_text("non_updatable_api_deps_on_modules = [\n"
+                    + "".join(f'    "{n}",\n' for n in workspace.R8_DEPS) + "]\n")
+    for project in (common, tree / "frameworks/base"):
+        git = ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "-C", project]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "upstream"], check=True)
+    for jar in workspace.R8_DEPS.values():
+        (tree / jar).parent.mkdir(parents=True, exist_ok=True)
+        (tree / jar).write_bytes(jar.encode())
+    pinned = workspace.R8_PINNED
+    with rejects("differs from r1"):
+        workspace.apply_r8(tree, state)
+    workspace.R8_PINNED = {workspace.R8_RULES: workspace.sha256(rules.read_bytes()),
+                           "packages/modules/common/proguard/Android.bp":
+                               workspace.sha256((rules.parent / "Android.bp").read_bytes())}
+    try:
+        upstream = rules.read_bytes()
+        rules.write_bytes(upstream + b"-dontwarn **\n")
+        with rejects("modified upstream file"):
+            workspace.apply_r8(tree, state)
+        rules.write_bytes(upstream)
+        deps.write_text(deps.read_text().replace('    "sdk_system_current_android",\n', ""))
+        with rejects("modified upstream file"):
+            workspace.apply_r8(tree, state)
+        deps.write_bytes(subprocess.check_output(["git", "-C", tree / "frameworks/base", "show", "HEAD:api/Android.bp"]))
+        workspace.apply_r8(tree, state)
+        patched = rules.read_bytes()
+        assert patched.startswith(upstream) and patched.count(b"-libraryjars ../../../../prebuilts/sdk/current/") == 3
+        assert b"dontwarn" not in patched and b"ignorewarnings" not in patched
+        workspace.apply_r8(tree, state)  # idempotent on resume
+        assert rules.read_bytes() == patched
+        status = [f"packages/modules/common\t M {Path(workspace.R8_RULES).relative_to('packages/modules/common')}"]
+        workspace.check_status(tree, state, status)
+        rules.write_bytes(patched + b"-dontwarn **\n")
+        with rejects("R8 rules differ from record"):
+            workspace.check_status(tree, state, status)
+        with rejects("modified upstream file"):
+            workspace.apply_r8(tree, state)
+        rules.write_bytes(patched)
+        jar = tree / next(iter(workspace.R8_DEPS.values()))
+        jar.write_bytes(b"other jar")
+        with rejects("differs from the checkout"):
+            workspace.apply_r8(tree, state)
+        jar.write_bytes(next(iter(workspace.R8_DEPS.values())).encode())
+    finally:
+        workspace.R8_PINNED = pinned
+    print("R8 library jars appended only to the pinned system server rules")
+    return workspace.load_r8(state)
+
+
 def check_workspace(work):
     tree = work / "ws/aosp"
     state = work / "ws/state"
@@ -382,6 +445,7 @@ def main():
         check_car(work, resolved, args.car_sdk_jar)
         check_workspace(work)
         check_baselines(work)
+        r8_record = check_r8(work)
         check_closure(work)
         original = current.getroot().find("project")
         original.set("revision", "0" * 40)
@@ -480,11 +544,18 @@ def main():
         sdk.parent.mkdir(parents=True)
         sdk.write_bytes(b"prebuilt system SDK")
         (work / workspace.PRUNED).write_text("packages/modules/Virtualization/microdroid\tpanic\n")
+        with rejects("R8 library rules were not applied"):
+            save(work, work, exports, app, expected[app])
+        (work / workspace.R8_RECORD).write_text(r8_record)
         save(work, work, exports, app, expected[app])
         directory, = exports.glob("*/*/*")
         record = inspect(directory)
         assert record["module"] == app and record["soong_product"] == workspace.PRODUCT
         assert record["find_ignore"] == ["packages/modules/Virtualization/microdroid"]
+        assert set(record["r8_library"]["jars"]) == set(workspace.R8_DEPS.values())
+        (directory / "candidate.json").write_text(json.dumps(dict(record, r8_library=dict(record["r8_library"], jars={}))))
+        with rejects("unexpected R8 library provenance"):
+            inspect(directory)
         tampered = dict(record, soong_product="module_arm64")
         (directory / "candidate.json").write_text(json.dumps(tampered))
         with rejects("unexpected Soong product"):

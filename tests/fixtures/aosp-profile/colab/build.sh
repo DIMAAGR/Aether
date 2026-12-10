@@ -85,7 +85,7 @@ fi
 cmp "$state/resolved.xml" "$state/actual.xml"
 python3 "$here/export.py" revisions "$root/state/manifest.resolved.xml" "$state/resolved.xml" "$state/additions.xml"
 # Every project except the adapted ART must be clean apart from the recipe's own
-# Finder markers (Car and recorded consumer pruning).
+# Finder markers (Car and recorded consumer pruning), lint baselines and R8 rules.
 .repo/repo/repo forall -e -c '
     case "$REPO_PATH" in art) exit 0 ;; esac
     git status --porcelain=v1 --untracked-files=all | while IFS= read -r line; do
@@ -96,6 +96,9 @@ python3 "$here/workspace.py" status "$tree" "$state" < "$state/status.tsv"
 # same compile classpath. Keep the synchronized Car repository intact.
 python3 "$here/car_sdk.py" "$tree" "$state/resolved.xml"
 python3 "$here/workspace.py" product "$tree" "$state/resolved.xml"
+# The prebuilt SDK jar has no transitive libs: give the strict system server R8 the
+# r1 library jars that the SDK built from source supplies (workspace.py).
+python3 "$here/workspace.py" r8 "$tree" "$state"
 resources=$(python3 "$art/colab/resources.py" build --auto)
 eval "$resources"
 source "$art/colab/build.env"

@@ -15,7 +15,7 @@ import zipfile
 
 from inputs import APEXES, APPS, BASE_MANIFEST, EXPERIMENTAL, apk_variant_dir, checked
 from car_sdk import provenance
-from workspace import PRODUCT, SYSTEM_SDK, load_baselines, load_pruned
+from workspace import PRODUCT, R8_RULES, SYSTEM_SDK, load_baselines, load_pruned, load_r8
 
 
 def revisions(base, resolved, additions):
@@ -70,6 +70,9 @@ def inspect(directory, aapt=None):
             not re.fullmatch(r"[0-9a-f]{64}", v) or not k.endswith("-lint-baseline.txt")
             for k, v in record["lint_baselines"].items())):
         raise ValueError("unexpected lint baseline provenance")
+    # Exports before the R8 library step carry no such record.
+    if "r8_library" in record and not valid_r8(record["r8_library"]):
+        raise ValueError("unexpected R8 library provenance")
     source, apex = {**APPS, **EXPERIMENTAL}[app]
     edge = record["edge"]
     path = Path(edge)
@@ -104,10 +107,28 @@ def selected(state, name):
     return {n: e for _, n, e in lines}.get(name)
 
 
+def r8_provenance(state):
+    record = load_r8(state)
+    if record is None:
+        raise ValueError("R8 library rules were not applied")
+    rules, upstream, final, jars = record.rstrip("\n").split("\t")
+    return dict(rules=rules, upstream_sha256=upstream, sha256=final,
+                jars=dict(j.split("=", 1) for j in jars.split(",")))
+
+
+def valid_r8(r8):
+    return (isinstance(r8, dict) and r8.get("rules") == R8_RULES and isinstance(r8.get("jars"), dict)
+            and len(r8["jars"]) == 3
+            and all(re.fullmatch(r"[0-9a-f]{64}", v) for v in [r8.get("upstream_sha256", ""), r8.get("sha256", ""),
+                                                               *r8["jars"].values()])
+            and all(k.startswith("prebuilts/sdk/current/") and k.endswith(".jar") for k in r8["jars"]))
+
+
 def provenance_record(tree, state):
     return dict(release="ap3a", car_compile_sdk=provenance(), soong_product=PRODUCT,
                 system_sdk_sha256=digest(tree / SYSTEM_SDK), find_ignore=sorted(load_pruned(state)),
-                lint_baselines={k: v[1] for k, v in sorted(load_baselines(state).items())})
+                lint_baselines={k: v[1] for k, v in sorted(load_baselines(state).items())},
+                r8_library=r8_provenance(state))
 
 
 def save(tree, state, drive, app, edge):
@@ -169,6 +190,8 @@ def inspect_apex(directory):
         checked(directory / file, value)
     if set(record["tools"]) != set(APEX_TOOLS) or any(not re.fullmatch(r"[0-9a-f]{64}", v) for v in record["tools"].values()):
         raise ValueError("incomplete host tool provenance")
+    if not valid_r8(record.get("r8_library")):
+        raise ValueError("unexpected R8 library provenance")
     with zipfile.ZipFile(directory / "reference-devkey.apex") as archive:
         if not {"apex_payload.img", "apex_pubkey", "apex_manifest.pb", "AndroidManifest.xml"} <= set(archive.namelist()):
             raise ValueError("reference is not an image APEX")

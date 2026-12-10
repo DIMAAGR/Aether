@@ -7,11 +7,21 @@ whole analysis. Such a consumer directory receives the upstream Finder marker
 .find-ignore, recorded with the triggering error. The Ninja closure check in
 inputs.py remains the authority: a pruned provider surfaces as a reachable Error rule.
 
-The only upstream files the recipe changes are metalava API lint baselines. Metalava
-checks @RequiresPermission against the Manifest.permission fields on its classpath,
-which is now the published SDK. Fields that r1 declares with @FlaggedApi are absent
-there. Such a baseline only receives the entries metalava itself wrote for exactly
-those permissions, appended to the upstream bytes. Any other failure stops the build.
+The recipe changes two kinds of upstream files. The first are metalava API lint
+baselines. Metalava checks @RequiresPermission against the Manifest.permission fields
+on its classpath, which is now the published SDK. Fields that r1 declares with
+@FlaggedApi are absent there. Such a baseline only receives the entries metalava
+itself wrote for exactly those permissions, appended to the upstream bytes. Any other
+failure stops the build.
+
+The second is the R8 rules file of the system server module defaults. With the SDK
+built from source, R8 receives as library jars the transitive libs of
+android_system_server_stubs_current, which the non-updatable module-lib stubs take
+from non_updatable_api_deps_on_modules. A prebuilt SDK jar carries no transitive libs,
+so the strict R8 of service-permission, service-adservices and service-sdksandbox
+misses module classes such as android.net.ProxyInfo. The rules file receives
+-libraryjars lines for exactly those prebuilt jars, appended to the pinned r1 bytes.
+R8 keeps ignore_warnings false.
 """
 import argparse
 import hashlib
@@ -34,6 +44,21 @@ GRAPH = f"out/combined-{PRODUCT}.ninja"
 SYSTEM_SDK = "prebuilts/sdk/current/system/android.jar"
 PRUNED = "pruned.tsv"
 BASELINES = "baselines.tsv"
+R8_RECORD = "r8_library.tsv"
+# The rules file of framework-system-server-module-optimize-defaults, the Android.bp
+# that binds it, and the r1 list of module APIs the non-updatable stubs link.
+R8_RULES = "packages/modules/common/proguard/system-server.pro"
+R8_PINNED = {
+    R8_RULES: "e108f0cd74a32cea18b15113cf77e68a5fb38ee541e19231ab165acaf7f1bd3e",
+    "packages/modules/common/proguard/Android.bp": "c638ec05507793ba6f46cc13ddd8834e1e146f6a12a53d85fefe679ad413af69",
+}
+R8_DEPS_BP = "frameworks/base/api/Android.bp"
+R8_DEPS = {
+    "sdk_module-lib_current_framework-tethering": "prebuilts/sdk/current/module-lib/framework-tethering.jar",
+    "sdk_module-lib_current_framework-connectivity-t": "prebuilts/sdk/current/module-lib/framework-connectivity-t.jar",
+    "sdk_system_current_android": "prebuilts/sdk/current/system/android.jar",
+}
+R8_DEPS_LIST = re.compile(r"^non_updatable_api_deps_on_modules = \[\n((?:    \"[^\"]+\",\n)+)\]$", re.M)
 # Where r1 declares Manifest.permission, and the published SDK jars metalava receives.
 FRAMEWORK_API = tuple(f"frameworks/base/core/api/{n}current.txt" for n in ("", "system-", "module-lib-"))
 SDK_JARS = tuple(f"prebuilts/sdk/current/{n}/android.jar" for n in ("public", "system", "module-lib"))
@@ -341,6 +366,67 @@ def extend_baselines(tree, state, log):
             print(f"extended {dest}: {names}", flush=True)
 
 
+def r8_rules(upstream):
+    """The pinned r1 rules file with the library jars appended. R8 resolves the
+    paths against the directory of the rules file."""
+    up = "../" * len(Path(R8_RULES).parent.parts)
+    text = ("\n# Aether M05: library jars that r1 R8 receives through the transitive libs of\n"
+            "# android_system_server_stubs_current when the SDK is built from source\n"
+            "# (non_updatable_api_deps_on_modules in frameworks/base/api/Android.bp).\n"
+            + "".join(f"-libraryjars {up}{jar}\n" for jar in R8_DEPS.values()))
+    return upstream + (b"" if upstream.endswith(b"\n") else b"\n") + text.encode()
+
+
+def r8_upstream(tree):
+    """Bytes of the pinned r1 rules file, after checking its binding and the r1 list."""
+    for path, digest in R8_PINNED.items():
+        data = committed(tree, path)
+        if sha256(data) != digest:
+            raise ValueError(f"{path} differs from r1")
+        if path != R8_RULES and (tree / path).read_bytes() != data:
+            raise ValueError(f"modified upstream file: {path}")
+    deps_bp = committed(tree, R8_DEPS_BP)
+    if (tree / R8_DEPS_BP).read_bytes() != deps_bp:
+        raise ValueError(f"modified upstream file: {R8_DEPS_BP}")
+    m = R8_DEPS_LIST.search(deps_bp.decode())
+    if not m or sorted(re.findall(r'"([^"]+)"', m[1])) != sorted(R8_DEPS):
+        raise ValueError(f"non_updatable_api_deps_on_modules in {R8_DEPS_BP} differs from r1")
+    return committed(tree, R8_RULES)
+
+
+def r8_record(tree):
+    upstream = r8_upstream(tree)
+    jars = ",".join(f"{jar}={sha256((tree / jar).read_bytes())}" for jar in R8_DEPS.values())
+    return f"{R8_RULES}\t{sha256(upstream)}\t{sha256(r8_rules(upstream))}\t{jars}\n"
+
+
+def load_r8(state):
+    path = state / R8_RECORD
+    return path.read_text() if path.exists() else None
+
+
+def apply_r8(tree, state):
+    """Append the r1 library jars to the system server R8 rules, once and verifiably."""
+    record = r8_record(tree)
+    previous = load_r8(state)
+    if previous is not None and previous != record:
+        raise ValueError(f"{R8_RECORD} differs from the checkout")
+    upstream = committed(tree, R8_RULES)
+    data = r8_rules(upstream)
+    target = tree / R8_RULES
+    current = target.read_bytes()
+    if current not in (upstream, data):
+        raise ValueError(f"modified upstream file: {R8_RULES}")
+    if current != data:
+        with tempfile.NamedTemporaryFile(dir=tree.parent, delete=False) as tmp:
+            tmp.write(data)
+        os.chmod(tmp.name, target.stat().st_mode & 0o777)
+        os.replace(tmp.name, target)
+    (state / f"{R8_RECORD}.tmp").write_text(record)
+    (state / f"{R8_RECORD}.tmp").rename(state / R8_RECORD)
+    print(f"R8 library jars in {R8_RULES}: {', '.join(R8_DEPS.values())}", flush=True)
+
+
 def check_status(tree, state, status_lines):
     """Accept only the recipe's finder markers and extended baselines among `git status` entries."""
     allowed = {f"{d}/.find-ignore": MARKER for d in load_pruned(state)}
@@ -352,6 +438,11 @@ def check_status(tree, state, status_lines):
         path = f"{project}/{entry[3:]}"
         if entry[:3] == "?? " and path in allowed and (tree / path).read_bytes() == allowed[path]:
             seen.add(path)
+        elif entry[:3] == " M " and path == R8_RULES and load_r8(state) is not None:
+            if load_r8(state) != r8_record(tree) or (tree / path).read_bytes() != r8_rules(committed(tree, path)):
+                foreign.append(f"{project}: {entry} (R8 rules differ from record)")
+            else:
+                seen.add(path)
         elif entry[:3] == " M " and path in baselines:
             upstream, final, _ = baselines[path]
             original, data = committed(tree, path), (tree / path).read_bytes()
@@ -364,13 +455,13 @@ def check_status(tree, state, status_lines):
     missing = sorted(p for p in [*allowed, *baselines] if p not in seen and not p.startswith(f"{CAR}/"))
     if foreign or missing:
         raise ValueError("unexpected checkout state: " + "; ".join(foreign + [f"missing {p}" for p in missing]))
-    print(f"checkout clean apart from {len(seen)} recipe finder markers and baselines", flush=True)
+    print(f"checkout clean apart from {len(seen)} recipe finder markers, baselines and R8 rules", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("product", "prune", "unprune", "status", "baseline"):
+    for name in ("product", "prune", "unprune", "status", "baseline", "r8"):
         cmd = sub.add_parser(name)
         cmd.add_argument("tree", type=Path)
         cmd.add_argument("state" if name != "product" else "resolved", type=Path)
@@ -387,6 +478,8 @@ def main():
         unprune(args.tree, args.state, args.directory)
     elif args.cmd == "baseline":
         extend_baselines(args.tree, args.state, args.log)
+    elif args.cmd == "r8":
+        apply_r8(args.tree, args.state)
     else:
         check_status(args.tree, args.state, sys.stdin.readlines())
 
