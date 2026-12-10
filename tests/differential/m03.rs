@@ -44,6 +44,34 @@ const FRAMEWORK_PROCESS: &str = "/apex/com.android.art/lib64/libaether_framework
 const CONSCRYPT_JAR: &str = "/apex/com.android.conscrypt/javalib/conscrypt.jar";
 const ACTIVITY_MAINLINE: &str = include_str!("activity-mainline.lock");
 const FRAMEWORK_BINDER: &str = "/system/lib64/libaether_framework_binder.so";
+// Probe dex and module variants of tests/fixtures/r8-divergence-probe, in argument order.
+const R8_PROBE: [(&str, &str, &str); 5] = [
+    (
+        "/data/local/tmp/aether-diff/r8-classes.dex",
+        "classes.dex",
+        "73307f5836b030bf6427f3dfcb1cea408f445625a45b5178428e6c103322aa8b",
+    ),
+    (
+        "/data/local/tmp/aether-diff/r8-permission-build.jar",
+        "permission-build.jar",
+        "60a63b126c3f2cb3f4663f348ac3dad8e6213b5d5b7cb5d59210bfe3ee05d830",
+    ),
+    (
+        "/data/local/tmp/aether-diff/r8-permission-r1.dex",
+        "permission-r1.dex",
+        "4646f24f7573159e48b3cc445dd71ef39daa6228ff490aad6895d85a104348bf",
+    ),
+    (
+        "/data/local/tmp/aether-diff/r8-sdksandbox-build.jar",
+        "sdksandbox-build.jar",
+        "4c5fb8bf35b799789402fac2461f56bd7694bd47ff7068093133b8c4d2c3b45f",
+    ),
+    (
+        "/data/local/tmp/aether-diff/r8-sdksandbox-r1.dex",
+        "sdksandbox-r1.dex",
+        "30e2f1092a94d87287ff8a68b359a49e518e33e7cd410ccf0f40a5485978aaca",
+    ),
+];
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -590,8 +618,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         || activity_thread_probe
         || server_bootstrap_probe;
     let crypto_probe = matches!(args, [case, _, mode] if case == "framework" && mode == "crypto");
-    let manifest_probe =
-        matches!(args, [case, _, mode] if case == "framework" && mode == "manifest");
+    let r8_divergence_probe =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "r8-divergence");
+    // The R8 probe needs the same Binder and Trace JNI as the manifest probe, without the APK.
+    let manifest_probe = r8_divergence_probe
+        || matches!(args, [case, _, mode] if case == "framework" && mode == "manifest");
     let assets_probe = original_incfs
         || asset_manager_probe
         || manifest_probe
@@ -744,6 +775,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     FRAMEWORK_ASSET_MANAGER,
                     ACTIVITY_APK,
                 ]);
+            }
+            [_, _, _] if r8_divergence_probe => {
+                art_argv.extend(["r8-divergence", FRAMEWORK_BINDER, FRAMEWORK_ASSET_MANAGER]);
+                art_argv.extend(R8_PROBE.iter().map(|(guest, _, _)| *guest));
             }
             [_, _, _] if manifest_probe => {
                 art_argv.extend([
@@ -1055,7 +1090,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
                 let probe = artifacts.join("framework-probe/classes.dex");
                 if sha256(&fs::read(&probe)?)
-                    != "53c7213fb1c91e5508b01b0906a1c52ba9c14d76e0d81d090bfab5d10746a304"
+                    != "bfc41261802a9f65026999d228d44f47117eee6ac6f00aee4e9a17b1945a0c98"
                 {
                     return Err("Framework Probe fora da prova fixada".into());
                 }
@@ -1570,22 +1605,39 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_filesystem(guest.as_bytes(), system_fs)?;
                         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
                     }
-                    let app = root
-                        .join("tests/fixtures/activity-probe/build/activity-probe-unsigned.apk");
-                    if sha256(&fs::read(&app)?)
-                        != "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3"
-                    {
-                        return Err("APK da Activity fora da prova fixada".into());
-                    }
                     let data_fs = bionic_resources::filesystem(
                         &artifacts.join("managed-probes/binder/files"),
                         "/data/local/tmp/aether-diff/libaether_binder_probe.so",
                     )?;
-                    aether::linux::publish_readonly_file(
-                        ACTIVITY_APK.as_bytes(),
-                        fs::File::open(app)?,
-                    )?;
-                    aether::linux::publish_filesystem(ACTIVITY_APK.as_bytes(), data_fs)?;
+                    if r8_divergence_probe {
+                        for (guest, name, digest) in R8_PROBE {
+                            let host = artifacts.join("r8-divergence-probe").join(name);
+                            if sha256(&fs::read(&host)?) != digest {
+                                return Err(
+                                    format!("variante R8 fora da prova fixada: {guest}").into()
+                                );
+                            }
+                            aether::linux::publish_readonly_file(
+                                guest.as_bytes(),
+                                fs::File::open(host)?,
+                            )?;
+                            aether::linux::publish_filesystem(guest.as_bytes(), data_fs)?;
+                        }
+                    } else {
+                        let app = root.join(
+                            "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk",
+                        );
+                        if sha256(&fs::read(&app)?)
+                            != "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3"
+                        {
+                            return Err("APK da Activity fora da prova fixada".into());
+                        }
+                        aether::linux::publish_readonly_file(
+                            ACTIVITY_APK.as_bytes(),
+                            fs::File::open(app)?,
+                        )?;
+                        aether::linux::publish_filesystem(ACTIVITY_APK.as_bytes(), data_fs)?;
+                    }
                 }
             }
             if high_heap && args.first().is_some_and(|arg| arg == "throughput") {

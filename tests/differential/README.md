@@ -295,6 +295,27 @@ Compile também `sh tests/fixtures/framework-probe/build-queue.sh binder "$AETHE
 
 Após compilar o módulo Binder, execute `sh tests/fixtures/framework-probe/build-queue.sh asset-manager "$AETHER_FRAMEWORK_ASSETS"`. Use `--manifest` nos dois ambientes para conferir a leitura do manifesto AXML original pelo JNI de `XmlBlock`. Para validar `Resources`, use `--asset-manager` no Android e `--asset-manager-hosted` no Aether. O segundo requer o build hospedado descrito abaixo. O controle com `--asset-manager` no Aether preserva o módulo Conscrypt original e reproduz a falha do autoteste. [Evidência e escopo](../../tasks/031-activity-headless.md#recursos-e-propriedades-do-perfil)
 
+### Variantes R8 do system server
+
+Este caso verifica a divergência aceita no [ADR 026](../../docs/decisions/decisoes.md#adr-026--divergência-conhecida-do-r8-do-system-server). O dex próprio carrega as duas variantes de `service-permission` e `service-sdksandbox`: o jar que o build entregou aos APEX e a saída do R8 r1 no contexto de bibliotecas upstream. Cada módulo usa um class loader com o dex do módulo e, depois, os servidores próprios, como as implementações do próprio módulo. Declarações usadas só na compilação resolvem os `Stub` reais em tempo de execução. O `build.sh` confere os hashes das exportações do Colab, empacota só as classes próprias e verifica no dex as formas `invoke-interface` e `invoke-virtual` de `equals`.
+
+```sh
+sh tests/fixtures/framework-probe/build.sh
+sh tests/fixtures/r8-divergence-probe/build.sh target/differential/aet-030-r8-libraries/colab
+python3 tests/differential/framework-probe.py --side android --r8-divergence --capture-oracle --assets "$AETHER_FRAMEWORK_ASSETS" --logs DIRETORIO_NOVO
+python3 tests/differential/framework-probe.py --side aether --r8-divergence --assets "$AETHER_FRAMEWORK_ASSETS" --logs DIRETORIO_NOVO
+```
+
+O modo usa os módulos Binder e `asset-manager` do Framework Probe, que registram também o JNI de `Trace`. Para os 8 `Stub` alterados, a prova:
+- percorre `transact` e o corpo `execTransactInternal` da entrada nativa com `INTERFACE_TRANSACTION`, token errado e código desconhecido;
+- executa `complete` de `IAndroidFuture`;
+- registra `getTransactionName`, `getTransactionTraceName` e `BinderTransactionNameResolver` em códigos dentro e fora da faixa, e compara cada valor com a regra do `Binder.java` r1;
+- lê o tag AIDL antes e depois.
+
+O despacho e os resultados de `equals` de `Broadcast`, `DeduplicationInfo` e `SubDirectories` devem coincidir entre as variantes. Esses resultados cobrem dez implementações de lista e de conjunto e coleções que contam as chamadas da sobrescrita. Em código próprio, `invoke-interface List/Set.equals` e `invoke-virtual Object.equals` devem produzir o mesmo resultado, a mesma exceção e o mesmo número de chamadas.
+
+O Android grava a transcrição `r8:` em `r8-divergence.expected` com `--capture-oracle`. O lado Aether exige igualdade byte a byte com esse oráculo, e sem o arquivo o harness recusa a execução. Os nomes de trace emitidos com o tag AIDL ativo ficam fora do caso: o tag está desligado nos dois ambientes e não é alterado. [Evidência](../../tasks/030-inicializacao-sessao.md#divergência-conhecida-do-r8)
+
 ### Conscrypt e integridade do BoringSSL
 
 Monte um diretório de trabalho com `boringssl` no commit AOSP `23a87e389eb925678c6766f7d0fcd189c2f9303c`, `boringssl-upstream` no commit `4d50a595b49a2e7b7017060a4d402c4ee9fe28a2` e o Go 1.26.4 para Darwin ARM64 em `go/bin/go`. O SHA-256 do arquivo oficial do Go é `b62ad2b6d7d2464f12a5bcad7ff47f19d08325773b5efd21610e445a05a9bf53`. O build foi verificado com CMake 4.4.2 e NDK r28c. [AOSP](https://android.googlesource.com/platform/external/boringssl/+/23a87e389eb925678c6766f7d0fcd189c2f9303c) · [BoringSSL](https://boringssl.googlesource.com/boringssl/+/4d50a595b49a2e7b7017060a4d402c4ee9fe28a2) · [Go](https://go.dev/dl/)

@@ -312,6 +312,18 @@ public final class FrameworkProbe {
             checkDispatch(args[1], args[2]);
         } else if (args.length == 4 && (args[0].equals("asset-manager") || args[0].equals("manifest"))) {
             checkApplicationResources(args[1], args[2], args[3], args[0].equals("manifest"));
+        } else if (args.length == 8 && args[0].equals("r8-divergence")) {
+            // Binder and Trace JNI, then the probe dex over both R8 module variants.
+            System.load(args[1]);
+            System.load(args[2]);
+            ClassLoader loader = new PathClassLoader(args[3], Object.class.getClassLoader());
+            try {
+                Class.forName("dev.aether.r8probe.R8DivergenceProbe", true, loader)
+                        .getMethod("main", String[].class)
+                        .invoke(null, (Object) Arrays.copyOfRange(args, 3, 8));
+            } catch (InvocationTargetException error) {
+                throw new AssertionError("R8 divergence probe failed", error.getCause());
+            }
         } else if (args.length == 4 && args[0].equals("activity-thread")) {
             System.load(args[1]);
             System.load(args[2]);

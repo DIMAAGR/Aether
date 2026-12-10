@@ -388,3 +388,44 @@ O produto parcial compila `framework-res` e `ExtShared` e aplica a política MAC
 A composição usa o manifesto de release `2f91a1ccd8a14ab34358ef141bfb1fc68d200bb4`. O diretório de produto é distinto dos exports do worker Google. A prova de SigningDetails usa a capacidade PERMISSION real entre os dois APKs da fixture e testa ambas as direções com o certificado Google. A admissão na sessão exige ainda demonstrar o conjunto de papéis, classpaths e políticas das partições efetivamente escolhidas. Reavaliar a custódia com uma identidade de distribuição independente antes de qualquer entrega para terceiros. [Receita](../../tests/fixtures/aosp-profile/README.md) · [Manifesto AOSP](https://android.googlesource.com/platform/manifest/+/2f91a1ccd8a14ab34358ef141bfb1fc68d200bb4/default.xml)
 
 O perfil com instalador aguarda a verificação exata do APK sem assinatura de com.android.packageinstaller antes de aplicar a chave de plataforma. A posição é system/priv-app/PackageInstaller e a allowlist é o arquivo system original da mesma revisão. O AVD confirmou a correspondência dos intents pelos filtros do manifesto do build local. A composição preserva a distinção entre essa correspondência e a admissão privilegiada na sessão. [Receita e divergências do frontend](../../tests/fixtures/aosp-profile/README.md#instalador-privilegiado-do-perfil)
+
+## ADR 026 · Divergência conhecida do R8 do system server
+
+**Decisão aprovada em 10 dez. 2026.** O perfil AOSP mantém o produto já compilado, com seus APKs e os três APEX. Os jars de serviço `service-permission.jar` e `service-sdksandbox.jar` divergem do que o R8 r1 produziria com o contexto de bibliotecas upstream. A divergência é aceita sob a condição de preservar os contratos funcionais e de segurança. O Aether não declara equivalência binária integral desses dois módulos. Nenhuma compilação nova no Colab será feita por causa dela. Reproduzir exatamente o build AOSP só é requisito quando a compatibilidade do Aether depende disso. [Diagnóstico](../../tests/fixtures/aosp-profile/colab/README.md#bibliotecas-do-r8-do-system-server)
+
+**Causa.** Com o SDK compilado do fonte, o Soong r1 entrega ao R8 os header jars de `legacy.core.platform.api.stubs`, `core-lambda-stubs`, `ext` e `framework` como `proguard-raise`, antes do bootclasspath. O jar de `framework` declara os métodos `@hide` `Binder.getTransactionName(int)` e `Binder.getMaxTransactionId()`. A receita usa o SDK pré-compilado, e `AlwaysUsePrebuiltSdks` vale para todo o build. Ela fornece ao R8 o `android.jar` system e dois jars module-lib por `-libraryjars` no arquivo de regras. Esses jars não declaram os dois métodos. O R8 não vê as sobrescritas dos `Stub` AIDL e remove os métodos como não usados. Pela mesma diferença, conserva as chamadas `invoke-interface List/Set.equals` que, com o contexto upstream, passam a `invoke-virtual Object.equals`. O R8 usa a primeira definição de uma classe de biblioteca duplicada. Por isso, acrescentar jars ao arquivo de regras não reproduz a ordem upstream. [Soong r1](https://android.googlesource.com/platform/build/soong/+/refs/tags/android-15.0.0_r1/java/java.go) · [Prova de ordem](../../tests/fixtures/aosp-profile/colab/r8_library_order_probe.sh)
+
+**Escopo medido.** O R8 r1 foi reexecutado fora de `out/` com as entradas do build. O controle reproduziu o build byte a byte, e o contexto r1 foi comparado em classes, membros, referências, código normalizado, `unused.txt` e mapping. `service-adservices` é idêntico. Nos outros dois módulos, nenhuma classe ou campo muda, e só há duas diferenças:
+- `getTransactionName`, `getMaxTransactionId` e o estático `getDefaultTransactionName` faltam em 8 `Stub`: `IAndroidFuture` (jarjar de permission) e 7 de sdksandbox. São 24 métodos.
+- 10 chamadas de `equals` mudam de forma: 6 em `SafetyCenterConfigReader$Broadcast.equals`, 2 em `SafetyCenterIssueDeduplicator$DeduplicationInfo.equals` e 2 em `SdkSandboxStorageManager$SubDirectories.isValid`.
+
+As javalibs Google mantêm os métodos nas mesmas 8 classes e usam a mesma forma de chamada.
+
+**Efeito pelo fonte.** O JNI de `Binder` e `Trace` não consulta os métodos removidos. `execTransactInternal` só monta o nome do trace com `Trace.isTagEnabled(TRACE_TAG_AIDL)`. Sem os métodos, a fatia AIDL do servidor recebe `::#<código>::server` em vez do nome do método. Em interfaces com mais de um método, códigos fora da faixa recebem nome até 1024 em vez de `null`. `BinderTransactionNameResolver`, usado nas estatísticas de chamadas Binder, devolve o código numérico. O despacho por `onTransact`, a verificação do token de interface e o resultado de `equals` não dependem dessas diferenças.
+
+**Prova diferencial.** Os dex exatos das duas variantes rodam no mesmo processo, cada módulo em seu class loader, sobre o `framework.jar` da referência. A prova cobre:
+- `transact` e `execTransactInternal` nos 8 `Stub`, com `SecurityException` para token errado;
+- os nomes de trace e do resolvedor, comparados com a regra derivada do fonte;
+- o estado do tag AIDL;
+- as três classes alteradas, com listas e conjuntos de várias implementações;
+- as duas formas de chamada em código próprio.
+
+No Aether, todas as verificações internas passaram. O Android de referência ainda não executou a prova, e o oráculo está pendente. [Caso e harness](../../tests/differential/README.md#variantes-r8-do-system-server)
+
+**Alternativas.**
+- Compilar com o contexto r1 completo exigiria abandonar o SDK pré-compilado para todo o build. A tentativa anterior reintroduziu os stubs de todos os módulos mainline e o panic do Virtualization.
+- Regras de keep artificiais e as javalibs Google como entrada de build foram rejeitadas, porque substituiriam a semântica upstream por uma correção local.
+- Corrigir só os 28 métodos do `unused.txt` deixaria de fora a diferença das chamadas de `equals`.
+
+**Consequências.**
+- Os bytes, o payload e a assinatura futura dos APEX `com.android.permission` e `com.android.adservices` partem desse produto.
+- A compatibilidade desses módulos é declarada por contratos verificados.
+- Traços AIDL e estatísticas Binder desses 8 servidores mostram códigos em vez de nomes.
+- A matriz e o [registro de riscos](../research/registro.md) apontam esta decisão.
+
+**Condições de revisão.** Reabrir a decisão quando ocorrer qualquer um destes casos:
+- o Aether passar a oferecer como contrato tracing AIDL por atrace ou Perfetto, `dumpsys binder_calls_stats` ou outro consumidor de nomes de transação;
+- a prova diferencial divergir entre o Aether e a referência, ou entre as variantes fora do que esta decisão descreve;
+- uma nova revisão, versão do R8, configuração de SDK ou módulo de system server alterar o contexto de bibliotecas, ou o `r8_compare` mostrar outra diferença;
+- o `unused.txt` de outro módulo remover uma sobrescrita de método oculto do framework;
+- uma entrega para terceiros exigir build reproduzível equivalente ao upstream.

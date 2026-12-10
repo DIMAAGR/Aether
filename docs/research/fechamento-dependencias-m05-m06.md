@@ -217,6 +217,8 @@ A mesma revisão do modelo acrescentou as dependências que o `cc_aconfig_librar
 
 O plano de 10 dez. 2026 passou nas três raízes. O build parou no R8 estrito de `service-permission`, sem `android.net.ProxyInfo` e `android.nfc.cardemulation.CardEmulation`. Com o SDK compilado a partir do fonte, o r1 entrega ao R8 o `prebuilts/sdk/current/system/android.jar` e dois jars `module-lib` pelas `libs` transitivas dos stubs. O SDK pré-compilado não tem essas dependências. A receita acrescenta esses mesmos três jars como `-libraryjars` ao arquivo de regras das defaults de system server, sem relaxar o R8. [Diagnóstico e prova](../../tests/fixtures/aosp-profile/colab/README.md#bibliotecas-do-r8-do-system-server)
 
+O R8 reexecutado no contexto de bibliotecas r1 mostrou a diferença completa dessa escolha. Em `service-permission` e `service-sdksandbox`, saem 24 métodos de nome de transação em 8 `Stub` AIDL, e 10 chamadas `equals` mudam de forma. `service-adservices` não muda. O mantenedor manteve o produto e aceitou a divergência sob condição de preservar os contratos, sem nova compilação. [ADR 026](../decisions/decisoes.md#adr-026--divergência-conhecida-do-r8-do-system-server)
+
 Esses projetos entram só como fornecedores da metadata de licença e das fontes que o Soong analisa. O conteúdo do APEX continua o mesmo, e nenhum deles vai para o payload. A alternativa seria podar o `libandroid` ou desligar o NOTICE, o que muda o produto r1 e não foi adotada.
 
 Os sete projetos de AdServices são os mesmos nas três raízes com ausência:

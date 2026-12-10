@@ -459,3 +459,27 @@ O `unused.txt` dos três módulos veio do mesmo runtime. A comparação com a hi
 **Receita.** A receita do Colab agora compila as três raízes APEX em lotes, depois de sincronizar os sete projetos. Ela exporta cada raiz com o APEX de referência, a árvore do payload e os insumos do `apexer`. O teste da receita passou com o Ninja r1. A compilação remota não foi iniciada. [Receita](../docs/research/fechamento-dependencias-m05-m06.md#receita-consolidada-do-colab) · [Garantias da projeção](../docs/research/fechamento-dependencias-m05-m06.md#garantias-de-integridade-da-projeção-nativa-dos-apex)
 
 [Ferramenta](../tests/fixtures/aosp-profile/audit/run.sh) · [Evidências](evidencias/030-binder-system-server.tsv)
+
+### Divergência conhecida do R8
+
+Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:
+- os 24 métodos de nome de transação nos 8 `Stub` que as javalibs Google também mantêm;
+- 10 chamadas `List/Set.equals` em 3 métodos.
+
+Nenhuma classe, campo ou outra referência muda. Uma contagem anterior registrou 9 chamadas. A contagem por `dexdump` das duas variantes corrige o número para 10. [Comparação](../tests/fixtures/aosp-profile/colab/README.md#bibliotecas-do-r8-do-system-server)
+
+O mantenedor manteve o produto, os APKs e os três APEX já compilados, sem nova compilação no Colab. A divergência fica aceita sob condição de preservar os contratos funcionais e de segurança, e a equivalência binária integral desses dois módulos não é declarada. [ADR 026](../docs/decisions/decisoes.md#adr-026--divergência-conhecida-do-r8-do-system-server)
+
+A prova diferencial `--r8-divergence` carrega as duas variantes no mesmo processo, sobre o `framework.jar` da referência. Ela cobre:
+- o despacho por `transact` e `execTransactInternal` nos 8 `Stub`;
+- os nomes de trace e de estatística;
+- o tag AIDL;
+- `equals` nas três classes alteradas e nas duas formas de chamada.
+
+No Aether, a execução de diagnóstico terminou com status 0. Os três resumos foram emitidos, e as 483 linhas `r8:` passaram nas verificações internas:
+- O despacho coincidiu entre as variantes, com `SecurityException` para token errado e `false` para código desconhecido.
+- Os nomes diferiram só pela regra do fonte, como `IAndroidFuture::#1::server` contra `::complete::server`.
+- O tag AIDL ficou desligado.
+- `equals` coincidiu em todas as implementações. As coleções com contagem registraram o mesmo número de chamadas.
+
+A execução no Android ainda não ocorreu. O disco do Mac tinha menos de 4 GiB livres para o AVD. Sem esse oráculo, o caso não está classificado como equivalente. [Caso](../tests/differential/README.md#variantes-r8-do-system-server) · [Evidências](evidencias/030-binder-system-server.tsv)

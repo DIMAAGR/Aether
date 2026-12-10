@@ -14,7 +14,7 @@ ROOT = HERE.parents[1]
 FIXTURE = ROOT / "target/differential/framework-probe"
 FRAMEWORK = "/system/framework/framework.jar"
 SERVICES = "/system/framework/services.jar"
-DEX = "53c7213fb1c91e5508b01b0906a1c52ba9c14d76e0d81d090bfab5d10746a304"
+DEX = "bfc41261802a9f65026999d228d44f47117eee6ac6f00aee4e9a17b1945a0c98"
 QUEUE = "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
 ASSETS = "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0"
 BINDER = "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510"
@@ -24,7 +24,19 @@ COMPONENTS = {
     "dispatch": ("binder", "queue"),
     "asset-manager": ("binder", "asset-manager"),
     "manifest": ("binder", "asset-manager"),
+    "r8-divergence": ("binder", "asset-manager"),
 }
+# The probe dex and the module variants built by tests/fixtures/r8-divergence-probe,
+# in the order FrameworkProbe passes them on.
+R8_PROBE = ROOT / "target/differential/r8-divergence-probe"
+R8_FILES = (
+    ("classes.dex", "73307f5836b030bf6427f3dfcb1cea408f445625a45b5178428e6c103322aa8b"),
+    ("permission-build.jar", "60a63b126c3f2cb3f4663f348ac3dad8e6213b5d5b7cb5d59210bfe3ee05d830"),
+    ("permission-r1.dex", "4646f24f7573159e48b3cc445dd71ef39daa6228ff490aad6895d85a104348bf"),
+    ("sdksandbox-build.jar", "4c5fb8bf35b799789402fac2461f56bd7694bd47ff7068093133b8c4d2c3b45f"),
+    ("sdksandbox-r1.dex", "30e2f1092a94d87287ff8a68b359a49e518e33e7cd410ccf0f40a5485978aaca"),
+)
+R8_ORACLE = HERE / "r8-divergence.expected"
 JAR = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
 SERVICES_SHA = "3ba7e6040ba7db37e4c2be01c398326b053ce7dd3e99eca6ed535e422c611eda"
 SYSTEM_APK = "/system/framework/framework-res.apk"
@@ -83,6 +95,12 @@ def android(logs, mode):
                 device.push(FIXTURE / library, native)
                 expected[native] = LIBRARIES[component]
                 parameters.append(native)
+            if mode == "r8-divergence":
+                for name, digest in R8_FILES:
+                    remote = f"{directory}/r8-{name}"
+                    device.push(R8_PROBE / name, remote)
+                    expected[remote] = digest
+                    parameters.append(remote)
             if mode in ("assets", "asset-manager", "manifest"):
                 apk = f"{directory}/activity-probe.apk"
                 device.push(APK, apk)
@@ -129,14 +147,19 @@ def main():
     probe.add_argument("--asset-manager-hosted", action="store_true")
     probe.add_argument("--process-name", action="store_true")
     probe.add_argument("--server-classes", action="store_true")
+    probe.add_argument("--r8-divergence", action="store_true")
+    parser.add_argument("--capture-oracle", action="store_true",
+                        help="record the Android transcript of --r8-divergence as the oracle")
     args = parser.parse_args()
+    if args.capture_oracle and not (args.r8_divergence and args.side == "android"):
+        parser.error("--capture-oracle requires --side android --r8-divergence")
     check_file(FIXTURE / "classes.dex", DEX)
     check_file(args.assets / "framework.jar", JAR)
     modes = (("queue", args.queue), ("assets", args.resources), ("binder", args.binder),
              ("dispatch", args.dispatch), ("asset-manager", args.asset_manager),
              ("manifest", args.manifest), ("crypto", args.crypto),
              ("asset-manager", args.asset_manager_hosted), ("process-name", args.process_name),
-             ("server-classes", args.server_classes))
+             ("server-classes", args.server_classes), ("r8-divergence", args.r8_divergence))
     mode = next((name for name, requested in modes if requested), None)
     if mode:
         for component in COMPONENTS.get(mode, (mode,) if mode in LIBRARIES else ()):
@@ -154,6 +177,11 @@ def main():
         check_file(FIXTURE / "aether-framework-launch", LAUNCHER)
     if args.server_classes:
         check_file(args.assets / "services.jar", SERVICES_SHA)
+    if args.r8_divergence:
+        for name, digest in R8_FILES:
+            check_file(R8_PROBE / name, digest)
+        if not args.capture_oracle and not R8_ORACLE.is_file():
+            raise RuntimeError(f"missing oracle: {R8_ORACLE}")
     logs = args.logs.resolve()
     logs.mkdir(parents=True)
     if args.side == "android":
@@ -186,8 +214,23 @@ def main():
         expected.append("framework: Process.setArgV0 set the guest task name")
     if args.server_classes:
         expected.append("framework: upstream activity, task, and package service classes resolved")
+    if args.r8_divergence:
+        expected.extend((
+            "framework: R8 variants dispatched Binder transactions identically",
+            "framework: R8 variants differ in transaction names only as derived",
+            "framework: R8 variants and invocation forms resolved equals identically",
+        ))
     if run.returncode != 0 or observed != expected:
         raise RuntimeError(f"{args.side}: status={run.returncode}; see {logs}")
+    if args.r8_divergence:
+        transcript = "".join(f"{line}\n" for line in run.stdout.splitlines()
+                             if line.startswith("r8: "))
+        (logs / "r8-transcript.txt").write_text(transcript)
+        if args.capture_oracle:
+            R8_ORACLE.write_text(transcript)
+        elif transcript != R8_ORACLE.read_text():
+            raise RuntimeError(f"{args.side}: R8 transcript differs from {R8_ORACLE}")
+        print(f"{hashlib.sha256(transcript.encode()).hexdigest()} r8-transcript.txt")
     for line in observed:
         print(line)
 
