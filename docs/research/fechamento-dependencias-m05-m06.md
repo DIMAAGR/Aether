@@ -188,12 +188,12 @@ Uma biblioteca admitida e não validada fica na classe D da tabela de capacidade
 
 | Raiz | Módulos | Projetos | Ausentes no checkout de 316 projetos |
 | --- | --- | --- | --- |
-| `com.android.permission` | 976 | 146 | 0 |
-| `com.android.extservices_tplus` | 1.522 | 210 | 30 |
-| `com.android.extservices` (`sminus`) | 1.700 | 223 | 37 |
-| `com.android.adservices` | 1.051 | 168 | 7 |
+| `com.android.permission` | 987 | 150 | 0 |
+| `com.android.extservices_tplus` | 1.524 | 212 | 32 |
+| `com.android.extservices` (`sminus`) | 1.702 | 225 | 39 |
+| `com.android.adservices` | 1.062 | 172 | 7 |
 
-As linhas das duas variantes de ExtServices foram medidas de novo em 9 dez. 2026, depois do plano Ninja no Colab. A primeira medição dava 844 módulos e nenhum ausente para `tplus`, e 1.022 módulos com 7 ausentes para `sminus`. Ela tratava todo stub de biblioteca como terminal.
+Os números foram medidos de novo em 9 e 10 dez. 2026, depois de dois planos Ninja no Colab. A primeira medição dava 844 módulos e nenhum ausente para `tplus`, e 1.022 módulos com 7 ausentes para `sminus`. Ela tratava todo stub de biblioteca como terminal.
 
 O plano mostrou uma cadeia que essa regra não via. No Soong r1, o APEX gera o `NOTICE.html.gz` a partir da metadata de licença transitiva do seu conteúdo. O `libextservices_jni` compila com `sdk_version` e liga ao stub NDK `libandroid.ndk`. A metadata desse stub aponta para o `libandroid` de plataforma. O build não aplicativo aceita dependências ausentes e transforma esse módulo numa regra de erro: `module libandroid missing dependencies: libharfbuzz_ng, libminikin, libfmq`. A cadeia completa medida pelo Ninja foi:
 
@@ -203,13 +203,17 @@ com.android.extservices.apex → .apex.unsigned → NOTICE.html.gz → meta_lic 
   → meta_lic de libandroid.ndk → meta_lic de libandroid   [regra de erro]
 ```
 
-Agora o `closure.py` segue o stub NDK até a biblioteca que o implementa quando a raiz é um APEX. O stub de plataforma ligado por uma variante de APEX, como o de `libcrypto`, continua terminal, porque a metadata dele cobre só a variante de stub. Com essa regra, permission e adservices ficam com os mesmos números, como o Ninja já tinha mostrado. As duas variantes de ExtServices passam a exigir os 30 fornecedores do fechamento de `libandroid`:
+Agora o `closure.py` segue o stub NDK até a biblioteca que o implementa quando a raiz é um APEX. O stub de plataforma ligado por uma variante de APEX, como o de `libcrypto`, continua terminal, porque a metadata dele cobre só a variante de stub. Com essa regra, permission e adservices não ganham ausentes, como o Ninja já tinha mostrado. As duas variantes de ExtServices passam a exigir os 30 fornecedores do fechamento de `libandroid`:
 - Gráficos e texto: `external/skia`, `external/harfbuzz_ng`, `frameworks/minikin`, `external/freetype` e `external/pdfium`.
 - Imagens: `external/dng_sdk`, `external/giflib`, `external/image_io`, `external/libjpeg-turbo`, `external/libyuv`, `external/piex`, `external/webp`, `external/wuffs-mirror-release-c` e `external/modp_b64`.
 - Mídia e áudio: `external/libogg`, `external/sonivox` e `external/speex`.
 - Entrada, em Rust: `external/rust/crates/android_log-sys`, `android_logger`, `downcast-rs` e `env_logger`.
 - Outros: `external/scrypt`, `hardware/libhardware`, `hardware/libhardware_legacy` e `system/libfmq`.
 - Sistema e memória: `system/media`, `system/memory/libdmabufheap`, `system/memory/libion`, `system/memory/libmemtrack` e `system/memory/libmemunreachable`.
+
+O plano seguinte passou pelo `libandroid` e parou em `inputconstants-rust`, que o `libinput` liga: `module inputconstants-rust missing dependencies: libstatic_assertions, libasync_trait`. No r1, o backend Rust do AIDL acrescenta essas duas dependências a todo crate gerado ([aidl_rust_source_provider.go](https://android.googlesource.com/platform/system/tools/aidl/+/refs/tags/android-15.0.0_r1/build/aidl_rust_source_provider.go)). O modelo não as tinha. Com a correção, entram `external/rust/crates/static_assertions` e `external/rust/crates/async-trait`, e a lista de extservices passa a 32 projetos além dos sete de AdServices.
+
+A mesma revisão do modelo acrescentou as dependências que o `cc_aconfig_library` r1 declara: `libaconfig_storage_read_api_cc`, `libbase`, `liblog` e, fora do modo `force-read-only`, `server_configurable_flags`. Todas já estão no checkout, e só os totais de módulos mudam. O `rust_bindgen` chama o `bindgen` de host pelo caminho. Esse binário é compilado das fontes no r1 e traria 15 crates. Abaixo do stub NDK, porém, o NOTICE só lê `meta_lic`, que o Soong deriva das dependências de módulo, e um módulo só vira regra de erro quando falta uma delas. Por isso o fechamento abaixo do stub segue apenas dependências de módulo e deixa de fora as ferramentas chamadas pelo caminho. O plano Ninja confirma ou refuta essa separação.
 
 Esses projetos entram só como fornecedores da metadata de licença e das fontes que o Soong analisa. O conteúdo do APEX continua o mesmo, e nenhum deles vai para o payload. A alternativa seria podar o `libandroid` ou desligar o NOTICE, o que muda o produto r1 e não foi adotada.
 
@@ -330,7 +334,7 @@ A receita está implementada em [build.sh](../../tests/fixtures/aosp-profile/col
 
 | Lote | Conteúdo | Checkpoint |
 | --- | --- | --- |
-| 0 | Restaurar o workspace e conferir as revisões. Sincronizar de antemão os 7 projetos de AdServices e os 30 fornecedores de `libandroid` com os demais fornecedores do fechamento e rodar a análise do Soong. Fazer o plano Ninja das três raízes APEX e dos cinco membros. A seleção recusa regras de erro e entradas sem regra, inclusive nas validações do APEX | `edges.tsv` e `ninja-plan.log` |
+| 0 | Restaurar o workspace e conferir as revisões. Sincronizar de antemão os 7 projetos de AdServices e os 32 fornecedores de `libandroid` com os demais fornecedores do fechamento e rodar a análise do Soong. Fazer o plano Ninja das três raízes APEX e dos cinco membros. A seleção recusa regras de erro e entradas sem regra, inclusive nas validações do APEX | `edges.tsv` e `ninja-plan.log` |
 | 1 | `com.android.permission`: PermissionController e SafetyCenterResources | `lot-com.android.permission.done` e exportação no Drive |
 | 2 | `com.android.extservices` (`sminus`): ExtServices-sminus | Idem |
 | 3 | `com.android.adservices`: AdServicesApk e SdkSandbox | Idem |

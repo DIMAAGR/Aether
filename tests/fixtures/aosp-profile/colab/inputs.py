@@ -64,6 +64,10 @@ external/rust/crates/env_logger external/scrypt external/skia external/sonivox e
 external/webp external/wuffs-mirror-release-c frameworks/minikin hardware/libhardware
 hardware/libhardware_legacy system/libfmq system/media system/memory/libdmabufheap
 system/memory/libion system/memory/libmemtrack system/memory/libmemunreachable""".split()
+# The next plan of 9 December 2026 passed libandroid and stopped at inputconstants-rust,
+# which libinput links: the r1 AIDL Rust backend adds libstatic_assertions and the
+# libasync_trait proc macro to every generated crate (aidl_rust_source_provider.go).
+CLOSURE += ["external/rust/crates/async-trait", "external/rust/crates/static_assertions"]
 EXTRA = EXTRA + CLOSURE
 # Build lots, in order: each APEX root of the r1 product, with the directory of
 # its Android.bp. Building the signed APEX builds its members.

@@ -18,7 +18,9 @@ NOTICE from the transitive license metadata of its contents, and the metadata
 of an NDK stub points to the library that implements it. A platform stub that
 an APEX variant links remains a stub, since its metadata covers only the stub
 variant. The Colab plan of 9 December 2026 found the NDK chain from
-com.android.extservices to the platform libandroid.
+com.android.extservices to the platform libandroid. Below such a stub the
+closure follows only module dependencies, since Soong derives meta_lic from
+them: host tools invoked by path, such as the bindgen of rust_bindgen, stay out.
 
 Fetch the Blueprint files with the fetch command, then run the closure:
 
@@ -356,8 +358,13 @@ def resolve(name, modules):
     return None
 
 
-def implicit(t, p, hidl_roots, mode):
-    """Dependencies Soong adds without naming them in the Blueprint file."""
+def implicit(t, p, hidl_roots, mode, metadata=False):
+    """Dependencies Soong adds without naming them in the Blueprint file.
+
+    With metadata, the module is reached only for its license metadata: Soong
+    derives meta_lic from module dependencies, so host tools invoked by path
+    are left out.
+    """
     deps = []
     device = not t.endswith("_host")
     exts = {Path(s).suffix for s in flatten(p.get("srcs"))}
@@ -375,7 +382,7 @@ def implicit(t, p, hidl_roots, mode):
                      "legacy-core-platform-api-stubs-system-modules"]
     # Host tools Soong invokes by path (HostToolPath, HostBinToolVariable): no module
     # dependency names them, and an absent provider leaves a Ninja input without a rule.
-    if JAVA_TYPES.match(t) and device:
+    if JAVA_TYPES.match(t) and device and not metadata:
         deps += ["soong_zip", "merge_zips", "zip2zip", "soong_javac_wrapper", "d8"]
         if t in ("android_app", "android_library", "android_test", "android_test_helper_app"):
             deps += ["aapt2", "manifest-merger", "manifest_fixer", "manifest_check", "zipalign", "apksigner", "r8"]
@@ -400,6 +407,13 @@ def implicit(t, p, hidl_roots, mode):
         deps += ["aconfig", "aconfig-annotations-lib", "unsupportedappusage"]
     if t in ("aconfig_declarations", "cc_aconfig_library"):
         deps.append("aconfig")
+    if t == "cc_aconfig_library":
+        # DepsMutator in r1 aconfig/codegen/cc_aconfig_library.go
+        deps += ["libaconfig_storage_read_api_cc", "libbase", "liblog"]
+        if p.get("mode") != "force-read-only":
+            deps.append("server_configurable_flags")
+    if t == "rust_bindgen" and not p.get("custom_bindgen") and not metadata:
+        deps.append("bindgen")  # HostBinToolVariable in r1 rust/bindgen.go
     if t == "hidl_interface":
         deps += ["hidl-gen", "hwbinder.stubs", "android.hidl.base-V1.0-java"]
         pkg = p["name"].split("@")[0]
@@ -422,7 +436,8 @@ def implicit(t, p, hidl_roots, mode):
         if enabled("ndk", True):
             deps.append("libbinder_ndk")
         if enabled("rust", False):
-            deps.append("libbinder_rs")
+            # SourceProviderDeps in r1 build/aidl_rust_source_provider.go
+            deps += ["libbinder_rs", "libstatic_assertions", "libasync_trait"]
     if t == "sysprop_library":
         deps += ["sysprop_java", "sysprop_cpp", "libbase", "liblog"]
     if t.startswith("python_"):
@@ -433,7 +448,7 @@ def implicit(t, p, hidl_roots, mode):
     # (apex/builder.go, java/hiddenapi_modular.go, java/classpath_fragment.go,
     # java/platform_compat_config.go). An APEX built from source also
     # signs its container with signapk.
-    if t in ("apex", "override_apex"):
+    if t in ("apex", "override_apex") and not metadata:
         deps += ["apexer", "avbtool", "e2fsdroid", "merge_zips", "mke2fs", "resize2fs",
                  "sefcontext_compile", "make_f2fs", "sload_f2fs", "make_erofs", "soong_zip",
                  "zipalign", "aapt2", "zip2zip", "jsonmodify", "conv_apex_manifest",
@@ -486,10 +501,11 @@ def closure(modules, roots, types, prune=(), present=lambda d: False):
     licenses = any(m["type"] in ("apex", "override_apex") for r in roots for m in modules.get(r, []))
     parents = {r: None for r in roots}
     chosen, paths, missing = {}, {}, {}
-    visited = {(r, "full") for r in roots}
-    queue = collections.deque((r, "full") for r in roots)
+    # metadata: reached through an NDK stub only for its license metadata.
+    visited = {(r, "full", False) for r in roots}
+    queue = collections.deque((r, "full", False) for r in roots)
     while queue:
-        name, mode = queue.popleft()
+        name, mode, metadata = queue.popleft()
         defs = chosen[name] = choose(name)
         if mode == "stub":
             continue
@@ -514,7 +530,7 @@ def closure(modules, roots, types, prune=(), present=lambda d: False):
             in_apex = any(a != "//apex_available:platform" for a in flatten(props.get("apex_available")))
             refs = []
             walk({k: v for k, v in props.items() if k not in ("name", "defaults")}, None, refs)
-            for d in implicit(t, props, hidl_roots, mode):
+            for d in implicit(t, props, hidl_roots, mode, metadata):
                 refs.append((d[0], d[1], "implicit") if isinstance(d, tuple) else ("module", d, "implicit"))
             sdk = props.get("sdk_version")
             for kind, ref, key in refs:
@@ -529,7 +545,7 @@ def closure(modules, roots, types, prune=(), present=lambda d: False):
                     missing.setdefault(dep, name)
                     continue
                 tdefs = modules.get(target, [])
-                nmode = "full"
+                nmode, nmeta = "full", metadata
                 if any(x["type"] == "aidl_interface" for x in tdefs):
                     bm = re.search(r"-(java|ndk|cpp|rust)(-source)?$", dep)
                     if bm:
@@ -545,12 +561,13 @@ def closure(modules, roots, types, prune=(), present=lambda d: False):
                         # NDK stub generated from the symbol file; under an APEX
                         # its license metadata reaches the implementing library.
                         nmode = "full" if licenses else "stub"
+                        nmeta = nmeta or licenses
                     elif in_apex and any("stubs" in x["props"] for x in tdefs):
                         nmode = "stub"  # APEX variants link against platform stubs
                 parents.setdefault(target, name)
-                if (target, nmode) not in visited:
-                    visited.add((target, nmode))
-                    queue.append((target, nmode))
+                if (target, nmode, nmeta) not in visited:
+                    visited.add((target, nmode, nmeta))
+                    queue.append((target, nmode, nmeta))
     return parents, paths, missing, chosen
 
 
