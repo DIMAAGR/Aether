@@ -254,7 +254,7 @@ SOURCES
                                     if "$aether_package_signature"; then
                                         stage_pressure_source 2e3bed67c6ab61214ddec38b7bb0f261bd9def586b81bd02c01ed6c5a8d416ce frameworks/base core/jni/android_os_incremental_IncrementalManager.cpp IncrementalManager.cpp
                                         stage_pressure_source 82856bd1cb1dcc07d9e20c8d4f7923da26ba327d2626f41d7f6cbf1a812c0a7a system/incremental_delivery incfs/include/incfs_ndk.h incfs_ndk.h
-                                        sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^static jboolean nativeIsIncrementalPath(/,/^}/p' -e '/^static jbyteArray nativeUnsafeGetFileSignature(/,/^}/p' "$aether_upstream/IncrementalManager.cpp" > "$aether_work/incfs-signature.inc"
+                                        sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^static jboolean native[A-Za-z0-9]*(/,/^}/p' -e '/^static jbyteArray nativeUnsafeGetFileSignature(/,/^}/p' "$aether_upstream/IncrementalManager.cpp" > "$aether_work/incfs-signature.inc"
                                         printf '%s  %s\n' 4d38aad1fc3a99015467b639a3eabf8e2d9c705f6fd59583b4b6ab38c0163d19 "$aether_platform_lib/libincfs.so" | shasum -a 256 -c
                                         if [ "$aether_requested" = package-abi ]; then
                                             stage_pressure_source 488f308fae0705b539d0fb55252c538b708147f8075097b5eceb631eedac34ec frameworks/base core/jni/com_android_internal_content_NativeLibraryHelper.cpp NativeLibraryHelper.cpp

@@ -74,8 +74,12 @@ impl Descriptors {
         use crate::shared::algorithms::digest::sha256_hex;
         use std::io::ErrorKind;
         const APK: &[u8] = b"/system/framework/framework-res.apk";
-        // Exact APK from the locked image, independently verified with apksigner.
-        const DIGEST: &str = "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746";
+        const DIGESTS: [&str; 2] = [
+            // Exact APK from the locked image, independently verified with apksigner.
+            "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746",
+            // The r1 platform package of the AOSP profile, signed by its local authority.
+            "1facfaf91ee8d4653309139c0f8751b1076232f17123a11faebc842e8f2a16cb",
+        ];
         let parent = super::directory::SYSTEM_FRAMEWORK;
         let domain = self
             .binder_domain()
@@ -88,7 +92,7 @@ impl Descriptors {
         let read = (1 << 1) | (1 << 4) | (1 << 18);
         domain.require_initial_access("u:object_r:system_file:s0", 8, read | (1 << 28))?;
         domain.require_initial_access("u:object_r:system_file:s0", 6, read | (1 << 10))?;
-        if bytes.len() > 64 * 1024 * 1024 || sha256_hex(bytes) != DIGEST {
+        if bytes.len() > 64 * 1024 * 1024 || !DIGESTS.contains(&sha256_hex(bytes).as_str()) {
             return Err(ErrorKind::InvalidData.into());
         }
         let archive = crate::platforms::private_files::readonly_snapshot(&directory, bytes)?;
@@ -136,6 +140,22 @@ impl Descriptors {
             .get_mut(path)
             .expect("published system node")
             .system_mode = Some(kind | mode);
+        Ok(())
+    }
+
+    /// Lets the admitted SystemServer list the directories of the published
+    /// system images, under the original policy for system_file directories.
+    /// A listing names only nodes exported to this session.
+    pub(in crate::subsystems::linux) fn grant_image_listing(&mut self) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        let domain = self
+            .binder_domain()
+            .filter(|d| d.is_system_server())
+            .ok_or(ErrorKind::PermissionDenied)?;
+        // selinuxfs dir class 8: read=2, getattr=5, open=19 and search=29.
+        let required = (1 << 1) | (1 << 4) | (1 << 18) | (1 << 28);
+        domain.require_initial_access("u:object_r:system_file:s0", 8, required)?;
+        self.image_listing = true;
         Ok(())
     }
 

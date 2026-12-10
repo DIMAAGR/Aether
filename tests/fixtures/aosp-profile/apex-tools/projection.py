@@ -15,7 +15,8 @@ trusts no path twice: the container is cloned into a private 0700 staging
 directory, read once, and every check and the extraction use that copy.
 
 A projection is accepted only when, in this order:
-- the container has exactly the entries of an apexer r1 image APEX;
+- the container has exactly the entries of an apexer r1 image APEX, with every
+  stored entry aligned to 4096 as Soong's signapk leaves it;
 - apex_manifest.pb and the aapt2 badging name the module and its pinned version;
 - apksigner finds one v3 signer whose certificate is the module's pinned one;
 - apex_pubkey is the module's pinned AVB key, distinct from the container key;
@@ -40,6 +41,7 @@ import re
 import runpy
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -52,7 +54,7 @@ ROOT = APEX["ROOT"]
 SDK = APEX["SDK"]
 APKSIGNER = APEX["APKSIGNER"]
 AAPT2 = SDK / "build-tools/35.0.0/aapt2"
-ZIPALIGN = SDK / "build-tools/35.0.0/zipalign"
+ZIPALIGN = APEX["ZIPALIGN"]
 DEBUGFS = APEX["DEBUGFS"]
 MODULES = APEX["MODULES"]
 PINS = HERE / "identities.tsv"
@@ -220,6 +222,28 @@ def walk(image):
     return entries
 
 
+# Mount flags of the reference APEX mounts: ST_RDONLY, ST_NODEV and ST_NOATIME.
+APEX_MOUNT_FLAGS = 0x405
+
+
+def filesystem(payload):
+    """The statfs an Android mount of this image reports, as the 120-byte arm64
+    structure. It follows ext4_statfs of the kernel over the superblock."""
+    block = payload[1024:2048]
+    word = lambda offset: struct.unpack_from("<I", block, offset)[0]
+    refuse(struct.unpack_from("<H", block, 56)[0] == 0xEF53 and word(24) == 2 and word(20) == 0,
+           "superbloco ext4 inesperado")
+    inodes, blocks, reserved, free, free_inodes = word(0), word(4), word(8), word(12), word(16)
+    refuse(blocks <= word(32) and word(0x60) & 0x50 == 0x40 and not struct.unpack_from("<H", block, 0xCE)[0],
+           "geometria ext4 fora da modelada")
+    # One group: superblock, descriptors, two bitmaps and the inode table.
+    table = (word(40) * struct.unpack_from("<H", block, 88)[0] + 4095) // 4096
+    held = reserved + min(blocks // 50, 4096)
+    low, high = struct.unpack_from("<QQ", block, 0x68)
+    return struct.pack("<15Q", 0xEF53, 4096, blocks - (4 + table), free, max(free - held, 0), inodes,
+                       free_inodes, low ^ high, 255, 4096, APEX_MOUNT_FLAGS, 0, 0, 0, 0).hex()
+
+
 def read_only(tree):
     for d, dirs, files in os.walk(tree):
         for f in files:
@@ -284,13 +308,10 @@ def project(rt, apex, module, out, pins):
             refuse(name == module, f"identidade divergente: manifesto {name}, perfil {module}")
             refuse(version >= pin["version"], f"versão anterior à ativa: {version} < {pin['version']}")
             refuse(version == pin["version"], f"versão divergente da identidade: {version}")
-            info = z.getinfo("apex_payload.img")
-            # The local header, not the central directory, carries zipalign's padding.
-            header = data[info.header_offset:info.header_offset + 30]
-            refuse(header[:4] == b"PK\x03\x04", "cabeçalho local do payload inválido")
-            offset = info.header_offset + 30 + int.from_bytes(header[26:28], "little") + \
-                int.from_bytes(header[28:30], "little")
-            refuse(info.compress_type == zipfile.ZIP_STORED and offset % 4096 == 0, "payload comprimido ou desalinhado")
+            stored = APEX["stored_offsets"](z, data)
+            for name, offset in stored.items():
+                refuse(offset % 4096 == 0, f"entrada desalinhada no contêiner: {name}")
+            refuse({"apex_payload.img", "resources.arsc"} <= set(stored), "payload ou recursos comprimidos")
             payload_bytes = z.read("apex_payload.img")
             pubkey = z.read("apex_pubkey")
             signer = z.read("META-INF/CERT.RSA")
@@ -352,7 +373,7 @@ def project(rt, apex, module, out, pins):
                "cópia privada alterada durante a verificação")
         record = {"module": module, "version": version, "container_sha256": container_sha,
                   "container_certificate": certs[0], "payload_key": sha_bytes(pubkey), "hashtree_root": root,
-                  "files": sum(r.startswith("file\t") for r in rows)}
+                  "statfs": filesystem(payload_bytes), "files": sum(r.startswith("file\t") for r in rows)}
         final = out / root
         if final.exists():
             verify_existing(final, record, pins)

@@ -57,6 +57,10 @@ pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i
                 .split(|byte| *byte == b'/')
                 .any(|part| matches!(part, b"" | b"." | b".."))
         {
+            eprintln!(
+                "linux: alteração de {:?} fora do diretório admitido",
+                String::from_utf8_lossy(name)
+            );
             return Err(Pending("alteração fora do diretório de sistema admitido"));
         }
         if !mkdir

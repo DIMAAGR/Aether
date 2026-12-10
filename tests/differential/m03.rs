@@ -28,15 +28,15 @@ const PROJECTED_ART_APEX_INVENTORY: &str =
 const ROLE_APEX: [(&str, &str); 3] = [
     (
         "com.android.permission",
-        "65d530a5a86c2f08e97ec4d95dd9e8c670ef1eec16bb3f07d480b02c60510376",
+        "9c42fc3c710dcf03ca831d299a31cc58469a9c3d4eafec424d408ccabfc18e02",
     ),
     (
         "com.android.extservices",
-        "5d5e953298ebc0a7a8e55b0b49e50d6961866e51eea2d6203d685e1c5d89dfe0",
+        "8a67f64688afec67a9268d38fe4cb5881de2f686f6f9af1d9e95256fd61ccfd3",
     ),
     (
         "com.android.adservices",
-        "3c7ce36bd5772e63e3933f9d26829a64e230487948e785e79ac894e85b904afe",
+        "daaae2ccfbf27fa9eac53aaa3a15da7201638d8e10854413441c65116deee563",
     ),
 ];
 const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
@@ -329,6 +329,17 @@ fn publish_projected_art_apex(archive: &std::path::Path) -> Result<(), Box<dyn s
     Ok(())
 }
 
+/// Whether the composed role APEX own this path. The reference image must then
+/// not provide it: a module never mixes the two builds.
+fn projected_role_path(path: &str) -> bool {
+    std::env::var_os("AETHER_TEST_ROLE_APEX").is_some()
+        && ROLE_APEX.iter().any(|(module, _)| {
+            path.strip_prefix("/apex/")
+                .and_then(|rest| rest.strip_prefix(module))
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+}
+
 /// Publishes the verified role containers at /system/apex and returns the
 /// inventory rows they add after the ART 0004 row. Without a role set the
 /// session keeps the ART-only inventory.
@@ -542,12 +553,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("package-abi") => Some((
                 "libandroid_servers-package-abi.so",
-                "64a3fed4f4e73a67b79116256a2bcd32b53310e01bc7a37b234c94fa4ac1921e",
+                "3818c127695503e7508567b05f160fcc9c03ad68596177b602f68df1b382e8cb",
                 0x20000..0x24000,
             )),
             Ok("package-signature") => Some((
                 "libandroid_servers-package-signature.so",
-                "16bfcc108869ab7d682dfef610a76c5f33aff1562b5549e18289f6bbe70205b1",
+                "2d184113c56543e444fbf0a0d14ca00ee9e1da43f464450b8e55db134d790187",
                 0x1c000..0x20000,
             )),
             Ok("user-verity") => Some((
@@ -885,6 +896,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             );
         }
     }
+    // The r1 packages signed by the local authority, staged by binder-domain.py.
+    let aosp_profile = std::env::var_os("AETHER_TEST_AOSP_PROFILE").map(std::path::PathBuf::from);
     let platform_scan =
         server_bootstrap_probe && std::env::var_os("AETHER_TEST_PLATFORM_SCAN").is_some();
     let binder_env;
@@ -1008,7 +1021,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             } else {
                                 "/data/local/tmp/aether-diff/art-root/etc/selinux/plat_mac_permissions.xml"
                             },
-                            "2fd5ca8e7157079fed9bd3595c83918c71017edfb8d08d765727e86fead78bc3",
+                            if aosp_profile.is_some() {
+                                "0d8ff3383e2791b17c41e34e1b436d26ade495bde9448e520eb54295e7957dc0"
+                            } else {
+                                "2fd5ca8e7157079fed9bd3595c83918c71017edfb8d08d765727e86fead78bc3"
+                            },
                         ),
                         (
                             "/system_ext/etc/selinux/system_ext_mac_permissions.xml",
@@ -1019,13 +1036,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             "5dd587b84d7db230355c039d84f381367af4338725a21e9a7c71c2baeb582c44",
                         ),
                     ] {
+                        let host = match &aosp_profile {
+                            Some(profile) if path.starts_with("/system/") => {
+                                profile.join(path.trim_start_matches('/'))
+                            }
+                            _ => std::path::Path::new(&args[1])
+                                .join(path.rsplit('/').next().unwrap()),
+                        };
                         let file = fs::OpenOptions::new()
                             .read(true)
                             .custom_flags(libc::O_NOFOLLOW)
-                            .open(
-                                std::path::Path::new(&args[1])
-                                    .join(path.rsplit('/').next().unwrap()),
-                            )?;
+                            .open(host)?;
                         let mut bytes = Vec::new();
                         (&file).take(65537).read_to_end(&mut bytes)?;
                         if bytes.len() > 65536 || sha256(&bytes) != digest {
@@ -1200,6 +1221,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         if digest == "-" {
                             continue; // Validated by the base ART, Conscrypt, or framework profile.
                         }
+                        if projected_role_path(guest) {
+                            continue; // The verified projection already published its own JAR.
+                        }
                         let name = guest.rsplit('/').next().ok_or("nome de JAR ausente")?;
                         let host = staged.join(name);
                         if sha256(&fs::read(&host)?) != digest {
@@ -1236,7 +1260,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             fs::File::open(service_art)?,
                         )?;
                     }
-                    if permission_classpath.is_some() {
+                    if permission_classpath.is_some() && !projected_role_path(SERVER_PERMISSION_JAR)
+                    {
                         let file = staged.join("service-permission.jar");
                         if sha256(&fs::read(&file)?)
                             != "08631e5881cb1e1c9794248af88d6acb002de82a4498553b3b1337fb2d6e8057"
@@ -1510,11 +1535,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let native = artifacts.join("framework-probe");
                     let staged = std::path::Path::new(&args[1]);
                     if asset_manager_probe {
-                        let archive = staged.join("framework-res.apk");
+                        let profile = aosp_profile.as_deref().filter(|_| platform_scan);
+                        let archive = match profile {
+                            Some(profile) => profile.join("system/framework/framework-res.apk"),
+                            None => staged.join("framework-res.apk"),
+                        };
+                        let expected = if profile.is_some() {
+                            "1facfaf91ee8d4653309139c0f8751b1076232f17123a11faebc842e8f2a16cb"
+                        } else {
+                            "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"
+                        };
                         let archive_bytes = fs::read(&archive)?;
-                        if sha256(&archive_bytes)
-                            != "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"
-                        {
+                        if sha256(&archive_bytes) != expected {
                             return Err("framework-res.apk fora da referência fixada".into());
                         }
                         let guest = FRAMEWORK_RESOURCES.as_bytes();
@@ -1531,6 +1563,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 &archive_bytes,
                                 system_fs,
                             )?;
+                            if profile.is_some() {
+                                aether::linux::grant_system_image_listing()?;
+                            }
                             // nativeloader opens this reference profile with O_NOFOLLOW.
                             let list = snapshot.join(
                                 "data/local/tmp/aether-diff/art-root/etc/public.libraries.txt",

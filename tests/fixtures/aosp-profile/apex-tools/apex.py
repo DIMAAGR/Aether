@@ -225,6 +225,7 @@ def equivalence(work, export):
 # directory of this checkout.
 MODULES = ("com.android.permission", "com.android.extservices", "com.android.adservices")
 APKSIGNER = SDK / "build-tools/35.0.0/apksigner"
+ZIPALIGN = SDK / "build-tools/35.0.0/zipalign"
 DEBUGFS = Path(os.environ.get("DEBUGFS", "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"))
 
 
@@ -283,6 +284,19 @@ def unpack_payload(image, dest):
     run(DEBUGFS, "-R", f"rdump / {dest}", image)
 
 
+def stored_offsets(z, data):
+    """Data offset of each uncompressed entry. The local header, not the
+    central directory, carries the padding zipalign adds."""
+    offsets = {}
+    for info in z.infolist():
+        header = data[info.header_offset:info.header_offset + 30]
+        require(len(header) == 30 and header[:4] == b"PK\x03\x04", f"cabeçalho local inválido: {info.filename}")
+        if info.compress_type == zipfile.ZIP_STORED:
+            offsets[info.filename] = info.header_offset + 30 + int.from_bytes(header[26:28], "little") + \
+                int.from_bytes(header[28:30], "little")
+    return offsets
+
+
 def tree_digests(root):
     out = {}
     for d, _, names in os.walk(root):
@@ -335,6 +349,9 @@ def assemble(work, export, profile):
         "--assets_dir", assets, "--android_jar_path", SDK / "platforms/android-35/android.jar",
         "--payload_type", "image", "--payload_fs_type", "ext4", "--apexer_tool_path", rt["bin"],
         tree, unsigned)
+    # Soong signs APEX with signapk -a 4096: every stored entry is page aligned.
+    aligned = out / f"{module}.aligned.apex"
+    run(ZIPALIGN, "-f", "4096", unsigned, aligned)
     min_sdk = run(rt["python"], "-c", "import sys; sys.path.insert(0, sys.argv[1]); import apex_build_info_pb2 as b; "
                   "i = b.ApexBuildInfo(); i.ParseFromString(open(sys.argv[2], 'rb').read()); print(i.min_sdk_version)",
                   rt["apexer"].parent, build_info).strip()
@@ -343,7 +360,7 @@ def assemble(work, export, profile):
         "--ks-key-alias", module, "--v1-signer-name", "CERT", "--min-sdk-version", min_sdk,
         "--v1-signing-enabled", "true",
         "--v2-signing-enabled", "false", "--v3-signing-enabled", "true", "--v4-signing-enabled", "false",
-        "--alignment-preserved", "true", "--out", signed, unsigned)
+        "--alignment-preserved", "true", "--out", signed, aligned)
     report = verify(rt, auth, export, record, signed, tree, out)
     report["apex_sha256"] = sha(signed)
     (out / "assembly.json").write_text(json.dumps(report, indent=1, sort_keys=True))
@@ -368,9 +385,9 @@ def verify(rt, auth, export, record, signed, tree, out):
             report["same_entries_as_reference"] = True
             report["equal_to_reference"] = {n: z.read(n) == ref.read(n) for n in names
                                             if n not in ("apex_payload.img",) and not n.startswith("META-INF/")}
-        info = z.getinfo("apex_payload.img")
-        offset = info.header_offset + 30 + len(info.filename) + len(info.extra)
-        require(info.compress_type == zipfile.ZIP_STORED and offset % 4096 == 0, "payload desalinhado")
+        stored = stored_offsets(z, signed.read_bytes())
+        require({"apex_payload.img", "resources.arsc"} <= set(stored)
+                and not any(offset % 4096 for offset in stored.values()), f"entradas desalinhadas: {stored}")
         require(z.read("apex_manifest.pb") == (export / "apex_manifest.pb").read_bytes(), "manifesto do contêiner")
         payload = out / "signed-payload.img"
         payload.write_bytes(z.read("apex_payload.img"))

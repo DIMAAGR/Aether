@@ -128,10 +128,10 @@ python3 -I tests/fixtures/aosp-profile/apex-tools/apex.py assemble WORK EXPORT_D
 
 **Autoridade.** `init-authority` cria `.git/aether-m05-fixture-apex-authority-v1`, fora da árvore versionada, com diretório 0700 e arquivos 0600. Cada módulo tem uma chave RSA 4096 de payload AVB e um alias RSA 4096 próprio no keystore de contêiner. As duas chaves de um módulo são distintas.
 
-**Montagem.** `assemble` exige que os APKs da árvore exportada sejam exatamente os APKs de `apex/<módulo>` do perfil, já revisados e assinados pelo `build.py`, e os substitui. As allowlists do perfil devem ter os mesmos bytes das exportadas. O `apexer` monta o payload e o contêiner com o `apex_build_info.pb` da referência, a chave de payload do módulo e `--do_not_check_keyname`, que mantém a propriedade AVB `apex.key` igual ao nome do módulo, como na referência. O `apksigner` 35 assina o contêiner com v1 (`CERT`) e v3, como o `signapk` do build, preservando o alinhamento. Antes de gravar `assembly.json`, a verificação confere:
+**Montagem.** `assemble` exige que os APKs da árvore exportada sejam exatamente os APKs de `apex/<módulo>` do perfil, já revisados e assinados pelo `build.py`, e os substitui. As allowlists do perfil devem ter os mesmos bytes das exportadas. O `apexer` monta o payload e o contêiner com o `apex_build_info.pb` da referência, a chave de payload do módulo e `--do_not_check_keyname`, que mantém a propriedade AVB `apex.key` igual ao nome do módulo, como na referência. O `zipalign` alinha a 4096 toda entrada sem compressão, como o `signapk -a 4096` do Soong, e o `apksigner` 35 assina o contêiner com v1 (`CERT`) e v3. Antes de gravar `assembly.json`, a verificação confere:
 - o certificado do contêiner com o do módulo, e o esquema v3;
 - as entradas do ZIP iguais às da referência, com `AndroidManifest.xml`, `resources.arsc`, `apex_manifest.pb`, `apex_build_info.pb` e `assets/NOTICE.html.gz` com os mesmos bytes;
-- `apex_payload.img` armazenado sem compressão e alinhado a 4096;
+- `apex_payload.img` e `resources.arsc` sem compressão e toda entrada assim armazenada alinhada a 4096;
 - `apex_pubkey` igual à chave pública do payload do módulo;
 - `avbtool verify_image` com a chave do módulo, SHA256_RSA4096, hashtree sha256 e `apex.key` igual ao módulo;
 - módulos diferentes nas chaves de payload e de contêiner;
@@ -144,11 +144,11 @@ Resultado de 10 dez. 2026, com a exportação `9652a8ef…` e o perfil `1326e6aa
 
 | APEX | Payload refeito | APEX assinado | Contêiner | Chave do payload |
 | --- | --- | --- | --- | --- |
-| `com.android.permission` | 23.519.232 bytes idênticos, hashtree e raiz iguais | `65d530a5…` | `13b55f01…` | `1b38a04f…` |
-| `com.android.extservices` | 24.244.224 bytes idênticos, hashtree e raiz iguais | `5d5e9532…` | `b860dec7…` | `17d1da7a…` |
-| `com.android.adservices` | 22.257.664 bytes idênticos, hashtree e raiz iguais | `3c7ce36b…` | `d0649eea…` | `d8a2513c…` |
+| `com.android.permission` | 23.519.232 bytes idênticos, hashtree e raiz iguais | `9c42fc3c…` | `13b55f01…` | `1b38a04f…` |
+| `com.android.extservices` | 24.244.224 bytes idênticos, hashtree e raiz iguais | `8a67f646…` | `b860dec7…` | `17d1da7a…` |
+| `com.android.adservices` | 22.257.664 bytes idênticos, hashtree e raiz iguais | `daaae2cc…` | `d0649eea…` | `d8a2513c…` |
 
-As três montagens passaram em todas as verificações e recusaram as três adulterações. Uma segunda montagem de `com.android.permission`, em outro diretório de trabalho, reproduziu `65d530a5…`. Os três APEX estão no repositório de artefatos por SHA-256. [Evidências](../../../tasks/evidencias/030-binder-system-server.tsv)
+As três montagens passaram em todas as verificações e recusaram as três adulterações. Uma segunda montagem das três, em outro diretório de trabalho, reproduziu os mesmos bytes. A primeira versão, com os contêineres `65d530a5…`, `5d5e9532…` e `3c7ce36b…`, alinhava só o payload. O PackageManager original recusou o de adservices, porque o `resources.arsc` não ficou alinhado. Os três APEX estão no repositório de artefatos por SHA-256. [Evidências](../../../tasks/evidencias/030-binder-system-server.tsv)
 
 ## Projeção verificada dos APEX
 
@@ -161,9 +161,9 @@ python3 -I tests/fixtures/aosp-profile/apex-tools/projection.py classpaths CLASS
 python3 -I tests/fixtures/aosp-profile/apex-tools/projection.py check WORK RESOLVED_XML MODULO=APEX...
 ```
 
-O contêiner é clonado para um diretório privado e lido uma vez. As verificações e a extração usam essa cópia. Em ordem: entradas do ZIP, nome e versão, certificado v3, chave do payload, assinatura AVB e hashtree completo pelo `avbtool` r1, metadados AVB e inodes do payload. O payload só pode ter diretórios e arquivos regulares com um link, nomes normalizados, sem setuid ou setgid e com rótulo SELinux. Links simbólicos são recusados. `entries.tsv` registra modo, dono, rótulo e SHA-256 de cada caminho. Reutilizar uma projeção confere de novo as identidades e todos os bytes.
+O contêiner é clonado para um diretório privado e lido uma vez. As verificações e a extração usam essa cópia. Em ordem: entradas do ZIP, nome e versão, alinhamento, certificado v3, chave do payload, assinatura AVB e hashtree completo pelo `avbtool` r1, metadados AVB e inodes do payload. O payload só pode ter diretórios e arquivos regulares com um link, nomes normalizados, sem setuid ou setgid e com rótulo SELinux. Links simbólicos são recusados. `entries.tsv` registra modo, dono, rótulo e SHA-256 de cada caminho. O `statfs` da montagem é calculado do superbloco, pela fórmula do ext4, e coincide com a captura da referência nos APEX `i18n`, `runtime` e `statsd`. Reutilizar uma projeção confere de novo as identidades e todos os bytes.
 
-`check` exige o SDK, a autoridade local e o e2fsprogs do Homebrew, e por isso fica fora da baseline do M00. Os 30 casos de 10 dez. 2026 passaram: três aceitações, 17 recusas de contêiner, identidade e projeção, e dez casos de inodes em imagens ext4 próprias, um deles aceito. Toda recusa deixou o repositório de projeções inalterado e o diretório de preparo vazio.
+`check` exige o SDK, a autoridade local e o e2fsprogs do Homebrew, e por isso fica fora da baseline do M00. Os 34 casos de 10 dez. 2026 passaram: três aceitações, 18 recusas de contêiner, identidade e projeção, dez casos de inodes em imagens ext4 próprias, um deles aceito, e três controles de `statfs`. Toda recusa deixou o repositório de projeções inalterado e o diretório de preparo vazio.
 
 | APEX | Raiz do hashtree |
 | --- | --- |

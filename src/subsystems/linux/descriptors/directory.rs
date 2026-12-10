@@ -32,12 +32,30 @@ impl Descriptors {
             return Err(-20);
         }
         let private_names;
+        let image_names;
         let names: &[&[u8]] = match entry.name.as_slice() {
             binder_policy::PERMISSIONS if self.binder_domain.is_some() => PERMISSION_NAMES,
             SYSTEM_FRAMEWORK if self.framework_scan => {
                 &[b"framework-res.apk", b"framework.jar", b"services.jar"]
             }
             ICU_ZONES => ZONE_NAMES,
+            path if self.image_listing
+                && self
+                    .exports
+                    .get(path)
+                    .is_some_and(|f| f.system_mode.is_some()) =>
+            {
+                let prefix = [path, b"/"].concat();
+                image_names = self
+                    .exports
+                    .range(prefix.clone()..)
+                    .map(|(name, _)| name.as_slice())
+                    .take_while(|name| name.starts_with(&prefix))
+                    .map(|name| &name[prefix.len()..])
+                    .filter(|name| !name.contains(&b'/'))
+                    .collect::<Vec<_>>();
+                &image_names
+            }
             b"/apex/com.android.i18n/etc/icu" => &[b"icudt75l.dat"],
             path if self
                 .private_directories
@@ -54,13 +72,14 @@ impl Descriptors {
             _ => return Err(-13), // No directory listing was granted.
         };
         // Only consider names exported by this session. Never enumerate a host directory.
-        let children = names.iter().copied().filter(|&name| {
+        let children = names.iter().copied().filter_map(|name| {
             let path = [entry.name.as_slice(), b"/", name].concat();
-            self.exports.contains_key(&path)
+            let metadata = self.exports.get(&path)?.file.metadata().ok()?;
+            Some((name, if metadata.is_dir() { 4u8 } else { 8 }))
         });
         let entries = [(&b"."[..], 4u8), (&b".."[..], 4)]
             .into_iter()
-            .chain(children.map(|name| (name, 8)));
+            .chain(children);
         let mut bytes = Vec::new();
         let mut next = entry.offset;
         for (index, (name, kind)) in entries.enumerate().skip(entry.offset as usize) {
@@ -76,13 +95,15 @@ impl Descriptors {
             let start = bytes.len();
             bytes.resize(start + length, 0);
             let record = &mut bytes[start..];
-            let inode = if self.framework_scan
-                && entry.name == SYSTEM_FRAMEWORK
-                && name != b"."
-                && name != b".."
-            {
+            let image = (self.framework_scan && entry.name == SYSTEM_FRAMEWORK)
+                || (self.image_listing
+                    && self
+                        .exports
+                        .get(&entry.name)
+                        .is_some_and(|f| f.system_mode.is_some()));
+            let inode = if image && name != b"." && name != b".." {
                 use std::os::unix::fs::MetadataExt;
-                let path = [SYSTEM_FRAMEWORK, b"/", name].concat();
+                let path = [entry.name.as_slice(), b"/", name].concat();
                 self.exports[&path].file.metadata().map_err(|_| -5)?.ino()
             } else {
                 next
@@ -151,6 +172,41 @@ mod tests {
             files.open(b"/system/framework/framework-res.apk", 2),
             Ok(-13)
         );
+    }
+
+    #[test]
+    fn image_listing_requires_its_grant_and_names_only_direct_exports() {
+        let mut files = Descriptors::new();
+        let dir = || File::open("src").unwrap();
+        let file = || File::open("Cargo.toml").unwrap();
+        files
+            .publish_system(b"/system/priv-app", dir(), (0, 0), 0o755)
+            .unwrap();
+        files
+            .publish_system(b"/system/priv-app/App", dir(), (0, 0), 0o755)
+            .unwrap();
+        files
+            .publish_system(b"/system/priv-app/App/App.apk", file(), (0, 0), 0o644)
+            .unwrap();
+        files
+            .publish_system(b"/system/priv-apps.xml", file(), (0, 0), 0o644)
+            .unwrap();
+        files
+            .publish(b"/system/plain", dir(), Some((0, 0)))
+            .unwrap();
+        let fd = files.open(b"/system/priv-app", 0).unwrap() as i32;
+        assert_eq!(files.directory_records(fd, 512).unwrap_err(), -13);
+        files.image_listing = true;
+        let (bytes, _, next) = files.directory_records(fd, 512).unwrap();
+        assert_eq!(next, 3);
+        assert_eq!((bytes[48 + 18], &bytes[67..71]), (4, &b"App\0"[..]));
+        let inner = files.open(b"/system/priv-app/App", 0).unwrap() as i32;
+        let (bytes, _, next) = files.directory_records(inner, 512).unwrap();
+        assert_eq!(next, 3);
+        assert_eq!((bytes[48 + 18], &bytes[67..75]), (8, &b"App.apk\0"[..]));
+        // A directory outside a verified image stays closed.
+        let plain = files.open(b"/system/plain", 0).unwrap() as i32;
+        assert_eq!(files.directory_records(plain, 512).unwrap_err(), -13);
     }
 
     #[test]

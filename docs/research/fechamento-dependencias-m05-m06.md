@@ -320,7 +320,7 @@ Medição de 10 dez. 2026, com a exportação `9652a8ef…`, sem execução Andr
 | `com.android.extservices` `8a5aba26…` | 24.244.224, idênticos | iguais |
 | `com.android.adservices` `a7df4df8…` | 22.257.664, idênticos | iguais |
 
-**Contêiner.** No r1, o `apexer` gera o manifesto binário com o `aapt2` e escreve o ZIP com o `zipfile` do Python, armazenando `apex_payload.img` sem compressão e alinhado a 4096. A montagem dispensa `soong_zip`, `merge_zips` e `zipalign`. A referência é assinada com v1 (`CERT`) e v3. O `apksigner` 35 reproduz o mesmo esquema com a chave de contêiner do módulo. Os APEX montados com os papéis do perfil `1326e6aa…` têm as mesmas entradas da referência. `AndroidManifest.xml`, `resources.arsc`, `apex_manifest.pb`, `apex_build_info.pb` e o NOTICE têm os mesmos bytes, e `apex_pubkey` traz a chave do módulo. A verificação de cada APEX e as três recusas estão no [README da fixture](../../tests/fixtures/aosp-profile/README.md#montagem-local-dos-apex). Resultados: permission `65d530a5…`, extservices `5d5e9532…` e adservices `3c7ce36b…`. Uma segunda montagem reproduziu permission.
+**Contêiner.** No r1, o `apexer` gera o manifesto binário com o `aapt2` e escreve o ZIP com o `zipfile` do Python, armazenando `apex_payload.img` sem compressão e alinhado a 4096. A montagem dispensa `soong_zip` e `merge_zips`. O Soong assina com `signapk -a 4096 --align-file-size`, v1 (`CERT`) e v3. No Mac, o `zipalign` alinha todas as entradas e o `apksigner` 35 assina no mesmo esquema, com a chave de contêiner do módulo. O tamanho total do arquivo não é arredondado a 4096, o que importa para a montagem por loop, que a projeção não usa. Uma versão anterior desta seção dizia que o `zipalign` era dispensável. O PackageManager original recusou um contêiner montado assim. Os APEX montados com os papéis do perfil `1326e6aa…` têm as mesmas entradas da referência. `AndroidManifest.xml`, `resources.arsc`, `apex_manifest.pb`, `apex_build_info.pb` e o NOTICE têm os mesmos bytes, e `apex_pubkey` traz a chave do módulo. A verificação de cada APEX e as três recusas estão no [README da fixture](../../tests/fixtures/aosp-profile/README.md#montagem-local-dos-apex). Resultados: permission `9c42fc3c…`, extservices `8a67f646…` e adservices `daaae2cc…`. Uma segunda montagem reproduziu os três.
 
 Com isso, os seis passos da [ordem no Mac](#receita-consolidada-do-colab) estão cumpridos para as três raízes, e a garantia 11, de reprodutibilidade, está medida. As demais garantias dependem da projeção pelo provedor da sessão.
 
@@ -346,14 +346,14 @@ A projeção substitui apexd, loop e dm-verity. Ela só vira suporte se demonstr
 
 | # | Demonstrado | Em aberto |
 | --- | --- | --- |
-| 1 | Certificado v3 igual ao fixado, com recusa do certificado de outro módulo | O certificado visto pelo PackageParser |
+| 1 | Certificado v3 igual ao fixado, com recusa do certificado de outro módulo. O PackageManager original analisou os três contêineres e coletou os certificados | Comparar o certificado registrado pelo PackageManager com o fixado |
 | 2 | Chave fixada, algoritmo, `apex.key` e chaves distintas, com recusas | — |
 | 3 | Hashtree completo conferido e extraído da mesma cópia privada | — |
 | 4 | Nome, versão, pacote e diretório coincidem, com recusas | — |
 | 5 | Donos e modos entregues ao worker. Todos os rótulos são `system_file`, o que o worker modela. Inodes perigosos recusados | Leitura dos metadados por um processo convidado |
 | 6 | Árvore somente leitura, endereçada pela raiz. Alteração detectada na reutilização e a cada publicação | Negação de escrita a um processo da sessão. Os modos do host não isolam processos do mesmo usuário |
-| 7 | Todos os casos listados, inclusive payload e contêiner Google sob a identidade local | Recusa de javalib Google fixada fora da projeção, ao compor o SystemServer |
-| 8 | `apexservice` informa exatamente os quatro módulos a `system_server`. Os classpaths da referência listam os mesmos jars dos `classpaths/*.pb` | ApexManager no SystemServer e execução com as javalib r1 |
+| 7 | Todos os casos listados, inclusive payload e contêiner Google sob a identidade local. Com os APEX r1, o driver não publica as javalib Google dos mesmos módulos | — |
+| 8 | `apexservice` informa exatamente os quatro módulos a `system_server`. Os classpaths da referência listam os mesmos jars dos `classpaths/*.pb`. O SystemServer usou as javalib r1 e varreu os quatro APEX | Classes de `service-adservices` e `service-sdksandbox`, fora do classpath reduzido atual |
 | 9 | Identidade revogada recusada. Recusa não deixa resíduo | Coleta de projeções antigas |
 | 10 | Chaves privadas fora do repositório. Só o material público é versionado | — |
 | 11 | Payloads equivalentes nas três raízes | — |

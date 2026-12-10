@@ -443,6 +443,8 @@ Para publicar também os três APEX de papel, acrescente as projeções de [proj
 
 O compositor confere de novo cada projeção e substitui tudo o que a imagem de base tinha sob `/apex/<módulo>`. O registro fica em `replaced-base-apex.txt`. O driver aceita somente os contêineres com SHA-256 fixado e um inventário igual ao conjunto publicado. O cliente autorizado deve ver os quatro módulos.
 
+Para o SystemServer com o perfil AOSP, use a composição `package-abi --permission-service` com `--apex-archive`, `--role-apex` e `--aosp-profile target/m05-aosp-profile/1326e6aa…`. O PackageManager deve varrer exatamente os 12 pacotes esperados, resolver os papéis obrigatórios e parar ao criar o estado do módulo de permissões.
+
 Acrescente `--apex-archive "$AETHER_ART_0004_APEX"` ao comando de `--system-server-bootstrap` para compor o mesmo fornecedor na sessão do SystemServer. Nesse perfil, a consulta AIDL, o XML e o arquivo exposto ao convidado descrevem o ART 0004. O controle histórico `--expect-feature-flags-timeout`, da revisão `133c857`, registrou a falha anterior à inclusão de `framework-configinfrastructure.jar`.
 
 O coletor de assets de Activity inclui o JAR de configuração da referência. O perfil diagnóstico provisiona `/data/system` privado antes do bootstrap, como faz o Android init. A projeção atual é somente leitura. Operações com armazenamento mutável continuam em aberto.

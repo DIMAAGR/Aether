@@ -529,6 +529,16 @@ pub fn publish_system_image_node(
         .publish_system(path, file, (uid, gid), mode)
 }
 
+/// Let the admitted SystemServer list the directories of the verified system
+/// images published to this session.
+#[doc(hidden)]
+pub fn grant_system_image_listing() -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_image_listing()
+}
+
 /// Publica um alias interno. O alvo precisa existir no namespace convidado.
 pub fn publish_file_alias(path: &[u8], target: &[u8]) -> std::io::Result<()> {
     FILES

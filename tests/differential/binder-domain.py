@@ -443,6 +443,7 @@ def stage_role_apex(logs, snapshot, projections):
                 kept.append(f"dir {guest} {uid} {gid} {mode}")
             else:
                 kept.append(f"file {guest} {digest} {uid} {gid} {mode}")
+            kept.append(f"fs {guest} {record['statfs']}")
         listing.append(f"{module}\t{directory / 'container.apex'}")
     manifest.write_text("\n".join(kept) + "\n")
     (logs / "replaced-base-apex.txt").write_text("".join(f"{row}\n" for row in replaced))
@@ -450,6 +451,46 @@ def stage_role_apex(logs, snapshot, projections):
     role_list.write_text("".join(f"{row}\n" for row in listing))
     return [(record["module"], str(record["version"]), f"/system/apex/{record['module']}.apex")
             for _, record in records], role_list
+
+
+# The r1 packages of the AOSP profile outside the APEX (ADR 025), exact bytes.
+AOSP_PROFILE = {
+    "system/framework/framework-res.apk": "1facfaf91ee8d4653309139c0f8751b1076232f17123a11faebc842e8f2a16cb",
+    "system/app/ExtShared/ExtShared.apk": "cea104853b51ae77d6371110d87568fb53d079b43b08e53757c25ce929d310b2",
+    "system/priv-app/PackageInstaller/PackageInstaller.apk":
+        "2fbe2d0711ea4f765d2464edcc4b6a6bd0004403686aba51832e66b293c73d3f",
+    "system/etc/permissions/privapp-permissions-platform.xml":
+        "a1c5e0729f570d5ea234019446508133b96f167399081118b9db26eaec092955",
+    "system/etc/selinux/plat_mac_permissions.xml":
+        "0d8ff3383e2791b17c41e34e1b436d26ade495bde9448e520eb54295e7957dc0",
+}
+# The worker grants these two through their own checks.
+AOSP_PROFILE_GRANTED = ("system/framework/framework-res.apk", "system/etc/selinux/plat_mac_permissions.xml")
+
+
+def stage_aosp_profile(snapshot, profile):
+    """Publish the profile's system packages and the directories PackageManager lists."""
+    lines = ["dir /apex 0 0 0755"]
+    manifest = (snapshot / "manifest.txt").read_text().splitlines()
+    # The captured statfs of the reference system partition.
+    [system_fs] = [row.split()[2] for row in manifest if row.startswith("fs /system/lib64/libbase.so ")]
+    for relative, digest in AOSP_PROFILE.items():
+        if hashlib.sha256((profile / relative).read_bytes()).hexdigest() != digest:
+            raise RuntimeError(f"AOSP profile diverged: {relative}")
+        if relative in AOSP_PROFILE_GRANTED:
+            continue
+        target = snapshot / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        ARTIFACTS["clone"](profile / relative, target)
+        for parent in reversed(Path(relative).parents):
+            row = f"dir /{parent} 0 0 0755"
+            # /system itself belongs to the platform framework grant.
+            if len(parent.parts) > 1 and row not in lines:
+                lines += [row, f"fs /{parent} {system_fs}"]
+        lines += [f"file /{relative} {digest} 0 0 0644", f"fs /{relative} {system_fs}"]
+    with (snapshot / "manifest.txt").open("a") as manifest:
+        manifest.write("".join(f"{line}\n" for line in lines))
+    return {"AETHER_TEST_AOSP_PROFILE": str(profile)}
 
 
 def stage_apex_inventory(logs, snapshot, archive, role_apex=()):
@@ -697,7 +738,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=()):
+                       role_apex=(), aosp_profile=None):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -807,6 +848,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
     if apex_archive:
         env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex))
+    if aosp_profile:
+        env.update(stage_aosp_profile(snapshot, aosp_profile.resolve()))
+    if role_apex and framework:
+        projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
+        projection["check_classpaths"](framework / "classpaths.txt", role_apex)
     with ExitStack() as stack:
         address, manager_address = socket.socketpair()
         stack.enter_context(address)
@@ -1136,7 +1182,31 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if required:
                             raise RuntimeError(f"PackageManager did not reach {sorted(required)}")
                     print("PackageManager validated compiler settings and entered createSubComponents")
-                if permission_service and native_system_server == "package-abi":
+                if aosp_profile:
+                    transcript = (logs / "managed.stderr").read_text(errors="replace")
+                    scanned = {line.split("PackageManager: ", 1)[1].split(" changed; collecting certs")[0]
+                               for line in transcript.splitlines() if " changed; collecting certs" in line}
+                    release = "@AP3A.240905.015.A2"
+                    expected = {f"/system/apex/{module}.apex" for module in ("com.android.art", *ROLE_APEX)} | {
+                        "/system/framework/framework-res.apk", "/system/app/ExtShared",
+                        "/system/priv-app/PackageInstaller",
+                        f"/apex/com.android.permission/priv-app/PermissionController{release}",
+                        f"/apex/com.android.permission/priv-app/SafetyCenterResources{release}",
+                        f"/apex/com.android.extservices/priv-app/ExtServices-sminus{release}",
+                        f"/apex/com.android.adservices/priv-app/AdServicesApk{release}",
+                        f"/apex/com.android.adservices/app/SdkSandbox{release}"}
+                    if scanned != expected:
+                        raise RuntimeError(f"unexpected package set: {sorted(scanned ^ expected)}")
+                    # The constructor aborts unless each of its six required roles resolves.
+                    missing = [marker for marker in ("packageCount: 12 ", "Time to scan packages:",
+                                                     "reconcileAppsData for null u0") if marker not in transcript]
+                    if missing:
+                        raise RuntimeError(f"PackageManager did not pass its role lookups: {missing}")
+                    if 'alteração de "/data/misc/apexdata/com.android.permission" fora' not in transcript:
+                        raise RuntimeError("the boot did not stop at the permission module state directory")
+                    print("PackageManager scanned 12 packages, resolved its required roles and entered "
+                          "reconcileAppsData; the session has no state directory for the permission module")
+                if permission_service and native_system_server == "package-abi" and not aosp_profile:
                     transcript = (logs / "managed.stderr").read_text(errors="replace")
                     markers = (
                         "/system/framework/framework-res.apk changed; collecting certs",
@@ -1250,6 +1320,8 @@ def main():
     modes.add_argument("--activity-thread-no-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--system-server-bootstrap", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
+    parser.add_argument("--aosp-profile", type=Path, metavar="PROFILE",
+                        help="profile published by aosp-profile/build.py, with the r1 platform package")
     parser.add_argument("--role-apex", type=Path, nargs=3, default=(),
                         metavar=("PERMISSION", "EXTSERVICES", "ADSERVICES"),
                         help="verified projections from apex-tools/projection.py, in this order")
@@ -1304,6 +1376,9 @@ def main():
     if args.reference_properties:
         reference_properties(args.logs)
         return
+    if args.aosp_profile and not (args.role_apex and args.permission_service
+                                  and args.system_server_native == "package-abi"):
+        parser.error("--aosp-profile requires --role-apex and the package-abi profile with --permission-service")
     if args.role_apex and not args.apex_archive:
         parser.error("--role-apex requires --apex-archive")
     if args.apex_service and not args.apex_archive:
@@ -1438,7 +1513,7 @@ def main():
                            expect_file_observer_stop=args.expect_file_observer_stop, process_cpuset=args.process_cpuset,
                            compiler_properties=args.compiler_properties, revoke_display=args.revoke_display,
                            display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service,
-                           role_apex=args.role_apex)
+                           role_apex=args.role_apex, aosp_profile=args.aosp_profile)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

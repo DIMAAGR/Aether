@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import struct
 import subprocess
 import tempfile
 import zipfile
@@ -30,7 +31,7 @@ def listing(out):
     return sorted(p.name for p in Path(out).iterdir() if p.name != "tmp")
 
 
-def rebuild(source, dest, auth, alias, replace=None, add=None):
+def rebuild(source, dest, auth, alias, replace=None, add=None, alignment="4096"):
     """Copy the container with some entries replaced or added, then zipalign
     and sign it with ALIAS of the authority, as apex.py signs."""
     replace, add = replace or {}, add or {}
@@ -44,7 +45,7 @@ def rebuild(source, dest, auth, alias, replace=None, add=None):
         for name, data in add.items():
             out.writestr(name, data)
     aligned = dest.with_suffix(".aligned")
-    P["run"](P["ZIPALIGN"], "-f", "4096", unsigned, aligned)
+    P["run"](P["ZIPALIGN"], "-f", alignment, unsigned, aligned)
     P["run"](P["APKSIGNER"], "sign", "--ks", auth / "container.p12", "--ks-pass", f"file:{auth / 'password'}",
              "--ks-key-alias", alias, "--v1-signer-name", "CERT", "--min-sdk-version", "30",
              "--v1-signing-enabled", "true", "--v2-signing-enabled", "false", "--v3-signing-enabled", "true",
@@ -71,6 +72,25 @@ def flipped(data, offset):
     data = bytearray(data)
     data[offset] ^= 1
     return bytes(data)
+
+
+# statfs of three APEX mounts captured on the reference device: f_blocks,
+# f_bfree, f_bavail, f_files, f_ffree.
+REFERENCE_STATFS = {
+    "com.android.i18n.apex": (0x2247, 8, 0, 0x20, 7),
+    "com.android.runtime.apex": (0x736, 10, 0, 0x30, 11),
+    "com.google.android.os.statsd.apex": (0x35A, 8, 0, 0x20, 5),
+}
+
+
+def statfs_cases(results):
+    """The computed statfs equals what the reference kernel reported."""
+    for name, expected in REFERENCE_STATFS.items():
+        payload, _ = payload_of(GOOGLE_PERMISSION.parent / name)
+        values = struct.unpack("<15Q", bytes.fromhex(P["filesystem"](payload)))
+        wanted = (0xEF53, 4096, *expected, 0x8B5C283902BA2BD9, 255, 4096, 0x405, 0, 0, 0, 0)
+        results[f"statfs_{name}"] = {"ok": values == wanted}
+        print(f"{'ok' if values == wanted else 'FAIL'}    statfs_{name}")
 
 
 def expect_refusal(name, action, needle, out, results):
@@ -180,6 +200,8 @@ def main(work, resolved, apexes):
              "certificado de contêiner fora da identidade"),
             ("extra_entry", lambda: project(variant("extra", add={"extra.bin": b"aether"})),
              "entradas do contêiner divergentes"),
+            ("misaligned_entries", lambda: project(variant("misaligned", alignment="4")),
+             "entrada desalinhada no contêiner"),
             ("other_module_name", lambda: project(apexes[other]), "identidade divergente"),
             ("older_than_active", lambda: project(apex, pins={**pins, module: {**pins[module], "version": 352090001}}),
              "versão anterior à ativa"),
@@ -216,6 +238,7 @@ def main(work, resolved, apexes):
         ext4 = scratch / "ext4"
         ext4.mkdir()
         ext4_cases(ext4, results)
+        statfs_cases(results)
     finally:
         P["writable"](scratch)
         report = ROOT / "target/check-projection/last.json"
