@@ -9,6 +9,16 @@ analysis and changes nothing in the tree or in out/:
 
     r8_libraries.py snapshot TREE STATE   # current R8 command and outputs
     r8_libraries.py measure TREE STATE    # closure of the header jars
+    r8_libraries.py rerun TREE STATE      # the same R8, unchanged and in the r1 context
+
+rerun runs the snapshotted r8 invocation twice into STATE/r8-after: unchanged
+(control, which must reproduce the build outputs) and with the library context
+of the SDK built from source, in the order of dex.go r1: the proguard-raise
+header jars, the bootclasspath (android_system_server_stubs_current if Ninja
+has it up to date, otherwise the prebuilt system-server jar, recorded), the
+classpath without the prebuilt SDK and the transitive libs including the three
+module jars of the stubs. The r1 system-server.pro from git HEAD replaces the
+patched one. Neither run writes to out/ or to the checkout.
 
 snapshot copies, for the three R8 edges, the command, proguard_configuration,
 proguard_dictionary, proguard_usage.zip and the dex jar into STATE/r8-before, so
@@ -22,7 +32,9 @@ import argparse
 import collections
 import hashlib
 import json
+import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -30,7 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from inputs import closure_inputs, explain  # noqa: E402
-from workspace import GRAPH  # noqa: E402
+from workspace import GRAPH, R8_DEPS, R8_PINNED, R8_RULES  # noqa: E402
 
 NINJA = "prebuilts/build-tools/linux-x86/bin/ninja"
 # Module directory of each library the upstream R8 receives (config.go r1).
@@ -182,13 +194,143 @@ def measure(tree, state):
         sys.exit(1)
 
 
+PREBUILT_SDK = ("prebuilts/sdk/current/system-server/android.jar", "prebuilts/sdk/tools/core-lambda-stubs.jar")
+SYSTEM_SERVER_STUBS = "android_system_server_stubs_current"
+OUTPUT_FLAGS = {"--output": "dex", "-printmapping": "proguard_dictionary",
+                "-printconfiguration": "proguard_configuration", "-printusage": "unused.txt",
+                "--deps-file": "deps.d"}
+
+
+def r8_args(command):
+    """The r8 invocation inside the shell command Soong r1 writes for an R8 edge."""
+    segments = [s for s in command.strip().split(" && ") if s.startswith("out/host/linux-x86/bin/r8 ")]
+    if len(segments) != 1:
+        raise ValueError("expected one r8 invocation in the R8 command")
+    return shlex.split(segments[0])
+
+
+def library_lines(args):
+    return [args[i + 1] for i, a in enumerate(args) if a == "-libraryjars"]
+
+
+def upstream_args(args, raise_jars, boot, rules_copy, transitive_extra):
+    """Rewrite the prebuilt-SDK R8 arguments into the r1 order of dex.go for useModule.
+
+    proguard-raise jars first, then the bootclasspath, the classpath without the
+    prebuilt SDK jars, and the transitive libs plus the stubs' own module libs.
+    """
+    lines = library_lines(args)
+    if len(lines) != 2:
+        raise ValueError(f"expected classpath and transitive -libraryjars, found {len(lines)}")
+    classpath = lines[0].split(":")
+    if classpath[:2] != list(PREBUILT_SDK):
+        raise ValueError(f"classpath does not start with the prebuilt SDK: {classpath[:2]}")
+    new_lines = [":".join(raise_jars), ":".join(boot), ":".join(classpath[2:]),
+                 ":".join(lines[1].split(":") + transitive_extra)]
+    out, i, replaced = [], 0, False
+    while i < len(args):
+        if args[i] == "-libraryjars":
+            if not replaced:
+                for line in new_lines:
+                    out += ["-libraryjars", line]
+                replaced = True
+            i += 2
+            continue
+        if args[i] == "-include" and args[i + 1] == R8_RULES:
+            out += ["-include", str(rules_copy)]
+            i += 2
+            continue
+        out.append(args[i])
+        i += 1
+    return out
+
+
+def redirect(args, directory):
+    out = list(args)
+    for i, a in enumerate(args[:-1]):
+        if a in OUTPUT_FLAGS:
+            out[i + 1] = str(directory / OUTPUT_FLAGS[a])
+    return out
+
+
+def up_to_date(tree, target):
+    plan = subprocess.run([NINJA, "-f", GRAPH, "-n", target], cwd=tree, text=True, capture_output=True)
+    text = plan.stdout + plan.stderr  # ninja may print its status on either stream
+    return plan.returncode == 0 and "ninja: no work to do." in text, text.splitlines()[-3:]
+
+
+def rerun(tree, state, java_home):
+    """Run the snapshotted R8 again, unchanged and with the r1 library context, outside out/."""
+    record = json.loads((state / "r8-before" / "record.json").read_text())
+    measured = json.loads((state / "r8-libraries.json").read_text())
+    headers = {k: v.get("header") for k, v in measured["libraries"].items()}
+    if not all(headers.values()) or measured["steps"] != 0 or measured["blocked"]:
+        raise ValueError(f"header jars are not all built: {headers}, steps {measured['steps']}")
+    for h in headers.values():
+        fresh, last = up_to_date(tree, h)
+        if not fresh:
+            raise ValueError(f"{h} is not up to date: {last}")
+    # java.go sdkDeps r1: LegacyCorePlatformBootclasspathLibraries, then FrameworkLibraries.
+    raise_jars = [headers[k] for k in ("legacy.core.platform.api.stubs", "core-lambda-stubs", "ext", "framework")]
+    outputs, _ = targets(tree)
+    stubs = sorted(p for p in outputs if f"/{SYSTEM_SERVER_STUBS}/" in p
+                   and p.endswith(f"/turbine-combined/{SYSTEM_SERVER_STUBS}.jar"))
+    stubs_fresh = [s for s in stubs if up_to_date(tree, s)[0]]
+    boot = [stubs_fresh[0] if stubs_fresh else PREBUILT_SDK[0], headers["core-lambda-stubs"]]
+    upstream_rules = subprocess.check_output(["git", "-C", tree / "packages/modules/common", "show",
+                                              "HEAD:proguard/system-server.pro"])
+    if hashlib.sha256(upstream_rules).hexdigest() != R8_PINNED[R8_RULES]:
+        raise ValueError("system-server.pro at HEAD differs from the r1 pin")
+    dest = state / "r8-after"
+    dest.mkdir(exist_ok=True)
+    rules_copy = (dest / "system-server.pro").resolve()
+    rules_copy.write_bytes(upstream_rules)
+    # Soong's jar-wrapper.sh runs the java of PATH.
+    java_home = Path(java_home).resolve()
+    if not (java_home / "bin/java").is_file():
+        raise ValueError(f"no java in {java_home}")
+    env = dict(os.environ, PATH=f"{java_home}/bin:{os.environ['PATH']}", JAVA_HOME=str(java_home))
+    java = subprocess.run(["java", "-version"], env=env, text=True, capture_output=True).stderr.strip()
+    result = dict(java=java, raise_jars=raise_jars, bootclasspath=boot, system_server_stubs=stubs,
+                  system_server_stubs_built=bool(stubs_fresh), modules={})
+    for name, before in record.items():
+        args = r8_args((state / "r8-before" / name / "command.sh").read_text())
+        variants = {"control": args,
+                    "upstream": upstream_args(args, raise_jars, boot, rules_copy, list(R8_DEPS.values()))}
+        result["modules"][name] = {}
+        for variant, vargs in variants.items():
+            out = (dest / name / variant).resolve()
+            if out.exists():
+                shutil.rmtree(out)
+            (out / "dex").mkdir(parents=True)
+            final = redirect(vargs, out)
+            (out / "args.json").write_text(json.dumps(final, indent=1) + "\n")
+            run = subprocess.run(final, cwd=tree, env=env, text=True, capture_output=True)
+            (out / "r8.log").write_text(run.stdout + run.stderr)
+            dex = {p.name: sha(p) for p in sorted((out / "dex").glob("classes*.dex"))}
+            result["modules"][name][variant] = dict(status=run.returncode, dex=dex,
+                                                    libraryjars=library_lines(final),
+                                                    **{f: sha(out / f) for f in ("proguard_dictionary", "unused.txt")
+                                                       if (out / f).exists()})
+            print(f"{name} {variant}: exit {run.returncode}, " + ", ".join(f"{k}={v[:12]}" for k, v in dex.items()))
+            if run.returncode:
+                print(run.stderr[-3000:])
+    (dest / "record.json").write_text(json.dumps(result, indent=2) + "\n")
+    if any(v["status"] for m in result["modules"].values() for v in m.values()):
+        sys.exit(1)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=("snapshot", "measure"))
+    p.add_argument("command", choices=("snapshot", "measure", "rerun"))
     p.add_argument("tree", type=Path)
     p.add_argument("state", type=Path)
+    p.add_argument("--java-home", type=Path, help="JDK for the r8 wrapper (rerun)")
     a = p.parse_args()
-    (snapshot if a.command == "snapshot" else measure)(a.tree, a.state)
+    if a.command == "rerun":
+        rerun(a.tree, a.state, a.java_home or a.tree / "prebuilts/jdk/jdk21/linux-x86")
+    else:
+        (snapshot if a.command == "snapshot" else measure)(a.tree, a.state)
 
 
 if __name__ == "__main__":

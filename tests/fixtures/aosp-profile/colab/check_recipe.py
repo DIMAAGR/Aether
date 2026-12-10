@@ -448,6 +448,69 @@ def check_r8_libraries(work, ninja):
     assert json.loads((tree / "r8-libraries.json").read_text())["libraries"]["framework"]["error_rules"] == [stubs]
     print("R8 library closure measured without building; Error rule rejected; R8 edges of the APEX snapshotted")
 
+    # rerun: control and r1 library context, outside out/, with the pinned r1 rules.
+    (tree / workspace.GRAPH).write_text("\n".join(graph) + "\n")
+    r8_libraries.measure(tree, tree)
+    with rejects("header jars are not all built"):
+        r8_libraries.rerun(tree, tree, tree)
+    headers = [v["header"] for v in json.loads((tree / "r8-libraries.json").read_text())["libraries"].values()]
+    subprocess.run([str(ninja), "-f", workspace.GRAPH, *headers], cwd=tree, check=True, capture_output=True)
+    r8_libraries.measure(tree, tree)
+    rules = b"# r1 system server rules\n-keep class Example\n"
+    common = tree / "packages/modules/common"
+    (common / "proguard").mkdir(parents=True)
+    (common / "proguard/system-server.pro").write_bytes(rules + b"-libraryjars ../../../../patched.jar\n")
+    git = ["git", "-C", str(common), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(common)], check=True)
+    (common / "proguard/system-server.pro").write_bytes(rules)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "r1"], check=True)
+    (common / "proguard/system-server.pro").write_bytes(rules + b"-libraryjars ../../../../patched.jar\n")
+    import hashlib
+    pinned = r8_libraries.R8_PINNED
+    r8_libraries.R8_PINNED = {workspace.R8_RULES: hashlib.sha256(rules).hexdigest()}
+    fake = tree / "out/host/linux-x86/bin/r8"
+    fake.parent.mkdir(parents=True)
+    fake.write_text('#!/bin/bash\nargs=("$@")\nwhile (($#)); do case $1 in\n'
+                    '  --output) printf "%s\\n" "${args[@]}" > "$2/classes.dex"; shift;;\n'
+                    '  -printmapping|-printusage|-printconfiguration|--deps-file) touch "$2"; shift;;\n'
+                    'esac; shift; done\n')
+    fake.chmod(0o755)
+    jdk = work / "jdk"
+    (jdk / "bin").mkdir(parents=True)
+    (jdk / "bin/java").write_text('#!/bin/sh\necho "openjdk version 21 (synthetic)" >&2\n')
+    (jdk / "bin/java").chmod(0o755)
+    sdk = ":".join(r8_libraries.PREBUILT_SDK)
+    original = ("rm -rf out/x && out/host/linux-x86/bin/r8 -JXmx1M -JXX:OnError=\"cat hs_err_pid%p.log\" --min-api 30 "
+                f"-libraryjars {sdk}:lib.jar -libraryjars trans.jar -include build/make/core/proguard.flags "
+                f"-include {workspace.R8_RULES} -injars in.jar --output out/x/dex -printmapping out/x/dict "
+                "-printconfiguration out/x/conf -printusage out/x/usage/unused.txt --deps-file out/x/dex/a.d "
+                "&& touch out/x/dict")
+    for name in r8_libraries.R8_MODULES:
+        (tree / "r8-before" / name / "command.sh").write_text(original + "\n")
+    try:
+        r8_libraries.rerun(tree, tree, jdk)
+    finally:
+        r8_libraries.R8_PINNED = pinned
+    result = json.loads((tree / "r8-after/record.json").read_text())
+    lib = {k: v["header"] for k, v in json.loads((tree / "r8-libraries.json").read_text())["libraries"].items()}
+    assert not result["system_server_stubs_built"] and result["bootclasspath"][0] == r8_libraries.PREBUILT_SDK[0]
+    assert "synthetic" in result["java"]
+    for name in r8_libraries.R8_MODULES:
+        control = json.loads((tree / "r8-after" / name / "control/args.json").read_text())
+        upstream = json.loads((tree / "r8-after" / name / "upstream/args.json").read_text())
+        assert r8_libraries.library_lines(control) == [f"{sdk}:lib.jar", "trans.jar"]
+        assert r8_libraries.library_lines(upstream) == [
+            ":".join(lib[k] for k in ("legacy.core.platform.api.stubs", "core-lambda-stubs", "ext", "framework")),
+            f"{r8_libraries.PREBUILT_SDK[0]}:{lib['core-lambda-stubs']}", "lib.jar",
+            ":".join(["trans.jar", *workspace.R8_DEPS.values()])], upstream
+        assert workspace.R8_RULES in control and workspace.R8_RULES not in upstream
+        assert 'OnError=cat hs_err_pid%p.log' in " ".join(control)
+        assert all(v["status"] == 0 and v["dex"] for v in result["modules"][name].values())
+    copy = tree / "r8-after/system-server.pro"
+    assert copy.read_bytes() == rules and not (tree / "out/x").exists()
+    print("R8 rerun outside out/: control unchanged, r1 library order of dex.go and the pinned r1 rules")
+
 
 def check_apex_export(work, exports, expected):
     """Lot export of one APEX: reference, image tree, apexer inputs and tool digests."""
