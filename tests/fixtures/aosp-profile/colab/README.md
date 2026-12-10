@@ -127,7 +127,21 @@ O `ignore_warnings: false` não muda, e nenhuma regra `-dontwarn` é acrescentad
 
 No `Binder.java` r1 (`d08bae53…`), os dois métodos têm corpo padrão `null` e `0`. Eles só são chamados por `getTransactionTraceName` e por `execTransactInternal`, e o nome do trace só é montado com `Trace.isTagEnabled(TRACE_TAG_AIDL)`. A varredura das instruções Dalvik de todos os jars de `system/framework` e das javalibs APEX da imagem encontrou chamadas só nesses dois métodos de `Binder`. O JNI r1 de `Binder` e `Trace` não os consulta. Pela leitura do fonte, a remoção só muda o nome das fatias AIDL do servidor nesses `Stub` com o tag AIDL ativo, de `::<método>::server` para `::#<código>::server`. O despacho por `onTransact` não muda. Mesmo assim, os bytes de `service-permission.jar` e `service-sdksandbox.jar` diferem dos que o R8 upstream produziria. A equivalência do payload desses dois APEX depende da decisão abaixo.
 
-Pelo Soong r1 (`java.go` `sdkDeps`, `dex.go`), o R8 upstream recebe como `-libraryjars` os `RepackagedHeaderJars` de `config.FrameworkLibraries` (`ext` e `framework`) e das bibliotecas core platform. Com `useFiles`, não recebe nenhum deles. Esta é a condição de revisão prevista acima, e a escolha aguarda o mantenedor.
+Pelo Soong r1 (`java.go` `sdkDeps`, `dex.go`), o R8 upstream recebe como `-libraryjars` os `RepackagedHeaderJars` de `config.FrameworkLibraries` (`ext` e `framework`) e das bibliotecas core platform. Com `useFiles`, não recebe nenhum deles. Esta é a condição de revisão prevista acima. O mantenedor aprovou reproduzir o contexto completo de bibliotecas do r1.
+
+**Contexto de bibliotecas do r1.** Para `sdk_version: system_server_current` com o SDK compilado a partir do fonte (`toModule` em `sdk.go`), o R8 r1 recebe:
+- como `proguard-raise`, os header jars de `legacy.core.platform.api.stubs` e `core-lambda-stubs` (`LegacyCorePlatformBootclasspathLibraries`) e de `ext` e `framework` (`FrameworkLibraries`, `config.go`);
+- como `bootclasspath`, `android_system_server_stubs_current` e `core-lambda-stubs`;
+- as `libs` do módulo e as `libs` transitivas.
+
+No r1, `framework` é um `java_library` com `static_libs` `framework-minus-apex`, `framework-non-updatable-unbundled-impl-libs`, `app-compat-annotations` e `framework-updatable-stubs-module_libs_api`. O último é criado pelo `combined_apis` de `frameworks/base/api` (`api.go`) com os `.stubs.module_lib` de cada módulo do `bootclasspath`, exceto os três core e `framework-virtualization`/`framework-location`. Assim, o header jar de `framework` contém também a API module-lib de 26 módulos mainline. O [closure.py](closure.py) agora cria esses módulos do `combined_apis` e resolve `X.stubs*` de um `java_sdk_library` pelo metalava. Ele não segue mais a implementação. Sobre os 355 projetos do checkout atual, o fechamento estático dos quatro header jars tem 750 módulos em 143 projetos. Os 26 `.stubs.module_lib` resolvem para fontes presentes no checkout. O único projeto ausente é `packages/modules/CrashRecovery`, alcançado só pelo ramo `soong_config` `release_crashrecovery_module`.
+
+[r8_libraries.py](r8_libraries.py) mede no Colab sem compilar e sem alterar `out/`:
+- `snapshot` guarda o comando, `proguard_configuration`, `proguard_dictionary`, `proguard_usage.zip` e o jar dex de cada R8 usado pelos APEX, para a comparação depois;
+- `measure` audita o fechamento Ninja dos header jars como o das raízes APEX, com regras de erro, entradas sem regra e validações;
+- `measure` também faz o dry run e conta os passos, os comandos do metalava e os projetos.
+
+O fechamento estático indica que esse build gera, pelo metalava, os stubs module-lib dos 26 módulos mainline a partir do fonte. A medição no grafo Ninja decide se isso é o que o mantenedor pediu para interromper.
 
 **Alternativas.** Voltar ao SDK compilado a partir do fonte reproduz exatamente o upstream, mas traz de volta os stubs de todos os módulos mainline e o panic do Virtualization. Colocar os jars em `libs` dos três `Android.bp` mudaria também o classpath do javac e refaria a análise do Soong. `-dontwarn` ou `ignore_warnings: true` relaxariam a verificação e não foram considerados. Revise esta escolha se o `unused.txt` de algum dos três módulos tiver um método que sobrescreve um método oculto do framework.
 
