@@ -287,6 +287,8 @@ python3 tests/differential/framework-probe.py --side aether --queue --assets "$A
 
 A variante sem `--queue` valida apenas a resolução das classes. O APK original permanece no oráculo da Activity.
 
+Os dex do Framework Probe e do caso R8 são compilados pelo [java-toolchain.sh](../fixtures/java-toolchain.sh). O script localiza o JDK 25 por `java_home`, independente do `PATH`, recusa outra versão principal e usa o d8 do build-tools 36.1.0. Os digests fixados `bfc41261…` e `73307f58…` foram reproduzidos assim com o JBR 21 à frente no `PATH`. O fonte anterior também voltou ao `53c7213f…`. O javac 21 do JBR gera outros bytes.
+
 Para o contrato de recursos, compile o Activity Probe da AET-027 e execute `sh tests/fixtures/framework-probe/build-queue.sh assets "$AETHER_FRAMEWORK_ASSETS"`. Em seguida, use `--resources` no harness dos dois lados. A prova confere o APK original sem assinar, decodifica duas strings do pool pelo JNI de `ApkAssets` e exige `IOException` para um caminho ausente. O modo diagnóstico `dex-high-heap framework "$AETHER_FRAMEWORK_ASSETS" assets-original` reproduz o bloqueio da cadeia de dependências original no Aether.
 
 O mesmo caso confirma que o `PathClassLoader` do APK resolve as classes da Activity e da Application. A prova exige que o classloader de boot não consiga resolver a classe da fixture.

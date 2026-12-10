@@ -5,8 +5,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 colab=${1:?directory with the r8-before and r8-after exports}
-sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
-tools="$sdk/build-tools/36.1.0"
+. tests/fixtures/java-toolchain.sh
 out=target/differential/r8-divergence-probe
 work=$(mktemp -d "${TMPDIR:-/tmp}/aether-r8-probe.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -34,17 +33,17 @@ stage "$colab/r8-after/service-sdksandbox/upstream/dex/classes.dex" \
 fixture=tests/fixtures/r8-divergence-probe
 mkdir "$work/declarations" "$work/classes" "$work/dex"
 find "$fixture/compile-only" -name '*.java' | sort > "$work/declarations.txt"
-javac --release 11 -cp "$sdk/platforms/android-35/android.jar" -d "$work/declarations" \
+"$javac" --release 11 -cp "$android_jar" -d "$work/declarations" \
     @"$work/declarations.txt"
 find "$fixture/src" -name '*.java' | sort > "$work/sources.txt"
-javac --release 11 -cp "$sdk/platforms/android-35/android.jar:$work/declarations" \
+"$javac" --release 11 -cp "$android_jar:$work/declarations" \
     -d "$work/classes" @"$work/sources.txt"
 # Only the probe's own classes enter the dex; the declarations resolve at run
 # time to the module classes under test.
 find "$work/classes" -name '*.class' | sort > "$work/classes.txt"
-"$tools/d8" --debug --min-api 35 --lib "$sdk/platforms/android-35/android.jar" \
+"$d8" --debug --min-api 35 --lib "$android_jar" \
     --classpath "$work/declarations" --output "$work/dex" @"$work/classes.txt"
-"$tools/dexdump" -d "$work/dex/classes.dex" > "$work/dump.txt"
+"$dexdump" -d "$work/dex/classes.dex" > "$work/dump.txt"
 if grep -q "Class descriptor  : 'L\(android\|com\)/" "$work/dump.txt"; then
     echo "erro: declarações de compilação entraram no dex" >&2
     exit 1

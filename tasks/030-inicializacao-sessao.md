@@ -483,3 +483,11 @@ O Android de referência executou a prova e gravou o oráculo de 483 linhas `r8:
 - `equals` coincidiu em todas as implementações. As coleções com contagem registraram o mesmo número de chamadas.
 
 A primeira tentativa no Android não rodou, porque o disco do Mac tinha menos de 4 GiB livres para o AVD. Com autorização, foram removidos `target/debug` e `target/differential/aet-029`. A projeção SELinux das provas do Service Manager pode ser refeita por `tests/differential/capture-binder-selinux.sh`. Os nomes emitidos com o tag AIDL ativo ficam fora do caso. [Caso](../tests/differential/README.md#variantes-r8-do-system-server) · [Evidências](evidencias/030-binder-system-server.tsv)
+
+Depois da aprovação do ADR 026, os insumos removidos com `target/differential/aet-029` foram refeitos pelos scripts documentados:
+- os quatro checkouts AOSP, nos commits fixados;
+- os cinco ELF de Binder, idênticos aos digests de `worker.rs`;
+- a extração do Service Manager, com os hashes do script;
+- a projeção SELinux, as políticas e a projeção de propriedades, capturadas no AVD conferido.
+
+O avaliador de política, o Service Manager com política e o Looper, os domínios compartilhados, a consulta entre workers, a transferência entre três workers, o RPC e o socket Unix passaram. Com o dex `bfc41261…`, os dez modos anteriores do Framework Probe passaram no Android e no Aether com as linhas esperadas. A toolchain Java dos dex do framework ficou fixada no JDK 25. [Evidências](evidencias/030-binder-system-server.tsv)
