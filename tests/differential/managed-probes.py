@@ -16,6 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
+ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 OUT = ROOT / "target/differential/managed-probes"
 FIXTURES = ROOT / "tests/fixtures"
 GUEST = ART["GUEST"]
@@ -132,7 +133,7 @@ def run_host(driver, args, logs, case, extra):
         env["AETHER_TEST_ANDROID_SNAPSHOT"] = str(args.android_snapshot.resolve())
     if case == "publication":
         snapshot = logs / "session"
-        shutil.copytree(args.android_snapshot, snapshot)
+        ARTIFACTS["clone"](args.android_snapshot, snapshot)
         env["AETHER_TEST_ANDROID_SNAPSHOT"] = str(snapshot)
         areas = [Path("dev/__properties__") / name for name in
                  ("properties_serial", "u:object_r:debug_prop:s0")]

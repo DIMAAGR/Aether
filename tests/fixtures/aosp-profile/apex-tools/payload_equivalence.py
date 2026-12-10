@@ -15,8 +15,10 @@ part of this check.
 
 usage: payload_equivalence.py TOOLS_BIN APEX FILE_CONTEXTS MKE2FS_CONF AVBTOOL DEBUGFS WORK
 """
-import hashlib, json, os, re, shutil, subprocess, sys, uuid, zipfile
+import hashlib, json, os, re, runpy, shutil, subprocess, sys, uuid, zipfile
 from pathlib import Path
+
+ARTIFACTS = runpy.run_path(str(Path(__file__).resolve().parents[4] / "tests/support/artifacts.py"))
 
 tools, apex, fc_src, conf, avbtool, debugfs, work = sys.argv[1:8]
 tools, work = Path(tools).resolve(), Path(work).resolve()
@@ -45,7 +47,7 @@ tree = work / "tree"
 tree.mkdir()
 run([debugfs, "-R", f"rdump / {tree}", reference])
 input_dir, manifests = work / "input", work / "manifests"
-shutil.copytree(tree, input_dir, symlinks=True)
+ARTIFACTS["clone"](tree, input_dir)
 shutil.rmtree(input_dir / "lost+found", ignore_errors=True)
 manifests.mkdir()
 for m in ("apex_manifest.pb", "apex_manifest.json"):
@@ -153,7 +155,7 @@ def hashtree(img_info):
 # enters this check). Recompute the tree unsigned with the reference salt.
 ref_tree = hashtree(info)
 treed = work / "mac-hashtree.img"
-shutil.copy(image, treed)
+ARTIFACTS["clone"](image, treed)
 run(["python3", avbtool, "add_hashtree_footer", "--image", treed, "--partition_name", "payload",
      "--do_not_generate_fec", "--hash_algorithm", "sha256", "--salt", ref_tree["Salt"]])
 mac_tree = hashtree(run(["python3", avbtool, "info_image", "--image", treed]))

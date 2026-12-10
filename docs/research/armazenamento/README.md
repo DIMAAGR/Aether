@@ -1,6 +1,6 @@
 # Auditoria de armazenamento e deduplicação de artefatos
 
-Auditoria somente leitura feita em 10 dez. 2026 no Mac de desenvolvimento. Nenhum arquivo foi excluído, movido ou reescrito. A investigação não altera a AET-030 nem a AET-031.
+Auditoria somente leitura feita em 10 dez. 2026 no Mac de desenvolvimento. A auditoria não excluiu, moveu nem reescreveu arquivos. As fases 1 a 4 da migração, aprovadas depois, estão em [Execução das fases 1 a 4](#execução-das-fases-1-a-4).
 
 ## Método
 
@@ -223,6 +223,133 @@ Cada fase termina com a baseline M00 e com a repetição de uma amostra de casos
 4. **Fase 3. Checkouts.** Árvores AOSP por revisão no armazém. `run.sh`, `build_host.py` e as receitas da AET-029 passam a clonar dessas árvores. A prova de dois diretórios independentes continua possível com dois clones.
 5. **Fase 4. Logs.** Compressão incremental com índice de SHA-256.
 6. **Fase 5. Retenção e coleta.** Classificação revisada pelo mantenedor, listas aprovadas e coleta de objetos sem referência.
+
+## Execução das fases 1 a 4
+
+O mantenedor aprovou as fases 1 a 4 em 10 dez. 2026. A fase 5, de exclusão de execuções antigas, não foi autorizada, nem a remoção de AVD, NDK ou distribuições Gradle de outros projetos. Nada foi excluído.
+
+### Infraestrutura compartilhada
+
+[tests/support/artifacts.py](../../../tests/support/artifacts.py) concentra a gestão dos artefatos. Fixtures e harnesses a carregam com `runpy` e não implementam deduplicação própria.
+
+| Operação | Comportamento |
+| --- | --- |
+| `clone` | `clonefile(2)` sem seguir links. Inode próprio, `st_nlink` 1 e copy-on-write. Sem clonagem nativa, ou com `AETHER_ARTIFACTS_NO_CLONE=1`, cópia física com os mesmos bytes, modos, datas e links, avisada no stderr |
+| `replace_file` | Semântica de `shutil.copyfile`: o destino existente mantém o modo, e a data é a atual. Troca por renomeação atômica |
+| `Store.put` e `materialize` | Objeto `target/store/sha256/<aa>/<sha256>` em modo 0444. O digest é calculado sobre o clone publicado, não sobre a origem. `materialize` reconfere o clone e recusa um objeto adulterado |
+| `checkout` e `adopt` | Árvore Git por URL, revisão e recorte esparso em `target/store/git`, verificada pela revisão, pela origem e por `git status` limpo. O consumidor recebe um clone |
+| `dedup` | Trocas incrementais por grupo de conteúdo, explicadas abaixo |
+| `compress` | Compressão transparente do APFS (`ditto --noclone --hfsCompression`). Mesmo caminho e mesmos bytes, conferidos por SHA-256 e pelo flag `compressed` |
+| `measure` | Tamanho lógico, alocado e físico. Clones com o mesmo primeiro e último extent contam uma vez |
+
+**Como `dedup` substitui cada cópia.**
+- Clona o objeto do armazém no mesmo diretório da cópia.
+- Copia modo, xattrs, flags e datas da cópia original.
+- Confere de novo inode, tamanho, mtime, ctime e `st_nlink`.
+- Renomeia atomicamente sobre a cópia.
+
+Cada troca precisa só de metadados, não de espaço para dados. Ficam de fora:
+- arquivos com hard links;
+- arquivos com flags de imutabilidade ou compressão;
+- arquivos de outro dono;
+- arquivos alterados nos últimos 15 minutos;
+- arquivos que mudarem durante a execução.
+
+**Execuções concorrentes e recuperação.**
+- Um `flock` impede duas manutenções simultâneas.
+- Uma execução interrompida deixa no máximo um temporário `.aether-artifact-*`, removido na execução seguinte.
+- O diário registra digest, tamanho e caminho de cada troca. [verify_journal.py](../../../tests/support/verify_journal.py) reconfere o diário inteiro.
+
+[check_artifacts.py](../../../tests/support/check_artifacts.py) entrou na baseline M00. Ele cobre:
+- clone independente e fallback;
+- recusa de destino existente;
+- integridade e adulteração do armazém;
+- dry-run sem efeito;
+- preservação de modo, data e xattr;
+- hard links preservados;
+- arquivo alterado após a varredura;
+- trava concorrente e limpeza de temporários;
+- idempotência e escrita numa cópia sem efeito no armazém;
+- compressão transparente;
+- checkout verificado e recusa de checkout alterado ou de revisão ausente.
+
+**Xattrs.** Os arquivos do projeto carregam só `com.apple.provenance`, posto pelo sistema e que não pode ser removido. Na amostra de `target/`, todos tinham o mesmo valor. O clone preserva esse valor. Se uma cópia não puder ficar com os xattrs exatos do original, ela não é trocada.
+
+### Fase 1 · Novas execuções por clone
+
+| Consumidor | Antes | Depois | Prova de equivalência |
+| --- | --- | --- | --- |
+| `binder-domain.py --session-lifecycle` (sucesso, falha parcial e prazo) | 219,6 MB físicos por execução | 2,0 MB | As 287 entradas das sessões são iguais em modo, tamanho e SHA-256. Os stdout são iguais, exceto tempos e endereços |
+| `art-assets.py --project-properties` | 72,7 MB | 2,5 MB | Árvore igual à da versão anterior |
+| `managed-probes.py properties --publication` | cópia física da base | clone | Android e Aether `matched`. A base manteve os 90 digests, e a sessão mudou o próprio `properties_serial` |
+| `payload_equivalence.py` (APEX ART `d07ebc31…`) | cópia física da árvore e da imagem | clone | Imagem idêntica byte a byte e mesma raiz do hashtree |
+| `build.py` do perfil AOSP (exportações candidatas) | cópia física | clone | Com o diretório de builds isolado, o perfil publicado continuou `1326e6aa…`, árvore igual |
+
+Ficaram sem migrar:
+- **`art-high-heap-apex.py`.** O export do Colab que ele exige não está mais no disco, então a mudança não pôde ser executada e foi revertida.
+- **Cópias pequenas.** Allowlists, NOTICE e o keystore da autoridade continuam como cópia física. As chaves nunca passam pelo armazém.
+- **Executáveis e páginas de `code_publication.py` e `runner_profile.py`.** Esses testes exercitam assinatura e restrições do host, então ficam como estão.
+
+A primeira tentativa de publicação falhou porque eu capturei a base antes do `setprop debug.aether.publication before`, ao contrário da ordem do README. A versão anterior do harness falhou igual, com sessões idênticas. Na ordem correta, os dois lados passaram.
+
+### Fase 2 · Deduplicação retroativa de `target/`
+
+A varredura cobriu todo o `target/`. As trocas foram aplicadas em três etapas: execuções não citadas, evidências citadas e o restante, inclusive insumos e builds Cargo.
+
+| Etapa | Trocas | Físico em `target/` | Livre no volume |
+| --- | --- | --- | --- |
+| Antes | | 16,83 GB | 7,44 GB |
+| A · 213 execuções não citadas | 19.521 | 12,36 GB | 10,74 GB |
+| B · 58 evidências | 6.755 | 9,60 GB | 13,47 GB |
+| C · insumos, builds e demais | 13.966 | 6,68 GB | 16,28 GB |
+
+O físico de `target/` caiu 10,15 GB, já com o armazém incluído e as execuções de hoje somadas. O espaço livre do volume subiu 8,85 GB. A diferença vem de execuções concorrentes do sistema e do emulador ligado.
+
+O `verify_journal.py` reconferiu as 40.242 trocas: caminho com o digest e o tamanho registrados, `st_nlink` 1 e objeto íntegro. Nenhuma divergiu.
+
+Ficaram de fora:
+- 67 arquivos com hard links;
+- 16 arquivos alterados durante a execução;
+- os arquivos recentes, que uma nova passagem alcança depois do prazo.
+
+### Fase 3 · Checkouts AOSP
+
+| Checkout | Situação |
+| --- | --- |
+| Dez projetos limpos de `aet-030-apex-host-tools` (avb, e2fsprogs, fmtlib, pcre, selinux, zlib, boringssl, core, libbase, logging) | Registrados no armazém por clone. O físico mudou 1 MB |
+| `run.sh` das ferramentas do payload | Os projetos limpos passam a vir do armazém. Três checkouts novos (197 MB em `du`) custaram 572 KB físicos, o índice reescrito pelo Git |
+| bionic | Fica como clone direto. Os cabeçalhos UAPI têm nomes que só diferem na caixa (`xt_CONNMARK.h` e `xt_connmark.h`), e o volume APFS sem distinção de caixa nunca deixa esse checkout limpo |
+| frameworks-native, boringssl `-clean` e o da AET-031 | Não registrados: o Finder criou `.DS_Store` não rastreado neles |
+| skia de `build-color-space.sh` | Mantido: usa um recorte `--no-cone` próprio |
+
+Durante a fase, o espaço livre caiu 1,06 GB fora de `target/`, sem causa identificada; o emulador estava ligado. O valor voltou antes da fase 4.
+
+### Fase 4 · Logs
+
+A compressão transparente do APFS foi aplicada só aos diretórios `run-*` do `evidence-run`. Os índices do Context Mode, ainda em escrita, ficaram de fora.
+
+Nenhum log tinha mais de 7 dias, porque o mais antigo é de 6 dez. Como os logs de uma execução terminada não mudam e a leitura é transparente, a janela aplicada foi de 1 dia.
+
+| Medida | Valor |
+| --- | --- |
+| Arquivos comprimidos | 701, de 277,7 MB para 16,6 MB alocados |
+| Logs alocados | 443 MB para 182 MB |
+| Espaço livre durante a fase | +206 MB |
+| Reconferidos pelo diário | 701, nenhum divergente |
+
+Os 2.156 arquivos pequenos não ficariam menores e continuam como estavam.
+
+### Resultado
+
+| Medida | Antes da fase 1 | Depois da fase 4 |
+| --- | --- | --- |
+| Físico em `target/` | 16,83 GB | 6,68 GB |
+| Logs alocados | 443 MB | 182 MB |
+| Livre no volume | 7,44 GB | 17,08 GB |
+
+**Achados.**
+- **`.DS_Store` do Finder.** O Finder grava `.DS_Store` nos diretórios de `target/`. Isso altera o perfil publicado `1326e6aa…`, que o compositor passa a recusar como "previously published fixture changed", e faz falhar a remoção de diretórios temporários. As validações não foram relaxadas. A recomendação é não abrir `target/` no Finder.
+- **probe-apk.** O digest da fixture dependia da umask, porque o ZIP grava o modo Unix, e não do javac. O javac 21.0.7, 25, 25.0.5 e 27.0.1 reproduziram `f919a1b7…`. O build agora fixa os modos e aceita só essas versões maiores. A baseline passou também com umask 077.
 
 ## Riscos e salvaguardas
 

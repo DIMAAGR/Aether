@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 LOCAL = runpy.run_path(str(HERE / "binder-policy.py"))
 ROOT = LOCAL["ROOT"]
+ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 
 
 @contextmanager
@@ -641,7 +642,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 raise RuntimeError(f"managed Binder Probe diverged: {name}")
             print(f"{digest} {Path(name).name}")
     snapshot = logs / "session"
-    shutil.copytree(ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+    # Private APFS clone of the read-only base: writes diverge copy-on-write.
+    ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
     areas = snapshot / "dev/__properties__"
     for name, digest in (
         ("servicemanager_prop", "c40df0c5c6230e467ca230adf4ab2954974910b1bb17b6ae6ad5adcb390d09fd"),

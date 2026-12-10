@@ -79,6 +79,23 @@ O JSON v3 inclui resultados, regiões, identidade dos artefatos, liberação e o
 | [main.rs](main.rs) | Driver: envia o mesmo arquivo aos dois lados, confere o SHA-256, executa, classifica e grava o JSON |
 | [resultados/](resultados/) | Resultados registrados como evidência das tarefas |
 
+## Artefatos compartilhados
+
+Fixtures e harnesses criam snapshots, cópias e checkouts pela infraestrutura comum em [tests/support/artifacts.py](../support/artifacts.py), carregada com `runpy`.
+- Cada sessão recebe um clone APFS da base: inode próprio, `st_nlink` 1 e escrita isolada por copy-on-write.
+- Sem clonagem nativa, a operação vira cópia física com os mesmos bytes e metadados, e o fallback é avisado.
+- Os objetos imutáveis ficam em `target/store`, nomeados pelo SHA-256.
+
+Para disponibilizar um checkout AOSP verificado a partir do armazém:
+
+```sh
+python3 tests/support/artifacts.py checkout --branch android-15.0.0_r1 \
+  --url https://android.googlesource.com/platform/system/core --rev "$revisao" \
+  target/differential/aet-029/upstream/system-core
+```
+
+Os comandos `measure`, `dedup` e `compress` medem e compactam o armazenamento sem mudar caminhos nem bytes. [Auditoria e execução](../../docs/research/armazenamento/README.md)
+
 ## Reproduzir o ambiente em outra máquina
 
 Requer um Mac com Apple Silicon e o Android SDK com `cmdline-tools`, `platform-tools` e `emulator`. A referência foi registrada com o emulador 36.1.9 e o `adb` 36.0.0.

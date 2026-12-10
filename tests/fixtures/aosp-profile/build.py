@@ -49,6 +49,7 @@ TOOLS_LOCK = {
 D8 = SDK / "build-tools/36.1.0/lib/d8.jar"
 ROLES = ("platform", "sdk_sandbox", "bluetooth", "media", "network_stack", "nfc")
 CONTRACT = runpy.run_path(str(Path(__file__).resolve().parent / "roles.py"))
+ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 APP_ROLES = CONTRACT["APP_ROLES"]
 COLAB = Path(__file__).resolve().parent / "colab"
 APKSIGNER = ["java", "-jar", TOOLS / "lib/apksigner.jar"]
@@ -278,7 +279,7 @@ def admit_candidates(directories, work, aapt):
     records = []
     for index, directory in enumerate(directories):
         staged = work / f"candidate-{index}"
-        shutil.copytree(directory, staged, symlinks=True)
+        ARTIFACTS["clone"](directory, staged)
         require(all(p.is_file() and not p.is_symlink() for p in staged.iterdir()), "candidate is not a plain directory")
         record = inspect(staged, aapt)
         record["path"] = staged / "candidate.apk"

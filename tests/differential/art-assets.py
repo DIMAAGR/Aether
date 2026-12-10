@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
+ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 TARGET = ROOT / "target/differential/art"
 REMOTE = "/data/local/tmp/aether-diff"
 ADB = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk")) / "platform-tools/adb"
@@ -44,7 +46,7 @@ def project_properties(adb, output):
 
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         staged = Path(temporary) / "files"
-        shutil.copytree(original, staged)
+        ARTIFACTS["clone"](original, staged)
         manifest = staged / "manifest.txt"
         rows = []
         paths = {path for kind, path in records(HERE / "art-resources.txt")

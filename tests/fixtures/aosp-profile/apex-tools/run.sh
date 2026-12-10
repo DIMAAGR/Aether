@@ -37,14 +37,20 @@ EOF
 
 projects="bionic system/core system/libbase system/logging external/e2fsprogs external/selinux external/pcre
 external/zlib external/avb external/fmtlib external/boringssl"
+root=$(cd "$here/../../../.." && pwd)
 for p in $projects; do
   want=$(pinned "$p")
   if [[ ! -d "$work/src/$p/.git" ]]; then
     if [[ $p == bionic ]]; then
+      # The UAPI headers have names that differ only in case, so this sparse
+      # checkout is never clean on a case-insensitive volume and stays a
+      # direct clone. Only the revision is checked, as before.
       git clone -q --depth=1 --filter=blob:none --sparse --branch "$tag" "https://android.googlesource.com/platform/$p" "$work/src/$p"
       git -C "$work/src/$p" sparse-checkout set libc/kernel/uapi libc/kernel/android/uapi
     else
-      git clone -q --depth=1 --branch "$tag" "https://android.googlesource.com/platform/$p" "$work/src/$p"
+      # Verified clean checkout from the shared store, as an APFS clone.
+      python3 -I "$root/tests/support/artifacts.py" checkout --branch "$tag" \
+        --url "https://android.googlesource.com/platform/$p" --rev "$want" "$work/src/$p" > /dev/null
     fi
   fi
   have=$(git -C "$work/src/$p" rev-parse HEAD)
