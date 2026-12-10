@@ -19,7 +19,7 @@ No Colab, cada runtime novo extrai cerca de 110 GiB do Drive, refaz a análise d
   - Bucket GCS Standard na mesma região. Leitura rápida e sem custo de tráfego dentro da região. Também cobra por GB por mês.
 
   O Drive continua com as exportações pequenas que o Mac baixa. O disco persistente é apagado depois do snapshot, para não cobrar enquanto a VM está desligada.
-- **Incremental.** Ao fim de cada build, o snapshot é atualizado. A rodada seguinte parte dele, e o Ninja refaz só o que mudou.
+- **Incremental.** Ao fim de cada build, o checkpoint escolhido é atualizado. A rodada seguinte parte dele, e o Ninja refaz só o que mudou.
 - **Ciclo.** A VM sobe, restaura, compila, exporta e se desliga. Um alerta de orçamento acompanha o projeto.
 - **Receita.** `build.sh`, `inputs.py`, `export.py` e `workspace.py` passam a receber a raiz do workspace e o destino das exportações por parâmetro. Um wrapper `gcloud` substitui o notebook. A proveniência registra a imagem, o tipo de máquina e a zona.
 
@@ -36,6 +36,6 @@ No Colab, cada runtime novo extrai cerca de 110 GiB do Drive, refaz a análise d
 - [ ] Medir a restauração a partir do Drive na VM. Comparar esse tempo, ao preço da hora da VM, com o custo mensal de snapshot ou GCS. Só migrar o checkpoint se a conta favorecer a migração, conferindo o índice e o SHA-256 das partes.
 - [ ] Parametrizar a raiz do workspace na receita e manter o notebook do Colab funcionando. Passar `check_recipe.py` e a baseline do M00.
 - [ ] Rodar o plano e o build na VM. Comparar as exportações com as do Colab e registrar tempo, núcleos, custo e interrupções.
-- [ ] Medir uma rodada incremental a partir do snapshot atualizado.
+- [ ] Medir uma rodada incremental a partir do checkpoint atualizado.
 
 [Receita do Colab](../tests/fixtures/aosp-profile/colab/README.md) · [Evidências da AET-030](evidencias/030-binder-system-server.tsv)
