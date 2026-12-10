@@ -2,13 +2,19 @@
 # Monta o APK de teste da AET-020 com o Android SDK (build-tools 36.1.0,
 # plataforma android-35) e o Native Probe da AET-065.
 # Uso: ANDROID_HOME=/caminho/do/sdk ./build.sh
+#
+# O digest registrado em verify.sh foi reproduzido com o javac 21.0.7 do JBR,
+# 25 da Oracle, 25.0.5 e 27.0.1 do Homebrew. O ZIP grava o modo Unix das
+# entradas, por isso os modos são fixados abaixo e o digest não depende da umask.
 set -eu
+EXPECTED_JAVAC_MAJORS="21 25 27"
 
-BUILD_TOOLS="36.1.0"
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../java-toolchain.sh"
+BUILD_TOOLS="$EXPECTED_BUILD_TOOLS"
 PLATFORM="android-35"
 API_LEVEL=35
 
-here=$(cd "$(dirname "$0")" && pwd)
 sdk=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}
 tools="$sdk/build-tools/$BUILD_TOOLS"
 android_jar="$sdk/platforms/$PLATFORM/android.jar"
@@ -32,14 +38,16 @@ mkdir -p "$work/classes" "$work/dex" "$work/stage/lib/arm64-v8a"
     --version-code 1 --version-name 1.0 \
     -o "$work/base.apk"
 
-javac --release 11 -nowarn -cp "$android_jar" -d "$work/classes" \
+"$javac" --release 11 -nowarn -cp "$android_jar" -d "$work/classes" \
     "$here/src/dev/aether/probe/MainActivity.java"
 "$tools/d8" --release --min-api $API_LEVEL --lib "$android_jar" \
     --output "$work/dex" "$work/classes/dev/aether/probe/MainActivity.class"
 
 cp "$work/dex/classes.dex" "$work/stage/classes.dex"
 cp "$probe" "$work/stage/lib/arm64-v8a/libprobe.so"
-# Datas fixas para o ZIP ser reproduzível.
+# Modos e datas fixos para o ZIP ser reproduzível.
+chmod 0644 "$work/stage/classes.dex"
+chmod 0755 "$work/stage/lib/arm64-v8a/libprobe.so"
 find "$work/stage" -exec touch -t 198001010000 {} +
 
 cp "$work/base.apk" "$work/unaligned.apk"

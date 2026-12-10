@@ -23,6 +23,8 @@ A Activity está vazia. O DEX existe para o inventário e para provas futuras; e
 
 ## Build e verificação
 
+O build carrega [java-toolchain.sh](../java-toolchain.sh) com `EXPECTED_JAVAC_MAJORS="21 25 27"`. O digest foi reproduzido com o javac 21.0.7 do JBR, 25 da Oracle e 25.0.5 e 27.0.1 do Homebrew. Ele dependia da umask, porque o ZIP grava o modo Unix de cada entrada. O build agora fixa `0644` no DEX e `0755` na biblioteca, e o digest saiu igual com umask 022, 077 e 002.
+
 ```sh
 ANDROID_HOME=~/Library/Android/sdk ./build.sh
 ./verify.sh
