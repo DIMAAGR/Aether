@@ -104,11 +104,20 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             })
         }
         29 if args[1] == 0x4080_6685 => super::file_syscalls::enable_verity(args),
+        29 if args[1] >> 8 & 0xff == 0x77 => super::ashmem::ioctl(args),
+        // SQLite asks the filesystem for the F2FS atomic writes. The volume is an
+        // ext4, which has no request of that family.
+        29 if args[1] >> 8 & 0xff == 0xf5 && super::file_syscalls::in_volume(args[0] as i32) => {
+            Ok(-25)
+        }
         29 => super::binder::ioctl(args),
-        52 => Ok(FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .chmod_private(args[0] as i32, args[1] as u32)),
+        52 => {
+            let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let (fd, mode) = (args[0] as i32, args[1] as u32);
+            Ok(files
+                .volume_set_open_mode(fd, mode)
+                .unwrap_or_else(|| files.chmod_private(fd, mode)))
+        }
         55 => FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -143,6 +152,13 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             Ok(0)
         }
         278 => getrandom(args),
+        25 if matches!(
+            args[1] as u32,
+            super::file_syscalls::GET_LOCK | super::file_syscalls::SET_LOCK
+        ) =>
+        {
+            super::file_syscalls::record_lock(args[0] as i32, args[1] as u32, args[2] as usize)
+        }
         25 => {
             let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
             let fd = args[0] as i32;
@@ -166,7 +182,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             args[1] as i32,
             args[3],
         ),
-        82 => FILES
+        46 => super::file_syscalls::truncate(args[0] as i32, args[1] as i64),
+        82 | 83 => FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .sync_private_file(args[0] as i32),
@@ -194,9 +211,15 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
                 .or_else(|| super::eventfd::try_write(fd as i32, address as usize, count))
                 .or_else(|| sockets::packets::try_write(fd as i32, address as usize, count))
                 .unwrap_or_else(|| {
-                    super::file_syscalls::private_write(fd as i32, address as usize, count)
+                    super::file_syscalls::private_write(fd as i32, address as usize, count, None)
                 })
         }
+        68 => super::file_syscalls::private_write(
+            args[0] as i32,
+            args[1] as usize,
+            args[2],
+            Some(args[3]),
+        ),
         64 | 66 => streams::write(args, number == 66),
         62 => FILES.lock().unwrap_or_else(|e| e.into_inner()).seek(
             args[0] as i32,

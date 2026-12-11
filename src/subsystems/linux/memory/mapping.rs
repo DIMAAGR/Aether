@@ -15,11 +15,13 @@ pub(super) enum Backing {
     BinderReceiver,
     ExecutableFile,
     Relro { sealed: bool },
+    SharedMemory { may_write: bool },
 }
 
 pub(in crate::subsystems::linux) enum MappingSource {
     File(FileMapping),
     Binder(Arc<Mutex<OpenFile>>),
+    SharedMemory(Arc<crate::subsystems::linux::ashmem::Region>),
 }
 
 pub(in crate::subsystems::linux) struct FileMapping {

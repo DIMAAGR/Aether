@@ -172,3 +172,16 @@ O contêiner é clonado para um diretório privado e lido uma vez. As verificaç
 | `com.android.adservices` | `1906bef1…` |
 
 O uso na sessão está na [suíte diferencial](../../differential/README.md#descoberta-do-serviço-apex).
+
+### SettingsProvider e Shell
+
+Os dois APKs são compilados localmente a partir de `android-15.0.0_r1`. Use o JDK 21 do Android Studio. `REFERENCE` contém os JARs da captura de assets e os JARs base do ART de referência. Repita `--reference` se os JARs estiverem em diretórios distintos. O script confere cada hash antes de gerar as classes de ligação e não inclui essas classes nos APKs.
+
+```sh
+python3 tests/fixtures/aosp-profile/settings.py --jdk "$JDK21" --gradle "$GRADLE_8_14_1" --reference "$REFERENCE"
+python3 tests/fixtures/aosp-profile/shell.py --jdk "$JDK21" --reference "$REFERENCE"
+```
+
+O Gradle 8.14.1 fornece a biblioteca e o compilador Kotlin usados no build do SettingsProvider. A ferramenta gera os bindings das flags e do protobuf a partir dos insumos fixados. Shell usa classes de `androidx.core` e as regras de retenção geradas pelo aapt2. As receitas verificam o SHA-256 dos APKs sem assinatura em `target/m05-aosp-profile`.
+
+Na composição já usada para o instalador e os pacotes de papel, acrescente `--settings` e `--shell` com os APKs gerados. `build.py` assina os dois com a identidade de plataforma já existente e instala suas cópias da fixture em `/system/priv-app`. O teste de boot verifica os hashes assinados e o conjunto completo de pacotes. [Controle e prova do boot](../../differential/README.md#settingsprovider-e-deviceconfig)

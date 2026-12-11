@@ -8,7 +8,9 @@ mod exports;
 mod package_state;
 mod private_directory;
 mod protected;
+mod volume;
 pub(super) use directory::getdents;
+pub(super) use volume::Status as VolumeStatus;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -17,6 +19,8 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex};
 
+/// RLIMIT_NOFILE, which Android's init sets for the services.
+pub(super) const OPEN_FILES: i32 = 32768;
 const EMFILE: i64 = 24;
 const NO_ENTRY: i64 = 2;
 const O_NOFOLLOW: u32 = 0o100000;
@@ -33,10 +37,13 @@ pub(super) struct FileResource {
     pub(super) private_mode: Option<u32>,
     transferable: bool,
     sealed: Option<super::verity::SealedObject>,
+    // Present in a file of the session's data volume.
+    volume: Option<volume::Listing>,
     pub(super) observed_inode: Option<(u64, u64)>,
 }
 
 enum Content {
+    SharedMemory(Arc<super::ashmem::Region>),
     Binder(
         Arc<Mutex<binder::OpenFile>>,
         Option<Arc<super::eventfd::Counter>>,
@@ -108,6 +115,9 @@ pub(super) struct Descriptors {
     image_listing: bool,
     private_directories: BTreeMap<Vec<u8>, private_directory::PrivateDirectory>,
     integrity: Option<super::verity::IntegrityEnvironment>,
+    volume: Option<volume::Volume>,
+    /// Where the shared memory device is.
+    shared_memory: Option<Vec<u8>>,
     move_cookie: u32,
     relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
 }
@@ -130,6 +140,8 @@ impl Descriptors {
             image_listing: false,
             private_directories: BTreeMap::new(),
             integrity: None,
+            volume: None,
+            shared_memory: None,
             move_cookie: 0,
             relro: BTreeMap::new(),
         }
@@ -139,9 +151,12 @@ impl Descriptors {
         self.opened
             .get(&fd)
             .map(|d| {
-                self.filesystems
-                    .get(&d.name)
-                    .copied()
+                let volume = match &d.content {
+                    Content::File(file) => self.filesystem_of(file),
+                    _ => None,
+                };
+                volume
+                    .or_else(|| self.filesystems.get(&d.name).copied())
                     .ok_or(super::Pending("filesystem sem metadados de referência"))
             })
             .transpose()
@@ -169,6 +184,7 @@ impl Descriptors {
                         private_mode: None,
                         sealed: None,
                         transferable: false,
+                        volume: None,
                     }),
                     name: format!("/dev/fd/{fd}").into_bytes(),
                     offset: 0,
@@ -477,6 +493,43 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn grant_shared_memory(&mut self, path: Vec<u8>) -> std::io::Result<()> {
+        if self.shared_memory.is_some() {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        self.shared_memory = Some(path);
+        Ok(())
+    }
+
+    fn open_shared_memory(&mut self, flags: u32) -> Result<i64, super::Pending> {
+        const O_RDWR: u32 = 2;
+        if flags & !O_LARGEFILE != O_RDWR | O_CLOEXEC {
+            return Err(super::Pending("openat de ashmem fora do perfil"));
+        }
+        let Some(number) = self.next_fd() else {
+            return Ok(-EMFILE);
+        };
+        self.opened.insert(
+            number,
+            Descriptor {
+                content: Content::SharedMemory(Arc::new(super::ashmem::Region::new())),
+                name: self.shared_memory.clone().unwrap_or_default(),
+                offset: 0,
+                cloexec: true,
+                status_flags: O_RDWR | O_LARGEFILE,
+            },
+        );
+        Ok(i64::from(number))
+    }
+
+    /// The region of an open descriptor, if it has one.
+    pub(super) fn shared_memory(&self, fd: i32) -> Option<Option<Arc<super::ashmem::Region>>> {
+        Some(match &self.opened.get(&fd)?.content {
+            Content::SharedMemory(region) => Some(Arc::clone(region)),
+            _ => None,
+        })
+    }
+
     fn open_binder(&mut self, flags: u32) -> Result<i64, super::Pending> {
         const O_RDWR: u32 = 2;
         if flags != (O_RDWR | O_CLOEXEC) {
@@ -553,6 +606,9 @@ impl Descriptors {
                 },
             );
             return Ok(i64::from(number));
+        }
+        if self.shared_memory.as_deref() == Some(path) {
+            return self.open_shared_memory(flags);
         }
         if let Some(domain) = self.binder_domain.as_ref()
             && super::binder_policy::self_context_path(path)
@@ -655,7 +711,7 @@ impl Descriptors {
             }
             number = number.checked_add(1)?;
         }
-        Some(number)
+        (number < OPEN_FILES).then_some(number)
     }
 
     pub(super) fn publish_unix_stream(&mut self, stream: Endpoint) -> std::io::Result<i32> {
@@ -756,6 +812,7 @@ impl Descriptors {
                         private_mode: None,
                         sealed: None,
                         transferable: true,
+                        volume: None,
                     }),
                     name: format!("fd:[{fd}]").into_bytes(),
                     offset: 0,
@@ -838,6 +895,7 @@ impl Descriptors {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
             Content::UnconnectedUnix(_)
+            | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
             | Content::Epoll(..)
@@ -878,6 +936,7 @@ impl Descriptors {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
             Content::UnconnectedUnix(_)
+            | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
             | Content::Epoll(..)
@@ -906,6 +965,11 @@ impl Descriptors {
         let descriptor = self.opened.get(&number)?;
         if let Content::Binder(binder, _) = &descriptor.content {
             return Some(super::memory::MappingSource::Binder(Arc::clone(binder)));
+        }
+        if let Content::SharedMemory(region) = &descriptor.content {
+            return Some(super::memory::MappingSource::SharedMemory(Arc::clone(
+                region,
+            )));
         }
         if self
             .resource(number)
@@ -1015,6 +1079,7 @@ impl Descriptors {
             Content::Observer(observer) => return Ok(Ok(observer.available())),
             Content::Proc(..) => 0,
             Content::UnconnectedUnix(_)
+            | Content::SharedMemory(..)
             | Content::Timer(..)
             | Content::Epoll(..)
             | Content::EventCounter(..)
@@ -1058,6 +1123,12 @@ impl Descriptors {
         offset: i64,
         how: u32,
     ) -> Result<i64, super::Pending> {
+        if how == 0
+            && offset == 0
+            && let Some(start) = self.volume_rewind(number)
+        {
+            return Ok(start);
+        }
         let Some(entry) = self
             .opened
             .get_mut(&number)
@@ -1082,6 +1153,7 @@ impl Descriptors {
         }
         let end = match &entry.content {
             Content::UnconnectedUnix(_)
+            | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
             | Content::Epoll(..)
@@ -1196,6 +1268,7 @@ impl Descriptors {
             | Content::Timer(..) => {
                 return Err(super::Pending("read em Binder ou epoll fora do perfil"));
             }
+            Content::SharedMemory(..) => return Err(super::Pending("read em ashmem")),
             Content::Entropy if offset.is_some() => {
                 return Err(super::Pending(
                     "leitura posicional em dispositivo de entropia",

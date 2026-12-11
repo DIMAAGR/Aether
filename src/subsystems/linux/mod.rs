@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod arch;
+mod ashmem;
 mod binder;
 mod binder_policy;
 mod clock;
@@ -468,6 +469,30 @@ pub fn grant_private_server_state(path: &[u8], directory: std::fs::File) -> std:
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .grant_server_state(path, directory)
+}
+
+/// Let the authenticated system_server use the `/data` the session's installd
+/// prepared. `root` is the private host directory both share.
+#[doc(hidden)]
+pub fn grant_data_volume(root: std::fs::File) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_volume(root)
+}
+
+/// Give the worker the session's shared memory device. `boot` holds the
+/// identifier every process of the session reads.
+#[doc(hidden)]
+pub fn grant_shared_memory(mut boot: std::fs::File) -> std::io::Result<()> {
+    use std::io::{Read, Seek};
+    let mut identifier = Vec::new();
+    (&mut boot).take(64).read_to_end(&mut identifier)?;
+    boot.rewind()?;
+    let path = ashmem::device_path(&identifier).ok_or(std::io::ErrorKind::InvalidData)?;
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    files.publish(ashmem::BOOT_IDENTIFIER, boot, None)?;
+    files.grant_shared_memory(path)
 }
 
 /// Install the trusted compositor's environment and fresh per-session directory.

@@ -1,7 +1,8 @@
 //! The part of `/data` that init and vold prepare before installd starts, for
 //! the only user of the session. Owner, mode and label as the pinned reference
 //! lists them.
-use super::storage::{Directory, Identity};
+use super::storage::Directory;
+use crate::subsystems::android::inode::Identity;
 use std::io;
 
 const USER_DATA: &str = "u:object_r:system_data_file:s0:c512,c768";
@@ -19,10 +20,17 @@ type Row = (&'static str, u32, u32, u32, &'static str);
 
 /// Parents precede children.
 #[rustfmt::skip]
-const DIRECTORIES: [Row; 14] = [
+const DIRECTORIES: [Row; 21] = [
     ("data", SYSTEM, SYSTEM, 0o771, USER_DATA),
     ("user_de", SYSTEM, SYSTEM, 0o511, USER_PARENT),
     ("user_de/0", SYSTEM, SYSTEM, 0o771, USER_DATA),
+    ("system", SYSTEM, SYSTEM, 0o775, SYSTEM_DATA),
+    ("system/users", SYSTEM, SYSTEM, 0o775, SYSTEM_DATA),
+    ("system/users/0", SYSTEM, SYSTEM, 0o700, SYSTEM_DATA),
+    ("system_ce", SYSTEM, SYSTEM, 0o550, USER_PARENT),
+    ("system_ce/0", SYSTEM, SYSTEM, 0o770, SYSTEM_DATA),
+    ("system_de", SYSTEM, SYSTEM, 0o550, USER_PARENT),
+    ("system_de/0", SYSTEM, SYSTEM, 0o770, SYSTEM_DATA),
     ("misc", SYSTEM, MISC, 0o1771, SYSTEM_DATA),
     ("misc/profiles", SYSTEM, SYSTEM, 0o771, SYSTEM_DATA),
     ("misc/profiles/cur", SYSTEM, SYSTEM, 0o771, PROFILE_ROOT),

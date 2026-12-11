@@ -60,6 +60,7 @@ impl Descriptors {
                 private_mode: None,
                 sealed: None,
                 transferable: false,
+                volume: None,
             },
         );
         Ok(())

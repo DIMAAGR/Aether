@@ -1,10 +1,7 @@
 //! Data directories of each app. Ported from `InstalldNativeService.cpp`,
 //! `utils.cpp` and `fs.cpp` of Android 15 r1.
-use super::{
-    EPERM, Failure,
-    seapp::SeappContexts,
-    storage::{Directory, Identity, is_deleted_name},
-};
+use super::{EPERM, Failure, seapp::SeappContexts, storage::Directory};
+use crate::subsystems::android::inode::{Identity, is_deleted_name};
 use std::{ffi::CStr, io};
 
 const STORAGE_DE: i32 = 1;
@@ -496,7 +493,7 @@ impl AppData<'_> {
                 .entries()
                 .map_err(|e| Failure::io(&e, path.clone()))?;
             for (name, is_directory) in entries {
-                if !is_directory || (!is_deleted_name(&name) && valid_package(&name)) {
+                if !is_directory || (!is_deleted_name(name.as_bytes()) && valid_package(&name)) {
                     continue;
                 }
                 let deleted = parent

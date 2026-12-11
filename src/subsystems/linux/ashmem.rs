@@ -1,0 +1,309 @@
+//! Android shared memory. Each open of the device is one region: the opener
+//! names it and gives it a size, and the first mapping fixes both. The owner
+//! may then take protections away from later mappings, and never give one back.
+use super::{
+    FILES, PAGE_SIZE, Pending, SPACE,
+    errno::{EFAULT, EINVAL},
+};
+use crate::platforms::memory::{copy, file};
+use std::{
+    fs::File,
+    sync::{Arc, Mutex},
+};
+
+const DEVICE: &[u8] = b"/dev/ashmem";
+pub(super) const BOOT_IDENTIFIER: &[u8] = b"/proc/sys/kernel/random/boot_id";
+
+// include/uapi/linux/ashmem.h, ARM64.
+const SET_NAME: u32 = 0x4100_7701;
+const GET_NAME: u32 = 0x8100_7702;
+const SET_SIZE: u32 = 0x4008_7703;
+const GET_SIZE: u32 = 0x7704;
+const SET_PROT_MASK: u32 = 0x4008_7705;
+const GET_PROT_MASK: u32 = 0x7706;
+const PIN: u32 = 0x4008_7707;
+const UNPIN: u32 = 0x4008_7708;
+const PURGE_ALL_CACHES: u32 = 0x770a;
+
+const NAME_LENGTH: usize = 256;
+const PROT_WRITE: u64 = 2;
+const PROT_ALL: u64 = 7;
+const EPERM: i64 = 1;
+const EBADF: i64 = 9;
+const ENOMEM: i64 = 12;
+const ENOTTY: i64 = 25;
+// No session region grows past this, whatever the host has left.
+const MAX_SIZE: u64 = 1 << 30;
+
+/// Where libcutils looks for the device.
+pub(super) fn device_path(boot_identifier: &[u8]) -> Option<Vec<u8>> {
+    let id = boot_identifier
+        .strip_suffix(b"\n")
+        .unwrap_or(boot_identifier);
+    let valid = id.len() == 36
+        && id.iter().enumerate().all(|(at, byte)| match at {
+            8 | 13 | 18 | 23 => *byte == b'-',
+            _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+        });
+    valid.then(|| [DEVICE, id].concat())
+}
+
+/// fstat of an open device, as the reference answers it.
+pub(super) fn metadata() -> [u8; 128] {
+    let mut stat = [0; 128];
+    for (offset, value) in [(0, 0x12_u64), (8, 814), (32, 10 << 8 | 125)] {
+        stat[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    for (offset, value) in [(16, 0o20666_u32), (20, 1), (56, PAGE_SIZE as u32)] {
+        stat[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    stat
+}
+
+/// The size in whole pages. Linux wraps around too.
+fn pages(size: u64) -> u64 {
+    size.checked_next_multiple_of(PAGE_SIZE as u64).unwrap_or(0)
+}
+
+pub(super) struct Region(Mutex<State>);
+
+struct State {
+    name: Vec<u8>,
+    size: u64,
+    /// The protections a new mapping may ask for.
+    allowed: u64,
+    memory: Option<Arc<File>>,
+}
+
+pub(super) struct View {
+    pub(super) memory: Arc<File>,
+    /// How the mapping appears in /proc/self/maps.
+    pub(super) name: Vec<u8>,
+    /// Whether mprotect may add writing to it later.
+    pub(super) may_write: bool,
+}
+
+impl Region {
+    pub(super) fn new() -> Self {
+        Self(Mutex::new(State {
+            name: Vec::new(),
+            size: 0,
+            allowed: PROT_ALL,
+            memory: None,
+        }))
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What a shared mapping of `length` bytes sees.
+    pub(super) fn view(&self, length: u64, protection: u64) -> Result<View, i64> {
+        let mut state = self.state();
+        if state.size == 0 || length > pages(state.size) {
+            return Err(-EINVAL);
+        }
+        if protection & !state.allowed != 0 {
+            return Err(-EPERM);
+        }
+        let memory = match &state.memory {
+            Some(memory) => Arc::clone(memory),
+            None => {
+                if state.size > MAX_SIZE {
+                    return Err(-ENOMEM);
+                }
+                let memory = Arc::new(file::shared_memory(pages(state.size)).map_err(|_| -ENOMEM)?);
+                state.memory = Some(Arc::clone(&memory));
+                memory
+            }
+        };
+        let name = [DEVICE, b"/", state.name.as_slice(), b" (deleted)"].concat();
+        Ok(View {
+            memory,
+            name,
+            may_write: state.allowed & PROT_WRITE != 0,
+        })
+    }
+
+    fn set_name(&self, name: &[u8]) -> i64 {
+        let mut state = self.state();
+        if state.memory.is_some() {
+            return -EINVAL;
+        }
+        state.name = name.to_vec();
+        0
+    }
+
+    fn set_size(&self, size: u64) -> i64 {
+        let mut state = self.state();
+        if state.memory.is_some() {
+            return -EINVAL;
+        }
+        state.size = size;
+        0
+    }
+
+    fn set_allowed(&self, protection: u64) -> i64 {
+        let mut state = self.state();
+        if protection & !state.allowed != 0 {
+            return -EINVAL;
+        }
+        state.allowed = protection;
+        0
+    }
+
+    /// Android takes back unpinned pages when memory runs out. The host pages
+    /// them itself, so none is ever lost and pinning only checks the range.
+    fn pin(&self, offset: u32, length: u32) -> i64 {
+        let state = self.state();
+        let page = PAGE_SIZE as u64;
+        let end = pages(state.size);
+        let offset = u64::from(offset);
+        let length = match u64::from(length) {
+            0 => end.wrapping_sub(offset),
+            length => length,
+        };
+        if state.memory.is_none()
+            || offset % page != 0
+            || length % page != 0
+            || offset.checked_add(length).is_none_or(|last| last > end)
+        {
+            return -EINVAL;
+        }
+        0
+    }
+}
+
+pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, request, address, ..] = args;
+    let region = match FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .shared_memory(fd as i32)
+    {
+        Some(Some(region)) => region,
+        Some(None) => return Ok(-ENOTTY),
+        None => return Ok(-EBADF),
+    };
+    let at = address as usize;
+    Ok(match request as u32 {
+        SET_NAME => match read_name(at)? {
+            Some(name) => region.set_name(&name),
+            None => -EFAULT,
+        },
+        GET_NAME => {
+            let mut name = region.state().name.clone();
+            if name.is_empty() {
+                name.extend_from_slice(b"dev/ashmem");
+            }
+            name.push(0);
+            if write(at, &name)? { 0 } else { -EFAULT }
+        }
+        SET_SIZE => region.set_size(address),
+        GET_SIZE => region.state().size as i64,
+        SET_PROT_MASK => region.set_allowed(address),
+        GET_PROT_MASK => region.state().allowed as i64,
+        PIN | UNPIN => {
+            let mut range = [0; 8];
+            if !read(at, &mut range)? {
+                return Ok(-EFAULT);
+            }
+            let [offset, length] = [&range[..4], &range[4..]]
+                .map(|field| u32::from_le_bytes(field.try_into().expect("four bytes")));
+            region.pin(offset, length)
+        }
+        PURGE_ALL_CACHES => -EPERM,
+        _ => return Err(Pending("ioctl de ashmem fora do perfil")),
+    })
+}
+
+fn read(at: usize, bytes: &mut [u8]) -> Result<bool, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(space.accessible(at, bytes.len(), false)? && copy::read(at, bytes))
+}
+
+fn write(at: usize, bytes: &[u8]) -> Result<bool, Pending> {
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: the guest owns the range, and it stays writable under the lock.
+    Ok(space.accessible(at, bytes.len(), true)? && unsafe { copy::write(at, bytes) })
+}
+
+/// A name that may end right before memory the guest does not have.
+fn read_name(at: usize) -> Result<Option<Vec<u8>>, Pending> {
+    let mut name = Vec::new();
+    while name.len() < NAME_LENGTH - 1 {
+        let Some(next) = at.checked_add(name.len()) else {
+            return Ok(None);
+        };
+        let length = (PAGE_SIZE - next % PAGE_SIZE).min(NAME_LENGTH - 1 - name.len());
+        let mut block = vec![0; length];
+        if !read(next, &mut block)? {
+            return Ok(None);
+        }
+        if let Some(end) = block.iter().position(|byte| *byte == 0) {
+            name.extend_from_slice(&block[..end]);
+            return Ok(Some(name));
+        }
+        name.extend_from_slice(&block);
+    }
+    Ok(Some(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: u64 = PAGE_SIZE as u64;
+
+    fn region(size: u64) -> Region {
+        let region = Region::new();
+        assert_eq!(region.set_name(b"test"), 0);
+        assert_eq!(region.set_size(size), 0);
+        region
+    }
+
+    #[test]
+    fn the_first_mapping_fixes_the_name_and_the_size() {
+        let region = region(100);
+        assert_eq!(region.pin(0, 0), -EINVAL);
+        let view = region.view(PAGE, 3).unwrap();
+        assert_eq!(view.name, b"/dev/ashmem/test (deleted)");
+        assert!(view.may_write);
+        assert_eq!(region.set_size(200), -EINVAL);
+        assert_eq!(region.set_name(b"other"), -EINVAL);
+        let again = region.view(PAGE, 1).unwrap();
+        assert!(Arc::ptr_eq(&view.memory, &again.memory));
+        assert_eq!(region.pin(0, 0), 0);
+        assert_eq!(region.pin(1, 0), -EINVAL);
+        assert_eq!(region.pin(0, 2 * PAGE as u32), -EINVAL);
+        assert_eq!(region.pin(2 * PAGE as u32, 0), -EINVAL);
+    }
+
+    #[test]
+    fn a_mapping_stays_within_the_region_and_its_protections() {
+        assert_eq!(Region::new().view(PAGE, 1).err(), Some(-EINVAL));
+        assert_eq!(self::region(u64::MAX).view(PAGE, 1).err(), Some(-EINVAL));
+        let region = region(PAGE + 1);
+        assert_eq!(region.view(3 * PAGE, 1).err(), Some(-EINVAL));
+        assert!(region.view(2 * PAGE, 3).is_ok());
+        assert_eq!(region.set_allowed(1), 0);
+        assert_eq!(region.view(PAGE, 3).err(), Some(-EPERM));
+        assert!(!region.view(PAGE, 1).unwrap().may_write);
+        assert_eq!(region.set_allowed(3), -EINVAL);
+        assert_eq!(
+            self::region(MAX_SIZE + 1).view(PAGE, 1).err(),
+            Some(-ENOMEM)
+        );
+    }
+
+    #[test]
+    fn the_device_is_named_after_the_boot() {
+        let id = "b71a314e-967c-40ae-a102-fc36edd3cce3";
+        let path = format!("/dev/ashmem{id}").into_bytes();
+        assert_eq!(device_path(id.as_bytes()), Some(path.clone()));
+        assert_eq!(device_path(format!("{id}\n").as_bytes()), Some(path));
+        for bad in ["", "b71a314e", "../../../../../../../../../../../../"] {
+            assert_eq!(device_path(bad.as_bytes()), None, "{bad}");
+        }
+    }
+}

@@ -1,0 +1,922 @@
+//! The `/data` volume of the session, shared with the services that prepare it.
+//!
+//! Each inode carries its Android identity. Every call is checked against it
+//! the way Linux does: permission bits first, then the session's SELinux
+//! policy. The paths other grants own keep their own rules and come first.
+use super::{
+    Content, Descriptor, Descriptors, FileResource, O_CLOEXEC, O_DIRECTORY, O_LARGEFILE,
+    O_NOFOLLOW, O_PATH,
+};
+use crate::{
+    platforms::private_files::{self, Entry, LockKind, RecordLock},
+    subsystems::{
+        android::inode::{Identity, deleted_name, is_deleted_name},
+        linux::{Pending, errno, inotify},
+    },
+};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    fs::{File, Metadata},
+    io,
+    os::unix::fs::MetadataExt,
+    sync::{Arc, Mutex},
+};
+
+const ROOT: &[u8] = b"/data/";
+// The reference binds the credential storage of the first user here.
+const USER_BIND: (&[u8], &[u8]) = (b"user/0", b"data");
+
+const UID: u32 = 1000;
+// What ZygoteInit gives system_server.
+const GROUPS: [u32; 26] = [
+    1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1018, 1021, 1023, 1024, 1032, 1065,
+    3001, 3002, 3003, 3005, 3006, 3007, 3009, 3010, 3011, 3012,
+];
+const UMASK: u32 = 0o077;
+
+// SELinux classes and permission numbers minus one, as the reference selinuxfs.
+const FILE: u16 = 6;
+const DIRECTORY: u16 = 8;
+const READ: u32 = 1 << 1;
+const WRITE: u32 = 1 << 2;
+const CREATE: u32 = 1 << 3;
+const GETATTR: u32 = 1 << 4;
+const SETATTR: u32 = 1 << 5;
+const LOCK: u32 = 1 << 6;
+const APPEND: u32 = 1 << 9;
+const UNLINK: u32 = 1 << 11;
+const RENAME: u32 = 1 << 13;
+const OPEN: u32 = 1 << 18;
+const ADD_NAME: u32 = 1 << 25;
+const REMOVE_NAME: u32 = 1 << 26;
+const REPARENT: u32 = 1 << 27;
+const SEARCH: u32 = 1 << 28;
+const RMDIR: u32 = 1 << 29;
+
+const SETGID: u32 = 0o2000;
+const STICKY: u32 = 0o1000;
+// A session file never grows past this, whatever the host has left.
+const MAX_FILE_SIZE: u64 = 1 << 30;
+
+const O_CREAT: u32 = 0x40;
+const O_EXCL: u32 = 0x80;
+const O_TRUNC: u32 = 0x200;
+const O_APPEND: u32 = 0x400;
+const O_NONBLOCK: u32 = 0x800;
+const O_SYNC: u32 = 0x10_1000;
+
+const EPERM: i64 = -1;
+const ENOENT: i64 = -2;
+const EIO: i64 = -5;
+const EBADF: i64 = -9;
+const EACCES: i64 = -13;
+const EEXIST: i64 = -17;
+const ENOTDIR: i64 = -20;
+const EISDIR: i64 = -21;
+const EINVAL: i64 = -22;
+const EFBIG: i64 = -27;
+const ELOOP: i64 = -40;
+
+/// A result or the negative errno the guest sees.
+type Outcome<T> = Result<T, i64>;
+/// The access vector of the caller over a label and class.
+type Policy = Box<dyn Fn(&str, u16) -> io::Result<u32> + Send>;
+
+/// What an open file of the volume remembers: the names of a directory, read
+/// once so that removing them does not move the ones still to be listed.
+pub(super) type Listing = Arc<Mutex<Option<Vec<(Vec<u8>, bool)>>>>;
+
+pub(super) struct Volume {
+    root: File,
+    filesystem: [u8; 120],
+    policy: Policy,
+    vectors: RefCell<BTreeMap<(String, u16), u32>>,
+}
+
+struct Directory {
+    file: File,
+    identity: Identity,
+}
+
+struct Found {
+    entry: Entry,
+    identity: Identity,
+}
+
+impl Found {
+    fn is_directory(&self) -> bool {
+        self.entry.metadata.is_dir()
+    }
+
+    fn class(&self) -> u16 {
+        if self.is_directory() { DIRECTORY } else { FILE }
+    }
+}
+
+/// What stat reports of an inode of the volume.
+pub(in crate::subsystems::linux) struct Status {
+    pub(in crate::subsystems::linux) metadata: Metadata,
+    pub(in crate::subsystems::linux) owner: (u32, u32),
+    /// With the type bits.
+    pub(in crate::subsystems::linux) mode: u32,
+}
+
+fn status(metadata: Metadata, identity: &Identity) -> Status {
+    let kind = if metadata.is_dir() { 0o40000 } else { 0o100000 };
+    Status {
+        owner: (identity.uid, identity.gid),
+        mode: kind | identity.mode,
+        metadata,
+    }
+}
+
+fn host(error: io::Error) -> i64 {
+    // Another spelling of a name is a name Android does not have.
+    if error.kind() == io::ErrorKind::AlreadyExists && error.raw_os_error().is_none() {
+        return ENOENT;
+    }
+    -errno::of(&error)
+}
+
+/// Linux answers with the outcome either way.
+fn settle(outcome: Outcome<i64>) -> i64 {
+    outcome.unwrap_or_else(|errno| errno)
+}
+
+impl Volume {
+    fn require(&self, label: &str, class: u16, access: u32) -> Outcome<()> {
+        let key = (label.to_owned(), class);
+        let known = self.vectors.borrow().get(&key).copied();
+        let vector = match known {
+            Some(vector) => vector,
+            None => {
+                let vector = (self.policy)(label, class).map_err(|_| EIO)?;
+                self.vectors.borrow_mut().insert(key, vector);
+                vector
+            }
+        };
+        if vector & access == access {
+            return Ok(());
+        }
+        if crate::linux::trace_enabled() {
+            eprintln!("linux: policy denies {access:#x} of class {class} on {label}");
+        }
+        Err(EACCES)
+    }
+
+    /// `wanted` in the rwx bits of the caller's class of the owner.
+    fn permit(&self, identity: &Identity, wanted: u32) -> Outcome<()> {
+        let shift = if identity.uid == UID {
+            6
+        } else if identity.gid == UID || GROUPS.contains(&identity.gid) {
+            3
+        } else {
+            0
+        };
+        if identity.mode >> shift & wanted == wanted {
+            Ok(())
+        } else {
+            Err(EACCES)
+        }
+    }
+
+    fn enter(&self, file: File) -> Outcome<Directory> {
+        let identity = Identity::of(&file).map_err(host)?;
+        self.permit(&identity, 1)?;
+        self.require(&identity.label, DIRECTORY, SEARCH)?;
+        Ok(Directory { file, identity })
+    }
+
+    /// The directory that holds the last component of a path, and that name.
+    fn parent<'a>(&self, path: &'a [u8]) -> Outcome<(Directory, &'a [u8])> {
+        let mut rest = path.strip_prefix(ROOT).ok_or(ENOENT)?;
+        while let Some(shorter) = rest.strip_suffix(b"/") {
+            rest = shorter;
+        }
+        let mut directory = self.enter(self.root.try_clone().map_err(host)?)?;
+        let (bind, target) = USER_BIND;
+        if let Some(inner) = rest.strip_prefix(bind) {
+            match inner {
+                b"" => rest = target,
+                [b'/', inner @ ..] => {
+                    directory = self.descend(&directory, target)?;
+                    rest = inner;
+                }
+                _ => {}
+            }
+        }
+        let (parents, name) = match rest.iter().rposition(|byte| *byte == b'/') {
+            Some(at) => (&rest[..at], &rest[at + 1..]),
+            None => (&b""[..], rest),
+        };
+        for part in parents.split(|byte| *byte == b'/') {
+            match part {
+                b"" | b"." => {}
+                part => directory = self.descend(&directory, part)?,
+            }
+        }
+        if name.len() > 255 {
+            return Err(-36);
+        }
+        Ok((directory, name))
+    }
+
+    fn descend(&self, parent: &Directory, name: &[u8]) -> Outcome<Directory> {
+        let next = private_files::open_directory(&parent.file, name).map_err(host)?;
+        self.enter(next)
+    }
+
+    fn find(&self, parent: &Directory, name: &[u8]) -> Outcome<Found> {
+        let entry = private_files::entry(&parent.file, name).map_err(host)?;
+        if entry.metadata.is_symlink() {
+            return Err(ELOOP);
+        }
+        let identity = Identity::of_entry(&entry).map_err(host)?;
+        Ok(Found { entry, identity })
+    }
+
+    /// May the caller put an inode under a name here, or take one away?
+    fn change(&self, parent: &Directory, access: u32) -> Outcome<()> {
+        self.permit(&parent.identity, 3)?;
+        self.require(&parent.identity.label, DIRECTORY, WRITE | access)
+    }
+
+    /// Only the owner takes a name away from a sticky directory.
+    fn release(&self, parent: &Directory, found: &Found) -> Outcome<()> {
+        self.change(parent, REMOVE_NAME)?;
+        if parent.identity.mode & STICKY != 0
+            && ![parent.identity.uid, found.identity.uid].contains(&UID)
+        {
+            return Err(EPERM);
+        }
+        Ok(())
+    }
+
+    /// The identity of a new inode. SELinux keeps the type of the directory
+    /// and takes the level of the process, which is s0.
+    fn newborn(&self, parent: &Directory, mode: u32, directory: bool) -> Identity {
+        let inherited = parent.identity.mode & SETGID;
+        Identity {
+            uid: UID,
+            gid: if inherited != 0 {
+                parent.identity.gid
+            } else {
+                UID
+            },
+            mode: (mode & !UMASK & 0o1777) | if directory { inherited } else { 0 },
+            label: parent
+                .identity
+                .label
+                .splitn(5, ':')
+                .take(4)
+                .collect::<Vec<_>>()
+                .join(":"),
+        }
+    }
+
+    /// An inode only appears under its name once it has an identity.
+    fn publish(
+        &self,
+        parent: &Directory,
+        name: &[u8],
+        identity: &Identity,
+        make: impl FnOnce(&[u8]) -> io::Result<File>,
+        remove: impl FnOnce(&[u8]) -> io::Result<()>,
+    ) -> Outcome<File> {
+        let staging = deleted_name().map_err(host)?;
+        let staging = staging.as_bytes();
+        let publish = || {
+            let file = make(staging)?;
+            identity.record(&file)?;
+            private_files::rename(&parent.file, staging, &parent.file, name, false)?;
+            Ok(file)
+        };
+        publish().map_err(|error: io::Error| {
+            let _ = remove(staging);
+            -errno::of(&error)
+        })
+    }
+
+    fn make_directory(&self, path: &[u8], mode: u32) -> Outcome<i64> {
+        let (parent, name) = self.parent(path)?;
+        match self.find(&parent, name) {
+            Ok(_) => return Err(EEXIST),
+            Err(ENOENT) => {}
+            Err(errno) => return Err(errno),
+        }
+        self.change(&parent, ADD_NAME)?;
+        let identity = self.newborn(&parent, mode, true);
+        self.require(&identity.label, DIRECTORY, CREATE)?;
+        self.publish(
+            &parent,
+            name,
+            &identity,
+            |name| {
+                private_files::make_directory(&parent.file, name)?;
+                private_files::open_directory(&parent.file, name)
+            },
+            |name| private_files::remove_directory(&parent.file, name),
+        )?;
+        Ok(0)
+    }
+
+    fn create_file(&self, parent: &Directory, name: &[u8], flags: u32, mode: u32) -> Outcome<File> {
+        self.change(parent, ADD_NAME)?;
+        let identity = self.newborn(parent, mode, false);
+        self.require(&identity.label, FILE, CREATE | file_access(flags))?;
+        let made = self.publish(
+            parent,
+            name,
+            &identity,
+            |name| private_files::open(&parent.file, name, true, true, true),
+            |name| private_files::remove(&parent.file, name),
+        )?;
+        if flags & O_APPEND != 0 || flags & 3 != 2 {
+            return open_host(parent, name, flags);
+        }
+        Ok(made)
+    }
+
+    /// The host file of an open the caller may make.
+    fn open_found(&self, parent: &Directory, name: &[u8], flags: u32) -> Outcome<File> {
+        let found = self.find(parent, name)?;
+        if found.is_directory() {
+            if flags & 3 != 0 || flags & (O_CREAT | O_TRUNC) != 0 {
+                return Err(EISDIR);
+            }
+            if flags & O_PATH == 0 {
+                self.permit(&found.identity, 4)?;
+                self.require(&found.identity.label, DIRECTORY, READ | OPEN)?;
+            }
+            return private_files::open_directory(&parent.file, name).map_err(host);
+        }
+        if flags & O_DIRECTORY != 0 {
+            return Err(ENOTDIR);
+        }
+        if flags & O_PATH != 0 {
+            return private_files::open(&parent.file, name, true, false, false).map_err(host);
+        }
+        self.permit(
+            &found.identity,
+            [4, 2, 6][(flags & 3) as usize] | if flags & O_TRUNC != 0 { 2 } else { 0 },
+        )?;
+        let truncation = if flags & O_TRUNC != 0 {
+            WRITE | SETATTR
+        } else {
+            0
+        };
+        self.require(
+            &found.identity.label,
+            FILE,
+            OPEN | truncation | file_access(flags),
+        )?;
+        let file = open_host(parent, name, flags)?;
+        if flags & O_TRUNC != 0 {
+            file.set_len(0).map_err(host)?;
+        }
+        Ok(file)
+    }
+
+    fn open(&self, path: &[u8], flags: u32, mode: u32) -> Outcome<File> {
+        let (parent, name) = self.parent(path)?;
+        match self.find(&parent, name) {
+            Err(ENOENT) if flags & O_CREAT != 0 && path.ends_with(b"/") => Err(EISDIR),
+            Err(ENOENT) if flags & O_CREAT != 0 => self.create_file(&parent, name, flags, mode),
+            Ok(_) if flags & (O_CREAT | O_EXCL) == O_CREAT | O_EXCL => Err(EEXIST),
+            Ok(_) => self.open_found(&parent, name, flags),
+            Err(errno) => Err(errno),
+        }
+    }
+
+    fn status(&self, path: &[u8]) -> Outcome<Status> {
+        let (parent, name) = self.parent(path)?;
+        let found = self.find(&parent, name)?;
+        self.require(&found.identity.label, found.class(), GETATTR)?;
+        Ok(status(found.entry.metadata, &found.identity))
+    }
+
+    fn access(&self, path: &[u8], wanted: u32) -> Outcome<i64> {
+        let (parent, name) = self.parent(path)?;
+        let found = self.find(&parent, name)?;
+        self.permit(&found.identity, wanted)?;
+        let mut access = 0;
+        if wanted & 4 != 0 {
+            access |= READ;
+        }
+        if wanted & 2 != 0 {
+            access |= WRITE;
+        }
+        if wanted & 1 != 0 {
+            access |= if found.is_directory() {
+                SEARCH
+            } else {
+                1 << 14
+            };
+        }
+        self.require(&found.identity.label, found.class(), access)?;
+        Ok(0)
+    }
+
+    fn set_mode(&self, path: &[u8], mode: u32) -> Outcome<i64> {
+        let (parent, name) = self.parent(path)?;
+        let mut found = self.find(&parent, name)?;
+        self.may_set_mode(&found.identity, found.class())?;
+        found.identity.mode = mode & 0o7777;
+        found.identity.record_entry(&found.entry).map_err(host)?;
+        Ok(0)
+    }
+
+    fn may_set_mode(&self, identity: &Identity, class: u16) -> Outcome<()> {
+        if identity.uid != UID {
+            return Err(EPERM);
+        }
+        self.require(&identity.label, class, SETATTR)
+    }
+
+    fn remove(&self, path: &[u8], directory: bool) -> Outcome<i64> {
+        let (parent, name) = self.parent(path)?;
+        let found = self.find(&parent, name)?;
+        self.release(&parent, &found)?;
+        match (found.is_directory(), directory) {
+            (true, true) => {
+                self.require(&found.identity.label, DIRECTORY, RMDIR)?;
+                private_files::remove_directory(&parent.file, name).map_err(host)?;
+            }
+            (false, false) => {
+                self.require(&found.identity.label, FILE, UNLINK)?;
+                private_files::remove(&parent.file, name).map_err(host)?;
+            }
+            (true, false) => return Err(EISDIR),
+            (false, true) => return Err(ENOTDIR),
+        }
+        Ok(0)
+    }
+
+    /// Move a name. The answer is the inode that moved.
+    fn rename(&self, old: &[u8], new: &[u8], replace: bool) -> Outcome<(u64, u64)> {
+        let (from, old_name) = self.parent(old)?;
+        let (to, new_name) = self.parent(new)?;
+        let found = self.find(&from, old_name)?;
+        let moved = (found.entry.metadata.dev(), found.entry.metadata.ino());
+        self.release(&from, &found)?;
+        let same_parent = inode(&from.file)? == inode(&to.file)?;
+        let reparent = if found.is_directory() && !same_parent {
+            REPARENT
+        } else {
+            0
+        };
+        self.require(&found.identity.label, found.class(), RENAME | reparent)?;
+        match self.find(&to, new_name) {
+            Err(ENOENT) => self.change(&to, ADD_NAME)?,
+            Err(errno) => return Err(errno),
+            Ok(_) if !replace => return Err(EEXIST),
+            Ok(target) => {
+                self.release(&to, &target)?;
+                match (found.is_directory(), target.is_directory()) {
+                    (true, false) => return Err(ENOTDIR),
+                    (false, true) => return Err(EISDIR),
+                    (true, true) => self.require(&target.identity.label, DIRECTORY, RMDIR)?,
+                    (false, false) => self.require(&target.identity.label, FILE, UNLINK)?,
+                }
+            }
+        }
+        private_files::rename(&from.file, old_name, &to.file, new_name, replace).map_err(host)?;
+        Ok(moved)
+    }
+}
+
+/// The mount point itself.
+fn is_root(path: &[u8]) -> bool {
+    path == ROOT || path == ROOT.strip_suffix(b"/").unwrap_or(ROOT)
+}
+
+fn inode(file: &File) -> Outcome<(u64, u64)> {
+    let metadata = file.metadata().map_err(host)?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+fn file_access(flags: u32) -> u32 {
+    let write = if flags & O_APPEND != 0 { APPEND } else { WRITE };
+    match flags & 3 {
+        0 => READ,
+        1 => write,
+        _ => READ | write,
+    }
+}
+
+fn open_host(parent: &Directory, name: &[u8], flags: u32) -> Outcome<File> {
+    let (read, write) = (flags & 3 != 1, flags & 3 != 0);
+    if write && flags & O_APPEND != 0 {
+        return private_files::open_for_append(&parent.file, name, read).map_err(host);
+    }
+    private_files::open(&parent.file, name, read, write, false).map_err(host)
+}
+
+impl FileResource {
+    pub(in crate::subsystems::linux) fn in_volume(&self) -> bool {
+        self.volume.is_some()
+    }
+
+    /// What fstat reports, as any process of the session left it.
+    pub(in crate::subsystems::linux) fn volume_status(&self) -> Result<Status, i64> {
+        let identity = Identity::of(&self.file).map_err(host)?;
+        Ok(status(self.file.metadata().map_err(host)?, &identity))
+    }
+}
+
+impl Descriptors {
+    /// Let the admitted system_server use the session's `/data`.
+    pub(in crate::subsystems::linux) fn grant_volume(&mut self, root: File) -> io::Result<()> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let domain = self
+            .binder_domain()
+            .filter(|domain| domain.is_system_server() && domain.uid() == UID)
+            .ok_or_else(denied)?;
+        let mut filesystem = self
+            .filesystem_by_path(b"/data/system")
+            .map_err(|_| io::ErrorKind::InvalidData)?
+            .ok_or(io::ErrorKind::NotFound)?;
+        filesystem[80] &= !1; // The same volume, no longer read-only.
+        let policy: Policy = Box::new(move |label, class| {
+            let tid = crate::subsystems::linux::threads::tid()
+                .map_err(|_| io::ErrorKind::PermissionDenied)?;
+            domain.access_vector(tid, label, class)
+        });
+        self.attach_volume(root, filesystem, policy)
+    }
+
+    fn attach_volume(
+        &mut self,
+        root: File,
+        filesystem: [u8; 120],
+        policy: Policy,
+    ) -> io::Result<()> {
+        let metadata = root.metadata()?;
+        if self.volume.is_some() || !metadata.is_dir() || metadata.mode() & 0o7777 != 0o700 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Identity::of(&root)?;
+        self.volume = Some(Volume {
+            root,
+            filesystem,
+            policy,
+            vectors: RefCell::default(),
+        });
+        Ok(())
+    }
+
+    /// The volume, for a path that no other grant owns.
+    fn volume_at(&self, path: &[u8]) -> Result<Option<&Volume>, Pending> {
+        if !path.starts_with(ROOT) || path.contains(&0) {
+            return Ok(None);
+        }
+        let Some(volume) = &self.volume else {
+            return Ok(None);
+        };
+        if self.has_path(path) || self.private_child(path).is_some() {
+            return Ok(None);
+        }
+        if path.split(|byte| *byte == b'/').any(|part| part == b"..") {
+            return Err(Pending("caminho com .. no volume de dados"));
+        }
+        Ok(Some(volume))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_open(
+        &mut self,
+        path: &[u8],
+        flags: u32,
+        mode: u32,
+    ) -> Result<Option<i64>, Pending> {
+        const KNOWN: u32 = 3
+            | O_CREAT
+            | O_EXCL
+            | O_TRUNC
+            | O_APPEND
+            | O_NONBLOCK
+            | O_SYNC
+            | O_CLOEXEC
+            | O_LARGEFILE
+            | O_NOFOLLOW
+            | O_DIRECTORY
+            | O_PATH;
+        let Some(volume) = self.volume_at(path)? else {
+            return Ok(None);
+        };
+        if flags & !KNOWN != 0 {
+            return Err(Pending("openat: flags fora do volume de dados"));
+        }
+        let flags = if flags & O_PATH != 0 {
+            flags & (O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        } else {
+            flags
+        };
+        if flags & 3 == 3 || flags & (O_CREAT | O_DIRECTORY) == O_CREAT | O_DIRECTORY {
+            return Ok(Some(EINVAL));
+        }
+        let Some(fd) = self.next_fd() else {
+            return Ok(Some(-24));
+        };
+        let open = || -> Outcome<FileResource> {
+            let file = volume.open(path, flags, mode)?;
+            let metadata = file.metadata().map_err(host)?;
+            let identity = Identity::of(&file).map_err(host)?;
+            let status = status(metadata, &identity);
+            Ok(FileResource {
+                observed_inode: Some((status.metadata.dev(), status.metadata.ino())),
+                owner: Some(status.owner),
+                private_mode: Some(status.mode),
+                file: Arc::new(file),
+                system_mode: None,
+                sealed: None,
+                transferable: false,
+                volume: Some(Listing::default()),
+            })
+        };
+        let resource = match open() {
+            Ok(resource) => resource,
+            Err(errno) => return Ok(Some(errno)),
+        };
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: Content::File(resource),
+                name: path.to_vec(),
+                offset: 0,
+                cloexec: flags & O_CLOEXEC != 0,
+                status_flags: O_LARGEFILE
+                    | flags & !(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC | O_LARGEFILE),
+            },
+        );
+        Ok(Some(i64::from(fd)))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_status(
+        &self,
+        path: &[u8],
+    ) -> Result<Option<Result<Status, i64>>, Pending> {
+        Ok(self.volume_at(path)?.map(|volume| volume.status(path)))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_access(
+        &self,
+        path: &[u8],
+        wanted: u32,
+    ) -> Result<Option<i64>, Pending> {
+        Ok(self
+            .volume_at(path)?
+            .map(|volume| settle(volume.access(path, wanted))))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_filesystem(
+        &self,
+        path: &[u8],
+    ) -> Result<Option<Result<[u8; 120], i64>>, Pending> {
+        // The mount point, which other grants may list, is on the volume too.
+        if is_root(path)
+            && let Some(volume) = &self.volume
+        {
+            return Ok(Some(Ok(volume.filesystem)));
+        }
+        Ok(self
+            .volume_at(path)?
+            .map(|volume| volume.status(path).map(|_| volume.filesystem)))
+    }
+
+    /// statfs of an open file of the volume.
+    pub(super) fn filesystem_of(&self, resource: &FileResource) -> Option<[u8; 120]> {
+        let volume = self.volume.as_ref()?;
+        resource.in_volume().then_some(volume.filesystem)
+    }
+
+    pub(in crate::subsystems::linux) fn volume_make_directory(
+        &self,
+        path: &[u8],
+        mode: u32,
+    ) -> Result<Option<i64>, Pending> {
+        Ok(self
+            .volume_at(path)?
+            .map(|volume| settle(volume.make_directory(path, mode))))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_set_mode(
+        &self,
+        path: &[u8],
+        mode: u32,
+    ) -> Result<Option<i64>, Pending> {
+        Ok(self
+            .volume_at(path)?
+            .map(|volume| settle(volume.set_mode(path, mode))))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_remove(
+        &self,
+        path: &[u8],
+        directory: bool,
+    ) -> Result<Option<i64>, Pending> {
+        Ok(self
+            .volume_at(path)?
+            .map(|volume| settle(volume.remove(path, directory))))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_rename(
+        &mut self,
+        old: &[u8],
+        new: &[u8],
+        replace: bool,
+    ) -> Result<Option<i64>, Pending> {
+        let moved = match (self.volume_at(old)?, self.volume_at(new)?) {
+            (None, None) => return Ok(None),
+            (Some(volume), Some(_)) => match volume.rename(old, new, replace) {
+                Ok(moved) => moved,
+                Err(errno) => return Ok(Some(errno)),
+            },
+            // What another grant owns never leaves it.
+            _ => return Ok(Some(-18)), // EXDEV
+        };
+        for descriptor in self.opened.values_mut() {
+            if descriptor.name == old
+                && matches!(&descriptor.content, Content::File(f)
+                    if f.in_volume() && f.observed_inode == Some(moved))
+            {
+                descriptor.name = new.to_vec();
+            }
+        }
+        Ok(Some(0))
+    }
+
+    fn volume_file(&self, fd: i32, writable: bool) -> Option<Outcome<&FileResource>> {
+        let descriptor = self.opened.get(&fd)?;
+        let Content::File(resource) = &descriptor.content else {
+            return None;
+        };
+        if !resource.in_volume() {
+            return None;
+        }
+        let flags = descriptor.status_flags;
+        Some(if flags & O_PATH != 0 || (writable && flags & 3 == 0) {
+            Err(EBADF)
+        } else {
+            Ok(resource)
+        })
+    }
+
+    /// fchmod of an open file of the volume.
+    pub(in crate::subsystems::linux) fn volume_set_open_mode(
+        &self,
+        fd: i32,
+        mode: u32,
+    ) -> Option<i64> {
+        let resource = match self.volume_file(fd, false)? {
+            Ok(resource) => resource,
+            Err(errno) => return Some(errno),
+        };
+        let change = || {
+            let mut identity = Identity::of(&resource.file).map_err(host)?;
+            let class = if resource.private_regular() {
+                FILE
+            } else {
+                DIRECTORY
+            };
+            self.volume
+                .as_ref()
+                .ok_or(EIO)?
+                .may_set_mode(&identity, class)?;
+            identity.mode = mode & 0o7777;
+            identity.record(&resource.file).map_err(host)?;
+            Ok(0)
+        };
+        Some(settle(change()))
+    }
+
+    pub(super) fn volume_sync(&self, fd: i32) -> Option<i64> {
+        Some(settle(self.volume_file(fd, false)?.and_then(|resource| {
+            private_files::flush(&resource.file).map_err(host)?;
+            Ok(0)
+        })))
+    }
+
+    /// Write at the cursor, or at an offset that leaves it alone.
+    pub(in crate::subsystems::linux) fn volume_write(
+        &self,
+        fd: i32,
+        bytes: &[u8],
+        offset: Option<u64>,
+    ) -> Option<i64> {
+        use std::{
+            io::{Seek, Write},
+            os::unix::fs::FileExt,
+        };
+        let resource = match self.volume_file(fd, true)? {
+            Ok(resource) => resource,
+            Err(errno) => return Some(errno),
+        };
+        let write = || {
+            let mut file = &*resource.file;
+            let at = match offset {
+                Some(offset) => offset,
+                None => file.stream_position().map_err(host)?,
+            };
+            if at.saturating_add(bytes.len() as u64) > MAX_FILE_SIZE {
+                return Err(EFBIG);
+            }
+            let written = match offset {
+                Some(offset) => file.write_at(bytes, offset),
+                None => file.write(bytes),
+            };
+            written.map(|count| count as i64).map_err(host)
+        };
+        let outcome = settle(write());
+        if outcome > 0 {
+            self.notify_file(&self.opened[&fd], inotify::MODIFY);
+        }
+        Some(outcome)
+    }
+
+    pub(in crate::subsystems::linux) fn volume_truncate(
+        &self,
+        fd: i32,
+        length: i64,
+    ) -> Option<i64> {
+        let resource = match self.volume_file(fd, true)? {
+            Ok(resource) if resource.private_regular() => resource,
+            Ok(_) => return Some(EINVAL),
+            // A descriptor open only for reading.
+            Err(_) if self.resource(fd).is_some() => return Some(EINVAL),
+            Err(errno) => return Some(errno),
+        };
+        let truncate = || {
+            let length = u64::try_from(length).map_err(|_| EINVAL)?;
+            if length > MAX_FILE_SIZE {
+                return Err(EFBIG);
+            }
+            resource.file.set_len(length).map_err(host)?;
+            Ok(0)
+        };
+        let outcome = settle(truncate());
+        if outcome == 0 {
+            self.notify_file(&self.opened[&fd], inotify::MODIFY);
+        }
+        Some(outcome)
+    }
+
+    /// F_SETLK, or F_GETLK when the caller only asks.
+    pub(in crate::subsystems::linux) fn volume_lock(
+        &self,
+        fd: i32,
+        lock: RecordLock,
+        ask: bool,
+    ) -> Option<Result<RecordLock, i64>> {
+        let resource = match self.volume_file(fd, false)? {
+            Ok(resource) => resource,
+            Err(errno) => return Some(Err(errno)),
+        };
+        let access = self.opened[&fd].status_flags & 3;
+        let refused = match lock.kind {
+            LockKind::Shared => access == 1,
+            LockKind::Exclusive => access == 0,
+            LockKind::None => false,
+        };
+        let apply = || {
+            if refused && !ask {
+                return Err(EBADF);
+            }
+            let identity = Identity::of(&resource.file).map_err(host)?;
+            let volume = self.volume.as_ref().ok_or(EIO)?;
+            volume.require(&identity.label, FILE, LOCK)?;
+            if ask {
+                return lock.conflict(&resource.file).map_err(host);
+            }
+            lock.set(&resource.file).map_err(host)?;
+            Ok(lock)
+        };
+        Some(apply())
+    }
+
+    /// Start the listing of a directory of the volume again.
+    pub(super) fn volume_rewind(&mut self, fd: i32) -> Option<i64> {
+        let descriptor = self.opened.get_mut(&fd)?;
+        let Content::File(resource) = &descriptor.content else {
+            return None;
+        };
+        let listing = resource
+            .volume
+            .as_ref()
+            .filter(|_| !resource.private_regular())?;
+        *listing.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        descriptor.offset = 0;
+        Some(0)
+    }
+}
+
+/// The names of an open directory, as they were when the listing started.
+pub(super) fn listed(file: &File, listing: &Listing) -> Result<Vec<(Vec<u8>, bool)>, i64> {
+    let mut listing = listing.lock().unwrap_or_else(|e| e.into_inner());
+    if listing.is_none() {
+        let mut names = private_files::entries(file).map_err(host)?;
+        names.retain(|(name, _)| !is_deleted_name(name));
+        *listing = Some(names);
+    }
+    Ok(listing.clone().unwrap_or_default())
+}

@@ -212,6 +212,7 @@ impl Descriptors {
                 system_mode: None,
                 private_mode: Some(0o40700),
                 transferable: false,
+                volume: None,
                 sealed: None,
                 observed_inode: Some((meta.dev(), meta.ino())),
             },
@@ -268,26 +269,31 @@ impl Descriptors {
         let Some(original) = self.opened.get(&fd) else {
             return Ok(-9);
         };
-        let Content::File(resource) = &original.content else {
-            return Err(crate::linux::Pending("dup fora de arquivo privado"));
+        let content = match &original.content {
+            Content::SharedMemory(region) => Content::SharedMemory(region.clone()),
+            Content::File(resource)
+                if resource.in_volume()
+                    || resource.private_regular() && self.record_path(&original.name) =>
+            {
+                Content::File(resource.clone())
+            }
+            Content::File(_) => return Err(crate::linux::Pending("dup fora do cadastro privado")),
+            _ => return Err(crate::linux::Pending("dup fora de arquivo privado")),
         };
-        if !resource.private_regular() || !self.record_path(&original.name) {
-            return Err(crate::linux::Pending("dup fora do cadastro privado"));
-        }
-        if minimum < 0 {
+        if !(0..super::OPEN_FILES).contains(&minimum) {
             return Ok(-22);
         }
         let mut next = minimum.max(3);
         while self.opened.contains_key(&next) {
-            let Some(n) = next.checked_add(1) else {
-                return Ok(-24);
-            };
-            next = n;
+            next += 1;
+        }
+        if next >= super::OPEN_FILES {
+            return Ok(-super::EMFILE);
         }
         let copy = super::Descriptor {
-            content: Content::File(resource.clone()),
+            content,
             name: original.name.clone(),
-            offset: 0,
+            offset: original.offset,
             cloexec,
             status_flags: original.status_flags,
         };
@@ -310,8 +316,11 @@ impl Descriptors {
             (Some((from, _)), Some((to, _))) => from == to,
             _ => false,
         };
+        let volume = [src, dst]
+            .iter()
+            .all(|entry| matches!(&entry.content, Content::File(file) if file.in_volume()));
         // A copy never crosses the boundary between two grants.
-        if !(records || siblings) || (src.status_flags | dst.status_flags) & O_PATH != 0 {
+        if !(records || siblings || volume) || (src.status_flags | dst.status_flags) & O_PATH != 0 {
             return Err(crate::linux::Pending(
                 "sendfile fora de arquivos privados concedidos",
             ));
@@ -507,6 +516,7 @@ mod tests {
             owner: Some((1000, 1000)),
             sealed: None,
             transferable: false,
+            volume: None,
             observed_inode: Some((meta.dev(), meta.ino())),
         };
         let reader = super::super::Descriptor {

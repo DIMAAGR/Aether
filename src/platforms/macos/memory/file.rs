@@ -58,6 +58,31 @@ pub(crate) unsafe fn map(
     Ok(out as usize)
 }
 
+/// Zeroed memory that several mappings can share. It has no name left.
+pub(crate) fn shared_memory(length: u64) -> io::Result<File> {
+    let length = libc::off_t::try_from(length).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let mut nonce = [0; 8];
+    crate::platforms::process::entropy(&mut nonce)?;
+    let name = format!("/aether.{:016x}\0", u64::from_ne_bytes(nonce));
+    let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL;
+    // SAFETY: the name is NUL-terminated. Darwin sets close-on-exec itself.
+    let fd = unsafe { libc::shm_open(name.as_ptr().cast(), flags, 0o600) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a successful shm_open has transferred ownership of this descriptor.
+    let file = unsafe { File::from_raw_fd(fd) };
+    // SAFETY: the same buffer contains the name given to shm_open.
+    if unsafe { libc::shm_unlink(name.as_ptr().cast()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the newly created descriptor remains owned by file.
+    if unsafe { libc::ftruncate(fd, length) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(file)
+}
+
 /// A private empty object for views whose unpopulated pages must fault with SIGBUS.
 pub(crate) fn empty_backing() -> io::Result<File> {
     let mut path = *b"/tmp/aether-vm.XXXXXXXX\0";

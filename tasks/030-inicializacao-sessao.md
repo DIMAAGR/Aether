@@ -550,9 +550,19 @@ Com o [HAL de bateria em Rust](124-hal-bateria-rust.md#resultado), o SystemServe
 - o JNI original do `LightsService`, que apaga o LED de carga. Sem HAL de luzes, o código original desiste na primeira chamada;
 - os diretórios `/data/rollback`, `/data/rollback-history`, `/data/rollback-observer` e `/data/misc/critical-events`, que o `init` do Android cria. Dono, modo e rótulo vêm da referência. São vazios a cada sessão.
 
-O boot agora para em `InstallSystemProviders`: o ActivityManager procura o `SettingsProvider`, um app do sistema que o perfil da sessão não inclui. O erro é `Failed to find provider info for settings`. O `idmap2d` e o JNI do `SensorService` continuam ausentes, sem interromper o boot.
+No controle com o perfil de 12 pacotes, o boot para em `InstallSystemProviders`: o ActivityManager procura o `SettingsProvider`, um app do sistema que o perfil da sessão não inclui. O erro é `Failed to find provider info for settings`. O `idmap2d` e o JNI do `SensorService` continuam ausentes, sem interromper o boot.
 
 [Evidências](evidencias/124-hal-bateria-rust.tsv)
+
+### SettingsProvider, Shell e DeviceConfig
+
+O perfil AOSP com SettingsProvider e Shell, compilados do Android 15 r1 e assinados pela autoridade já existente, passa de 12 para 14 pacotes. O PackageManager resolve os mesmos papéis obrigatórios e o `installd` prepara nove conjuntos de dados com os donos, modos e rótulos esperados. O SettingsProvider inicializa o usuário 0 com o SQLite original. A adaptação usa arquivos da sessão, JNI upstream de MemoryIntArray e uma região ashmem hospedada sobre memória compartilhada do macOS. A mesma fixture ELF rodou nos dois ambientes e confirmou os mapeamentos compartilhados, a vida da região após fechar o descritor e as recusas de redimensionamento e de escrita. A troca de regiões ashmem entre processos e a persistência de configurações do provedor entre sessões seguem em validação.
+
+O controle sem o JAR de serviço chega a `DeviceConfigInit$Lifecycle` e observa a ausência da classe. O AVD API 35 ARM64 de 16 KiB tem `service-configinfrastructure.jar` no `SYSTEMSERVERCLASSPATH`, depois de `service-art.jar` e antes de `service-permission.jar`. O perfil do Aether verifica o SHA-256 `00c4f39b753c60b2b1ed7804cb4cc9461742d3e03962deb693df567235060cfd` e publica o arquivo somente para leitura no caminho original. Com esse JAR, o SystemServer inicia a classe original, conclui `InstallSystemProviders` e chega a `HintManagerService$NativeWrapper.nativeInit()`. O teste encerra o worker depois de observar essa falha e verifica a revogação de Binder.
+
+Na revogação, o Service Manager pode devolver um handle até processar a morte do processo que o publicou. O observador libera o buffer e consulta novamente quando a chamada ao handle retorna `NotConnected`. A prova continua a exigir a resposta de ausência do Service Manager. A consulta durante a vida dos serviços e a recusa aos papéis sem autorização continuam obrigatórias.
+
+O próximo bloqueador é o JNI do HintManager. No r1, ele chama o `PowerHalController` durante a construção e consulta a frequência para sessões ADPF. O AVD publica `android.hardware.power.IPower/default` e anuncia suporte com período de 1.000.000 ns. O código nativo do Aether ainda precisa de uma fronteira verificada para esse contrato. Ainda faltam a prontidão completa do SystemServer e a Activity headless. [Reprodução](../tests/differential/README.md#settingsprovider-e-deviceconfig) · [Evidências](evidencias/030-binder-system-server.tsv) · [JNI do HintManager r1](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/jni/com_android_server_hint_HintManagerService.cpp)
 
 ### Divergência conhecida do R8
 

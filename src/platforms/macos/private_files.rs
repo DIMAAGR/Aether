@@ -20,22 +20,29 @@ pub(crate) fn open(
     write: bool,
     create_new: bool,
 ) -> io::Result<File> {
-    let name = component(name)?;
     let access = match (read, write) {
         (true, true) => libc::O_RDWR,
         (false, true) => libc::O_WRONLY,
         (true, false) => libc::O_RDONLY,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    let flags = libc::O_CLOEXEC
-        | libc::O_NOFOLLOW
-        | libc::O_NONBLOCK
-        | access
-        | if create_new {
-            libc::O_CREAT | libc::O_EXCL
-        } else {
-            0
-        };
+    let creation = if create_new {
+        libc::O_CREAT | libc::O_EXCL
+    } else {
+        0
+    };
+    open_with(dir, name, access | creation)
+}
+
+/// The same, writing only at the end of the file.
+pub(crate) fn open_for_append(dir: &File, name: &[u8], read: bool) -> io::Result<File> {
+    let access = if read { libc::O_RDWR } else { libc::O_WRONLY };
+    open_with(dir, name, access | libc::O_APPEND)
+}
+
+fn open_with(dir: &File, name: &[u8], flags: libc::c_int) -> io::Result<File> {
+    let name = component(name)?;
+    let flags = flags | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK;
     // SAFETY: the directory and NUL-terminated component live through openat.
     // The variadic mode is promoted to int. Existing entries are never truncated here.
     let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags, 0o600 as libc::c_int) };
@@ -86,16 +93,109 @@ pub(crate) fn open_directory(dir: &File, name: &[u8]) -> io::Result<File> {
     let file = directory_at(dir, &component(name)?)?;
     // The default APFS volume folds case. Android names do not, so an entry
     // reached by another spelling is not the entry that was asked for.
-    let mut path = [0_u8; libc::PATH_MAX as usize];
+    if path_of(&file)?.rsplit(|byte| *byte == b'/').next() != Some(name) {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    Ok(file)
+}
+
+fn path_of(file: &File) -> io::Result<Vec<u8>> {
+    let mut path = vec![0_u8; libc::PATH_MAX as usize];
     // SAFETY: F_GETPATH writes at most PATH_MAX bytes to a live buffer.
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } < 0 {
         return Err(io::Error::last_os_error());
     }
-    let path = path.split(|byte| *byte == 0).next().unwrap_or_default();
-    if path.rsplit(|byte| *byte == b'/').next() != Some(name) {
+    let end = path.iter().position(|byte| *byte == 0);
+    path.truncate(end.unwrap_or_default());
+    Ok(path)
+}
+
+/// A name inside a private directory, examined without opening it. Closing any
+/// descriptor of a regular file would release the record locks this process
+/// holds on it.
+pub(crate) struct Entry {
+    path: CString,
+    pub(crate) metadata: std::fs::Metadata,
+}
+
+pub(crate) fn entry(dir: &File, name: &[u8]) -> io::Result<Entry> {
+    use std::os::unix::ffi::OsStrExt;
+    component(name)?;
+    let path = [path_of(dir)?.as_slice(), b"/", name].concat();
+    let metadata = std::fs::symlink_metadata(std::ffi::OsStr::from_bytes(&path))?;
+    let path = CString::new(path)?;
+    if stored_name(&path)? != name {
+        // Another spelling on a volume that folds case, as in open_directory.
         return Err(io::ErrorKind::AlreadyExists.into());
     }
-    Ok(file)
+    Ok(Entry { path, metadata })
+}
+
+/// The name the volume keeps for the last component of a path.
+fn stored_name(path: &CStr) -> io::Result<Vec<u8>> {
+    // SAFETY: attrlist is a plain C structure for which all zeroes is valid.
+    let mut wanted: libc::attrlist = unsafe { std::mem::zeroed() };
+    wanted.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+    wanted.commonattr = libc::ATTR_CMN_NAME;
+    // A length, an attrreference (offset and length) and NAME_MAX UTF-8 bytes.
+    let mut reply = [0_u8; 4 + 8 + 3 * 256];
+    // SAFETY: the path and both buffers live through the call, which writes
+    // at most the length given.
+    let status = unsafe {
+        libc::getattrlist(
+            path.as_ptr(),
+            (&raw mut wanted).cast(),
+            reply.as_mut_ptr().cast(),
+            reply.len(),
+            libc::FSOPT_NOFOLLOW,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let word = |at: usize| u32::from_ne_bytes(reply[at..at + 4].try_into().expect("four bytes"));
+    let (start, length) = (4 + word(4) as usize, word(8) as usize);
+    reply
+        .get(start..start + length.saturating_sub(1))
+        .map(<[u8]>::to_vec)
+        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
+impl Entry {
+    /// An extended attribute, or None if it is absent.
+    pub(crate) fn attribute(&self, name: &CStr) -> io::Result<Option<Vec<u8>>> {
+        let mut value = vec![0; 1024];
+        // SAFETY: path, name and the writable buffer live through the call.
+        let size = unsafe {
+            libc::getxattr(
+                self.path.as_ptr(),
+                name.as_ptr(),
+                value.as_mut_ptr().cast(),
+                value.len(),
+                0,
+                libc::XATTR_NOFOLLOW,
+            )
+        };
+        read_attribute(size, value)
+    }
+
+    pub(crate) fn set_attribute(&self, name: &CStr, value: &[u8]) -> io::Result<()> {
+        // SAFETY: path, name and value live through the call.
+        let status = unsafe {
+            libc::setxattr(
+                self.path.as_ptr(),
+                name.as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+                libc::XATTR_NOFOLLOW,
+            )
+        };
+        if status < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
 }
 
 fn directory_at(dir: &File, name: &CStr) -> io::Result<File> {
@@ -175,6 +275,10 @@ pub(crate) fn attribute(file: &File, name: &CStr) -> io::Result<Option<Vec<u8>>>
             0,
         )
     };
+    read_attribute(size, value)
+}
+
+fn read_attribute(size: isize, mut value: Vec<u8>) -> io::Result<Option<Vec<u8>>> {
     match usize::try_from(size) {
         Ok(size) => {
             value.truncate(size);
@@ -184,6 +288,87 @@ pub(crate) fn attribute(file: &File, name: &CStr) -> io::Result<Option<Vec<u8>>>
             error if error.raw_os_error() == Some(libc::ENOATTR) => Ok(None),
             error => Err(error),
         },
+    }
+}
+
+/// Write what the file has back to its device, like fsync of other systems: the
+/// device may still hold it in its own cache.
+pub(crate) fn flush(file: &File) -> io::Result<()> {
+    // SAFETY: fsync only takes a live descriptor.
+    if unsafe { libc::fsync(file.as_raw_fd()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum LockKind {
+    Shared,
+    Exclusive,
+    None,
+}
+
+/// An advisory lock of a byte range, owned by the process.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RecordLock {
+    pub(crate) kind: LockKind,
+    /// SEEK_SET, SEEK_CUR or SEEK_END.
+    pub(crate) whence: i16,
+    pub(crate) start: i64,
+    pub(crate) length: i64,
+    /// The owner, in an answer.
+    pub(crate) pid: i32,
+}
+
+impl RecordLock {
+    fn native(self) -> libc::flock {
+        libc::flock {
+            l_start: self.start,
+            l_len: self.length,
+            l_pid: 0,
+            l_type: match self.kind {
+                LockKind::Shared => libc::F_RDLCK,
+                LockKind::Exclusive => libc::F_WRLCK,
+                LockKind::None => libc::F_UNLCK,
+            },
+            l_whence: self.whence,
+        }
+    }
+
+    /// Take, change or release the lock without waiting.
+    pub(crate) fn set(self, file: &File) -> io::Result<()> {
+        let lock = self.native();
+        // SAFETY: F_SETLK reads a live flock structure.
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &raw const lock) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// The lock of another process that would refuse this one.
+    pub(crate) fn conflict(self, file: &File) -> io::Result<Self> {
+        let mut lock = self.native();
+        // SAFETY: F_GETLK reads and writes a live flock structure.
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &raw mut lock) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if lock.l_type == libc::F_UNLCK {
+            return Ok(Self {
+                kind: LockKind::None,
+                ..self
+            });
+        }
+        Ok(Self {
+            kind: if lock.l_type == libc::F_WRLCK {
+                LockKind::Exclusive
+            } else {
+                LockKind::Shared
+            },
+            whence: lock.l_whence,
+            start: lock.l_start,
+            length: lock.l_len,
+            pid: lock.l_pid,
+        })
     }
 }
 

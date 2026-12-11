@@ -27,6 +27,11 @@ pub(super) fn uname(address: usize) -> Result<i64, Pending> {
 
 pub(super) fn getrlimit(resource: u64, address: usize) -> Result<i64, Pending> {
     const RLIMIT_STACK: u64 = 3;
+    const RLIMIT_NOFILE: u64 = 7;
+    if resource == RLIMIT_NOFILE {
+        let limit = (super::descriptors::OPEN_FILES as u64).to_le_bytes();
+        return write_result(address, &[limit, limit].concat(), 0);
+    }
     if resource != RLIMIT_STACK {
         return Err(Pending("getrlimit: recurso ainda não representado"));
     }

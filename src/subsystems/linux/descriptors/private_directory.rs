@@ -246,6 +246,7 @@ impl Descriptors {
             private_mode: Some(mode),
             sealed: None,
             transferable: false,
+            volume: None,
             observed_inode: Some(key),
         };
         for (name, file, mode, key) in entries {
@@ -420,6 +421,7 @@ impl Descriptors {
                 .or(Some(0o100600)),
             sealed: self.exports.get(path).and_then(|f| f.sealed),
             transferable: false,
+            volume: None,
         };
         if created {
             self.exports.insert(path.to_vec(), open.clone());
@@ -592,6 +594,9 @@ impl Descriptors {
         if desc.status_flags & super::O_PATH != 0 {
             return Ok(-9);
         }
+        if let Some(outcome) = self.volume_sync(fd) {
+            return Ok(outcome);
+        }
         let super::Content::File(resource) = &desc.content else {
             return Ok(-22);
         };
@@ -603,6 +608,9 @@ impl Descriptors {
 
     pub(in crate::subsystems::linux) fn private_write(&mut self, fd: i32, bytes: &[u8]) -> i64 {
         use std::io::{Seek, Write};
+        if let Some(outcome) = self.volume_write(fd, bytes, None) {
+            return outcome;
+        }
         let Some(desc) = self.opened.get_mut(&fd) else {
             return -9;
         };
@@ -966,6 +974,7 @@ mod recovery_tests {
                 private_mode: Some(0o40775),
                 sealed: None,
                 transferable: false,
+                volume: None,
                 observed_inode: Some((stat.dev(), stat.ino())),
             },
         );

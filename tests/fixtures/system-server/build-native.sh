@@ -298,6 +298,16 @@ SOURCES
                                                 sed 's|^#include <core_jni_helpers.h>|#include "jni_wrappers.h"|' \
                                                     "$aether_upstream/android_content_res_ResourceTimer.cpp" > "$aether_work/resource-timer.cpp"
                                                 set -- "$@" -DFMT_HEADER_ONLY "$aether_work/resource-timer.cpp"
+                                                # The class loader of SettingsProvider gets its linker namespace from the
+                                                # libnativeloader that ART itself uses.
+                                                stage_pressure_source ce47776a5b1fb1c8096665626fa9d7ff31dc9064a29fb884a2c6cc87e5b94af8 frameworks/base core/jni/com_android_internal_os_ClassLoaderFactory.cpp com_android_internal_os_ClassLoaderFactory.cpp
+                                                stage_pressure_source 99716ae91a60b4380f001508fc4c041882f3f82f10b5b85b01af8a129b6979f5 art libnativeloader/include/nativeloader/native_loader.h nativeloader/native_loader.h
+                                                nativeloader="$aether_images/apex/com.android.art/lib64/libnativeloader.so"
+                                                aether_pin=$(awk '$2 == "/apex/com.android.art/lib64/libnativeloader.so" { print $1 }' tests/differential/art.lock)
+                                                printf '%s  %s\n' "$aether_pin" "$nativeloader" | shasum -a 256 -c
+                                                sed 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"|' \
+                                                    "$aether_upstream/com_android_internal_os_ClassLoaderFactory.cpp" > "$aether_work/class-loader-factory.cpp"
+                                                set -- "$@" "$aether_work/class-loader-factory.cpp" "$nativeloader"
                                                 # BatteryService creates the HIDL callback of the old battery HAL even when
                                                 # it uses the new one. Its class is the original HwBinder JNI over libhidlbase.
                                                 stage_pressure_source 390292c7b5ffab2dac986ce694f88219803ca29fa33787065b22bd42b6de758c frameworks/base core/jni/android_os_HidlMemory.cpp hwbinder-jni/android_os_HidlMemory.cpp
@@ -328,6 +338,58 @@ SOURCES
                                                         "$aether_upstream/hwbinder-jni/android_os_$hw_unit.cpp" > "$aether_work/hwbinder-jni/$hw_unit.cpp"
                                                     set -- "$@" "$aether_work/hwbinder-jni/$hw_unit.cpp"
                                                 done
+                                                # The databases of the session open through the original SQLite of the image and
+                                                # its original JNI.
+                                                stage_pressure_source e04f3c0f3995087a658b74f88dd4f22f902454ebf56da533c78db5297eaaac78 frameworks/base core/jni/android_database_SQLiteCommon.cpp sqlite-jni/android_database_SQLiteCommon.cpp
+                                                stage_pressure_source 5addef1636eeea530aee5c17e54674d8754f12b1f274e24ef4bb7934ae514368 frameworks/base core/jni/android_database_SQLiteCommon.h sqlite-jni/android_database_SQLiteCommon.h
+                                                stage_pressure_source 453e22a15007df4b3113d470c0bab39d562faac31d352f23a192ca6a87f3030a frameworks/base core/jni/android_database_SQLiteConnection.cpp sqlite-jni/android_database_SQLiteConnection.cpp
+                                                stage_pressure_source 766bc174d1c00dfdac7c98d6610c68a50fbc8b739be5fe718430455b8ae5c967 frameworks/base core/jni/android_database_SQLiteDebug.cpp sqlite-jni/android_database_SQLiteDebug.cpp
+                                                stage_pressure_source 63f87aaa7f5c70a92af4aa7a79e40574c85810b44a033c248d2de2d59d259124 frameworks/base core/jni/android_database_SQLiteGlobal.cpp sqlite-jni/android_database_SQLiteGlobal.cpp
+                                                stage_pressure_source 4d5601c80698059b76dacda1b36d707d1e9c84f4c11df942b41acbe58f98bdf3 frameworks/base core/jni/android_database_SQLiteRawStatement.cpp sqlite-jni/android_database_SQLiteRawStatement.cpp
+                                                stage_pressure_source 060146762a0d5ab9118c4cad50683fbf1b6c75a55e0196288efe24c9a092b9d0 frameworks/base core/jni/android_database_CursorWindow.cpp sqlite-jni/android_database_CursorWindow.cpp
+                                                stage_pressure_source b68bd370cce54abbeb822d3f05423064688ca091c438c5a4ec4fc8f31c026794 external/sqlite dist/sqlite-autoconf-3440300/sqlite3.h sqlite-jni/sqlite3.h
+                                                stage_pressure_source 4fddda110375d61c57bf571e9f6e6b8347c704dd7d0aded6b5dc38dc28c1c4ee external/sqlite android/sqlite3_android.h sqlite-jni/sqlite3_android.h
+                                                sqlite="$aether_platform_lib/libsqlite.so"
+                                                printf '%s  %s\n' 126f97fd7ed9faef973dc44c6196595c371e01f880e2878d6fed92b6bea9aa77 "$sqlite" | shasum -a 256 -c
+                                                mkdir -p "$aether_work/sqlite-jni"
+                                                for sqlite_unit in CursorWindow SQLiteCommon SQLiteConnection SQLiteDebug SQLiteGlobal SQLiteRawStatement; do
+                                                    sed -e 's|^#include [<"]core_jni_helpers.h[>"]|#include "jni_wrappers.h"\n#include <nativehelper/ScopedLocalRef.h>\n#include <nativehelper/ScopedUtfChars.h>|' \
+                                                        -e 's|^#include <android_runtime/AndroidRuntime.h>|namespace android { JNIEnv* binderFrameworkEnv(); }|' \
+                                                        -e '/^#include <android_runtime\/Log.h>/d' \
+                                                        -e 's/AndroidRuntime::getJNIEnv()/binderFrameworkEnv()/' \
+                                                        "$aether_upstream/sqlite-jni/android_database_$sqlite_unit.cpp" > "$aether_work/sqlite-jni/$sqlite_unit.cpp"
+                                                    set -- "$@" "$aether_work/sqlite-jni/$sqlite_unit.cpp"
+                                                done
+                                                set -- "$@" -I"$aether_upstream/sqlite-jni" "$sqlite"
+                                                # SettingsProvider reads its first volumes from AudioSystem, whose limits are
+                                                # constants of the original JNI.
+                                                stage_pressure_source 2b3eb19d95bd8607a49024f841cbc29a02a0e2bd204dffe61967183466c58592 frameworks/base core/jni/android_media_AudioSystem.cpp audio/android_media_AudioSystem.cpp
+                                                stage_pressure_source fb568c511413ba80cf891d2eaf1c9bd58af76b086fad1ba0db8b9a222b389a26 system/media audio/include/system/audio.h audio/audio.h
+                                                sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^enum {$/{N;/FCC_1 = 1/!d;:limits' -e 'N;/\n};/!b limits' -e 'p;}' \
+                                                    "$aether_upstream/audio/audio.h" > "$aether_work/audio-capabilities.inc"
+                                                sed -nE '/^static jint android_media_AudioSystem_getM(ax|in)(ChannelCount|SampleRate)\(/,/^}/p' \
+                                                    "$aether_upstream/audio/android_media_AudioSystem.cpp" >> "$aether_work/audio-capabilities.inc"
+                                                set -- "$@" tests/fixtures/system-server/register_audio_capabilities.cpp
+                                                # SettingsProvider shares the version of each setting through ashmem.
+                                                stage_pressure_source 367c226d42805a0179df3f31558a657d85f2176ceaaf4a793366fe4838e495d3 frameworks/base core/jni/android_util_MemoryIntArray.cpp android_util_MemoryIntArray.cpp
+                                                sed 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"\n#include <atomic>\n#include <new>|' \
+                                                    "$aether_upstream/android_util_MemoryIntArray.cpp" > "$aether_work/memory-int-array.cpp"
+                                                set -- "$@" "$aether_work/memory-int-array.cpp"
+                                                # CachedAppOptimizer asks the original libprocessgroup whether the cgroup freezer exists.
+                                                stage_pressure_source 844f630e4324b25e6b7c6fc3f07c1b47c657261c676e8fa915b8cf2129b83830 frameworks/base services/core/jni/com_android_server_am_CachedAppOptimizer.cpp com_android_server_am_CachedAppOptimizer.cpp
+                                                stage_pressure_source 6a51d83ab5558c3a2ebae25dd298893bbf893d45ed84ca76bd044ac9eaf52bcd system/core libprocessgroup/include/processgroup/processgroup.h processgroup/processgroup.h
+                                                stage_pressure_source 91cf7464304d8f8760c1e6b4f18ee7d5f45bb35ae42d73ec0088195e8975be75 system/memory/libmeminfo include/meminfo/procmeminfo.h meminfo/procmeminfo.h
+                                                stage_pressure_source f7574ad2d45f0c07a7668f7d95fdf255cd766b8e124f92d0eec1842485bfc7b3 system/memory/libmeminfo include/meminfo/meminfo.h meminfo/meminfo.h
+                                                stage_pressure_source 3076bc948aafa07aef3ce4f86bfae99f2abf233aed745be3f8a94117fc30a104 system/memory/libmeminfo include/meminfo/sysmeminfo.h meminfo/sysmeminfo.h
+                                                # The declarations sit behind the VNDK guard that this profile defines for other headers.
+                                                sed -e '/^#include <android_runtime\/AndroidRuntime.h>/s|.*|#include "jni_wrappers.h"|' \
+                                                    -e 's|^#include <processgroup/processgroup.h>|#undef __ANDROID_VNDK__\n&|' \
+                                                    "$aether_upstream/com_android_server_am_CachedAppOptimizer.cpp" > "$aether_work/cached-app-optimizer.cpp"
+                                                processgroup="$aether_images/system/lib64/libprocessgroup.so"
+                                                binder="$aether_images/system/lib64/libbinder.so"
+                                                printf '%s  %s\n' f35857ced420d1327f32692b3ee7d987599e942caa0af8e42c96593a6c4fa1e3 "$processgroup" \
+                                                    6cf17e8f81892df1cf6c04907e7345256689dbc531faac000b7ca1f0e7564b30 "$binder" | shasum -a 256 -c
+                                                set -- "$@" "$aether_work/cached-app-optimizer.cpp" "$processgroup" "$binder"
                                                 # BatteryService turns the charging light off through the original JNI.
                                                 stage_pressure_source eab79a4f046acbdd9ca9dc3526acb8b57d0f04f313c30c006564fb65347c0dd3 frameworks/base services/core/jni/com_android_server_lights_LightsService.cpp com_android_server_lights_LightsService.cpp
                                                 sed '/^#include "android_runtime\/AndroidRuntime.h"/d' "$aether_upstream/com_android_server_lights_LightsService.cpp" > "$aether_work/lights.cpp"

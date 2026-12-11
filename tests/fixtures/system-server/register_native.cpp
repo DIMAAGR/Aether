@@ -59,10 +59,19 @@ bool register_incfs_signature(JNIEnv*);
 #ifdef AETHER_PACKAGE_ABI
 bool register_package_abi(JNIEnv*);
 #ifdef AETHER_PACKAGE_SETTINGS
+bool register_audio_capabilities(JNIEnv*);
 namespace android {
 int register_android_os_SELinux(JNIEnv*);
 int register_android_net_LocalSocketImpl(JNIEnv*);
 int register_android_content_res_ResourceTimer(JNIEnv*);
+int register_com_android_internal_os_ClassLoaderFactory(JNIEnv*);
+int register_android_database_CursorWindow(JNIEnv*);
+int register_android_database_SQLiteConnection(JNIEnv*);
+int register_android_database_SQLiteGlobal(JNIEnv*);
+int register_android_database_SQLiteDebug(JNIEnv*);
+int register_android_database_SQLiteRawStatement(JNIEnv*);
+int register_android_util_MemoryIntArray(JNIEnv*);
+int register_android_server_am_CachedAppOptimizer(JNIEnv*);
 int register_android_server_LightsService(JNIEnv*);
 int register_android_os_HwBinder(JNIEnv*);
 int register_android_os_HwBlob(JNIEnv*);
@@ -168,6 +177,15 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     if (android::register_android_os_SELinux(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_net_LocalSocketImpl(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_content_res_ResourceTimer(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_com_android_internal_os_ClassLoaderFactory(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_database_CursorWindow(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_database_SQLiteConnection(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_database_SQLiteGlobal(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_database_SQLiteDebug(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_database_SQLiteRawStatement(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (!register_audio_capabilities(env)) return JNI_ERR;
+    if (android::register_android_util_MemoryIntArray(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_server_am_CachedAppOptimizer(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_server_LightsService(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_os_HwBinder(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_os_HwBlob(env) != 0 || env->ExceptionCheck()) return JNI_ERR;

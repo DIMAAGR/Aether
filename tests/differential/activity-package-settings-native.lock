@@ -1,1 +1,3 @@
 436b22899b8b8bcf258102b125dc8bb733df0374b8566fbdb60a8c776f642908 /system/lib64/android.hardware.light@2.0.so 18000 1c000
+23c832d86b6a94b439bef7fcccbafdc0ef69f8c6d0ec57734d9d9f0f23c13f5a /apex/com.android.i18n/lib64/libandroidicu.so c000 10000
+126f97fd7ed9faef973dc44c6196595c371e01f880e2878d6fed92b6bea9aa77 /system/lib64/libsqlite.so 1c8000 1cc000

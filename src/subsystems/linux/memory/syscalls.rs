@@ -3,6 +3,7 @@ use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at};
 use crate::platforms::thread_pointer::publish_fixed_code;
 use crate::subsystems::android::binder::OpenFile;
+use crate::subsystems::linux::ashmem::Region;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 use std::{ops::Range, os::fd::AsFd, sync::Arc};
 
@@ -85,6 +86,9 @@ impl AddressSpace {
                         args,
                         &mut binder.lock().unwrap_or_else(|e| e.into_inner()),
                     );
+                }
+                Some(MappingSource::SharedMemory(region)) => {
+                    return self.map_shared_memory(args, &region);
                 }
                 None => return Ok(-EBADF),
             }
@@ -180,7 +184,14 @@ impl AddressSpace {
             {
                 if file_pages == relro {
                     Backing::Relro { sealed: false }
-                } else if file_pages.start == relro.start {
+                } else if file_pages.start == relro.start
+                    && !self.owned.iter().any(|m| {
+                        // The segment of data follows, and may begin in the same
+                        // page of the file.
+                        matches!(m.backing, Backing::Relro { .. })
+                            && m.file.as_ref().is_some_and(|f| Arc::ptr_eq(&f.file, &file))
+                    })
+                {
                     return Err(Pending("mmap do PT_LOAD com RELRO diverge do recorte"));
                 } else {
                     Backing::PrivateFile
@@ -230,6 +241,43 @@ impl AddressSpace {
                 "ART requer heap abaixo de 4 GiB; mmap Darwin devolveu endereço alto",
             ));
         }
+        Ok(start as i64)
+    }
+
+    fn map_shared_memory(&mut self, args: [u64; 6], region: &Region) -> Result<i64, Pending> {
+        let [_, len, prot, flags, _, offset] = args;
+        if len == 0 {
+            return Ok(-EINVAL);
+        }
+        if flags & !MAP_NORESERVE != MAP_SHARED
+            || prot & !(PROT_READ | PROT_WRITE) != 0
+            || offset != 0
+        {
+            return Err(Pending("mmap de ashmem fora do perfil"));
+        }
+        let Some(len) = page_align(len) else {
+            return Ok(-ENOMEM);
+        };
+        let view = match region.view(len as u64, prot) {
+            Ok(view) => view,
+            Err(errno) => return Ok(errno),
+        };
+        let protection = protection(prot).expect("no execution");
+        // SAFETY: no fixed address; Darwin reserves a new virtual range.
+        let start = unsafe { file::map(view.memory.as_fd(), None, len, 0, true, protection) }
+            .map_err(host)?;
+        self.insert(
+            start..start + len,
+            Backing::SharedMemory {
+                may_write: view.may_write,
+            },
+            None,
+            Some(FileView {
+                name: Arc::from(view.name),
+                offset: 0,
+                file: view.memory,
+            }),
+        );
         Ok(start as i64)
     }
 
@@ -336,6 +384,7 @@ impl AddressSpace {
                     Backing::SharedReadOnlyFile
                         | Backing::BinderReceiver
                         | Backing::Relro { sealed: true }
+                        | Backing::SharedMemory { may_write: false }
                 ) && m.range.start < applied
                     && m.range.end > range.start
             }) {

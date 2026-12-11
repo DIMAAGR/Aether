@@ -1,56 +1,12 @@
 //! The `/data` tree of one session, reached only through open directories.
 //!
-//! macOS does not let an ordinary process give a file to another user. Every
-//! host directory stays 0700 for the person running Aether, and the identity
-//! Android sees is recorded with the inode.
-use crate::platforms::{private_files, process};
+//! Every host directory stays 0700 for the person running Aether. Its inode
+//! carries the identity Android sees.
+use crate::{
+    platforms::private_files,
+    subsystems::android::inode::{Identity, deleted_name},
+};
 use std::{fs::File, io, os::unix::fs::MetadataExt};
-
-const IDENTITY: &std::ffi::CStr = c"aether.android.inode";
-const DELETED: &str = "==deleted==";
-
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Identity {
-    pub(super) uid: u32,
-    pub(super) gid: u32,
-    /// Permission bits, with set-group-ID.
-    pub(super) mode: u32,
-    pub(super) label: String,
-}
-
-impl Identity {
-    fn encode(&self) -> Vec<u8> {
-        let Self {
-            uid,
-            gid,
-            mode,
-            label,
-        } = self;
-        format!("{uid} {gid} {mode:o} {label}").into_bytes()
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut words = std::str::from_utf8(bytes).ok()?.split(' ');
-        let identity = Self {
-            uid: words.next()?.parse().ok()?,
-            gid: words.next()?.parse().ok()?,
-            mode: u32::from_str_radix(words.next()?, 8).ok()?,
-            label: words.next()?.to_owned(),
-        };
-        words.next().is_none().then_some(identity)
-    }
-}
-
-/// A name upstream gives to a directory on its way out.
-pub(super) fn is_deleted_name(name: &str) -> bool {
-    name.ends_with(DELETED)
-}
-
-fn deleted_name() -> io::Result<String> {
-    let mut nonce = [0; 16];
-    process::entropy(&mut nonce)?;
-    Ok(format!("{:032x}{DELETED}", u128::from_ne_bytes(nonce)))
-}
 
 pub(super) struct Directory(File);
 
@@ -96,13 +52,11 @@ impl Directory {
     }
 
     pub(super) fn identity(&self) -> io::Result<Identity> {
-        private_files::attribute(&self.0, IDENTITY)?
-            .and_then(|bytes| Identity::decode(&bytes))
-            .ok_or_else(|| io::ErrorKind::InvalidData.into())
+        Identity::of(&self.0)
     }
 
     pub(super) fn set_identity(&self, identity: &Identity) -> io::Result<()> {
-        private_files::set_attribute(&self.0, IDENTITY, &identity.encode())
+        identity.record(&self.0)
     }
 
     pub(super) fn inode(&self) -> io::Result<u64> {
@@ -181,7 +135,7 @@ pub(super) mod tests {
     impl Sandbox {
         pub(in super::super) fn new() -> Self {
             let mut nonce = [0; 8];
-            process::entropy(&mut nonce).unwrap();
+            crate::platforms::process::entropy(&mut nonce).unwrap();
             let path = std::env::temp_dir().join(format!(
                 "aether-installd-{:016x}",
                 u64::from_ne_bytes(nonce)
@@ -232,9 +186,6 @@ pub(super) mod tests {
             root.open("foreign").unwrap().identity().unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
-        for bad in ["", "1 2 3", "1 2 8 x", "1 2 3 x y", "-1 2 3 x"] {
-            assert_eq!(Identity::decode(bad.as_bytes()), None, "{bad}");
-        }
     }
 
     #[test]

@@ -482,6 +482,18 @@ Acrescente `--package-storage` ao comando do perfil AOSP. A opção exige `--dis
 
 Para reabrir a sessão, repita com outro diretório de logs e `--reopen-users`. O PackageManager não pode se tratar como primeiro boot.
 
+### SettingsProvider e DeviceConfig
+
+Ao executar a prova com `--package-storage`, use `--system-providers` e o perfil AOSP local que contém SettingsProvider e Shell. O oráculo confere os 14 pacotes, a inicialização do usuário 0 pelo provedor e a ausência de `DeviceConfigInit$Lifecycle` no controle. A receita dos APKs fica no [perfil AOSP](../fixtures/aosp-profile/README.md#settingsprovider-e-shell).
+
+Para o caso positivo do DeviceConfig, o diretório `--framework-assets` precisa de `service-configinfrastructure.jar` da captura de referência. `activity-runtime-assets.sh` verifica o hash ao capturar o JAR. Repita a prova em uma sessão nova e acrescente `--device-config-service`. O SystemServer deve iniciar o ciclo de vida original do DeviceConfig e chegar ao JNI de HintManager. Os controles de autorização, descoberta e revogação continuam ativos. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)
+
+O teste de ashmem usa o mesmo ELF no Android e no Mac. Ele compara a visibilidade de uma gravação entre mapeamentos, a vida da região após fechar o descritor e as recusas de redimensionar ou reintroduzir escrita.
+
+```sh
+sh tests/differential/ashmem.sh "$AETHER_LOGS"
+```
+
 ### lmkd da sessão
 
 O teste compara o [lmkd em Rust](../../tasks/122-lmkd-rust.md) com a transcrição do original em [lmkd.expected](lmkd.expected). Depois confere o isolamento e a política de pressão, que só existem no Aether. Não precisa do emulador nem esgota a memória do Mac.

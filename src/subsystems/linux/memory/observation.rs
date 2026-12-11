@@ -88,7 +88,10 @@ impl AddressSpace {
             self.describe_range(&mut result, start..end, Map::new(name, offset, 0, 0, false))?;
         }
         for mapping in &self.owned {
-            let shared = mapping.backing == Backing::SharedReadOnlyFile;
+            let shared = matches!(
+                mapping.backing,
+                Backing::SharedReadOnlyFile | Backing::SharedMemory { .. }
+            );
             let view = if let Some(f) = &mapping.file {
                 let stat = f.file.metadata().map_err(host)?;
                 Map::new(&f.name, f.offset, stat.dev(), stat.ino(), shared)

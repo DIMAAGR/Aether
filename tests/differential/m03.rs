@@ -45,6 +45,10 @@ const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
 const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
 const SERVER_JAR: &str = "/system/framework/services.jar";
 const SERVER_ART_JAR: &str = "/apex/com.android.art/javalib/service-art.jar";
+const SERVER_DEVICE_CONFIG_JAR: &str =
+    "/apex/com.android.configinfrastructure/javalib/service-configinfrastructure.jar";
+const SERVER_DEVICE_CONFIG_SHA256: &str =
+    "00c4f39b753c60b2b1ed7804cb4cc9461742d3e03962deb693df567235060cfd";
 const SERVER_PERMISSION_JAR: &str = "/apex/com.android.permission/javalib/service-permission.jar";
 const SERVER_SERVICE_CLASSPATH: &str =
     "/system/framework/services.jar:/apex/com.android.art/javalib/service-art.jar";
@@ -732,8 +736,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("package-settings") => Some((
                 "libandroid_servers-package-settings.so",
-                "924c262536cfc53069ad597354d5915b5f37f9815898ee52d06ebac3f0e452ad",
-                0x44000..0x4c000,
+                "2769565e1c553e3e63da415767ca082c38ec31610a152919c56ed8bdcb0374fd",
+                0x5c000..0x60000,
             )),
             Ok("package-abi") => Some((
                 "libandroid_servers-package-abi.so",
@@ -923,9 +927,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ),
         _ => ("/data/local/tmp/aether-diff/m03-probe.dex", "DexProbe"),
     };
-    let permission_classpath = (server_art_service
-        && std::env::var_os("AETHER_TEST_PERMISSION_SERVICE").is_some())
-    .then(|| format!("{SERVER_SERVICE_CLASSPATH}:{SERVER_PERMISSION_JAR}"));
+    let server_permission =
+        server_art_service && std::env::var_os("AETHER_TEST_PERMISSION_SERVICE").is_some();
+    let server_device_config =
+        server_permission && std::env::var_os("AETHER_TEST_DEVICE_CONFIG_SERVICE").is_some();
+    let mut server_classpath = if server_art_service {
+        SERVER_SERVICE_CLASSPATH.to_owned()
+    } else {
+        SERVER_JAR.to_owned()
+    };
+    // Keep the relative order of the included jars in SYSTEMSERVERCLASSPATH.
+    if server_device_config {
+        server_classpath.push(':');
+        server_classpath.push_str(SERVER_DEVICE_CONFIG_JAR);
+    }
+    if server_permission {
+        server_classpath.push(':');
+        server_classpath.push_str(SERVER_PERMISSION_JAR);
+    }
     const SYSTEM_SERVER_CLASSPATH: &str = include_str!("activity-system-server-classpath.lock");
     let boot_class_path = if class == "FrameworkProbe" {
         framework_bcp = if system_server_launcher {
@@ -1008,13 +1027,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 FRAMEWORK_BINDER,
                 FRAMEWORK_ASSET_MANAGER,
                 FRAMEWORK_QUEUE,
-                if server_art_service {
-                    permission_classpath
-                        .as_deref()
-                        .unwrap_or(SERVER_SERVICE_CLASSPATH)
-                } else {
-                    SERVER_JAR
-                },
+                server_classpath.as_str(),
             ]),
             [_, _, _] if activity_thread_probe => art_argv.extend([
                 "activity-thread",
@@ -1199,7 +1212,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         env,
                     )?;
                 }
-                if permission_classpath.is_some() {
+                if server_permission {
                     use std::io::Read;
                     use std::os::unix::fs::OpenOptionsExt;
                     for (path, digest) in [
@@ -1253,6 +1266,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     } else {
                         aether::linux::grant_private_display_state()?;
                     }
+                }
+                if server_bootstrap_probe
+                    && let Some(root) = std::env::var_os("AETHER_TEST_DATA_VOLUME")
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    let root = fs::OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                        .open(root)?;
+                    aether::linux::grant_data_volume(root)?;
+                }
+                if let Some(boot) = std::env::var_os("AETHER_TEST_BOOT_ID") {
+                    aether::linux::grant_shared_memory(fs::File::open(boot)?)?;
                 }
                 for path in [
                     "/data/misc/apexdata/com.android.permission",
@@ -1472,8 +1498,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             fs::File::open(service_art)?,
                         )?;
                     }
-                    if permission_classpath.is_some() && !projected_role_path(SERVER_PERMISSION_JAR)
-                    {
+                    if server_device_config {
+                        let path = staged.join("service-configinfrastructure.jar");
+                        if sha256(&fs::read(&path)?) != SERVER_DEVICE_CONFIG_SHA256 {
+                            return Err(
+                                "service-configinfrastructure.jar fora da referência".into()
+                            );
+                        }
+                        aether::linux::publish_readonly_file(
+                            SERVER_DEVICE_CONFIG_JAR.as_bytes(),
+                            fs::File::open(path)?,
+                        )?;
+                    }
+                    if server_permission && !projected_role_path(SERVER_PERMISSION_JAR) {
                         let file = staged.join("service-permission.jar");
                         if sha256(&fs::read(&file)?)
                             != "08631e5881cb1e1c9794248af88d6acb002de82a4498553b3b1337fb2d6e8057"
@@ -1570,9 +1607,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             let [digest, guest, start, end] = columns.as_slice() else {
                                 return Err("manifesto de serviço nativo inválido".into());
                             };
-                            let name = guest
-                                .strip_prefix("/system/lib64/")
-                                .ok_or("biblioteca de serviço fora do namespace do sistema")?;
+                            let (name, mount) =
+                                if let Some(name) = guest.strip_prefix("/system/lib64/") {
+                                    (name, system_fs)
+                                } else if let Some(name) =
+                                    guest.strip_prefix("/apex/com.android.i18n/lib64/")
+                                {
+                                    let icu = "/apex/com.android.i18n/lib64/libicu.so";
+                                    (name, bionic_resources::filesystem(&snapshot, icu)?)
+                                } else {
+                                    return Err("biblioteca de serviço fora dos namespaces".into());
+                                };
                             let file = staged.join(name);
                             if sha256(&fs::read(&file)?) != *digest {
                                 return Err(format!(
@@ -1584,7 +1629,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 u64::from_str_radix(start, 16)?..u64::from_str_radix(end, 16)?;
                             let guest = guest.as_bytes();
                             aether::linux::publish_readonly_file(guest, fs::File::open(file)?)?;
-                            aether::linux::publish_filesystem(guest, system_fs)?;
+                            aether::linux::publish_filesystem(guest, mount)?;
                             aether::linux::publish_file_relro(guest, relro)?;
                         }
                     }
@@ -2204,6 +2249,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ENTRY,
                 artifacts.join("aet-122/lmkd-probe"),
                 binder_rpc_argv.as_slice(),
+                &[][..],
+            )
+        }
+        "ashmem-probe" if args.len() == 1 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/ashmem-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            aether::linux::grant_shared_memory(fs::File::open(&args[0])?)?;
+            (
+                ENTRY,
+                artifacts.join("aet-030/ashmem-probe"),
+                &[ENTRY][..],
                 &[][..],
             )
         }

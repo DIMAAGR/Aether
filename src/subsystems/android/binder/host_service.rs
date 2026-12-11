@@ -6,7 +6,10 @@ use super::{
     parcel::{ACCEPT_FDS, ONE_WAY},
     wire::{Reader, TYPE_HANDLE, Writer},
 };
-use std::io::{self, ErrorKind};
+use std::{
+    io::{self, ErrorKind},
+    time::{Duration, Instant},
+};
 
 const SERVICE_MANAGER: u32 = 0;
 const CHECK_SERVICE: u32 = 2;
@@ -93,25 +96,45 @@ impl HostClient {
         let mut request = Writer::default();
         request.interface("android.os.IServiceManager").string(name);
         let parcel = Parcel::new(request.bytes, Vec::new());
-        // The reference in this reply lives as long as its buffer.
-        let reply = self.transact(HELD_SLOT, SERVICE_MANAGER, CHECK_SERVICE, &parcel)?;
-        let mut reply = Reader::new(&reply);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            // The reference in this reply lives as long as its buffer.
+            let reply = self.transact(HELD_SLOT, SERVICE_MANAGER, CHECK_SERVICE, &parcel)?;
+            let result = self.call_visible_service(&reply, descriptor, code);
+            self.domain.free_buffer(HELD_SLOT)?;
+            match result {
+                // ServiceManager removes a dead node asynchronously. A dead handle
+                // is still a failure unless a new lookup confirms absence.
+                Err(error)
+                    if error.kind() == ErrorKind::NotConnected && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                done => return done,
+            }
+        }
+    }
+
+    fn call_visible_service(
+        &self,
+        reply: &[u8],
+        descriptor: &str,
+        code: u32,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let mut reply = Reader::new(reply);
         if reply.i32()? != 0 {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        let result = match (reply.i32()? as u32, reply.i32()?, reply.i32()?) {
-            (TYPE_HANDLE, _, handle) => {
-                let mut request = Writer::default();
-                request.interface(descriptor);
-                let parcel = Parcel::new(request.bytes, Vec::new());
-                let reply = self.transact(SLOT, handle as u32, code, &parcel)?;
-                self.domain.free_buffer(SLOT)?;
-                Some(reply)
-            }
-            _ => None,
-        };
-        self.domain.free_buffer(HELD_SLOT)?;
-        Ok(result)
+        let (kind, _, handle) = (reply.i32()? as u32, reply.i32()?, reply.i32()?);
+        if kind != TYPE_HANDLE {
+            return Ok(None);
+        }
+        let mut request = Writer::default();
+        request.interface(descriptor);
+        let parcel = Parcel::new(request.bytes, Vec::new());
+        let reply = self.transact(SLOT, handle as u32, code, &parcel)?;
+        self.domain.free_buffer(SLOT)?;
+        Ok(Some(reply))
     }
 
     /// The next delivery other than a transfer of references to the node.

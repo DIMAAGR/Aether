@@ -71,6 +71,7 @@ while read -r digest path _start _end; do
 done < tests/differential/activity-istats-native.lock
 sh tests/differential/package-policy.sh "$out"
 fetch /apex/com.android.permission/javalib/service-permission.jar 08631e5881cb1e1c9794248af88d6acb002de82a4498553b3b1337fb2d6e8057
+fetch /apex/com.android.configinfrastructure/javalib/service-configinfrastructure.jar 00c4f39b753c60b2b1ed7804cb4cc9461742d3e03962deb693df567235060cfd
 fetch /apex/com.android.art/javalib/service-art.jar c22380b6666d6b1eaea44ab086b107fb827eaa91f578142221f5c8e607d768be
 while read -r digest path _start _end; do
     fetch "$path" "$digest" </dev/null

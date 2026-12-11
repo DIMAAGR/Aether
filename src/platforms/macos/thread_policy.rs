@@ -374,16 +374,28 @@ mod tests {
 
     #[test]
     fn a_thread_changes_another_and_leaves_the_disk_policy_to_it() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "a_thread_changes_another_and_leaves_the_disk_policy_to_it",
+            check_remote_policy,
+        );
+    }
+
+    fn check_remote_policy() {
         let request = DiskRequest::default();
         let (ready, peer) = std::sync::mpsc::channel();
         let (changed, resume) = std::sync::mpsc::channel();
-        std::thread::scope(|scope| {
-            let request = &request;
+        let request = &request;
+        // Drop the sender before joining the owner if an assertion panics.
+        std::thread::scope(move |scope| {
             let owner = scope.spawn(move || {
+                set_own(TOP);
                 let before = own();
+                let before_priority = base_priority();
                 ready.send(process::thread_key()).unwrap();
-                resume.recv().unwrap();
+                resume.recv().ok()?;
                 let moved = own();
+                let moved_priority = base_priority();
                 // Taking twice changes nothing more, nor does a withdrawn request.
                 request.take().unwrap();
                 let taken = own();
@@ -393,7 +405,7 @@ mod tests {
                 request.cancel();
                 request.take().unwrap();
                 assert_eq!(own(), taken);
-                (before, moved, taken)
+                Some((before, moved, taken, before_priority, moved_priority))
             });
             let key = peer.recv().unwrap();
             let mine = own();
@@ -414,13 +426,16 @@ mod tests {
                     ),
                     Err(Error::Unavailable)
                 ));
-                let before = base_priority_of(key);
                 set(key, background).unwrap();
-                assert!(base_priority_of(key) < before);
             }
             request.post(DiskPolicy::Throttle);
             changed.send(()).unwrap();
-            let (before, moved, taken) = owner.join().unwrap();
+            let (before, moved, taken, before_priority, moved_priority) =
+                owner.join().unwrap().unwrap();
+            assert!(
+                moved_priority < before_priority,
+                "expected a drop in base priority, got {before_priority} -> {moved_priority}"
+            );
             let expected = Native {
                 importance: -6,
                 latency: LatencyPolicy::Background.native(),

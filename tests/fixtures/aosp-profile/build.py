@@ -39,6 +39,14 @@ SOURCES = {
 INSTALLER_SOURCE = ("platform/frameworks/base", "packages/PackageInstaller",
                     "bc4366f4c561e554ae9af0c50ddd2b95824e0f51036a6d35ef664868cb65a549")
 INSTALLER_UNSIGNED = "03fb196ace726a5f6e3ef18bf84157a6ec3a395d64fbc0578f999602f4f35702"
+SETTINGS_SOURCE = ("platform/frameworks/base", "packages/SettingsProvider",
+                   "34f61160aa5a4b9b58939045d3ac946e3b2cb21794f09880709b06c40c49292c")
+SHELL_SOURCE = ("platform/frameworks/base", "packages/Shell",
+                "6d69757fb81c245762ee280829e7537f204280c3cc17dd376d4a399ff4c86c89")
+SHELL_NOTICE = ("platform/frameworks/base", "NOTICE",
+                "cf4dd7cea5b6bcd2622ddd3529b3c74d16ba2b4db444575bc6f5c33f8a960530")
+SHELL_UNSIGNED = "9b4d1960a9911b347340022075d02faa4c3ca333e1dadcddd326234cfaba4278"
+SETTINGS_UNSIGNED = "2081e6bf3b97639e2e9828e675c76a17aff5b6c75a46ab94dbc3135b7ef3227a"
 TOOLS_LOCK = {
     TOOLS / "aapt2": "729a6a8deba828992c50cb448d4ef3947003ec5a0d1deead7534897c8fc3486f",
     TOOLS / "zipalign": "ea862f622391afb05568179f5dbe941a6ecbc19238e9819d14747296190e8a44",
@@ -301,7 +309,7 @@ def sign(auth, role, unsigned, dest, work):
     return sha(aligned.read_bytes())
 
 
-def build(cache, installer, candidates=()):
+def build(cache, installer, candidates=(), settings=None, shell=None):
     auth = check_authority()
     app_auth = check_authority(apps=True) if candidates else None
     for tool, digest in TOOLS_LOCK.items():
@@ -315,6 +323,14 @@ def build(cache, installer, candidates=()):
             binary = work / "PackageInstaller.apk"
             shutil.copyfile(installer, binary)
             require(sha(binary.read_bytes()) == INSTALLER_UNSIGNED, "unapproved installer artifact")
+        if settings:
+            provider = work / "SettingsProvider.apk"
+            shutil.copyfile(settings, provider)
+            require(sha(provider.read_bytes()) == SETTINGS_UNSIGNED, "unapproved settings artifact")
+        if shell:
+            tools = work / "Shell.apk"
+            shutil.copyfile(shell, tools)
+            require(sha(tools.read_bytes()) == SHELL_UNSIGNED, "unapproved shell artifact")
         sources(cache, work)
         product = work / "product"
         signer = mac_policy(auth, work, product)
@@ -331,6 +347,16 @@ def build(cache, installer, candidates=()):
             allowlist = product / "system/etc/permissions/privapp-permissions-platform.xml"
             allowlist.parent.mkdir(parents=True)
             shutil.copyfile(work / "privapp-platform.xml", allowlist)
+        if settings:
+            sources(cache, work, {"settings-source.tar.gz": SETTINGS_SOURCE})
+            modules.append(("com.android.providers.settings", provider,
+                            "system/priv-app/SettingsProvider/SettingsProvider.apk", "settings-source"))
+        if shell:
+            notices = work / "shell-notices"
+            notices.mkdir()
+            sources(cache, notices, {"shell-NOTICE": SHELL_NOTICE})
+            (notices / "shell-NOTICE").rename(notices / "NOTICE")
+            modules.append(("com.android.shell", tools, "system/priv-app/Shell/Shell.apk", "shell-notices"))
         for package, unsigned, rel, source in modules:
             require(output(TOOLS / "aapt2", "dump", "packagename", unsigned).decode().strip() == package,
                     f"unexpected manifest for {package}")
@@ -389,6 +415,8 @@ def main():
     build_cmd = commands.add_parser("build")
     build_cmd.add_argument("--cache", type=Path, default=BUILDS / "sources")
     build_cmd.add_argument("--installer", type=Path, help="exact reviewed unsigned upstream fixture")
+    build_cmd.add_argument("--settings", type=Path, help="exact reviewed unsigned SettingsProvider")
+    build_cmd.add_argument("--shell", type=Path, help="exact reviewed unsigned Shell")
     build_cmd.add_argument("--candidate", type=Path, action="append", default=[],
                            help="reviewed Colab export directory, once per role package")
     opts = parser.parse_args()
@@ -399,7 +427,8 @@ def main():
         add_app_roles()
     else:
         require(not opts.candidate or opts.installer, "role packages require the installer")
-        build(opts.cache.resolve(), opts.installer, [c.resolve() for c in opts.candidate])
+        build(opts.cache.resolve(), opts.installer, [c.resolve() for c in opts.candidate],
+              opts.settings, opts.shell)
 
 
 if __name__ == "__main__":

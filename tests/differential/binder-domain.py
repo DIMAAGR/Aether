@@ -17,6 +17,7 @@ import subprocess
 import struct
 from threading import Barrier
 import time
+import uuid
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
@@ -484,6 +485,13 @@ AOSP_PROFILE = {
     "system/etc/selinux/plat_mac_permissions.xml":
         "0d8ff3383e2791b17c41e34e1b436d26ade495bde9448e520eb54295e7957dc0",
 }
+SYSTEM_PROVIDERS = {
+    "system/priv-app/SettingsProvider/SettingsProvider.apk":
+        "d9fabadd9797bb4f1620375aec7933c2f895fc9dda9bcecf43ffb59e8338473b",
+    "system/priv-app/Shell/Shell.apk":
+        "d4e0acdc39405b17fa92263b0c037872ca20a516123eb82efc06ce4daa0171a3",
+}
+PROVIDER_PACKAGES = ("com.android.providers.settings", "com.android.shell")
 # App data labels, from the image the session policy comes from.
 SEAPP_CONTEXTS = ROOT / "tests/fixtures/installd/plat_seapp_contexts"
 SEAPP_CONTEXTS_DIGEST = "1c11a3948878598e79a798fb2dec66e610fccb8e3d53082c40535ca2a97fefbf"
@@ -491,13 +499,14 @@ SEAPP_CONTEXTS_DIGEST = "1c11a3948878598e79a798fb2dec66e610fccb8e3d53082c40535ca
 AOSP_PROFILE_GRANTED = ("system/framework/framework-res.apk", "system/etc/selinux/plat_mac_permissions.xml")
 
 
-def stage_aosp_profile(snapshot, profile):
+def stage_aosp_profile(snapshot, profile, system_providers):
     """Publish the profile's system packages and the directories PackageManager lists."""
     lines = ["dir /apex 0 0 0755"]
     manifest = (snapshot / "manifest.txt").read_text().splitlines()
     # The captured statfs of the reference system partition.
     [system_fs] = [row.split()[2] for row in manifest if row.startswith("fs /system/lib64/libbase.so ")]
-    for relative, digest in AOSP_PROFILE.items():
+    packages = AOSP_PROFILE | (SYSTEM_PROVIDERS if system_providers else {})
+    for relative, digest in packages.items():
         if hashlib.sha256((profile / relative).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"AOSP profile diverged: {relative}")
         if relative in AOSP_PROFILE_GRANTED:
@@ -681,7 +690,7 @@ def check_sealed_records(snapshot, user_store, records):
         print(f"SystemServer committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
 
 
-def check_package_settings(logs, snapshot, user_store, transcript):
+def check_package_settings(logs, snapshot, user_store, transcript, system_providers):
     """PackageManager stored its settings, then published itself."""
     failures = [line for line in transcript.splitlines() if any(mark in line for mark in (
         "Failed to verity-protect package", "Failed to write reserve copy", "Unable to write package manager",
@@ -700,6 +709,9 @@ def check_package_settings(logs, snapshot, user_store, transcript):
             ("com.android.safetycenter.resources", "user_de", "default:privapp"),
             ("com.android.sdksandbox", "user", "sdk_sandbox")):
         expected[package] = (f"/data/{parent}/0/{package}", f"{seinfo}:targetSdkVersion=10000:partition=system")
+    if system_providers:
+        for package in PROVIDER_PACKAGES:
+            expected[package] = (f"/data/user_de/0/{package}", "platform:privapp:targetSdkVersion=35:partition=system")
     listed = {}
     for line in (snapshot / "data/system/packages.list").read_text().splitlines():
         package, uid, debuggable, path, seinfo, *_ = line.split(" ")
@@ -799,12 +811,13 @@ def check_health(observed, expected):
           f"{len(HEALTH_DIVERGENCES)} of them as listed differences")
 
 
-def check_installd_boot(logs, transcript, dead, deferred=()):
+def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, deferred=()):
     """What PackageManager observed of installd, and what installd left behind."""
     service = (logs / "installd.stderr").read_text()
     if dead:
+        count = 7 if system_providers else 5
         missing = [marker for marker in ("installd died; reconnecting", "installd not found; trying again",
-                                         "reconcileAppsData finished 5 packages") if marker not in transcript]
+                                         f"reconcileAppsData finished {count} packages") if marker not in transcript]
         if missing or "CreateArgs" in service:
             raise RuntimeError(f"PackageManager did not observe the death of installd: {missing}")
         print("PackageManager saw installd die, looked for it again and left the app data unprepared")
@@ -813,11 +826,17 @@ def check_installd_boot(logs, transcript, dead, deferred=()):
         raise RuntimeError("a call to installd failed")
     packages = {"android", "android.ext.services", "android.ext.shared", "com.android.permissioncontroller",
                 "com.android.safetycenter.resources", *deferred}
+    if system_providers:
+        packages.update(PROVIDER_PACKAGES)
     data = logs / "installd-data"
     for parent, children in (("data", {"cache", "code_cache"}), ("user_de/0", {"cache", "code_cache"}),
                              ("misc/profiles/cur/0", set()), ("misc/profiles/ref", set())):
         found = {entry.name: {child.name for child in entry.iterdir()} for entry in (data / parent).iterdir()}
-        if found != {package: children for package in packages}:
+        expected = {package: children for package in packages}
+        if parent == "user_de/0" and provider_ran:
+            # The provider ran, and keeps its database with what does not wait for the user.
+            expected["com.android.providers.settings"] = children | {"databases"}
+        if found != expected:
             raise RuntimeError(f"unexpected app data under {parent}: {found}")
     apps = dict(re.findall(r'CreateArgs \{ uuid: None, package: "([^"]+)", user: 0, flags: 3, app: (\d+),', service))
     for package, app in apps.items():
@@ -825,6 +844,8 @@ def check_installd_boot(logs, transcript, dead, deferred=()):
         cache = app + 10000 if app >= 10000 else app
         shared = app + 40000 if app >= 10000 else app
         label = {"android": "system_app_data_file:s0",
+                 "com.android.providers.settings": "system_app_data_file:s0",
+                 "com.android.shell": "shell_data_file:s0",
                  "android.ext.shared": "app_data_file:s0:c512,c768",
                  "com.android.packageinstaller": "app_data_file:s0:c512,c768",
                  "com.android.permissioncontroller":
@@ -1058,7 +1079,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False):
+                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1181,7 +1202,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     if apex_archive:
         env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex))
     if aosp_profile:
-        env.update(stage_aosp_profile(snapshot, aosp_profile.resolve()))
+        env.update(stage_aosp_profile(snapshot, aosp_profile.resolve(), system_providers))
     if role_apex and framework:
         projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
         projection["check_classpaths"](framework / "classpaths.txt", role_apex)
@@ -1381,6 +1402,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 env["AETHER_TEST_DISPLAY_STORAGE"] = "1"
             if package_storage:
                 env["AETHER_TEST_PACKAGE_STORAGE"] = "1"
+                env["AETHER_TEST_DATA_VOLUME"] = str((logs / "installd-data").resolve())
+                boot = logs / "boot-id"
+                boot.write_text(f"{uuid.uuid4()}\n")
+                env["AETHER_TEST_BOOT_ID"] = str(boot.resolve())
+            if device_config_service:
+                env["AETHER_TEST_DEVICE_CONFIG_SERVICE"] = "1"
             if compiler_properties:
                 env["AETHER_TEST_COMPILER_PROPERTIES"] = "1"
             if system_server_no_trace:
@@ -1438,8 +1465,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
             if package_storage:
                 # What the boot needs and the session does not have yet.
-                await_line(probe, logs / "managed.stderr",
-                           "Failed to find provider info for settings", 90)
+                failure_marker = ("Failed to find provider info for settings" if not system_providers else
+                                  "No implementation found for void com.android.server.power.hint."
+                                  "HintManagerService$NativeWrapper.nativeInit()" if device_config_service else
+                                  "ClassNotFoundException: com.android.server.deviceconfig.DeviceConfigInit$Lifecycle")
+                # ART is interpreted and the extended profile initializes SQLite.
+                # Allow for a loaded host while still requiring the exact boot marker.
+                await_line(probe, logs / "managed.stderr", failure_marker,
+                           180 if system_providers else 90)
                 await_line(probe, logs / "managed.stderr", "FrameworkProbe.main", 5)
                 expected = health_answers()
                 check_health(observe_health("active", "system_server", expected), expected)
@@ -1551,6 +1584,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         f"/apex/com.android.extservices/priv-app/ExtServices-sminus{release}",
                         f"/apex/com.android.adservices/priv-app/AdServicesApk{release}",
                         f"/apex/com.android.adservices/app/SdkSandbox{release}"}
+                    if system_providers:
+                        expected.update(f"/{Path(apk).parent}" for apk in SYSTEM_PROVIDERS)
+                    package_count = len(expected)
                     if package_storage and reopen_users:
                         # The stored settings vouch for every application that did not
                         # change. They never hold an APEX, and the platform package
@@ -1562,18 +1598,33 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if scanned != expected:
                         raise RuntimeError(f"unexpected package set: {sorted(scanned ^ expected)}")
                     # The constructor aborts unless each of its six required roles resolves.
-                    missing = [marker for marker in ("packageCount: 12 ", "Time to scan packages:",
+                    missing = [marker for marker in (f"packageCount: {package_count} ", "Time to scan packages:",
                                                      "reconcileAppsData for null u0") if marker not in transcript]
                     if missing:
                         raise RuntimeError(f"PackageManager did not pass its role lookups: {missing}")
                     # Packages that are not core get their data after the settings.
-                    check_installd_boot(logs, transcript, installd_death, deferred=(
-                        "com.android.adservices.api", "com.android.packageinstaller") if package_storage else ())
-                    print("PackageManager scanned 12 packages and resolved its required roles")
+                    provider_ran = system_providers and package_storage and not installd_death
+                    check_installd_boot(logs, transcript, installd_death, system_providers, provider_ran,
+                                        deferred=("com.android.adservices.api", "com.android.packageinstaller")
+                                        if package_storage else ())
+                    print(f"PackageManager scanned {package_count} packages and resolved its required roles")
+                    if provider_ran:
+                        for marker in ("SettingsProvider: Generated and saved new ANDROID_ID",
+                                       "InstallSystemProviders took to complete"):
+                            if marker not in transcript:
+                                raise RuntimeError(f"SettingsProvider did not reach {marker}")
+                        print("The original SettingsProvider initialized user 0 during InstallSystemProviders")
+                        if device_config_service:
+                            lifecycle = "com.android.server.deviceconfig.DeviceConfigInit$Lifecycle"
+                            if (f"Starting {lifecycle}" not in transcript
+                                    or f"ClassNotFoundException: {lifecycle}" in transcript
+                                    or "StartHintManager took to complete" not in transcript):
+                                raise RuntimeError("the original DeviceConfig service did not reach HintManager")
+                            print("The original DeviceConfig lifecycle started from the reference service jar")
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
-                        check_package_settings(logs, snapshot, user_store, transcript)
+                        check_package_settings(logs, snapshot, user_store, transcript, system_providers)
                         check_lmkd_boot(logs, areas, transcript, probe.pid, int(lmkd_death))
                     elif "unlinkat fora do diretório concedido" not in transcript:
                         raise RuntimeError("the boot did not stop at the PackageManager settings")
@@ -1730,6 +1781,8 @@ def main():
                         help="kill lmkd after the ActivityManager connects, and start another")
     parser.add_argument("--revoke-display", action="store_true")
     parser.add_argument("--compiler-properties", action="store_true")
+    parser.add_argument("--system-providers", action="store_true")
+    parser.add_argument("--device-config-service", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
     parser.add_argument("--exercise-rule-updates", action="store_true")
     parser.add_argument("--property-service", action="store_true")
@@ -1776,6 +1829,10 @@ def main():
         return
     if args.installd_death and not args.aosp_profile:
         parser.error("--installd-death requires --aosp-profile")
+    if args.system_providers and not args.package_storage:
+        parser.error("--system-providers requires --package-storage")
+    if args.device_config_service and not args.system_providers:
+        parser.error("--device-config-service requires --system-providers")
     if args.lmkd_death and not args.package_storage:
         parser.error("--lmkd-death requires --package-storage")
     if args.package_storage and not (args.aosp_profile and args.display_storage and args.user_store):
@@ -1918,7 +1975,8 @@ def main():
                            compiler_properties=args.compiler_properties, revoke_display=args.revoke_display,
                            display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service,
                            role_apex=args.role_apex, aosp_profile=args.aosp_profile, installd_death=args.installd_death,
-                           package_storage=args.package_storage, lmkd_death=args.lmkd_death)
+                           package_storage=args.package_storage, lmkd_death=args.lmkd_death,
+                           system_providers=args.system_providers, device_config_service=args.device_config_service)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

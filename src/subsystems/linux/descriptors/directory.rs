@@ -31,9 +31,14 @@ impl Descriptors {
         if !directory.file.metadata().map_err(|_| -5)?.is_dir() {
             return Err(-20);
         }
+        let listed = match &directory.volume {
+            Some(listing) => Some(super::volume::listed(&directory.file, listing)?),
+            None => None,
+        };
         let private_names;
         let image_names;
         let names: &[&[u8]] = match entry.name.as_slice() {
+            _ if listed.is_some() => &[],
             binder_policy::PERMISSIONS if self.binder_domain.is_some() => PERMISSION_NAMES,
             SYSTEM_FRAMEWORK if self.framework_scan => {
                 &[b"framework-res.apk", b"framework.jar", b"services.jar"]
@@ -79,7 +84,13 @@ impl Descriptors {
         });
         let entries = [(&b"."[..], 4u8), (&b".."[..], 4)]
             .into_iter()
-            .chain(children);
+            .chain(children)
+            .chain(
+                listed
+                    .iter()
+                    .flatten()
+                    .map(|(name, directory)| (name.as_slice(), if *directory { 4 } else { 8 })),
+            );
         let mut bytes = Vec::new();
         let mut next = entry.offset;
         for (index, (name, kind)) in entries.enumerate().skip(entry.offset as usize) {

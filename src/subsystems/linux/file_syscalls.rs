@@ -1,5 +1,12 @@
-use super::{FILES, PAGE_SIZE, Pending, SPACE, descriptors::FileResource, procfs};
-use crate::platforms::memory::copy;
+use super::{
+    FILES, PAGE_SIZE, Pending, SPACE,
+    descriptors::{FileResource, VolumeStatus},
+    procfs,
+};
+use crate::platforms::{
+    memory::copy,
+    private_files::{LockKind, RecordLock},
+};
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 
 pub(super) fn with_path(
@@ -46,6 +53,15 @@ pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i
                 String::from_utf8_lossy(name),
                 args[2]
             );
+        }
+        let mode = args[2] as u32;
+        let volume = if mkdir {
+            files.volume_make_directory(name, mode)?
+        } else {
+            files.volume_set_mode(name, mode)?
+        };
+        if let Some(outcome) = volume {
+            return Ok(outcome);
         }
         let root = b"/data/system";
         if !files
@@ -99,9 +115,13 @@ pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let result = match procfs::Node::at(name) {
             Some(node) => files.open_proc(node, args[2] as u32),
-            None => files
-                .private_open(name, args[2] as u32, args[3] as u32)
-                .unwrap_or_else(|| files.open(name, args[2] as u32)),
+            None => match files.volume_open(name, args[2] as u32, args[3] as u32) {
+                Ok(Some(outcome)) => Ok(outcome),
+                Ok(None) => files
+                    .private_open(name, args[2] as u32, args[3] as u32)
+                    .unwrap_or_else(|| files.open(name, args[2] as u32)),
+                Err(pending) => Err(pending),
+            },
         };
         drop(files);
         if super::trace_enabled() {
@@ -130,6 +150,9 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
             return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
         }
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(outcome) = files.volume_access(name, mode)? {
+            return Ok(outcome);
+        }
         if let Some(bits) = files.by_path(name).and_then(|f| f.system_mode) {
             // UID 1000 accesses the immutable system partition as a non-owner.
             return Ok(if mode & !(bits & 7) == 0 { 0 } else { -EACCES });
@@ -158,10 +181,23 @@ pub(super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
         drop(files);
         return write_stat_bytes(&node.metadata(), address);
     }
+    if let Some(Some(_)) = files.shared_memory(fd) {
+        drop(files);
+        return write_stat_bytes(&super::ashmem::metadata(), address);
+    }
     let file = files.resource(fd).cloned();
     drop(files);
     let Some(file) = file else { return Ok(-EBADF) };
+    if file.in_volume() {
+        return write_status(file.volume_status(), address);
+    }
     write_stat(&file, address, Some(fd))
+}
+
+/// Whether a descriptor is a file of the session's `/data` volume.
+pub(super) fn in_volume(fd: i32) -> bool {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    files.resource(fd).is_some_and(|file| file.in_volume())
 }
 
 pub(super) fn fstatfs(fd: i32, address: usize) -> Result<i64, Pending> {
@@ -175,10 +211,16 @@ pub(super) fn fstatfs(fd: i32, address: usize) -> Result<i64, Pending> {
 
 pub(super) fn statfs(path: usize, address: usize) -> Result<i64, Pending> {
     with_path(path, -100, |name| {
-        let info = FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .filesystem_by_path(name);
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(info) = files.volume_filesystem(name)? {
+            drop(files);
+            return match info {
+                Ok(info) => write_filesystem(address, &info),
+                Err(errno) => Ok(errno),
+            };
+        }
+        let info = files.filesystem_by_path(name);
+        drop(files);
         if info.is_err() {
             eprintln!(
                 "linux: statfs {:?} sem metadados",
@@ -220,6 +262,10 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
         if flags & 0x100 != 0 && files.link(name).is_some() {
             return Err(Pending("metadados do próprio link fora do perfil"));
         }
+        if let Some(status) = files.volume_status(name)? {
+            drop(files);
+            return write_status(status, args[2] as usize);
+        }
         let file = files.by_path(name).cloned();
         drop(files);
         let Some(file) = file else { return Ok(-2) };
@@ -235,6 +281,9 @@ pub(super) fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let Some(link) = files.link(name) else {
+            if let Some(status) = files.volume_status(name)? {
+                return Ok(status.map_or_else(|errno| errno, |_| -22));
+            }
             return Ok(
                 if files.has_path(name) || procfs::Node::at(name).is_some() {
                     -22
@@ -265,6 +314,42 @@ fn write_stat(file: &FileResource, address: usize, fd: Option<i32>) -> Result<i6
         .metadata()
         .map_err(|_| Pending("metadados do arquivo indisponíveis"))?;
     let (uid, gid) = file.owner.unwrap_or_else(|| (stat.uid(), stat.gid()));
+    let mode = file
+        .private_mode
+        .or(file.system_mode)
+        .unwrap_or(if stat.is_dir() { 0o40555 } else { 0o100444 });
+    let links = if file.system_mode == Some(0o100644) {
+        1
+    } else {
+        stat.nlink() as u32
+    };
+    let result = stat_bytes(&stat, (uid, gid), mode, links);
+    let written = write_stat_bytes(&result, address)?;
+    if let Some(fd) = fd.filter(|_| super::trace_enabled() && written == 0) {
+        eprintln!("linux: fstat fd={fd} uid={uid} gid={gid}");
+    }
+    Ok(written)
+}
+
+fn write_status(status: Result<VolumeStatus, i64>, address: usize) -> Result<i64, Pending> {
+    use std::os::unix::fs::MetadataExt;
+    match status {
+        Ok(status) => {
+            let links = status.metadata.nlink() as u32;
+            let bytes = stat_bytes(&status.metadata, status.owner, status.mode, links);
+            write_stat_bytes(&bytes, address)
+        }
+        Err(errno) => Ok(errno),
+    }
+}
+
+fn stat_bytes(
+    stat: &std::fs::Metadata,
+    (uid, gid): (u32, u32),
+    mode: u32,
+    links: u32,
+) -> [u8; 128] {
+    use std::os::unix::fs::MetadataExt;
     let mut result = [0u8; 128];
     // ABI asm-generic stat de 64 bits. Campos e padding são serializados
     // explicitamente. A identidade vem do mesmo arquivo aberto usado em mmap.
@@ -284,35 +369,15 @@ fn write_stat(file: &FileResource, address: usize, fd: Option<i32>) -> Result<i6
         result[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
     }
     for (offset, value) in [
-        (
-            16,
-            file.private_mode
-                .or(file.system_mode)
-                .unwrap_or(if stat.is_dir() {
-                    0o40555u32
-                } else {
-                    0o100444u32
-                }),
-        ),
-        (
-            20,
-            if file.system_mode == Some(0o100644) {
-                1
-            } else {
-                stat.nlink() as u32
-            },
-        ),
+        (16, mode),
+        (20, links),
         (24, uid),
         (28, gid),
         (56, stat.blksize() as u32),
     ] {
         result[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
-    let written = write_stat_bytes(&result, address)?;
-    if let Some(fd) = fd.filter(|_| super::trace_enabled() && written == 0) {
-        eprintln!("linux: fstat fd={fd} uid={uid} gid={gid}");
-    }
-    Ok(written)
+    result
 }
 
 fn write_stat_bytes(result: &[u8; 128], address: usize) -> Result<i64, Pending> {
@@ -426,14 +491,22 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
 }
 
 pub(super) fn private_unlink(args: [u64; 6]) -> Result<i64, Pending> {
-    if args[2] != 0 {
-        return Err(Pending("unlinkat: flags fora do perfil"));
+    const REMOVE_DIRECTORY: u64 = 0x200;
+    let flags = args[2] & 0xffff_ffff;
+    if flags & !REMOVE_DIRECTORY != 0 {
+        return Ok(-22);
     }
     with_path(args[1] as usize, args[0] as i32, |name| {
         if super::trace_enabled() {
             eprintln!("linux: unlinkat {:?}", String::from_utf8_lossy(name));
         }
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(outcome) = files.volume_remove(name, flags != 0)? {
+            return Ok(outcome);
+        }
+        if flags != 0 {
+            return Err(Pending("unlinkat: flags fora do perfil"));
+        }
         if args[0] as i32 == -100 && !name.starts_with(b"/") {
             let Some(path) = super::runtime::child_of_cwd(name) else {
                 return Ok(-13);
@@ -453,30 +526,124 @@ pub(super) fn private_rename(args: [u64; 6], flags: u32) -> Result<i64, Pending>
     }
     with_path(args[1] as usize, args[0] as i32, |old| {
         with_path(args[3] as usize, args[2] as i32, |new| {
-            FILES
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .private_rename(old, new, flags == 0)
+            let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(outcome) = files.volume_rename(old, new, flags == 0)? {
+                return Ok(outcome);
+            }
+            files.private_rename(old, new, flags == 0)
         })
     })
 }
 
-pub(super) fn private_write(fd: i32, address: usize, count: u64) -> Result<i64, Pending> {
+pub(super) fn private_write(
+    fd: i32,
+    address: usize,
+    count: u64,
+    offset: Option<u64>,
+) -> Result<i64, Pending> {
+    // The kernel may write less than it was asked to.
+    const MAX_WRITE: u64 = 1024 * 1024;
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    if files.resource(fd).is_none_or(|f| !f.private_regular()) {
+    let Some(file) = files.resource(fd).filter(|f| f.private_regular()) else {
         return Ok(-EBADF);
+    };
+    if offset.is_some() && !file.in_volume() {
+        return Err(Pending("pwrite64 fora do volume de dados"));
     }
-    if count > 1024 * 1024 {
+    if offset.is_some_and(|offset| offset > i64::MAX as u64) {
+        return Ok(-22);
+    }
+    if count > MAX_WRITE && !file.in_volume() {
         return Ok(-27);
     }
+    let count = count.min(MAX_WRITE);
     let mut bytes = vec![0; count as usize];
     if !bytes.is_empty()
         && (!space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes))
     {
         return Ok(-EFAULT);
     }
-    Ok(files.private_write(fd, &bytes))
+    Ok(match offset {
+        Some(_) => files.volume_write(fd, &bytes, offset).unwrap_or(-EBADF),
+        None => files.private_write(fd, &bytes),
+    })
+}
+
+pub(super) fn truncate(fd: i32, length: i64) -> Result<i64, Pending> {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    files
+        .volume_truncate(fd, length)
+        .ok_or(Pending("ftruncate fora do volume de dados"))
+}
+
+pub(super) const GET_LOCK: u32 = 5;
+pub(super) const SET_LOCK: u32 = 6;
+
+/// F_GETLK and F_SETLK. The lock belongs to the guest process, which is one
+/// process of the host.
+pub(super) fn record_lock(fd: i32, command: u32, address: usize) -> Result<i64, Pending> {
+    // struct flock: l_type and l_whence, then l_start, l_len and l_pid.
+    let mut bytes = [0; 32];
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let ask = command == GET_LOCK;
+    if !space.accessible(address, bytes.len(), ask)? || !copy::read(address, &mut bytes) {
+        return Ok(-EFAULT);
+    }
+    let Some(lock) = decode_lock(&bytes) else {
+        return Ok(-22);
+    };
+    let answer = files
+        .volume_lock(fd, lock, ask)
+        .ok_or(Pending("trava de arquivo fora do volume de dados"))?;
+    let lock = match answer {
+        Ok(lock) => lock,
+        Err(errno) => return Ok(errno),
+    };
+    if !ask {
+        return Ok(0);
+    }
+    encode_lock(&lock, &mut bytes);
+    // SAFETY: SPACE keeps the validated guest range writable during the copy.
+    Ok(if unsafe { copy::write(address, &bytes) } {
+        0
+    } else {
+        -EFAULT
+    })
+}
+
+fn decode_lock(bytes: &[u8; 32]) -> Option<RecordLock> {
+    let half = |at: usize| i16::from_le_bytes([bytes[at], bytes[at + 1]]);
+    let long = |at: usize| i64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
+    Some(RecordLock {
+        kind: match half(0) {
+            0 => LockKind::Shared,
+            1 => LockKind::Exclusive,
+            2 => LockKind::None,
+            _ => return None,
+        },
+        whence: Some(half(2)).filter(|whence| (0..=2).contains(whence))?,
+        start: long(8),
+        length: long(16),
+        pid: 0,
+    })
+}
+
+fn encode_lock(lock: &RecordLock, bytes: &mut [u8; 32]) {
+    let kind: i16 = match lock.kind {
+        LockKind::Shared => 0,
+        LockKind::Exclusive => 1,
+        LockKind::None => 2,
+    };
+    bytes[..2].copy_from_slice(&kind.to_le_bytes());
+    // Linux leaves everything else as it was when nothing is in the way.
+    if lock.kind != LockKind::None {
+        bytes[2..4].copy_from_slice(&lock.whence.to_le_bytes());
+        bytes[8..16].copy_from_slice(&lock.start.to_le_bytes());
+        bytes[16..24].copy_from_slice(&lock.length.to_le_bytes());
+        bytes[24..28].copy_from_slice(&lock.pid.to_le_bytes());
+    }
 }
 
 /// statx for regular files inside the integrity grant. The Linux mask reports

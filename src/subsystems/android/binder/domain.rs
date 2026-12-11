@@ -169,15 +169,18 @@ impl Domain {
         class: u16,
         required: u32,
     ) -> std::io::Result<bool> {
-        use std::io::ErrorKind;
-        let query = format!("{} {target} {class} {required:x}", self.security_context());
+        Ok(self.access_vector(tid, target, class)? & required == required)
+    }
+
+    /// Every permission of a class the policy gives the process on a label.
+    pub(crate) fn access_vector(&self, tid: i64, target: &str, class: u16) -> std::io::Result<u32> {
+        let query = format!("{} {target} {class} ffffffff", self.security_context());
         let response = self.compute_access(tid, query.as_bytes())?;
-        let allowed = std::str::from_utf8(&response)
+        std::str::from_utf8(&response)
             .ok()
             .and_then(|text| text.split_whitespace().next())
             .and_then(|word| u32::from_str_radix(word, 16).ok())
-            .ok_or(ErrorKind::InvalidData)?;
-        Ok(allowed & required == required)
+            .ok_or_else(|| std::io::ErrorKind::InvalidData.into())
     }
 
     pub(crate) fn display_descriptor(&self) -> std::io::Result<[u8; 32]> {
