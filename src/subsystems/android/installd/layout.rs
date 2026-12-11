@@ -1,0 +1,70 @@
+//! The part of `/data` that init and vold prepare before installd starts, for
+//! the only user of the session. Owner, mode and label as the pinned reference
+//! lists them.
+use super::storage::{Directory, Identity};
+use std::io;
+
+const USER_DATA: &str = "u:object_r:system_data_file:s0:c512,c768";
+const SYSTEM_DATA: &str = "u:object_r:system_data_file:s0";
+const USER_PARENT: &str = "u:object_r:system_userdir_file:s0";
+const PROFILE_ROOT: &str = "u:object_r:user_profile_root_file:s0";
+const PROFILE_USER: &str = "u:object_r:user_profile_root_file:s0:c512,c768";
+const PROFILE_DATA: &str = "u:object_r:user_profile_data_file:s0";
+const SANDBOX: &str = "u:object_r:sdk_sandbox_system_data_file:s0:c512,c768";
+
+const SYSTEM: u32 = 1000;
+const MISC: u32 = 9998;
+
+type Row = (&'static str, u32, u32, u32, &'static str);
+
+/// Parents precede children.
+#[rustfmt::skip]
+const DIRECTORIES: [Row; 14] = [
+    ("data", SYSTEM, SYSTEM, 0o771, USER_DATA),
+    ("user_de", SYSTEM, SYSTEM, 0o511, USER_PARENT),
+    ("user_de/0", SYSTEM, SYSTEM, 0o771, USER_DATA),
+    ("misc", SYSTEM, MISC, 0o1771, SYSTEM_DATA),
+    ("misc/profiles", SYSTEM, SYSTEM, 0o771, SYSTEM_DATA),
+    ("misc/profiles/cur", SYSTEM, SYSTEM, 0o771, PROFILE_ROOT),
+    ("misc/profiles/cur/0", SYSTEM, SYSTEM, 0o771, PROFILE_USER),
+    ("misc/profiles/ref", SYSTEM, SYSTEM, 0o771, PROFILE_DATA),
+    ("misc_ce", SYSTEM, MISC, 0o551, USER_PARENT),
+    ("misc_ce/0", SYSTEM, MISC, 0o1771, SYSTEM_DATA),
+    ("misc_ce/0/sdksandbox", SYSTEM, SYSTEM, 0o771, SANDBOX),
+    ("misc_de", SYSTEM, MISC, 0o551, USER_PARENT),
+    ("misc_de/0", SYSTEM, MISC, 0o1771, SYSTEM_DATA),
+    ("misc_de/0/sdksandbox", SYSTEM, SYSTEM, 0o771, SANDBOX),
+];
+
+fn identity((_, uid, gid, mode, label): Row) -> Identity {
+    Identity {
+        uid,
+        gid,
+        mode,
+        label: label.into(),
+    }
+}
+
+/// Prepare an empty session directory as `/data`.
+pub(super) fn prepare(storage: std::fs::File) -> io::Result<Directory> {
+    let root = Directory::root(
+        storage,
+        &identity((
+            "",
+            SYSTEM,
+            SYSTEM,
+            0o771,
+            "u:object_r:system_data_root_file:s0",
+        )),
+    )?;
+    if !root.entries()?.is_empty() {
+        return Err(io::ErrorKind::DirectoryNotEmpty.into());
+    }
+    for row in DIRECTORIES {
+        match row.0.rsplit_once('/') {
+            Some((parent, name)) => root.walk(parent)?.create(name, &identity(row))?,
+            None => root.create(row.0, &identity(row))?,
+        };
+    }
+    Ok(root)
+}

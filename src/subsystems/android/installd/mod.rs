@@ -1,0 +1,448 @@
+//! The `installd` of the session: the privileged file operations PackageManager
+//! asks for, ported from Android 15 r1 (`frameworks/native/cmds/installd`).
+//!
+//! Copyright (C) The Android Open Source Project, Apache License 2.0.
+
+mod app_data;
+mod layout;
+mod seapp;
+mod storage;
+
+use super::binder::{
+    Domain, FixturePrincipal,
+    host_service::{Call, HostClient, HostService},
+    wire::{Reader, Writer},
+};
+use app_data::{AppData, CreateArgs, Created};
+use seapp::SeappContexts;
+use std::{fs::File, io, os::unix::net::UnixStream};
+
+const DESCRIPTOR: &str = "android.os.IInstalld";
+
+/// Transaction codes follow this order from 1, as in the pinned services.jar.
+const METHODS: [&str; 52] = [
+    "createUserData",
+    "destroyUserData",
+    "setFirstBoot",
+    "createAppData",
+    "createAppDataBatched",
+    "reconcileSdkData",
+    "restoreconAppData",
+    "migrateAppData",
+    "clearAppData",
+    "destroyAppData",
+    "fixupAppData",
+    "getAppSize",
+    "getUserSize",
+    "getExternalSize",
+    "getAppCrates",
+    "getUserCrates",
+    "setAppQuota",
+    "moveCompleteApp",
+    "dexopt",
+    "controlDexOptBlocking",
+    "rmdex",
+    "mergeProfiles",
+    "dumpProfiles",
+    "copySystemProfile",
+    "clearAppProfiles",
+    "destroyAppProfiles",
+    "deleteReferenceProfile",
+    "createProfileSnapshot",
+    "destroyProfileSnapshot",
+    "rmPackageDir",
+    "freeCache",
+    "linkNativeLibraryDirectory",
+    "createOatDir",
+    "linkFile",
+    "moveAb",
+    "deleteOdex",
+    "reconcileSecondaryDexFile",
+    "hashSecondaryDexFile",
+    "invalidateMounts",
+    "isQuotaSupported",
+    "prepareAppProfile",
+    "snapshotAppData",
+    "restoreAppDataSnapshot",
+    "destroyAppDataSnapshot",
+    "destroyCeSnapshotsNotSpecified",
+    "tryMountDataMirror",
+    "onPrivateVolumeRemoved",
+    "migrateLegacyObbData",
+    "cleanupInvalidPackageDirs",
+    "getOdexVisibility",
+    "createFsveritySetupAuthToken",
+    "enableFsverity",
+];
+
+const PING: u32 = 0x5f50_4e47;
+const INTERFACE: u32 = 0x5f4e_5446;
+
+const AID_ROOT: u32 = 0;
+const AID_SYSTEM: u32 = 1000;
+
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+const EX_SERVICE_SPECIFIC: i32 = -8;
+
+// Linux error numbers: PackageManager reads them.
+const EPERM: i32 = 1;
+const ENOENT: i32 = 2;
+const EIO: i32 = 5;
+const EACCES: i32 = 13;
+const EEXIST: i32 = 17;
+const ENOTDIR: i32 = 20;
+const EINVAL: i32 = 22;
+const ENOSPC: i32 = 28;
+const ENOSYS: i32 = 38;
+const ENOTEMPTY: i32 = 39;
+const ELOOP: i32 = 40;
+
+/// `binder::Status` other than success.
+#[derive(Clone, Debug, PartialEq)]
+struct Failure {
+    exception: i32,
+    // Only EX_SERVICE_SPECIFIC carries it.
+    code: i32,
+    message: String,
+}
+
+impl Failure {
+    fn exception(exception: i32, message: impl Into<String>) -> Self {
+        Self {
+            exception,
+            code: 0,
+            message: message.into(),
+        }
+    }
+
+    fn argument(message: impl Into<String>) -> Self {
+        Self::exception(EX_ILLEGAL_ARGUMENT, message)
+    }
+
+    fn service(code: i32, message: impl Into<String>) -> Self {
+        Self {
+            exception: EX_SERVICE_SPECIFIC,
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn io(error: &io::Error, what: impl std::fmt::Display) -> Self {
+        use io::ErrorKind as Kind;
+        let code = match error.kind() {
+            Kind::NotFound => ENOENT,
+            Kind::PermissionDenied if error.raw_os_error() == Some(EPERM) => EPERM,
+            Kind::PermissionDenied => EACCES,
+            Kind::AlreadyExists => EEXIST,
+            Kind::NotADirectory => ENOTDIR,
+            Kind::InvalidInput => EINVAL,
+            Kind::StorageFull => ENOSPC,
+            Kind::DirectoryNotEmpty => ENOTEMPTY,
+            _ if error.raw_os_error() == Some(libc::ELOOP) => ELOOP,
+            _ => EIO,
+        };
+        Self::service(code, format!("{what}: {error}"))
+    }
+
+    fn write(&self, reply: &mut Writer) {
+        reply.i32(self.exception).string(&self.message).i32(0); // empty remote stack trace
+        if self.exception == EX_SERVICE_SPECIFIC {
+            reply.i32(self.code);
+        }
+    }
+}
+
+/// Register with the original Service Manager and answer until the session
+/// ends. `storage` becomes the session's `/data`; `seapp_contexts` is the file
+/// of the same image as the session policy.
+#[doc(hidden)]
+pub fn serve(channel: UnixStream, storage: File, seapp_contexts: &str) -> io::Result<()> {
+    let contexts = SeappContexts::parse(seapp_contexts)?;
+    let data = layout::prepare(storage)?;
+    let domain = Domain::remote(channel, FixturePrincipal::Installd)?;
+    let service = HostService::register(domain, "installd")?;
+    println!("installd: registered");
+    let app_data = AppData {
+        data,
+        contexts,
+        authorize: Box::new(|label, class, permissions| {
+            service
+                .domain()
+                .require_initial_access(label, class, permissions)
+        }),
+    };
+    service.run(|call| answer(&app_data, &call))
+}
+
+fn transaction(method: &str) -> u32 {
+    let index = METHODS.iter().position(|name| *name == method);
+    index.expect("method of IInstalld") as u32 + 1
+}
+
+/// Observe the service as one participant of the session sees it: None when the
+/// Service Manager hides it, or the status `invalidateMounts` answered.
+#[doc(hidden)]
+pub fn observe(channel: UnixStream, principal: FixturePrincipal) -> io::Result<Option<i32>> {
+    let client = HostClient::new(Domain::remote(channel, principal)?);
+    client
+        .call_by_name("installd", DESCRIPTOR, transaction("invalidateMounts"))?
+        .map(|reply| Reader::new(&reply).i32())
+        .transpose()
+}
+
+fn answer(app_data: &AppData<'_>, call: &Call<'_>) -> Vec<u8> {
+    let mut reply = Writer::default();
+    match call.code {
+        PING => {}
+        INTERFACE => {
+            reply.string(DESCRIPTOR);
+        }
+        code => {
+            let method = (code as usize)
+                .checked_sub(1)
+                .and_then(|index| METHODS.get(index))
+                .copied();
+            match dispatch(app_data, method, call) {
+                Ok(value) => {
+                    reply.i32(0);
+                    reply.bytes.extend_from_slice(&value.bytes);
+                }
+                Err(failure) => {
+                    eprintln!("installd: {} failed: {failure:?}", method.unwrap_or("?"));
+                    failure.write(&mut reply);
+                }
+            }
+        }
+    }
+    reply.bytes
+}
+
+fn dispatch(
+    app_data: &AppData<'_>,
+    method: Option<&str>,
+    call: &Call<'_>,
+) -> Result<Writer, Failure> {
+    let mut input = Reader::new(call.parcel);
+    input
+        .interface(DESCRIPTOR)
+        .map_err(|_| Failure::exception(EX_SECURITY, "unexpected interface token"))?;
+    let Some(method) = method else {
+        return Err(Failure::exception(
+            EX_UNSUPPORTED_OPERATION,
+            format!("unknown transaction {}", call.code),
+        ));
+    };
+    // Upstream leaves a few methods open to any caller that finds the service.
+    if !matches!(call.uid, AID_SYSTEM | AID_ROOT) {
+        return Err(Failure::exception(
+            EX_SECURITY,
+            format!("UID {} is not expected UID {AID_SYSTEM}", call.uid),
+        ));
+    }
+    let malformed = |_| Failure::exception(EX_BAD_PARCELABLE, format!("malformed {method}"));
+    let mut output = Writer::default();
+    match method {
+        // The session mounts no external storage and has no project quotas, so
+        // there is nothing to read again and nothing to enable.
+        "invalidateMounts" | "setFirstBoot" => {}
+        "cleanupInvalidPackageDirs" => {
+            let uuid = input.nullable_string().map_err(malformed)?;
+            let user = input.i32().map_err(malformed)?;
+            let flags = input.i32().map_err(malformed)?;
+            app_data.cleanup_invalid_package_dirs(&uuid, user, flags)?;
+        }
+        "fixupAppData" => {
+            let uuid = input.nullable_string().map_err(malformed)?;
+            let flags = input.i32().map_err(malformed)?;
+            app_data.fixup_app_data(&uuid, flags)?;
+        }
+        "migrateAppData" => {
+            let uuid = input.nullable_string().map_err(malformed)?;
+            let package = input.string().map_err(malformed)?;
+            let user = input.i32().map_err(malformed)?;
+            let flags = input.i32().map_err(malformed)?;
+            app_data.migrate_app_data(&uuid, &package, user, flags)?;
+        }
+        "createAppData" => {
+            let args = input.parcelable(create_args).map_err(malformed)?;
+            app_data::check_user(args.user)?;
+            write_created(&mut output, create(app_data, &args));
+        }
+        "createAppDataBatched" => {
+            let batch = input
+                .list(|item| item.parcelable(create_args))
+                .map_err(malformed)?;
+            for args in &batch {
+                app_data::check_user(args.user)?;
+            }
+            output.i32(batch.len() as i32);
+            for args in &batch {
+                write_created(&mut output, create(app_data, args));
+            }
+        }
+        _ => {
+            return Err(Failure::service(ENOSYS, format!("{method} is not ported")));
+        }
+    }
+    Ok(output)
+}
+
+fn create(app_data: &AppData<'_>, args: &CreateArgs) -> Created {
+    let created = app_data.create_app_data(args);
+    eprintln!("installd: {args:?} -> {created:?}");
+    created
+}
+
+fn create_args(fields: &mut Reader<'_>) -> io::Result<CreateArgs> {
+    Ok(CreateArgs {
+        uuid: fields.nullable_string()?,
+        package: fields.string()?,
+        user: fields.i32()?,
+        flags: fields.i32()?,
+        app: fields.i32()?,
+        previous_app: fields.i32()?,
+        seinfo: fields.string()?,
+        target_sdk: fields.i32()?,
+    })
+}
+
+fn write_created(output: &mut Writer, created: Created) {
+    let (exception, message) = match &created.status {
+        Ok(()) => (0, ""),
+        Err(failure) => (failure.exception, failure.message.as_str()),
+    };
+    output.parcelable(|fields| {
+        fields
+            .i64(created.ce_inode)
+            .i64(created.de_inode)
+            .i32(exception)
+            .string(message);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use storage::tests::Sandbox;
+
+    fn app_data(sandbox: &Sandbox) -> AppData<'static> {
+        AppData {
+            data: layout::prepare(sandbox.open()).unwrap(),
+            contexts: SeappContexts::parse(seapp::tests::REFERENCE).unwrap(),
+            authorize: Box::new(|_, _, _| Ok(())),
+        }
+    }
+
+    fn request(fill: impl FnOnce(&mut Writer)) -> Vec<u8> {
+        let mut parcel = Writer::default();
+        parcel.interface(DESCRIPTOR);
+        fill(&mut parcel);
+        parcel.bytes
+    }
+
+    fn batch(packages: &[&str]) -> Vec<u8> {
+        request(|parcel| {
+            parcel.i32(packages.len() as i32);
+            for package in packages {
+                parcel.parcelable(|fields| {
+                    fields.i32(-1).string(package).i32(0).i32(3);
+                    fields.i32(10_189).i32(0);
+                    fields.string("default:privapp:targetSdkVersion=35:complete");
+                    fields.i32(35);
+                });
+            }
+        })
+    }
+
+    #[test]
+    fn transaction_codes_follow_the_interface() {
+        // As services.jar of the pinned image declares them.
+        assert_eq!(transaction("createUserData"), 1);
+        assert_eq!(transaction("createAppDataBatched"), 5);
+        assert_eq!(transaction("cleanupInvalidPackageDirs"), 49);
+        assert_eq!(transaction("enableFsverity"), 52);
+    }
+
+    #[test]
+    fn a_batch_reports_each_package_on_its_own() {
+        let sandbox = Sandbox::new();
+        let app_data = app_data(&sandbox);
+        let parcel = batch(&["com.example", "../outside"]);
+        let reply = answer(
+            &app_data,
+            &Call {
+                code: transaction("createAppDataBatched"),
+                uid: AID_SYSTEM,
+                parcel: &parcel,
+            },
+        );
+        let mut reply = Reader::new(&reply);
+        assert_eq!(reply.i32().unwrap(), 0);
+        let results = reply
+            .list(|r| r.parcelable(|f| Ok((f.i64()?, f.i64()?, f.i32()?, f.string()?))))
+            .unwrap();
+        let [first, second] = results.as_slice() else {
+            panic!("{results:?}");
+        };
+        assert!(first.0 > 0 && first.1 > 0 && first.0 != first.1);
+        assert_eq!((first.2, first.3.as_str()), (0, ""));
+        assert_eq!(
+            (second.0, second.1, second.2),
+            (-1, -1, EX_ILLEGAL_ARGUMENT)
+        );
+    }
+
+    #[test]
+    fn calls_are_refused_before_touching_storage() {
+        let sandbox = Sandbox::new();
+        let app_data = app_data(&sandbox);
+        let parcel = batch(&["com.example"]);
+        let mut wrong_interface = Writer::default();
+        wrong_interface.interface("android.os.IServiceManager");
+        let truncated = &parcel[..parcel.len() - 8];
+        let dexopt = transaction("dexopt");
+        let create_batched = transaction("createAppDataBatched");
+        let empty = request(|_| {});
+        let huge = request(|parcel| {
+            parcel.i32(i32::MAX);
+        });
+        for (code, uid, parcel, exception) in [
+            (create_batched, 10_189, parcel.as_slice(), EX_SECURITY),
+            (create_batched, 2000, &parcel, EX_SECURITY),
+            (
+                create_batched,
+                AID_SYSTEM,
+                &wrong_interface.bytes,
+                EX_SECURITY,
+            ),
+            (create_batched, AID_SYSTEM, &[], EX_SECURITY),
+            (create_batched, AID_SYSTEM, truncated, EX_BAD_PARCELABLE),
+            (create_batched, AID_SYSTEM, &huge, EX_BAD_PARCELABLE),
+            (dexopt, AID_SYSTEM, &empty, EX_SERVICE_SPECIFIC),
+            (0, AID_SYSTEM, &empty, EX_UNSUPPORTED_OPERATION),
+            (53, AID_SYSTEM, &empty, EX_UNSUPPORTED_OPERATION),
+        ] {
+            let reply = answer(&app_data, &Call { code, uid, parcel });
+            let mut reply = Reader::new(&reply);
+            assert_eq!(reply.i32().unwrap(), exception, "{code} {uid}");
+            reply.string().unwrap();
+            assert_eq!(reply.i32().unwrap(), 0);
+            if exception == EX_SERVICE_SPECIFIC {
+                assert_eq!(reply.i32().unwrap(), ENOSYS);
+            }
+            assert!(reply.i32().is_err(), "nothing follows a failure");
+        }
+        assert!(
+            app_data
+                .data
+                .walk("data")
+                .unwrap()
+                .entries()
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

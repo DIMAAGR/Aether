@@ -443,7 +443,23 @@ Para publicar também os três APEX de papel, acrescente as projeções de [proj
 
 O compositor confere de novo cada projeção e substitui tudo o que a imagem de base tinha sob `/apex/<módulo>`. O registro fica em `replaced-base-apex.txt`. O driver aceita somente os contêineres com SHA-256 fixado e um inventário igual ao conjunto publicado. O cliente autorizado deve ver os quatro módulos.
 
-Para o SystemServer com o perfil AOSP, use a composição `package-abi --permission-service` com `--apex-archive`, `--role-apex` e `--aosp-profile target/m05-aosp-profile/1326e6aa…`. O PackageManager deve varrer exatamente os 12 pacotes esperados, resolver os papéis obrigatórios e parar ao criar o estado do módulo de permissões.
+Para o SystemServer com o perfil AOSP, use a composição `package-abi --permission-service` com `--apex-archive`, `--role-apex` e `--aosp-profile target/m05-aosp-profile/1326e6aa…`. O PackageManager deve varrer exatamente os 12 pacotes esperados, resolver os papéis obrigatórios e parar ao gravar as próprias configurações.
+
+### installd da sessão
+
+O perfil AOSP inicia o [installd em Rust](../../tasks/121-installd-rust.md) como processo do hospedeiro. Antes, gere a biblioteca Binder com as threads do SystemServer:
+
+```sh
+sh tests/fixtures/framework-probe/build-queue.sh binder-thread-pool "$AETHER_FRAMEWORK_ASSETS"
+```
+
+O mesmo comando do SystemServer confere:
+- o registro recusado a um processo com o papel `shell`;
+- o serviço visível a `system_server` e oculto a `shell`;
+- os dados de cinco pacotes, com dono, modo e rótulo;
+- a remoção do serviço após o encerramento.
+
+Acrescente `--installd-death` para matar o `installd` durante a varredura. O PackageManager deve registrar a morte e procurar o serviço de novo. Os rótulos vêm do [seapp_contexts](../fixtures/installd/README.md) da mesma imagem da política.
 
 Acrescente `--apex-archive "$AETHER_ART_0004_APEX"` ao comando de `--system-server-bootstrap` para compor o mesmo fornecedor na sessão do SystemServer. Nesse perfil, a consulta AIDL, o XML e o arquivo exposto ao convidado descrevem o ART 0004. O controle histórico `--expect-feature-flags-timeout`, da revisão `133c857`, registrou a falha anterior à inclusão de `framework-configinfrastructure.jar`.
 

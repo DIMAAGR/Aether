@@ -4,7 +4,7 @@ use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
     ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_OFFSETS, MAX_PARCEL, OpenFile,
-    Parcel, STRONG, VERSION, WEAK, valid_transaction_flags,
+    Parcel, STRONG, Submission, VERSION, WEAK, valid_transaction_flags,
 };
 use std::{cell::Cell, sync::Mutex, time::Duration};
 
@@ -307,16 +307,20 @@ fn write_read(
                 let Some(domain) = domain else {
                     return Err(Pending("transação Binder exige domínio admitido"));
                 };
-                status = submit_parcel(domain, next, command == BC_REPLY)?;
-                if status != 0 {
-                    break;
-                }
-                *binder
+                let submission = match submit_parcel(domain, next, command == BC_REPLY)? {
+                    Ok(submission) => submission,
+                    Err(error) => {
+                        status = error;
+                        break;
+                    }
+                };
+                binder
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .completions
+                    .submissions
                     .entry(tid)
-                    .or_default() += 1;
+                    .or_default()
+                    .push_back(submission);
                 64
             }
             BC_FREE_BUFFER if size - consumed >= 12 => {
@@ -432,10 +436,14 @@ fn write_read(
     Ok(if written? { status } else { -EFAULT })
 }
 
-fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pending> {
+fn submit_parcel(
+    domain: &Domain,
+    address: usize,
+    reply: bool,
+) -> Result<Result<Submission, i64>, Pending> {
     let mut transaction = [0; 64];
     if !read_bytes(address, &mut transaction)? {
-        return Ok(-EFAULT);
+        return Ok(Err(-EFAULT));
     }
     let code = u32::from_le_bytes(transaction[16..20].try_into().expect("código Binder"));
     let flags = u32::from_le_bytes(transaction[20..24].try_into().expect("flags Binder"));
@@ -456,11 +464,11 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
     }
     let mut bytes = vec![0; data_size as usize];
     if !read_bytes(u64_field(&transaction, 6) as usize, &mut bytes)? {
-        return Ok(-EFAULT);
+        return Ok(Err(-EFAULT));
     }
     let mut table = vec![0; offsets_size as usize];
     if !read_bytes(u64_field(&transaction, 7) as usize, &mut table)? {
-        return Ok(-EFAULT);
+        return Ok(Err(-EFAULT));
     }
     let mut parcel = Parcel::new(
         bytes,
@@ -478,25 +486,29 @@ fn submit_parcel(domain: &Domain, address: usize, reply: bool) -> Result<i64, Pe
                 .unwrap_or_else(|e| e.into_inner())
                 .binder_file(fd);
             if parcel.file.is_none() {
-                return Ok(-EACCES);
+                return Ok(Err(-EACCES));
             }
         }
         Ok(None) => {}
         Err(error) if error.kind() == ErrorKind::Unsupported => {
             return Err(Pending("tipo de objeto Binder fora do recorte"));
         }
-        Err(_) => return Ok(-EINVAL),
+        Err(_) => return Ok(Err(-EINVAL)),
     }
     Ok(domain
         .submit_parcel(threads::tid()?, reply, handle, code, flags, &parcel)
         .map_or_else(
             |error| match error.kind() {
-                ErrorKind::PermissionDenied => -EACCES,
-                ErrorKind::InvalidInput => -EINVAL,
-                ErrorKind::WouldBlock => -11,
-                _ => -EIO,
+                // The kernel reports a dead target to the thread, not to the
+                // ioctl. Whoever replies to a caller that left never learns it.
+                ErrorKind::NotConnected if reply => Ok(Submission::Complete),
+                ErrorKind::NotConnected => Ok(Submission::TargetDied),
+                ErrorKind::PermissionDenied => Err(-EACCES),
+                ErrorKind::InvalidInput => Err(-EINVAL),
+                ErrorKind::WouldBlock => Err(-11),
+                _ => Err(-EIO),
             },
-            |()| 0,
+            |()| Ok(Submission::Complete),
         ))
 }
 
@@ -569,9 +581,9 @@ fn receive_parcel(
     let completion = binder
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .completions
+        .submissions
         .get(&tid)
-        .is_some_and(|count| *count != 0);
+        .is_some_and(|pending| !pending.is_empty());
     let mut published = None;
     if completion {
         // IPCThreadState may drop the outgoing Parcel as soon as it sees COMPLETE.
@@ -587,15 +599,17 @@ fn receive_parcel(
                 published = Some(Published::References);
             }
             Ok(None) => {
-                if let Some(count) = binder
+                let submission = binder
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .completions
+                    .submissions
                     .get_mut(&tid)
-                {
-                    *count -= 1;
-                }
-                output.extend_from_slice(&BR_TRANSACTION_COMPLETE.to_le_bytes());
+                    .and_then(|pending| pending.pop_front());
+                let command = match submission {
+                    Some(Submission::TargetDied) => BR_DEAD_REPLY,
+                    Some(Submission::Complete) | None => BR_TRANSACTION_COMPLETE,
+                };
+                output.extend_from_slice(&command.to_le_bytes());
             }
             _ => return Ok(Err(-EIO)),
         }

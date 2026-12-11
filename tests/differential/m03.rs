@@ -130,7 +130,52 @@ fn binder_fixture_principal(
         "servicemanager" => Ok(aether::linux::BinderFixturePrincipal::ServiceManager),
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
+        "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
         _ => Err("identidade Binder não admitida".into()),
+    }
+}
+
+/// The session installd: a host process that holds its Binder channel and the
+/// private directory that becomes `/data`.
+pub(super) fn installd(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [channel, storage, seapp_contexts] = args else {
+            return Err("uso: installd CANAL DIRETORIO SEAPP_CONTEXTS".into());
+        };
+        Ok(aether::android::installd::serve(
+            inherited_policy_stream(channel)?,
+            fs::File::open(storage)?,
+            &fs::read_to_string(seapp_contexts)?,
+        )?)
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("installd: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Report whether a participant reaches installd through the Service Manager.
+pub(super) fn installd_observer(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [channel, role] = args else {
+            return Err("uso: installd-observer CANAL PAPEL".into());
+        };
+        let channel = inherited_policy_stream(channel)?;
+        match aether::android::installd::observe(channel, binder_fixture_principal(role)?)? {
+            Some(status) => println!("installd: status {status}"),
+            None => println!("installd: not found"),
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("installd-observer: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -1060,6 +1105,20 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 {
                     aether::linux::grant_private_display_state()?;
                 }
+                for path in [
+                    "/data/misc/apexdata/com.android.permission",
+                    "/data/misc_de/0/apexdata/com.android.permission",
+                ] {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    let directory = snapshot.join(&path[1..]);
+                    if server_bootstrap_probe && directory.try_exists()? {
+                        let directory = fs::OpenOptions::new()
+                            .read(true)
+                            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                            .open(directory)?;
+                        aether::linux::grant_private_module_state(path.as_bytes(), directory)?;
+                    }
+                }
                 if server_bootstrap_probe
                     && std::env::var_os("AETHER_TEST_COMPILER_PROPERTIES").is_some()
                 {
@@ -1425,17 +1484,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::admit_binder_bootstrap_fixture();
                     }
                     let staged = std::path::Path::new(&args[1]);
-                    let (binder_image, binder_digest) = if server_art_service {
-                        (
-                            "libaether_system_server_binder.so",
-                            "4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02",
-                        )
-                    } else {
-                        (
-                            "libaether_framework_binder.so",
-                            "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
-                        )
-                    };
+                    let (binder_image, binder_digest) =
+                        if server_art_service && aosp_profile.is_some() {
+                            // SystemServer with the Binder thread pool Zygote starts.
+                            (
+                                "libaether_system_server_binder_pool.so",
+                                "08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15",
+                            )
+                        } else if server_art_service {
+                            (
+                                "libaether_system_server_binder.so",
+                                "4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02",
+                            )
+                        } else {
+                            (
+                                "libaether_framework_binder.so",
+                                "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
+                            )
+                        };
                     for (guest, host, digest) in [
                         (
                             FRAMEWORK_BINDER,

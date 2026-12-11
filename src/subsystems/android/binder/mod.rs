@@ -2,10 +2,12 @@
 
 mod context_transport;
 mod domain;
+pub(crate) mod host_service;
 mod node_refs;
 mod parcel;
 pub(crate) use node_refs::{STRONG, WEAK};
 mod policy;
+pub(crate) mod wire;
 
 pub(crate) use context_transport::supervise;
 use domain::Lease;
@@ -13,7 +15,13 @@ pub(crate) use domain::{ContextError, ContextNode, Domain};
 pub(crate) use parcel::{Delivery, MAX_OFFSETS, MAX_PARCEL, Parcel, valid_transaction_flags};
 pub use policy::FixturePrincipal;
 
-use std::{collections::BTreeMap, fs::File, io, os::unix::fs::FileExt, sync::Arc};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    fs::File,
+    io,
+    os::unix::fs::FileExt,
+    sync::Arc,
+};
 
 pub(crate) const DEVICE: &[u8] = b"/dev/binder";
 pub(crate) const VERSION: u32 = 8; // binder_uintptr_t de 64 bits.
@@ -106,13 +114,22 @@ impl Receiver {
     }
 }
 
+/// Outcome of a transaction a thread submitted.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Submission {
+    Complete,
+    /// The target died first: no reply will come.
+    TargetDied,
+}
+
 #[derive(Default)]
 pub(crate) struct OpenFile {
     max_threads: u32,
     oneway_spam_detection: bool,
     loopers: BTreeMap<i64, Looper>,
     receiver: Option<Receiver>,
-    pub(crate) completions: BTreeMap<i64, usize>,
+    // What each thread reads about its own submissions, in order.
+    pub(crate) submissions: BTreeMap<i64, VecDeque<Submission>>,
     context_manager: Option<Lease>,
 }
 
@@ -131,7 +148,7 @@ impl OpenFile {
 
     pub(crate) fn thread_exit(&mut self, tid: i64) {
         self.loopers.remove(&tid);
-        self.completions.remove(&tid);
+        self.submissions.remove(&tid);
     }
 
     pub(crate) fn receiver_mapped(&self) -> bool {

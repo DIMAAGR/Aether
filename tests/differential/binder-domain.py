@@ -464,6 +464,9 @@ AOSP_PROFILE = {
     "system/etc/selinux/plat_mac_permissions.xml":
         "0d8ff3383e2791b17c41e34e1b436d26ade495bde9448e520eb54295e7957dc0",
 }
+# App data labels, from the image the session policy comes from.
+SEAPP_CONTEXTS = ROOT / "tests/fixtures/installd/plat_seapp_contexts"
+SEAPP_CONTEXTS_DIGEST = "1c11a3948878598e79a798fb2dec66e610fccb8e3d53082c40535ca2a97fefbf"
 # The worker grants these two through their own checks.
 AOSP_PROFILE_GRANTED = ("system/framework/framework-res.apk", "system/etc/selinux/plat_mac_permissions.xml")
 
@@ -490,6 +493,13 @@ def stage_aosp_profile(snapshot, profile):
         lines += [f"file /{relative} {digest} 0 0 0644", f"fs /{relative} {system_fs}"]
     with (snapshot / "manifest.txt").open("a") as manifest:
         manifest.write("".join(f"{line}\n" for line in lines))
+    # apexd and vold prepare these before SystemServer starts. The session
+    # snapshot is private, so every run begins without module state.
+    for relative in ("data/misc/apexdata/com.android.permission",
+                     "data/misc_de/0/apexdata/com.android.permission"):
+        target = snapshot / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.mkdir(mode=0o700)
     return {"AETHER_TEST_AOSP_PROFILE": str(profile)}
 
 
@@ -524,6 +534,91 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
     worker = stack.enter_context(process(args, [fd], logs, name, env))
     endpoint.close()
     return worker
+
+
+# The service, an intruder that runs the same program, and three observers.
+INSTALLD_ROLES = ("installd", "shell", "shell", "system_server", "system_server")
+
+
+def start_installd(driver, logs, stack, peers):
+    if hashlib.sha256(SEAPP_CONTEXTS.read_bytes()).hexdigest() != SEAPP_CONTEXTS_DIGEST:
+        raise RuntimeError("seapp_contexts differs from the reference image")
+    owner, intruder, *observers = peers
+
+    def launch(channel, name):
+        storage = logs / f"{name}-data"
+        storage.mkdir(mode=0o700)
+        fd = channel.fileno()
+        worker = stack.enter_context(process(
+            [driver, "installd", str(fd), str(storage), str(SEAPP_CONTEXTS)], [fd], logs, name))
+        channel.close()
+        return worker
+
+    def observe(name, role, expected):
+        channel = observers.pop(0)
+        fd = channel.fileno()
+        worker = stack.enter_context(process(
+            [driver, "installd-observer", str(fd), role], [fd], logs, f"installd-{name}"))
+        channel.close()
+        check_status(worker, 0, f"installd observer {name}")
+        observed = (logs / f"installd-{name}.stdout").read_text().strip()
+        if observed != f"installd: {expected}":
+            raise RuntimeError(f"installd {name}: expected {expected!r}, observed {observed!r}")
+
+    check_status(launch(intruder, "installd-intruder"), 1, "installd registered by another role")
+    if "installd: permission denied" not in (logs / "installd-intruder.stderr").read_text():
+        raise RuntimeError("the Service Manager did not refuse the intruder")
+    service = launch(owner, "installd")
+    await_line(service, logs / "installd.stdout", "installd: registered")
+    observe("hidden", "shell", "not found")
+    observe("active", "system_server", "status 0")
+    return service, observe
+
+
+def check_installd_boot(logs, transcript, dead):
+    """What PackageManager observed of installd, and what installd left behind."""
+    service = (logs / "installd.stderr").read_text()
+    if dead:
+        missing = [marker for marker in ("installd died; reconnecting", "installd not found; trying again",
+                                         "reconcileAppsData finished 5 packages") if marker not in transcript]
+        if missing or "CreateArgs" in service:
+            raise RuntimeError(f"PackageManager did not observe the death of installd: {missing}")
+        print("PackageManager saw installd die, looked for it again and left the app data unprepared")
+        return
+    if "failed" in service or "Err(" in service or "InstallerException" in transcript:
+        raise RuntimeError("a call to installd failed")
+    packages = {"android", "android.ext.services", "android.ext.shared", "com.android.permissioncontroller",
+                "com.android.safetycenter.resources"}
+    data = logs / "installd-data"
+    for parent, children in (("data", {"cache", "code_cache"}), ("user_de/0", {"cache", "code_cache"}),
+                             ("misc/profiles/cur/0", set()), ("misc/profiles/ref", set())):
+        found = {entry.name: {child.name for child in entry.iterdir()} for entry in (data / parent).iterdir()}
+        if found != {package: children for package in packages}:
+            raise RuntimeError(f"unexpected app data under {parent}: {found}")
+    apps = dict(re.findall(r'CreateArgs \{ uuid: None, package: "([^"]+)", user: 0, flags: 3, app: (\d+),', service))
+    for package, app in apps.items():
+        app = int(app)
+        cache = app + 10000 if app >= 10000 else app
+        shared = app + 40000 if app >= 10000 else app
+        label = {"android": "system_app_data_file:s0",
+                 "android.ext.shared": "app_data_file:s0:c512,c768",
+                 "com.android.permissioncontroller":
+                     f"privapp_data_file:s0:c{app - 10000},c256,c512,c768"}.get(
+                         package, "privapp_data_file:s0:c512,c768")
+        profile = "u:object_r:user_profile_data_file:s0"
+        expected = {f"misc/profiles/cur/0/{package}": f"{app} {app} 700 {profile}",
+                    f"misc/profiles/ref/{package}": f"1000 {shared} 770 {profile}"}
+        for parent in ("data", "user_de/0"):
+            expected[f"{parent}/{package}"] = f"{app} {app} 700 u:object_r:{label}"
+            for name in ("cache", "code_cache"):
+                expected[f"{parent}/{package}/{name}"] = f"{app} {cache} 2771 u:object_r:{label}"
+        for path, identity in expected.items():
+            observed = subprocess.run(["xattr", "-p", "aether.android.inode", data / path],
+                                      capture_output=True, text=True, check=True).stdout.strip()
+            if observed != identity:
+                raise RuntimeError(f"{path}: expected {identity!r}, observed {observed!r}")
+    print(f"installd prepared the app data of {len(packages)} packages for PackageManager, "
+          "with the owners, modes and labels of the reference Android")
 
 
 def start_apex_provider(driver, logs, env, stack, provider):
@@ -738,7 +833,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None):
+                       role_apex=(), aosp_profile=None, installd_death=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -864,6 +959,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "system_server")
         if apex_archive:
             roles = (*roles, "apexd") if framework else (*roles, *APEX_ROLES)
+        if aosp_profile:
+            roles = (*roles, *INSTALLD_ROLES)
         query_power = expected_timeout in ("surface-control-jni", "color-space-jni", "display-events-jni", "display-enumeration-jni", "display-charset-jni", "compiler-settings")
         query_display = expected_timeout in ("display-events-jni", "display-enumeration-jni", "display-charset-jni", "compiler-settings")
         query_peers = 2 * (int(query_power) + int(query_display))
@@ -990,6 +1087,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             stalled_client.close()
             print("property wire: incomplete request timed out while other participants progressed")
         apex_provider = None
+        installd = None
+        if aosp_profile:
+            installd, observe_installd = start_installd(
+                driver, logs, stack, [managed_peers.pop() for _ in INSTALLD_ROLES][::-1])
         if apex_archive and framework:
             apex_provider = start_apex_provider(driver, logs, env, stack, managed_peers.pop())
         if apex_archive and not framework:
@@ -1046,6 +1147,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             peer.close()
             if property_service:
                 property_client.close()
+            if installd_death:
+                await_line(probe, logs / "managed.stderr", "changed; collecting certs")
+                installd.kill()
+                check_status(installd, -9, "installd")
             if framework_mode == "server-rule-updates":
                 stderr = logs / "managed.stderr"
                 # The constructor returns only after startWatching. The next AMS
@@ -1202,10 +1307,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                                      "reconcileAppsData for null u0") if marker not in transcript]
                     if missing:
                         raise RuntimeError(f"PackageManager did not pass its role lookups: {missing}")
-                    if 'alteração de "/data/misc/apexdata/com.android.permission" fora' not in transcript:
-                        raise RuntimeError("the boot did not stop at the permission module state directory")
-                    print("PackageManager scanned 12 packages, resolved its required roles and entered "
-                          "reconcileAppsData; the session has no state directory for the permission module")
+                    check_installd_boot(logs, transcript, installd_death)
+                    if "unlinkat fora do diretório concedido" not in transcript:
+                        raise RuntimeError("the boot did not stop at the PackageManager settings")
+                    print("PackageManager scanned 12 packages, resolved its required roles and reached "
+                          "its own settings; the session grants no storage for them")
                 if permission_service and native_system_server == "package-abi" and not aosp_profile:
                     transcript = (logs / "managed.stderr").read_text(errors="replace")
                     markers = (
@@ -1281,6 +1387,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print(f"binder probe against stock Service Manager with isolated provider=False: exit={status}")
                 check_status(probe, 1, "managed Binder Probe without activity")
                 assert "java.lang.AssertionError: Binder probe status 2" in (logs / "managed.stderr").read_text()
+        if installd:
+            if not installd_death:
+                installd.terminate()
+                check_status(installd, -15, "installd at session shutdown")
+            observe_installd("revoked", "system_server", "not found")
+            print("installd: refused to another role, hidden from shell, answered system_server "
+                  "and withdrawn after its death")
         if apex_provider:
             apex_provider.terminate()
             check_status(apex_provider, -15, "APEX provider at session shutdown")
@@ -1322,6 +1435,8 @@ def main():
     parser.add_argument("--apex-archive", type=Path, metavar="ART_0004_APEX")
     parser.add_argument("--aosp-profile", type=Path, metavar="PROFILE",
                         help="profile published by aosp-profile/build.py, with the r1 platform package")
+    parser.add_argument("--installd-death", action="store_true",
+                        help="kill installd while PackageManager scans the packages")
     parser.add_argument("--role-apex", type=Path, nargs=3, default=(),
                         metavar=("PERMISSION", "EXTSERVICES", "ADSERVICES"),
                         help="verified projections from apex-tools/projection.py, in this order")
@@ -1376,6 +1491,8 @@ def main():
     if args.reference_properties:
         reference_properties(args.logs)
         return
+    if args.installd_death and not args.aosp_profile:
+        parser.error("--installd-death requires --aosp-profile")
     if args.aosp_profile and not (args.role_apex and args.permission_service
                                   and args.system_server_native == "package-abi"):
         parser.error("--aosp-profile requires --role-apex and the package-abi profile with --permission-service")
@@ -1513,7 +1630,7 @@ def main():
                            expect_file_observer_stop=args.expect_file_observer_stop, process_cpuset=args.process_cpuset,
                            compiler_properties=args.compiler_properties, revoke_display=args.revoke_display,
                            display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service,
-                           role_apex=args.role_apex, aosp_profile=args.aosp_profile)
+                           role_apex=args.role_apex, aosp_profile=args.aosp_profile, installd_death=args.installd_death)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

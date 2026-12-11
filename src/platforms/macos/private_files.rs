@@ -1,6 +1,6 @@
 //! Native operations on one component relative to an already open private directory.
 use std::{
-    ffi::CString,
+    ffi::{CStr, CString},
     fs::File,
     io,
     os::fd::{AsRawFd, FromRawFd},
@@ -80,6 +80,129 @@ pub(crate) fn rename(
     } else {
         Ok(())
     }
+}
+
+pub(crate) fn open_directory(dir: &File, name: &[u8]) -> io::Result<File> {
+    let file = directory_at(dir, &component(name)?)?;
+    // The default APFS volume folds case. Android names do not, so an entry
+    // reached by another spelling is not the entry that was asked for.
+    let mut path = [0_u8; libc::PATH_MAX as usize];
+    // SAFETY: F_GETPATH writes at most PATH_MAX bytes to a live buffer.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let path = path.split(|byte| *byte == 0).next().unwrap_or_default();
+    if path.rsplit(|byte| *byte == b'/').next() != Some(name) {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    Ok(file)
+}
+
+fn directory_at(dir: &File, name: &CStr) -> io::Result<File> {
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: the directory and NUL-terminated component live through openat.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful openat transferred sole ownership of fd.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+pub(crate) fn make_directory(dir: &File, name: &[u8]) -> io::Result<()> {
+    let name = component(name)?;
+    // SAFETY: mkdirat receives one validated component and a live directory descriptor.
+    if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(crate) fn remove_directory(dir: &File, name: &[u8]) -> io::Result<()> {
+    let name = component(name)?;
+    // SAFETY: unlinkat receives one validated component and a live directory descriptor.
+    if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Names inside a directory, and whether each one is itself a directory.
+pub(crate) fn entries(dir: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
+    // A new open file description: the caller's directory offset does not move.
+    let file = directory_at(dir, c".")?;
+    // SAFETY: fdopendir takes ownership of the descriptor only on success.
+    let stream = unsafe { libc::fdopendir(file.as_raw_fd()) };
+    if stream.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    std::mem::forget(file);
+    let mut found = Vec::new();
+    let result = loop {
+        // SAFETY: errno is thread local. The stream is live and used by this
+        // thread alone; each entry is copied before the next readdir.
+        unsafe {
+            *libc::__error() = 0;
+            let entry = libc::readdir(stream);
+            if entry.is_null() {
+                break match *libc::__error() {
+                    0 => Ok(found),
+                    code => Err(io::Error::from_raw_os_error(code)),
+                };
+            }
+            let name = CStr::from_ptr((*entry).d_name.as_ptr()).to_bytes();
+            if !matches!(name, b"." | b"..") {
+                found.push((name.to_vec(), (*entry).d_type == libc::DT_DIR));
+            }
+        }
+    };
+    // SAFETY: closes the stream and its descriptor exactly once.
+    unsafe { libc::closedir(stream) };
+    result
+}
+
+/// An extended attribute of an open file, or None if it is absent.
+pub(crate) fn attribute(file: &File, name: &CStr) -> io::Result<Option<Vec<u8>>> {
+    let mut value = vec![0; 1024];
+    // SAFETY: name and the writable buffer live through the call.
+    let size = unsafe {
+        libc::fgetxattr(
+            file.as_raw_fd(),
+            name.as_ptr(),
+            value.as_mut_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    };
+    match usize::try_from(size) {
+        Ok(size) => {
+            value.truncate(size);
+            Ok(Some(value))
+        }
+        Err(_) => match io::Error::last_os_error() {
+            error if error.raw_os_error() == Some(libc::ENOATTR) => Ok(None),
+            error => Err(error),
+        },
+    }
+}
+
+pub(crate) fn set_attribute(file: &File, name: &CStr, value: &[u8]) -> io::Result<()> {
+    // SAFETY: name and value live through the call.
+    let status = unsafe {
+        libc::fsetxattr(
+            file.as_raw_fd(),
+            name.as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Return a read-only capability to a nameless regular file. The supervisor

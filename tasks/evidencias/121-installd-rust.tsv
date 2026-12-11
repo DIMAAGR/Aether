@@ -1,0 +1,12 @@
+tipo	ambiente	fixture ou contrato	esperado	observado	evidência bruta local
+inspeção	Android 15 API 35 ARM64 16 KiB, AVD Aether_API35_16K	ls -ldZn de /data, dados de app e perfis, somente leitura	dono, modo e rótulo de referência	permissioncontroller 10189:10189 0700 privapp_data_file:s0:c189,c256,c512,c768, caches 10189:20189 2771, perfis 10189:10189 0700 e 1000:50189 0770; android 1000:1000 0700 system_app_data_file:s0	run-20261210-212723.bkOXfD4G
+inspeção	services.jar da imagem fixada	códigos de transação de IInstalld por dexdump	52 métodos na ordem do AIDL r1	52 nomes e códigos iguais	transcrição da sessão de 10 dez. 2026
+prova Aether	SystemServer original, perfil AOSP 1326e6aa…, installd que recusa tudo	binder-domain.py --aosp-profile, boot 09	medir os métodos chamados	invalidateMounts, setFirstBoot, cleanupInvalidPackageDirs, createAppDataBatched e fixupAppData; com eles portados surgiu migrateAppData	run-20261210-210854.xujBD0aL; run-20261210-211627.fCDoMDzD
+prova Aether	installd sem DEAD_REPLY e SystemServer sem threads Binder	--installd-death, boot 12	aviso de morte ao Installer	falhou: BpBinder sem threads e RemoteException 0xfffffffb	run-20261210-211857.Kl56iZOL
+controle	só a correção de BR_DEAD_REPLY, biblioteca Binder anterior	--installd-death, boot 16	DeadObjectException sem aviso de morte	como esperado	run-20261210-212422.1xqY4q9y
+build	NDK 28.2.13676358, fontes r1 fixadas	build-queue.sh binder-thread-pool	mesmos bytes a cada build; binder-system-server inalterado	08dc07e0… em três builds; 4a4d7829… preservado	run-20261210-212723.ZIvvw33T
+prova Aether	SystemServer original, threads Binder e installd em Rust	--installd-death, boot 14	installd died; reconnecting e nova busca	como esperado; nenhum dado preparado	run-20261210-212257.LQzejh3v
+prova Aether	SystemServer original, perfil AOSP e installd em Rust	binder-domain.py --aosp-profile, boot 17	registro negado a shell, serviço oculto a shell, dados de cinco pacotes com dono, modo e rótulo esperados	como esperado; parada em unlinkat de /data/system	run-20261210-212453.N2RScxMJ
+regressão	macOS ARM64	16 modos de binder-domain.py	todos aprovados	16 de 16	run-20261210-212519.7pN4e7RP
+regressão	ART 0004 e framework-res da referência	package-abi sem perfil AOSP	dois pacotes e exigência do instalador	como esperado	run-20261210-212542.PLZBjZn3
+regressão	macOS ARM64, umask 022	tests/verify.sh com o installd em Rust	verificar a baseline do M00	184 testes convencionais e cinco casos do armazém aprovados	run-20261210-212806.cHbtTWJg

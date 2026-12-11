@@ -492,7 +492,9 @@ O PackageManager varreu os quatro APEX e 12 pacotes. O construtor passou pelas s
 - **Alinhamento dos APEX.** O parser original recusou o contêiner de adservices, porque o `resources.arsc` não estava alinhado. O Soong assina com `signapk -a 4096`, e a montagem local alinhava só o payload. Os três contêineres foram refeitos: permission `9c42fc3c…`, extservices `8a67f646…` e adservices `daaae2cc…`. A projeção agora recusa entradas desalinhadas.
 - **`statfs`.** Os nós de `/system` usam a captura da referência. Cada APEX usa o valor calculado do próprio superbloco. A fórmula reproduziu as capturas dos APEX `i18n`, `runtime` e `statsd` da referência.
 
-O boot para quando o módulo de permissões cria `/data/misc/apexdata/com.android.permission`, fora do armazenamento concedido. O Android cria esse diretório antes do SystemServer. O `installd` segue ausente e o `PackageCacher` não grava cache. O serviço `package` ainda não é publicado, e nenhuma permissão foi conferida.
+O boot parava quando o módulo de permissões cria `/data/misc/apexdata/com.android.permission`, fora do armazenamento concedido. O Android cria esse diretório antes do SystemServer. O `PackageCacher` não grava cache. O serviço `package` ainda não é publicado, e nenhuma permissão foi conferida.
+
+Esse limite e o do `installd` foram resolvidos na [AET-121](121-installd-rust.md#resultado). O boot agora conclui `reconcileAppsData` e para quando o PackageManager grava as próprias configurações em `/data/system`. O SystemServer também passou a ter threads Binder, sem as quais nenhum outro processo conseguiria chamá-lo.
 
 Observação em aberto: ExtServices-sminus e AdServicesApk declaram as mesmas quatro permissões `ACCESS_ADSERVICES_*`, e o dono variou entre dois boots. Falta saber se a referência tem a mesma variação.
 
