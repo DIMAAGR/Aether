@@ -202,7 +202,7 @@ unsafe fn probe_impl(
             | "cf64ed565c24580d0cedb460c5f69a92f9cd12ee01209a51bab2995ac6371051" // FileObserver Probe
             | "289124feadb6ec322ea9bc40d97a0499b3d5a40403c6d634cfc06882b2d688e1" // Private directory observer
             | "f54081dbeded73002044c13f365863bf7e7d07191fea78f91b59c63a9a9c9720" // Private device root observer
-            | "830cb1b9fa913b7e4e7f6b346884f620c938aa32af3e78b41d3247035d834780" // Original EventHub probe
+            | "cb4c5f48b68beda273db644527b1e55b6531e47f5f1c40a2c5b5c50ecf7903a4" // Original EventHub probe
             | "934a7805358a4b683ab33558b9692460abf7962e5b62d1121a439779ef9c3241" // HWUI MemoryPolicy probe
             | "9995a28a3c935ad1bf8082d2cc9f3c05b0e1bf39f7289c74467c73ef73213a60" // SettingsProvider ashmem probe
             | "93644d6b4cade89d4e2b65306a8a73edf1f4fa5a6b7f9f402d40c9e9a7f8e1a5" // Wake alarm permission probe

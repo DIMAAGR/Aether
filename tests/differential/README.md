@@ -532,7 +532,7 @@ O mesmo ELF confere um timer monotônico válido, flags inválidos e os dois rel
 
 ### EventHub original
 
-`python3 tests/differential/eventhub-native.py <diretório-novo>` usa as árvores AOSP já preparadas pelo bootstrap e o ELF `target/differential/aet-031-fips/hosted-libcrypto.so`, produzido pela [receita FIPS](#conscrypt-e-integridade-do-boringssl). O harness verifica o inventário `eventhub-native.lock`, captura as bibliotecas de referência ausentes, gera os headers AIDL e compila o mesmo probe ARM64 para os dois ambientes. Ele exige retorno do construtor, de `wake()` e do destrutor original. No Mac também observa a transição de asserções de repouso `0 → 1 → 0` enquanto o worker permanece vivo.
+`python3 tests/differential/eventhub-native.py <diretório-novo>` usa as árvores AOSP já preparadas pelo bootstrap e o ELF `target/differential/aet-031-fips/hosted-libcrypto.so`, produzido pela [receita FIPS](#conscrypt-e-integridade-do-boringssl). O harness verifica o inventário `eventhub-native.lock`, captura as bibliotecas de referência ausentes, gera os headers AIDL e compila o mesmo probe ARM64 para os dois ambientes. A prova no AVD usa `su 0` da imagem de desenvolvimento para o `CAP_BLOCK_SUSPEND` que o construtor upstream verifica. Nos dois ambientes, o teste exige a conclusão da varredura com o teclado virtual original, além da construção, notificação e destruição. O Mac também precisa listar somente o teclado virtual e demonstrar a transição de asserções de repouso `0 → 0 → 1 → 0` enquanto o worker permanece vivo.
 
 ### SystemClockTime e InputManager
 

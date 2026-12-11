@@ -15,6 +15,27 @@ static bool stage(const char* message, bool gated) {
             (!gated || (read(STDIN_FILENO, &go, 1) == 1 && go == 'G'));
 }
 
+static bool scan(android::EventHub& hub, bool headless) {
+    bool virtualKeyboard = false;
+    for (int batch = 0; batch < 16; ++batch) {
+        for (const auto& event : hub.getEvents(0)) {
+            if (event.type == android::EventHubInterface::DEVICE_ADDED) {
+                const auto device = hub.getDeviceIdentifier(event.deviceId);
+                if (device.name == "Virtual" && device.uniqueId == "<virtual>") {
+                    virtualKeyboard = true;
+                } else if (headless) {
+                    std::fprintf(stderr, "unexpected headless input device: %s\n", device.name.c_str());
+                    return false;
+                }
+            }
+            if (event.type == android::EventHubInterface::FINISHED_DEVICE_SCAN) {
+                return virtualKeyboard;
+            }
+        }
+    }
+    return false;
+}
+
 int main(int argc, char** argv) {
     const bool gated = argc == 2 && std::strcmp(argv[1], "gated") == 0;
     const int bound = prctl(PR_CAPBSET_READ, CAP_BLOCK_SUSPEND, 0, 0, 0);
@@ -26,6 +47,10 @@ int main(int argc, char** argv) {
     {
         android::EventHub hub;
         if (!stage("EventHub original: constructor returned", gated)) return 1;
+        if (!scan(hub, gated) || !stage("EventHub original: scan found the virtual keyboard", gated)) {
+            std::fputs("missing EventHub scan or virtual keyboard\n", stderr);
+            return 1;
+        }
         hub.wake();
         if (!stage("EventHub original: wake notified", gated)) return 1;
     }

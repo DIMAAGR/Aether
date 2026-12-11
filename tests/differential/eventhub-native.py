@@ -14,7 +14,12 @@ ROOT = HERE.parents[1]
 WORK = ROOT / "target/differential/aet-030-input-upstream"
 PROJECTION = WORK / "reader-projection"
 HOST_CRYPTO = ROOT / "target/differential/aet-031-fips/hosted-libcrypto.so"
-MARKERS = ("constructor returned", "wake notified", "destructor returned")
+MARKERS = (
+    "constructor returned",
+    "scan found the virtual keyboard",
+    "wake notified",
+    "destructor returned",
+)
 
 
 def digest(path):
@@ -51,7 +56,7 @@ def android(bridge, probe):
     guest = f"/data/local/tmp/aether-eventhub-{uuid4().hex}"
     subprocess.run([*bridge, "push", probe, guest], check=True)
     try:
-        command = f"chmod 700 {guest} && sha256sum {guest} && {guest}"
+        command = f"chmod 700 {guest} && sha256sum {guest} && su 0 {guest}"
         output = subprocess.check_output([*bridge, "shell", "-T", command], text=True, timeout=15)
         print(output, end="", flush=True)
         assert output.splitlines() == [
@@ -75,7 +80,7 @@ def aether(logs):
             [driver, "linux-launch", "eventhub-native-probe", "system_server", str(fd), devices],
             [fd], logs, "eventhub"))
         channel.close()
-        for name, count in zip(MARKERS, (0, 1, 0)):
+        for name, count in zip(MARKERS, (0, 0, 1, 0), strict=True):
             marker = f"EventHub original: {name}"
             binder["await_line"](worker, logs / "eventhub.stdout", marker)
             print(marker, flush=True)
