@@ -88,3 +88,11 @@ done < tests/differential/activity-memory-pressure-native.lock
 while read -r digest path; do
     fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-icu-zoneinfo.lock
+
+while read -r digest path _start _end; do
+    if [ -f "$out/$(basename "$path")" ]; then
+        test "$(shasum -a 256 "$out/$(basename "$path")" | cut -d" " -f1)" = "$digest"
+    else
+        fetch "$path" "$digest" </dev/null
+    fi
+done < tests/differential/activity-hint-manager-native.lock

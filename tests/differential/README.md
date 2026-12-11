@@ -494,6 +494,16 @@ O teste de ashmem usa o mesmo ELF no Android e no Mac. Ele compara a visibilidad
 sh tests/differential/ashmem.sh "$AETHER_LOGS"
 ```
 
+### HintManager no perfil headless
+
+Com os mesmos assets e argumentos do caso DeviceConfig, compile a variante `package-hint`. O coletor `activity-runtime-assets.sh` verifica os hashes dos JARs e também das bibliotecas Power da referência.
+
+```sh
+sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" package-hint
+```
+
+Acrescente `--hint-manager-service` à prova de boot com `--device-config-service`. O oráculo exige que o código original observe a ausência do HAL no perfil headless, conclua HintManager e RoleManager e chegue à ausência do JNI de VibratorManager. Compare com o controle sem essa opção, que ainda falha no JNI de HintManager. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)
+
 ### lmkd da sessão
 
 O teste compara o [lmkd em Rust](../../tasks/122-lmkd-rust.md) com a transcrição do original em [lmkd.expected](lmkd.expected). Depois confere o isolamento e a política de pressão, que só existem no Aether. Não precisa do emulador nem esgota a memória do Mac.

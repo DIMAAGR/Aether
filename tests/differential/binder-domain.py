@@ -1079,7 +1079,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False):
+                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1419,6 +1419,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if native_system_server:
                 # Labelling packages.list takes the SELinux JNI on top of the profile.
                 env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
+                    "package-hint" if hint_manager_service else
                     "package-settings" if package_storage else native_system_server)
             if process_cpuset:
                 env["AETHER_TEST_PROCESS_CPUSET"] = "1"
@@ -1465,10 +1466,17 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
             if package_storage:
                 # What the boot needs and the session does not have yet.
-                failure_marker = ("Failed to find provider info for settings" if not system_providers else
-                                  "No implementation found for void com.android.server.power.hint."
-                                  "HintManagerService$NativeWrapper.nativeInit()" if device_config_service else
-                                  "ClassNotFoundException: com.android.server.deviceconfig.DeviceConfigInit$Lifecycle")
+                if hint_manager_service:
+                    failure_marker = ("No implementation found for long com.android.server.vibrator."
+                                      "VibratorManagerService.nativeInit(")
+                elif device_config_service:
+                    failure_marker = ("No implementation found for void com.android.server.power.hint."
+                                      "HintManagerService$NativeWrapper.nativeInit()")
+                elif system_providers:
+                    failure_marker = ("ClassNotFoundException: "
+                                      "com.android.server.deviceconfig.DeviceConfigInit$Lifecycle")
+                else:
+                    failure_marker = "Failed to find provider info for settings"
                 # ART is interpreted and the extended profile initializes SQLite.
                 # Allow for a loaded host while still requiring the exact boot marker.
                 await_line(probe, logs / "managed.stderr", failure_marker,
@@ -1621,6 +1629,17 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                     or "StartHintManager took to complete" not in transcript):
                                 raise RuntimeError("the original DeviceConfig service did not reach HintManager")
                             print("The original DeviceConfig lifecycle started from the reference service jar")
+                        if hint_manager_service:
+                            hint_start = transcript.index("SystemServerTiming: StartHintManager")
+                            hint_end = transcript.index("StartHintManager took to complete", hint_start)
+                            if ("HidlServiceManagement: getService: defaultServiceManager() is null"
+                                    not in transcript[hint_start:hint_end]
+                                    or "Unable to start service com.android.server.power.hint.HintManagerService"
+                                    in transcript
+                                    or "StartRoleManagerService took to complete" not in transcript
+                                    or "StartVibratorManagerService took to complete" not in transcript):
+                                raise RuntimeError("HintManager did not complete the headless boot path")
+                            print("The original HintManager started without a declared Power HAL")
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
@@ -1783,6 +1802,7 @@ def main():
     parser.add_argument("--compiler-properties", action="store_true")
     parser.add_argument("--system-providers", action="store_true")
     parser.add_argument("--device-config-service", action="store_true")
+    parser.add_argument("--hint-manager-service", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
     parser.add_argument("--exercise-rule-updates", action="store_true")
     parser.add_argument("--property-service", action="store_true")
@@ -1831,6 +1851,8 @@ def main():
         parser.error("--installd-death requires --aosp-profile")
     if args.system_providers and not args.package_storage:
         parser.error("--system-providers requires --package-storage")
+    if args.hint_manager_service and not args.device_config_service:
+        parser.error("--hint-manager-service requires --device-config-service")
     if args.device_config_service and not args.system_providers:
         parser.error("--device-config-service requires --system-providers")
     if args.lmkd_death and not args.package_storage:
@@ -1976,7 +1998,8 @@ def main():
                            display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service,
                            role_apex=args.role_apex, aosp_profile=args.aosp_profile, installd_death=args.installd_death,
                            package_storage=args.package_storage, lmkd_death=args.lmkd_death,
-                           system_providers=args.system_providers, device_config_service=args.device_config_service)
+                           system_providers=args.system_providers, device_config_service=args.device_config_service,
+                           hint_manager_service=args.hint_manager_service)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

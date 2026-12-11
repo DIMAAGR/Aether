@@ -734,6 +734,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("package-hint") => Some((
+                "libandroid_servers-package-hint.so",
+                "88752c4e7feb857cefc9191fdeb96acd4f23a405b45c6e124e64a04745fd221d",
+                0x60000..0x64000,
+            )),
             Ok("package-settings") => Some((
                 "libandroid_servers-package-settings.so",
                 "2769565e1c553e3e63da415767ca082c38ec31610a152919c56ed8bdcb0374fd",
@@ -820,25 +825,29 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
-    let server_package_settings = system_server_jni
+    let server_hint = system_server_jni
         .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-package-settings.so");
-    let server_power_init = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
-        matches!(
-            *name,
-            "libandroid_servers-power-init.so"
-                | "libandroid_servers-power-bootstrap.so"
-                | "libandroid_servers-private-display.so"
-                | "libandroid_servers-display-color.so"
-                | "libandroid_servers-display-events.so"
-                | "libandroid_servers-display-device.so"
-                | "libandroid_servers-display-xml.so"
-                | "libandroid_servers-user-verity.so"
-                | "libandroid_servers-package-signature.so"
-                | "libandroid_servers-package-abi.so"
-                | "libandroid_servers-package-settings.so"
-        )
-    });
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-package-hint.so");
+    let server_package_settings = server_hint
+        || system_server_jni
+            .as_ref()
+            .is_some_and(|(name, _, _)| *name == "libandroid_servers-package-settings.so");
+    let server_power_init = server_package_settings
+        || system_server_jni.as_ref().is_some_and(|(name, _, _)| {
+            matches!(
+                *name,
+                "libandroid_servers-power-init.so"
+                    | "libandroid_servers-power-bootstrap.so"
+                    | "libandroid_servers-private-display.so"
+                    | "libandroid_servers-display-color.so"
+                    | "libandroid_servers-display-events.so"
+                    | "libandroid_servers-display-device.so"
+                    | "libandroid_servers-display-xml.so"
+                    | "libandroid_servers-user-verity.so"
+                    | "libandroid_servers-package-signature.so"
+                    | "libandroid_servers-package-abi.so"
+            )
+        });
     let server_incremental = server_power_init
         || system_server_jni.as_ref().is_some_and(|(name, _, _)| {
             matches!(
@@ -1592,6 +1601,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         (
                             server_package_settings,
                             include_str!("activity-package-settings-native.lock"),
+                        ),
+                        (
+                            server_hint,
+                            include_str!("activity-hint-manager-native.lock"),
                         ),
                         (
                             server_memtrack,

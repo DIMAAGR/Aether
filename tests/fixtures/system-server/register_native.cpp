@@ -73,6 +73,9 @@ int register_android_database_SQLiteRawStatement(JNIEnv*);
 int register_android_util_MemoryIntArray(JNIEnv*);
 int register_android_server_am_CachedAppOptimizer(JNIEnv*);
 int register_android_server_LightsService(JNIEnv*);
+#ifdef AETHER_HINT_MANAGER
+int register_android_server_HintManagerService(JNIEnv*);
+#endif
 int register_android_os_HwBinder(JNIEnv*);
 int register_android_os_HwBlob(JNIEnv*);
 int register_android_os_HwParcel(JNIEnv*);
@@ -187,6 +190,9 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     if (android::register_android_util_MemoryIntArray(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_server_am_CachedAppOptimizer(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_server_LightsService(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+#ifdef AETHER_HINT_MANAGER
+    if (android::register_android_server_HintManagerService(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+#endif
     if (android::register_android_os_HwBinder(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_os_HwBlob(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_os_HwParcel(env) != 0 || env->ExceptionCheck()) return JNI_ERR;

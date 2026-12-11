@@ -8,7 +8,7 @@
 
 Provar lançamento e callbacks da Activity antes da integração gráfica.
 
-O SystemServer hospedado ultrapassou `InstallSystemProviders` e alcançou o JNI do HintManager. A sequência completa da Activity continua verificada no AVD. A execução no macOS depende da prontidão da sessão da [AET-030](030-inicializacao-sessao.md#settingsprovider-shell-e-deviceconfig).
+O SystemServer hospedado ultrapassou `InstallSystemProviders`, iniciou HintManager e RoleManager e alcançou o JNI do VibratorManager. A sequência completa da Activity continua verificada no AVD. A execução no macOS depende da prontidão da sessão da [AET-030](030-inicializacao-sessao.md#settingsprovider-shell-e-deviceconfig).
 
 ## Critérios de conclusão
 
