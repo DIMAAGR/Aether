@@ -1,0 +1,24 @@
+# Crescimento anônimo MREMAP_MAYMOVE, com extensão livre e ocupada.
+r mmap 0 65536 0 0x22 -1 0
+a mmap @r 16384 3 0x32 -1 0
+h munmap @r+16384 16384
+w escreve @a
+m mremap @a 16384 32768 1 0
+ps protecao @a
+v le @m
+z le @m+16384
+rw protecao @m+16384
+split mprotect @m+16384 16384 1
+heterogeneous mremap @m 32768 49152 1 0
+t mprotect @m 32768 1
+n mremap @m 32768 49152 1 0
+old protecao @m
+guard protecao @r+32768
+kept le @n
+zero le @n+32768
+ro protecao @n+32768
+bad mremap @n+1 49152 65536 1 0
+absent mremap @m 16384 32768 1 0
+kept2 le @n
+np munmap @n 49152
+rp munmap @r 65536

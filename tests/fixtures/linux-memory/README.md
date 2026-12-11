@@ -32,3 +32,5 @@ O roteiro da AET-016 usa set_tid_address e compara o retorno ao gettid real da t
 - `file_rx.txt` mapeia uma página RX do Native Probe por offset, fecha o descritor, confirma a guarda e a proteção efetiva, executa a função e desmapeia a página. A suíte valida separadamente o SHA-256 da biblioteca.
 - `file_concurrent.txt` usa dois descritores independentes do mesmo arquivo em threads concorrentes e valida a ordenação de duas leituras do relógio monotônico de baixa resolução.
 - `signal_context.txt` executa `ldr x0, [x0]` com endereço nulo. O handler observa a pilha alternativa, a máscara e o PC, avança o contexto uma instrução e faz o retorno carregar 42. A prova verifica a restauração da máscara e o relato do sinal por `waitpid` em um filho sem handler.
+
+- `remap_grow.txt` verifica crescimento anônimo no lugar, mudança com a página seguinte ocupada, preservação dos bytes e das proteções, extensão zerada e erros por origem desalinhada ou já desmapeada.

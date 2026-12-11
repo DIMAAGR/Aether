@@ -629,6 +629,12 @@ Ao preencher a tabela, a publicação isolada de metadados teve mediana de 2,02 
 
 Com a tabela de 512, a segunda execução mapeou o HWUI original e voltou a parar na syscall 216. O pedido era aumentar a origem de 16 para 32 KiB com `MREMAP_MAYMOVE`. O registro do JNI e a entrega de eventos no SystemServer seguem em validação. [Evidências](evidencias/030-binder-system-server.tsv)
 
+#### Crescimento anônimo do Bionic e entrada no JNI
+
+O rastreio encontrou o mapeamento anônimo privado `atexit handlers` com 16 KiB RW, seguido por uma página ocupada. É o vetor que o Bionic r1 cresce em `AtexitArray::expand_capacity`. A referência Linux 6.6 prefere estender na origem quando há espaço e usa outro endereço com `MREMAP_MAYMOVE` quando a extensão está ocupada. O backend usa `mach_vm_allocate` sem sobrescrever a área seguinte. Quando ela está ocupada, reserva um destino maior, move o prefixo com a primitiva Mach que já atende a sombra CFI e deixa a extensão zerada. O caso aceito exige origem anônima integral, proteção uniforme e a posse do convidado. O nome, a proteção e os bytes existentes seguem no resultado. [Bionic r1](https://raw.githubusercontent.com/aosp-mirror/platform_bionic/android-15.0.0_r1/libc/bionic/atexit.cpp) · [Linux 6.6](https://raw.githubusercontent.com/torvalds/linux/v6.6/mm/mremap.c) · [Mach VM](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/osfmk/mach/mach_vm.defs)
+
+O SystemServer com o JNI seletivo passou pelo crescimento e entrou em `StartInputManagerService`. O log alcançou a criação de `InputFlingerRust` e a inicialização do `InputTracer` para `android.input.inputevent`. Em seguida, a syscall 210 (`shutdown`) barrou a execução. Uma thread paralela também relatou o carregamento malsucedido de `libfdtrack.so`. A primeira prova de crescimento foi encerrada cedo por essa linha da thread paralela. A segunda prova aguardou a falha do worker e confirmou que a thread principal chegou ao InputManager. [Evidências](evidencias/030-binder-system-server.tsv)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:

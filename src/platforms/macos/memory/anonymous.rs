@@ -80,6 +80,63 @@ unsafe fn map_with_placement(
     Ok(effective)
 }
 
+/// Procura estender no endereço adjacente sem substituir nenhum mapeamento.
+/// Se estiver ocupado, cria um destino independente e move a origem para lá.
+/// # Safety
+/// O chamador é dono da origem anônima não executável e sincroniza seus
+/// consumidores. Nenhuma referência Rust aponta para a origem.
+pub(crate) unsafe fn grow(
+    from: usize,
+    old_len: usize,
+    new_len: usize,
+    protection: Protection,
+) -> io::Result<usize> {
+    check(from, old_len)?;
+    check(from, new_len)?;
+    let extension = from + old_len;
+    let extra = new_len
+        .checked_sub(old_len)
+        .filter(|len| *len != 0)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "mremap exige crescimento"))?;
+    native(protection)?;
+    let mut requested = extension as u64;
+    // SAFETY: a porta é da própria tarefa e o ponteiro é local. Sem
+    // VM_FLAGS_OVERWRITE, Mach reserva o endereço somente se estiver livre.
+    let result = unsafe {
+        mach_vm_allocate(
+            mach_task_self_,
+            &mut requested,
+            extra as u64,
+            VM_FLAGS_FIXED,
+        )
+    };
+    match result {
+        0 => {
+            // SAFETY: a extensão acaba de ser reservada por esta chamada.
+            if let Err(error) = unsafe { protect(extension, extra, protection) } {
+                // SAFETY: somente a extensão criada aqui será devolvida.
+                unsafe { unmap(extension, extra) }.unwrap_or_else(|_| std::process::abort());
+                return Err(error);
+            }
+            Ok(from)
+        }
+        KERN_NO_SPACE => {
+            // SAFETY: sem destino fixo, o host escolhe uma região livre.
+            let to = unsafe { map(None, new_len, protection) }?;
+            // SAFETY: origem e destino pertencem ao chamador desta operação.
+            if let Err(error) = unsafe { move_pages(from, to, old_len) } {
+                // SAFETY: somente o destino criado aqui será devolvido.
+                unsafe { unmap(to, new_len) }.unwrap_or_else(|_| std::process::abort());
+                return Err(error);
+            }
+            Ok(to)
+        }
+        other => Err(io::Error::other(format!(
+            "mach_vm_allocate falhou: {other}"
+        ))),
+    }
+}
+
 /// Aplica `protection` às páginas `[at, at + len)`.
 ///
 /// # Safety
@@ -220,6 +277,7 @@ pub(crate) fn is_free(at: usize, len: usize) -> io::Result<bool> {
 }
 
 // <mach/vm_statistics.h> e <mach/vm_inherit.h>.
+const KERN_NO_SPACE: libc::c_int = 3;
 const VM_FLAGS_FIXED: libc::c_int = 0x0000;
 const VM_FLAGS_OVERWRITE: libc::c_int = 0x4000;
 const VM_INHERIT_COPY: libc::c_uint = 1;
@@ -229,6 +287,13 @@ unsafe extern "C" {
     static mach_task_self_: libc::mach_port_t;
 
     // <mach/mach_vm.h>
+    fn mach_vm_allocate(
+        target: libc::mach_port_t,
+        address: *mut u64,
+        size: u64,
+        flags: libc::c_int,
+    ) -> libc::c_int;
+
     fn mach_vm_remap(
         target_task: libc::mach_port_t,
         target_address: *mut u64,

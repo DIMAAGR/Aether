@@ -96,6 +96,8 @@ LNX · Correção do perfil de relógios. Na nova fixture diferencial, IDs invá
 
 PLAT, RUN · Referência física complementar. No S21 Ultra com Android 15 e páginas de 4 KiB, o ART original executou os quatro DEX interpretados. Os ELFs de relógio, futex e ARM64 alinhados a 16 KiB também executaram. O ART da APEX 0004 carregado em espaço de usuário interrompeu a inicialização na guarda da arena de 16 KiB. [Provas e medições do S21](../engineering/referencia-fisica-s21.md)
 
+LNX · Crescimento anônimo por `mremap`. O roteiro em ambas as plataformas confirma extensão no endereço original, mudança quando a página seguinte está ocupada, conteúdo e proteção preservados, páginas novas zeradas e os erros de origem desalinhada, desmapeada ou com proteções distintas. O SystemServer executou esse contrato ao ampliar o vetor `atexit` do Bionic. [AET-030](../../tasks/030-inicializacao-sessao.md#crescimento-anônimo-do-bionic-e-entrada-no-jni)
+
 LNX · Sinais AArch64. A falha por endereço nulo entrega SIGSEGV na pilha alternativa, com máscara e contexto observados. A edição do PC e x0 permite retornar 42 nos dois hosts. O caso sem handler termina por SIGSEGV. A entrega dentro das pontes e a distinção histórica entre SIGBUS e SIGSEGV seguem registradas no perfil. [AET-017](../../tasks/017-sinais-e-contexto.md). A tabela atômica por worker foi validada com 512 janelas, remoção parcial e reutilização concorrente. O diferencial de contexto de sinais passou. [AET-030](../../tasks/030-inicializacao-sessao.md#capacidade-das-faixas-executáveis)
 
 

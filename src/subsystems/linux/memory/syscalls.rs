@@ -1,6 +1,6 @@
 use super::mapping::{Backing, FileMapping, FileView, MappingSource};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
-use crate::platforms::memory::{Protection, anonymous, file, protection_at};
+use crate::platforms::memory::{Protection, anonymous, file, protection_at, protections};
 use crate::platforms::thread_pointer::publish_fixed_code;
 use crate::subsystems::android::binder::OpenFile;
 use crate::subsystems::linux::ashmem::Region;
@@ -627,6 +627,13 @@ impl AddressSpace {
         if len == 0 {
             return Ok(-EINVAL);
         }
+        if flags == MREMAP_MAYMOVE && old_len != 0 && len > old_len {
+            let start = old as usize;
+            if start.checked_add(len).is_none() {
+                return Ok(-ENOMEM);
+            }
+            return self.grow_anonymous(start..start + old_len, len);
+        }
         if flags != MREMAP_MAYMOVE | MREMAP_FIXED || old_len != len {
             return Err(Pending("mremap fora do recorte"));
         }
@@ -678,6 +685,69 @@ impl AddressSpace {
         self.insert(to, Backing::Anonymous, None, None);
         self.names.extend(moved_names);
         Ok(new as i64)
+    }
+
+    fn grow_anonymous(&mut self, from: Range<usize>, len: usize) -> Result<i64, Pending> {
+        self.check_unpinned(&from)?;
+        self.check_thread_backing(&from)?;
+        match self.outside(&from)? {
+            Outside::Nothing => {}
+            Outside::Unmapped => return Ok(-EFAULT),
+            Outside::Host => return Err(Pending("mremap fora do espaço do convidado")),
+        }
+        let index = self.owned.partition_point(|m| m.range.start < from.start);
+        let Some(mapping) = self.owned.get(index).filter(|m| m.range == from) else {
+            return Err(Pending("crescimento mremap exige um mapeamento integral"));
+        };
+        if mapping.backing != Backing::Anonymous {
+            return Err(Pending("mremap de arquivo fora do perfil"));
+        }
+
+        let regions = protections(from.clone()).map_err(host)?;
+        let mut covered = 0;
+        let Some(first) = regions.first() else {
+            return Ok(-EFAULT);
+        };
+        for region in &regions {
+            if region.range.start != covered || region.protection != first.protection {
+                return Ok(-EFAULT);
+            }
+            covered = region.range.end;
+        }
+        if covered != from.len() {
+            return Ok(-EFAULT);
+        }
+        let protection = match first.protection {
+            p if p.execute => return Ok(-EACCES),
+            p if p.read && p.write => Protection::ReadWrite,
+            p if p.read => Protection::Read,
+            p if !p.write => Protection::None,
+            _ => return Err(Pending("proteção anônima fora do perfil")),
+        };
+        let mut names = self
+            .names
+            .iter()
+            .filter(|(range, _)| range.start < from.end && from.start < range.end);
+        let name = names.next();
+        if name.is_some_and(|(range, _)| range != &from) || names.next().is_some() {
+            return Ok(-EFAULT);
+        }
+        let name = name.map(|(_, name)| name.clone());
+
+        // SAFETY: a origem é anônima, não executável e pertence integralmente
+        // ao convidado. O backend só estende sobre um intervalo livre.
+        let to = match unsafe { anonymous::grow(from.start, from.len(), len, protection) } {
+            Ok(to) => to,
+            Err(error) if error.raw_os_error() == Some(libc::ENOMEM) => return Ok(-ENOMEM),
+            Err(error) => return Err(host(error)),
+        };
+        let destination = to..to + len;
+        self.remove(&from);
+        self.insert(destination.clone(), Backing::Anonymous, None, None);
+        if let Some(name) = name {
+            self.names.push((destination, name));
+        }
+        Ok(to as i64)
     }
 
     /// Os nomes pertencem à visão Linux do espaço convidado.
