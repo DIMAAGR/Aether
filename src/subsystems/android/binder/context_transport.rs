@@ -481,7 +481,41 @@ pub(crate) fn supervise(
     if let Some((index, _)) = &display {
         authority.authorize_display(participants[*index].1)?;
     }
+    let compositor = if property_channel.is_some() {
+        display
+            .as_ref()
+            .map(|(_, display)| {
+                UnixStream::pair().map(|(server, client)| (display.view(), server, client))
+            })
+            .transpose()?
+    } else {
+        None
+    };
     std::thread::scope(|scope| {
+        let compositor = compositor.map(|(display, server, client)| {
+            let authority = &authority;
+            let endpoint = scope.spawn(move || {
+                serve(
+                    authority,
+                    server,
+                    FixturePrincipal::SurfaceFlinger,
+                    None,
+                    None,
+                    None,
+                )
+            });
+            let compositor = scope.spawn(move || {
+                while display.alive() && !authority.manager_is_listening() {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                if display.alive() {
+                    crate::subsystems::android::display::serve(client, display)
+                } else {
+                    Ok(())
+                }
+            });
+            (endpoint, compositor)
+        });
         let property_workers: Vec<_> = property_participants
             .into_iter()
             .map(|(channel, identity)| {
@@ -513,6 +547,14 @@ pub(crate) fn supervise(
             worker
                 .join()
                 .map_err(|_| io::Error::other("worker Binder interrompido"))??;
+        }
+        if let Some((endpoint, compositor)) = compositor {
+            compositor
+                .join()
+                .map_err(|_| io::Error::other("compositor Binder interrompido"))??;
+            endpoint
+                .join()
+                .map_err(|_| io::Error::other("canal do compositor Binder interrompido"))??;
         }
         for worker in property_workers {
             worker

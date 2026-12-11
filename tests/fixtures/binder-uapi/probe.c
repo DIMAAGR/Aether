@@ -812,7 +812,127 @@ static int transfer_fixture(const char *mode) {
     return munmap(arena, size) != 0 || close(fd) != 0 ? 72 : 0;
 }
 
+#ifdef AETHER_SURFACE_PROBE
+static int surface_call(int fd, uint32_t service, uint32_t code, const char *interface,
+                        const int64_t *ack, int listener, struct binder_transaction_data *reply) {
+    unsigned char data[160] = {0};
+    const uint32_t header[] = {0x80000000, UINT32_MAX, 0x53595354};
+    size_t length = 0;
+    if (interface) {
+        memcpy(data, header, sizeof(header));
+        length = sizeof(header) + encode_utf16(data + sizeof(header), interface);
+    }
+    binder_size_t offset = length;
+    if (listener) {
+        struct flat_binder_object object = {
+            .hdr.type = BINDER_TYPE_BINDER, .binder = 0x70, .cookie = 0x71,
+        };
+        memcpy(data + length, &object, sizeof(object));
+        length += sizeof(object) + sizeof(uint32_t);
+        const uint32_t system = 12;
+        memcpy(data + length - sizeof(system), &system, sizeof(system));
+    } else if (ack) {
+        memcpy(data + length, ack, 2 * sizeof(*ack));
+        length += 2 * sizeof(*ack);
+    }
+    struct binder_transaction_data request = {
+        .target.handle = service, .code = code, .flags = ack ? TF_ONE_WAY : TF_ACCEPT_FDS,
+        .data_size = length, .offsets_size = listener ? sizeof(offset) : 0,
+        .data.ptr.buffer = (binder_uintptr_t)data,
+        .data.ptr.offsets = listener ? (binder_uintptr_t)&offset : 0,
+    };
+    return binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) ||
+           binder_read(fd, ack ? BR_TRANSACTION_COMPLETE : BR_REPLY, reply);
+}
+
+static int surface_node(int fd, struct binder_transaction_data *reply, size_t offset, uint32_t *handle) {
+    struct flat_binder_object object;
+    binder_size_t observed;
+    if (reply->offsets_size != sizeof(observed) || reply->data_size < offset + sizeof(object)) return -1;
+    memcpy(&observed, (const void *)(uintptr_t)reply->data.ptr.offsets, sizeof(observed));
+    memcpy(&object, (const void *)(uintptr_t)(reply->data.ptr.buffer + offset), sizeof(object));
+    if (offset != observed || object.hdr.type != BINDER_TYPE_HANDLE) return -1;
+    *handle = object.handle;
+    return binder_write(fd, BC_ACQUIRE, handle, sizeof(*handle));
+}
+
+static int surface_probe(const char *mode) {
+    static const char composer[] = "android.gui.ISurfaceComposer";
+    static const char connection_name[] = "android.gui.ISurfaceComposerClient";
+    static const char publisher_name[] = "android.gui.IWindowInfosPublisher";
+    static const char listener_name[] = "android.gui.IWindowInfosListener";
+    int fd = check_open();
+    size_t size = 2 * (size_t)sysconf(_SC_PAGESIZE);
+    if (fd < 0) return 91;
+    void *area = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_NORESERVE, fd, 0);
+    if (area == MAP_FAILED) return 92;
+    uint32_t service = 0;
+    for (int attempt = 0; attempt < 100 && service == 0; ++attempt) {
+        if (lookup_service(fd, (uintptr_t)area, size, "SurfaceFlingerAIDL", 1, &service) != 0) usleep(10000);
+    }
+    struct binder_transaction_data reply = {0};
+    uint32_t connection = 0;
+    if (service == 0) return 93;
+    if (surface_call(fd, service, 3, composer, NULL, 0, &reply)) return 94;
+    int32_t status;
+    if (reply.data_size < sizeof(status)) return 95;
+    memcpy(&status, (const void *)(uintptr_t)reply.data.ptr.buffer, sizeof(status));
+    if (strcmp(mode, "surface-denied") == 0) {
+        if (status != -1) return 96;
+        puts("surface-probe: shell connection denied");
+        return 0;
+    }
+    if (status != 0 || surface_node(fd, &reply, 4, &connection) ||
+        binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 95;
+    if (surface_call(fd, connection, 0x5f4e5446, NULL, NULL, 0, &reply)) return 97;
+    unsigned char expected[128] = {0};
+    size_t bytes = encode_utf16(expected, connection_name);
+    if (reply.data_size != bytes || memcmp((const void *)(uintptr_t)reply.data.ptr.buffer, expected, bytes) ||
+        binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 98;
+    puts("surface-probe: connection is android.gui.ISurfaceComposerClient");
+    if (strcmp(mode, "surface-connection") == 0) return 0;
+
+    if (surface_call(fd, service, 65, composer, NULL, 1, &reply)) return 99;
+    uint32_t publisher = 0;
+    int64_t listener_id;
+    if (surface_node(fd, &reply, 20, &publisher)) return 100;
+    memcpy(&listener_id, (const void *)(uintptr_t)(reply.data.ptr.buffer + 12), sizeof(listener_id));
+    if (listener_id < 0 || binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t)) ||
+        binder_write(fd, BC_ENTER_LOOPER, NULL, 0)) return 101;
+    for (int display = 1; display >= 0; --display) {
+        struct binder_transaction_data update = {0};
+        if (binder_read(fd, BR_TRANSACTION, &update) || update.code != 1 || update.target.ptr != 0x70) return 102;
+        unsigned char prefix[160] = {0};
+        const uint32_t header[3] = {0x80000000, UINT32_MAX, 0x53595354};
+        memcpy(prefix, header, sizeof(header));
+        // Strict mode can vary in the sender. WorkSource, header and descriptor must agree.
+        size_t offset = sizeof(header) + encode_utf16(prefix + sizeof(header), listener_name);
+        const unsigned char *body = (const void *)(uintptr_t)update.data.ptr.buffer;
+        if (update.data_size < offset + 28 || memcmp(body + 4, prefix + 4, offset - 4)) return 103;
+        int32_t fields[6];
+        memcpy(fields, body + offset, sizeof(fields));
+        if (fields[0] != 1 || fields[1] != 0 || fields[2] != display) return 104;
+        if (display && (fields[3] != 0 || fields[4] != 1080 || fields[5] != 2400)) return 105;
+        int64_t ack[] = {0, listener_id};
+        memcpy(&ack[0], body + offset + 12 + 36 * display, sizeof(ack[0]));
+        if (binder_write(fd, BC_FREE_BUFFER, &update.data.ptr.buffer, sizeof(binder_uintptr_t)) ||
+            surface_call(fd, publisher, 1, publisher_name, ack, 0, NULL)) return 106;
+        puts(display ? "surface-probe: actual display 0 at 1080x2400; no windows"
+                     : "surface-probe: revoked display removed");
+        fflush(stdout);
+    }
+    if (surface_call(fd, service, 66, composer, NULL, 1, &reply) || reply.data_size != 4) return 107;
+    memcpy(&status, (const void *)(uintptr_t)reply.data.ptr.buffer, sizeof(status));
+    if (status != 0 || binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 108;
+    puts("surface-probe: listener removed");
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef AETHER_SURFACE_PROBE
+    if (argc == 2 && strncmp(argv[1], "surface-", 8) == 0) return surface_probe(argv[1]);
+#endif
     if (argc == 2 && strcmp(argv[1], "wide-server") == 0) return wide_parcel(1);
     if (argc == 2 && strcmp(argv[1], "wide-client") == 0) return wide_parcel(0);
     if (argc == 2 && strcmp(argv[1], "readiness") == 0) return readiness_fixture();

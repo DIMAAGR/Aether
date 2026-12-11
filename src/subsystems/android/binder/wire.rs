@@ -42,7 +42,6 @@ impl<'a> Reader<'a> {
         Ok(i32::from_le_bytes(self.take(4)?.try_into().expect("word")))
     }
 
-    #[cfg(test)]
     pub(crate) fn i64(&mut self) -> io::Result<i64> {
         Ok(i64::from_le_bytes(self.take(8)?.try_into().expect("long")))
     }

@@ -327,6 +327,15 @@ impl Domain {
 }
 
 impl Authority {
+    pub(super) fn manager_is_listening(&self) -> bool {
+        let context = self.context.lock().unwrap_or_else(|e| e.into_inner());
+        context.node.strong_count() != 0
+            && context
+                .endpoint
+                .upgrade()
+                .is_some_and(|endpoint| endpoint.has_active_looper())
+    }
+
     pub(super) fn require_manager_policy(
         &self,
         principal: FixturePrincipal,

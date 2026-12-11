@@ -96,6 +96,8 @@ LNX · Correção do perfil de relógios. Na nova fixture diferencial, IDs invá
 
 PLAT, RUN · Referência física complementar. No S21 Ultra com Android 15 e páginas de 4 KiB, o ART original executou os quatro DEX interpretados. Os ELFs de relógio, futex e ARM64 alinhados a 16 KiB também executaram. O ART da APEX 0004 carregado em espaço de usuário interrompeu a inicialização na guarda da arena de 16 KiB. [Provas e medições do S21](../engineering/referencia-fisica-s21.md)
 
+Android · Compositor Binder headless. O ELF de conexão obteve um objeto `ISurfaceComposerClient` do SurfaceFlinger original e da autoridade Rust. O controle de sessão confirmou identidade, registro do listener, estado inicial real, confirmação, retirada do display e remoção do listener. O InputManager original concluiu seu construtor no boot diagnóstico. [AET-030](../../tasks/030-inicializacao-sessao.md#compositor-binder-headless)
+
 LNX · Encerramento Unix utilizado pelo InputTracer. O mesmo ELF verificou o estado de um socket desconectado depois de `shutdown` em ambos os hosts, a prontidão no `poll` e os erros de descritor e de direção. O fechamento de escrita em stream conectado preservou a leitura da resposta e notificou EOF ao peer. [AET-030](../../tasks/030-inicializacao-sessao.md#encerramento-de-socket-no-inputtracer)
 
 LNX · Crescimento anônimo por `mremap`. O roteiro em ambas as plataformas confirma extensão no endereço original, mudança quando a página seguinte está ocupada, conteúdo e proteção preservados, páginas novas zeradas e os erros de origem desalinhada, desmapeada ou com proteções distintas. O SystemServer executou esse contrato ao ampliar o vetor `atexit` do Bionic. [AET-030](../../tasks/030-inicializacao-sessao.md#crescimento-anônimo-do-bionic-e-entrada-no-jni)

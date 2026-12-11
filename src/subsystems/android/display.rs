@@ -1,5 +1,8 @@
 //! Logical Android display owned by the session compositor. No pixel storage,
 //! host display ID or window handle is part of this capability.
+mod surface_flinger;
+pub(crate) use surface_flinger::serve;
+
 use std::{
     fs::File,
     io,
@@ -61,6 +64,13 @@ impl PrivateDisplay {
         DisplayRevocation(Arc::downgrade(&self.lifetime))
     }
 
+    pub(crate) fn view(&self) -> DisplayView {
+        DisplayView {
+            configuration: self.configuration,
+            lifetime: Arc::downgrade(&self.lifetime),
+        }
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.lifetime
             .lock()
@@ -101,5 +111,27 @@ impl DisplayRevocation {
         if let Some(lifetime) = self.0.upgrade() {
             lifetime.lock().unwrap_or_else(|e| e.into_inner()).take();
         }
+    }
+}
+
+/// Read-only access to the display the host already owns. The service cannot
+/// keep the grant alive, change its configuration or recreate a revoked display.
+pub(crate) struct DisplayView {
+    configuration: DisplayConfiguration,
+    lifetime: Weak<Mutex<Option<OwnedFd>>>,
+}
+
+impl DisplayView {
+    pub(crate) fn alive(&self) -> bool {
+        self.lifetime.strong_count() != 0
+    }
+
+    fn configuration(&self) -> Option<DisplayConfiguration> {
+        let lifetime = self.lifetime.upgrade()?;
+        lifetime
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()?;
+        Some(self.configuration)
     }
 }

@@ -26,6 +26,9 @@ const SLOT: u32 = 0;
 const HELD_SLOT: u32 = 1;
 
 pub(crate) struct Call<'a> {
+    pub(crate) node: u64,
+    pub(crate) pid: u32,
+    pub(crate) security_context: &'a [u8],
     pub(crate) code: u32,
     /// Android UID of the caller, taken from the admitted worker.
     pub(crate) uid: u32,
@@ -44,7 +47,11 @@ pub(crate) enum Stability {
 
 /// What a service does with what reaches it.
 pub(crate) trait Service {
-    fn answer(&mut self, call: &Call<'_>) -> Vec<u8>;
+    fn answer(&mut self, call: &Call<'_>) -> Parcel;
+    fn released(&mut self, _node: u64) {}
+    fn active(&self) -> bool {
+        true
+    }
     /// A process watched with this cookie is gone.
     fn died(&mut self, _cookie: u64) {}
     /// Nothing is waiting. This runs many times a second.
@@ -52,8 +59,8 @@ pub(crate) trait Service {
 }
 
 impl<F: FnMut(&Call<'_>) -> Vec<u8>> Service for F {
-    fn answer(&mut self, call: &Call<'_>) -> Vec<u8> {
-        self(call)
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        Parcel::new(self(call), Vec::new())
     }
 }
 
@@ -79,8 +86,8 @@ impl HostClient {
             match self.next(slot)? {
                 Some(Delivery::Parcel(reply)) if reply.reply => return Ok(reply.parcel.bytes),
                 Some(Delivery::DeadReply) => return Err(ErrorKind::NotConnected.into()),
+                Some(Delivery::Node { .. }) | None => {}
                 Some(_) => return Err(ErrorKind::InvalidData.into()),
-                None => {}
             }
         }
     }
@@ -144,15 +151,19 @@ impl HostClient {
                 binder,
                 cookie,
                 acquire,
-                ..
+                release,
             }) => {
-                // The node lives as long as the process: only retains are acknowledged.
                 for kind in [WEAK, STRONG] {
                     if acquire & kind != 0 {
                         self.domain.acknowledge(binder, cookie, kind)?;
                     }
                 }
-                Ok(None)
+                Ok(Some(Delivery::Node {
+                    binder,
+                    cookie,
+                    acquire,
+                    release,
+                }))
             }
             other => Ok(other),
         }
@@ -163,6 +174,23 @@ pub(crate) struct HostService(HostClient);
 
 impl HostService {
     pub(crate) fn register(domain: Domain, name: &str, stability: Stability) -> io::Result<Self> {
+        Self::register_with_flags(domain, name, stability, 0)
+    }
+
+    pub(crate) fn register_with_security_context(
+        domain: Domain,
+        name: &str,
+        stability: Stability,
+    ) -> io::Result<Self> {
+        Self::register_with_flags(domain, name, stability, 0x1000)
+    }
+
+    fn register_with_flags(
+        domain: Domain,
+        name: &str,
+        stability: Stability,
+        flags: i32,
+    ) -> io::Result<Self> {
         let client = HostClient::new(domain);
         client.domain.transport_looper_entered()?;
         let mut request = Writer::default();
@@ -170,7 +198,7 @@ impl HostService {
         let offset = request.bytes.len() as u64;
         request
             .i32(TYPE_BINDER as i32)
-            .i32(0)
+            .i32(flags)
             .i64(NODE as i64)
             .i64(NODE as i64)
             .i32(stability as i32)
@@ -227,15 +255,20 @@ impl HostService {
                     | ErrorKind::NotConnected
             )
         };
-        loop {
+        while service.active() {
+            service.idle();
             let call = match self.0.next(SLOT) {
                 Ok(Some(Delivery::Parcel(call))) if !call.reply => call,
                 Ok(Some(Delivery::Death(cookie))) => {
                     service.died(cookie);
                     continue;
                 }
-                Ok(None) => {
-                    service.idle();
+                Ok(Some(Delivery::Node {
+                    binder, release, ..
+                })) => {
+                    if release & STRONG != 0 {
+                        service.released(binder);
+                    }
                     continue;
                 }
                 Ok(_) => continue,
@@ -243,6 +276,9 @@ impl HostService {
                 Err(error) => return Err(error),
             };
             let reply = service.answer(&Call {
+                node: call.binder,
+                pid: call.pid,
+                security_context: &call.security_context,
                 code: call.code,
                 uid: call.uid,
                 parcel: &call.parcel.bytes,
@@ -252,7 +288,6 @@ impl HostService {
             if call.flags & ONE_WAY != 0 {
                 continue;
             }
-            let reply = Parcel::new(reply, Vec::new());
             if let Err(error) = self
                 .0
                 .domain
@@ -262,5 +297,6 @@ impl HostService {
                 return Err(error);
             }
         }
+        Ok(())
     }
 }

@@ -2573,7 +2573,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             binder_rpc_argv = argv;
             (
                 BINDER_UAPI_ENTRY,
-                if args[2] == "readiness"
+                if args[2].starts_with("surface-") {
+                    artifacts.join("aet-029/uapi/surface-probe")
+                } else if args[2] == "readiness"
                     && std::env::var_os("AETHER_TEST_PACKAGE_BOOT_READER").is_some()
                 {
                     artifacts.join("aet-029/uapi/package-reader")

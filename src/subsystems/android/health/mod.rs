@@ -7,7 +7,7 @@
 mod info;
 
 use super::binder::{
-    Domain, FixturePrincipal,
+    Domain, FixturePrincipal, Parcel,
     host_service::{Call, HostClient, HostService, Service, Stability},
     wire::{Reader, Writer},
 };
@@ -97,7 +97,7 @@ pub fn observe(
 }
 
 impl<P: Peers> Service for Health<'_, P> {
-    fn answer(&mut self, call: &Call<'_>) -> Vec<u8> {
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
         let mut reply = Writer::default();
         match call.code {
             PING => {}
@@ -117,7 +117,7 @@ impl<P: Peers> Service for Health<'_, P> {
                 }
             },
         }
-        reply.bytes
+        Parcel::new(reply.bytes, Vec::new())
     }
 
     fn died(&mut self, cookie: u64) {
@@ -342,11 +342,15 @@ mod tests {
     fn raw(service: &mut Health<'_, Calls>, code: u32, parcel: &[u8], objects: &[u64]) -> Vec<i32> {
         service
             .answer(&Call {
+                node: 1,
+                pid: 1,
+                security_context: &[],
                 code,
                 uid: 1000,
                 parcel,
                 objects,
             })
+            .bytes
             .chunks(4)
             .map(|word| i32::from_le_bytes(word.try_into().unwrap()))
             .collect()

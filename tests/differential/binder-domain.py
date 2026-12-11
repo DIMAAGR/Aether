@@ -939,6 +939,79 @@ def check_property_wire(launch, logs, stack):
     print("property wire: write allowed and denied, invalid name/value, global and record wakes")
 
 
+def stage_readiness_areas(snapshot, artifacts):
+    areas = snapshot / "dev/__properties__"
+    for name, digest in (
+        ("servicemanager_prop", "c40df0c5c6230e467ca230adf4ab2954974910b1bb17b6ae6ad5adcb390d09fd"),
+        ("property_service_version_prop", "dda9b82b73d02e1203084e19060ab54350b898c3308d0e1c8afdda3aa043e66d"),
+    ):
+        data = (artifacts / name).read_bytes()
+        if len(data) != 128 * 1024 or hashlib.sha256(data).hexdigest() != digest:
+            raise RuntimeError(f"reference property area differs: {name}")
+        guest_path = f"dev/__properties__/u:object_r:{name}:s0"
+        (snapshot / guest_path).write_bytes(data)
+        if name == "property_service_version_prop":
+            with (snapshot / "manifest.txt").open("a") as manifest:
+                manifest.write(f"file /{guest_path} {digest} 0 0\n")
+    return areas
+
+
+def surface_compositor(driver, logs, artifacts):
+    """Drive the hosted AIDL service using the framework's native Binder wire."""
+    logs = logs.resolve()
+    logs.mkdir(parents=True)
+    snapshot = logs / "session"
+    ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+    areas = stage_readiness_areas(snapshot, artifacts)
+    ready_area = areas / "u:object_r:servicemanager_prop:s0"
+    serial_area = areas / "properties_serial"
+    env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
+    roles = ("servicemanager", "system_server", "shell")
+    with ExitStack() as stack:
+        address, property_manager = [stack.enter_context(end) for end in socket.socketpair()]
+        property_peer, property_client = [stack.enter_context(end) for end in socket.socketpair()]
+        control, broker_control = [stack.enter_context(end) for end in socket.socketpair()]
+        with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
+            broker, (owner, system, shell), notify = domain(
+                driver, roles, logs, stack, manager_notify=True,
+                readiness=(address, context, serial),
+                properties=(areas, [(property_peer, "system_server")], None),
+                display_owner=1, display_control=broker_control)
+        address.close()
+        property_peer.close()
+        property_client.close()
+        broker_control.close()
+        control.settimeout(3)
+        fds = (owner.fileno(), notify.fileno(), property_manager.fileno())
+        manager = stack.enter_context(process(
+            [driver, "linux-launch", "binder-service-manager", "remote", *map(str, fds)],
+            fds, logs, "manager", env))
+        owner.close()
+        notify.close()
+        property_manager.close()
+        await_line(broker, logs / "authority.stderr", "surfaceflinger: registered private session compositor")
+
+        args, fds = command(driver, shell, "shell", "surface-denied")
+        negative = stack.enter_context(process(args, fds, logs, "denied"))
+        shell.close()
+        check_status(negative, 0, "SurfaceFlinger shell control")
+        args, fds = command(driver, system, "system_server", "surface-listeners")
+        probe = stack.enter_context(process(args, fds, logs, "surface"))
+        system.close()
+        await_line(probe, logs / "surface.stdout", "surface-probe: actual display 0 at 1080x2400; no windows")
+        control.sendall(b"\x01")
+        assert control.recv(1) == b"\x01"
+        check_status(probe, 0, "SurfaceFlinger listener lifecycle")
+        observed = (logs / "surface.stdout").read_text()
+        assert "surface-probe: revoked display removed" in observed
+        assert "surface-probe: listener removed" in observed
+        print(observed.strip())
+        print((logs / "denied.stdout").read_text().strip())
+        manager.kill()
+        check_status(manager, -9, "original Service Manager")
+        check_status(broker, 0, "compositor authority cleanup")
+
+
 def reference_properties(logs):
     logs = logs.resolve()
     logs.mkdir(parents=True)
@@ -1096,19 +1169,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     snapshot = logs / "session"
     # Private APFS clone of the read-only base: writes diverge copy-on-write.
     ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
-    areas = snapshot / "dev/__properties__"
-    for name, digest in (
-        ("servicemanager_prop", "c40df0c5c6230e467ca230adf4ab2954974910b1bb17b6ae6ad5adcb390d09fd"),
-        ("property_service_version_prop", "dda9b82b73d02e1203084e19060ab54350b898c3308d0e1c8afdda3aa043e66d"),
-    ):
-        data = (artifacts / name).read_bytes()
-        if len(data) != 128 * 1024 or hashlib.sha256(data).hexdigest() != digest:
-            raise RuntimeError(f"reference property area differs: {name}")
-        guest_path = f"dev/__properties__/u:object_r:{name}:s0"
-        (snapshot / guest_path).write_bytes(data)
-        if name == "property_service_version_prop":
-            with (snapshot / "manifest.txt").open("a") as manifest:
-                manifest.write(f"file /{guest_path} {digest} 0 0\n")
+    areas = stage_readiness_areas(snapshot, artifacts)
     ready_area = areas / "u:object_r:servicemanager_prop:s0"
     serial_area = areas / "properties_serial"
     system_area = areas / "u:object_r:system_prop:s0"
@@ -1795,6 +1856,7 @@ def main():
     parser.add_argument("--logs", required=True, type=Path)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--scheduler", action="store_true")
+    modes.add_argument("--surface-compositor", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--parcels", action="store_true")
     modes.add_argument("--manager-threads", action="store_true")
     modes.add_argument("--manager-ping", action="store_true")
@@ -1974,6 +2036,9 @@ def main():
     ):
         parser.error("the IntentFirewall controls require the memory-pressure profile and --apex-archive")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
+    if args.surface_compositor:
+        surface_compositor(driver, args.logs, args.surface_compositor)
+        return
     if args.scheduler:
         scheduler(driver, args.logs)
         return

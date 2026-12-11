@@ -374,6 +374,9 @@ mod tests {
         let reply = answer(
             &app_data,
             &Call {
+                node: 1,
+                pid: 1,
+                security_context: &[],
                 code: transaction("createAppDataBatched"),
                 uid: AID_SYSTEM,
                 parcel: &parcel,
@@ -429,6 +432,9 @@ mod tests {
             let reply = answer(
                 &app_data,
                 &Call {
+                    node: 1,
+                    pid: 1,
+                    security_context: &[],
                     code,
                     uid,
                     parcel,
