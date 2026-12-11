@@ -446,3 +446,6 @@ O JNI de VibratorManager agora usa o controlador original em `libvibratorservice
 
 
 O JNI de alarmes da referência já carrega no worker do M05. Sua primeira criação de timer com despertar exige autorização Linux. A recusa `EPERM` foi reproduzida em Android sem a capacidade e no Aether. O próximo JNI é o de SystemClockTime. Qualquer alteração do relógio precisa respeitar a separação entre processos do convidado e o relógio do Mac. [Resultado e escopo](../../tasks/030-inicializacao-sessao.md#alarmmanager-sem-permissão-de-despertar)
+
+
+O SystemClockTime original inicializou com leitura de hora do hospedeiro e o AlarmManager concluiu o início. O JNI do InputManager é o próximo limite de execução. O EventHub do r1 prevê um dispositivo sem `/dev/input`, mas exige observar o diretório pai `/dev`. A concessão do namespace headless está em aberto. [AET-030](../../tasks/030-inicializacao-sessao.md#systemclocktime-e-chegada-ao-inputmanager) · [EventHub r1](https://android.googlesource.com/platform/frameworks/native/+/android-15.0.0_r1/services/inputflinger/reader/EventHub.cpp)

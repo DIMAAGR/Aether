@@ -586,6 +586,14 @@ O Aether valida os flags, recusa os dois relógios com `EPERM` no perfil atual e
 
 O `init()` de SystemClockTime procura `/dev/rtc` e prepara o objeto JNI. A operação de escrita no Android chama `settimeofday` e `RTC_SET_TIME`. O Aether ainda precisa verificar a inicialização com o relógio de leitura já disponível e a separação de qualquer alteração de relógio do convidado. [Reprodução](../tests/differential/README.md#alarmmanager-sem-permissão-de-despertar) · [Evidências](evidencias/030-binder-system-server.tsv) · [UAPI Linux](https://github.com/torvalds/linux/blob/master/fs/timerfd.c)
 
+### SystemClockTime e chegada ao InputManager
+
+A variante `package-clock` registra o JNI r1 de `SystemClockTime`. O inicializador original procura o link `/dev/rtc`, aceita sua ausência e usa a leitura do relógio civil já disponível. Na execução com a hora corrente acima da data base da imagem, o AlarmManager concluiu o início sem pedir alteração do horário. As operações de ajuste do relógio ficam fora do recorte validado.
+
+O controle com `--alarm-service` termina no JNI ausente de `SystemClockTime.init()`. Com a nova variante, o observador exige a recusa de despertar, a conclusão de AlarmManager e a entrada em `InputManagerService`. O próximo limite executado é `NativeInputManagerService$NativeImpl.init(InputManagerService, MessageQueue)`.
+
+O JNI r1 do InputManager cria o InputManager nativo e seu leitor, que inicializa o EventHub. O EventHub cria epoll, inotify e o canal de despertar do leitor. Ele admite que `/dev/input` ainda não exista e, nesse caso, exige observar `/dev` com `IN_CREATE | IN_DELETE`. A decisão pendente é a concessão desse trecho do namespace na sessão headless. O nosso inotify de diretórios está limitado a diretórios privados já concedidos. O contrato para oferecer dispositivos vindos do Mac pertence à AET-033. [Reprodução](../tests/differential/README.md#systemclocktime-e-inputmanager) · [Evidências](evidencias/030-binder-system-server.tsv)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:

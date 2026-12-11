@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker|power-init|power-bootstrap|private-display|display-color|display-events|display-device|display-xml|user-verity|package-signature|package-abi|package-settings|package-hint|package-vibrator]" >&2; exit 2; }
+[ "$#" -le 2 ] && [ "$#" -ge 1 ] || { echo "usage: $0 FRAMEWORK_ASSETS [hwui-policy|power-stats|istats|memtrack|meminfo|memory-pressure|incremental|suspend-blocker|power-init|power-bootstrap|private-display|display-color|display-events|display-device|display-xml|user-verity|package-signature|package-abi|package-settings|package-hint|package-vibrator|package-clock]" >&2; exit 2; }
 [ -d "$1" ] || { echo "missing framework assets: $1" >&2; exit 2; }
 aether_out="$1/libandroid_servers-selective.so"
 aether_mode=${2:-selective}
@@ -10,7 +10,7 @@ aether_profile=$aether_mode
 aether_variant=$aether_profile
 aether_requested=$aether_variant
 aether_package_signature=false
-if [ "$aether_variant" = package-signature ] || [ "$aether_variant" = package-abi ] || [ "$aether_variant" = package-settings ] || [ "$aether_variant" = package-hint ] || [ "$aether_variant" = package-vibrator ]; then
+if [ "$aether_variant" = package-signature ] || [ "$aether_variant" = package-abi ] || [ "$aether_variant" = package-settings ] || [ "$aether_variant" = package-hint ] || [ "$aether_variant" = package-vibrator ] || [ "$aether_variant" = package-clock ]; then
     aether_variant=user-verity
     aether_package_signature=true
 fi
@@ -256,7 +256,7 @@ SOURCES
                                         stage_pressure_source 82856bd1cb1dcc07d9e20c8d4f7923da26ba327d2626f41d7f6cbf1a812c0a7a system/incremental_delivery incfs/include/incfs_ndk.h incfs_ndk.h
                                         sed -n -e '1,/^[[:space:]]*\*\//p' -e '/^static jboolean native[A-Za-z0-9]*(/,/^}/p' -e '/^static jbyteArray nativeUnsafeGetFileSignature(/,/^}/p' "$aether_upstream/IncrementalManager.cpp" > "$aether_work/incfs-signature.inc"
                                         printf '%s  %s\n' 4d38aad1fc3a99015467b639a3eabf8e2d9c705f6fd59583b4b6ab38c0163d19 "$aether_platform_lib/libincfs.so" | shasum -a 256 -c
-                                        if [ "$aether_requested" = package-abi ] || [ "$aether_requested" = package-settings ] || [ "$aether_requested" = package-hint ] || [ "$aether_requested" = package-vibrator ]; then
+                                        if [ "$aether_requested" = package-abi ] || [ "$aether_requested" = package-settings ] || [ "$aether_requested" = package-hint ] || [ "$aether_requested" = package-vibrator ] || [ "$aether_requested" = package-clock ]; then
                                             stage_pressure_source 488f308fae0705b539d0fb55252c538b708147f8075097b5eceb631eedac34ec frameworks/base core/jni/com_android_internal_content_NativeLibraryHelper.cpp NativeLibraryHelper.cpp
                                             header_archive="$aether_upstream/androidfw-headers.tar.gz"
                                             printf '%s  %s\n' 221e13899129c1d7e99e2149cdadfec06b7675320e863006a717673146fa31da "$header_archive" 531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced "$aether_platform_lib/libandroidfw.so" | shasum -a 256 -c
@@ -272,7 +272,7 @@ SOURCES
                                                 sed -n "/^com_android_internal_content_NativeLibraryHelper_${method}(/,/^}/p" "$aether_upstream/NativeLibraryHelper.cpp" | sed "1s/^/static $result /" >> "$aether_work/package-abi.inc"
                                             done
                                             set -- "$@" -DAETHER_PACKAGE_ABI -I"$aether_work/package-headers" -I"$aether_upstream/fw-headers" tests/fixtures/system-server/register_package_abi.cpp "$aether_platform_lib/libandroidfw.so"
-                                            if [ "$aether_requested" = package-settings ] || [ "$aether_requested" = package-hint ] || [ "$aether_requested" = package-vibrator ]; then
+                                            if [ "$aether_requested" = package-settings ] || [ "$aether_requested" = package-hint ] || [ "$aether_requested" = package-vibrator ] || [ "$aether_requested" = package-clock ]; then
                                                 # Settings labels packages.list through the original JNI and libselinux.
                                                 stage_pressure_source ccac7c3abd2a69bb87f2268ee38dd7a6b1a7b0ce6a353614134f036202841d98 frameworks/base core/jni/android_os_SELinux.cpp android_os_SELinux.cpp
                                                 stage_pressure_source 42f7313a4072edcb453c3045904516adf8cc0546c47067b0b37760843954010d external/selinux libselinux/include/selinux/selinux.h selinux/selinux.h
@@ -421,13 +421,13 @@ SOURCES
                 hidl_power="$aether_platform_lib/android.hardware.power@1.0.so"
                 printf '%s  %s\n' aae017560fc7badd0458928ea240f4022bf613a52699471ee292b9483a18bb61 "$hidl_power" | shasum -a 256 -c
                 set -- "$@" -DAETHER_POWER_INIT -I"$aether_work/power-hal-headers" tests/fixtures/system-server/power_init.cpp "$hidl_power"
-                if [ "$aether_requested" = package-hint ] || [ "$aether_requested" = package-vibrator ]; then
+                if [ "$aether_requested" = package-hint ] || [ "$aether_requested" = package-vibrator ] || [ "$aether_requested" = package-clock ]; then
                     hint="$aether_platform_lib/libpowermanager.so"
                     printf '%s  %s\n' 810ab43729706d2b9867b69a56328c09089f81fe6ed5bda23c5f06251bc3f9bf "$hint" | shasum -a 256 -c
                     sh tests/fixtures/system-server/build-hint-manager.sh
                     set -- "$@" -DAETHER_HINT_MANAGER target/differential/aet-030-hint-upstream/hint-jni.o "$hint"
                 fi
-                if [ "$aether_requested" = package-vibrator ]; then
+                if [ "$aether_requested" = package-vibrator ] || [ "$aether_requested" = package-clock ]; then
                     sh tests/fixtures/system-server/build-vibrator-manager.sh
                     vibrator=target/differential/aet-030-vibrator-upstream
                     set -- "$@" -DAETHER_VIBRATOR_MANAGER "$vibrator/VibratorManagerService.o" "$vibrator/VibratorController.o"
@@ -439,6 +439,19 @@ SOURCES
                                 set -- "$@" "$lib" ;;
                         esac
                     done < tests/differential/activity-vibrator-native.lock
+                fi
+                if [ "$aether_requested" = package-clock ]; then
+                    clock=com_android_server_SystemClockTime.cpp
+                    stage_pressure_source ce25ec6e328988ef6bc27e28d94162308fb411af9d0ca9a31bc07d9e4750cf5b frameworks/base "services/core/jni/$clock" "$clock"
+                    helper=target/differential/art/high-heap/aosp/libnativehelper
+                    "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIC -c \
+                        -ffixed-x18 -fno-rtti -fno-exceptions -include limits \
+                        -I"$aether_work/platform-libcxx" -I"$aether_headers/include" \
+                        -I"$aether_core/libutils/include" -I"$aether_core/libutils/binder/include" \
+                        -I"$helper/include" -I"$helper/header_only_include" \
+                        -Itarget/differential/aet-029/upstream/system-logging/liblog/include \
+                        "$aether_upstream/$clock" -o "$aether_work/SystemClockTime.o"
+                    set -- "$@" -DAETHER_SYSTEM_CLOCK "$aether_work/SystemClockTime.o"
                 fi
             fi
             set -- "$@" -DAETHER_SUSPEND_BLOCKERS tests/fixtures/system-server/suspend_blocker.cpp

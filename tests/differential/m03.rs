@@ -734,6 +734,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("package-clock") => Some((
+                "libandroid_servers-package-clock.so",
+                "3195cc0b9baabf7f9b752b4f146b252f592d20ec6e45248fa06c7988e709990f",
+                0x6c000..0x74000,
+            )),
             Ok("package-vibrator") => Some((
                 "libandroid_servers-package-vibrator.so",
                 "4516c5c121f3b081a0b623709a635f72b26182a0adce5b135341e6d5708bd8b1",
@@ -830,9 +835,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
-    let server_vibrator = system_server_jni
-        .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-package-vibrator.so");
+    let server_vibrator = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
+        matches!(
+            *name,
+            "libandroid_servers-package-vibrator.so" | "libandroid_servers-package-clock.so"
+        )
+    });
     let server_hint = server_vibrator
         || system_server_jni
             .as_ref()

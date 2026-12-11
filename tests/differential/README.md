@@ -524,6 +524,16 @@ sh tests/differential/wake-alarm.sh "$AETHER_LOGS"
 
 O mesmo ELF confere um timer monotônico válido, flags inválidos e os dois relógios de despertar. O caso de referência usa o papel shell mesmo se o ADB estiver como root. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)
 
+### SystemClockTime e InputManager
+
+Com os mesmos assets e argumentos do caso AlarmManager, compile a variante `package-clock` e acrescente `--system-clock-service`. O teste exige que o AlarmManager complete o início com a negativa de despertar e que o boot chegue ao JNI ausente de InputManager sem ajuste do relógio.
+
+```sh
+sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" package-clock
+```
+
+[Resultados](../../tasks/evidencias/030-binder-system-server.tsv)
+
 ### lmkd da sessão
 
 O teste compara o [lmkd em Rust](../../tasks/122-lmkd-rust.md) com a transcrição do original em [lmkd.expected](lmkd.expected). Depois confere o isolamento e a política de pressão, que só existem no Aether. Não precisa do emulador nem esgota a memória do Mac.

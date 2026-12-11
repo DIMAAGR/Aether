@@ -1079,7 +1079,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False):
+                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1421,6 +1421,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if native_system_server:
                 # Labelling packages.list takes the SELinux JNI on top of the profile.
                 env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
+                    "package-clock" if system_clock_service else
                     "package-vibrator" if vibrator_manager_service else
                     "package-hint" if hint_manager_service else
                     "package-settings" if package_storage else native_system_server)
@@ -1469,7 +1470,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
             if package_storage:
                 # What the boot needs and the session does not have yet.
-                if alarm_service:
+                if system_clock_service:
+                    failure_marker = ("No implementation found for long com.android.server.input."
+                                      "NativeInputManagerService$NativeImpl.init(")
+                elif alarm_service:
                     failure_marker = "No implementation found for long com.android.server.SystemClockTime.init()"
                 elif vibrator_manager_service:
                     failure_marker = 'dlopen failed: library "libalarm_jni.so" not found'
@@ -1650,14 +1654,20 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if vibrator_manager_service:
                             if ("StartVibratorManagerService took to complete" not in transcript
                                     or "StartDynamicSystemService took to complete" not in transcript
-                                    or "AlarmManagerService$Injector.init" not in transcript):
+                                    or "Starting com.android.server.alarm.AlarmManagerService" not in transcript):
                                 raise RuntimeError("VibratorManager did not advance to AlarmManager")
                             print("The original VibratorManager started and boot reached AlarmManager")
                         if alarm_service:
                             if ("timerfd_create(8) failed: Operation not permitted" not in transcript
-                                    or "AlarmManagerService$Injector.initializeTimeIfRequired" not in transcript):
+                                    or "StartAlarmManagerService took to complete" not in transcript):
                                 raise RuntimeError("AlarmManager did not reach the clock service after denying wake alarms")
                             print("AlarmManager observed EPERM for wake timers and reached SystemClockTime")
+                        if system_clock_service:
+                            if ("SystemServerTiming: StartInputManagerService" not in transcript
+                                    or "No implementation found for long com.android.server.SystemClockTime.init()" in transcript
+                                    or "Setting time of day to sec=" in transcript):
+                                raise RuntimeError("SystemClockTime did not initialize without changing the clock")
+                            print("SystemClockTime initialized and boot reached InputManager without a clock write")
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
@@ -1823,6 +1833,7 @@ def main():
     parser.add_argument("--hint-manager-service", action="store_true")
     parser.add_argument("--vibrator-manager-service", action="store_true")
     parser.add_argument("--alarm-service", action="store_true")
+    parser.add_argument("--system-clock-service", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
     parser.add_argument("--exercise-rule-updates", action="store_true")
     parser.add_argument("--property-service", action="store_true")
@@ -1871,6 +1882,8 @@ def main():
         parser.error("--installd-death requires --aosp-profile")
     if args.system_providers and not args.package_storage:
         parser.error("--system-providers requires --package-storage")
+    if args.system_clock_service and not args.alarm_service:
+        parser.error("--system-clock-service requires --alarm-service")
     if args.alarm_service and not args.vibrator_manager_service:
         parser.error("--alarm-service requires --vibrator-manager-service")
     if args.vibrator_manager_service and not args.hint_manager_service:
@@ -2024,7 +2037,8 @@ def main():
                            package_storage=args.package_storage, lmkd_death=args.lmkd_death,
                            system_providers=args.system_providers, device_config_service=args.device_config_service,
                            hint_manager_service=args.hint_manager_service,
-                           vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service)
+                           vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
+                           system_clock_service=args.system_clock_service)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)
