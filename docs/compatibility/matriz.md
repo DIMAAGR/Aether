@@ -96,7 +96,7 @@ LNX · Correção do perfil de relógios. Na nova fixture diferencial, IDs invá
 
 PLAT, RUN · Referência física complementar. No S21 Ultra com Android 15 e páginas de 4 KiB, o ART original executou os quatro DEX interpretados. Os ELFs de relógio, futex e ARM64 alinhados a 16 KiB também executaram. O ART da APEX 0004 carregado em espaço de usuário interrompeu a inicialização na guarda da arena de 16 KiB. [Provas e medições do S21](../engineering/referencia-fisica-s21.md)
 
-LNX · Sinais AArch64. A falha por endereço nulo entrega SIGSEGV na pilha alternativa, com máscara e contexto observados. A edição do PC e x0 permite retornar 42 nos dois hosts. O caso sem handler termina por SIGSEGV. A entrega dentro das pontes e a distinção histórica entre SIGBUS e SIGSEGV seguem registradas no perfil. [AET-017](../../tasks/017-sinais-e-contexto.md)
+LNX · Sinais AArch64. A falha por endereço nulo entrega SIGSEGV na pilha alternativa, com máscara e contexto observados. A edição do PC e x0 permite retornar 42 nos dois hosts. O caso sem handler termina por SIGSEGV. A entrega dentro das pontes e a distinção histórica entre SIGBUS e SIGSEGV seguem registradas no perfil. [AET-017](../../tasks/017-sinais-e-contexto.md). A tabela atômica por worker foi validada com 512 janelas, remoção parcial e reutilização concorrente. O diferencial de contexto de sinais passou. [AET-030](../../tasks/030-inicializacao-sessao.md#capacidade-das-faixas-executáveis)
 
 
 BIN/LNX · Namespaces Bionic. A fixture resolve dois ELF de mesmo SONAME para 7 e 35, rejeita símbolo oculto e o caminho do outro namespace, e termina com 42 nos dois ambientes. [AET-013](../../tasks/013-namespaces-linker.md)

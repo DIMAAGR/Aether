@@ -654,7 +654,7 @@ mod image_tests {
             "protects_guest_image_by_purpose_and_seal",
             || {
                 let p = PAGE_SIZE;
-                let mut image = Reservation::new(5 * p).unwrap();
+                let mut image = Reservation::new(6 * p).unwrap();
                 for (i, protection) in [
                     Protection::ReadWrite,
                     Protection::ReadWrite,
@@ -668,35 +668,47 @@ mod image_tests {
                         .load(i * p..(i + 1) * p, i * p, &[], protection)
                         .unwrap();
                 }
+                image
+                    .load(5 * p..6 * p, 5 * p, &[], Protection::ReadWrite)
+                    .unwrap();
                 let base = image.base();
                 let mut space = AddressSpace::new();
                 space
-                    .publish_image(vec![
-                        ImagePage {
-                            address: base,
-                            purpose: ImagePurpose::Data,
-                            bss: true,
-                            image: None,
-                        },
-                        ImagePage {
-                            address: base + p,
-                            purpose: ImagePurpose::Relro { sealed: false },
-                            bss: false,
-                            image: None,
-                        },
-                        ImagePage {
-                            address: base + 2 * p,
-                            purpose: ImagePurpose::Code,
-                            bss: false,
-                            image: None,
-                        },
-                        ImagePage {
-                            address: base + 3 * p,
-                            purpose: ImagePurpose::ReadOnly,
-                            bss: false,
-                            image: None,
-                        },
-                    ])
+                    .publish_image(
+                        vec![
+                            ImagePage {
+                                address: base,
+                                purpose: ImagePurpose::Data,
+                                bss: true,
+                                image: None,
+                            },
+                            ImagePage {
+                                address: base + p,
+                                purpose: ImagePurpose::Relro { sealed: false },
+                                bss: false,
+                                image: None,
+                            },
+                            ImagePage {
+                                address: base + 2 * p,
+                                purpose: ImagePurpose::Code(base + 2 * p),
+                                bss: false,
+                                image: None,
+                            },
+                            ImagePage {
+                                address: base + 3 * p,
+                                purpose: ImagePurpose::ReadOnly,
+                                bss: false,
+                                image: None,
+                            },
+                            ImagePage {
+                                address: base + 5 * p,
+                                purpose: ImagePurpose::Stack,
+                                bss: false,
+                                image: None,
+                            },
+                        ],
+                        base + 6 * p - 16,
+                    )
                     .unwrap();
                 let args = |offset: usize, len: usize, prot| {
                     [(base + offset) as u64, len as u64, prot, 0, 0, 0]

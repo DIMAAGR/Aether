@@ -47,8 +47,7 @@ const SET_TID_ADDRESS: u64 = 96;
 /// descartável. O controle de proteção dessas páginas passa a AddressSpace.
 pub(crate) unsafe fn publish_image(pages: Vec<ImagePage>, sp: usize) -> Result<(), Pending> {
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    space.publish_image(pages)?;
-    space.set_initial_sp(sp)
+    space.publish_image(pages, sp)
 }
 
 const GETPID: u64 = 172;
@@ -123,10 +122,8 @@ pub(crate) fn check_art_address_space() {
 pub unsafe fn signal_fixture(code: [std::ops::Range<usize>; 2]) -> Result<(), Pending> {
     signals::worker();
     crate::platforms::thread_pointer::reset_x18();
-    for range in code {
-        signals::add_code(range)?;
-    }
-    Ok(())
+    let _space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    signals::add_codes(code.into_iter())
 }
 
 /// Admite a UAPI de bootstrap Binder no worker descartável da prova diferencial.

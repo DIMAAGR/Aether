@@ -282,7 +282,7 @@ unsafe fn probe_impl(
                 let flags = segment.flags();
                 for offset in (start..end).step_by(PAGE_SIZE as usize) {
                     let purpose = if flags.execute {
-                        ImagePurpose::Code
+                        ImagePurpose::Code(base + start as usize)
                     } else if relro.is_some_and(|(lo, hi)| (lo..hi).contains(&offset)) {
                         ImagePurpose::Relro { sealed: false }
                     } else if flags.write {
@@ -316,7 +316,7 @@ unsafe fn probe_impl(
         if let Some(address) = prepared.vdso_base() {
             pages.push(ImagePage {
                 address,
-                purpose: ImagePurpose::Code,
+                purpose: ImagePurpose::Code(address),
                 bss: false,
                 image: None,
             });

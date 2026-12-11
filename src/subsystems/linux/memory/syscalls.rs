@@ -5,6 +5,7 @@ use crate::platforms::thread_pointer::publish_fixed_code;
 use crate::subsystems::android::binder::OpenFile;
 use crate::subsystems::linux::ashmem::Region;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
+use crate::subsystems::linux::signals;
 use std::{ops::Range, os::fd::AsFd, sync::Arc};
 
 pub(in crate::subsystems::linux) const MUNMAP: u64 = 215;
@@ -144,23 +145,24 @@ impl AddressSpace {
             };
             let FileMapping { file, name, .. } = file.as_ref().expect("objeto de mmap RX");
             let range = address..address + len;
-            // SAFETY: a política autorizou a substituição integral do intervalo.
-            let aux =
-                unsafe { publish_fixed_code(file, address, offset as usize, len) }.map_err(host)?;
-            if crate::subsystems::linux::trace_enabled() {
-                eprintln!(
-                    "linux: mmap RX {address:#x}+{len:#x} offset={offset:#x} {}",
-                    String::from_utf8_lossy(name)
+            signals::map_code(range.clone(), || {
+                // SAFETY: a política autorizou a substituição integral do intervalo.
+                let aux = unsafe { publish_fixed_code(file, address, offset as usize, len) }
+                    .map_err(host)?;
+                if crate::subsystems::linux::trace_enabled() {
+                    eprintln!(
+                        "linux: mmap RX {address:#x}+{len:#x} offset={offset:#x} {}",
+                        String::from_utf8_lossy(name)
+                    );
+                }
+                self.insert(
+                    range,
+                    Backing::ExecutableFile,
+                    aux.map(std::sync::Arc::new),
+                    file_view,
                 );
-            }
-            crate::subsystems::linux::signals::remove_code(&range);
-            self.insert(
-                range.clone(),
-                Backing::ExecutableFile,
-                aux.map(std::sync::Arc::new),
-                file_view,
-            );
-            crate::subsystems::linux::signals::add_code(range)?;
+                Ok(())
+            })?;
             return Ok(address as i64);
         }
         let protection = match protection(prot) {
@@ -218,9 +220,6 @@ impl AddressSpace {
             }
             (address, Backing::Anonymous)
         };
-        if let Some(at) = at {
-            crate::subsystems::linux::signals::remove_code(&(at..at + len));
-        }
         self.insert(start..start + len, backing, None, file_view);
         if self.check_art_address_space
             && at.is_none()
@@ -587,15 +586,25 @@ impl AddressSpace {
         let owned: Vec<_> = self
             .owned
             .iter()
-            .map(|m| &m.range)
-            .filter(|r| r.start < range.end && r.end > range.start)
-            .map(|r| r.start.max(range.start)..r.end.min(range.end))
+            .filter(|m| m.range.start < range.end && m.range.end > range.start)
+            .map(|m| {
+                (
+                    m.range.start.max(range.start)..m.range.end.min(range.end),
+                    m.backing,
+                )
+            })
             .collect();
-        for piece in owned {
-            // SAFETY: trecho criado pelo convidado; deixa de ser dele abaixo.
-            unsafe { anonymous::unmap(piece.start, piece.len()) }.map_err(host)?;
+        for (piece, backing) in owned {
+            let unmap = || {
+                // SAFETY: trecho criado pelo convidado; deixa de ser dele abaixo.
+                unsafe { anonymous::unmap(piece.start, piece.len()) }.map_err(host)
+            };
+            if backing == Backing::ExecutableFile {
+                signals::unmap_code(&piece, unmap)?;
+            } else {
+                unmap()?;
+            }
             self.remove(&piece);
-            crate::subsystems::linux::signals::remove_code(&piece);
         }
         Ok(0)
     }
@@ -665,7 +674,6 @@ impl AddressSpace {
         // SAFETY: origem e destino foram criados pelo convidado e não se
         // sobrepõem; só ele os usa.
         unsafe { anonymous::move_pages(from.start, to.start, len) }.map_err(host)?;
-        crate::subsystems::linux::signals::remove_code(&to);
         self.remove(&from);
         self.insert(to, Backing::Anonymous, None, None);
         self.names.extend(moved_names);

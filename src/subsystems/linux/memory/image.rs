@@ -17,32 +17,17 @@ pub(crate) struct ImagePage {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ImagePurpose {
     ReadOnly,
-    Code,
+    Code(usize),
     Stack,
     Data,
     Relro { sealed: bool },
 }
 
 impl AddressSpace {
-    pub(in crate::subsystems::linux) fn set_initial_sp(
-        &mut self,
-        sp: usize,
-    ) -> Result<(), Pending> {
-        if self
-            .image
-            .binary_search_by_key(&(sp / PAGE_SIZE * PAGE_SIZE), |p| p.address)
-            .ok()
-            .is_none_or(|i| self.image[i].purpose != ImagePurpose::Stack)
-        {
-            return Err(Pending("SP inicial fora da pilha publicada"));
-        }
-        self.initial_sp = sp;
-        Ok(())
-    }
-
     pub(in crate::subsystems::linux) fn publish_image(
         &mut self,
         pages: Vec<ImagePage>,
+        sp: usize,
     ) -> Result<(), Pending> {
         if !self.image.is_empty()
             || pages.is_empty()
@@ -50,16 +35,24 @@ impl AddressSpace {
         {
             return Err(Pending("páginas da imagem duplicadas ou fora de ordem"));
         }
+        if pages
+            .binary_search_by_key(&(sp / PAGE_SIZE * PAGE_SIZE), |p| p.address)
+            .ok()
+            .is_none_or(|i| pages[i].purpose != ImagePurpose::Stack)
+        {
+            return Err(Pending("SP inicial fora da pilha publicada"));
+        }
         let codes: Vec<_> = pages
             .iter()
-            .filter(|p| p.purpose == ImagePurpose::Code)
+            .filter(|p| matches!(p.purpose, ImagePurpose::Code(_)))
             .collect();
-        for group in codes.chunk_by(|a, b| a.address + PAGE_SIZE == b.address) {
-            crate::subsystems::linux::signals::add_code(
-                group[0].address..group[group.len() - 1].address + PAGE_SIZE,
-            )?;
-        }
+        let ranges: Vec<_> = codes
+            .chunk_by(|a, b| a.address + PAGE_SIZE == b.address && a.purpose == b.purpose)
+            .map(|group| group[0].address..group[group.len() - 1].address + PAGE_SIZE)
+            .collect();
+        crate::subsystems::linux::signals::add_codes(ranges.into_iter())?;
         self.image = pages;
+        self.initial_sp = sp;
         Ok(())
     }
 
@@ -85,7 +78,7 @@ impl AddressSpace {
             _ => return Ok(-EACCES),
         };
         let allowed = self.image[pages.clone()].iter().all(|p| match p.purpose {
-            ImagePurpose::Code => false,
+            ImagePurpose::Code(_) => false,
             ImagePurpose::Stack => matches!(protection, Protection::None | Protection::ReadWrite),
             ImagePurpose::ReadOnly | ImagePurpose::Relro { sealed: true } => {
                 protection == Protection::Read

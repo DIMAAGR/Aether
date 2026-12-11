@@ -5,7 +5,7 @@ use crate::platforms::memory::copy;
 use crate::subsystems::linux::{Pending, SPACE, errno::EFAULT};
 pub(super) use alt_stack::{detach, sigaltstack};
 use code_ranges::code_range;
-pub(super) use code_ranges::{add_code, remove_code};
+pub(super) use code_ranges::{add_codes, map_code, unmap_code};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 mod actions;
