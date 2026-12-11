@@ -226,3 +226,15 @@ prova Aether	SystemServer original, perfil 1326e6aa…, APEX 9c42fc3c…, 8a67f6
 prova Aether	SystemServer original, ART 0004 e framework-res da referência	binder-domain.py package-abi sem perfil AOSP	dois pacotes e exigência do instalador preservados	como esperado	run-20261210-204730.i93wQmFe
 prova Aether	APEX realinhados	binder-domain.py --apex-service --role-apex	quatro módulos a system_server e negação a shell	como esperado	run-20261210-204804.IyktyXGs
 regressão	macOS ARM64, JBR 21 e umask 022	tests/verify.sh após o boot com o perfil AOSP	verificar a baseline do M00	159 testes convencionais e cinco casos do armazém aprovados	run-20261210-204806.gDdxgrQS
+referência	Android 15 API 35 ARM64 16 KiB	listagem de /data/system	donos, modos e rótulos dos arquivos do PackageManager	packages.xml 1000:1000 0660; packages.list 1000:1032 0640 packages_list_file; umask 0077	run-20261210-214129.xN1uIjxE
+referência	Android 15 API 35 ARM64 16 KiB	file_contexts e classe process da política	digests dos contextos e permissão setfscreate	plat dfba7e39…, system_ext vazio, vendor df705da6…; setfscreate é a permissão 19 da classe 2	run-20261210-214711.7i1wxAon
+controle negativo	SystemServer original, 32 avisos de morte	SetSystemProcess	observar o registro dos serviços	Service Manager repetiu o pedido recusado e o boot não avançou	run-20261210-215106.w2GbSGYu
+prova Aether	SystemServer original, perfil 1326e6aa…	binder-domain.py --aosp-profile --package-storage	configurações seladas, packages.list e SetSystemProcess	oito registros selados e parada no socket do lmkd	run-20261210-215424.nEs4iM5u
+prova Aether	armazenamento de run-20261210-215424.nEs4iM5u	o mesmo comando com --reopen-users	configurações anteriores reconhecidas	como esperado, com os UIDs preservados	run-20261210-215548.slp2fMvi
+controle negativo	cópia do armazenamento em outro diretório	o mesmo comando	recusa do armazém	invalid data	run-20261210-215442.vynbiIiz
+controle negativo	SystemServer original, perfil 1326e6aa…	binder-domain.py --aosp-profile sem --package-storage	limite anterior preservado	parada em unlinkat fora do diretório concedido	run-20261210-215529.jlxzzIHW
+regressão	macOS ARM64	16 modos de binder-domain.py	todos aprovados	16 de 16	run-20261210-215614.EcQ2iDmb
+regressão	ART 0004 e framework-res da referência	package-abi sem perfil AOSP	dois pacotes e exigência do instalador	como esperado	run-20261210-215629.WHo4CWc5
+regressão	ART 0004 e framework-res da referência	user-verity --expect-permission-class-timeout, primeiro boot e reabertura	cadastros selados e relidos	como esperado	run-20261210-215703.yZ2NogNR; run-20261210-215713.o5eMAoxN
+regressão	SystemServer original, perfil 1326e6aa…	--installd-death	morte observada pelo Installer	como esperado	run-20261210-215844.o4BPBl0T
+regressão	macOS ARM64, umask 022	tests/verify.sh com as configurações do PackageManager	verificar a baseline do M00	188 testes convencionais e cinco casos do armazém aprovados	run-20261210-215953.kKYCTq4c

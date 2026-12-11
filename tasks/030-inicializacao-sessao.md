@@ -494,11 +494,32 @@ O PackageManager varreu os quatro APEX e 12 pacotes. O construtor passou pelas s
 
 O boot parava quando o módulo de permissões cria `/data/misc/apexdata/com.android.permission`, fora do armazenamento concedido. O Android cria esse diretório antes do SystemServer. O `PackageCacher` não grava cache. O serviço `package` ainda não é publicado, e nenhuma permissão foi conferida.
 
-Esse limite e o do `installd` foram resolvidos na [AET-121](121-installd-rust.md#resultado). O boot agora conclui `reconcileAppsData` e para quando o PackageManager grava as próprias configurações em `/data/system`. O SystemServer também passou a ter threads Binder, sem as quais nenhum outro processo conseguiria chamá-lo.
+Esse limite e o do `installd` foram resolvidos na [AET-121](121-installd-rust.md#resultado). O boot passou a concluir `reconcileAppsData` e parava quando o PackageManager grava as [próprias configurações](#configurações-do-packagemanager). O SystemServer também passou a ter threads Binder, sem as quais nenhum outro processo conseguiria chamá-lo.
 
 Observação em aberto: ExtServices-sminus e AdServicesApk declaram as mesmas quatro permissões `ACCESS_ADSERVICES_*`, e o dono variou entre dois boots. Falta saber se a referência tem a mesma variação.
 
 O perfil anterior, com dois pacotes e sem instalador, continua passando. [Reprodução](../tests/differential/README.md#descoberta-do-serviço-apex) · [Evidências](evidencias/030-binder-system-server.tsv)
+
+### Configurações do PackageManager
+
+Em 10 dez. 2026, o PackageManager original gravou as próprias configurações em `/data/system` e terminou de iniciar. `StartPackageManagerService` publica `package` e conclui. Nenhum outro processo consultou o serviço ainda. Depois vêm o UserManager e o `SetSystemProcess`, em que o ActivityManager registra os seus serviços. O boot para quando o ActivityManager abre o socket do `lmkd`, que a sessão não tem.
+
+Uma segunda sessão sobre o mesmo armazenamento reconheceu as configurações da primeira. Ela não se tratou como primeiro boot, só conferiu de novo os certificados dos APEX e do `framework-res`, e manteve todos os UIDs.
+
+**Registros protegidos.** `packages.xml`, `package-restrictions.xml` e suas reservas entram no mesmo armazém de integridade dos [cadastros de usuário](#integridade-persistente), com modo 0660. O Android grava cada um em três passos: renomeia o atual para backup, escreve o novo e apaga o backup. Se a sessão morrer no meio, a seguinte recupera o backup selado. Uma cópia do armazém em outro diretório é recusada, porque os inodes são fixados.
+
+**`packages.list`.** Na referência, o arquivo pertence a 1000:1032, com modo 0640 e rótulo `packages_list_file`. O Aether só aceita esse grupo, esse modo e esse rótulo. O grupo e o rótulo são conferidos, mas não aparecem no arquivo do Mac.
+
+**Rótulo de criação.** O Java escolhe o rótulo pelo `file_contexts` e o grava em `/proc/thread-self/attr/fscreate`. O Aether consulta `process:setfscreate` na política da imagem e guarda o rótulo por thread. Criar um arquivo com rótulo diferente do esperado para o nome interrompe o worker. As funções nativas vêm do `android_os_SELinux.cpp` r1 sobre a `libselinux.so` original.
+
+**Service Manager travado.** O `SetSystemProcess` não terminava. O Aether aceitava 32 avisos de morte por processo, e o Service Manager pede um para cada serviço. O pedido recusado era repetido sem fim. O limite agora é o mesmo dos objetos Binder, 1.024.
+
+Limites em aberto:
+- O estado das permissões de runtime não é preservado entre sessões. O módulo tenta selar o arquivo, e o Aether recusa porque o diretório não está no armazém de integridade.
+- Faltam funções nativas em threads secundárias, como a do `batterystats`. Elas falham sem parar o boot.
+- Sem `lmkd`, cada chamada do ActivityManager a ele esperaria até três segundos.
+
+[Reprodução](../tests/differential/README.md#configurações-do-packagemanager) · [Evidências](evidencias/030-binder-system-server.tsv)
 
 ### Divergência conhecida do R8
 

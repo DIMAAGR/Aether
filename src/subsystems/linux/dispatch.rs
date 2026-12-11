@@ -108,7 +108,11 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         52 => Ok(FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .chmod_record(args[0] as i32, args[1] as u32)),
+            .chmod_private(args[0] as i32, args[1] as u32)),
+        55 => FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .chown_private(args[0] as i32, args[1] as u32, args[2] as u32),
         35 => super::file_syscalls::private_unlink(args),
         38 => super::file_syscalls::private_rename(args, 0),
         276 => super::file_syscalls::private_rename(args, args[4] as u32),
@@ -186,6 +190,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         64 if !matches!(args[0] as i32, 1 | 2) => {
             let [fd, address, count, ..] = args;
             super::binder_policy::try_write(fd as i32, address as usize, count)
+                .or_else(|| super::creation_label::try_write(fd as i32, address as usize, count))
                 .or_else(|| super::eventfd::try_write(fd as i32, address as usize, count))
                 .unwrap_or_else(|| {
                     super::file_syscalls::private_write(fd as i32, address as usize, count)

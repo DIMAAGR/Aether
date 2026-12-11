@@ -443,7 +443,7 @@ Para publicar também os três APEX de papel, acrescente as projeções de [proj
 
 O compositor confere de novo cada projeção e substitui tudo o que a imagem de base tinha sob `/apex/<módulo>`. O registro fica em `replaced-base-apex.txt`. O driver aceita somente os contêineres com SHA-256 fixado e um inventário igual ao conjunto publicado. O cliente autorizado deve ver os quatro módulos.
 
-Para o SystemServer com o perfil AOSP, use a composição `package-abi --permission-service` com `--apex-archive`, `--role-apex` e `--aosp-profile target/m05-aosp-profile/1326e6aa…`. O PackageManager deve varrer exatamente os 12 pacotes esperados, resolver os papéis obrigatórios e parar ao gravar as próprias configurações.
+Para o SystemServer com o perfil AOSP, use a composição `package-abi --permission-service` com `--apex-archive`, `--role-apex` e `--aosp-profile target/m05-aosp-profile/1326e6aa…`. O PackageManager deve varrer exatamente os 12 pacotes esperados, resolver os papéis obrigatórios e parar ao gravar as próprias configurações, para as quais essa composição não concede armazenamento.
 
 ### installd da sessão
 
@@ -464,6 +464,23 @@ Acrescente `--installd-death` para matar o `installd` durante a varredura. O Pac
 Acrescente `--apex-archive "$AETHER_ART_0004_APEX"` ao comando de `--system-server-bootstrap` para compor o mesmo fornecedor na sessão do SystemServer. Nesse perfil, a consulta AIDL, o XML e o arquivo exposto ao convidado descrevem o ART 0004. O controle histórico `--expect-feature-flags-timeout`, da revisão `133c857`, registrou a falha anterior à inclusão de `framework-configinfrastructure.jar`.
 
 O coletor de assets de Activity inclui o JAR de configuração da referência. O perfil diagnóstico provisiona `/data/system` privado antes do bootstrap, como faz o Android init. A projeção atual é somente leitura. Operações com armazenamento mutável continuam em aberto.
+
+### Configurações do PackageManager
+
+Com o ambiente do AOSP preparado, extraia os `file_contexts` da imagem e compile o JNI com as funções de SELinux:
+
+```sh
+sh tests/differential/package-policy.sh "$AETHER_FRAMEWORK_ASSETS"
+sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" package-settings
+```
+
+Acrescente `--package-storage` ao comando do perfil AOSP. A opção exige `--display-storage` e `--user-store`. O teste confere:
+- os oito registros selados, com modo e reserva;
+- o `packages.list`, contra os dados pedidos ao `installd`;
+- o fim de `StartPackageManagerService` e o início de `SetSystemProcess`;
+- a parada no socket do `lmkd`.
+
+Para reabrir a sessão, repita com outro diretório de logs e `--reopen-users`. O PackageManager não pode se tratar como primeiro boot.
 
 ### Inicialização de PowerStats
 

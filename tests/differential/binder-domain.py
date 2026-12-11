@@ -575,7 +575,82 @@ def start_installd(driver, logs, stack, peers):
     return service, observe
 
 
-def check_installd_boot(logs, transcript, dead):
+# Files SystemServer rewrites through ResilientAtomicFile, with the mode each
+# one ends up with in the reference. The reserve copy repeats both.
+USER_RECORDS = {"/data/system/users/0.xml": 0o771, "/data/system/users/userlist.xml": 0o771}
+PACKAGE_RECORDS = {"/data/system/packages.xml": 0o660,
+                   "/data/system/users/0/package-restrictions.xml": 0o660}
+
+
+def check_sealed_records(snapshot, user_store, records):
+    """Every record and its reserve are committed, identical and nothing else is."""
+    head = (user_store / "anchor/head").read_bytes()
+    manifest = (user_store / "objects" / ("m-" + head[-32:].hex())).read_bytes()
+    if hashlib.sha256(manifest).digest() != head[-32:]:
+        raise RuntimeError("manifest hash differs from committed head")
+    committed = {}
+    cursor = 32
+    while cursor < len(manifest):
+        size, = struct.unpack_from("<H", manifest, cursor)
+        cursor += 2
+        name = manifest[cursor:cursor + size].decode()
+        cursor += size
+        digest = manifest[cursor:cursor + 32].hex()
+        committed[name] = (digest, *struct.unpack_from("<QI", manifest, cursor + 32))
+        cursor += 44
+    if set(committed) != {path + suffix for path in records for suffix in ("", ".reservecopy")}:
+        raise RuntimeError(f"unexpected protected entries: {sorted(committed)}")
+    for name, (digest, inode, mode) in sorted(committed.items()):
+        path = name.removesuffix(".reservecopy")
+        sealed = user_store / "objects" / ("b-" + digest)
+        data = (snapshot / name[1:]).read_bytes()
+        if (mode != records[path] or sealed.stat().st_ino != inode or sealed.read_bytes() != data
+                or data != (snapshot / path[1:]).read_bytes() or data[:4] != b"ABX\0"):
+            raise RuntimeError("unexpected protected content or metadata for " + name)
+        print(f"SystemServer committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
+
+
+def check_package_settings(logs, snapshot, user_store, transcript):
+    """PackageManager stored its settings, then published itself."""
+    failures = [line for line in transcript.splitlines() if any(mark in line for mark in (
+        "Failed to verity-protect package", "Failed to write reserve copy", "Unable to write package manager",
+        "Failed to write packages.list", "SELinux context", "Unable to backup package"))]
+    if failures:
+        raise RuntimeError(f"PackageManager could not store its settings: {failures}")
+    check_sealed_records(snapshot, user_store, USER_RECORDS | PACKAGE_RECORDS)
+    service = (logs / "installd.stderr").read_text()
+    apps = dict(re.findall(r'CreateArgs \{ uuid: None, package: "([^"]+)", user: 0, flags: 3, app: (\d+),', service))
+    expected = {"android": ("/data/system", "platform:privapp:targetSdkVersion=35:partition=system")}
+    for package, parent, seinfo in (
+            ("android.ext.services", "user", "default:privapp"), ("android.ext.shared", "user_de", "platform"),
+            ("com.android.adservices.api", "user", "default:privapp"),
+            ("com.android.packageinstaller", "user_de", "platform:privapp"),
+            ("com.android.permissioncontroller", "user_de", "platform:privapp"),
+            ("com.android.safetycenter.resources", "user_de", "default:privapp"),
+            ("com.android.sdksandbox", "user", "sdk_sandbox")):
+        expected[package] = (f"/data/{parent}/0/{package}", f"{seinfo}:targetSdkVersion=10000:partition=system")
+    listed = {}
+    for line in (snapshot / "data/system/packages.list").read_text().splitlines():
+        package, uid, debuggable, path, seinfo, *_ = line.split(" ")
+        # The sandbox has an identity of its own, but no app data to prepare.
+        if debuggable != "0" or (uid != apps.get(package) and package != "com.android.sdksandbox"):
+            raise RuntimeError(f"packages.list differs from what installd was asked: {line}")
+        listed[package] = (path, seinfo)
+    if listed != expected:
+        raise RuntimeError(f"unexpected packages.list: {sorted(listed.items() ^ expected.items())}")
+    missing = [marker for marker in ("StartPackageManagerService took to complete",
+                                     "StartUserManagerService took to complete",
+                                     "InitAttributerCache took to complete", "SystemServerTiming: SetSystemProcess",
+                                     "Deferred reconcileAppsData finished 7 packages") if marker not in transcript]
+    if missing:
+        raise RuntimeError(f"SystemServer stopped before publishing the ActivityManager: {missing}")
+    if not re.search(r"syscall pendente nr=198 args=\[1, 5, 0, 5, 0, 0\]", transcript):
+        raise RuntimeError("the boot did not stop at the lmkd socket")
+    print("PackageManager stored its settings and published itself; the ActivityManager then asked "
+          "for lmkd, which the session does not have")
+
+
+def check_installd_boot(logs, transcript, dead, deferred=()):
     """What PackageManager observed of installd, and what installd left behind."""
     service = (logs / "installd.stderr").read_text()
     if dead:
@@ -588,7 +663,7 @@ def check_installd_boot(logs, transcript, dead):
     if "failed" in service or "Err(" in service or "InstallerException" in transcript:
         raise RuntimeError("a call to installd failed")
     packages = {"android", "android.ext.services", "android.ext.shared", "com.android.permissioncontroller",
-                "com.android.safetycenter.resources"}
+                "com.android.safetycenter.resources", *deferred}
     data = logs / "installd-data"
     for parent, children in (("data", {"cache", "code_cache"}), ("user_de/0", {"cache", "code_cache"}),
                              ("misc/profiles/cur/0", set()), ("misc/profiles/ref", set())):
@@ -602,6 +677,7 @@ def check_installd_boot(logs, transcript, dead):
         shared = app + 40000 if app >= 10000 else app
         label = {"android": "system_app_data_file:s0",
                  "android.ext.shared": "app_data_file:s0:c512,c768",
+                 "com.android.packageinstaller": "app_data_file:s0:c512,c768",
                  "com.android.permissioncontroller":
                      f"privapp_data_file:s0:c{app - 10000},c256,c512,c768"}.get(
                          package, "privapp_data_file:s0:c512,c768")
@@ -833,7 +909,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None, installd_death=False):
+                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1130,6 +1206,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     env["AETHER_TEST_REOPEN_USERS"] = "1"
             if display_storage:
                 env["AETHER_TEST_DISPLAY_STORAGE"] = "1"
+            if package_storage:
+                env["AETHER_TEST_PACKAGE_STORAGE"] = "1"
             if compiler_properties:
                 env["AETHER_TEST_COMPILER_PROPERTIES"] = "1"
             if system_server_no_trace:
@@ -1139,7 +1217,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 inherited.append(property_client.fileno())
                 env["AETHER_TEST_SESSION_PROPERTY_CLIENT_FD"] = str(property_client.fileno())
             if native_system_server:
-                env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = native_system_server
+                # Labelling packages.list takes the SELinux JNI on top of the profile.
+                env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
+                    "package-settings" if package_storage else native_system_server)
             if process_cpuset:
                 env["AETHER_TEST_PROCESS_CPUSET"] = "1"
             revoke_at = time.monotonic() + 7
@@ -1236,33 +1316,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError("the upstream integrity or reserve operation failed")
                 if reopen_users and "userlist.xml not found" in data:
                     raise RuntimeError("the existing user catalog was not read")
-                users=snapshot / "data/system/users"
-                head=(user_store / "anchor/head").read_bytes()
-                manifest=(user_store / "objects" / ("m-"+head[-32:].hex())).read_bytes()
-                if hashlib.sha256(manifest).digest()!=head[-32:]:
-                    raise RuntimeError("manifest hash differs from committed head")
-                committed={}
-                cursor=32
-                while cursor<len(manifest):
-                    size,=struct.unpack_from("<H",manifest,cursor)
-                    cursor+=2
-                    name=manifest[cursor:cursor+size].decode()
-                    cursor+=size
-                    digest=manifest[cursor:cursor+32].hex()
-                    inode,mode=struct.unpack_from("<QI",manifest,cursor+32)
-                    cursor+=44
-                    committed[name]=(digest,inode,mode)
-                expected={base+suffix for base in ("0.xml","userlist.xml") for suffix in ("",".reservecopy")}
-                if set(committed)!={"/data/system/users/"+name for name in expected}:
-                    raise RuntimeError("missing protected UserManager entries")
-                for name in sorted(expected):
-                    digest,inode,mode=committed["/data/system/users/"+name]
-                    obj=user_store/"objects"/("b-"+digest)
-                    data=(users/name).read_bytes()
-                    if (mode!=0o771 or obj.stat().st_ino!=inode or obj.read_bytes()!=data
-                            or data!=(users/name.split(".reservecopy")[0]).read_bytes() or data[:4]!=b"ABX\0"):
-                        raise RuntimeError("unexpected protected content or metadata for "+name)
-                    print(f"UserManager committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
+                check_sealed_records(snapshot, user_store, USER_RECORDS)
             if framework and server:
                 print(f"SystemServer confined startup: exit={status}")
                 if display_storage:
@@ -1274,7 +1328,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         raise RuntimeError("unexpected private display state metadata")
                     if hashlib.sha256(state.read_bytes()).hexdigest() != "65c0b67ebc6b1e4517da989d29b5a72d5cb81f0b45b57128c8b3716120d0204c":
                         raise RuntimeError("display state differs from the ABX decoded by Android")
-                    if set(p.name for p in system.iterdir()) != {"ifw", state.name} | ({"users"} if user_store else set()):
+                    expected = {"ifw", state.name}
+                    if user_store:
+                        expected.add("users")
+                    if package_storage:
+                        expected |= {"packages.xml", "packages.xml.reservecopy", "packages.list"}
+                    if {entry.name for entry in system.iterdir()} != expected:
                         raise RuntimeError("unexpected write in the private system directory")
                     print("DisplayManager committed the Android-verified 271-byte ABX with mode 0600")
                 if compiler_properties:
@@ -1300,6 +1359,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         f"/apex/com.android.extservices/priv-app/ExtServices-sminus{release}",
                         f"/apex/com.android.adservices/priv-app/AdServicesApk{release}",
                         f"/apex/com.android.adservices/app/SdkSandbox{release}"}
+                    if package_storage and reopen_users:
+                        # The stored settings vouch for every application that did not
+                        # change. They never hold an APEX, and the platform package
+                        # is staged anew each session.
+                        expected = {path for path in expected
+                                    if path.endswith((".apex", "/framework-res.apk"))}
+                        if "[firstBoot]" in transcript:
+                            raise RuntimeError("PackageManager did not recognize its own settings")
                     if scanned != expected:
                         raise RuntimeError(f"unexpected package set: {sorted(scanned ^ expected)}")
                     # The constructor aborts unless each of its six required roles resolves.
@@ -1307,11 +1374,18 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                                      "reconcileAppsData for null u0") if marker not in transcript]
                     if missing:
                         raise RuntimeError(f"PackageManager did not pass its role lookups: {missing}")
-                    check_installd_boot(logs, transcript, installd_death)
-                    if "unlinkat fora do diretório concedido" not in transcript:
+                    # Packages that are not core get their data after the settings.
+                    check_installd_boot(logs, transcript, installd_death, deferred=(
+                        "com.android.adservices.api", "com.android.packageinstaller") if package_storage else ())
+                    print("PackageManager scanned 12 packages and resolved its required roles")
+                    if package_storage and reopen_users:
+                        print("PackageManager recognized the settings of the previous session")
+                    if package_storage:
+                        check_package_settings(logs, snapshot, user_store, transcript)
+                    elif "unlinkat fora do diretório concedido" not in transcript:
                         raise RuntimeError("the boot did not stop at the PackageManager settings")
-                    print("PackageManager scanned 12 packages, resolved its required roles and reached "
-                          "its own settings; the session grants no storage for them")
+                    else:
+                        print("PackageManager reached its own settings; the session grants no storage for them")
                 if permission_service and native_system_server == "package-abi" and not aosp_profile:
                     transcript = (logs / "managed.stderr").read_text(errors="replace")
                     markers = (
@@ -1445,6 +1519,8 @@ def main():
     parser.add_argument("--permission-service", action="store_true")
     parser.add_argument("--reopen-users", action="store_true")
     parser.add_argument("--display-storage", action="store_true")
+    parser.add_argument("--package-storage", action="store_true",
+                        help="let PackageManager rewrite its settings under the integrity store")
     parser.add_argument("--revoke-display", action="store_true")
     parser.add_argument("--compiler-properties", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
@@ -1493,6 +1569,8 @@ def main():
         return
     if args.installd_death and not args.aosp_profile:
         parser.error("--installd-death requires --aosp-profile")
+    if args.package_storage and not (args.aosp_profile and args.display_storage and args.user_store):
+        parser.error("--package-storage requires --aosp-profile, --display-storage and --user-store")
     if args.aosp_profile and not (args.role_apex and args.permission_service
                                   and args.system_server_native == "package-abi"):
         parser.error("--aosp-profile requires --role-apex and the package-abi profile with --permission-service")
@@ -1630,7 +1708,8 @@ def main():
                            expect_file_observer_stop=args.expect_file_observer_stop, process_cpuset=args.process_cpuset,
                            compiler_properties=args.compiler_properties, revoke_display=args.revoke_display,
                            display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service,
-                           role_apex=args.role_apex, aosp_profile=args.aosp_profile, installd_death=args.installd_death)
+                           role_apex=args.role_apex, aosp_profile=args.aosp_profile, installd_death=args.installd_death,
+                           package_storage=args.package_storage)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

@@ -8,6 +8,7 @@ mod arch;
 mod binder;
 mod binder_policy;
 mod clock;
+mod creation_label;
 mod descriptors;
 #[cfg(feature = "runner-diagnostics")]
 mod diagnostics;
@@ -381,7 +382,10 @@ pub fn publish_package_install_policy(path: &[u8], file: std::fs::File) -> std::
         | b"/system_ext/etc/selinux/system_ext_mac_permissions.xml" => {
             "u:object_r:mac_perms_file:s0"
         }
-        b"/vendor/etc/selinux/vendor_mac_permissions.xml" => "u:object_r:vendor_configs_file:s0",
+        b"/system/etc/selinux/plat_file_contexts"
+        | b"/system_ext/etc/selinux/system_ext_file_contexts" => "u:object_r:file_contexts_file:s0",
+        b"/vendor/etc/selinux/vendor_mac_permissions.xml"
+        | b"/vendor/etc/selinux/vendor_file_contexts" => "u:object_r:vendor_configs_file:s0",
         _ => return Err(ErrorKind::PermissionDenied.into()),
     };
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -443,7 +447,17 @@ pub fn grant_private_display_state() -> std::io::Result<()> {
     FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .grant_display_state()
+        .grant_system_state(false)
+}
+
+/// The same grant, plus the PackageManager settings. The user records must have
+/// been granted first: their integrity store is the one that seals the settings.
+#[doc(hidden)]
+pub fn grant_private_package_state() -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_system_state(true)
 }
 
 /// Hand the authenticated system_server an empty private state directory for a

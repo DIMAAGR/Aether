@@ -5,6 +5,7 @@ use crate::subsystems::android::binder;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod directory;
 mod exports;
+mod package_state;
 mod private_directory;
 mod protected;
 pub(super) use directory::getdents;
@@ -47,6 +48,8 @@ enum Content {
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
     SelinuxContext(Vec<u8>),
+    /// attr/fscreate of the thread with this identifier.
+    CreationLabel(i64),
     Entropy,
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
@@ -434,6 +437,13 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn creation_label_owner(&self, number: i32) -> Option<i64> {
+        match self.opened.get(&number)?.content {
+            Content::CreationLabel(owner) => Some(owner),
+            _ => None,
+        }
+    }
+
     fn open_binder(&mut self, flags: u32) -> Result<i64, super::Pending> {
         const O_RDWR: u32 = 2;
         if flags != (O_RDWR | O_CLOEXEC) {
@@ -483,6 +493,26 @@ impl Descriptors {
                     content: Content::SelinuxAccess(Arc::new(Mutex::new(
                         super::binder_policy::Access::default(),
                     ))),
+                    name: path.to_vec(),
+                    offset: 0,
+                    cloexec: true,
+                    status_flags: 2 | O_LARGEFILE,
+                },
+            );
+            return Ok(i64::from(number));
+        }
+        if self.binder_domain.is_some() && path == super::creation_label::PATH {
+            if flags & !O_LARGEFILE != 2 | O_CLOEXEC {
+                return Err(super::Pending("openat de attr/fscreate fora do perfil"));
+            }
+            let owner = super::threads::tid()?;
+            let Some(number) = self.next_fd() else {
+                return Ok(-EMFILE);
+            };
+            self.opened.insert(
+                number,
+                Descriptor {
+                    content: Content::CreationLabel(owner),
                     name: path.to_vec(),
                     offset: 0,
                     cloexec: true,
@@ -777,6 +807,7 @@ impl Descriptors {
             | Content::Epoll(..)
             | Content::EventCounter(..)
             | Content::SelinuxContext(..)
+            | Content::CreationLabel(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy
@@ -815,6 +846,7 @@ impl Descriptors {
             | Content::Epoll(..)
             | Content::EventCounter(..)
             | Content::SelinuxContext(..)
+            | Content::CreationLabel(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy
@@ -941,6 +973,7 @@ impl Descriptors {
             | Content::Epoll(..)
             | Content::EventCounter(..)
             | Content::SelinuxContext(..)
+            | Content::CreationLabel(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy => {
@@ -1006,7 +1039,10 @@ impl Descriptors {
             | Content::EventCounter(..) => {
                 return Err(super::Pending("lseek de eventfd fora do perfil"));
             }
-            Content::SelinuxContext(..) | Content::SelinuxAccess(..) | Content::Binder(..) => {
+            Content::SelinuxContext(..)
+            | Content::CreationLabel(..)
+            | Content::SelinuxAccess(..)
+            | Content::Binder(..) => {
                 return Err(super::Pending("lseek em Binder fora do perfil"));
             }
             Content::Entropy => return Err(super::Pending("lseek em dispositivo de entropia")),
@@ -1094,6 +1130,9 @@ impl Descriptors {
                 let count = bytes.len().min(context.len() - start);
                 bytes[..count].copy_from_slice(&context[start..start + count]);
                 count
+            }
+            Content::CreationLabel(_) => {
+                return Err(super::Pending("leitura de attr/fscreate"));
             }
             Content::SelinuxAccess(access) => access
                 .lock()

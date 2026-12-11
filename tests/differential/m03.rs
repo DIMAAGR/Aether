@@ -460,7 +460,58 @@ fn publish_binder_session_snapshot(
     Ok(())
 }
 
+/// The label rules libselinux consults, from the image of the session policy.
+fn publish_file_contexts(staged: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    for (path, digest) in [
+        (
+            "/system/etc/selinux/plat_file_contexts",
+            "dfba7e39eae2737ab051638b2220cb68509d6d51cc0c8e7079303da5e4a54555",
+        ),
+        (
+            "/system_ext/etc/selinux/system_ext_file_contexts",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            "/vendor/etc/selinux/vendor_file_contexts",
+            "df705da6b4a021fd3e7c12d1c2fc27230a70ec12270a17a8375ee701b80065db",
+        ),
+    ] {
+        let host = staged.join(path.rsplit('/').next().unwrap());
+        if sha256(&fs::read(&host)?) != digest {
+            return Err(format!("rótulos de arquivo divergentes: {path}").into());
+        }
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(host)?;
+        aether::linux::publish_package_install_policy(path.as_bytes(), file)?;
+    }
+    Ok(())
+}
+
 fn publish_selinux_projection(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    publish_selinuxfs(root)?;
+    for (path, digest) in [
+        (
+            "/system/etc/selinux/plat_service_contexts",
+            "59ed05aad51dc3d792f032532f9f1ab6e3e6cd652ad4f9f54d33d40795d45fc3",
+        ),
+        (
+            "/system_ext/etc/selinux/system_ext_service_contexts",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+    ] {
+        let host = root.join(path.trim_start_matches('/'));
+        if sha256(&fs::read(&host)?) != digest {
+            return Err(format!("snapshot SELinux divergente: {path}").into());
+        }
+        aether::linux::publish_readonly_file(path.as_bytes(), fs::File::open(host)?)?;
+    }
+    Ok(())
+}
+
+fn publish_selinuxfs(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     use aether::linux::{publish_filesystem, publish_readonly_file};
 
     let mount = "/sys/fs/selinux";
@@ -508,22 +559,6 @@ fn publish_selinux_projection(root: &std::path::Path) -> Result<(), Box<dyn std:
         }
         publish_readonly_file(path.as_bytes(), fs::File::open(host)?)?;
         publish_filesystem(path.as_bytes(), fs_info)?;
-    }
-    for (path, digest) in [
-        (
-            "/system/etc/selinux/plat_service_contexts",
-            "59ed05aad51dc3d792f032532f9f1ab6e3e6cd652ad4f9f54d33d40795d45fc3",
-        ),
-        (
-            "/system_ext/etc/selinux/system_ext_service_contexts",
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        ),
-    ] {
-        let host = root.join(path.trim_start_matches('/'));
-        if sha256(&fs::read(&host)?) != digest {
-            return Err(format!("snapshot SELinux divergente: {path}").into());
-        }
-        publish_readonly_file(path.as_bytes(), fs::File::open(host)?)?;
     }
     Ok(())
 }
@@ -595,6 +630,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "libandroid_servers-istats.so",
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
+            )),
+            Ok("package-settings") => Some((
+                "libandroid_servers-package-settings.so",
+                "565ef1042c6d827ff9f976b2233009524eb7722af5a5b3dc62cb27d9206c6f7f",
+                0x20000..0x28000,
             )),
             Ok("package-abi") => Some((
                 "libandroid_servers-package-abi.so",
@@ -690,6 +730,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 | "libandroid_servers-user-verity.so"
                 | "libandroid_servers-package-signature.so"
                 | "libandroid_servers-package-abi.so"
+                | "libandroid_servers-package-settings.so"
         )
     });
     let server_incremental = server_power_init
@@ -1103,7 +1144,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 if server_bootstrap_probe
                     && std::env::var_os("AETHER_TEST_DISPLAY_STORAGE").is_some()
                 {
-                    aether::linux::grant_private_display_state()?;
+                    if std::env::var_os("AETHER_TEST_PACKAGE_STORAGE").is_some() {
+                        publish_selinuxfs(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+                        publish_file_contexts(std::path::Path::new(&args[1]))?;
+                        aether::linux::grant_private_package_state()?;
+                    } else {
+                        aether::linux::grant_private_display_state()?;
+                    }
                 }
                 for path in [
                     "/data/misc/apexdata/com.android.permission",

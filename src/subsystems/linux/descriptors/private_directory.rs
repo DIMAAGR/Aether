@@ -3,16 +3,17 @@
 use super::{Descriptors, FileResource};
 use std::{collections::BTreeSet, fs::File, io, os::unix::fs::MetadataExt, sync::Arc};
 
-const SYSTEM_UID: u32 = 1000;
+pub(super) const SYSTEM: &[u8] = b"/data/system";
+pub(super) const SYSTEM_UID: u32 = 1000;
 const DIRECTORY_CLASS: u16 = 8;
-const FILE_CLASS: u16 = 6;
+pub(super) const FILE_CLASS: u16 = 6;
 // Bit positions are the reference selinuxfs permission numbers minus one.
-const READ_OPEN_GETATTR: u32 = (1 << 1) | (1 << 18) | (1 << 4);
+pub(super) const READ_OPEN_GETATTR: u32 = (1 << 1) | (1 << 18) | (1 << 4);
 const SEARCH: u32 = 1 << 28;
 const WATCH: u32 = 1 << 20;
-const WRITE: u32 = 1 << 2;
+pub(super) const WRITE: u32 = 1 << 2;
 const CHANGE_NAMES: u32 = (1 << 25) | (1 << 26);
-const CHANGE_FILE: u32 = (1 << 3) | (1 << 5) | (1 << 11) | (1 << 13); // create, setattr, unlink, rename
+pub(super) const CHANGE_FILE: u32 = (1 << 3) | (1 << 5) | (1 << 11) | (1 << 13); // create, setattr, unlink, rename
 
 /// The Android identity init, vold or apexd gives a directory before the guest
 /// service that uses it starts. Children are always created by system_server.
@@ -98,8 +99,14 @@ impl Descriptors {
         )
     }
 
-    pub(in crate::subsystems::linux) fn grant_display_state(&mut self) -> io::Result<()> {
-        let root = b"/data/system".as_slice();
+    /// Let system_server rewrite its own files in the otherwise read-only
+    /// `/data/system`: the display configuration and, when the session keeps
+    /// them, the PackageManager settings.
+    pub(in crate::subsystems::linux) fn grant_system_state(
+        &mut self,
+        packages: bool,
+    ) -> io::Result<()> {
+        let root = SYSTEM;
         let directory = self.exports.get(root).ok_or(io::ErrorKind::NotFound)?;
         if !self.binder_domain().is_some_and(|d| d.is_system_server())
             || directory.owner != Some((SYSTEM_UID, SYSTEM_UID))
@@ -108,7 +115,7 @@ impl Descriptors {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let handle = directory.file.try_clone()?;
-        let names = [
+        let mut names = [
             b"display-manager-state.xml".to_vec(),
             b"display-manager-state.xml.new".to_vec(),
             b"display-manager-state.xml.bak".to_vec(),
@@ -123,7 +130,15 @@ impl Descriptors {
                 Err(e) => return Err(e),
             }
         }
-        self.publish_directory(root, handle, existing, Some(names))
+        if !packages {
+            return self.publish_directory(root, handle, existing, Some(names));
+        }
+        let (added, mut restored) = self.grant_package_files(&handle)?;
+        names.extend(added);
+        existing.append(&mut restored.children);
+        self.publish_directory(root, handle, existing, Some(names))?;
+        self.seal_restored(restored);
+        Ok(())
     }
 
     pub(super) fn publish_directory(
@@ -347,6 +362,12 @@ impl Descriptors {
         if created && create_mode & 0o7777 != 0o600 {
             return Err(crate::linux::Pending("criação requer modo privado 0600"));
         }
+        if created
+            && crate::subsystems::linux::creation_label::current().as_deref()
+                != super::package_state::creation_label(path)
+        {
+            return Err(crate::linux::Pending("rótulo de criação fora da concessão"));
+        }
         if created && self.private_directories[parent].entries.len() >= 1024 {
             return Ok(-28);
         }
@@ -382,7 +403,11 @@ impl Descriptors {
         }
         let open = FileResource {
             file: Arc::new(file),
-            owner: Some((SYSTEM_UID, SYSTEM_UID)),
+            owner: self
+                .exports
+                .get(path)
+                .and_then(|f| f.owner)
+                .or(Some((SYSTEM_UID, SYSTEM_UID))),
             observed_inode: Some(key),
             system_mode: None,
             private_mode: self
@@ -437,7 +462,7 @@ impl Descriptors {
         }
         // The guest namespace changes immediately. Preserve the authenticated
         // recovery copy across a crash until its new primary is sealed.
-        let pending_replacement = path.strip_suffix(b".backup").is_some_and(|primary| {
+        let pending_replacement = super::protected::recovered_by(path).is_some_and(|primary| {
             self.exports[path].is_sealed()
                 && self.exports.get(primary).is_some_and(|f| !f.is_sealed())
         });
@@ -492,6 +517,10 @@ impl Descriptors {
             && (self.private_directories[from].allowed.is_some()
                 || self.private_directories[to].allowed.is_some())
         {
+            return Ok(-13);
+        }
+        // The authority only ever names files that the next session restores.
+        if self.record_path(old) != self.record_path(new) {
             return Ok(-13);
         }
         if from != to
@@ -711,6 +740,178 @@ mod module_state_tests {
         }
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn package_settings_survive_an_interrupted_rewrite() {
+        use crate::subsystems::linux::verity::IntegrityEnvironment;
+        let root = scratch();
+        for name in ["anchor", "objects", "first", "second", "third"] {
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(root.join(name))
+                .unwrap();
+        }
+        let dir = |name: &str| File::open(root.join(name)).unwrap();
+        let authority = IntegrityEnvironment::create(dir("anchor"), dir("objects")).unwrap();
+        let id = authority.identity();
+        let names = super::super::protected::record_names(SYSTEM);
+        let session = |directory: &str, authority: IntegrityEnvironment| {
+            let restored =
+                super::super::protected::restore(&authority, SYSTEM, &dir(directory), &names)
+                    .unwrap();
+            let mut table = Descriptors::new();
+            let mut restored = restored;
+            let children = std::mem::take(&mut restored.children);
+            table
+                .place_directory(
+                    SYSTEM,
+                    dir(directory),
+                    children,
+                    Some(names.clone()),
+                    SERVER_UMASK,
+                    &SYSTEM_DATA,
+                )
+                .unwrap();
+            table.seal_restored(restored);
+            table.integrity = Some(authority);
+            table
+        };
+        const MAIN: &[u8] = b"/data/system/packages.xml";
+        const BACKUP: &[u8] = b"/data/system/packages-backup.xml";
+        const RESERVE: &[u8] = b"/data/system/packages.xml.reservecopy";
+        // The steps of ResilientAtomicFile up to the sealing of both copies.
+        let write = |table: &mut Descriptors, bytes: &[u8]| {
+            if table.by_path(MAIN).is_some() {
+                assert_eq!(table.private_rename(MAIN, BACKUP, true), Ok(0));
+            }
+            assert!(matches!(table.private_remove(RESERVE), Ok(0 | -2)));
+            let mut open =
+                |path, flags| table.private_open(path, flags, 0o666).unwrap().unwrap() as i32;
+            let (out, input) = (open(MAIN, 0x241), open(MAIN, 0));
+            let (copy, copied) = (open(RESERVE, 0x241), open(RESERVE, 0));
+            assert_eq!(table.private_write(out, bytes), bytes.len() as i64);
+            for refused in [0o640, 0o666, 0o771] {
+                assert_eq!(table.chmod_private(out, refused), -1);
+            }
+            assert_eq!(table.chmod_private(out, 0o660), 0);
+            assert!(table.chown_private(out, 1000, 1032).is_err());
+            assert_eq!(table.close(out), 0);
+            assert!(matches!(table.private_remove(BACKUP), Ok(0 | -2)));
+            assert_eq!(table.sendfile(copy, input, 4096), Ok(bytes.len() as i64));
+            assert_eq!(table.chmod_private(copy, 0o660), 0);
+            assert_eq!(table.close(copy), 0);
+            (input, copied)
+        };
+        let mut table = session("first", authority);
+        for name in [
+            "packages.xml.bak",
+            "packages.list",
+            "authentication_stats",
+            "users",
+        ] {
+            let path = [SYSTEM, b"/", name.as_bytes()].concat();
+            assert!(table.private_open(&path, 0x241, 0o666).is_none());
+            assert!(table.private_remove(&path).is_err());
+        }
+        for fd in <[i32; 2]>::from(write(&mut table, b"first")) {
+            assert_eq!(table.enable_verity(fd), 0);
+        }
+        let file = table.by_path(MAIN).unwrap();
+        assert_eq!(file.private_mode, Some(0o100660));
+        assert!(file.is_sealed());
+        // The backup is gone from the guest, and the new contents never sealed.
+        write(&mut table, b"second");
+        assert!(table.by_path(BACKUP).is_none());
+        drop(table);
+
+        let open = || IntegrityEnvironment::open(dir("anchor"), dir("objects"), id).unwrap();
+        let mut table = session("second", open());
+        assert!(table.by_path(MAIN).is_none() && table.by_path(RESERVE).is_none());
+        assert_eq!(
+            fs::read(root.join("second/packages-backup.xml")).unwrap(),
+            b"first"
+        );
+        // A sealed record cannot leave the names the next session restores.
+        assert!(
+            table
+                .private_rename(BACKUP, b"/data/system/other", true)
+                .is_err()
+        );
+        assert_eq!(table.private_open(BACKUP, 2, 0), Some(Ok(-1)));
+        assert_eq!(table.private_rename(BACKUP, MAIN, true), Ok(0));
+        for fd in <[i32; 2]>::from(write(&mut table, b"third")) {
+            assert_eq!(table.enable_verity(fd), 0);
+        }
+        drop(table);
+
+        let table = session("third", open());
+        for name in [MAIN, RESERVE] {
+            assert!(table.by_path(name).unwrap().is_sealed());
+        }
+        assert!(table.by_path(BACKUP).is_none());
+        assert_eq!(fs::read(root.join("third/packages.xml")).unwrap(), b"third");
+        drop(table);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn package_list_takes_only_its_reference_mode_and_group() {
+        let root = scratch();
+        let mut table = Descriptors::new();
+        let names = [
+            "packages.list",
+            "packages.list.tmp",
+            "display-manager-state.xml",
+            "display-manager-state.xml.new",
+        ]
+        .map(|name| name.as_bytes().to_vec());
+        table
+            .place_directory(
+                SYSTEM,
+                File::open(&root).unwrap(),
+                Vec::new(),
+                Some(names.into()),
+                SERVER_UMASK,
+                &SYSTEM_DATA,
+            )
+            .unwrap();
+        let mut create =
+            |path: &[u8]| table.private_open(path, 0x241, 0o666).unwrap().unwrap() as i32;
+        use crate::subsystems::linux::creation_label;
+        let other = create(b"/data/system/display-manager-state.xml");
+        // Settings labels the list, and nothing else, through attr/fscreate.
+        let staging = b"/data/system/packages.list.tmp";
+        assert!(table.private_open(staging, 0x241, 0o666).unwrap().is_err());
+        creation_label::set(Some("u:object_r:system_data_file:s0".into()));
+        assert!(table.private_open(staging, 0x241, 0o666).unwrap().is_err());
+        creation_label::set(Some("u:object_r:packages_list_file:s0".into()));
+        let state = b"/data/system/display-manager-state.xml.new";
+        assert!(table.private_open(state, 0x241, 0o666).unwrap().is_err());
+        let fd = table.private_open(staging, 0x241, 0o666).unwrap().unwrap() as i32;
+        creation_label::set(None);
+        assert_eq!(table.chmod_private(fd, 0o644), -1);
+        assert_eq!(table.chmod_private(fd, 0o640), 0);
+        assert_eq!(table.chmod_private(other, 0o640), -1);
+        for (uid, gid) in [(0, 1032), (1000, 0), (10000, 1032), (1000, 1013)] {
+            assert_eq!(table.chown_private(fd, uid, gid), Ok(-1));
+        }
+        assert_eq!(table.chown_private(99, 1000, 1032), Ok(-9));
+        assert!(table.chown_private(other, 1000, 1032).is_err());
+        assert_eq!(table.chown_private(fd, 1000, 1032), Ok(0));
+        assert_eq!(table.close(fd), 0);
+        let list = b"/data/system/packages.list";
+        assert_eq!(
+            table.private_rename(b"/data/system/packages.list.tmp", list, true),
+            Ok(0)
+        );
+        // The identity belongs to the file, whoever opens it next.
+        let fd = table.private_open(list, 0, 0).unwrap().unwrap() as i32;
+        for file in [table.by_path(list).unwrap(), table.resource(fd).unwrap()] {
+            assert_eq!(file.owner, Some((1000, 1032)));
+            assert_eq!(file.private_mode, Some(0o100640));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -768,7 +969,7 @@ mod recovery_tests {
             let fd = table.private_open(PRIMARY, 0x41, 0o600).unwrap().unwrap() as i32;
             assert!(fd >= 3);
             assert_eq!(table.private_write(fd, bytes), bytes.len() as i64);
-            assert_eq!(table.chmod_record(fd, 0o771), 0);
+            assert_eq!(table.chmod_private(fd, 0o771), 0);
             assert_eq!(table.sync_private_file(fd), Ok(0));
             assert_eq!(table.close(fd), 0);
             table.private_open(PRIMARY, 0, 0).unwrap().unwrap() as i32

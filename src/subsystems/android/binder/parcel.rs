@@ -29,7 +29,6 @@ const TYPE_HANDLE: u32 = 0x73682a85;
 const TYPE_FD: u32 = 0x66642a85;
 pub(super) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
 const MAX_OBJECTS: usize = 1024;
-const MAX_DEATH_SUBSCRIPTIONS: usize = 32;
 
 pub(crate) struct Parcel {
     pub bytes: Vec<u8>,
@@ -484,7 +483,7 @@ impl Endpoint {
         });
         {
             let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
-            if objects.subscriptions.len() >= MAX_DEATH_SUBSCRIPTIONS {
+            if objects.subscriptions.len() >= MAX_OBJECTS {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
             if objects.subscriptions.contains_key(&cookie) {
@@ -884,6 +883,30 @@ mod tests {
         let mut reused = parcel_with(TYPE_BINDER, 100, 300);
         reused.transfer(&owner, 8, &manager, |_| Ok(true)).unwrap();
         assert_ne!(reused.bytes[8..12], handle.to_le_bytes());
+    }
+
+    #[test]
+    fn service_manager_watches_every_service_of_a_process() {
+        let owner = Endpoint::new(1, FixturePrincipal::SystemServer, None);
+        let manager = Endpoint::new(2, FixturePrincipal::ServiceManager, None);
+        // The reference SystemServer registers far more than the first 32.
+        const SERVICES: u64 = 300;
+        for service in 1..=SERVICES {
+            let mut parcel = parcel_with(TYPE_BINDER, service * 64, service);
+            parcel.transfer(&owner, 5, &manager, |_| Ok(true)).unwrap();
+            let handle = u32::from_le_bytes(parcel.bytes[8..12].try_into().unwrap());
+            manager.change_reference(handle, 2).unwrap();
+            manager.watch_death(handle, service).unwrap();
+        }
+        assert!(manager.watch_death(1, SERVICES).is_err());
+        owner.revoke_exports();
+        let mut deaths = std::collections::BTreeSet::new();
+        while let Some(message) = manager.take(false, |_| true).unwrap() {
+            if let Message::Death(cookie) = message {
+                assert!(deaths.insert(cookie));
+            }
+        }
+        assert_eq!(deaths, (1..=SERVICES).collect());
     }
 
     #[test]

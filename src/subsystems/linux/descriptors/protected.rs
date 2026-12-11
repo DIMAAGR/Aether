@@ -1,5 +1,6 @@
 //! Session-private working views of committed verity objects. Staging handles
 //! live only in the admitted worker. The durable authority has separate handles.
+use super::private_directory::SYSTEM;
 use super::{Content, Descriptors, FileResource, O_PATH};
 use crate::subsystems::linux::verity::{IntegrityEnvironment, SealedObject};
 use std::{
@@ -10,7 +11,122 @@ use std::{
 };
 
 const USERS: &[u8] = b"/data/system/users";
+const USER_STATE: &[u8] = b"/data/system/users/0";
 const MAX_BYTES: u64 = 1024 * 1024;
+
+/// A file system_server rewrites through ResilientAtomicFile: the primary, the
+/// name the previous contents keep meanwhile, the verified copy and the mode
+/// the service gives both.
+struct Record {
+    primary: &'static [u8],
+    backup: &'static [u8],
+    reserve: &'static [u8],
+    mode: u32,
+}
+
+const RECORDS: [Record; 4] = [
+    Record {
+        primary: b"/data/system/users/0.xml",
+        backup: b"/data/system/users/0.xml.backup",
+        reserve: b"/data/system/users/0.xml.reservecopy",
+        mode: 0o771,
+    },
+    Record {
+        primary: b"/data/system/users/userlist.xml",
+        backup: b"/data/system/users/userlist.xml.backup",
+        reserve: b"/data/system/users/userlist.xml.reservecopy",
+        mode: 0o771,
+    },
+    Record {
+        primary: b"/data/system/packages.xml",
+        backup: b"/data/system/packages-backup.xml",
+        reserve: b"/data/system/packages.xml.reservecopy",
+        mode: 0o660,
+    },
+    Record {
+        primary: b"/data/system/users/0/package-restrictions.xml",
+        backup: b"/data/system/users/0/package-restrictions-backup.xml",
+        reserve: b"/data/system/users/0/package-restrictions.xml.reservecopy",
+        mode: 0o660,
+    },
+];
+
+impl Record {
+    fn names(&self) -> [&'static [u8]; 3] {
+        [self.primary, self.backup, self.reserve]
+    }
+}
+
+fn record(path: &[u8]) -> Option<&'static Record> {
+    RECORDS.iter().find(|record| record.names().contains(&path))
+}
+
+/// The record whose previous contents live at `path` during a rewrite.
+pub(super) fn recovered_by(path: &[u8]) -> Option<&'static [u8]> {
+    record(path)
+        .filter(|record| record.backup == path)
+        .map(|record| record.primary)
+}
+
+/// Names of the records directly inside one directory.
+pub(super) fn record_names(parent: &[u8]) -> BTreeSet<Vec<u8>> {
+    RECORDS
+        .iter()
+        .flat_map(Record::names)
+        .filter_map(|path| path.strip_prefix(parent)?.strip_prefix(b"/"))
+        .filter(|name| !name.contains(&b'/'))
+        .map(<[u8]>::to_vec)
+        .collect()
+}
+
+/// Committed records restored into a directory, and the seals they carry.
+pub(super) struct Restored {
+    pub(super) children: Vec<(Vec<u8>, File)>,
+    seals: Vec<(Vec<u8>, SealedObject, u32)>,
+}
+
+/// Copy the committed records of one directory into it. The compositor supplies
+/// a fresh working directory every session, so a name that already exists there
+/// was never committed and refuses the grant.
+pub(super) fn restore(
+    authority: &IntegrityEnvironment,
+    parent: &[u8],
+    directory: &File,
+    names: &BTreeSet<Vec<u8>>,
+) -> io::Result<Restored> {
+    let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+    for name in names {
+        match crate::platforms::private_files::open(directory, name, true, false, false) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+            Ok(_) => return Err(denied()),
+        }
+    }
+    let mut restored = Restored {
+        children: Vec::new(),
+        seals: Vec::new(),
+    };
+    for (path, digest, mode) in authority.records() {
+        // A name no grant of this session can hold means a foreign store.
+        record(path).ok_or_else(denied)?;
+        let name = path
+            .strip_prefix(parent)
+            .and_then(|rest| rest.strip_prefix(b"/"));
+        let Some(name) = name.filter(|name| names.contains(*name)) else {
+            continue;
+        };
+        let bytes = authority.read(path)?;
+        let mut writer = crate::platforms::private_files::open(directory, name, false, true, true)?;
+        writer.write_all(&bytes)?;
+        drop(writer);
+        restored.children.push((
+            name.to_vec(),
+            crate::platforms::private_files::open(directory, name, true, false, false)?,
+        ));
+        restored.seals.push((path.to_vec(), digest, mode));
+    }
+    Ok(restored)
+}
 
 impl FileResource {
     pub(in crate::subsystems::linux) fn is_sealed(&self) -> bool {
@@ -77,55 +193,17 @@ impl Descriptors {
         if !meta.is_dir()
             || meta.mode() & 0o7777 != 0o700
             || meta.uid() != directory.metadata()?.uid()
-            || self.has_path(b"/data/system/users/0")
+            || self.has_path(USER_STATE)
         {
             return Err(denied());
         }
-        let mut allowed = BTreeSet::new();
-        for base in [b"0.xml".as_slice(), b"userlist.xml"] {
-            for suffix in [b"".as_slice(), b".backup", b".reservecopy"] {
-                allowed.insert([base, suffix].concat());
-            }
-        }
-        // The compositor supplies a fresh, empty working directory every session.
-        // Exclusively create the copies from the authenticated manifest; reject
-        // existing uncommitted names even when reopening the same environment.
-        for name in &allowed {
-            match crate::platforms::private_files::open(&directory, name, true, false, false) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e),
-                Ok(_) => return Err(denied()),
-            }
-        }
-        let mut children = Vec::new();
-        let mut sealed = Vec::new();
-        for (path, digest, mode) in authority.records() {
-            let Some(name) = path.strip_prefix(b"/data/system/users/") else {
-                continue;
-            };
-            if !allowed.contains(name) {
-                return Err(denied());
-            }
-            let bytes = authority.read(path)?;
-            let mut writer =
-                crate::platforms::private_files::open(&directory, name, false, true, true)?;
-            writer.write_all(&bytes)?;
-            drop(writer);
-            children.push((
-                name.to_vec(),
-                crate::platforms::private_files::open(&directory, name, true, false, false)?,
-            ));
-            sealed.push((path.to_vec(), digest, mode));
-        }
-        self.publish_directory(USERS, directory, children, Some(allowed))?;
+        let allowed = record_names(USERS);
+        let restored = restore(&authority, USERS, &directory, &allowed)?;
+        self.publish_directory(USERS, directory, restored.children, Some(allowed))?;
         self.exports.get_mut(USERS).unwrap().private_mode = Some(0o40775);
-        for (path, digest, mode) in sealed {
-            let f = self.exports.get_mut(&path).unwrap();
-            f.sealed = Some(digest);
-            f.private_mode = Some(0o100000 | mode);
-        }
+        self.seal(restored.seals);
         self.filesystems.insert(USERS.to_vec(), volume);
-        let zero_name = b"/data/system/users/0".to_vec();
+        let zero_name = USER_STATE.to_vec();
         self.exports.insert(
             zero_name.clone(),
             FileResource {
@@ -141,6 +219,44 @@ impl Descriptors {
         self.filesystems.insert(zero_name, volume);
         self.integrity = Some(authority);
         Ok(())
+    }
+
+    /// Restore what PackageManager committed and let it rewrite its settings.
+    /// `/data/system` gains the listed names; the per-user directory, published
+    /// with the user records, becomes writable for its own names.
+    pub(super) fn restore_package_records(
+        &mut self,
+        system: &File,
+    ) -> io::Result<(BTreeSet<Vec<u8>>, Restored)> {
+        let authority = self
+            .integrity
+            .as_ref()
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let user = self
+            .exports
+            .get(USER_STATE)
+            .ok_or(io::ErrorKind::NotFound)?
+            .file
+            .try_clone()?;
+        let names = record_names(SYSTEM);
+        let of_system = restore(authority, SYSTEM, system, &names)?;
+        let user_names = record_names(USER_STATE);
+        let of_user = restore(authority, USER_STATE, &user, &user_names)?;
+        self.publish_directory(USER_STATE, user, of_user.children, Some(user_names))?;
+        self.seal(of_user.seals);
+        Ok((names, of_system))
+    }
+
+    pub(super) fn seal_restored(&mut self, restored: Restored) {
+        self.seal(restored.seals);
+    }
+
+    fn seal(&mut self, seals: Vec<(Vec<u8>, SealedObject, u32)>) {
+        for (path, digest, mode) in seals {
+            let file = self.exports.get_mut(&path).expect("restored entry");
+            file.sealed = Some(digest);
+            file.private_mode = Some(0o100000 | mode);
+        }
     }
 
     pub(in crate::subsystems::linux) fn dup_record(
@@ -237,7 +353,7 @@ impl Descriptors {
     }
 
     pub(super) fn record_path(&self, path: &[u8]) -> bool {
-        self.integrity.is_some() && path.rsplitn(2, |&b| b == b'/').nth(1) == Some(USERS)
+        self.integrity.is_some() && record(path).is_some()
     }
 
     fn update_open_inode(&mut self, path: &[u8], mode: u32, sealed: Option<SealedObject>) {
@@ -254,7 +370,8 @@ impl Descriptors {
         }
     }
 
-    pub(in crate::subsystems::linux) fn chmod_record(&mut self, fd: i32, mode: u32) -> i64 {
+    /// fchmod to the one mode the owning service settles on for the file.
+    pub(in crate::subsystems::linux) fn chmod_private(&mut self, fd: i32, mode: u32) -> i64 {
         let Some(d) = self.opened.get(&fd) else {
             return -9;
         };
@@ -264,14 +381,17 @@ impl Descriptors {
         let Content::File(f) = &d.content else {
             return -1;
         };
-        if !self.record_path(&d.name)
+        let settled = match record(&d.name) {
+            Some(record) if self.integrity.is_some() => Some(record.mode),
+            _ => super::package_state::settled_mode(&d.name),
+        };
+        if settled != Some(mode)
             || !f.private_regular()
             || f.sealed.is_some()
             || !self
                 .exports
                 .get(&d.name)
                 .is_some_and(|current| current.observed_inode == f.observed_inode)
-            || mode != 0o771
         {
             return -1;
         }
@@ -318,18 +438,15 @@ impl Descriptors {
         // ResilientAtomicFile unlinks its old backup after fsync but before
         // enabling verity. On reopen this recovery name must remain visible
         // until the new primary and its measurement have been committed.
-        let backup = [path.as_slice(), b".backup"].concat();
-        let retire = !self.exports.contains_key(&backup)
-            && matches!(
-                path.rsplit(|&b| b == b'/').next(),
-                Some(b"0.xml" | b"userlist.xml")
-            );
-        let Ok(object) = self.integrity.as_mut().unwrap().replace_and_retire(
-            &path,
-            &data,
-            mode & 0o777,
-            retire.then_some(backup.as_slice()),
-        ) else {
+        let retire = record(&path)
+            .filter(|record| record.primary == path && !self.exports.contains_key(record.backup))
+            .map(|record| record.backup);
+        let Ok(object) =
+            self.integrity
+                .as_mut()
+                .unwrap()
+                .replace_and_retire(&path, &data, mode & 0o777, retire)
+        else {
             return -5;
         };
         self.update_open_inode(&path, mode, Some(object));
