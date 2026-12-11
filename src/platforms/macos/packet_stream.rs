@@ -61,7 +61,7 @@ impl PacketStream {
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         // The rest can no longer be told from a new packet.
-                        self.stream.shutdown()?;
+                        self.stream.shutdown(std::net::Shutdown::Both)?;
                         return Err(io::ErrorKind::BrokenPipe.into());
                     }
                     fd_events::poll(

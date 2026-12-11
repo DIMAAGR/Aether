@@ -197,6 +197,7 @@ unsafe fn probe_impl(
             | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
             | "7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448" // ProcFS Memory Probe
             | "30ec7f07bd46f5bcae3c1e9af9a0748a8f274d55f35902cfb74b17bcb8dc9b11" // Unix Stream Probe
+            | "a4f773d70b8356c70f8371df94854d770883f6cd4a611f2dae533658f37835f7" // Unix Stream Probe with shutdown
             | "f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576" // Session properties probe
             | "137850fd732f5f6603f646791cb9b4ddb82e8a1edb6fcff67b218824e5be7038" // Nanosleep Probe
             | "cf64ed565c24580d0cedb460c5f69a92f9cd12ee01209a51bab2995ac6371051" // FileObserver Probe

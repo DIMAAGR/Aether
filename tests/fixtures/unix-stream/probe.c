@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -104,6 +105,22 @@ static int verify_rights(int fd, int strict) {
     return 0;
 }
 
+static int verify_unconnected_shutdown(void) {
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    CHECK(fd >= 0);
+    struct sockaddr_un missing = {.sun_family = AF_UNIX, .sun_path = "/dev/socket/aether-shutdown-missing"};
+    CHECK(connect(fd, (struct sockaddr*)&missing, sizeof(missing)) == -1 && errno == ENOENT);
+    CHECK(shutdown(fd, 8) == -1 && errno == EINVAL);
+    struct pollfd state = {.fd = fd, .events = POLLIN | POLLOUT | POLLRDHUP};
+    CHECK(poll(&state, 1, 0) == 1 && state.revents == (POLLOUT | POLLHUP));
+    CHECK(shutdown(fd, SHUT_RDWR) == 0);
+    CHECK(poll(&state, 1, 0) == 1 && state.revents == (POLLIN | POLLOUT | POLLHUP | POLLRDHUP));
+    CHECK(fcntl(fd, F_GETFD) == FD_CLOEXEC);
+    CHECK(close(fd) == 0);
+    CHECK(shutdown(fd, SHUT_RDWR) == -1 && errno == EBADF);
+    return 0;
+}
+
 static int client(int fd, int strict) {
     int value;
     socklen_t len = sizeof(value);
@@ -123,6 +140,7 @@ static int client(int fd, int strict) {
     CHECK(recv(fd, peek, sizeof(peek), MSG_PEEK | MSG_DONTWAIT) == -1 && errno == EAGAIN);
     int ordinary = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
     CHECK(ordinary >= 0);
+    CHECK(shutdown(ordinary, SHUT_RDWR) == -1 && errno == ENOTSOCK);
     CHECK(sendmsg(ordinary, &outgoing, MSG_NOSIGNAL) == -1 && errno == ENOTSOCK);
     CHECK(close(ordinary) == 0);
 
@@ -150,6 +168,13 @@ static int client(int fd, int strict) {
     CHECK(recvmsg(fd, &incoming, MSG_DONTWAIT) == 8 && incoming.msg_flags == 0);
     CHECK(memcmp(lead, "res", 3) == 0 && memcmp(tail, "ponse", 5) == 0);
     CHECK(verify_rights(fd, strict) == 0);
+    CHECK(shutdown(fd, SHUT_WR) == 0);
+    CHECK(sendmsg(fd, &outgoing, MSG_NOSIGNAL) == -1 && errno == EPIPE);
+    struct pollfd reply = {.fd = fd, .events = POLLIN};
+    CHECK(poll(&reply, 1, 1000) == 1);
+    char after_shutdown;
+    CHECK(recv(fd, &after_shutdown, 1, MSG_DONTWAIT) == 1 && after_shutdown == 'z');
+    puts("unix-stream: shutdown=unconnected-state+write-half-close");
     do {
         n = recv(fd, peek, sizeof(peek), MSG_DONTWAIT);
         CHECK(n == 0 || (n == -1 && errno == EAGAIN));
@@ -185,6 +210,8 @@ static int reference(void) {
         if (rights(endpoints[1], &message, &returned, 0, &truncated) != 1 ||
             message != 'r' || returned < 0 || truncated || read(returned, &message, 1) != 1 ||
             message != 'c' || lseek(grant, 0, SEEK_CUR) != 3) _exit(7);
+        if (recv(endpoints[1], &message, 1, 0) != 0) _exit(8);
+        if (send(endpoints[1], "z", 1, MSG_NOSIGNAL) != 1) _exit(9);
         _exit(0);
     }
 
@@ -200,6 +227,7 @@ static int reference(void) {
 
 int main(int argc, char **argv) {
     CHECK(argc == 2);
+    CHECK(verify_unconnected_shutdown() == 0);
     if (strcmp(argv[1], "reference") == 0) return reference();
     return client(atoi(argv[1]), 1);
 }

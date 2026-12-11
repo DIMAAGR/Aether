@@ -17,6 +17,7 @@ GUEST = "/data/local/tmp/aether-diff/unix-stream-probe"
 PROBE = ROOT / "target/differential/aet-029/unix-stream-probe"
 ORACLE = b"unix-stream: data=matched peek=preserved faults=matched close=eof+epipe timeout=ok cancel=hup rights=shared-offset"
 DENIED = b"unix-stream: ungranted-right=truncated"
+SHUTDOWN = b"unix-stream: shutdown=unconnected-state+write-half-close"
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
 
 
@@ -42,7 +43,8 @@ def reference(logs, digest):
                                  f"chmod 755 {GUEST} && timeout -k 2 15 {GUEST} reference"],
                                 stdout=out, stderr=err, timeout=20)
     (logs / "android.status").write_text(f"{result.returncode}\n")
-    assert result.returncode == 0 and ORACLE in stdout.read_bytes().splitlines()
+    lines = stdout.read_bytes().splitlines()
+    assert result.returncode == 0 and ORACLE in lines and SHUTDOWN in lines
     print("Android 16 KiB: matched", flush=True)
 
 
@@ -94,12 +96,15 @@ def aether(logs, digest):
                     with other.open("rb") as resource:
                         assert connection.sendmsg([b"x"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
                                                               array.array("i", [resource.fileno()]))]) == 1
+                    assert connection.recv(1) == b""
+                    connection.sendall(b"z")
                 status = worker.wait(timeout=8)
             finally:
                 if worker.poll() is None:
                     worker.kill()
                 (logs / "aether.status").write_text(f"{worker.wait()}\n")
-    assert status == 0 and ORACLE in stdout.read_bytes().splitlines() and DENIED in stdout.read_bytes().splitlines()
+    lines = stdout.read_bytes().splitlines()
+    assert status == 0 and ORACLE in lines and DENIED in lines and SHUTDOWN in lines
     assert f"sha256: {digest}".encode() in stdout.read_bytes().splitlines()
     assert b"linux: exit_group=0\n" in stderr.read_bytes()
     print("Aether: matched; native peer PID checked", flush=True)

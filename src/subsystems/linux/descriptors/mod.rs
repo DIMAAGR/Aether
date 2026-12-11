@@ -17,7 +17,10 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU8, Ordering::Relaxed},
+};
 
 /// RLIMIT_NOFILE, which Android's init sets for the services.
 pub(super) const OPEN_FILES: i32 = 32768;
@@ -42,6 +45,12 @@ pub(super) struct FileResource {
     pub(super) observed_inode: Option<(u64, u64)>,
 }
 
+/// The allocation also identifies the open socket across a connect attempt.
+pub(super) struct UnconnectedUnix {
+    pub(super) kind: u64,
+    pub(super) shutdown: AtomicU8,
+}
+
 enum Content {
     SharedMemory(Arc<super::ashmem::Region>),
     Binder(
@@ -51,8 +60,7 @@ enum Content {
     Epoll(Arc<super::epoll::Epoll>),
     Timer(Arc<super::timerfd::Timer>),
     Observer(Arc<super::inotify::Observer>),
-    /// Its socket type. The allocation also tells one socket from another.
-    UnconnectedUnix(Arc<u64>),
+    UnconnectedUnix(Arc<UnconnectedUnix>),
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
     SelinuxContext(Vec<u8>),
@@ -250,7 +258,10 @@ impl Descriptors {
         self.opened.insert(
             fd,
             Descriptor {
-                content: Content::UnconnectedUnix(Arc::new(kind)),
+                content: Content::UnconnectedUnix(Arc::new(UnconnectedUnix {
+                    kind,
+                    shutdown: AtomicU8::new(0),
+                })),
                 name: format!("socket:[{fd}]").into_bytes(),
                 offset: 0,
                 cloexec: flags & O_CLOEXEC != 0,
@@ -260,11 +271,11 @@ impl Descriptors {
         Some(fd)
     }
 
-    pub(super) fn unconnected_unix(&self, number: i32) -> bool {
-        matches!(
-            self.opened.get(&number).map(|d| &d.content),
-            Some(Content::UnconnectedUnix(_))
-        )
+    pub(super) fn unconnected_unix(&self, number: i32) -> Option<&UnconnectedUnix> {
+        match &self.opened.get(&number)?.content {
+            Content::UnconnectedUnix(socket) => Some(socket),
+            _ => None,
+        }
     }
 
     pub(super) fn set_property_endpoint(&mut self, endpoint: Endpoint) {
@@ -284,7 +295,7 @@ impl Descriptors {
         self.property_client.clone()
     }
 
-    pub(super) fn unix_connect_token(&self, number: i32) -> Result<Arc<u64>, i64> {
+    pub(super) fn unix_connect_token(&self, number: i32) -> Result<Arc<UnconnectedUnix>, i64> {
         match self
             .opened
             .get(&number)
@@ -299,19 +310,24 @@ impl Descriptors {
     pub(super) fn connect_packets(
         &mut self,
         number: i32,
-        token: &Arc<u64>,
+        token: &Arc<UnconnectedUnix>,
         connection: PacketStream,
-    ) -> i64 {
+    ) -> Result<i64, super::Pending> {
         match self.unix_connect_token(number) {
             Ok(current) if Arc::ptr_eq(token, &current) => {}
-            Ok(_) => return -9, // The descriptor was closed and reused during connect.
-            Err(error) => return error,
+            Ok(_) => return Ok(-EBADF), // The descriptor was closed and reused during connect.
+            Err(error) => return Ok(error),
+        }
+        if token.shutdown.load(Relaxed) != 0 {
+            return Err(super::Pending(
+                "connect de socket após shutdown fora do perfil",
+            ));
         }
         self.opened
             .get_mut(&number)
             .expect("checked descriptor")
             .content = Content::UnixPackets(Arc::new(connection));
-        0
+        Ok(0)
     }
 
     /// A packet socket, and whether its calls wait.
@@ -328,24 +344,29 @@ impl Descriptors {
     pub(super) fn connect_property_endpoint(
         &mut self,
         number: i32,
-        token: &Arc<u64>,
+        token: &Arc<UnconnectedUnix>,
         connection: Option<Endpoint>,
-    ) -> i64 {
+    ) -> Result<i64, super::Pending> {
         let current = match self.unix_connect_token(number) {
             Ok(current) => current,
-            Err(error) => return error,
+            Err(error) => return Ok(error),
         };
         if !Arc::ptr_eq(token, &current) {
-            return -9; // The descriptor was closed and reused during connect.
+            return Ok(-EBADF); // The descriptor was closed and reused during connect.
+        }
+        if token.shutdown.load(Relaxed) != 0 {
+            return Err(super::Pending(
+                "connect de socket após shutdown fora do perfil",
+            ));
         }
         let Some(connection) = connection.or_else(|| self.property_endpoint.take()) else {
-            return -2;
+            return Ok(-2);
         };
         self.opened
             .get_mut(&number)
             .expect("checked descriptor")
             .content = Content::UnixStream(Arc::new(connection));
-        0
+        Ok(0)
     }
 
     pub(super) fn publish_observer(

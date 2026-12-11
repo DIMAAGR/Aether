@@ -7,6 +7,7 @@ use crate::{
 use std::{
     io,
     os::fd::{AsFd, BorrowedFd},
+    sync::atomic::Ordering::Relaxed,
     time::{Duration, Instant},
 };
 
@@ -17,6 +18,7 @@ const POLLOUT: u16 = 4;
 const POLLERR: u16 = 8;
 const POLLHUP: u16 = 16;
 const POLLNVAL: u16 = 32;
+const POLLRDHUP: u16 = 0x2000;
 const POLLFD_SIZE: usize = 8;
 const MAX_POLLFDS: usize = 1024;
 
@@ -186,6 +188,20 @@ pub(super) fn poll(args: [u64; 6]) -> Result<i64, Pending> {
                         revents: 0,
                     });
                 }
+                if let Some(socket) = files.unconnected_unix(fd) {
+                    // A Unix stream with no peer is already hung up and writes
+                    // complete immediately with an error. Read shutdown also
+                    // reports input and the requested read-half notification.
+                    let mut ready = POLLHUP | POLLOUT;
+                    if socket.shutdown.load(Relaxed) & 1 != 0 {
+                        ready |= POLLIN | POLLRDHUP;
+                    }
+                    return Ok(Request {
+                        descriptor: None,
+                        events,
+                        revents: ready & (events | POLLHUP),
+                    });
+                }
                 let descriptor = files.pollable(fd)?;
                 if descriptor.is_some()
                     && events & !(POLLIN | POLLOUT | POLLERR | POLLHUP | POLLNVAL) != 0
@@ -211,7 +227,7 @@ pub(super) fn poll(args: [u64; 6]) -> Result<i64, Pending> {
             })
         })
         .collect();
-    let delay = if requests.iter().any(|request| request.revents == POLLNVAL) {
+    let delay = if requests.iter().any(|request| request.revents != 0) {
         Some(Duration::ZERO)
     } else {
         duration

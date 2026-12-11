@@ -320,6 +320,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         205 => sockets::get_peer_name(args),
         207 => sockets::receive_from(args),
         209 => sockets::get_option(args),
+        210 => sockets::shutdown(args),
         211 | 212 => sockets::message(args, number == 212),
         242 => sockets::accept(args),
         PRCTL => memory(AddressSpace::name),

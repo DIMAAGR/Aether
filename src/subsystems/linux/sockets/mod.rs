@@ -3,7 +3,12 @@
 use super::{AddressSpace, FILES, Pending, SPACE};
 use crate::platforms::memory::copy;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT, EINVAL};
-use std::{io, os::fd::AsFd, sync::Arc};
+use std::{
+    io,
+    net::Shutdown,
+    os::fd::AsFd,
+    sync::{Arc, atomic::Ordering::Relaxed},
+};
 pub(super) mod packets;
 mod rights;
 pub(super) use rights::Endpoint;
@@ -334,7 +339,7 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
 pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, ..] = args;
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    if !files.unconnected_unix(fd as i32) {
+    if files.unconnected_unix(fd as i32).is_none() {
         return Err(Pending("connect fora do namespace Unix admitido"));
     }
     drop(files);
@@ -373,7 +378,10 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
         Ok(token) => token,
         Err(error) => return Ok(error),
     };
-    if *token != expected {
+    if token.shutdown.load(Relaxed) != 0 {
+        return Err(Pending("connect de socket após shutdown fora do perfil"));
+    }
+    if token.kind != expected {
         return Ok(-EPROTOTYPE);
     }
     if expected == packets::SOCK_SEQPACKET {
@@ -389,14 +397,14 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(-EACCES),
             Err(_) => return Ok(-ECONNREFUSED),
         };
-        return Ok(FILES
+        return FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .connect_packets(number, &token, connection));
+            .connect_packets(number, &token, connection);
     }
     let Some(client) = files.property_client() else {
         let mut files = files;
-        return Ok(files.connect_property_endpoint(number, &token, None));
+        return files.connect_property_endpoint(number, &token, None);
     };
     drop(files);
     // The grant uses the private compositor channel. No guest address reaches Darwin.
@@ -409,10 +417,46 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
         Ok(stream) => Endpoint::property_service(stream),
         Err(_) => return Ok(-ECONNREFUSED),
     };
-    Ok(FILES
+    FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .connect_property_endpoint(number, &token, Some(connection)))
+        .connect_property_endpoint(number, &token, Some(connection))
+}
+
+pub(super) fn shutdown(args: [u64; 6]) -> Result<i64, Pending> {
+    let fd = args[0] as i32;
+    let how = args[1] as i32;
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(socket) = files.unconnected_unix(fd) {
+        if !(0..=2).contains(&how) {
+            return Ok(-EINVAL);
+        }
+        // Linux records the shutdown even when there is no Unix peer.
+        socket.shutdown.fetch_or((how + 1) as u8, Relaxed);
+        return Ok(0);
+    }
+    let Some(endpoint) = files.unix_stream(fd) else {
+        if files.unix_packets(fd).is_some() || files.unix_listener(fd).is_some() {
+            return Err(Pending("shutdown de socket fora do perfil de stream"));
+        }
+        return Ok(if files.fcntl(fd, 1) == Ok(-EBADF) {
+            -EBADF
+        } else {
+            -ENOTSOCK
+        });
+    };
+    drop(files);
+    match how {
+        1 => endpoint
+            .connected
+            .shutdown(Shutdown::Write)
+            .map(|()| 0)
+            .or_else(transport_error),
+        0 | 2 => Err(Pending(
+            "shutdown de leitura em stream conectado fora do perfil",
+        )),
+        _ => Ok(-EINVAL),
+    }
 }
 
 pub(super) fn accept(args: [u64; 6]) -> Result<i64, Pending> {
