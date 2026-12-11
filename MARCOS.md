@@ -4,7 +4,7 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M05 · Android Application Lifecycle** — 67% (4 de 6 tarefas)
+**Marco atual: M05 · Android Application Lifecycle** — 57% (4 de 7 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M02 · System Compatibility | `████████████████████` 100% | 6 de 6 |
 | M03 · Managed Runtime | `████████████████████` 100% | 3 de 3 |
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
-| **M05 · Android Application Lifecycle** ← atual | `█████████████░░░░░░░` 67% | 4 de 6 |
+| **M05 · Android Application Lifecycle** ← atual | `███████████░░░░░░░░░` 57% | 4 de 7 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 4 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
@@ -65,7 +65,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Concluída | — |
 
-## M05 · Android Application Lifecycle · 67%
+## M05 · Android Application Lifecycle · 57%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
@@ -73,7 +73,8 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-027](tasks/027-fixture-activity.md) · Preparar o primeiro APK de Activity | Concluída | — |
 | [AET-028](tasks/028-inventario-framework.md) · Rastrear os contratos do primeiro APK | Concluída | — |
 | [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Concluída | — |
-| [AET-030](tasks/030-inicializacao-sessao.md) · Compor uma sessão Android mínima | Em andamento | — |
+| [AET-030](tasks/030-inicializacao-sessao.md) · Compor uma sessão Android mínima | Em andamento | [AET-121](tasks/121-installd-rust.md) |
+| [AET-121](tasks/121-installd-rust.md) · Oferecer o `installd` da sessão em Rust | Em andamento | — |
 | [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Em andamento | [AET-030](tasks/030-inicializacao-sessao.md) |
 
 ## M06 · Graphical Application · 0%

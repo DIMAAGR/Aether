@@ -1,7 +1,7 @@
 # AET-030 — Compor uma sessão Android mínima
 
 **Estado** — Em andamento.
-**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md).
+**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md).
 
 ## Entrega
 

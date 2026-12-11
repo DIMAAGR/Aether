@@ -422,7 +422,7 @@ A compilação remota não foi iniciada.
 
 ## Questões abertas
 
-- installd: binário original com capacidades da sessão ou IInstalld do Aether. Decisão dependente da prova da tarefa.
+- ~~installd: binário original ou IInstalld do Aether.~~ Decidido em 10 dez. 2026: porta em Rust. [ADR 027](../decisions/decisoes.md#adr-027--installd-da-sessão-em-rust)
 - Rota de GPU: A ou B. Decisão dependente das provas da AET-034, AET-035 e AET-069.
 - Forma do contrato de entrada. Decisão da AET-033.
 - Valor de `ro.control_privapp_permissions` e conjunto de features declaradas pelo produto da sessão.

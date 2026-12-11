@@ -79,7 +79,8 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Concluída | [AET-020](020-inventario-apk.md) |
 | AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Concluída | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
 | AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Concluída | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
-| AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Em andamento | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md) |
+| AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Em andamento | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
+| AET-121 | [Oferecer o `installd` da sessão em Rust](121-installd-rust.md) | Em andamento | [AET-029](029-binder-transacao.md) |
 | AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Em andamento | [AET-030](030-inicializacao-sessao.md) |
 | AET-032 | [Apresentar uma superfície 2D em janela no Mac](032-superficie-2d-macos.md) | Planejada | [AET-031](031-activity-headless.md), [AET-069](069-fixture-visual-probe.md) |
 | AET-033 | [Entregar clique, foco e fechamento à Activity](033-entrada-e-foco.md) | Planejada | [AET-032](032-superficie-2d-macos.md) |

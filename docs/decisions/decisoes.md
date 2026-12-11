@@ -429,3 +429,22 @@ Na referência e no Aether, as verificações internas passaram. As duas transcr
 - uma nova revisão, versão do R8, configuração de SDK ou módulo de system server alterar o contexto de bibliotecas, ou o `r8_compare` mostrar outra diferença;
 - o `unused.txt` de outro módulo remover uma sobrescrita de método oculto do framework;
 - uma entrega para terceiros exigir build reproduzível equivalente ao upstream.
+
+## ADR 027 · installd da sessão em Rust
+
+**Decisão aprovada em 10 dez. 2026.** A sessão oferece o `installd` por uma implementação própria em Rust, que porta a lógica do Android 15 r1. O PackageManager, o Service Manager e os APKs continuam originais. A escolha estava em aberto na [auditoria do M05 e do M06](../research/fechamento-dependencias-m05-m06.md#questões-abertas). [AET-121](../../tasks/121-installd-rust.md)
+
+**Motivo.** O `installd` é o executor privilegiado do PackageManager: cria diretórios e troca dono, rótulo SELinux, cota e montagem. No Mac, essas operações do Linux não existem ou não são permitidas a um processo comum. O binário original dependeria de emular cada uma delas na fronteira de syscalls, e a decisão de segurança ficaria no mesmo lugar. O fonte é público e tem licença Apache 2.0, e o contrato AIDL é pequeno e estável na revisão fixada.
+
+**Alternativas.**
+- Rodar o binário da imagem. Preserva a implementação upstream, mas exige ampliar a ABI Linux do worker com operações de root.
+- Esperar a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md). O boot da AET-030 depende do serviço agora.
+- Responder sucesso sem executar. Rejeitada: o PackageManager registraria dados que não existem.
+
+**Consequências.**
+- Esta é uma exceção à regra da AET-119 de não substituir componentes antes do fim do M06. A exceção vale só para o `installd`. O restante da AET-119 não muda.
+- O contrato observável precisa de comparação com o Android de referência. Ler o fonte do AOSP não conta como essa prova.
+- Métodos não portados devolvem erro.
+- Código derivado do AOSP mantém a indicação de origem e a licença.
+
+**Condição de revisão.** Reavaliar se o diferencial mostrar comportamento que a porta não consiga reproduzir, se o boot passar a exigir a maior parte dos 52 métodos, ou se a revisão do Android fixada mudar.
