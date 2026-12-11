@@ -440,11 +440,11 @@ python3 tests/differential/binder-domain.py \
   --device-config-service --hint-manager-service --vibrator-manager-service \
   --alarm-service --system-clock-service --user-store target/differential/window-manager-user \
   --window-manager-profile target/m05-window-manager/profile \
-  --window-manager-boundary 'No implementation found for long android.view.InputEventReceiver.nativeInit(' \
+  --window-manager-boundary 'android.view.Surface$OutOfResourcesException: session has no layer backend' \
   --logs target/differential/window-manager-run
 ```
 
-O harness exige a conclusão de `StartWindowManagerService`, a entrada em `SetWindowManagerService`, a fronteira JNI posterior e os controles de revogação. O código de saída do SystemServer permanece nos logs da sessão, separado do resultado do harness.
+O harness exige a conclusão de `StartWindowManagerService`, a entrada em `SetWindowManagerService`, a recusa explícita de criação da camada após o JNI original de `InputEventReceiver` e os controles de revogação. O código de saída do SystemServer permanece nos logs da sessão, separado do resultado do harness.
 
 ### Descoberta do serviço APEX
 

@@ -1,5 +1,5 @@
 {
-  "input_sha256": "3668213150821ed1f3b756be8878619fc60f5750fb6962d1a37cc83ffa9944c0",
+  "input_sha256": "46d97a4125d892a6d94bdc7fb3a317a99943a96565a30db1771bfef6a579c029",
   "arguments": [
     "-DAETHER_HEADLESS_VSYNC",
     "--target=aarch64-linux-android35",
@@ -209,6 +209,7 @@
     "target/differential/aet-030-sensor-upstream/input_window_handle_region.o",
     "target/differential/aet-030-sensor-upstream/android_window_WindowInfosListener.o",
     "target/differential/aet-030-sensor-upstream/android_os_PerformanceHintManager.o",
-    "target/differential/aet-030-sensor-upstream/android_view_SurfaceSession.o"
+    "target/differential/aet-030-sensor-upstream/android_view_SurfaceSession.o",
+    "target/m05-window-manager/input-receiver/receiver.o"
   ]
 }
