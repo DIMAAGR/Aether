@@ -83,11 +83,12 @@ impl AsFd for Endpoint {
     }
 }
 
-// Single Linux cmsghdr with SOL_SOCKET/SCM_RIGHTS. No native FD appears here.
+// Single Linux cmsghdr with SOL_SOCKET/SCM_RIGHTS, which may carry no
+// descriptor, as in libbase's writes. No native FD appears here.
 pub(super) fn decode(bytes: &[u8]) -> Option<Vec<i32>> {
     let header = bytes.get(..HEADER)?;
     let len = super::read_u64(header, 0) as usize;
-    if len <= HEADER
+    if len < HEADER
         || len > bytes.len()
         || bytes.len() > len.next_multiple_of(8)
         || (len - HEADER) % 4 != 0

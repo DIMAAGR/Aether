@@ -442,9 +442,36 @@ Na referência e no Aether, as verificações internas passaram. As duas transcr
 - Responder sucesso sem executar. Rejeitada: o PackageManager registraria dados que não existem.
 
 **Consequências.**
-- Esta é uma exceção à regra da AET-119 de não substituir componentes antes do fim do M06. A exceção vale só para o `installd`. O restante da AET-119 não muda.
+- Esta é uma exceção à regra da AET-119 de não substituir componentes antes do fim do M06. A exceção vale só para o `installd`. O restante da AET-119 não muda. O [ADR 028](#adr-028--lmkd-da-sessão-em-rust-e-serviços-ligados-ao-kernel-linux) revisou essa regra depois.
 - O contrato observável precisa de comparação com o Android de referência. Ler o fonte do AOSP não conta como essa prova.
 - Métodos não portados devolvem erro.
 - Código derivado do AOSP mantém a indicação de origem e a licença.
 
 **Condição de revisão.** Reavaliar se o diferencial mostrar comportamento que a porta não consiga reproduzir, se o boot passar a exigir a maior parte dos 52 métodos, ou se a revisão do Android fixada mudar.
+
+## ADR 028 · lmkd da sessão em Rust e serviços ligados ao kernel Linux
+
+**Decisão aprovada em 10 dez. 2026.** A sessão oferece o `lmkd` por uma implementação própria e permanente em Rust. A mesma decisão revisa a restrição da [AET-119](../../tasks/119-substituicao-seletiva-componentes.md): um componente fortemente dependente do kernel Linux pode receber implementação nativa antes do fim do M06. [AET-122](../../tasks/122-lmkd-rust.md)
+
+**Motivo.** O `lmkd` original mede a pressão de memória por PSI, memcg, `zoneinfo` e `vmstat`, que o macOS não tem, e encerra quando não consegue ativar os monitores. Rodá-lo exigiria inventar essas medidas. O protocolo com o ActivityManager e a escolha da vítima não dependem do kernel e podem ser portados.
+
+**Regra para novos componentes.** A implementação nativa antes do M06 exige os quatro itens abaixo, registrados na tarefa e em ADR:
+- uma necessidade concreta, demonstrada por um bloqueio na execução;
+- a justificativa arquitetural, com a dependência do kernel apontada no fonte;
+- a preservação do contrato observado pelos clientes, com diferencial;
+- provas de segurança: autorização, isolamento e casos negados.
+
+A regra não autoriza substituir os serviços Android em geral. Um serviço Java do SystemServer, por exemplo, continua fora dela e segue a AET-119.
+
+**Alternativas.**
+- Rodar o binário da imagem com arquivos de `/proc` sintéticos. Rejeitada: o `lmkd` decidiria com medidas falsas.
+- Aceitar a conexão e descartar os comandos. Rejeitada: o ActivityManager registraria processos que ninguém acompanha.
+- Deixar o macOS encerrar processos por conta própria. O jetsam não conhece as prioridades do Android.
+
+**Consequências.**
+- A prioridade dos processos segue o Android. O momento de encerrar segue o macOS, e não é equivalente ao do Linux.
+- A pressão do Mac sozinha não basta para encerrar: o consumo da sessão também decide.
+- O `lmkd` só alcança processos admitidos na própria sessão, pela identidade do processo, e não pelo PID.
+- O ADR 027 continua valendo. A exceção dele deixa de ser única.
+
+**Condição de revisão.** Reavaliar se o diferencial mostrar comportamento que a implementação não reproduza, se o macOS mudar a interface de pressão de memória, ou se a revisão do Android fixada mudar.

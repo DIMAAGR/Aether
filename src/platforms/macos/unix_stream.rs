@@ -144,6 +144,10 @@ impl Connected {
         }
     }
 
+    pub(crate) fn shutdown(&self) -> io::Result<()> {
+        self.0.shutdown(std::net::Shutdown::Both)
+    }
+
     pub(crate) fn send_files(&self, bytes: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<usize> {
         if files.is_empty() {
             self.send(bytes)

@@ -135,6 +135,18 @@ pub(crate) fn entropy(dst: &mut [u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Convert a time in Mach units, such as a process start, to nanoseconds.
+#[allow(deprecated)] // libc points to mach2, which the project does not use.
+pub(crate) fn absolute_to_nanos(absolute: u64) -> std::io::Result<u64> {
+    let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+    // SAFETY: the output is live and has the type the call fills.
+    if unsafe { libc::mach_timebase_info(&mut base) } != libc::KERN_SUCCESS || base.denom == 0 {
+        return Err(std::io::Error::other("unidade de tempo Mach indisponível"));
+    }
+    let nanos = u128::from(absolute) * u128::from(base.numer) / u128::from(base.denom);
+    u64::try_from(nanos).map_err(std::io::Error::other)
+}
+
 pub(crate) enum Clock {
     Monotonic,
     BootTime,

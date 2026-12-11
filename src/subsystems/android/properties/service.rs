@@ -17,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+const SET: u32 = 0x0002_0001;
 const READ_CMD: u32 = 0x0004;
 const READ_DATA: u32 = 0x0008;
 const READ_ONLY: u32 = 0x000b;
@@ -176,7 +177,7 @@ impl SessionAreas {
     }
 }
 
-fn open(root: &std::path::Path, name: &str, write: bool) -> io::Result<File> {
+pub(super) fn open(root: &std::path::Path, name: &str, write: bool) -> io::Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .write(write)
@@ -324,7 +325,7 @@ fn serve(socket: &mut UnixStream, set: &impl Fn(&[u8], &[u8], bool) -> u32) -> i
             set(name, value, false);
             return Ok(()); // The legacy command is acknowledged by closing the connection.
         }
-        Ok(0x0002_0001) => match text(socket, deadline)
+        Ok(SET) => match text(socket, deadline)
             .and_then(|name| text(socket, deadline).map(|value| (name, value)))
         {
             Ok((name, value)) => set(&name, &value, true),
@@ -379,5 +380,23 @@ impl PropertyClient {
             let _ = self.0.shutdown(Shutdown::Both);
         }
         result
+    }
+
+    /// Set a property as Bionic does.
+    pub(crate) fn set(&mut self, name: &str, value: &str) -> io::Result<()> {
+        let mut socket = self.connect()?;
+        socket.set_read_timeout(Some(TIMEOUT))?;
+        socket.set_write_timeout(Some(TIMEOUT))?;
+        let mut request = SET.to_le_bytes().to_vec();
+        for text in [name, value] {
+            request.extend_from_slice(&(text.len() as u32).to_le_bytes());
+            request.extend_from_slice(text.as_bytes());
+        }
+        socket.write_all(&request)?;
+        match number(&mut socket, Instant::now() + TIMEOUT)? {
+            0 => Ok(()),
+            DENIED => Err(io::ErrorKind::PermissionDenied.into()),
+            status => Err(io::Error::other(format!("property refused: {status:#x}"))),
+        }
     }
 }

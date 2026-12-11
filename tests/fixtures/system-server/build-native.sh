@@ -283,7 +283,12 @@ SOURCES
                                                 selinux="$aether_images/system/lib64/libselinux.so"
                                                 aether_pin=$(awk '$2 == "/system/lib64/libselinux.so" { print $1 }' tests/differential/art.lock)
                                                 printf '%s  %s\n' "$aether_pin" "$selinux" | shasum -a 256 -c
-                                                set -- "$@" -DAETHER_PACKAGE_SETTINGS "$aether_work/selinux.cpp" "$selinux"
+                                                # ActivityManager reaches lmkd through the original LocalSocket JNI and libcutils.
+                                                stage_pressure_source dd57a641ee3794e13dc9f603b1ef5ef1f644dac8baa61520e9a6b1c1aa5c394f frameworks/base core/jni/android_net_LocalSocketImpl.cpp android_net_LocalSocketImpl.cpp
+                                                cutils="$aether_images/system/lib64/libcutils.so"
+                                                aether_pin=$(awk '$2 == "/system/lib64/libcutils.so" { print $1 }' tests/differential/art.lock)
+                                                printf '%s  %s\n' "$aether_pin" "$cutils" | shasum -a 256 -c
+                                                set -- "$@" -DAETHER_PACKAGE_SETTINGS "$aether_work/selinux.cpp" "$selinux" "$aether_upstream/android_net_LocalSocketImpl.cpp" "$cutils"
                                             fi
                                         fi
                                         set -- "$@" -DAETHER_PACKAGE_SIGNATURE tests/fixtures/system-server/register_incfs_signature.cpp "$aether_platform_lib/libincfs.so"

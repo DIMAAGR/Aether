@@ -1,0 +1,15 @@
+tipo	ambiente	fixture ou contrato	esperado	observado	evidência bruta local
+build	macOS ARM64, NDK r28c	build-native.sh package-settings com android_net_LocalSocketImpl.cpp r1	JNI original de LocalSocket registrada	1414d7a12273f440e7b647fef003d56466ecbbd8cf17d5aa48feea8cc091764e	transcrição da sessão de 11 dez. 2026
+referência	Android 15 API 35 ARM64 16 KiB, AVD Aether_API35_16K, lmkd b28f3ac0…	lmkd.py --capture	transcrição do lmkd original	103 linhas, iguais em quatro capturas; lmkd.expected e939d7a0…	run-20261211-084403.Hsug2N7C
+diferencial	macOS ARM64	lmkd.py	mesma transcrição do original	103 linhas iguais	run-20261211-084327.Yi0PWFoT
+mutação	macOS ARM64	lmkd.py com o limite do mais pesado em 100 em vez de 200	diferença detectada	a ordem dos processos de prioridade 200 mudou e o caso falhou	transcrição da sessão de 11 dez. 2026
+isolamento	macOS ARM64	lmkd.py, limites da sessão	seis processos de fora recusados e vivos; segundo lmkd e papel shell recusados; saída com a sessão	como esperado	run-20261211-084327.Yi0PWFoT
+política	macOS ARM64	lmkd.py, níveis por roteiro e duas sessões	tabela da AET-122	como esperado	run-20261211-084327.Yi0PWFoT
+política	macOS ARM64, monitores do macOS	lmkd.py, sessão acima do limite	dois processos de fundo encerrados, um por segundo; visível preservado	como esperado, 1,0 s entre eles	run-20261211-084327.Yi0PWFoT
+execução	SystemServer original, perfil 1326e6aa…	--package-storage	ActivityManager conecta e registra o processo do sistema em -900	como esperado; parada em setThreadGroupAndCpuset grp=5	run-20261211-083837.WZ5YZ1Rh
+execução	SystemServer original, perfil 1326e6aa…	--package-storage --reopen-users	configurações reconhecidas e lmkd conectado	como esperado	run-20261211-083913.20rY3UYe
+execução	SystemServer original, perfil 1326e6aa…	--package-storage --lmkd-death	ActivityManager perde o lmkd e reconecta ao novo	como esperado, em 1 s	run-20261211-083436.ig5LKSem
+regressão	SystemServer original, perfil 1326e6aa…	--installd-death	morte observada pelo Installer	como esperado	run-20261211-084219.paupeFS5
+regressão	ART 0004 e framework-res da referência	package-abi, user-verity e reabertura	como antes	como esperado	transcrição da sessão de 11 dez. 2026
+regressão	macOS ARM64	binder-domain.py, 16 modos	todos aprovados	16 aprovados	transcrição da sessão de 11 dez. 2026
+regressão	macOS ARM64, umask 022	tests/verify.sh	verificar a baseline do M00	214 testes convencionais e cinco casos do armazém aprovados	run-20261211-084250.63cjqsez

@@ -1,0 +1,103 @@
+[protocol]
+0..1000: kill count 0
+1000..0: kill count 0
+1001..1001: kill count 0
+update: properties 0
+0..1000: kill count 0
+half a word: answered
+0..1000: kill count 0
+a word and a half: answered
+0..1000: kill count 0
+unknown command: answered
+0..1000: kill count 0
+negative command: answered
+0..1000: kill count 0
+kill count without limits: answered
+0..1000: kill count 0
+kill count of one limit: answered
+0..1000: kill count 0
+kill count of three limits: answered
+0..1000: kill count 0
+removal of nothing: answered
+0..1000: kill count 0
+purge with an argument: answered
+0..1000: kill count 0
+update with an argument: answered
+0..1000: kill count 0
+unknown event: answered
+0..1000: kill count 0
+negative event: answered
+0..1000: kill count 0
+half a target: answered
+0..1000: kill count 0
+priority of two fields: answered
+0..1000: kill count 0
+priority too high: answered
+0..1000: kill count 0
+priority too low: answered
+0..1000: kill count 0
+unknown process type: answered
+0..1000: kill count 0
+priorities of three fields: answered
+0..1000: kill count 0
+notification sent by a client: answered
+0..1000: kill count 0
+process never registered: answered
+0..1000: kill count 0
+process that does not exist: answered
+0..1000: kill count 0
+silence: nothing
+alive: a
+[selection]
+client: statistics: uid 10002 priority 950 from 0
+client: killed highest uid 10002
+client: statistics: uid 10001 priority 900 from 0
+client: killed early uid 10001
+client: statistics: uid 10000 priority 900 from 0
+client: killed late uid 10000
+client: statistics: uid 10008 priority 700 from 0
+client: killed batch uid 10008
+client: statistics: uid 10004 priority 200 from 0
+client: killed heavy uid 10004
+client: statistics: uid 10003 priority 200 from 0
+client: killed light uid 10003
+client: statistics: uid 10005 priority 50 from 0
+client: killed foreground uid 10005
+client: statistics: uid 10009 priority 0 from 0
+client: killed last uid 10009
+watcher: killed highest uid 10002
+watcher: killed early uid 10001
+watcher: killed late uid 10000
+watcher: killed batch uid 10008
+watcher: killed heavy uid 10004
+watcher: killed light uid 10003
+watcher: killed foreground uid 10005
+watcher: killed last uid 10009
+client: nothing
+quiet: nothing
+alive: persistent removed
+0..1000: kill count 8
+900..1000: kill count 3
+901..949: kill count 0
+0..200: kill count 4
+-1000..-1: kill count 0
+1001..1001: kill count 8
+[claims]
+other: killed first uid 1
+other: killed second uid 1
+other: killed control uid 1
+alive: theirs inherited
+[connections]
+client 1: closed
+client 2: closed
+client 3: closed
+fourth: killed a uid 7
+[recovery]
+client: killed again uid 3
+0..1000: kill count 1
+client: closed
+0..1000: kill count 0
+client: killed again uid 3
+alive: forgotten
+[access]
+shell: error 13

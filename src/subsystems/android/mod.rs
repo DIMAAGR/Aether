@@ -3,6 +3,7 @@
 pub(crate) mod binder;
 pub mod display;
 pub mod installd;
+pub mod lmkd;
 pub mod package;
 #[doc(hidden)]
 pub mod properties;

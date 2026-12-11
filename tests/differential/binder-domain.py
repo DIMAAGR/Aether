@@ -38,8 +38,8 @@ def process(command, descriptors, logs, name, env=None):
                     child.wait(timeout=3)
 
 
-def await_line(worker, path, expected):
-    deadline = time.monotonic() + 12
+def await_line(worker, path, expected, timeout=12):
+    deadline = time.monotonic() + timeout
     with path.open("r") as log:
         while time.monotonic() < deadline:
             if any(expected in line for line in log):
@@ -575,6 +575,20 @@ def start_installd(driver, logs, stack, peers):
     return service, observe
 
 
+def start_lmkd(driver, logs, stack, channel, areas="-", properties=None, script=None, budget=(), name="lmkd"):
+    """Run the lmkd of the session until its channel closes."""
+    granted = [end.fileno() for end in (channel, properties, script) if end]
+    number = lambda end: str(end.fileno()) if end else "-"
+    worker = stack.enter_context(process(
+        [driver, "lmkd", number(channel), str(areas), number(properties), number(script),
+         *map(str, budget)], granted, logs, name))
+    for end in (channel, properties, script):
+        if end:
+            end.close()
+    await_line(worker, logs / f"{name}.stdout", "lmkd: ready")
+    return worker
+
+
 # Files SystemServer rewrites through ResilientAtomicFile, with the mode each
 # one ends up with in the reference. The reserve copy repeats both.
 USER_RECORDS = {"/data/system/users/0.xml": 0o771, "/data/system/users/userlist.xml": 0o771}
@@ -644,10 +658,30 @@ def check_package_settings(logs, snapshot, user_store, transcript):
                                      "Deferred reconcileAppsData finished 7 packages") if marker not in transcript]
     if missing:
         raise RuntimeError(f"SystemServer stopped before publishing the ActivityManager: {missing}")
-    if not re.search(r"syscall pendente nr=198 args=\[1, 5, 0, 5, 0, 0\]", transcript):
-        raise RuntimeError("the boot did not stop at the lmkd socket")
-    print("PackageManager stored its settings and published itself; the ActivityManager then asked "
-          "for lmkd, which the session does not have")
+    print("PackageManager stored its settings and published itself")
+
+
+def check_lmkd_boot(logs, areas, transcript, pid, deaths):
+    """The ActivityManager reached lmkd and registered the system process."""
+    service = "".join((logs / f"{name}.stderr").read_text()
+                      for name in ("lmkd", "lmkd-restarted") if (logs / f"{name}.stderr").exists())
+    connections = service.count(f"data connection established with {pid}\n")
+    if connections != 1 + deaths or transcript.count("Connection with lmkd established") != 1 + deaths:
+        raise RuntimeError(f"unexpected connections to lmkd: {service}")
+    if f"registered 'system_server' ({pid}) at -900" not in service:
+        raise RuntimeError(f"the ActivityManager did not register the system process: {service}")
+    if any(mark in service for mark in ("ended", "ignored", "invalid", "cannot", "could not", "not a process")):
+        raise RuntimeError(f"lmkd refused or ended something: {service}")
+    if ("Lost connection to lmkd" in transcript) != bool(deaths):
+        raise RuntimeError("unexpected loss of lmkd")
+    value = property_value((areas / "u:object_r:system_lmk_prop:s0").read_bytes(), b"sys.lmk.reportkills")
+    if value != b"1":
+        raise RuntimeError(f"lmkd did not say that it reports what it ends: {value}")
+    print("The ActivityManager reached lmkd and registered the system process"
+          + (", and reached it again after its death" if deaths else ""))
+    # What comes after lmkd in the original boot.
+    if not re.search(r"setThreadGroupAndCpuset tid=\d+ grp=5", transcript):
+        raise RuntimeError("the boot did not reach the scheduler policies of the display")
 
 
 def check_installd_boot(logs, transcript, dead, deferred=()):
@@ -909,7 +943,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False):
+                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1007,6 +1041,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     flags, = struct.unpack_from("<Q", info, 80)
                     struct.pack_into("<Q", info, 80, flags | 1)  # ST_RDONLY
                     manifest.write(f"fs /data/system {info.hex()}\n")
+        if package_storage:
+            # lmkd announces itself and the limits it received.
+            mutable.append("system_lmk_prop")
+            (areas / "u:object_r:system_lmk_prop:s0").write_bytes(empty_area)
         if property_store:
             property_store = property_store.resolve()
             property_store.mkdir(mode=0o700, exist_ok=True)
@@ -1035,6 +1073,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "system_server")
         if apex_archive:
             roles = (*roles, "apexd") if framework else (*roles, *APEX_ROLES)
+        if package_storage:
+            roles = (*roles, "lmkd", "lmkd")
         if aosp_profile:
             roles = (*roles, *INSTALLD_ROLES)
         query_power = expected_timeout in ("surface-control-jni", "color-space-jni", "display-events-jni", "display-enumeration-jni", "display-charset-jni", "compiler-settings")
@@ -1050,7 +1090,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 [stack.enter_context(end) for end in socket.socketpair()]
                 for _ in range(3)
             ]
+            # The second one is for an lmkd that takes the place of a dead one.
+            lmkd_channels = [[stack.enter_context(end) for end in socket.socketpair()]
+                             for _ in range(2 if package_storage else 0)]
             properties = (areas, [(property_peer, "system_server"),
+                                  *((peer, "lmkd") for peer, _ in lmkd_channels),
                                   *((peer, "shell") for peer, _ in shell_channels)],
                           property_store)
         host_control, broker_control = ([stack.enter_context(end) for end in socket.socketpair()]
@@ -1065,7 +1109,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             host_control.settimeout(3)
         if property_service:
             property_peer.close()
-            for shell_peer, _ in shell_channels:
+            for shell_peer, _ in (*lmkd_channels, *shell_channels):
                 shell_peer.close()
         owner, observer, *managed_peers = peers
         if query_power:
@@ -1167,6 +1211,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if aosp_profile:
             installd, observe_installd = start_installd(
                 driver, logs, stack, [managed_peers.pop() for _ in INSTALLD_ROLES][::-1])
+        lmkd = None
+        if package_storage:
+            lmkd_peers = [managed_peers.pop() for _ in lmkd_channels]
+            lmkd = start_lmkd(driver, logs, stack, lmkd_peers.pop(), areas, lmkd_channels[0][1])
         if apex_archive and framework:
             apex_provider = start_apex_provider(driver, logs, env, stack, managed_peers.pop())
         if apex_archive and not framework:
@@ -1231,6 +1279,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 await_line(probe, logs / "managed.stderr", "changed; collecting certs")
                 installd.kill()
                 check_status(installd, -9, "installd")
+            if lmkd_death:
+                await_line(probe, logs / "managed.stderr", "Connection with lmkd established", 60)
+                lmkd.kill()
+                check_status(lmkd, -9, "lmkd")
+                await_line(probe, logs / "managed.stderr", "Lost connection to lmkd")
+                lmkd = start_lmkd(driver, logs, stack, lmkd_peers.pop(), areas, lmkd_channels[1][1],
+                                  name="lmkd-restarted")
             if framework_mode == "server-rule-updates":
                 stderr = logs / "managed.stderr"
                 # The constructor returns only after startWatching. The next AMS
@@ -1382,6 +1437,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
                         check_package_settings(logs, snapshot, user_store, transcript)
+                        check_lmkd_boot(logs, areas, transcript, probe.pid, int(lmkd_death))
                     elif "unlinkat fora do diretório concedido" not in transcript:
                         raise RuntimeError("the boot did not stop at the PackageManager settings")
                     else:
@@ -1462,6 +1518,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 check_status(probe, 1, "managed Binder Probe without activity")
                 assert "java.lang.AssertionError: Binder probe status 2" in (logs / "managed.stderr").read_text()
         if installd:
+            if lmkd:
+                lmkd.terminate()
+                check_status(lmkd, -15, "lmkd at session shutdown")
+                # The places of an lmkd that did not need one hold the session.
+                for end in (*lmkd_peers, *(client for _, client in lmkd_channels)):
+                    end.close()
             if not installd_death:
                 installd.terminate()
                 check_status(installd, -15, "installd at session shutdown")
@@ -1521,6 +1583,8 @@ def main():
     parser.add_argument("--display-storage", action="store_true")
     parser.add_argument("--package-storage", action="store_true",
                         help="let PackageManager rewrite its settings under the integrity store")
+    parser.add_argument("--lmkd-death", action="store_true",
+                        help="kill lmkd after the ActivityManager connects, and start another")
     parser.add_argument("--revoke-display", action="store_true")
     parser.add_argument("--compiler-properties", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
@@ -1569,6 +1633,8 @@ def main():
         return
     if args.installd_death and not args.aosp_profile:
         parser.error("--installd-death requires --aosp-profile")
+    if args.lmkd_death and not args.package_storage:
+        parser.error("--lmkd-death requires --package-storage")
     if args.package_storage and not (args.aosp_profile and args.display_storage and args.user_store):
         parser.error("--package-storage requires --aosp-profile, --display-storage and --user-store")
     if args.aosp_profile and not (args.role_apex and args.permission_service
@@ -1709,7 +1775,7 @@ def main():
                            compiler_properties=args.compiler_properties, revoke_display=args.revoke_display,
                            display_storage=args.display_storage, user_store=args.user_store, reopen_users=args.reopen_users, permission_service=args.permission_service,
                            role_apex=args.role_apex, aosp_profile=args.aosp_profile, installd_death=args.installd_death,
-                           package_storage=args.package_storage)
+                           package_storage=args.package_storage, lmkd_death=args.lmkd_death)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

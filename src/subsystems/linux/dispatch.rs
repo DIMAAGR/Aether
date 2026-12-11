@@ -192,6 +192,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             super::binder_policy::try_write(fd as i32, address as usize, count)
                 .or_else(|| super::creation_label::try_write(fd as i32, address as usize, count))
                 .or_else(|| super::eventfd::try_write(fd as i32, address as usize, count))
+                .or_else(|| sockets::packets::try_write(fd as i32, address as usize, count))
                 .unwrap_or_else(|| {
                     super::file_syscalls::private_write(fd as i32, address as usize, count)
                 })

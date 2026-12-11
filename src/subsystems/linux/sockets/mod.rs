@@ -4,6 +4,7 @@ use super::{AddressSpace, FILES, Pending, SPACE};
 use crate::platforms::memory::copy;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use std::{io, os::fd::AsFd, sync::Arc};
+pub(super) mod packets;
 mod rights;
 pub(super) use rights::Endpoint;
 
@@ -15,6 +16,8 @@ const SOCK_CLOEXEC: u64 = 0o2000000;
 const EAFNOSUPPORT: i64 = 97;
 const ENOTSOCK: i64 = 88;
 const ENOENT: i64 = 2;
+const EPROTOTYPE: i64 = 91;
+const ECONNREFUSED: i64 = 111;
 const MSG_PEEK: u64 = 2;
 const MSG_DONTWAIT: u64 = 0x40;
 const MSG_NOSIGNAL: u64 = 0x4000;
@@ -73,6 +76,9 @@ fn write_guest(space: &AddressSpace, address: usize, bytes: &[u8]) -> Result<boo
 
 pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
     let [fd, at, flags, ..] = args;
+    if let Some(socket) = packets::find(fd as i32) {
+        return packets::message(&socket, at as usize, flags, receiving);
+    }
     let stream = match endpoint(fd as i32) {
         Ok(stream) => stream,
         Err(errno) => return Ok(errno),
@@ -305,11 +311,18 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
         // Bionic pode continuar pelo fallback sem reservar um descritor.
         return Ok(-EAFNOSUPPORT);
     }
-    if family == AF_UNIX && kind & !SOCK_CLOEXEC == SOCK_STREAM && protocol == 0 {
+    let flags = kind & (SOCK_CLOEXEC | SOCK_NONBLOCK);
+    let kind = kind & !flags;
+    let admitted = match kind {
+        SOCK_STREAM => flags & SOCK_NONBLOCK == 0,
+        packets::SOCK_SEQPACKET => true,
+        _ => false,
+    };
+    if family == AF_UNIX && admitted && protocol == 0 {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         // Reservar um descritor desconectado não abre um socket no host.
         return Ok(files
-            .publish_unconnected_unix(kind & SOCK_CLOEXEC != 0)
+            .publish_unconnected_unix(kind, flags as u32)
             .map(i64::from)
             .unwrap_or(-24));
     }
@@ -348,9 +361,11 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     else {
         return Err(Pending("endpoint Unix fora do namespace projetado"));
     };
-    if name != b"property_service" {
-        return Ok(-ENOENT);
-    }
+    let expected = match name {
+        b"property_service" => SOCK_STREAM,
+        b"lmkd" => packets::SOCK_SEQPACKET,
+        _ => return Ok(-ENOENT),
+    };
     drop(space);
     let number = fd as i32;
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -358,6 +373,27 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
         Ok(token) => token,
         Err(error) => return Ok(error),
     };
+    if *token != expected {
+        return Ok(-EPROTOTYPE);
+    }
+    if expected == packets::SOCK_SEQPACKET {
+        let Some(domain) = files.binder_domain() else {
+            return Ok(-ENOENT);
+        };
+        drop(files);
+        let connection = match domain
+            .connect_lmkd()
+            .and_then(crate::platforms::packet_stream::PacketStream::new)
+        {
+            Ok(connection) => connection,
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(-EACCES),
+            Err(_) => return Ok(-ECONNREFUSED),
+        };
+        return Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .connect_packets(number, &token, connection));
+    }
     let Some(client) = files.property_client() else {
         let mut files = files;
         return Ok(files.connect_property_endpoint(number, &token, None));
@@ -371,7 +407,7 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
         .and_then(crate::platforms::unix_stream::Connected::new);
     let connection = match connection {
         Ok(stream) => Endpoint::property_service(stream),
-        Err(_) => return Ok(-111), // ECONNREFUSED
+        Err(_) => return Ok(-ECONNREFUSED),
     };
     Ok(FILES
         .lock()
@@ -448,16 +484,22 @@ pub(super) fn get_peer_name(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     const SOL_SOCKET: u64 = 1;
+    const SO_LINGER: u64 = 13;
     const SO_TYPE: u64 = 3;
     const SO_DOMAIN: u64 = 39;
     let [fd, level, option, output, length, ..] = args;
-    if level != SOL_SOCKET || !matches!(option, SO_DOMAIN | SO_TYPE) {
+    if level != SOL_SOCKET || !matches!(option, SO_DOMAIN | SO_TYPE | SO_LINGER) {
         return Err(Pending("getsockopt: opção fora do perfil"));
     }
-    let _stream = match endpoint(fd as i32) {
-        Ok(stream) => stream,
-        Err(errno) => return Ok(errno),
-    };
+    let mut value = SOCK_STREAM;
+    if packets::find(fd as i32).is_some() {
+        value = packets::SOCK_SEQPACKET;
+    } else if let Err(errno) = endpoint(fd as i32) {
+        return Ok(errno);
+    }
+    if option == SO_DOMAIN {
+        value = AF_UNIX;
+    }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut count = [0; 4];
     let length = length as usize;
@@ -468,10 +510,17 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     if count < 0 {
         return Ok(-EINVAL);
     }
-    let count = count.min(4);
-    let value = 1u32.to_le_bytes(); // SOCK_STREAM e AF_UNIX na ABI Linux
+    // No socket here can be told to linger, so that is two zeros.
+    let mut answer = [0; 8];
+    let size = if option == SO_LINGER {
+        8
+    } else {
+        answer[..4].copy_from_slice(&(value as u32).to_le_bytes());
+        4
+    };
+    let count = count.min(size);
     Ok(
-        if write_guest(&space, output as usize, &value[..count as usize])?
+        if write_guest(&space, output as usize, &answer[..count as usize])?
             && write_guest(&space, length, &count.to_le_bytes())?
         {
             0

@@ -355,6 +355,12 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     if len > 1024 * 1024 {
         return Err(Pending("leitura acima do limite do perfil"));
     }
+    if !positional
+        && let Some(result) =
+            super::sockets::packets::try_read(fd as i32, at as usize, len as usize)
+    {
+        return result;
+    }
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     if !files.readable(fd as i32) {

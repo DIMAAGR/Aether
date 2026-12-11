@@ -131,6 +131,7 @@ fn binder_fixture_principal(
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
         "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
+        "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
         _ => Err("identidade Binder não admitida".into()),
     }
 }
@@ -152,6 +153,42 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("installd: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The session lmkd: a host process that holds its channel to the authority.
+/// The property areas and channel, the script of pressure levels and the three
+/// limits of the budget are optional.
+pub(super) fn lmkd(args: &[String]) -> ExitCode {
+    use aether::android::lmkd::{Budget, Config, serve};
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [channel, areas, properties, script, budget @ ..] = args else {
+            return Err(
+                "uso: lmkd CANAL AREAS CANAL_PROPRIEDADES ROTEIRO [PISO TETO MINIMO]".into(),
+            );
+        };
+        let optional = |fd: &String| (fd != "-").then(|| inherited_policy_stream(fd)).transpose();
+        Ok(serve(Config {
+            channel: inherited_policy_stream(channel)?,
+            properties: optional(properties)?.map(|channel| (areas.into(), channel)),
+            budget: match budget {
+                [] => Budget::of_host()?,
+                [floor, limit, min_reclaim] => Budget {
+                    floor: floor.parse()?,
+                    limit: limit.parse()?,
+                    min_reclaim: min_reclaim.parse()?,
+                },
+                _ => return Err("o orçamento tem três limites".into()),
+            },
+            script: optional(script)?,
+        })?)
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("lmkd: {error}");
             ExitCode::FAILURE
         }
     }
@@ -633,8 +670,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("package-settings") => Some((
                 "libandroid_servers-package-settings.so",
-                "565ef1042c6d827ff9f976b2233009524eb7722af5a5b3dc62cb27d9206c6f7f",
-                0x20000..0x28000,
+                "1414d7a12273f440e7b647fef003d56466ecbbd8cf17d5aa48feea8cc091764e",
+                0x24000..0x28000,
             )),
             Ok("package-abi") => Some((
                 "libandroid_servers-package-abi.so",
@@ -2079,6 +2116,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ENTRY,
                 artifacts.join("aet-030/scheduler-probe"),
                 &property_argv[..],
+                &[][..],
+            )
+        }
+        "lmkd-probe" if args.len() == 4 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/lmkd-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            aether::linux::admit_binder_remote_fixture(
+                inherited_policy_stream(&args[0])?,
+                binder_fixture_principal(&args[1])?,
+            )?;
+            binder_rpc_argv = vec![ENTRY, args[2].as_str(), args[3].as_str()];
+            (
+                ENTRY,
+                artifacts.join("aet-122/lmkd-probe"),
+                binder_rpc_argv.as_slice(),
                 &[][..],
             )
         }

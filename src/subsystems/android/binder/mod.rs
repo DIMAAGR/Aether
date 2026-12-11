@@ -3,6 +3,7 @@
 mod context_transport;
 mod domain;
 pub(crate) mod host_service;
+mod members;
 mod node_refs;
 mod parcel;
 pub(crate) use node_refs::{STRONG, WEAK};

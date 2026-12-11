@@ -478,9 +478,21 @@ Acrescente `--package-storage` ao comando do perfil AOSP. A opção exige `--dis
 - os oito registros selados, com modo e reserva;
 - o `packages.list`, contra os dados pedidos ao `installd`;
 - o fim de `StartPackageManagerService` e o início de `SetSystemProcess`;
-- a parada no socket do `lmkd`.
+- a conexão do ActivityManager ao [lmkd](#lmkd-da-sessão), com o processo do sistema registrado em −900.
 
 Para reabrir a sessão, repita com outro diretório de logs e `--reopen-users`. O PackageManager não pode se tratar como primeiro boot.
+
+### lmkd da sessão
+
+O teste compara o [lmkd em Rust](../../tasks/122-lmkd-rust.md) com a transcrição do original em [lmkd.expected](lmkd.expected). Depois confere o isolamento e a política de pressão, que só existem no Aether. Não precisa do emulador nem esgota a memória do Mac.
+
+```sh
+python3 tests/differential/lmkd.py --logs "$AETHER_LOGS"
+```
+
+Para recapturar a referência, inicie o AVD, rode `adb root` e acrescente `--capture`. O teste inicia uma cópia do `lmkd` original com socket próprio, sem tocar nos processos do sistema. A pressão vem de um grupo de 16 MB. O programa dos dois lados é o [lmkd-probe](../fixtures/lmkd-probe/probe.c). A captura reduz por um instante a propriedade `psi_complete_stall_ms` do AVD e devolve o valor anterior, vazio se não existia.
+
+Com o ActivityManager original, acrescente `--lmkd-death` ao comando de `--package-storage`. O teste mata o `lmkd` depois da conexão e inicia outro. O ActivityManager deve perceber a queda e reconectar.
 
 ### Inicialização de PowerStats
 

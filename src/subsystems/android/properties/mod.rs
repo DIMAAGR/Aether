@@ -15,8 +15,10 @@ use std::{
 mod area_add;
 mod info;
 mod persistent;
+mod reader;
 mod readiness;
 mod service;
+pub(crate) use reader::PropertyReader;
 pub(crate) use readiness::{Readiness, serve_readiness};
 pub(crate) use service::{PropertyClient, SessionAreas, serve_participant};
 

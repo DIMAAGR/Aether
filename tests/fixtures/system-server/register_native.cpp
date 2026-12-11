@@ -61,6 +61,7 @@ bool register_package_abi(JNIEnv*);
 #ifdef AETHER_PACKAGE_SETTINGS
 namespace android {
 int register_android_os_SELinux(JNIEnv*);
+int register_android_net_LocalSocketImpl(JNIEnv*);
 }
 #endif
 #endif
@@ -157,6 +158,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     if (!register_package_abi(env)) return JNI_ERR;
 #ifdef AETHER_PACKAGE_SETTINGS
     if (android::register_android_os_SELinux(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_net_LocalSocketImpl(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
 #endif
 #endif
 #endif

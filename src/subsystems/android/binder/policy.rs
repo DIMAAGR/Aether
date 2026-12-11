@@ -15,6 +15,7 @@ pub enum FixturePrincipal {
     SystemServer,
     Apexd,
     Installd,
+    Lmkd,
 }
 
 impl FixturePrincipal {
@@ -25,6 +26,7 @@ impl FixturePrincipal {
             Self::SystemServer => "u:r:system_server:s0",
             Self::Apexd => "u:r:apexd:s0",
             Self::Installd => "u:r:installd:s0",
+            Self::Lmkd => "u:r:lmkd:s0",
         }
     }
 
@@ -33,7 +35,25 @@ impl FixturePrincipal {
             Self::Shell => 2000,
             Self::ServiceManager | Self::SystemServer => 1000,
             Self::Apexd | Self::Installd => 0,
+            Self::Lmkd => 1069,
         }
+    }
+
+    /// The Android domain, as the session names the process.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Shell => "shell",
+            Self::ServiceManager => "servicemanager",
+            Self::SystemServer => "system_server",
+            Self::Apexd => "apexd",
+            Self::Installd => "installd",
+            Self::Lmkd => "lmkd",
+        }
+    }
+
+    /// Services of the host do not run Android code and are not its processes.
+    pub(super) fn is_host_service(self) -> bool {
+        matches!(self, Self::Installd | Self::Lmkd)
     }
 }
 
@@ -138,6 +158,24 @@ impl Policy {
             recipient.context(),
             opener.context()
         ))
+    }
+
+    /// Whether the caller may connect to the lmkd socket.
+    pub(super) fn reach_lmkd(&mut self, caller: FixturePrincipal) -> std::io::Result<bool> {
+        let caller = caller.context();
+        Ok(self.query(&format!(
+            "{caller} u:object_r:lmkd_socket:s0 sock_file write"
+        ))? && self.query(&format!(
+            "{caller} u:r:lmkd:s0 unix_stream_socket connectto"
+        ))?)
+    }
+
+    /// Whether lmkd may set the priority of a process and end it.
+    pub(super) fn end_process(&mut self, target: FixturePrincipal) -> std::io::Result<bool> {
+        let lmkd = FixturePrincipal::Lmkd.context();
+        let target = target.context();
+        Ok(self.query(&format!("{lmkd} {target} file write"))?
+            && self.query(&format!("{lmkd} {target} process sigkill"))?)
     }
 
     pub(super) fn set_manager_readiness(

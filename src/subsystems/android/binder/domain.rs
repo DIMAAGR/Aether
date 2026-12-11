@@ -2,13 +2,23 @@
 
 use super::{
     context_transport::RemoteContext,
+    members::{Member, Members},
     parcel::{Caller, Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
 };
-use crate::subsystems::android::properties::Readiness;
+use crate::{
+    platforms::{process_identity::ProcessIdentity, unix_rights},
+    subsystems::android::properties::Readiness,
+};
 use std::{
-    os::unix::net::UnixStream,
+    fs::File,
+    io::Write,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     sync::{Arc, Mutex, Weak},
+    time::Duration,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +64,9 @@ pub(super) struct Authority {
     policy: Mutex<Policy>,
     context: Mutex<Context>,
     readiness: Option<Mutex<Readiness>>,
+    pub(super) members: Members,
+    // Where the lmkd of the session receives its clients.
+    lmkd: Mutex<Option<UnixStream>>,
 }
 
 impl Authority {
@@ -66,8 +79,18 @@ impl Authority {
                 endpoint: Weak::new(),
             }),
             readiness: readiness.map(Mutex::new),
+            members: Members::default(),
+            lmkd: Mutex::new(None),
         })
     }
+}
+
+/// A process of the session, as the authority hands it to lmkd.
+pub(crate) struct AdmittedProcess {
+    pub(crate) identity: ProcessIdentity,
+    pub(crate) name: String,
+    /// Reads as closed once the process leaves the session.
+    pub(crate) ended: File,
 }
 
 /// Dados do processo admitido. O papel vem do compositor, nunca do convidado.
@@ -183,6 +206,30 @@ impl Domain {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
         remote.suspend_blocker(acquire, name)
+    }
+
+    /// Connect to the lmkd of the session, as `/dev/socket/lmkd` does.
+    pub(crate) fn connect_lmkd(&self) -> std::io::Result<UnixStream> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.connect_lmkd()
+    }
+
+    /// Become the lmkd of the session and receive its clients.
+    pub(crate) fn serve_lmkd(&self) -> std::io::Result<UnixStream> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.serve_lmkd()
+    }
+
+    /// Ask for a process of the session by the PID a client gave to lmkd.
+    pub(crate) fn admit_process(&self, pid: i32) -> std::io::Result<AdmittedProcess> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.admit_process(pid)
     }
 
     pub(crate) fn submit_parcel(
@@ -414,6 +461,68 @@ impl Authority {
         } else {
             Err(std::io::ErrorKind::PermissionDenied.into())
         }
+    }
+
+    /// The returned stream receives each client: its PID, then its connection.
+    pub(super) fn serve_lmkd(&self, principal: FixturePrincipal) -> std::io::Result<OwnedFd> {
+        use std::io::ErrorKind;
+        if !matches!(principal, FixturePrincipal::Lmkd) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let mut lmkd = self.lmkd.lock().map_err(|_| ErrorKind::Other)?;
+        if lmkd.is_some() {
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        let (owner, service) = UnixStream::pair()?;
+        owner.set_write_timeout(Some(Duration::from_secs(1)))?;
+        *lmkd = Some(owner);
+        Ok(service.into())
+    }
+
+    pub(super) fn retire_lmkd(&self) {
+        self.lmkd.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
+    pub(super) fn connect_lmkd(&self, client: &Endpoint) -> std::io::Result<OwnedFd> {
+        use std::io::ErrorKind;
+        if !self
+            .policy
+            .lock()
+            .map_err(|_| ErrorKind::Other)?
+            .reach_lmkd(client.principal)?
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let mut lmkd = self.lmkd.lock().map_err(|_| ErrorKind::Other)?;
+        let service = lmkd.as_mut().ok_or(ErrorKind::NotConnected)?;
+        let (served, connection) = UnixStream::pair()?;
+        let served = File::from(OwnedFd::from(served));
+        let sent = service
+            .write_all(&client.pid.to_le_bytes())
+            .and_then(|()| unix_rights::send_marked_file(service.as_fd(), &served));
+        if sent.is_err() {
+            // A partial message would be read as part of the next client.
+            lmkd.take();
+            return Err(ErrorKind::NotConnected.into());
+        }
+        Ok(connection.into())
+    }
+
+    pub(super) fn admit_process(
+        &self,
+        principal: FixturePrincipal,
+        pid: i32,
+    ) -> std::io::Result<Member> {
+        use std::io::ErrorKind;
+        if !matches!(principal, FixturePrincipal::Lmkd) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let member = self.members.find(pid).ok_or(ErrorKind::NotConnected)?;
+        let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
+        if member.principal.is_host_service() || !policy.end_process(member.principal)? {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        Ok(member)
     }
 
     pub(super) fn set_session_property(

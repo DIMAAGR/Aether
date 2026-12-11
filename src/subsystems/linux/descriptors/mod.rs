@@ -1,6 +1,6 @@
 //! Descritores convidados do perfil de arquivos regulares somente leitura.
 use super::sockets::Endpoint;
-use crate::platforms::unix_stream::Listener;
+use crate::platforms::{packet_stream::PacketStream, unix_stream::Listener};
 use crate::subsystems::android::binder;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
 mod directory;
@@ -44,7 +44,8 @@ enum Content {
     Epoll(Arc<super::epoll::Epoll>),
     Timer(Arc<super::timerfd::Timer>),
     Observer(Arc<super::inotify::Observer>),
-    UnconnectedUnix(Arc<()>),
+    /// Its socket type. The allocation also tells one socket from another.
+    UnconnectedUnix(Arc<u64>),
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
     SelinuxContext(Vec<u8>),
@@ -54,6 +55,7 @@ enum Content {
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
     UnixStream(Arc<Endpoint>),
+    UnixPackets(Arc<PacketStream>),
     UnixListener(Arc<Listener>),
     Pipe(Arc<OwnedFd>),
 }
@@ -63,6 +65,7 @@ pub(super) enum PollDescriptor {
     Timer(Arc<super::timerfd::Timer>),
     Observer(Arc<super::inotify::Observer>),
     UnixStream(Arc<Endpoint>),
+    UnixPackets(Arc<PacketStream>),
     UnixListener(Arc<Listener>),
     Pipe(Arc<OwnedFd>),
 }
@@ -74,6 +77,7 @@ impl AsFd for PollDescriptor {
             Self::Observer(observer) => observer.as_fd(),
             Self::Timer(timer) => timer.as_fd(),
             Self::UnixStream(stream) => stream.as_fd(),
+            Self::UnixPackets(stream) => stream.as_fd(),
             Self::UnixListener(listener) => listener.as_fd(),
             Self::Pipe(pipe) => pipe.as_fd(),
         }
@@ -218,16 +222,16 @@ impl Descriptors {
         }
     }
 
-    pub(super) fn publish_unconnected_unix(&mut self, cloexec: bool) -> Option<i32> {
+    pub(super) fn publish_unconnected_unix(&mut self, kind: u64, flags: u32) -> Option<i32> {
         let fd = self.next_fd()?;
         self.opened.insert(
             fd,
             Descriptor {
-                content: Content::UnconnectedUnix(Arc::new(())),
+                content: Content::UnconnectedUnix(Arc::new(kind)),
                 name: format!("socket:[{fd}]").into_bytes(),
                 offset: 0,
-                cloexec,
-                status_flags: 2,
+                cloexec: flags & O_CLOEXEC != 0,
+                status_flags: (flags & 0o4000) | 2,
             },
         );
         Some(fd)
@@ -257,7 +261,7 @@ impl Descriptors {
         self.property_client.clone()
     }
 
-    pub(super) fn unix_connect_token(&self, number: i32) -> Result<Arc<()>, i64> {
+    pub(super) fn unix_connect_token(&self, number: i32) -> Result<Arc<u64>, i64> {
         match self
             .opened
             .get(&number)
@@ -269,10 +273,39 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn connect_packets(
+        &mut self,
+        number: i32,
+        token: &Arc<u64>,
+        connection: PacketStream,
+    ) -> i64 {
+        match self.unix_connect_token(number) {
+            Ok(current) if Arc::ptr_eq(token, &current) => {}
+            Ok(_) => return -9, // The descriptor was closed and reused during connect.
+            Err(error) => return error,
+        }
+        self.opened
+            .get_mut(&number)
+            .expect("checked descriptor")
+            .content = Content::UnixPackets(Arc::new(connection));
+        0
+    }
+
+    /// A packet socket, and whether its calls wait.
+    pub(super) fn unix_packets(&self, number: i32) -> Option<(Arc<PacketStream>, bool)> {
+        let entry = self.opened.get(&number)?;
+        match &entry.content {
+            Content::UnixPackets(stream) => {
+                Some((Arc::clone(stream), entry.status_flags & 0o4000 == 0))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn connect_property_endpoint(
         &mut self,
         number: i32,
-        token: &Arc<()>,
+        token: &Arc<u64>,
         connection: Option<Endpoint>,
     ) -> i64 {
         let current = match self.unix_connect_token(number) {
@@ -786,6 +819,9 @@ impl Descriptors {
                 Ok(Some(PollDescriptor::EventCounter(Arc::clone(counter))))
             }
             Content::UnixStream(stream) => Ok(Some(PollDescriptor::UnixStream(Arc::clone(stream)))),
+            Content::UnixPackets(stream) => {
+                Ok(Some(PollDescriptor::UnixPackets(Arc::clone(stream))))
+            }
             Content::UnixListener(listener) => {
                 Ok(Some(PollDescriptor::UnixListener(Arc::clone(listener))))
             }
@@ -813,6 +849,7 @@ impl Descriptors {
             | Content::Entropy
             | Content::Proc(..)
             | Content::UnixStream(..)
+            | Content::UnixPackets(..)
             | Content::UnixListener(..)
             | Content::Pipe(..) => None,
         }
@@ -852,6 +889,7 @@ impl Descriptors {
             | Content::Entropy
             | Content::File(..)
             | Content::UnixStream(..)
+            | Content::UnixPackets(..)
             | Content::UnixListener(..)
             | Content::Pipe(..) => None,
         }
@@ -912,6 +950,14 @@ impl Descriptors {
             && flags & !(3 | u64::from(super::inotify::NONBLOCK)) == 0
         {
             entry.status_flags = flags as u32 & super::inotify::NONBLOCK;
+            return Ok(0);
+        }
+        if matches!(
+            entry.content,
+            Content::UnixPackets(..) | Content::UnconnectedUnix(..)
+        ) && flags & !(3 | 0o4000) == 0
+        {
+            entry.status_flags = (flags as u32 & 0o4000) | 2;
             return Ok(0);
         }
         if matches!(entry.content, Content::UnixStream(..)) && flags & !3 == 0o4000 {
@@ -979,7 +1025,10 @@ impl Descriptors {
             | Content::Entropy => {
                 return Ok(Err(-25));
             } // ENOTTY
-            Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
+            Content::UnixStream(..)
+            | Content::UnixPackets(..)
+            | Content::UnixListener(..)
+            | Content::Pipe(..) => {
                 return Err(super::Pending("FIONREAD de socket ou pipe fora do perfil"));
             }
             Content::File(file) => {
@@ -1046,7 +1095,10 @@ impl Descriptors {
                 return Err(super::Pending("lseek em Binder fora do perfil"));
             }
             Content::Entropy => return Err(super::Pending("lseek em dispositivo de entropia")),
-            Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
+            Content::UnixStream(..)
+            | Content::UnixPackets(..)
+            | Content::UnixListener(..)
+            | Content::Pipe(..) => {
                 return Ok(-29);
             } // ESPIPE
             Content::File(file) => {
@@ -1159,12 +1211,18 @@ impl Descriptors {
                 }
                 return Ok(bytes.len() as i64);
             }
-            Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..)
+            Content::UnixStream(..)
+            | Content::UnixPackets(..)
+            | Content::UnixListener(..)
+            | Content::Pipe(..)
                 if offset.is_some() =>
             {
                 return Ok(-29);
             }
-            Content::UnixStream(..) | Content::UnixListener(..) | Content::Pipe(..) => {
+            Content::UnixStream(..)
+            | Content::UnixPackets(..)
+            | Content::UnixListener(..)
+            | Content::Pipe(..) => {
                 return Err(super::Pending("read de socket ou pipe fora do perfil"));
             }
             Content::File(file) if file.sealed.is_some() => {

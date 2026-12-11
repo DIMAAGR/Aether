@@ -1,7 +1,7 @@
 # AET-030 — Compor uma sessão Android mínima
 
 **Estado** — Em andamento.
-**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md).
+**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md).
 
 ## Entrega
 
@@ -502,7 +502,7 @@ O perfil anterior, com dois pacotes e sem instalador, continua passando. [Reprod
 
 ### Configurações do PackageManager
 
-Em 10 dez. 2026, o PackageManager original gravou as próprias configurações em `/data/system` e terminou de iniciar. `StartPackageManagerService` publica `package` e conclui. Nenhum outro processo consultou o serviço ainda. Depois vêm o UserManager e o `SetSystemProcess`, em que o ActivityManager registra os seus serviços. O boot para quando o ActivityManager abre o socket do `lmkd`, que a sessão não tem.
+Em 10 dez. 2026, o PackageManager original gravou as próprias configurações em `/data/system` e terminou de iniciar. `StartPackageManagerService` publica `package` e conclui. Nenhum outro processo consultou o serviço ainda. Depois vêm o UserManager e o `SetSystemProcess`, em que o ActivityManager registra os seus serviços. O boot parava quando o ActivityManager abre o socket do `lmkd`. A [AET-122](#lmkd) resolveu esse limite.
 
 Uma segunda sessão sobre o mesmo armazenamento reconheceu as configurações da primeira. Ela não se tratou como primeiro boot, só conferiu de novo os certificados dos APEX e do `framework-res`, e manteve todos os UIDs.
 
@@ -517,9 +517,16 @@ Uma segunda sessão sobre o mesmo armazenamento reconheceu as configurações da
 Limites em aberto:
 - O estado das permissões de runtime não é preservado entre sessões. O módulo tenta selar o arquivo, e o Aether recusa porque o diretório não está no armazém de integridade.
 - Faltam funções nativas em threads secundárias, como a do `batterystats`. Elas falham sem parar o boot.
-- Sem `lmkd`, cada chamada do ActivityManager a ele esperaria até três segundos.
 
 [Reprodução](../tests/differential/README.md#configurações-do-packagemanager) · [Evidências](evidencias/030-binder-system-server.tsv)
+
+### lmkd
+
+Com o [`lmkd` em Rust](122-lmkd-rust.md#resultado), o ActivityManager conecta, registra o processo do sistema e conclui o `SetSystemProcess`. O JNI passou a incluir o `android_net_LocalSocketImpl.cpp` r1.
+
+O boot agora para no `DisplayManagerService.setupSchedulerPolicies`. Ele pede `Process.setThreadGroupAndCpuset` com o grupo 5 (`THREAD_GROUP_TOP_APP`), e o código original devolve erro. O ActivityManager recebe o mesmo erro ao pedir o grupo 2, mas o ignora. Depois da falha, o Watchdog tenta criar `/data/misc/critical-events`, que a sessão não concede.
+
+[Reprodução](../tests/differential/README.md#lmkd-da-sessão) · [Evidências](evidencias/122-lmkd-rust.tsv)
 
 ### Divergência conhecida do R8
 

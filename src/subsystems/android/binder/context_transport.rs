@@ -2,14 +2,14 @@
 
 use super::{
     ContextError, ContextNode, FixturePrincipal,
-    domain::{Authority, Lease},
+    domain::{AdmittedProcess, Authority, Lease},
     parcel::{
         self, ACCEPT_FDS, Caller, Delivery, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel,
         ReceivedParcel,
     },
 };
 use crate::{
-    platforms::unix_rights,
+    platforms::{process_identity::ProcessIdentity, unix_rights},
     subsystems::android::properties::{Readiness, serve_participant, serve_readiness},
 };
 use std::{
@@ -47,6 +47,9 @@ const VERIFY_DISPLAY: u8 = 20;
 const REVOKE_DISPLAY: u8 = 21;
 const WATCH_DISPLAY: u8 = 22;
 const REQUIRE_VERITY_POLICY: u8 = 23;
+const CONNECT_LMKD: u8 = 24;
+const SERVE_LMKD: u8 = 25;
+const ADMIT_PROCESS: u8 = 26;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -128,6 +131,48 @@ impl RemoteContext {
             0 => unix_rights::receive_marked_descriptor(channel.as_fd()),
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             _ => Err(io::ErrorKind::InvalidData.into()),
+        })
+    }
+
+    pub(super) fn connect_lmkd(&self) -> io::Result<UnixStream> {
+        self.receive_stream(CONNECT_LMKD)
+    }
+
+    pub(super) fn serve_lmkd(&self) -> io::Result<UnixStream> {
+        self.receive_stream(SERVE_LMKD)
+    }
+
+    fn receive_stream(&self, request: u8) -> io::Result<UnixStream> {
+        self.exchange(&[request], |channel, code| match code {
+            0 => unix_rights::receive_marked_descriptor(channel.as_fd())
+                .map(|file| UnixStream::from(OwnedFd::from(file))),
+            2 => Err(io::ErrorKind::PermissionDenied.into()),
+            6 => Err(io::ErrorKind::NotConnected.into()),
+            7 => Err(io::ErrorKind::WouldBlock.into()),
+            _ => Err(io::ErrorKind::Other.into()),
+        })
+    }
+
+    pub(super) fn admit_process(&self, pid: i32) -> io::Result<AdmittedProcess> {
+        let mut frame = [ADMIT_PROCESS; 5];
+        frame[1..].copy_from_slice(&pid.to_le_bytes());
+        self.exchange(&frame, |channel, code| match code {
+            0 => {
+                let mut identity = [0; ProcessIdentity::SIZE];
+                let mut len = [0];
+                channel.read_exact(&mut identity)?;
+                channel.read_exact(&mut len)?;
+                let mut name = vec![0; usize::from(len[0])];
+                channel.read_exact(&mut name)?;
+                Ok(AdmittedProcess {
+                    identity: ProcessIdentity::from_bytes(identity),
+                    name: String::from_utf8(name).map_err(|_| io::ErrorKind::InvalidData)?,
+                    ended: unix_rights::receive_marked_descriptor(channel.as_fd())?,
+                })
+            }
+            2 => Err(io::ErrorKind::PermissionDenied.into()),
+            6 => Err(io::ErrorKind::NotConnected.into()),
+            _ => Err(io::ErrorKind::Other.into()),
         })
     }
 
@@ -504,6 +549,12 @@ fn serve(
         return Err(io::ErrorKind::InvalidData.into());
     }
     let endpoint = Endpoint::new(pid, identity, notification);
+    // The kernel credits the channel to the process that wrote the handshake.
+    // A PID it does not confirm stays out of reach of lmkd.
+    let _membership = match ProcessIdentity::of_peer(channel.as_fd()) {
+        Ok(process) if process.pid() == pid => Some(authority.members.join(process, identity)?),
+        _ => None,
+    };
     let Some(property) = property else {
         return serve_endpoint(authority, &endpoint, channel, display);
     };
@@ -532,6 +583,7 @@ fn serve_endpoint(
     let mut received_slots = BTreeMap::<u32, Vec<parcel::BufferReference>>::new();
     let mut asynchronous_caller = None;
     let mut lease: Option<Lease> = None;
+    let mut lmkd = false;
     let mut opcode = [0];
     let result = (|| -> io::Result<()> {
         // Only disconnects on replies to this worker end its session normally.
@@ -605,6 +657,45 @@ fn serve_endpoint(
                         continue;
                     }
                     2
+                }
+                CONNECT_LMKD | SERVE_LMKD => {
+                    let granted = if opcode[0] == CONNECT_LMKD {
+                        authority.connect_lmkd(endpoint)
+                    } else {
+                        authority.serve_lmkd(identity)
+                    };
+                    match granted {
+                        Ok(stream) => {
+                            lmkd |= opcode[0] == SERVE_LMKD;
+                            if !reply(channel.write_all(&[0]).and_then(|()| {
+                                unix_rights::send_marked_file(channel.as_fd(), &stream.into())
+                            }))? {
+                                break;
+                            }
+                            continue;
+                        }
+                        Err(error) => policy_error(error),
+                    }
+                }
+                ADMIT_PROCESS => {
+                    let mut pid = [0; 4];
+                    channel.read_exact(&mut pid)?;
+                    match authority.admit_process(identity, i32::from_le_bytes(pid)) {
+                        Ok(member) => {
+                            let name = member.principal.name();
+                            let mut frame = vec![0];
+                            frame.extend_from_slice(&member.identity.to_bytes());
+                            frame.push(name.len() as u8);
+                            frame.extend_from_slice(name.as_bytes());
+                            if !reply(channel.write_all(&frame).and_then(|()| {
+                                unix_rights::send_marked_file(channel.as_fd(), &member.ended)
+                            }))? {
+                                break;
+                            }
+                            continue;
+                        }
+                        Err(error) => policy_error(error),
+                    }
                 }
                 VERIFY_DISPLAY | REVOKE_DISPLAY => {
                     let mut id = [0; 16];
@@ -937,6 +1028,9 @@ fn serve_endpoint(
         eprintln!("binder context authority: owner disconnected");
     }
     authority.revoke(lease.take());
+    if lmkd {
+        authority.retire_lmkd();
+    }
     received_slots.clear();
     notify_dead(endpoint, true, stacks.into_values().flatten());
     endpoint.revoke_exports();

@@ -743,6 +743,15 @@ mod module_state_tests {
 
     #[test]
     fn package_settings_survive_an_interrupted_rewrite() {
+        // The fork of another test would keep the store locked for a moment.
+        crate::shared::testing::isolated(
+            module_path!(),
+            "package_settings_survive_an_interrupted_rewrite",
+            rewrite_package_settings,
+        );
+    }
+
+    fn rewrite_package_settings() {
         use crate::subsystems::linux::verity::IntegrityEnvironment;
         let root = scratch();
         for name in ["anchor", "objects", "first", "second", "third"] {

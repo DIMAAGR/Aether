@@ -207,6 +207,7 @@ unsafe fn probe_impl(
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
             | "0a26a72f1106b11c5fa0e78b34b7b57a7c481f162f4dfc9bd22eebfc78b22a4d" // Package bootstrap readiness observer
             | "c9357880de91ce3da570aac829e4e91962e73d8a6d2818ce058f0b081a01c9b5" // Binder UAPI bootstrap
+            | "bc04f701e7ab89a246851da09d13ac70724a3887daf40bdfdc5d75b434147bf2" // lmkd Probe
             | "45bd0b3ae3932cf6c8427cb07cb4afc33606278c39bfb3c9497d47e56a0a3fe1" // Binder provider
             | "9151e94fa0c5f4f38b9e72b867909102c8d94778de966e8738f360ad1f619d0d" // APEX inventory provider
             | "9e2362c7abc935d8a8c4690e8ad7d1a6eebcd6c8557441b7cdbabcac07e89348" // Original power publication observer
