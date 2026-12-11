@@ -734,6 +734,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "c48f2e9217beba4f839fcc86ab911911fef16ce58e67bb134d50ef2c9259b8d8",
                 0x8000..0xc000,
             )),
+            Ok("package-vibrator") => Some((
+                "libandroid_servers-package-vibrator.so",
+                "4516c5c121f3b081a0b623709a635f72b26182a0adce5b135341e6d5708bd8b1",
+                0x6c000..0x74000,
+            )),
             Ok("package-hint") => Some((
                 "libandroid_servers-package-hint.so",
                 "88752c4e7feb857cefc9191fdeb96acd4f23a405b45c6e124e64a04745fd221d",
@@ -825,9 +830,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
-    let server_hint = system_server_jni
+    let server_vibrator = system_server_jni
         .as_ref()
-        .is_some_and(|(name, _, _)| *name == "libandroid_servers-package-hint.so");
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-package-vibrator.so");
+    let server_hint = server_vibrator
+        || system_server_jni
+            .as_ref()
+            .is_some_and(|(name, _, _)| *name == "libandroid_servers-package-hint.so");
     let server_package_settings = server_hint
         || system_server_jni
             .as_ref()
@@ -1605,6 +1614,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         (
                             server_hint,
                             include_str!("activity-hint-manager-native.lock"),
+                        ),
+                        (
+                            server_vibrator,
+                            include_str!("activity-vibrator-native.lock"),
                         ),
                         (
                             server_memtrack,

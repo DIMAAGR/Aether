@@ -75,6 +75,10 @@ int register_android_server_am_CachedAppOptimizer(JNIEnv*);
 int register_android_server_LightsService(JNIEnv*);
 #ifdef AETHER_HINT_MANAGER
 int register_android_server_HintManagerService(JNIEnv*);
+#ifdef AETHER_VIBRATOR_MANAGER
+int register_android_server_vibrator_VibratorManagerService(JavaVM*, JNIEnv*);
+int register_android_server_vibrator_VibratorController(JavaVM*, JNIEnv*);
+#endif
 #endif
 int register_android_os_HwBinder(JNIEnv*);
 int register_android_os_HwBlob(JNIEnv*);
@@ -192,6 +196,10 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     if (android::register_android_server_LightsService(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
 #ifdef AETHER_HINT_MANAGER
     if (android::register_android_server_HintManagerService(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+#ifdef AETHER_VIBRATOR_MANAGER
+    if (android::register_android_server_vibrator_VibratorManagerService(vm, env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_server_vibrator_VibratorController(vm, env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+#endif
 #endif
     if (android::register_android_os_HwBinder(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_os_HwBlob(env) != 0 || env->ExceptionCheck()) return JNI_ERR;

@@ -1,0 +1,7 @@
+a7c8bf9914341a95293502582707394ea1011f57062caab1292956ebdb32b2f7 /system/lib64/libvibrator.so c000 10000
+3c0f13ef37a02b72596199aaedadf80f31a809afeb0a1c93df038c99f58e98dd /system/lib64/libvibratorservice.so 24000 28000
+d473b0a77ccd04151b0546987f55fe9e47b79f565eeab0f5fcd53f6101167c1a /system/lib64/android.hardware.vibrator-V2-cpp.so 18000 1c000
+80e04e5cf00934db5198e668af5039df7f2b23b681adc514bb3ec6b751043c18 /system/lib64/android.hardware.vibrator@1.0.so 18000 1c000
+55aac828d7c412ad10e11534307937200bd432e78d98fbb5c3d5b33bf7fc3fe8 /system/lib64/android.hardware.vibrator@1.1.so 18000 1c000
+ca7f49652a3b291e3b94c9e91593aa3149e42c0f9b5973e059a465f4a6fc5b9e /system/lib64/android.hardware.vibrator@1.2.so 18000 1c000
+de4e8d584e4b037311e4e9803ce45957a3be8a97b6b0a58e9fc25943ec272197 /system/lib64/android.hardware.vibrator@1.3.so 18000 1c000

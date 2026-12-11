@@ -504,6 +504,16 @@ sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" packa
 
 Acrescente `--hint-manager-service` à prova de boot com `--device-config-service`. O oráculo exige que o código original observe a ausência do HAL no perfil headless, conclua HintManager e RoleManager e chegue à ausência do JNI de VibratorManager. Compare com o controle sem essa opção, que ainda falha no JNI de HintManager. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)
 
+### VibratorManager no perfil headless
+
+Compile a variante `package-vibrator` a partir dos assets de referência. Use os argumentos do caso HintManager e acrescente `--vibrator-manager-service`. O controle anterior preserva o erro de JNI ausente do VibratorManager. A variante exige o início do serviço e de DynamicSystemService e a falha específica de carregamento de `libalarm_jni.so`.
+
+```sh
+sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" package-vibrator
+```
+
+[Resultados](../../tasks/evidencias/030-binder-system-server.tsv)
+
 ### lmkd da sessão
 
 O teste compara o [lmkd em Rust](../../tasks/122-lmkd-rust.md) com a transcrição do original em [lmkd.expected](lmkd.expected). Depois confere o isolamento e a política de pressão, que só existem no Aether. Não precisa do emulador nem esgota a memória do Mac.

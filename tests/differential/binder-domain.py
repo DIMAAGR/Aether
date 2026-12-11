@@ -1079,7 +1079,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False):
+                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1419,6 +1419,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if native_system_server:
                 # Labelling packages.list takes the SELinux JNI on top of the profile.
                 env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
+                    "package-vibrator" if vibrator_manager_service else
                     "package-hint" if hint_manager_service else
                     "package-settings" if package_storage else native_system_server)
             if process_cpuset:
@@ -1466,7 +1467,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
             if package_storage:
                 # What the boot needs and the session does not have yet.
-                if hint_manager_service:
+                if vibrator_manager_service:
+                    failure_marker = 'dlopen failed: library "libalarm_jni.so" not found'
+                elif hint_manager_service:
                     failure_marker = ("No implementation found for long com.android.server.vibrator."
                                       "VibratorManagerService.nativeInit(")
                 elif device_config_service:
@@ -1640,6 +1643,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                     or "StartVibratorManagerService took to complete" not in transcript):
                                 raise RuntimeError("HintManager did not complete the headless boot path")
                             print("The original HintManager started without a declared Power HAL")
+                        if vibrator_manager_service:
+                            if ("StartVibratorManagerService took to complete" not in transcript
+                                    or "StartDynamicSystemService took to complete" not in transcript
+                                    or "AlarmManagerService$Injector.init" not in transcript):
+                                raise RuntimeError("VibratorManager did not advance to AlarmManager")
+                            print("The original VibratorManager started and boot reached AlarmManager")
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
@@ -1803,6 +1812,7 @@ def main():
     parser.add_argument("--system-providers", action="store_true")
     parser.add_argument("--device-config-service", action="store_true")
     parser.add_argument("--hint-manager-service", action="store_true")
+    parser.add_argument("--vibrator-manager-service", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
     parser.add_argument("--exercise-rule-updates", action="store_true")
     parser.add_argument("--property-service", action="store_true")
@@ -1851,6 +1861,8 @@ def main():
         parser.error("--installd-death requires --aosp-profile")
     if args.system_providers and not args.package_storage:
         parser.error("--system-providers requires --package-storage")
+    if args.vibrator_manager_service and not args.hint_manager_service:
+        parser.error("--vibrator-manager-service requires --hint-manager-service")
     if args.hint_manager_service and not args.device_config_service:
         parser.error("--hint-manager-service requires --device-config-service")
     if args.device_config_service and not args.system_providers:
@@ -1999,7 +2011,8 @@ def main():
                            role_apex=args.role_apex, aosp_profile=args.aosp_profile, installd_death=args.installd_death,
                            package_storage=args.package_storage, lmkd_death=args.lmkd_death,
                            system_providers=args.system_providers, device_config_service=args.device_config_service,
-                           hint_manager_service=args.hint_manager_service)
+                           hint_manager_service=args.hint_manager_service,
+                           vibrator_manager_service=args.vibrator_manager_service)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

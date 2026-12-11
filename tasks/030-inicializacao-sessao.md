@@ -570,6 +570,14 @@ A fixture `package-hint` compila o JNI original do Android 15 r1 com os contrato
 
 O controle anterior falha ao resolver `HintManagerService$NativeWrapper.nativeInit()`. Com a variante nova, o JNI chama o `PowerHalController` original. A sessão não declara o Power HAL AIDL. A busca HIDL original também observa a ausência de um fornecedor. O processo conclui `StartHintManager` e `StartRoleManagerService` e alcança a ausência de `VibratorManagerService.nativeInit()`. A prova confere essas marcas e revoga os serviços após encerrar o worker. O AVD declarou IPower e reportou sessões ADPF. O recorte hospedado exercita a inicialização sem esse HAL e ainda precisa de prova para consultas ADPF por clientes e para qualquer ajuste de desempenho. [Reprodução](../tests/differential/README.md#hintmanager-no-perfil-headless) · [Evidências](evidencias/030-binder-system-server.tsv)
 
+### VibratorManager e chegada ao AlarmManager
+
+A variante `package-vibrator` compila os JNI originais de VibratorManager e VibratorController. O AIDL C++ v2 vem da API congelada do r1. Os headers HIDL 1.0 a 1.3 correspondem às APIs do VNDK. O build liga `libvibratorservice.so`, `libvibrator.so` e a interface C++ da imagem de referência. A inspeção valida o alinhamento de 16 KiB, a faixa executável e RELRO das dependências admitidas.
+
+No AVD, o Service Manager encontra `vibrator_manager`, `IVibratorManager/default` e `IVibrator/default`. Na sessão headless do Aether, o SystemServer conclui VibratorManager e DynamicSystemService com o controlador Android original e sem os provedores de vibração. A publicação do serviço passa pela política SELinux. A prova verifica a inicialização, a próxima falha e a retirada de serviços durante o encerramento. A execução headless ainda não foi comparada em chamadas de cliente para IDs ou efeitos de vibração.
+
+O ponto seguinte é o carregamento upstream de `libalarm_jni.so` no AlarmManager. O ELF da referência usa `timerfd_create`, `timerfd_settime`, `timerfd_gettime` e epoll. O JNI cria seis timers com relógios monotônico, realtime e boottime, incluindo as variantes que acordam o dispositivo, e acompanha ajustes no relógio civil. O Aether já implementa o timerfd relativo usado pela primeira prova Binder. [Reprodução](../tests/differential/README.md#vibratormanager-no-perfil-headless) · [Evidências](evidencias/030-binder-system-server.tsv)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:

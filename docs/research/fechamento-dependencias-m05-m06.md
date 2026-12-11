@@ -440,3 +440,6 @@ O JNI seguinte é o do HintManager, integrado ao perfil headless. O código r1 u
 
 
 O controle sem Power HAL percorreu o controlador original e iniciou HintManager e RoleManager. O próximo JNI chamado é `VibratorManagerService.nativeInit()`. [Resultado de execução](../../tasks/030-inicializacao-sessao.md#hintmanager-no-perfil-headless)
+
+
+O JNI de VibratorManager agora usa o controlador original em `libvibratorservice`. O vínculo resolve AIDL C++ v2 e HIDL 1.0 a 1.3. No perfil headless a sessão chega ao AlarmManager, que exige `libalarm_jni.so` e os contratos Linux de relógio e espera de eventos. [Prova](../../tasks/030-inicializacao-sessao.md#vibratormanager-e-chegada-ao-alarmmanager)
