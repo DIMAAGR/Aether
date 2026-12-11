@@ -213,6 +213,7 @@ unsafe fn probe_impl(
             | "0a26a72f1106b11c5fa0e78b34b7b57a7c481f162f4dfc9bd22eebfc78b22a4d" // Package bootstrap readiness observer
             | "c9357880de91ce3da570aac829e4e91962e73d8a6d2818ce058f0b081a01c9b5" // Binder UAPI bootstrap
             | "c2be3425687e3fd26bec08e01399c867c73c70017e12290ce207419075e5d0ec" // SurfaceFlinger Binder contract
+            | "73dd9f53533c1e716910d5724280d0770d2f5deb6da4389798a054b130d95ba6" // SurfaceFlinger and logical VSync
             | "bc04f701e7ab89a246851da09d13ac70724a3887daf40bdfdc5d75b434147bf2" // lmkd Probe
             | "45bd0b3ae3932cf6c8427cb07cb4afc33606278c39bfb3c9497d47e56a0a3fe1" // Binder provider
             | "9151e94fa0c5f4f38b9e72b867909102c8d94778de966e8738f360ad1f619d0d" // APEX inventory provider

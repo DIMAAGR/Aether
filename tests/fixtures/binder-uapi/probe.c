@@ -15,6 +15,12 @@
 #include <sys/system_properties.h>
 #include <unistd.h>
 
+#ifdef AETHER_SURFACE_PROBE
+#include <poll.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <time.h>
+#endif
 static int check_open(void) {
     int fd = open("/dev/binder", O_RDWR | O_CLOEXEC);
     if (fd < 0) { perror("binder open"); return -1; }
@@ -856,6 +862,69 @@ static int surface_node(int fd, struct binder_transaction_data *reply, size_t of
     return binder_write(fd, BC_ACQUIRE, handle, sizeof(*handle));
 }
 
+static int64_t clock_ns(clockid_t clock) {
+    struct timespec ts;
+    if (clock_gettime(clock, &ts)) return -1;
+    return INT64_C(1000000000) * ts.tv_sec + ts.tv_nsec;
+}
+
+static int request_vsync(int fd) {
+    unsigned char request = 1;
+    struct iovec vector = {&request, sizeof(request)};
+    struct msghdr message = {.msg_iov = &vector, .msg_iovlen = 1};
+    return sendmsg(fd, &message, MSG_DONTWAIT | MSG_NOSIGNAL) == 1 ? 0 : -1;
+}
+
+static int receive_vsync(int fd, uint64_t pulse[3]) {
+    size_t read = 0;
+    while (read < 24) {
+        struct pollfd entry = {fd, POLLIN, 0};
+        if (poll(&entry, 1, 1000) != 1) return -1;
+        ssize_t count = recv(fd, (char *)pulse + read, 24 - read, MSG_DONTWAIT);
+        if (count <= 0) return -1;
+        read += (size_t)count;
+    }
+    return 0;
+}
+
+static int probe_vsync(int fd[2]) {
+    const int hz = prctl(0x41454452, 0UL, 0UL, 0UL, 0UL);
+    if (hz != 60) return 109;
+    for (int i = 0; i < 2; ++i) {
+        fd[i] = prctl(0x41454456, 0UL, 0UL, 0UL, 0UL);
+        if (fd[i] < 0) return 110;
+    }
+    struct pollfd idle[] = {{fd[0], POLLIN, 0}, {fd[1], POLLIN, 0}};
+    const int64_t cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
+    if (poll(idle, 2, 200) != 0) return 111;
+    printf("surface-vsync: idle quiet thread_cpu_ns=%lld\n",
+        (long long)(clock_ns(CLOCK_THREAD_CPUTIME_ID) - cpu));
+    uint64_t previous[2] = {0};
+    for (int i = 0; i < 5; ++i) {
+        const int64_t requested = clock_ns(CLOCK_MONOTONIC);
+        if (request_vsync(fd[0]) || request_vsync(fd[1])) return 112;
+        uint64_t pulse[2][3];
+        for (int peer = 0; peer < 2; ++peer) {
+            if (receive_vsync(fd[peer], pulse[peer])) return 113;
+            const uint64_t *p = pulse[peer];
+            const uint64_t interval = p[2] - p[0];
+            if (p[0] < (uint64_t)requested || p[0] > (uint64_t)clock_ns(CLOCK_MONOTONIC) ||
+                p[1] <= previous[peer] || (interval != 16666666 && interval != 16666667) ||
+                p[0] != (p[1] * UINT64_C(1000000000) + 59) / 60) return 114;
+            previous[peer] = p[1];
+        }
+        printf("surface-vsync: interval=%llu request_latency_ns=%lld app_vs_compositor_ns=%lld\n",
+            (unsigned long long)(pulse[0][2] - pulse[0][0]),
+            (long long)(clock_ns(CLOCK_MONOTONIC) - requested),
+            (long long)pulse[0][0] - (long long)pulse[1][0]);
+    }
+    int canceled = prctl(0x41454456, 0UL, 0UL, 0UL, 0UL);
+    if (canceled < 0 || request_vsync(canceled) || close(canceled)) return 115;
+    if (poll(idle, 2, 100) != 0) return 116;
+    puts("surface-vsync: one-shot ordering concurrency cancel idle ok");
+    return 0;
+}
+
 static int surface_probe(const char *mode) {
     static const char composer[] = "android.gui.ISurfaceComposer";
     static const char connection_name[] = "android.gui.ISurfaceComposerClient";
@@ -879,6 +948,7 @@ static int surface_probe(const char *mode) {
     memcpy(&status, (const void *)(uintptr_t)reply.data.ptr.buffer, sizeof(status));
     if (strcmp(mode, "surface-denied") == 0) {
         if (status != -1) return 96;
+        if (prctl(0x41454456, 0UL, 0UL, 0UL, 0UL) != -1 || errno != EACCES) return 117;
         puts("surface-probe: shell connection denied");
         return 0;
     }
@@ -891,6 +961,9 @@ static int surface_probe(const char *mode) {
         binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 98;
     puts("surface-probe: connection is android.gui.ISurfaceComposerClient");
     if (strcmp(mode, "surface-connection") == 0) return 0;
+    int vsync[2];
+    const int timing = probe_vsync(vsync);
+    if (timing) return timing;
 
     if (surface_call(fd, service, 65, composer, NULL, 1, &reply)) return 99;
     uint32_t publisher = 0;
@@ -925,6 +998,13 @@ static int surface_probe(const char *mode) {
     memcpy(&status, (const void *)(uintptr_t)reply.data.ptr.buffer, sizeof(status));
     if (status != 0 || binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 108;
     puts("surface-probe: listener removed");
+    for (int i = 0; i < 2; ++i) {
+        struct pollfd entry = {vsync[i], POLLIN, 0};
+        char byte;
+        if (poll(&entry, 1, 1000) != 1 || recv(vsync[i], &byte, 1, MSG_DONTWAIT) != 0 ||
+            close(vsync[i])) return 118;
+    }
+    puts("surface-vsync: both subscriptions revoked");
     return 0;
 }
 #endif

@@ -100,16 +100,27 @@ bool objectField(JNIEnv* env, jclass type, jobject object, const char* name, con
 jobject dynamicInfo(JNIEnv* env, jclass, jlong id) {
     Descriptor d;
     if (id != port || !connected(env, d)) return nullptr;
+#ifdef AETHER_HEADLESS_VSYNC
+    const int hz = prctl(0x41454452, 0UL, 0UL, 0UL, 0UL);
+    if (hz <= 0) {
+        jniThrowRuntimeException(env, "private display refresh rate unavailable");
+        return nullptr;
+    }
+#endif
     auto modeClass = env->FindClass("android/view/SurfaceControl$DisplayMode");
     auto mode = construct(env, modeClass);
     if (!mode || !intField(env, modeClass, mode, "width", d.width) ||
         !intField(env, modeClass, mode, "height", d.height) ||
         !floatField(env, modeClass, mode, "xDpi", d.density_dpi) ||
         !floatField(env, modeClass, mode, "yDpi", d.density_dpi) ||
+#ifdef AETHER_HEADLESS_VSYNC
+        !floatField(env, modeClass, mode, "peakRefreshRate", hz) ||
+        !floatField(env, modeClass, mode, "vsyncRate", hz) ||
+#endif
         !objectField(env, modeClass, mode, "supportedHdrTypes", "[I", env->NewIntArray(0)))
         return nullptr;
-    // Only logical geometry is active. There is no rendering rate, panel
-    // vblank, presentation deadline or protected composition capability.
+    // The logical rate drives the session clock. The mode has no panel or
+    // presentation capability.
     auto modes = env->NewObjectArray(1, modeClass, mode);
     if (!modes) return nullptr;
     auto type = env->FindClass("android/view/SurfaceControl$DynamicDisplayInfo");

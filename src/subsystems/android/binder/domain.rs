@@ -204,6 +204,20 @@ impl Domain {
         remote.watch_display()
     }
 
+    pub(crate) fn connect_display_vsync(&self) -> std::io::Result<std::os::unix::net::UnixStream> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.connect_display_vsync()
+    }
+
+    pub(crate) fn display_refresh_hz(&self) -> std::io::Result<u32> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.display_refresh_hz()
+    }
+
     pub(crate) fn has_suspend_authority(&self) -> bool {
         matches!(&self.owner, ContextOwner::Remote(_))
     }

@@ -274,7 +274,15 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
                 Ok(-22)
             }
         }
-        PRCTL if matches!(args[0], super::display::DESCRIBE | super::display::WATCH) => {
+        PRCTL
+            if matches!(
+                args[0],
+                super::display::DESCRIBE
+                    | super::display::WATCH
+                    | super::display::VSYNC
+                    | super::display::REFRESH_HZ
+            ) =>
+        {
             super::display::control(args)
         }
         PRCTL if args[0] == super::suspend_blocker::SUSPEND_BLOCKER => {

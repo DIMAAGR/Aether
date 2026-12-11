@@ -50,6 +50,8 @@ const REQUIRE_VERITY_POLICY: u8 = 23;
 const CONNECT_LMKD: u8 = 24;
 const SERVE_LMKD: u8 = 25;
 const ADMIT_PROCESS: u8 = 26;
+const CONNECT_DISPLAY_VSYNC: u8 = 27;
+const DISPLAY_REFRESH_HZ: u8 = 28;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -136,6 +138,21 @@ impl RemoteContext {
 
     pub(super) fn connect_lmkd(&self) -> io::Result<UnixStream> {
         self.receive_stream(CONNECT_LMKD)
+    }
+
+    pub(super) fn connect_display_vsync(&self) -> io::Result<UnixStream> {
+        self.receive_stream(CONNECT_DISPLAY_VSYNC)
+    }
+
+    pub(super) fn display_refresh_hz(&self) -> io::Result<u32> {
+        self.exchange(&[DISPLAY_REFRESH_HZ], |channel, status| {
+            if status != 0 {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            let mut hz = [0; 4];
+            channel.read_exact(&mut hz)?;
+            Ok(u32::from_le_bytes(hz))
+        })
     }
 
     pub(super) fn serve_lmkd(&self) -> io::Result<UnixStream> {
@@ -694,6 +711,37 @@ fn serve_endpoint(
                         if !reply(channel.write_all(&[0]).and_then(|()| {
                             unix_rights::send_marked_file(channel.as_fd(), grant.disconnection())
                         }))? {
+                            break;
+                        }
+                        continue;
+                    }
+                    2
+                }
+                CONNECT_DISPLAY_VSYNC => {
+                    let stream = display
+                        .as_ref()
+                        .ok_or(io::ErrorKind::PermissionDenied.into())
+                        .and_then(|grant| grant.connect_vsync());
+                    match stream {
+                        Ok(stream) => {
+                            if !reply(channel.write_all(&[0]).and_then(|()| {
+                                unix_rights::send_marked_file(
+                                    channel.as_fd(),
+                                    &OwnedFd::from(stream).into(),
+                                )
+                            }))? {
+                                break;
+                            }
+                            continue;
+                        }
+                        Err(error) => policy_error(error),
+                    }
+                }
+                DISPLAY_REFRESH_HZ => {
+                    if let Some(hz) = display.as_ref().and_then(|grant| grant.refresh_hz()) {
+                        let mut frame = [0; 5];
+                        frame[1..].copy_from_slice(&hz.to_le_bytes());
+                        if !reply(channel.write_all(&frame))? {
                             break;
                         }
                         continue;

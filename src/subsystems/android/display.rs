@@ -1,14 +1,18 @@
 //! Logical Android display owned by the session compositor. No pixel storage,
 //! host display ID or window handle is part of this capability.
 mod surface_flinger;
+mod vsync;
 pub(crate) use surface_flinger::serve;
 
 use std::{
     fs::File,
     io,
     os::fd::OwnedFd,
-    sync::{Arc, Mutex, Weak},
+    os::unix::net::UnixStream,
+    sync::{Arc, Mutex, Weak, atomic::AtomicUsize},
 };
+
+type DisplayLifetime = Mutex<Option<OwnedFd>>;
 
 /// Immutable native orientation and logical density in Android units.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -16,6 +20,7 @@ pub struct DisplayConfiguration {
     width: u32,
     height: u32,
     density_dpi: u32,
+    refresh_hz: u32,
 }
 
 impl DisplayConfiguration {
@@ -30,6 +35,7 @@ impl DisplayConfiguration {
             width,
             height,
             density_dpi,
+            refresh_hz: 60,
         })
     }
 }
@@ -41,7 +47,8 @@ pub struct PrivateDisplay {
     configuration: DisplayConfiguration,
     disconnection: File,
     // Closing the only writer on grant revocation wakes every duplicate reader.
-    lifetime: Arc<Mutex<Option<OwnedFd>>>,
+    lifetime: Arc<DisplayLifetime>,
+    vsync_connections: Arc<AtomicUsize>,
 }
 
 impl PrivateDisplay {
@@ -55,6 +62,7 @@ impl PrivateDisplay {
             configuration,
             disconnection: reader.into(),
             lifetime: Arc::new(Mutex::new(Some(writer))),
+            vsync_connections: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -82,6 +90,22 @@ impl PrivateDisplay {
         &self.disconnection
     }
 
+    pub(crate) fn connect_vsync(&self) -> io::Result<UnixStream> {
+        if !self.active() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        vsync::connect(
+            self.disconnection.try_clone()?,
+            Arc::downgrade(&self.lifetime),
+            self.configuration.refresh_hz,
+            &self.vsync_connections,
+        )
+    }
+
+    pub(crate) fn refresh_hz(&self) -> Option<u32> {
+        self.active().then_some(self.configuration.refresh_hz)
+    }
+
     pub(crate) fn descriptor(&self) -> [u8; 32] {
         let mut bytes = [0; 32];
         bytes[..16].copy_from_slice(&self.identity);
@@ -103,7 +127,7 @@ impl PrivateDisplay {
 }
 
 /// Host-only authority to withdraw one compositor-created display.
-pub struct DisplayRevocation(Weak<Mutex<Option<OwnedFd>>>);
+pub struct DisplayRevocation(Weak<DisplayLifetime>);
 
 impl DisplayRevocation {
     /// Close the sole writer. Subscribers observe HUP even if Android remains alive.
@@ -118,7 +142,7 @@ impl DisplayRevocation {
 /// keep the grant alive, change its configuration or recreate a revoked display.
 pub(crate) struct DisplayView {
     configuration: DisplayConfiguration,
-    lifetime: Weak<Mutex<Option<OwnedFd>>>,
+    lifetime: Weak<DisplayLifetime>,
 }
 
 impl DisplayView {

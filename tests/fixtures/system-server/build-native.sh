@@ -411,7 +411,13 @@ SOURCES
                         printf '%s  %s\n' 64d3ba4847e7ea6b82bacd6d626e3e920e540c1026bcae6da10858f1efb89ce1 "$aether_upstream/android_os_MessageQueue.h" | shasum -a 256 -c
                         git -C "$aether_core" archive HEAD libsystem/include/system > "$aether_headers/libsystem.tar"
                         tar -xf "$aether_headers/libsystem.tar" -C "$aether_headers"
-                        set -- "$@" -I"$aether_headers/libsystem/include" -DAETHER_DISPLAY_EVENTS tests/fixtures/system-server/display_events.cpp "$queue"
+                        if [ "$aether_requested" = package-clock ]; then
+                            set -- "$@" -DAETHER_HEADLESS_VSYNC -I"$aether_headers/libsystem/include" \
+                                -DAETHER_DISPLAY_EVENTS tests/fixtures/system-server/display_vsync.cpp "$queue"
+                        else
+                            set -- "$@" -I"$aether_headers/libsystem/include" \
+                                -DAETHER_DISPLAY_EVENTS tests/fixtures/system-server/display_events.cpp "$queue"
+                        fi
                     fi
                     sh tests/fixtures/system-server/build-color-space.sh "$aether_work"
                     set -- "$@" -DAETHER_COLOR_SPACE -DNDEBUG -Itarget/differential/aet-030/skia-color -Itarget/differential/aet-030/skia-color/android -Itarget/differential/aet-030/skia-color/include/config \

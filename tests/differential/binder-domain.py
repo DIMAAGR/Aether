@@ -1005,6 +1005,8 @@ def surface_compositor(driver, logs, artifacts):
         observed = (logs / "surface.stdout").read_text()
         assert "surface-probe: revoked display removed" in observed
         assert "surface-probe: listener removed" in observed
+        assert "surface-vsync: one-shot ordering concurrency cancel idle ok" in observed
+        assert "surface-vsync: both subscriptions revoked" in observed
         print(observed.strip())
         print((logs / "denied.stdout").read_text().strip())
         manager.kill()
