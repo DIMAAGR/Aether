@@ -10,6 +10,17 @@ const VERSION_1: u32 = 0x1998_0330;
 const VERSION_2: u32 = 0x2007_1026;
 const VERSION_3: u32 = 0x2008_0522;
 const CAP_BLOCK_SUSPEND: u32 = 36;
+const CAP_CHECKPOINT_RESTORE: u64 = 40;
+pub(super) const PR_CAPBSET_READ: u64 = 23;
+
+pub(super) fn bounding_member(capability: u64) -> i64 {
+    if capability > CAP_CHECKPOINT_RESTORE {
+        return -EINVAL;
+    }
+    // Workers have no file capability gains. The SystemServer's existing
+    // suspend grant is effective and permitted, outside the bounding set.
+    0
+}
 
 pub(super) fn get(args: [u64; 6], block_suspend: bool) -> Result<i64, Pending> {
     let header = args[0] as usize;

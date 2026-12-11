@@ -2342,6 +2342,32 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "eventhub-native-probe" if args.len() == 3 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/eventhub-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            aether::linux::admit_binder_remote_fixture(
+                inherited_policy_stream(&args[1])?,
+                binder_fixture_principal(&args[0])?,
+            )?;
+            aether::linux::grant_private_device_root(open_private_device_root(&args[2])?)?;
+            aether::linux::grant_eventhub_power()?;
+            let directory = artifacts.join("aet-030-input-upstream");
+            let projection = directory.join("reader-projection");
+            if fs::read_to_string(projection.join("manifest.txt"))?
+                != include_str!("eventhub-native.lock")
+            {
+                return Err("bibliotecas EventHub fora da referência fixada".into());
+            }
+            bionic_resources::publish_snapshot(&projection)?;
+            (
+                ENTRY,
+                directory.join("eventhub-probe"),
+                &[ENTRY, "gated"][..],
+                &[
+                    "LD_LIBRARY_PATH=/system/lib64:/apex/com.android.os.statsd/lib64:/apex/com.android.runtime/lib64/bionic",
+                ][..],
+            )
+        }
         "eventhub-power-probe" if args.len() == 3 => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/device-root-probe";
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;

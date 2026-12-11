@@ -293,6 +293,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         // O perfil limita a execução pelo Gate In e não implementa execve.
         PRCTL if args[0] == 39 => Ok(0),
         PRCTL if matches!(args[0], 15 | 16) => runtime::thread_name(args),
+        PRCTL if args[0] == super::capabilities::PR_CAPBSET_READ => {
+            Ok(super::capabilities::bounding_member(args[1]))
+        }
         PRCTL if args[0] == 54 => Ok(-22), // PAC do Linux não é disponibilizado ao convidado.
         PRCTL if args[0] == 56 => Ok(0),   // Tagged addresses estão desativados.
         160 => runtime::uname(args[0] as usize),

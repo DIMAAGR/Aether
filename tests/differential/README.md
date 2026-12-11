@@ -530,6 +530,10 @@ O mesmo ELF confere um timer monotônico válido, flags inválidos e os dois rel
 
 `python3 tests/differential/eventhub-power.py <diretório-novo>` usa o mesmo ELF com a concessão de `CAP_BLOCK_SUSPEND` e `EPOLLWAKEUP`. Quem verifica a asserção é o harness no Mac, pelo PID da autoridade em `pmset`. O oráculo confere os estados armado e ocioso, fila pendente, notificação consumida, próxima espera, remoção, fechamento e revogação na saída do processo ou da autoridade.
 
+### EventHub original
+
+`python3 tests/differential/eventhub-native.py <diretório-novo>` usa as árvores AOSP já preparadas pelo bootstrap e o ELF `target/differential/aet-031-fips/hosted-libcrypto.so`, produzido pela [receita FIPS](#conscrypt-e-integridade-do-boringssl). O harness verifica o inventário `eventhub-native.lock`, captura as bibliotecas de referência ausentes, gera os headers AIDL e compila o mesmo probe ARM64 para os dois ambientes. Ele exige retorno do construtor, de `wake()` e do destrutor original. No Mac também observa a transição de asserções de repouso `0 → 1 → 0` enquanto o worker permanece vivo.
+
 ### SystemClockTime e InputManager
 
 Com os mesmos assets e argumentos do caso AlarmManager, compile a variante `package-clock` e acrescente `--system-clock-service`. O teste exige que o AlarmManager complete o início com a negativa de despertar e que o boot chegue ao JNI ausente de InputManager sem ajuste do relógio.
