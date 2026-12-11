@@ -2,6 +2,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/capability.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -9,6 +10,7 @@
 #include <sys/epoll.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 static int failed(const char *operation) {
@@ -31,7 +33,7 @@ static int wake_pipe(void) {
     if (read(ends[0], &data, 1) != -1 || errno != EAGAIN) {
         return failed("empty nonblocking wake pipe");
     }
-    struct epoll_event event = {.events = EPOLLIN, .data.u64 = 71};
+    struct epoll_event event = {.events = EPOLLIN | EPOLLWAKEUP, .data.u64 = 71};
     if (epoll_ctl(epoll, EPOLL_CTL_ADD, ends[0], &event)) {
         return failed("register wake pipe");
     }
@@ -58,7 +60,77 @@ static int wake_pipe(void) {
     return 0;
 }
 
+static int stage(const char *name) {
+    char command = 0;
+    puts(name);
+    if (fflush(stdout) || read(STDIN_FILENO, &command, 1) != 1 || command != 'G') {
+        return failed("advance assertion probe");
+    }
+    return 0;
+}
+
+static int eventhub_power(void) {
+    struct __user_cap_header_struct header = {.version = _LINUX_CAPABILITY_VERSION_3};
+    struct __user_cap_data_struct caps[2] = {0};
+    const unsigned block_suspend = 1u << (CAP_BLOCK_SUSPEND - 32);
+    if (syscall(SYS_capget, &header, caps) || caps[1].effective != block_suspend ||
+        caps[1].permitted != block_suspend || caps[0].effective || caps[0].permitted ||
+        caps[0].inheritable || caps[1].inheritable) {
+        return failed("guest CAP_BLOCK_SUSPEND");
+    }
+
+    const int epoll = epoll_create1(EPOLL_CLOEXEC);
+    const int observer = inotify_init1(IN_CLOEXEC);
+    const int watch = inotify_add_watch(observer, "/dev", IN_CREATE | IN_DELETE);
+    int pipe[2];
+    if (epoll < 0 || observer < 0 || watch < 0 || pipe2(pipe, O_CLOEXEC) ||
+        fcntl(pipe[0], F_SETFL, O_NONBLOCK) || fcntl(pipe[1], F_SETFL, O_NONBLOCK)) {
+        return failed("prepare EventHub descriptors");
+    }
+    struct epoll_event wake = {.events = EPOLLIN | EPOLLWAKEUP, .data.u64 = 93};
+    if (epoll_ctl(epoll, EPOLL_CTL_ADD, pipe[0], &wake) != -1 || errno != EOPNOTSUPP) {
+        return failed("reject pipe without device watch");
+    }
+    struct epoll_event watch_event = {.events = EPOLLIN | EPOLLWAKEUP, .data.u64 = 94};
+    if (epoll_ctl(epoll, EPOLL_CTL_ADD, observer, &watch_event) ||
+        epoll_ctl(epoll, EPOLL_CTL_ADD, pipe[0], &wake) || stage("EventHub armed")) {
+        return failed("arm EventHub epoll");
+    }
+    if (write(pipe[1], "G", 1) != 1 || stage("EventHub queued")) {
+        return failed("queue EventHub notification");
+    }
+    struct epoll_event event = {0};
+    char data;
+    if (epoll_wait(epoll, &event, 1, 250) != 1 || event.events != EPOLLIN ||
+        event.data.u64 != wake.data.u64 || read(pipe[0], &data, 1) != 1 ||
+        data != 'G' || stage("EventHub consumed")) {
+        return failed("consume EventHub notification");
+    }
+    if (epoll_wait(epoll, &event, 1, 0) || stage("EventHub completed")) {
+        return failed("finish EventHub wait cycle");
+    }
+    if (write(pipe[1], "G", 1) != 1 || epoll_ctl(epoll, EPOLL_CTL_DEL, pipe[0], NULL) ||
+        stage("EventHub canceled")) {
+        return failed("cancel EventHub registration");
+    }
+    if (epoll_ctl(epoll, EPOLL_CTL_ADD, pipe[0], &wake) || stage("EventHub registered pending")) {
+        return failed("register already queued notification");
+    }
+    if (close(epoll) || stage("EventHub epoll closed")) {
+        return failed("close protected epoll");
+    }
+    const int replacement = epoll_create1(EPOLL_CLOEXEC);
+    if (replacement < 0 || epoll_ctl(replacement, EPOLL_CTL_ADD, observer, &watch_event) ||
+        inotify_rm_watch(observer, watch) || stage("EventHub inotify canceled")) {
+        return failed("notify inotify watch cancellation");
+    }
+
+    fprintf(stderr, "expected supervisor to stop the worker\n");
+    return 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "power")) return eventhub_power();
     bool headless = argc == 2 && !strcmp(argv[1], "headless");
     int fd = inotify_init1(IN_CLOEXEC);
     if (fd < 0) return failed("inotify_init1");
@@ -82,6 +154,11 @@ int main(int argc, char **argv) {
     if (errno || closedir(root)) return failed("list /dev");
 
     if (headless) {
+        struct __user_cap_header_struct header = {.version = _LINUX_CAPABILITY_VERSION_3};
+        struct __user_cap_data_struct caps[2] = {0};
+        if (syscall(SYS_capget, &header, caps) || caps[0].effective || caps[1].effective) {
+            return failed("ungranted suspend capability");
+        }
         if (stat("/dev/input", &state) != -1 || errno != ENOENT) {
             return failed("absent /dev/input");
         }

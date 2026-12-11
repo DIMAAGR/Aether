@@ -8,6 +8,7 @@ mod arch;
 mod ashmem;
 mod binder;
 mod binder_policy;
+mod capabilities;
 mod clock;
 mod creation_label;
 mod descriptors;
@@ -18,6 +19,7 @@ mod display;
 mod epoll;
 mod errno;
 mod eventfd;
+mod eventhub_wake;
 mod fd_events;
 mod file_syscalls;
 mod inotify;
@@ -479,6 +481,15 @@ pub fn grant_private_device_root(directory: std::fs::File) -> std::io::Result<()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .grant_device_root(directory)
+}
+
+/// Allow the SystemServer to protect internal wake notifications from idle sleep.
+#[doc(hidden)]
+pub fn grant_eventhub_power() -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_eventhub_power()
 }
 
 /// Let the authenticated system_server use the `/data` the session's installd

@@ -204,6 +204,10 @@ impl Domain {
         remote.watch_display()
     }
 
+    pub(crate) fn has_suspend_authority(&self) -> bool {
+        matches!(&self.owner, ContextOwner::Remote(_))
+    }
+
     pub(crate) fn suspend_blocker(&self, acquire: bool, name: &[u8]) -> std::io::Result<()> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());

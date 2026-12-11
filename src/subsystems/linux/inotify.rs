@@ -74,6 +74,7 @@ pub(super) struct Observer {
     ready: OwnedFd,
     signal: OwnedFd,
     state: Mutex<State>,
+    pub(super) wake: super::eventhub_wake::Queue,
 }
 
 impl AsFd for Observer {
@@ -88,6 +89,7 @@ impl Observer {
         Ok(Self {
             ready,
             signal,
+            wake: super::eventhub_wake::Queue::new(true),
             state: Mutex::new(State {
                 next_wd: 0,
                 watches: BTreeMap::new(),
@@ -100,6 +102,11 @@ impl Observer {
     fn add(&self, inode: (u64, u64), mask: u32) -> i64 {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let events = mask & DIRECTORY_EVENTS;
+        if self.wake.attached()
+            && (!state.watches.contains_key(&inode) || events != CREATE | DELETE)
+        {
+            return -13;
+        }
         if let Some((wd, current)) = state.watches.get_mut(&inode) {
             *current = if mask & MASK_ADD == 0 {
                 events
@@ -117,6 +124,15 @@ impl Observer {
         state.next_wd = wd;
         state.watches.insert(inode, (wd, events));
         i64::from(wd)
+    }
+
+    pub(super) fn watches_device_root(&self, inode: (u64, u64)) -> bool {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.watches.len() == 1
+            && state
+                .watches
+                .get(&inode)
+                .is_some_and(|&(_, mask)| mask == CREATE | DELETE)
     }
 
     fn enqueue(&self, state: &mut State, event: Event) {
@@ -140,14 +156,18 @@ impl Observer {
         if state.events.is_empty() {
             // Both pipe ends live as long as this instance. Under this lock
             // the pipe contains exactly one byte whenever the queue is nonempty.
-            loop {
-                match host::write_marker(self.signal.as_fd()) {
-                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                    result => {
-                        result.expect("live inotify readiness pipe");
-                        break;
+            if let Err(error) = self.wake.publish(|| {
+                loop {
+                    match host::write_marker(self.signal.as_fd()) {
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                        result => break result,
                     }
                 }
+            }) {
+                // Namespace mutation may already have happened. A failed wake
+                // assertion invalidates this worker's protected observer.
+                eprintln!("falha ao publicar a prontidão do inotify: {error}");
+                std::process::abort();
             }
         }
         state.events.push_back(event);

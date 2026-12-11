@@ -90,6 +90,13 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         op(&mut space, args)
     };
     match number {
+        90 => {
+            let granted = FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .eventhub_power();
+            super::capabilities::get(args, granted)
+        }
         SET_TID_ADDRESS => threads::set_tid_address(args[0] as usize),
         GETPID => Ok(i64::from(process::pid())),
         GETTID => threads::tid(),

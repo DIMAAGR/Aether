@@ -528,6 +528,8 @@ O mesmo ELF confere um timer monotônico válido, flags inválidos e os dois rel
 
 `python3 tests/differential/file-observer.py` compila e executa a fixture `device-root.c` no Mac e no Android. Ela usa a máscara `IN_CREATE | IN_DELETE` e confere a identidade de `/dev`. O caso headless também tenta observar `/dev/input` ausente, abrir um arquivo presente apenas na pasta de apoio e abrir `/dev` para escrita. O harness exige recusa da concessão ao papel shell antes de atos do convidado. O mesmo ELF confere o pipe de despertar com `F_SETFL`, `EPOLLIN`, `EAGAIN`, `EBADF` e `EPIPE` com o sinal ignorado. A variante `package-clock` do boot cria seu próprio diretório e mantém o oráculo de chegada ao JNI ausente. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)
 
+`python3 tests/differential/eventhub-power.py <diretório-novo>` usa o mesmo ELF com a concessão de `CAP_BLOCK_SUSPEND` e `EPOLLWAKEUP`. Quem verifica a asserção é o harness no Mac, pelo PID da autoridade em `pmset`. O oráculo confere os estados armado e ocioso, fila pendente, notificação consumida, próxima espera, remoção, fechamento e revogação na saída do processo ou da autoridade.
+
 ### SystemClockTime e InputManager
 
 Com os mesmos assets e argumentos do caso AlarmManager, compile a variante `package-clock` e acrescente `--system-clock-service`. O teste exige que o AlarmManager complete o início com a negativa de despertar e que o boot chegue ao JNI ausente de InputManager sem ajuste do relógio.

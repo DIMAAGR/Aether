@@ -1319,6 +1319,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     && let Some(root) = std::env::var_os("AETHER_TEST_DEVICE_ROOT")
                 {
                     aether::linux::grant_private_device_root(open_private_device_root(root)?)?;
+                    aether::linux::grant_eventhub_power()?;
                 }
                 for path in [
                     "/data/misc/apexdata/com.android.permission",
@@ -2338,6 +2339,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ENTRY,
                 artifacts.join("aet-030/device-root-probe"),
                 &[ENTRY, "headless"][..],
+                &[][..],
+            )
+        }
+        "eventhub-power-probe" if args.len() == 3 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/device-root-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            aether::linux::admit_binder_remote_fixture(
+                inherited_policy_stream(&args[1])?,
+                binder_fixture_principal(&args[0])?,
+            )?;
+            aether::linux::grant_private_device_root(open_private_device_root(&args[2])?)?;
+            aether::linux::grant_eventhub_power()?;
+            (
+                ENTRY,
+                artifacts.join("aet-030/device-root-probe"),
+                &[ENTRY, "power"][..],
                 &[][..],
             )
         }

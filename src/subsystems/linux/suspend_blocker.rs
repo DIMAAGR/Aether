@@ -30,6 +30,9 @@ pub(super) fn change(args: [u64; 6]) -> Result<i64, Pending> {
         {
             return Ok(-14);
         }
+        if name.starts_with(super::eventhub_wake::NAME_PREFIX) {
+            return Ok(-13);
+        }
     }
     Ok(
         match domain.suspend_blocker(matches!(operation, 1 | 3), &name) {

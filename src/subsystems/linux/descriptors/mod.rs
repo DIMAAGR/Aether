@@ -64,9 +64,10 @@ enum Content {
     UnixStream(Arc<Endpoint>),
     UnixPackets(Arc<PacketStream>),
     UnixListener(Arc<Listener>),
-    Pipe(Arc<OwnedFd>),
+    Pipe(Arc<OwnedFd>, Option<Arc<super::eventhub_wake::Queue>>),
 }
 
+#[derive(Clone)]
 pub(super) enum PollDescriptor {
     EventCounter(Arc<super::eventfd::Counter>),
     Timer(Arc<super::timerfd::Timer>),
@@ -102,6 +103,7 @@ pub(super) struct Descriptor {
 pub(super) struct Descriptors {
     binder_admitted: bool,
     epoll_count: usize,
+    eventhub_power: bool,
     binder_domain: Option<Arc<binder::Domain>>,
     binder_notification: Option<Arc<OwnedFd>>,
     binder_file: Option<Arc<File>>,
@@ -127,6 +129,7 @@ impl Descriptors {
         Self {
             binder_admitted: false,
             epoll_count: 0,
+            eventhub_power: false,
             binder_domain: None,
             binder_notification: None,
             binder_file: None,
@@ -219,6 +222,10 @@ impl Descriptors {
 
     pub(super) fn binder_admitted(&self) -> bool {
         self.binder_admitted
+    }
+
+    pub(super) fn eventhub_power(&self) -> bool {
+        self.eventhub_power
     }
 
     pub(super) fn binder_thread_exit(&self, tid: i64) {
@@ -830,8 +837,13 @@ impl Descriptors {
         [reader, writer]: [OwnedFd; 2],
         flags: u32,
     ) -> Option<[i32; 2]> {
-        let read_fd = self.publish_pipe_end(reader, flags, 0)?;
-        let Some(write_fd) = self.publish_pipe_end(writer, flags, 1) else {
+        let wake = self.eventhub_power.then(|| {
+            Arc::new(super::eventhub_wake::Queue::new(
+                flags & super::fd_events::O_NONBLOCK != 0,
+            ))
+        });
+        let read_fd = self.publish_event_pipe_end(reader, flags, 0, wake.clone())?;
+        let Some(write_fd) = self.publish_event_pipe_end(writer, flags, 1, wake) else {
             self.close(read_fd);
             return None;
         };
@@ -844,11 +856,21 @@ impl Descriptors {
         flags: u32,
         access: u32,
     ) -> Option<i32> {
+        self.publish_event_pipe_end(end, flags, access, None)
+    }
+
+    fn publish_event_pipe_end(
+        &mut self,
+        end: OwnedFd,
+        flags: u32,
+        access: u32,
+        wake: Option<Arc<super::eventhub_wake::Queue>>,
+    ) -> Option<i32> {
         let number = self.next_fd()?;
         self.opened.insert(
             number,
             Descriptor {
-                content: Content::Pipe(Arc::new(end)),
+                content: Content::Pipe(Arc::new(end), wake),
                 name: format!("pipe:[{number}]").into_bytes(),
                 offset: 0,
                 cloexec: flags & O_CLOEXEC != 0,
@@ -860,10 +882,17 @@ impl Descriptors {
 
     pub(super) fn pipe_end(&self, number: i32) -> Option<(Arc<OwnedFd>, u32)> {
         let descriptor = self.opened.get(&number)?;
-        let Content::Pipe(pipe) = &descriptor.content else {
+        let Content::Pipe(pipe, _) = &descriptor.content else {
             return None;
         };
         Some((Arc::clone(pipe), descriptor.status_flags & 3))
+    }
+
+    pub(super) fn pipe_wake(&self, number: i32) -> Option<Arc<super::eventhub_wake::Queue>> {
+        let Content::Pipe(_, wake) = &self.opened.get(&number)?.content else {
+            return None;
+        };
+        wake.clone()
     }
 
     pub(super) fn pollable(&self, number: i32) -> Result<Option<PollDescriptor>, super::Pending> {
@@ -890,7 +919,7 @@ impl Descriptors {
             Content::UnixListener(listener) => {
                 Ok(Some(PollDescriptor::UnixListener(Arc::clone(listener))))
             }
-            Content::Pipe(pipe) if entry.status_flags & 3 == 0 => {
+            Content::Pipe(pipe, _) if entry.status_flags & 3 == 0 => {
                 Ok(Some(PollDescriptor::Pipe(Arc::clone(pipe))))
             }
             _ => Err(super::Pending(
@@ -1018,12 +1047,25 @@ impl Descriptors {
         let Some(entry) = self.opened.get_mut(&fd) else {
             return Ok(-EBADF);
         };
-        if let Content::Pipe(pipe) = &entry.content
+        if let Content::Pipe(pipe, wake) = &entry.content
             && flags & !(3 | u64::from(super::fd_events::O_NONBLOCK)) == 0
         {
             let nonblocking = flags as u32 & super::fd_events::O_NONBLOCK;
-            crate::platforms::fd_events::set_nonblocking(pipe.as_fd(), nonblocking != 0)
-                .map_err(|_| super::Pending("fcntl: modo não bloqueante do pipe indisponível"))?;
+            let update =
+                || crate::platforms::fd_events::set_nonblocking(pipe.as_fd(), nonblocking != 0);
+            let result = if let Some(wake) = wake.as_ref().filter(|_| entry.status_flags & 3 == 1) {
+                wake.set_nonblocking(nonblocking != 0, update)
+            } else {
+                update()
+            };
+            if let Err(error) = result {
+                if error.kind() == std::io::ErrorKind::WouldBlock {
+                    return Ok(-16); // EBUSY: registration requires a nonblocking writer.
+                }
+                return Err(super::Pending(
+                    "fcntl: modo não bloqueante do pipe indisponível",
+                ));
+            }
             entry.status_flags = entry.status_flags & !super::fd_events::O_NONBLOCK | nonblocking;
             return Ok(0);
         }
@@ -1069,7 +1111,8 @@ impl Descriptors {
                 super::inotify::CLOSE_NOWRITE
             },
         );
-        if matches!(descriptor.content, Content::Epoll(..)) {
+        if let Content::Epoll(epoll) = &descriptor.content {
+            epoll.cancel_wakeups();
             self.epoll_count -= 1;
         }
         Some(descriptor)

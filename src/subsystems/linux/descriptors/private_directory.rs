@@ -81,6 +81,22 @@ impl PrivateDirectory {
 }
 
 impl Descriptors {
+    pub(in crate::subsystems::linux) fn grant_eventhub_power(&mut self) -> io::Result<()> {
+        const CAPABILITY_2_CLASS: u16 = 46;
+        const BLOCK_SUSPEND: u32 = 1 << 4;
+        let domain = self.server_directory_domain()?;
+        if !self.has_path(DEVICE_ROOT) || !domain.has_suspend_authority() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        domain.require_initial_access(
+            domain.security_context(),
+            CAPABILITY_2_CLASS,
+            BLOCK_SUSPEND,
+        )?;
+        self.eventhub_power = true;
+        Ok(())
+    }
+
     /// Give EventHub the guest device root. The underlying directory and any
     /// entries on the host stay outside the guest's file namespace.
     pub(in crate::subsystems::linux) fn grant_device_root(
@@ -318,6 +334,10 @@ impl Descriptors {
         self.private_directories
             .get(path)
             .is_some_and(|d| d.enumerated(path))
+    }
+
+    pub(in crate::subsystems::linux) fn device_root_inode(&self) -> Option<(u64, u64)> {
+        self.by_path(DEVICE_ROOT)?.observed_inode
     }
 
     pub(super) fn private_child<'a>(&self, path: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {

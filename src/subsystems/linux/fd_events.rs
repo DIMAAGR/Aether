@@ -78,14 +78,26 @@ pub(super) fn read_pipe(fd: BorrowedFd<'_>, address: usize, size: usize) -> Resu
 }
 
 pub(super) fn try_write_pipe(fd: i32, address: usize, count: u64) -> Option<Result<i64, Pending>> {
-    let (pipe, access) = FILES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .pipe_end(fd)?;
-    Some(write_pipe(pipe.as_fd(), access, address, count))
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let (pipe, access) = files.pipe_end(fd)?;
+    let wake = files.pipe_wake(fd);
+    drop(files);
+    Some(write_pipe(
+        pipe.as_fd(),
+        access,
+        address,
+        count,
+        wake.as_deref(),
+    ))
 }
 
-fn write_pipe(fd: BorrowedFd<'_>, access: u32, address: usize, count: u64) -> Result<i64, Pending> {
+fn write_pipe(
+    fd: BorrowedFd<'_>,
+    access: u32,
+    address: usize,
+    count: u64,
+    wake: Option<&super::eventhub_wake::Queue>,
+) -> Result<i64, Pending> {
     if access != 1 {
         return Ok(-EBADF);
     }
@@ -100,7 +112,13 @@ fn write_pipe(fd: BorrowedFd<'_>, access: u32, address: usize, count: u64) -> Re
         return Ok(-EFAULT);
     }
     drop(space);
-    match host::write_pipe(fd, &bytes) {
+    let write = || host::write_pipe(fd, &bytes);
+    let result = if let Some(wake) = wake.filter(|_| !bytes.is_empty()) {
+        wake.publish(write)
+    } else {
+        write()
+    };
+    match result {
         Ok(count) => Ok(count as i64),
         Err(error) => pipe_error(error),
     }

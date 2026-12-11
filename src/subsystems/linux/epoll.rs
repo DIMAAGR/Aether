@@ -2,21 +2,30 @@
 
 use super::{
     FILES, Pending, SPACE,
-    descriptors::PollDescriptor,
+    descriptors::{Descriptors, PollDescriptor},
     errno::{EBADF, EFAULT, EINVAL},
+    eventhub_wake,
 };
 use crate::platforms::{fd_events::ReadQueue, memory::copy};
-use std::{collections::BTreeMap, os::fd::AsFd, sync::Mutex, time::Duration};
+use std::{
+    collections::BTreeMap,
+    os::fd::AsFd,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 const CLOEXEC: u32 = 0x80000;
 const EVENT_SIZE: usize = 16;
 const EPOLLIN: u32 = 1;
 const EPOLLERR: u32 = 8;
 const EPOLLHUP: u32 = 16;
+const EPOLLWAKEUP: u32 = 1 << 29;
 
 struct Registration {
     token: usize,
     data: u64,
+    device_watch: bool,
+    wake: Option<Arc<eventhub_wake::Registration>>,
 }
 
 struct Registrations {
@@ -30,6 +39,13 @@ pub(super) struct Epoll {
 }
 
 impl Epoll {
+    pub(super) fn cancel_wakeups(&self) {
+        let mut registrations = self.registrations.lock().unwrap_or_else(|e| e.into_inner());
+        for registration in registrations.by_descriptor.values_mut() {
+            registration.wake = None;
+        }
+    }
+
     pub(super) fn forget(&self, fd: i32, target: &PollDescriptor) {
         let mut registrations = self.registrations.lock().unwrap_or_else(|e| e.into_inner());
         if registrations.by_descriptor.remove(&fd).is_some() {
@@ -42,7 +58,8 @@ impl Epoll {
         operation: u64,
         fd: i32,
         target: &PollDescriptor,
-        data: u64,
+        event: (u32, u64),
+        files: &Descriptors,
     ) -> Result<i64, Pending> {
         let mut registrations = self.registrations.lock().unwrap_or_else(|e| e.into_inner());
         let present = registrations.by_descriptor.contains_key(&fd);
@@ -53,13 +70,65 @@ impl Epoll {
             _ => return Ok(-EINVAL),
         }
         let token = (operation != 2).then_some(registrations.next_token);
+        let (flags, data) = event;
+        let (device_watch, wake) = if flags & EPOLLWAKEUP != 0 && files.eventhub_power() {
+            let domain = files
+                .binder_domain()
+                .ok_or(Pending("autoridade de energia ausente"))?;
+            if let Some(previous) = registrations.by_descriptor.get(&fd)
+                && previous.wake.is_some()
+            {
+                (previous.device_watch, previous.wake.clone())
+            } else {
+                let pipe = files.pipe_wake(fd);
+                let (root, queue) = match target {
+                    PollDescriptor::Observer(observer)
+                        if files
+                            .device_root_inode()
+                            .is_some_and(|inode| observer.watches_device_root(inode)) =>
+                    {
+                        (true, &observer.wake)
+                    }
+                    PollDescriptor::Pipe(_)
+                        if registrations
+                            .by_descriptor
+                            .values()
+                            .any(|registered| registered.device_watch) =>
+                    {
+                        (
+                            false,
+                            pipe.as_deref()
+                                .ok_or(Pending("EPOLLWAKEUP requer pipe privado do EventHub"))?,
+                        )
+                    }
+                    _ => return Ok(-95), // EOPNOTSUPP: no energy grant for this event source.
+                };
+                let wake = match queue.attach(target.clone(), domain) {
+                    Ok(wake) => wake,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        return Ok(-16);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(-16),
+                    Err(_) => return Err(Pending("asserção de repouso do EventHub indisponível")),
+                };
+                (root, Some(wake))
+            }
+        } else {
+            (false, None)
+        };
         self.queue
             .change(target.as_fd(), token)
             .map_err(|_| Pending("kevent recusou controle do epoll"))?;
         if let Some(token) = token {
-            registrations
-                .by_descriptor
-                .insert(fd, Registration { token, data });
+            registrations.by_descriptor.insert(
+                fd,
+                Registration {
+                    token,
+                    data,
+                    device_watch,
+                    wake,
+                },
+            );
             registrations.next_token = token
                 .checked_add(1)
                 .ok_or(Pending("tokens de epoll esgotados"))?;
@@ -97,8 +166,8 @@ pub(super) fn control(args: [u64; 6]) -> Result<i64, Pending> {
     if set == fd || !(1..=3).contains(&operation) {
         return Ok(-EINVAL);
     }
-    let data = if operation == 2 {
-        0
+    let event = if operation == 2 {
+        (0, 0)
     } else {
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         let mut event = [0; EVENT_SIZE];
@@ -108,10 +177,13 @@ pub(super) fn control(args: [u64; 6]) -> Result<i64, Pending> {
             return Ok(-EFAULT);
         }
         let flags = u32::from_le_bytes(event[..4].try_into().expect("epoll events"));
-        if flags != EPOLLIN {
-            return Err(Pending("eventos epoll fora do perfil EPOLLIN"));
+        if flags & !EPOLLWAKEUP != EPOLLIN {
+            return Err(Pending("eventos epoll fora do perfil de leitura"));
         }
-        u64::from_le_bytes(event[8..].try_into().expect("epoll data"))
+        (
+            flags,
+            u64::from_le_bytes(event[8..].try_into().expect("epoll data")),
+        )
     };
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(epoll) = files.epoll(set) else {
@@ -125,7 +197,7 @@ pub(super) fn control(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-EBADF);
     };
     // Holding FILES orders registration against close and guest descriptor reuse.
-    epoll.control(operation, fd, &target, data)
+    epoll.control(operation, fd, &target, event, &files)
 }
 
 pub(super) fn wait(args: [u64; 6]) -> Result<i64, Pending> {
@@ -145,6 +217,17 @@ pub(super) fn wait(args: [u64; 6]) -> Result<i64, Pending> {
     };
     let millis = millis as i32;
     let timeout = (millis >= 0).then(|| Duration::from_millis(millis as u64));
+    {
+        let registrations = epoll
+            .registrations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for registration in registrations.by_descriptor.values() {
+            if let Some(wake) = &registration.wake {
+                wake.before_wait()?;
+            }
+        }
+    }
     let events = match epoll.queue.wait(capacity as usize, timeout) {
         Ok(events) => events,
         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),

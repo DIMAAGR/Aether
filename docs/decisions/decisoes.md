@@ -375,6 +375,14 @@ Toda nova APEX ou novo patch exige build reproduzível, auditoria e admissão po
 
 **Autosuspend no recorte headless.** Desativar o autosuspend no bootstrap cria uma posse parcial interna separada dos nomes; reativá-lo libera essa posse e permite a política ociosa já definida pelo host. A autorização e a agregação são as mesmas dos outros bloqueios. O perfil não chama APIs de acendimento da tela. [Prova](../../tasks/030-inicializacao-sessao.md#inicialização-de-energia-e-dependência-do-display-padrão)
 
+### Revisão: proteger notificações internas do EventHub
+
+**Decisão aprovada para o M05 em 11 dez. 2026.** Conceder `CAP_BLOCK_SUSPEND` ao SystemServer na ABI convidada após autenticar o endpoint de energia, conceder o `/dev` privado e verificar a permissão Android `block_suspend`. O `EPOLLWAKEUP` desse contexto protege as notificações do inotify que observa a raiz virtual e do pipe não bloqueante do mesmo epoll. A autoridade que já atende o PowerManager mantém a asserção de repouso ocioso quando a fila publica uma notificação e a libera na próxima espera após o consumo, na remoção do interesse ou no encerramento. As duas origens compartilham a mesma asserção nativa quando seus intervalos se sobrepõem. [AET-030](../../tasks/030-inicializacao-sessao.md#systemclocktime-e-chegada-ao-inputmanager)
+
+**Alternativas e consequências.** Manter uma asserção durante toda a vida do EventHub impediria repouso ocioso mesmo sem eventos. Adquirir depois de retornar do epoll deixaria a fila pronta sem a proteção que a API Linux promete. A aquisição do lado que publica a notificação permite preservar esse intervalo para as fontes controladas da sessão. A asserção do IOKit protege do repouso ocioso e permite repouso solicitado, fechamento da tampa e desligamento do display. Uma falha irrecuperável do endpoint encerra a posse pela autoridade. [Contrato de epoll](https://man7.org/linux/man-pages/man7/epoll.7.html) · [IOKit](https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridlesystemsleep)
+
+**Revisão.** Avaliar as garantias para eventos físicos quando a AET-033 admitir dispositivos ou eventos de janela. [AET-033](../../tasks/033-entrada-e-foco.md)
+
 ## ADR 023 — Display lógico privado por sessão
 
 **Decisão aprovada para M05 e M06.** O compositor do Aether cria um display lógico com configuração imutável e entrega sua posse a um único endpoint autenticado do SystemServer. O ID Android padrão é 0 em cada namespace. Uma identidade aleatória de 128 bits distingue os dispositivos. A fixture usa 1080 × 2400 e 420 dpi, valores do display padrão do AVD. O descritor do compositor é a fonte da geometria e densidade. A sessão lógica independe de uma janela, buffer ou dispositivo físico. A consulta e a composição não enumeram monitores nem capturam conteúdo do Mac.

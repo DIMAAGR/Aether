@@ -81,6 +81,15 @@ pub(crate) fn write_pipe(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Result<usize> 
     usize::try_from(count).map_err(|_| io::Error::last_os_error())
 }
 
+pub(crate) fn pipe_has_data(fd: BorrowedFd<'_>) -> io::Result<bool> {
+    let mut count = 0i32;
+    // SAFETY: fd is an open native pipe reader and FIONREAD writes an int.
+    if unsafe { libc::ioctl(fd.as_raw_fd(), libc::FIONREAD, &mut count) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(count > 0)
+}
+
 pub(crate) struct Interest<'a> {
     pub fd: BorrowedFd<'a>,
     pub read: bool,
