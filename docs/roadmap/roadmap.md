@@ -42,6 +42,8 @@ A [AET-118](../../tasks/118-android-native-stabilization.md) começa após o M06
 
 A [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) é uma investigação condicional, posterior ao M06. Ela avalia oferecer contratos internos do Android com serviços e bibliotecas nativos do Aether. O APK do usuário continua original, e as implementações upstream ficam como referência diferencial. Até o M06, a sessão roda os componentes upstream e estabelece a baseline funcional dessa avaliação. Nenhuma substituição entra antes disso, salvo componentes fortemente dependentes do kernel Linux, nas condições do [ADR 028](../decisions/decisoes.md#adr-028--lmkd-da-sessão-em-rust-e-serviços-ligados-ao-kernel-linux). Hoje são o `installd` e o `lmkd`.
 
+A [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md) volta aos serviços da sessão depois do M06, para aplicar o ciclo do [QGK](../architecture/qgk.md): cada serviço ou submódulo só fica ativo enquanto alguém o usa.
+
 ### Ordem de entrega do M02
 
 A AET-012 integra os contratos provados abaixo. Cada tarefa conserva sua própria referência e seus critérios, independentemente da última syscall que o linker atingiu.

@@ -198,7 +198,7 @@ Nos syscalls do M02, despachar por tabela estática pelo número da chamada, sem
 
 - índice de capacidades da sessão;
 - cache de resolução vinculado à revisão dos artefatos;
-- suspensão de serviços ociosos;
+- suspensão de serviços ociosos, na [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md);
 - seleção de backends gráficos por host.
 
 ## 17. Riscos e limitações
