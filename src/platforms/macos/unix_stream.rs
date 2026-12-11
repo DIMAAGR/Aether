@@ -148,6 +148,47 @@ impl Connected {
         self.0.shutdown(direction)
     }
 
+    pub(crate) fn set_buffer(&self, send: bool, size: i32) -> io::Result<()> {
+        let option = if send {
+            libc::SO_SNDBUF
+        } else {
+            libc::SO_RCVBUF
+        };
+        // SAFETY: the live socket reads exactly one initialized integer.
+        let result = unsafe {
+            libc::setsockopt(
+                self.0.as_raw_fd(),
+                libc::SOL_SOCKET,
+                option,
+                (&size as *const i32).cast(),
+                size_of::<i32>() as libc::socklen_t,
+            )
+        };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    pub(crate) fn set_send_low_water(&self, bytes: i32) -> io::Result<()> {
+        // SAFETY: the stream is live and setsockopt reads a single integer.
+        let status = unsafe {
+            libc::setsockopt(
+                self.0.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_SNDLOWAT,
+                (&bytes as *const i32).cast(),
+                size_of::<i32>() as libc::socklen_t,
+            )
+        };
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
     pub(crate) fn send_files(&self, bytes: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<usize> {
         if files.is_empty() {
             self.send(bytes)

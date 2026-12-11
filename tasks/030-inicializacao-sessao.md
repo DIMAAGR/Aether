@@ -683,7 +683,19 @@ O JNI upstream de `TunnelModeEnabledListener` compilou e registrou o observador 
 
 A prova local integrou o JNI original de `WindowInfosListener`, o conversor de `InputWindowHandle` e o JNI comum do AOSP. A conversão da região tocável usa o método original de união de `android.graphics.Region` para usar a mesma instância de Skia que o HWUI já fornece. O WindowManager avançou até `PerformanceHintManager.nativeAcquireManager`. O primeiro controle expirou no observador independente de retirada do `installd`. A repetição com o mesmo binário e prazo confirmou a revogação e encerrou com código 0.
 
-Com o JNI original de `PerformanceHintManager` sobre a `libandroid.so` já projetada, o SystemServer concluiu `StartWindowManagerService` e iniciou `SetWindowManagerService`. O `RootWindowContainer` começou a construir o `DisplayContent` e pediu o construtor JNI de `SurfaceSession`. A prova com o JNI upstream de `SurfaceSession` chegou a `socketpair(AF_UNIX, SOCK_SEQPACKET, 0)`, syscall 199, durante `SetWindowManagerService`. Esse pedido está fora do perfil Linux atual. A sequência funcional da Activity e a integração do perfil de diagnóstico seguem em validação. [Evidências](evidencias/030-binder-system-server.tsv)
+Com o JNI original de `PerformanceHintManager` sobre a `libandroid.so` já projetada, o SystemServer concluiu `StartWindowManagerService` e iniciou `SetWindowManagerService`. O `RootWindowContainer` começou a construir o `DisplayContent`, acionou o JNI original de `SurfaceSession` e, ao preparar o monitor de entrada, chegou a `socketpair(AF_UNIX, SOCK_SEQPACKET, 0)`. [Evidências](evidencias/030-binder-system-server.tsv)
+
+#### Par de sockets Unix por pacote
+
+O Darwin recusou `AF_UNIX/SOCK_SEQPACKET` com errno 43. Na comparação de fechamento, o par datagrama não sinalizou `POLLHUP` e o par stream sinalizou. O Aether reaproveita o enquadramento de 4 KiB do LMKD sobre o par stream nativo. O limiar de escrita do Darwin reserva espaço para um registro inteiro. Os dois descritores convidados são publicados juntos na tabela do processo da sessão. As filas, a prontidão, o meio fechamento e o encerramento usam os descritores Darwin. [AET-122](122-lmkd-rust.md#resultado) · [Evidências](evidencias/030-binder-system-server.tsv)
+
+O mesmo ELF no Aether e no Android 15 ARM64 com páginas de 16 KiB conferiu flags, erros, comunicação nos dois sentidos, fronteiras, inspeção sem consumo, truncamento, espera bloqueante, prontidão, fim do fluxo e `SCM_RIGHTS`. O Aether transmite apenas arquivos regulares de leitura já admitidos na tabela convidada e confirmou que o descritor recebido compartilha a posição de leitura. A sonda confirmou a recusa de exportação da saída do processo. O teste de saturação nativo verificou `EAGAIN` e leu todos os registros aceitos. O envio de endpoints pelo Binder para os clientes de `IDisplayEventConnection` e o `MSG_PEEK` com controle auxiliar seguem em aberto. [Sonda diferencial](../tests/differential/socketpair.py)
+
+#### Perfil verificado do WindowManager
+
+A receita registra o comando de link, os hashes de 197 bibliotecas do Android de referência e o hash do JNI. O armazém de conteúdo guarda os insumos de link, inclusive objetos compilados e fontes. Com NDK r28c, o JNI reconstruído em uma árvore isolada reproduziu o SHA-256 original. O compositor do perfil verificou os 197 arquivos vindos do AVD e o driver confere o manifesto ao abrir a sessão. [Receita e execução](../tests/differential/README.md#perfil-verificado-do-windowmanager)
+
+O SystemServer original concluiu `StartWindowManagerService`, passou pela criação do par de sockets e solicitou `getrandom(..., GRND_INSECURE)`. O Aether admite essa flag usando a fonte Darwin já inicializada. O construtor original de `InputEventReceiver` chegou então ao JNI `nativeInit`, que o perfil ainda precisa registrar. Os controles independentes de retirada de `installd`, HAL de bateria e prontidão Binder passaram. A inicialização funcional do WindowManager e o ciclo da Activity continuam em validação. [Evidências](evidencias/030-binder-system-server.tsv)
 
 ### Divergência conhecida do R8
 

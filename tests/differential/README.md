@@ -150,6 +150,10 @@ Execute `tests/fixtures/binder-uapi/build.sh --surface` e `python3 tests/differe
 
 O controle do compositor abre dois receptores de VSync, mede o tempo até o pulso, confere a fase e a ordem, cancela um terceiro receptor e verifica o encerramento dos canais ativos por revogação. Para comparar com a referência, execute `sh tests/fixtures/system-server/build-vsync-reference.sh` com os cabeçalhos AOSP da prova do InputManager já preparados. Rode o ELF `target/differential/aet-030-input-upstream/vsync-reference` no AVD de referência. Esse ELF chama o `DisplayEventReceiver` de `libgui` nas duas fontes originais. Os dois ensaios informam latência e CPU da thread que observa os 200 ms sem pedidos. [AET-030](../../tasks/030-inicializacao-sessao.md#vsync-lógico-sob-demanda)
 
+### Par Unix por pacote
+
+`python3 tests/differential/socketpair.py --logs target/differential/socketpair-run` compila a mesma sonda ELF com o NDK r28c, confere seu hash no AVD e executa a sonda nos dois ambientes. Prepare os insumos ART e Bionic da [prova M03](#jni-nativo-do-systemserver) e use um diretório novo de logs. A sonda grava stdout, stderr e código de saída para cada lado e exige o mesmo oráculo. O Aether também precisa negar a transferência do descritor de saída do processo.
+
 Execute `python3 tests/differential/unix-stream.py --logs target/differential/aet-029/unix-check` para comparar o contrato de dados e espera cancelável de um socket Unix de stream com o mesmo ELF de 16 KiB. A prova host usa um servidor nativo e concede um descritor conectado ao worker. Outra thread fecha a ponta de escrita do pipe e o leitor recebe `POLLHUP` numa espera sem prazo. O mesmo ELF confere o estado de um socket desconectado após `shutdown`, os erros de descritor e direção, e o fechamento de escrita de um stream conectado com resposta ainda legível. `--host-only` repete esse cenário com o emulador encerrado. [Resultados](../../tasks/029-binder-transacao.md#espera-cancelável-do-transporte)
 
 Para testar Hello, Counter, Input e Layout, use `python3 tests/differential/visual-probes.py --output target/differential/visual-probes/reference-check`. O harness gera e assina os APKs de teste, guarda imagens e hierarquias da UI e remove os pacotes que instalou. A troca entre tarefas do mesmo Counter na referência Android fornece o oráculo de estado. O isolamento entre workers e janelas no Aether tem uma prova separada no M06. [Evidências](../../tasks/evidencias/069-visual.tsv)
@@ -412,6 +416,35 @@ Para o registro Java original do SystemServer, `activity-runtime-assets.sh` capt
 Execute `sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS"` depois de preparar os insumos de framework e ART. O controle da captura original usa `--system-server-native stock` junto a `--property-service`; ele verifica o primeiro erro de dependência nativa. O controle `--system-server-native selective` compila e registra a primeira função realmente chamada e verifica o sucesso de carregamento no namespace de plataforma. O processo convidado registra seu próprio resultado do bootstrap.
 
 `sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" hwui-policy` também gera o ELF `target/differential/aet-030/hwui-policy-probe`. Execute-o por ADB na imagem 16 KiB e no driver diferencial com `linux-launch hwui-memory-policy`. O oráculo é `hwui-policy: persistent retention and reversible process policy`. A opção `--system-server-native hwui-policy` registra o setter real e inclui o JAR `service-art.jar` fixado. O controle histórico `--expect-ui-thread-timeout` exige a falha JNI de `android.ui` anterior ao mediador de escalonamento.
+
+### Perfil verificado do WindowManager
+
+Use Python 3.11 com o filtro de extração TAR disponível, NDK r28c e o AVD conferido por `reference.sh check`. O [registro de link](window-manager-link.json) identifica o pacote de insumos por SHA-256. Preserve ou importe esse objeto pelo armazém compartilhado com `tests/support/artifacts.py put ARQUIVO --expect SHA256`. Ele contém as fontes, cabeçalhos, objetos já compilados e bibliotecas usados nesse link. O JNI também pode vir diretamente de uma cópia que passe pelo [hash fixado](window-manager-jni.lock).
+
+```sh
+python3 tests/differential/link-window-manager.py target/m05-window-manager/jni.so
+python3 tests/differential/compose-window-manager.py target/m05-window-manager/profile \
+  --jni target/m05-window-manager/jni.so
+```
+
+A receita valida o JNI reproduzido e cada imagem puxada da referência. O driver confere também os hashes dos arquivos ao preparar a projeção. Use os insumos do bootstrap descritos nesta suíte, o [perfil AOSP](../fixtures/aosp-profile/README.md) e as três projeções de APEX de papel. Os diretórios do usuário e de logs precisam ser novos.
+
+```sh
+python3 tests/differential/binder-domain.py \
+  --system-server-bootstrap "$AETHER_PROPERTY_AREAS" --framework-assets "$AETHER_FRAMEWORK_ASSETS" \
+  --property-service --system-server-native package-abi --system-server-no-trace \
+  --apex-archive "$AETHER_ART_0004_APEX" \
+  --process-cpuset --compiler-properties --display-storage --permission-service \
+  --role-apex "$PERMISSION_APEX_TREE" "$EXTSERVICES_APEX_TREE" "$ADSERVICES_APEX_TREE" \
+  --aosp-profile "$AETHER_AOSP_PROFILE" --package-storage --system-providers \
+  --device-config-service --hint-manager-service --vibrator-manager-service \
+  --alarm-service --system-clock-service --user-store target/differential/window-manager-user \
+  --window-manager-profile target/m05-window-manager/profile \
+  --window-manager-boundary 'No implementation found for long android.view.InputEventReceiver.nativeInit(' \
+  --logs target/differential/window-manager-run
+```
+
+O harness exige a conclusão de `StartWindowManagerService`, a entrada em `SetWindowManagerService`, a fronteira JNI posterior e os controles de revogação. O código de saída do SystemServer permanece nos logs da sessão, separado do resultado do harness.
 
 ### Descoberta do serviço APEX
 

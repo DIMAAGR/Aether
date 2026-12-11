@@ -2,6 +2,7 @@
 
 use super::{AddressSpace, FILES, Pending, SPACE};
 use crate::platforms::memory::copy;
+use crate::platforms::packet_stream::PacketStream;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use std::{
     io,
@@ -32,6 +33,9 @@ const MAX_PAYLOAD: usize = 1024 * 1024;
 const MAX_IOVECS: usize = 1024;
 const MSGHDR_SIZE: usize = 56;
 const IOVEC_SIZE: usize = 16;
+const SOL_SOCKET: u64 = 1;
+const SO_SNDBUF: u64 = 7;
+const SO_RCVBUF: u64 = 8;
 
 fn endpoint(fd: i32) -> Result<Arc<Endpoint>, i64> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -51,6 +55,7 @@ fn transport_error(error: io::Error) -> Result<i64, Pending> {
         io::ErrorKind::BrokenPipe => Ok(-32),
         io::ErrorKind::ConnectionReset => Ok(-104),
         io::ErrorKind::NotConnected => Ok(-107),
+        _ if error.raw_os_error() == Some(libc::EMSGSIZE) => Ok(-90),
         _ => Err(Pending("operação em socket Unix recusada pelo host")),
     }
 }
@@ -250,6 +255,12 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
 
 pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, flags, source, source_len] = args;
+    if let Some(socket) = packets::find(fd as i32) {
+        if source != 0 || source_len != 0 {
+            return Err(Pending("endereço no recebimento de pacote Unix anônimo"));
+        }
+        return packets::receive_buffer(&socket, address as usize, len as usize, flags);
+    }
     let stream = match endpoint(fd as i32) {
         Ok(stream) => stream,
         Err(errno) => return Ok(errno),
@@ -309,6 +320,56 @@ pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
     )
 }
 
+pub(super) fn send_to(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, address, len, flags, destination, destination_len] = args;
+    if destination != 0 || destination_len != 0 {
+        return Err(Pending("endereço no envio de pacote Unix anônimo"));
+    }
+    let Some(socket) = packets::find(fd as i32) else {
+        return match endpoint(fd as i32) {
+            Err(errno) => Ok(errno),
+            Ok(_) => Err(Pending("sendto fora do perfil de pacotes Unix")),
+        };
+    };
+    packets::send_buffer(&socket, address as usize, len, flags)
+}
+
+pub(super) fn pair(args: [u64; 6]) -> Result<i64, Pending> {
+    let [family, kind, protocol, output, ..] = args;
+    if family != AF_UNIX {
+        return Ok(-EAFNOSUPPORT);
+    }
+    let flags = kind & (SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if kind & !flags != packets::SOCK_SEQPACKET {
+        return Ok(-94); // ESOCKTNOSUPPORT
+    }
+    if !matches!(protocol, 0 | AF_UNIX) {
+        return Ok(-93); // EPROTONOSUPPORT
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(output as usize, 8, true)? {
+        return Ok(-EFAULT);
+    }
+    let pair = match PacketStream::pair() {
+        Ok(pair) => pair,
+        Err(error) => return Ok(-super::errno::of(&error)),
+    };
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some([first, second]) = files.publish_packet_pair(pair, flags as u32) else {
+        return Ok(-24);
+    };
+    let mut fds = [0; 8];
+    fds[..4].copy_from_slice(&first.to_le_bytes());
+    fds[4..].copy_from_slice(&second.to_le_bytes());
+    // SAFETY: SPACE still guards the writable range validated above.
+    if !unsafe { copy::write(output as usize, &fds) } {
+        files.close(first);
+        files.close(second);
+        return Ok(-EFAULT);
+    }
+    Ok(0)
+}
+
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, ..] = args;
     if family == AF_UNIX && kind & !(SOCK_CLOEXEC | SOCK_NONBLOCK) == SOCK_DGRAM && protocol == 0 {
@@ -339,6 +400,7 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
 pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, ..] = args;
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+
     if files.unconnected_unix(fd as i32).is_none() {
         return Err(Pending("connect fora do namespace Unix admitido"));
     }
@@ -427,6 +489,19 @@ pub(super) fn shutdown(args: [u64; 6]) -> Result<i64, Pending> {
     let fd = args[0] as i32;
     let how = args[1] as i32;
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((stream, _)) = files.unix_packets(fd) {
+        drop(files);
+        let direction = match how {
+            0 => Shutdown::Read,
+            1 => Shutdown::Write,
+            2 => Shutdown::Both,
+            _ => return Ok(-EINVAL),
+        };
+        return stream
+            .shutdown(direction)
+            .map(|()| 0)
+            .or_else(transport_error);
+    }
     if let Some(socket) = files.unconnected_unix(fd) {
         if !(0..=2).contains(&how) {
             return Ok(-EINVAL);
@@ -527,19 +602,28 @@ pub(super) fn get_peer_name(args: [u64; 6]) -> Result<i64, Pending> {
 }
 
 pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
-    const SOL_SOCKET: u64 = 1;
     const SO_LINGER: u64 = 13;
     const SO_TYPE: u64 = 3;
     const SO_DOMAIN: u64 = 39;
     let [fd, level, option, output, length, ..] = args;
-    if level != SOL_SOCKET || !matches!(option, SO_DOMAIN | SO_TYPE | SO_LINGER) {
+    if level != SOL_SOCKET
+        || !matches!(
+            option,
+            SO_DOMAIN | SO_TYPE | SO_LINGER | SO_SNDBUF | SO_RCVBUF
+        )
+    {
         return Err(Pending("getsockopt: opção fora do perfil"));
     }
     let mut value = SOCK_STREAM;
-    if packets::find(fd as i32).is_some() {
+    if let Some((stream, _)) = packets::find(fd as i32) {
         value = packets::SOCK_SEQPACKET;
+        if matches!(option, SO_SNDBUF | SO_RCVBUF) {
+            value = stream.buffer(option == SO_SNDBUF) as u64;
+        }
     } else if let Err(errno) = endpoint(fd as i32) {
         return Ok(errno);
+    } else if matches!(option, SO_SNDBUF | SO_RCVBUF) {
+        return Ok(-92); // ENOPROTOOPT
     }
     if option == SO_DOMAIN {
         value = AF_UNIX;
@@ -572,6 +656,34 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
             -EFAULT
         },
     )
+}
+
+pub(super) fn set_option(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, level, option, value, length, ..] = args;
+    let Some((socket, _)) = packets::find(fd as i32) else {
+        return match endpoint(fd as i32) {
+            Err(errno) => Ok(errno),
+            Ok(_) => Ok(-92),
+        };
+    };
+    if level != SOL_SOCKET || !matches!(option, SO_SNDBUF | SO_RCVBUF) {
+        return Ok(-92);
+    }
+    if length < 4 {
+        return Ok(-EINVAL);
+    }
+    let mut size = [0; 4];
+    if !read_guest(
+        &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
+        value as usize,
+        &mut size,
+    )? {
+        return Ok(-EFAULT);
+    }
+    socket
+        .set_buffer(option == SO_SNDBUF, i32::from_le_bytes(size))
+        .map(|()| 0)
+        .or_else(transport_error)
 }
 
 #[cfg(test)]

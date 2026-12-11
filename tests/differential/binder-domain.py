@@ -1154,7 +1154,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False):
+                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
+                       window_manager_profile=None, window_manager_boundary=None):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1488,10 +1489,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if native_system_server:
                 # Labelling packages.list takes the SELinux JNI on top of the profile.
                 env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
+                    "window-manager" if window_manager_profile else
                     "package-clock" if system_clock_service else
                     "package-vibrator" if vibrator_manager_service else
                     "package-hint" if hint_manager_service else
                     "package-settings" if package_storage else native_system_server)
+            if window_manager_profile:
+                env["AETHER_TEST_WINDOW_MANAGER_PROFILE"] = str(window_manager_profile.resolve())
             if process_cpuset:
                 env["AETHER_TEST_PROCESS_CPUSET"] = "1"
             revoke_at = time.monotonic() + 7
@@ -1537,7 +1541,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
             if package_storage:
                 # What the boot needs and the session does not have yet.
-                if system_clock_service:
+                if window_manager_profile:
+                    stderr = logs / "managed.stderr"
+                    started = "StartWindowManagerService took to complete"
+                    attached = "D SystemServerTiming: SetWindowManagerService"
+                    await_line(probe, stderr, attached, 180)
+                    probe_lines = stderr.read_text()
+                    if started not in probe_lines or probe_lines.index(started) > probe_lines.index(attached):
+                        raise RuntimeError("WindowManager never completed its start before display attachment")
+                    failure_marker = window_manager_boundary
+                elif system_clock_service:
                     failure_marker = ("No implementation found for long com.android.server.input."
                                       "NativeInputManagerService$NativeImpl.init(")
                 elif alarm_service:
@@ -1559,7 +1572,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 # Allow for a loaded host while still requiring the exact boot marker.
                 await_line(probe, logs / "managed.stderr", failure_marker,
                            180 if system_providers else 90)
-                await_line(probe, logs / "managed.stderr", "FrameworkProbe.main", 5)
+                if not window_manager_profile or not failure_marker.startswith("linux: syscall pendente "):
+                    await_line(probe, logs / "managed.stderr", "FrameworkProbe.main", 5)
+                if window_manager_profile:
+                    probe_lines = (logs / "managed.stderr").read_text()
+                    if failure_marker not in probe_lines[probe_lines.index(attached):]:
+                        raise RuntimeError("boot boundary preceded WindowManager attachment")
                 expected = health_answers()
                 check_health(observe_health("active", "system_server", expected), expected)
                 # Nothing ends the process that failed, as init would.
@@ -1902,6 +1920,8 @@ def main():
     parser.add_argument("--vibrator-manager-service", action="store_true")
     parser.add_argument("--alarm-service", action="store_true")
     parser.add_argument("--system-clock-service", action="store_true")
+    parser.add_argument("--window-manager-profile", type=Path, metavar="VERIFIED_PROFILE")
+    parser.add_argument("--window-manager-boundary", metavar="BOOT_LOG_MARKER")
     parser.add_argument("--process-cpuset", action="store_true")
     parser.add_argument("--exercise-rule-updates", action="store_true")
     parser.add_argument("--property-service", action="store_true")
@@ -1952,6 +1972,10 @@ def main():
         parser.error("--system-providers requires --package-storage")
     if args.system_clock_service and not args.alarm_service:
         parser.error("--system-clock-service requires --alarm-service")
+    if args.window_manager_profile and not (args.system_server_bootstrap and args.system_clock_service):
+        parser.error("--window-manager-profile requires --system-server-bootstrap and --system-clock-service")
+    if bool(args.window_manager_profile) != bool(args.window_manager_boundary):
+        parser.error("--window-manager-profile and --window-manager-boundary must be supplied together")
     if args.alarm_service and not args.vibrator_manager_service:
         parser.error("--alarm-service requires --vibrator-manager-service")
     if args.vibrator_manager_service and not args.hint_manager_service:
@@ -2109,7 +2133,9 @@ def main():
                            system_providers=args.system_providers, device_config_service=args.device_config_service,
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
-                           system_clock_service=args.system_clock_service)
+                           system_clock_service=args.system_clock_service,
+                           window_manager_profile=args.window_manager_profile,
+                           window_manager_boundary=args.window_manager_boundary)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

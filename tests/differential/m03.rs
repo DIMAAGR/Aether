@@ -748,6 +748,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "3195cc0b9baabf7f9b752b4f146b252f592d20ec6e45248fa06c7988e709990f",
                 0x6c000..0x74000,
             )),
+            Ok("window-manager") => Some((
+                "libandroid_servers-package-window-manager-surface-session.so",
+                "19a0e5573737cc9ad576a1b0568a2cbce58994a8ca3c40e406d4da2c1d236d6f",
+                0xdc000..0xec000,
+            )),
             Ok("package-vibrator") => Some((
                 "libandroid_servers-package-vibrator.so",
                 "4516c5c121f3b081a0b623709a635f72b26182a0adce5b135341e6d5708bd8b1",
@@ -844,10 +849,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
+    let server_window_manager = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
+        *name == "libandroid_servers-package-window-manager-surface-session.so"
+    });
+    let window_manager_profile = if server_window_manager {
+        Some(std::path::PathBuf::from(
+            std::env::var_os("AETHER_TEST_WINDOW_MANAGER_PROFILE")
+                .ok_or("perfil WindowManager ausente")?,
+        ))
+    } else {
+        None
+    };
     let server_vibrator = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
         matches!(
             *name,
-            "libandroid_servers-package-vibrator.so" | "libandroid_servers-package-clock.so"
+            "libandroid_servers-package-vibrator.so"
+                | "libandroid_servers-package-clock.so"
+                | "libandroid_servers-package-window-manager-surface-session.so"
         )
     });
     let server_hint = server_vibrator
@@ -1564,7 +1582,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )?;
                     }
                     if let Some((name, digest, relro)) = &system_server_jni {
-                        let path = staged.join(name);
+                        let path = if let Some(profile) = &window_manager_profile {
+                            profile.join(name)
+                        } else {
+                            staged.join(name)
+                        };
                         let observed = sha256(&fs::read(&path)?);
                         let package_clock_vsync = *name == "libandroid_servers-package-clock.so"
                             && observed
@@ -2022,6 +2044,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_filesystem(guest.as_bytes(), system_fs)?;
                         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
                     }
+                    if let Some(input) = &window_manager_profile {
+                        if fs::read_to_string(input.join("manifest.txt"))?
+                            != include_str!("window-manager-files.lock")
+                        {
+                            return Err("dependências do InputManager divergentes".into());
+                        }
+                        bionic_resources::publish_snapshot(input)?;
+                    }
                     let data_fs = bionic_resources::filesystem(
                         &artifacts.join("managed-probes/binder/files"),
                         "/data/local/tmp/aether-diff/libaether_binder_probe.so",
@@ -2115,6 +2145,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 argv[0],
                 root.join("tests/fixtures/procfs/build").join(file),
                 argv,
+                &[][..],
+            )
+        }
+        "socketpair" if args.len() == 1 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/socketpair-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            transport_fd =
+                aether::linux::grant_binder_fixture_file(fs::File::open(&args[0])?)?.to_string();
+            transport_argv = [ENTRY, transport_fd.as_str()];
+            (
+                ENTRY,
+                artifacts.join("socketpair/probe"),
+                &transport_argv[..],
                 &[][..],
             )
         }

@@ -330,6 +330,35 @@ impl Descriptors {
         Ok(0)
     }
 
+    pub(super) fn publish_packet_pair(
+        &mut self,
+        pair: [PacketStream; 2],
+        flags: u32,
+    ) -> Option<[i32; 2]> {
+        let mut publish = |socket| {
+            let fd = self.next_fd()?;
+            self.opened.insert(
+                fd,
+                Descriptor {
+                    content: Content::UnixPackets(Arc::new(socket)),
+                    name: format!("socket:[{fd}]").into_bytes(),
+                    offset: 0,
+                    cloexec: flags & O_CLOEXEC != 0,
+                    status_flags: (flags & 0o4000) | 2,
+                },
+            );
+            Some(fd)
+        };
+        let [left, right] = pair;
+        let first = publish(left)?;
+        if let Some(second) = publish(right) {
+            Some([first, second])
+        } else {
+            self.close(first);
+            None
+        }
+    }
+
     /// A packet socket, and whether its calls wait.
     pub(super) fn unix_packets(&self, number: i32) -> Option<(Arc<PacketStream>, bool)> {
         let entry = self.opened.get(&number)?;

@@ -4,12 +4,16 @@
 //! its length.
 use super::{fd_events, unix_stream::Connected};
 use std::{
+    fs::File,
     io,
     os::{
         fd::{AsFd, BorrowedFd},
         unix::net::UnixStream,
     },
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicI32, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
@@ -32,6 +36,9 @@ pub(crate) struct PacketStream {
     // A packet goes out, and comes in, whole.
     sending: Mutex<()>,
     receiving: Mutex<()>,
+    send_buffer: AtomicI32,
+    receive_buffer: AtomicI32,
+    local: bool,
 }
 
 impl PacketStream {
@@ -40,19 +47,91 @@ impl PacketStream {
             stream: Connected::new(stream)?,
             sending: Mutex::new(()),
             receiving: Mutex::new(()),
+            send_buffer: AtomicI32::new(212_992),
+            receive_buffer: AtomicI32::new(212_992),
+            local: false,
         })
     }
 
+    pub(crate) fn pair() -> io::Result<[Self; 2]> {
+        let (left, right) = UnixStream::pair()?;
+        let mut pair = [Self::new(left)?, Self::new(right)?];
+        for socket in &mut pair {
+            socket
+                .stream
+                .set_send_low_water((HEADER + MAX_PACKET) as i32)?;
+            socket.local = true;
+        }
+        Ok(pair)
+    }
+
+    /// The peer belongs to the same guest descriptor table, with no
+    /// independently admitted process on the other end.
+    pub(crate) fn local(&self) -> bool {
+        self.local
+    }
+
+    pub(crate) fn shutdown(&self, direction: std::net::Shutdown) -> io::Result<()> {
+        self.stream.shutdown(direction)
+    }
+
+    pub(crate) fn buffer(&self, send: bool) -> i32 {
+        self.buffer_setting(send).load(Relaxed)
+    }
+
+    pub(crate) fn set_buffer(&self, send: bool, requested: i32) -> io::Result<()> {
+        // Android's Unix sockets report the doubled Linux accounting value.
+        let capacity =
+            requested
+                .clamp(0, 212_992)
+                .saturating_mul(2)
+                .max(if send { 2048 } else { 256 });
+        // Linux exposes SO_RCVBUF but uses SO_SNDBUF to bound Unix traffic.
+        if send {
+            let _turn = self.sending.lock().unwrap_or_else(|e| e.into_inner());
+            self.stream
+                .set_buffer(true, capacity.max((HEADER + MAX_PACKET) as i32))?;
+            self.send_buffer.store(capacity, Relaxed);
+        } else {
+            self.receive_buffer.store(capacity, Relaxed);
+        }
+        Ok(())
+    }
+
+    fn buffer_setting(&self, send: bool) -> &AtomicI32 {
+        if send {
+            &self.send_buffer
+        } else {
+            &self.receive_buffer
+        }
+    }
+
     pub(crate) fn send(&self, packet: &[u8]) -> io::Result<usize> {
+        self.send_files(packet, &[])
+    }
+
+    pub(crate) fn send_files(&self, packet: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<usize> {
         if packet.len() > MAX_PACKET {
             return Err(io::Error::from_raw_os_error(libc::EMSGSIZE));
+        }
+        if !files.is_empty() && !self.local {
+            return Err(io::ErrorKind::PermissionDenied.into());
         }
         let mut frame = Vec::with_capacity(HEADER + packet.len());
         frame.extend_from_slice(&(packet.len() as u32).to_le_bytes());
         frame.extend_from_slice(packet);
         let _turn = self.sending.lock().unwrap_or_else(|e| e.into_inner());
         // Until the first byte leaves, the packet can still be refused.
-        let mut sent = self.stream.send(&frame)?;
+        let mut sent = self.stream.send_files(&frame, files)?;
+        if sent == 0 {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        if self.local && sent != frame.len() {
+            // Never wait in a nonblocking guest send or expose an incomplete
+            // record if the host violated the configured send low-water mark.
+            let _ = self.stream.shutdown(std::net::Shutdown::Both);
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         let deadline = Instant::now() + PARTIAL_SEND;
         while sent < frame.len() {
             match self.stream.send(&frame[sent..]) {
@@ -73,7 +152,10 @@ impl PacketStream {
                         Some(left),
                     )?;
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    let _ = self.stream.shutdown(std::net::Shutdown::Both);
+                    return Err(error);
+                }
             }
         }
         Ok(packet.len())
@@ -82,6 +164,16 @@ impl PacketStream {
     /// Take one packet, or `None` once the other side is gone. What does not
     /// fit the buffer is lost, as in a Linux packet socket.
     pub(crate) fn receive(&self, buffer: &mut [u8], peek: bool) -> io::Result<Option<Packet>> {
+        self.receive_record(buffer, peek, false)
+            .map(|record| record.map(|(packet, _, _)| packet))
+    }
+
+    pub(crate) fn receive_record(
+        &self,
+        buffer: &mut [u8],
+        peek: bool,
+        rights: bool,
+    ) -> io::Result<Option<(Packet, Vec<File>, bool)>> {
         let _turn = self.receiving.lock().unwrap_or_else(|e| e.into_inner());
         let mut frame = vec![0; HEADER + MAX_PACKET];
         let seen = self.stream.receive(&mut frame, true, false)?.count;
@@ -98,17 +190,20 @@ impl PacketStream {
         if seen < HEADER + size {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        if !peek {
-            let taken = self
-                .stream
-                .receive(&mut frame[..HEADER + size], false, false)?;
+        let (files, truncated) = if !peek {
+            let taken =
+                self.stream
+                    .receive(&mut frame[..HEADER + size], false, rights && self.local)?;
             if taken.count != HEADER + size {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-        }
+            (taken.files, taken.control_truncated)
+        } else {
+            (Vec::new(), false)
+        };
         let count = size.min(buffer.len());
         buffer[..count].copy_from_slice(&frame[HEADER..HEADER + count]);
-        Ok(Some(Packet { count, size }))
+        Ok(Some((Packet { count, size }, files, truncated)))
     }
 }
 
@@ -196,5 +291,43 @@ mod tests {
             assert!(buffer[..count].iter().all(|byte| *byte == index as u8));
         }
         assert!(sender.join().unwrap() > 0);
+    }
+
+    #[test]
+    fn local_pair_rejects_whole_records_under_backpressure() {
+        let [sender, receiver] = PacketStream::pair().unwrap();
+        let bytes = [0x5a; 1024];
+        let mut queued = 0;
+        loop {
+            match sender.send(&bytes) {
+                Ok(count) => {
+                    assert_eq!(count, bytes.len());
+                    queued += 1;
+                    assert!(queued < 4096, "the host did not bound its socket buffer");
+                }
+                Err(error) => {
+                    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+                    break;
+                }
+            }
+        }
+        assert_ne!(queued, 0);
+        let mut output = [0; 1024];
+        for _ in 0..queued {
+            assert_eq!(
+                receiver.receive(&mut output, false).unwrap(),
+                packet(1024, 1024)
+            );
+            assert_eq!(output, bytes);
+        }
+        assert_eq!(
+            receiver.receive(&mut output, false).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(sender.send(b"after drain").unwrap(), 11);
+        assert_eq!(
+            receiver.receive(&mut output, false).unwrap(),
+            packet(11, 11)
+        );
     }
 }

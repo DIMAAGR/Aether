@@ -16,7 +16,9 @@ fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
     if flags & !7 != 0 || flags & 6 == 6 {
         return Ok(-22);
     }
-    if flags & !1 != 0 || len > MAX_ENTROPY_REQUEST {
+    // GRND_INSECURE permits pre-initialization output. The Darwin source is
+    // already initialized when the guest runs, so the same source suffices.
+    if flags & 2 != 0 || len > MAX_ENTROPY_REQUEST {
         return Err(Pending("getrandom fora do perfil"));
     }
     if len == 0 {
@@ -324,9 +326,12 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             Ok(i64::from(uid))
         }
         198 => sockets::create(args),
+        199 => sockets::pair(args),
         203 => sockets::connect(args),
         205 => sockets::get_peer_name(args),
+        206 => sockets::send_to(args),
         207 => sockets::receive_from(args),
+        208 => sockets::set_option(args),
         209 => sockets::get_option(args),
         210 => sockets::shutdown(args),
         211 | 212 => sockets::message(args, number == 212),

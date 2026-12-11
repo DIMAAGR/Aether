@@ -8,7 +8,11 @@ use crate::platforms::{
     fd_events::{self, Interest},
     packet_stream::{MAX_PACKET, Packet, PacketStream},
 };
-use std::{io, os::fd::AsFd, sync::Arc};
+use std::{
+    io,
+    os::fd::{AsFd, BorrowedFd},
+    sync::Arc,
+};
 
 pub(in crate::subsystems::linux) const SOCK_SEQPACKET: u64 = 5;
 const MSG_CTRUNC: u64 = 8;
@@ -40,8 +44,17 @@ fn wait((stream, waits): &Socket, flags: u64, write: bool) -> io::Result<()> {
 }
 
 fn send(socket: &Socket, packet: &[u8], flags: u64) -> Result<i64, Pending> {
+    send_with_files(socket, packet, flags, &[])
+}
+
+fn send_with_files(
+    socket: &Socket,
+    packet: &[u8],
+    flags: u64,
+    files: &[BorrowedFd<'_>],
+) -> Result<i64, Pending> {
     loop {
-        let error = match socket.0.send(packet) {
+        let error = match socket.0.send_files(packet, files) {
             Ok(count) => return Ok(count as i64),
             Err(error) => error,
         };
@@ -69,28 +82,40 @@ pub(in crate::subsystems::linux) fn try_read(
     address: usize,
     len: usize,
 ) -> Option<Result<i64, Pending>> {
-    let socket = find(fd)?;
-    let read = || {
-        let ready = SPACE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .accessible(address, len, true)?;
-        if len != 0 && !ready {
-            return Ok(-EFAULT);
-        }
-        let mut packet = vec![0; len.min(MAX_PACKET)];
-        let count = match receive(&socket, &mut packet, 0) {
-            Ok(received) => received.map_or(0, |packet| packet.count),
-            Err(error) => return transport_error(error),
-        };
-        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(if write_guest(&space, address, &packet[..count])? {
-            count as i64
-        } else {
-            -EFAULT
-        })
+    Some(receive_buffer(&find(fd)?, address, len, 0))
+}
+
+pub(super) fn receive_buffer(
+    socket: &Socket,
+    address: usize,
+    len: usize,
+    flags: u64,
+) -> Result<i64, Pending> {
+    if flags & !(MSG_DONTWAIT | MSG_PEEK | MSG_TRUNC) != 0 {
+        return Err(Pending("flags de recebimento de pacote fora do perfil"));
+    }
+    let ready = SPACE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .accessible(address, len, true)?;
+    if len != 0 && !ready {
+        return Ok(-EFAULT);
+    }
+    let mut bytes = vec![0; len.min(MAX_PACKET)];
+    let result = match receive(socket, &mut bytes, flags) {
+        Ok(result) => result.unwrap_or_default(),
+        Err(error) => return transport_error(error),
     };
-    Some(read())
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(if write_guest(&space, address, &bytes[..result.count])? {
+        (if flags & MSG_TRUNC != 0 {
+            result.size
+        } else {
+            result.count
+        }) as i64
+    } else {
+        -EFAULT
+    })
 }
 
 pub(in crate::subsystems::linux) fn try_write(
@@ -98,22 +123,30 @@ pub(in crate::subsystems::linux) fn try_write(
     address: usize,
     count: u64,
 ) -> Option<Result<i64, Pending>> {
-    let socket = find(fd)?;
-    let write = || {
-        if count > MAX_PACKET as u64 {
-            return Ok(-90); // EMSGSIZE
-        }
-        let mut packet = vec![0; count as usize];
-        if !read_guest(
-            &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
-            address,
-            &mut packet,
-        )? {
-            return Ok(-EFAULT);
-        }
-        send(&socket, &packet, 0)
-    };
-    Some(write())
+    Some(send_buffer(&find(fd)?, address, count, 0))
+}
+
+pub(super) fn send_buffer(
+    socket: &Socket,
+    address: usize,
+    count: u64,
+    flags: u64,
+) -> Result<i64, Pending> {
+    if flags & !(MSG_DONTWAIT | MSG_NOSIGNAL) != 0 {
+        return Err(Pending("flags de envio de pacote fora do perfil"));
+    }
+    if count > MAX_PACKET as u64 {
+        return Ok(-90); // EMSGSIZE
+    }
+    let mut packet = vec![0; count as usize];
+    if !read_guest(
+        &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
+        address,
+        &mut packet,
+    )? {
+        return Ok(-EFAULT);
+    }
+    send(socket, &packet, flags)
 }
 
 pub(super) fn message(
@@ -130,7 +163,7 @@ pub(super) fn message(
         } else {
             0
         };
-    if flags & !allowed != 0 || (!receiving && flags & MSG_NOSIGNAL == 0) {
+    if flags & !allowed != 0 || (!receiving && !socket.0.local() && flags & MSG_NOSIGNAL == 0) {
         return Err(Pending("flags da mensagem de pacote fora do perfil"));
     }
     let mut header = [0; MSGHDR_SIZE];
@@ -142,14 +175,36 @@ pub(super) fn message(
     if read_u64(&header, 0) != 0 {
         return Err(Pending("mensagem de pacote com endereço"));
     }
-    if !receiving && read_u64(&header, 40) != 0 {
-        let mut control = vec![0; (read_u64(&header, 40) as usize).min(rights::MAX_CONTROL + 1)];
-        if !read_guest(&space, read_u64(&header, 32) as usize, &mut control)? {
+    let control_at = read_u64(&header, 32) as usize;
+    let control_len = read_u64(&header, 40) as usize;
+    let mut resources = Vec::new();
+    if !receiving && control_len != 0 {
+        if control_len > rights::MAX_CONTROL + 7 {
+            return Ok(-EINVAL);
+        }
+        let mut control = vec![0; control_len];
+        if !read_guest(&space, control_at, &mut control)? {
             return Ok(-EFAULT);
         }
-        // libbase writes every packet with rights over no descriptor.
-        if rights::decode(&control).is_none_or(|fds| !fds.is_empty()) {
-            return Err(Pending("mensagem de pacote com descritores"));
+        let Some(fds) = rights::decode(&control) else {
+            return Ok(-EINVAL);
+        };
+        if !fds.is_empty() && !socket.0.local() {
+            return Ok(-super::EACCES);
+        }
+        if fds.len() > rights::LIMIT {
+            return Ok(-EINVAL);
+        }
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        for fd in fds {
+            let Some(file) = files.transferable_file(fd) else {
+                return Ok(if files.fcntl(fd, 1) == Ok(-super::EBADF) {
+                    -super::EBADF
+                } else {
+                    -super::EACCES
+                });
+            };
+            resources.push(file);
         }
     }
     let count = read_u64(&header, 24) as usize;
@@ -185,16 +240,34 @@ pub(super) fn message(
             offset += len;
         }
         drop(space);
-        return send(socket, &packet, flags);
+        let files: Vec<_> = resources.iter().map(|file| file.as_ref().as_fd()).collect();
+        return send_with_files(socket, &packet, flags, &files);
     }
     if !space.accessible(at, MSGHDR_SIZE, true)? {
         return Ok(-EFAULT);
     }
+    let capacity = control_len.min(rights::MAX_CONTROL);
+    if capacity != 0 && !space.accessible(control_at, capacity, true)? {
+        return Ok(-EFAULT);
+    }
+    if socket.0.local() && capacity != 0 && flags & MSG_PEEK != 0 {
+        return Err(Pending("MSG_PEEK com descritores no canal de pacotes"));
+    }
     drop(space);
     let mut packet = vec![0; total.min(MAX_PACKET)];
-    let received = match receive(socket, &mut packet, flags) {
-        Ok(received) => received.unwrap_or_default(),
-        Err(error) => return transport_error(error),
+    let (received, native_files, mut truncated) = loop {
+        match socket
+            .0
+            .receive_record(&mut packet, flags & MSG_PEEK != 0, capacity != 0)
+        {
+            Ok(received) => break received.unwrap_or_default(),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                if let Err(error) = wait(socket, flags, false) {
+                    return transport_error(error);
+                }
+            }
+            Err(error) => return transport_error(error),
+        }
     };
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut offset = 0;
@@ -205,22 +278,42 @@ pub(super) fn message(
         }
         offset += len;
     }
-    // No address and no ancillary data come with a packet of this profile.
-    let truncated = received.count < received.size;
-    let result = if truncated { MSG_TRUNC as u32 } else { 0 };
-    Ok(
-        if write_guest(&space, at + 8, &0u32.to_le_bytes())?
-            && write_guest(&space, at + 40, &0u64.to_le_bytes())?
-            && write_guest(&space, at + 48, &result.to_le_bytes())?
+    let slots = capacity.saturating_sub(rights::HEADER) / 4;
+    let mut accepted = Vec::new();
+    for file in native_files {
+        if accepted.len() < slots
+            && crate::platforms::unix_rights::read_only_regular(&file).unwrap_or(false)
         {
-            // The caller may ask for the length the packet had.
-            (if flags & MSG_TRUNC != 0 {
-                received.size
-            } else {
-                received.count
-            }) as i64
+            accepted.push(file);
         } else {
-            -EFAULT
-        },
-    )
+            truncated = true;
+        }
+    }
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let fds = files
+        .publish_transferred(accepted, flags & MSG_CMSG_CLOEXEC != 0)
+        .unwrap_or_else(|| {
+            truncated = true;
+            Vec::new()
+        });
+    let control = rights::encode(&fds, capacity);
+    let result = (u32::from(received.count < received.size) * MSG_TRUNC as u32)
+        | (u32::from(truncated) * MSG_CTRUNC as u32);
+    let copied = (|| -> Result<bool, Pending> {
+        Ok(write_guest(&space, at + 8, &0u32.to_le_bytes())?
+            && write_guest(&space, at + 40, &(control.len() as u64).to_le_bytes())?
+            && write_guest(&space, at + 48, &result.to_le_bytes())?
+            && write_guest(&space, control_at, &control)?)
+    })();
+    if copied != Ok(true) {
+        for fd in fds {
+            files.close(fd);
+        }
+        return copied.map(|_| -EFAULT);
+    }
+    Ok((if flags & MSG_TRUNC != 0 {
+        received.size
+    } else {
+        received.count
+    }) as i64)
 }
