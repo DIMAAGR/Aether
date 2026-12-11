@@ -15,8 +15,11 @@ const COMPOSER: &str = "android.gui.ISurfaceComposer";
 const CONNECTION: &str = "android.gui.ISurfaceComposerClient";
 const PUBLISHER: &str = "android.gui.IWindowInfosPublisher";
 const LISTENER: &str = "android.gui.IWindowInfosListener";
+const TUNNEL_LISTENER: &str = "android.gui.ITunnelModeEnabledListener";
 
 const CREATE_CONNECTION: u32 = 3;
+const ADD_TUNNEL_LISTENER: u32 = 43;
+const REMOVE_TUNNEL_LISTENER: u32 = 44;
 const SET_GLOBAL_SHADOW_SETTINGS: u32 = 52;
 const ADD_LISTENER: u32 = 65;
 const REMOVE_LISTENER: u32 = 66;
@@ -28,6 +31,7 @@ const ROOT: u64 = 1;
 const UPDATE_PUBLISHER: u64 = 2;
 const MAX_CONNECTIONS: usize = 32;
 const MAX_LISTENERS: usize = 32;
+const TUNNEL_DEATH: u64 = 1 << 32;
 
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
@@ -43,6 +47,7 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         display,
         connections: BTreeMap::new(),
         listeners: BTreeMap::new(),
+        tunnel_listeners: BTreeMap::new(),
         global_shadow: None,
         next_connection: UPDATE_PUBLISHER + 1,
         next_listener: 1,
@@ -62,6 +67,7 @@ struct SurfaceFlinger<'a> {
     display: DisplayView,
     connections: BTreeMap<u64, u32>,
     listeners: BTreeMap<u32, Listener>,
+    tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
     next_connection: u64,
     next_listener: i64,
@@ -114,6 +120,12 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn died(&mut self, cookie: u64) {
+        if let Ok(handle) = u32::try_from(cookie ^ TUNNEL_DEATH) {
+            if self.tunnel_listeners.remove(&handle).is_some() {
+                let _ = self.binder.forget(handle, cookie, true);
+            }
+            return;
+        }
         if let Ok(handle) = u32::try_from(cookie) {
             self.remove(handle, true);
         }
@@ -190,6 +202,13 @@ impl SurfaceFlinger<'_> {
         reply.i32(0);
         let mut offsets = Vec::new();
         match (call.node, call.code) {
+            (ROOT, ADD_TUNNEL_LISTENER | REMOVE_TUNNEL_LISTENER) => {
+                let handle = request.handle().map_err(|_| EX_BAD_PARCELABLE)?;
+                if !request.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                self.update_tunnel_listener(call, handle)?;
+            }
             (ROOT, SET_GLOBAL_SHADOW_SETTINGS) => {
                 if self.display.configuration().is_none() {
                     return Err(EX_ILLEGAL_STATE);
@@ -290,6 +309,45 @@ impl SurfaceFlinger<'_> {
                 .domain()
                 .death_notification(false, None, u64::from(handle));
         }
+    }
+
+    fn update_tunnel_listener(&mut self, call: &Call<'_>, handle: u32) -> Result<(), i32> {
+        let owner = self.tunnel_listeners.get(&handle).copied();
+        if owner.is_some_and(|pid| pid != call.pid) {
+            return Err(EX_SECURITY);
+        }
+        let cookie = TUNNEL_DEATH | u64::from(handle);
+        if call.code == REMOVE_TUNNEL_LISTENER {
+            if self.tunnel_listeners.remove(&handle).is_some() {
+                self.binder
+                    .forget(handle, cookie, false)
+                    .map_err(|_| EX_ILLEGAL_STATE)?;
+            }
+            return Ok(());
+        }
+        if self.display.configuration().is_none() || call.pid == 0 {
+            return Err(EX_ILLEGAL_STATE);
+        }
+        if owner.is_none() {
+            if self.tunnel_listeners.len() >= MAX_LISTENERS {
+                return Err(EX_ILLEGAL_STATE);
+            }
+            self.binder
+                .watch(handle, cookie)
+                .map_err(|_| EX_ILLEGAL_STATE)?;
+            self.tunnel_listeners.insert(handle, call.pid);
+        }
+        let mut update = Writer::default();
+        // Tunnel mode is enabled by a sideband stream on a layer. The
+        // private headless scene owns no layers or sideband streams.
+        update.interface(TUNNEL_LISTENER).i32(0);
+        self.binder.notify(handle, 1, update.bytes).map_err(|_| {
+            self.tunnel_listeners.remove(&handle);
+            let _ = self.binder.forget(handle, cookie, false);
+            EX_ILLEGAL_STATE
+        })?;
+        eprintln!("surfaceflinger: registered tunnel listener for headless scene");
+        Ok(())
     }
 }
 

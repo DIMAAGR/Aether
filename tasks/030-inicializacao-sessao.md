@@ -677,6 +677,8 @@ O fechamento de `libandroid.so` tem 231 bibliotecas na imagem de referência. A 
 
 O WindowManager original envia as duas cores e a geometria da luz pela transação assíncrona `setGlobalShadowSettings`. O compositor Rust confere o papel autenticado e o parcel antes de guardar a configuração na cena da sessão. O JNI original sobre `libgui` enviou a configuração e a autoridade confirmou o armazenamento. A prova repetiu a inicialização e recolheu a sessão no novo ponto de falha, `TunnelModeEnabledListener.nativeCreate`. O observador original consulta o compositor e recebe o estado inicial do modo túnel, derivado da contagem de camadas que usam o caminho de vídeo correspondente. [Evidências](evidencias/030-binder-system-server.tsv)
 
+O JNI upstream de `TunnelModeEnabledListener` compilou e registrou o observador no compositor Rust. A inscrição está vinculada ao processo e termina por retirada explícita, morte ou encerramento da sessão. A configuração headless possui zero camadas com fluxo lateral de vídeo, estado que o compositor envia ao registrar o observador. Depois do registro, o WindowManager avançou até o finalizador JNI de `WindowInfosListener`. [Evidências](evidencias/030-binder-system-server.tsv)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:
