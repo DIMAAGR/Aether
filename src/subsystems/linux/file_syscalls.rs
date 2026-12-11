@@ -8,6 +8,7 @@ use crate::platforms::{
     private_files::{LockKind, RecordLock},
 };
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
+use std::os::fd::AsFd;
 
 pub(super) fn with_path(
     at: usize,
@@ -430,6 +431,23 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     if !files.readable(fd as i32) {
         return Ok(-EBADF);
+    }
+    if let Some((pipe, access)) = files.pipe_end(fd as i32) {
+        if access != 0 {
+            return Ok(-EBADF);
+        }
+        if positional {
+            return Ok(-29);
+        }
+        if len == 0 {
+            return Ok(0);
+        }
+        if !space.accessible(at as usize, len as usize, true)? {
+            return Ok(-EFAULT);
+        }
+        drop(files);
+        drop(space);
+        return super::fd_events::read_pipe(pipe.as_fd(), at as usize, len as usize);
     }
     if let Ok(observer) = files.observer(fd as i32) {
         if positional {

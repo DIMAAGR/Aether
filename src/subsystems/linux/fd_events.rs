@@ -1,16 +1,16 @@
-//! Linux pipe2 and ppoll for the connected socket and cancellation profile.
+//! Linux pipes and ppoll for the socket, cancellation and local wake profiles.
 use super::{FILES, Pending, SPACE, descriptors::PollDescriptor};
 use crate::{
     platforms::{fd_events as host, memory::copy},
-    subsystems::linux::errno::{EFAULT, EINVAL},
+    subsystems::linux::errno::{EBADF, EFAULT, EINVAL},
 };
 use std::{
     io,
-    os::fd::AsFd,
+    os::fd::{AsFd, BorrowedFd},
     time::{Duration, Instant},
 };
 
-const O_NONBLOCK: u32 = 0o4000;
+pub(super) const O_NONBLOCK: u32 = 0o4000;
 const O_CLOEXEC: u32 = 0o2000000;
 const POLLIN: u16 = 1;
 const POLLOUT: u16 = 4;
@@ -53,6 +53,65 @@ pub(super) fn pipe(args: [u64; 6]) -> Result<i64, Pending> {
         files.close(read);
         files.close(write);
         Ok(-EFAULT)
+    }
+}
+
+pub(super) fn read_pipe(fd: BorrowedFd<'_>, address: usize, size: usize) -> Result<i64, Pending> {
+    let mut bytes = vec![0; size];
+    let count = match host::read_pipe(fd, &mut bytes) {
+        Ok(count) => count,
+        Err(error) => return pipe_error(error),
+    };
+    if count == 0 {
+        return Ok(0);
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, count, true)? {
+        return Ok(-EFAULT);
+    }
+    // SAFETY: SPACE holds the validated guest range through the copy.
+    Ok(if unsafe { copy::write(address, &bytes[..count]) } {
+        count as i64
+    } else {
+        -EFAULT
+    })
+}
+
+pub(super) fn try_write_pipe(fd: i32, address: usize, count: u64) -> Option<Result<i64, Pending>> {
+    let (pipe, access) = FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pipe_end(fd)?;
+    Some(write_pipe(pipe.as_fd(), access, address, count))
+}
+
+fn write_pipe(fd: BorrowedFd<'_>, access: u32, address: usize, count: u64) -> Result<i64, Pending> {
+    if access != 1 {
+        return Ok(-EBADF);
+    }
+    if count > 1024 * 1024 {
+        return Err(Pending("escrita em pipe acima do limite do perfil"));
+    }
+    let mut bytes = vec![0; count as usize];
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !bytes.is_empty()
+        && (!space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes))
+    {
+        return Ok(-EFAULT);
+    }
+    drop(space);
+    match host::write_pipe(fd, &bytes) {
+        Ok(count) => Ok(count as i64),
+        Err(error) => pipe_error(error),
+    }
+}
+
+fn pipe_error(error: io::Error) -> Result<i64, Pending> {
+    match error.kind() {
+        io::ErrorKind::Interrupted => Ok(-4),
+        io::ErrorKind::WouldBlock => Ok(-11),
+        io::ErrorKind::BrokenPipe => Ok(-32),
+        _ => Err(Pending("operação de pipe recusada pelo host")),
     }
 }
 

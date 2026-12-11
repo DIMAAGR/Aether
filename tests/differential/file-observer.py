@@ -17,6 +17,7 @@ DIR_PROBE = PROBE.with_name("directory-observer")
 DIR_EXPECTED = "directory-observer: create modify move-pair close-renamed delete ignored names poll-queue threaded-cancel"
 DEVICE_PROBE = PROBE.with_name("device-root-probe")
 DEVICE_EXPECTED = "device-root: /dev watch and directory identity verified"
+WAKE_PIPE_EXPECTED = "device-root: wake pipe toggles nonblocking and delivers readiness"
 
 
 def build(source, executable):
@@ -68,6 +69,7 @@ def main():
                     print(result.stdout, end="")
                     assert "device-root: input absent, backing contents hidden, write refused" in result.stdout.splitlines()
                     assert DEVICE_EXPECTED in result.stdout.splitlines()
+                    assert WAKE_PIPE_EXPECTED in result.stdout.splitlines()
         assert sentinel.read_text() == "private" and list(devices.iterdir()) == [sentinel]
         with ExitStack() as stack:
             sessions = []
@@ -121,7 +123,7 @@ def main():
         command = f"cd {directory} && chmod 700 device-probe && sha256sum device-probe && ./device-probe"
         output = subprocess.check_output([*adb, "shell", "-T", command], text=True, timeout=20)
         print(output, end="")
-        assert output.splitlines() == [device_digest + "  device-probe", DEVICE_EXPECTED]
+        assert output.splitlines() == [device_digest + "  device-probe", DEVICE_EXPECTED, WAKE_PIPE_EXPECTED]
     finally:
         subprocess.run([*adb, "shell", "rm", "-rf", directory], check=True)
 

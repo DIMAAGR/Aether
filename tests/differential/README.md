@@ -526,7 +526,7 @@ O mesmo ELF confere um timer monotônico válido, flags inválidos e os dois rel
 
 ### Diretório privado de dispositivos
 
-`python3 tests/differential/file-observer.py` compila e executa a fixture `device-root.c` no Mac e no Android. Ela usa a máscara `IN_CREATE | IN_DELETE` e confere a identidade de `/dev`. O caso headless também tenta observar `/dev/input` ausente, abrir um arquivo presente apenas na pasta de apoio e abrir `/dev` para escrita. O harness exige recusa da concessão ao papel shell antes de atos do convidado. A variante `package-clock` do boot cria seu próprio diretório e mantém o oráculo de chegada ao JNI ausente. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)
+`python3 tests/differential/file-observer.py` compila e executa a fixture `device-root.c` no Mac e no Android. Ela usa a máscara `IN_CREATE | IN_DELETE` e confere a identidade de `/dev`. O caso headless também tenta observar `/dev/input` ausente, abrir um arquivo presente apenas na pasta de apoio e abrir `/dev` para escrita. O harness exige recusa da concessão ao papel shell antes de atos do convidado. O mesmo ELF confere o pipe de despertar com `F_SETFL`, `EPOLLIN`, `EAGAIN`, `EBADF` e `EPIPE` com o sinal ignorado. A variante `package-clock` do boot cria seu próprio diretório e mantém o oráculo de chegada ao JNI ausente. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)
 
 ### SystemClockTime e InputManager
 

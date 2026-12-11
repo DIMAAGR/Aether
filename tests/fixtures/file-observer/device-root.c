@@ -1,9 +1,12 @@
+#define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -11,6 +14,48 @@
 static int failed(const char *operation) {
     perror(operation);
     return 1;
+}
+
+static int wake_pipe(void) {
+    int ends[2];
+    if (pipe2(ends, O_CLOEXEC)) return failed("create wake pipe");
+    int epoll = epoll_create1(EPOLL_CLOEXEC);
+    if (epoll < 0) return failed("create wake epoll");
+    for (size_t i = 0; i < 2; ++i) {
+        if (fcntl(ends[i], F_SETFL, O_NONBLOCK) ||
+            fcntl(ends[i], F_GETFL) != (O_NONBLOCK | (i ? O_WRONLY : O_RDONLY))) {
+            return failed("set wake pipe nonblocking");
+        }
+    }
+    char data = 0;
+    if (read(ends[0], &data, 1) != -1 || errno != EAGAIN) {
+        return failed("empty nonblocking wake pipe");
+    }
+    struct epoll_event event = {.events = EPOLLIN, .data.u64 = 71};
+    if (epoll_ctl(epoll, EPOLL_CTL_ADD, ends[0], &event)) {
+        return failed("register wake pipe");
+    }
+    if (write(ends[1], "G", 1) != 1 ||
+        epoll_wait(epoll, &event, 1, 250) != 1 ||
+        event.events != EPOLLIN || event.data.u64 != 71 ||
+        read(ends[0], &data, 1) != 1 || data != 'G') {
+        return failed("deliver wake notification");
+    }
+    if (fcntl(ends[0], F_SETFL, 0) || fcntl(ends[0], F_GETFL) != O_RDONLY ||
+        fcntl(ends[1], F_GETFL) != (O_WRONLY | O_NONBLOCK)) {
+        return failed("restore blocking on reader only");
+    }
+    if (read(ends[1], &data, 1) != -1 || errno != EBADF ||
+        write(ends[0], "G", 1) != -1 || errno != EBADF) {
+        return failed("wrong pipe end");
+    }
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR || close(ends[0]) ||
+        write(ends[1], "G", 1) != -1 || errno != EPIPE) {
+        return failed("pipe without a reader");
+    }
+    if (close(epoll) || close(ends[1])) return failed("close wake pipe");
+    puts("device-root: wake pipe toggles nonblocking and delivers readiness");
+    return 0;
 }
 
 int main(int argc, char **argv) {
@@ -55,5 +100,5 @@ int main(int argc, char **argv) {
 
     if (inotify_rm_watch(fd, watch) || close(fd)) return failed("close watch");
     puts("device-root: /dev watch and directory identity verified");
-    return 0;
+    return wake_pipe();
 }

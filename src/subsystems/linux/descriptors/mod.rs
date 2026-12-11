@@ -858,6 +858,14 @@ impl Descriptors {
         Some(number)
     }
 
+    pub(super) fn pipe_end(&self, number: i32) -> Option<(Arc<OwnedFd>, u32)> {
+        let descriptor = self.opened.get(&number)?;
+        let Content::Pipe(pipe) = &descriptor.content else {
+            return None;
+        };
+        Some((Arc::clone(pipe), descriptor.status_flags & 3))
+    }
+
     pub(super) fn pollable(&self, number: i32) -> Result<Option<PollDescriptor>, super::Pending> {
         let Some(entry) = self.opened.get(&number) else {
             return Ok(None);
@@ -1010,6 +1018,15 @@ impl Descriptors {
         let Some(entry) = self.opened.get_mut(&fd) else {
             return Ok(-EBADF);
         };
+        if let Content::Pipe(pipe) = &entry.content
+            && flags & !(3 | u64::from(super::fd_events::O_NONBLOCK)) == 0
+        {
+            let nonblocking = flags as u32 & super::fd_events::O_NONBLOCK;
+            crate::platforms::fd_events::set_nonblocking(pipe.as_fd(), nonblocking != 0)
+                .map_err(|_| super::Pending("fcntl: modo não bloqueante do pipe indisponível"))?;
+            entry.status_flags = entry.status_flags & !super::fd_events::O_NONBLOCK | nonblocking;
+            return Ok(0);
+        }
         if matches!(entry.content, Content::Observer(..))
             && flags & !(3 | u64::from(super::inotify::NONBLOCK)) == 0
         {

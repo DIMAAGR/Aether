@@ -596,6 +596,8 @@ O JNI r1 do InputManager cria o InputManager nativo e seu leitor, que inicializa
 
 No AVD de referência, os inodes de `/dev` e `/dev/input` aparecem no mesmo descritor inotify do SystemServer com máscara `0x300`. O `/dev` é tmpfs com rótulo SELinux `device` e `/dev/input` tem rótulo `input_device`. O ELF de referência exporta o registro JNI em `libandroid_servers.so`, o construtor de InputManager em `libinputflinger.so` e o de EventHub em `libinputreader.so`. O inventário de dependências ELF e a observação no AVD estão no [registro de evidências](evidencias/030-binder-system-server.tsv).
 
+O EventHub abre o pipe de despertar com `O_CLOEXEC`, torna cada ponta não bloqueante por `F_SETFL` e usa epoll para ler notificações. A primeira execução da fixture reproduziu a syscall pendente no Mac. Com o pipe nativo do Darwin, o mesmo ELF confirmou a troca de modo por ponta, o retorno `EAGAIN` com o pipe vazio, a entrega por `EPOLLIN`, a recusa das pontas erradas e `EPIPE` após fechar o leitor e ignorar `SIGPIPE`. A prova desse pipe cobre prontidão em uma máquina acordada. O AVD confirmou que o SystemServer possui `CAP_BLOCK_SUSPEND` e conserva `EPOLLWAKEUP` no epoll. O bloqueio de repouso durante o processamento dos eventos do EventHub segue em aberto. [Contrato de epoll](https://man7.org/linux/man-pages/man7/epoll.7.html) · [Evidências](evidencias/030-binder-system-server.tsv)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:
