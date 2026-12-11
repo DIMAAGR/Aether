@@ -679,6 +679,12 @@ O WindowManager original envia as duas cores e a geometria da luz pela transaç�
 
 O JNI upstream de `TunnelModeEnabledListener` compilou e registrou o observador no compositor Rust. A inscrição está vinculada ao processo e termina por retirada explícita, morte ou encerramento da sessão. A configuração headless possui zero camadas com fluxo lateral de vídeo, estado que o compositor envia ao registrar o observador. Depois do registro, o WindowManager avançou até o finalizador JNI de `WindowInfosListener`. [Evidências](evidencias/030-binder-system-server.tsv)
 
+#### Publicação do WindowManager e conexão do display
+
+A prova local integrou o JNI original de `WindowInfosListener`, o conversor de `InputWindowHandle` e o JNI comum do AOSP. A conversão da região tocável usa o método original de união de `android.graphics.Region` para usar a mesma instância de Skia que o HWUI já fornece. O WindowManager avançou até `PerformanceHintManager.nativeAcquireManager`. O primeiro controle expirou no observador independente de retirada do `installd`. A repetição com o mesmo binário e prazo confirmou a revogação e encerrou com código 0.
+
+Com o JNI original de `PerformanceHintManager` sobre a `libandroid.so` já projetada, o SystemServer concluiu `StartWindowManagerService` e iniciou `SetWindowManagerService`. O `RootWindowContainer` começou a construir o `DisplayContent` e pediu o construtor JNI de `SurfaceSession`. A prova com o JNI upstream de `SurfaceSession` chegou a `socketpair(AF_UNIX, SOCK_SEQPACKET, 0)`, syscall 199, durante `SetWindowManagerService`. Esse pedido está fora do perfil Linux atual. A sequência funcional da Activity e a integração do perfil de diagnóstico seguem em validação. [Evidências](evidencias/030-binder-system-server.tsv)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:
