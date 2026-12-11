@@ -322,7 +322,10 @@ impl Descriptors {
         if let Content::File(resource) = &fd.content
             && let Some(key) = resource.observed_inode
         {
-            let mask = if resource.private_mode == Some(0o40700) {
+            let mask = if resource
+                .private_mode
+                .is_some_and(|mode| mode & 0o170000 == 0o40000)
+            {
                 mask | super::inotify::ISDIR
             } else {
                 mask

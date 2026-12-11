@@ -446,6 +446,16 @@ pub fn grant_private_display_state() -> std::io::Result<()> {
         .grant_display_state()
 }
 
+/// Hand the authenticated system_server an empty private state directory for a
+/// module it hosts, at one of the paths the reference prepares before it starts.
+#[doc(hidden)]
+pub fn grant_private_module_state(path: &[u8], directory: std::fs::File) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_module_state(path, directory)
+}
+
 /// Install the trusted compositor's environment and fresh per-session directory.
 pub fn grant_private_user_records(
     directory: std::fs::File,

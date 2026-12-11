@@ -189,10 +189,13 @@ impl Descriptors {
         let (Some(src), Some(dst)) = (self.opened.get(&input), self.opened.get(&output)) else {
             return Ok(-9);
         };
-        if [src, dst]
-            .iter()
-            .any(|d| !self.record_path(&d.name) || d.status_flags & O_PATH != 0)
-        {
+        let records = self.record_path(&src.name) && self.record_path(&dst.name);
+        let siblings = match (self.private_child(&src.name), self.private_child(&dst.name)) {
+            (Some((from, _)), Some((to, _))) => from == to,
+            _ => false,
+        };
+        // A copy never crosses the boundary between two grants.
+        if !(records || siblings) || (src.status_flags | dst.status_flags) & O_PATH != 0 {
             return Err(crate::linux::Pending(
                 "sendfile fora de arquivos privados concedidos",
             ));

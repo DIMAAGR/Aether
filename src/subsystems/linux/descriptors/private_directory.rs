@@ -14,8 +14,39 @@ const WRITE: u32 = 1 << 2;
 const CHANGE_NAMES: u32 = (1 << 25) | (1 << 26);
 const CHANGE_FILE: u32 = (1 << 3) | (1 << 5) | (1 << 11) | (1 << 13); // create, setattr, unlink, rename
 
+/// The Android identity init, vold or apexd gives a directory before the guest
+/// service that uses it starts. Children are always created by system_server.
+struct Placement {
+    label: &'static str,
+    owner: (u32, u32),
+    mode: u32,
+}
+
+const SYSTEM_DATA: Placement = Placement {
+    label: "u:object_r:system_data_file:s0",
+    owner: (SYSTEM_UID, SYSTEM_UID),
+    mode: 0o40700,
+};
+
+/// State of an APEX module that runs inside system_server. Owner, mode and
+/// label as the pinned reference lists them.
+const MODULE_STATE: Placement = Placement {
+    label: "u:object_r:apex_system_server_data_file:s0",
+    owner: (0, SYSTEM_UID),
+    mode: 0o40771,
+};
+const MODULE_STATE_PATHS: [&[u8]; 2] = [
+    b"/data/misc/apexdata/com.android.permission",
+    b"/data/misc_de/0/apexdata/com.android.permission",
+];
+
+// system_server runs with umask 0077 in the reference.
+const SERVER_UMASK: u32 = 0o077;
+
 pub(super) struct PrivateDirectory {
     pub(super) entries: BTreeSet<Vec<u8>>,
+    // Permission bits a new file never receives.
+    umask: u32,
     // None grants immediate regular children. Explicit sets are confined to
     // a single projection within an otherwise read-only directory.
     allowed: Option<BTreeSet<Vec<u8>>>,
@@ -40,7 +71,31 @@ impl Descriptors {
         directory: File,
         children: Vec<(Vec<u8>, File)>,
     ) -> io::Result<()> {
+        if !path.starts_with(b"/data/system/") || self.has_path(path) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         self.publish_directory(path, directory, children, None)
+    }
+
+    /// Hand system_server one empty state directory of a module it hosts. Only
+    /// the two paths of the permission module are granted.
+    pub(in crate::subsystems::linux) fn grant_module_state(
+        &mut self,
+        path: &[u8],
+        directory: File,
+    ) -> io::Result<()> {
+        if !MODULE_STATE_PATHS.contains(&path) || self.has_path(path) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.authorize_directory(&MODULE_STATE)?;
+        self.place_directory(
+            path,
+            directory,
+            Vec::new(),
+            None,
+            SERVER_UMASK,
+            &MODULE_STATE,
+        )
     }
 
     pub(in crate::subsystems::linux) fn grant_display_state(&mut self) -> io::Result<()> {
@@ -78,6 +133,13 @@ impl Descriptors {
         children: Vec<(Vec<u8>, File)>,
         allowed: Option<BTreeSet<Vec<u8>>>,
     ) -> io::Result<()> {
+        self.authorize_directory(&SYSTEM_DATA)?;
+        let umask = if allowed.is_some() { SERVER_UMASK } else { 0 };
+        self.place_directory(path, directory, children, allowed, umask, &SYSTEM_DATA)
+    }
+
+    /// The pinned policy must let the admitted system_server use the label.
+    fn authorize_directory(&self, placement: &Placement) -> io::Result<()> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
         let domain = self.binder_domain().ok_or_else(denied)?;
         if !crate::platforms::process::is_initial_thread()
@@ -93,10 +155,22 @@ impl Descriptors {
             ),
             (FILE_CLASS, READ_OPEN_GETATTR | WRITE | WATCH | CHANGE_FILE),
         ] {
-            domain.require_initial_access("u:object_r:system_data_file:s0", class, required)?;
+            domain.require_initial_access(placement.label, class, required)?;
         }
-        if (allowed.is_none() && (!path.starts_with(b"/data/system/") || self.has_path(path)))
-            || !super::exports::absolute(path)
+        Ok(())
+    }
+
+    fn place_directory(
+        &mut self,
+        path: &[u8],
+        directory: File,
+        children: Vec<(Vec<u8>, File)>,
+        allowed: Option<BTreeSet<Vec<u8>>>,
+        umask: u32,
+        placement: &Placement,
+    ) -> io::Result<()> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        if !super::exports::absolute(path)
             || self.private_directories.contains_key(path)
             || children.len() > 1024
         {
@@ -135,12 +209,21 @@ impl Descriptors {
             entries.push((child_path, file, 0o100600, (meta.dev(), meta.ino())));
         }
         if !self.has_path(path) {
-            entries.push((path.to_vec(), directory, 0o40700, (stat.dev(), stat.ino())));
+            entries.push((
+                path.to_vec(),
+                directory,
+                placement.mode,
+                (stat.dev(), stat.ino()),
+            ));
         }
 
         let make_entry = |file: File, mode, key| FileResource {
             file: Arc::new(file),
-            owner: Some((SYSTEM_UID, SYSTEM_UID)),
+            owner: Some(if mode == placement.mode {
+                placement.owner
+            } else {
+                (SYSTEM_UID, SYSTEM_UID)
+            }),
             system_mode: None,
             private_mode: Some(mode),
             sealed: None,
@@ -154,6 +237,7 @@ impl Descriptors {
             path.to_vec(),
             PrivateDirectory {
                 entries: names,
+                umask,
                 allowed,
             },
         );
@@ -179,7 +263,7 @@ impl Descriptors {
             .is_some_and(|d| d.enumerated())
     }
 
-    fn private_child<'a>(&self, path: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+    pub(super) fn private_child<'a>(&self, path: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
         let slash = path.iter().rposition(|&b| b == b'/')?;
         let parent = &path[..slash];
         self.private_directories
@@ -257,13 +341,9 @@ impl Descriptors {
         if flags & O_DIRECTORY != 0 {
             return Ok(if created { -2 } else { -20 });
         }
-        // libcore opens AtomicFile with 0666. This named session grant has
-        // a private creation mask of 0077 and a physical backing mode of 0600.
-        let create_mode = if self.private_directories[parent].allowed.is_some() {
-            mode & !0o077
-        } else {
-            mode
-        };
+        // libcore opens AtomicFile with 0666. A grant with the system_server umask
+        // keeps the physical backing mode of 0600.
+        let create_mode = mode & !self.private_directories[parent].umask;
         if created && create_mode & 0o7777 != 0o600 {
             return Err(crate::linux::Pending("criação requer modo privado 0600"));
         }
@@ -521,6 +601,119 @@ impl Descriptors {
 }
 
 #[cfg(test)]
+mod module_state_tests {
+    use super::*;
+    use std::{
+        fs,
+        os::unix::fs::{DirBuilderExt, PermissionsExt},
+    };
+
+    fn scratch() -> std::path::PathBuf {
+        let mut random = [0; 8];
+        crate::platforms::process::entropy(&mut random).unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "aether-module-state-{:016x}",
+            u64::from_ne_bytes(random)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn module_state_is_refused_outside_its_paths_and_without_a_session() {
+        let root = scratch();
+        let mut table = Descriptors::new();
+        for (path, expected) in [
+            (MODULE_STATE_PATHS[0], io::ErrorKind::PermissionDenied),
+            (
+                b"/data/misc/apexdata/com.android.wifi",
+                io::ErrorKind::InvalidInput,
+            ),
+            (
+                b"/data/misc/apexdata/com.android.permission/..",
+                io::ErrorKind::InvalidInput,
+            ),
+            (b"/data/misc/apexdata", io::ErrorKind::InvalidInput),
+        ] {
+            let error = table
+                .grant_module_state(path, File::open(&root).unwrap())
+                .unwrap_err();
+            assert_eq!(error.kind(), expected);
+        }
+        assert!(table.exports.is_empty() && table.private_directories.is_empty());
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn module_state_keeps_the_reference_identity_and_private_files() {
+        let root = scratch();
+        let mut table = Descriptors::new();
+        let [path, _] = MODULE_STATE_PATHS;
+        table
+            .place_directory(
+                path,
+                File::open(&root).unwrap(),
+                Vec::new(),
+                None,
+                SERVER_UMASK,
+                &MODULE_STATE,
+            )
+            .unwrap();
+        let directory = table.by_path(path).unwrap();
+        assert_eq!(directory.owner, Some((0, 1000)));
+        assert_eq!(directory.private_mode, Some(0o40771));
+
+        // An AtomicFile write: create with 0666, then rename over the base name.
+        let pending = [path, b"/access.abx.new"].concat();
+        let base = [path, b"/access.abx"].concat();
+        let fd = table.private_open(&pending, 0x241, 0o666).unwrap().unwrap();
+        assert_eq!(table.private_write(fd as i32, b"state"), 5);
+        assert_eq!(table.close(fd as i32), 0);
+        assert_eq!(table.private_rename(&pending, &base, true), Ok(0));
+        let file = table.by_path(&base).unwrap();
+        assert_eq!(file.owner, Some((1000, 1000)));
+        assert_eq!(file.private_mode, Some(0o100600));
+        assert_eq!(fs::read(root.join("access.abx")).unwrap(), b"state");
+
+        // The reserve copy stays inside the directory; nothing leaves through it.
+        let source = table.private_open(&base, 0, 0).unwrap().unwrap() as i32;
+        let reserve = [path, b"/access.abx.reservecopy"].concat();
+        let copy = table.private_open(&reserve, 0x241, 0o666).unwrap().unwrap() as i32;
+        assert_eq!(table.sendfile(copy, source, 64), Ok(5));
+        assert_eq!(table.sendfile(copy, source, 64), Ok(0));
+        assert_eq!(
+            fs::read(root.join("access.abx.reservecopy")).unwrap(),
+            b"state"
+        );
+        fs::create_dir(root.join("other")).unwrap();
+        fs::set_permissions(root.join("other"), fs::Permissions::from_mode(0o700)).unwrap();
+        table
+            .place_directory(
+                MODULE_STATE_PATHS[1],
+                File::open(root.join("other")).unwrap(),
+                Vec::new(),
+                None,
+                SERVER_UMASK,
+                &MODULE_STATE,
+            )
+            .unwrap();
+        let other = [MODULE_STATE_PATHS[1], b"/access.abx"].concat();
+        let other = table.private_open(&other, 0x241, 0o666).unwrap().unwrap() as i32;
+        assert!(table.sendfile(other, source, 64).is_err());
+
+        // The grant reaches immediate children only.
+        for outside in [
+            [path, b"/nested/file"].concat(),
+            [path, b"/../com.android.wifi/file"].concat(),
+        ] {
+            let reply = table.private_open(&outside, 0x241, 0o600);
+            assert!(reply.is_none_or(|r| r == Ok(-13)), "{reply:?}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
 mod recovery_tests {
     use super::*;
     use crate::subsystems::linux::verity::IntegrityEnvironment;
@@ -567,6 +760,7 @@ mod recovery_tests {
             USERS.to_vec(),
             PrivateDirectory {
                 entries: BTreeSet::new(),
+                umask: SERVER_UMASK,
                 allowed: Some([b"0.xml".to_vec(), b"0.xml.backup".to_vec()].into()),
             },
         );
