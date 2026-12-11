@@ -673,6 +673,10 @@ As provas compararam cinco pedidos consecutivos em dois receptores. A referênci
 
 O fechamento de `libandroid.so` tem 231 bibliotecas na imagem de referência. A composição de sensores e entrada já projetava 212. A prova acrescentou as 19 bibliotecas restantes com hashes e segmentos conferidos, incluindo o `libandroid_runtime.so` original. O registro upstream do HWUI sucedeu e o WindowManager criou receptores nas duas fontes, avançando até o JNI `SurfaceControl.nativeSetGlobalShadowSettings`. Essa prova usou o perfil local de diagnóstico. [Evidências](evidencias/030-binder-system-server.tsv)
 
+#### Configuração global de sombras
+
+O WindowManager original envia as duas cores e a geometria da luz pela transação assíncrona `setGlobalShadowSettings`. O compositor Rust confere o papel autenticado e o parcel antes de guardar a configuração na cena da sessão. O JNI original sobre `libgui` enviou a configuração e a autoridade confirmou o armazenamento. A prova repetiu a inicialização e recolheu a sessão no novo ponto de falha, `TunnelModeEnabledListener.nativeCreate`. O observador original consulta o compositor e recebe o estado inicial do modo túnel, derivado da contagem de camadas que usam o caminho de vídeo correspondente. [Evidências](evidencias/030-binder-system-server.tsv)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:

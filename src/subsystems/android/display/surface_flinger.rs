@@ -17,6 +17,7 @@ const PUBLISHER: &str = "android.gui.IWindowInfosPublisher";
 const LISTENER: &str = "android.gui.IWindowInfosListener";
 
 const CREATE_CONNECTION: u32 = 3;
+const SET_GLOBAL_SHADOW_SETTINGS: u32 = 52;
 const ADD_LISTENER: u32 = 65;
 const REMOVE_LISTENER: u32 = 66;
 const ACK_UPDATE: u32 = 1;
@@ -42,6 +43,7 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         display,
         connections: BTreeMap::new(),
         listeners: BTreeMap::new(),
+        global_shadow: None,
         next_connection: UPDATE_PUBLISHER + 1,
         next_listener: 1,
         update_id: 1,
@@ -60,9 +62,39 @@ struct SurfaceFlinger<'a> {
     display: DisplayView,
     connections: BTreeMap<u64, u32>,
     listeners: BTreeMap<u32, Listener>,
+    global_shadow: Option<ShadowSettings>,
     next_connection: u64,
     next_listener: i64,
     update_id: i64,
+}
+
+/// Display-independent scene settings. An eventual renderer can consume
+/// these values when a layer actually needs a shadow.
+#[derive(PartialEq)]
+struct ShadowSettings {
+    ambient_rgba: [f32; 4],
+    spot_rgba: [f32; 4],
+    light_y: f32,
+    light_z: f32,
+    light_radius: f32,
+}
+
+impl ShadowSettings {
+    fn read(request: &mut Reader<'_>) -> io::Result<Self> {
+        let float = |r: &mut Reader<'_>| r.i32().map(|bits| f32::from_bits(bits as u32));
+        let rgba = |r: &mut Reader<'_>| Ok([float(r)?, float(r)?, float(r)?, float(r)?]);
+        let settings = Self {
+            ambient_rgba: request.parcelable(rgba)?,
+            spot_rgba: request.parcelable(rgba)?,
+            light_y: float(request)?,
+            light_z: float(request)?,
+            light_radius: float(request)?,
+        };
+        if !request.is_empty() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(settings)
+    }
 }
 
 impl Service for SurfaceFlinger<'_> {
@@ -158,6 +190,19 @@ impl SurfaceFlinger<'_> {
         reply.i32(0);
         let mut offsets = Vec::new();
         match (call.node, call.code) {
+            (ROOT, SET_GLOBAL_SHADOW_SETTINGS) => {
+                if self.display.configuration().is_none() {
+                    return Err(EX_ILLEGAL_STATE);
+                }
+                if !call.objects.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                let settings = ShadowSettings::read(&mut request).map_err(|_| EX_BAD_PARCELABLE)?;
+                if self.global_shadow.as_ref() != Some(&settings) {
+                    self.global_shadow = Some(settings);
+                    eprintln!("surfaceflinger: stored session global shadow settings");
+                }
+            }
             (ROOT, CREATE_CONNECTION) => {
                 if self.display.configuration().is_none()
                     || call.pid == 0
@@ -276,4 +321,36 @@ fn encode_update(display: Option<DisplayConfiguration>, id: i64, timestamp: i64)
     // headless implementation does not issue presentation or vsync events.
     payload.i64(id).i64(timestamp);
     payload.bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shadow_settings_decode_the_two_colors_and_light_geometry() {
+        let ambient = [0.0f32, 0.0, 0.0, 0.125];
+        let spot = [0.25f32, 0.5, 0.75, 1.0];
+        let mut request = Writer::default();
+        for rgba in [ambient, spot] {
+            request.parcelable(|color| {
+                for value in rgba {
+                    color.i32(value.to_bits() as i32);
+                }
+            });
+        }
+        for scalar in [26.0f32, 18.0, 5.0] {
+            request.i32(scalar.to_bits() as i32);
+        }
+        let settings = ShadowSettings::read(&mut Reader::new(&request.bytes)).unwrap();
+        assert_eq!(settings.ambient_rgba, ambient);
+        assert_eq!(settings.spot_rgba, spot);
+        assert_eq!(
+            [settings.light_y, settings.light_z, settings.light_radius],
+            [26.0, 18.0, 5.0]
+        );
+        assert!(ShadowSettings::read(&mut Reader::new(&request.bytes[..56])).is_err());
+        request.i32(0);
+        assert!(ShadowSettings::read(&mut Reader::new(&request.bytes)).is_err());
+    }
 }

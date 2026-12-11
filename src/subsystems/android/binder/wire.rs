@@ -46,6 +46,10 @@ impl<'a> Reader<'a> {
         Ok(i64::from_le_bytes(self.take(8)?.try_into().expect("long")))
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
     /// `null` is the length -1.
     pub(crate) fn nullable_string(&mut self) -> io::Result<Option<String>> {
         let units = self.i32()?;
