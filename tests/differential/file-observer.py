@@ -15,6 +15,8 @@ PROBE = ROOT / "target/differential/aet-030/file-observer-probe"
 EXPECTED = "file-observer: open close_nowrite ignored ordered poll epoll cloexec nonblock"
 DIR_PROBE = PROBE.with_name("directory-observer")
 DIR_EXPECTED = "directory-observer: create modify move-pair close-renamed delete ignored names poll-queue threaded-cancel"
+DEVICE_PROBE = PROBE.with_name("device-root-probe")
+DEVICE_EXPECTED = "device-root: /dev watch and directory identity verified"
 
 
 def build(source, executable):
@@ -29,6 +31,9 @@ def build(source, executable):
 def main():
     build("probe.c", PROBE)
     build("directory.c", DIR_PROBE)
+    build("device-root.c", DEVICE_PROBE)
+    device_digest = hashlib.sha256(DEVICE_PROBE.read_bytes()).hexdigest()
+    print("device root ELF SHA-256", device_digest, flush=True)
     dir_digest = hashlib.sha256(DIR_PROBE.read_bytes()).hexdigest()
     print("directory ELF SHA-256", dir_digest, flush=True)
     digest = hashlib.sha256(PROBE.read_bytes()).hexdigest()
@@ -45,6 +50,25 @@ def main():
 
         authority = runpy.run_path(str(HERE / "binder-policy.py"))["authority"]
         harness = runpy.run_path(str(HERE / "binder-domain.py"))
+        devices = Path(tmp) / "devices"
+        devices.mkdir(mode=0o700)
+        sentinel = devices / "aether-host-sentinel"
+        sentinel.write_text("private")
+        for role in ("shell", "system_server"):
+            with authority() as (channel, _):
+                fd = channel.fileno()
+                result = subprocess.run([driver, "linux-launch", "device-root-probe",
+                                         role, str(fd), devices], pass_fds=(fd,),
+                                        cwd=ROOT, capture_output=True, text=True, timeout=20)
+                print(result.stderr, end="", file=sys.stderr)
+                if role == "shell":
+                    assert result.returncode == 4 and "denied" in result.stderr.lower()
+                else:
+                    result.check_returncode()
+                    print(result.stdout, end="")
+                    assert "device-root: input absent, backing contents hidden, write refused" in result.stdout.splitlines()
+                    assert DEVICE_EXPECTED in result.stdout.splitlines()
+        assert sentinel.read_text() == "private" and list(devices.iterdir()) == [sentinel]
         with ExitStack() as stack:
             sessions = []
             for name in ("first", "second"):
@@ -93,6 +117,11 @@ def main():
         output = subprocess.check_output([*adb, "shell", "-T", command], text=True, timeout=20)
         print(output, end="")
         assert output.splitlines() == [dir_digest + "  dir-probe", DIR_EXPECTED]
+        subprocess.run([*adb, "push", DEVICE_PROBE, directory + "/device-probe"], check=True)
+        command = f"cd {directory} && chmod 700 device-probe && sha256sum device-probe && ./device-probe"
+        output = subprocess.check_output([*adb, "shell", "-T", command], text=True, timeout=20)
+        print(output, end="")
+        assert output.splitlines() == [device_digest + "  device-probe", DEVICE_EXPECTED]
     finally:
         subprocess.run([*adb, "shell", "rm", "-rf", directory], check=True)
 

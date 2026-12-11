@@ -457,6 +457,15 @@ fn inherited_binder_fd(value: &str) -> Result<std::os::fd::OwnedFd, Box<dyn std:
     Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
 }
 
+fn open_private_device_root(path: impl AsRef<std::path::Path>) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+}
+
 fn inherited_policy_stream(
     value: &str,
 ) -> Result<std::os::unix::net::UnixStream, Box<dyn std::error::Error>> {
@@ -1305,6 +1314,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
                 if let Some(boot) = std::env::var_os("AETHER_TEST_BOOT_ID") {
                     aether::linux::grant_shared_memory(fs::File::open(boot)?)?;
+                }
+                if server_bootstrap_probe
+                    && let Some(root) = std::env::var_os("AETHER_TEST_DEVICE_ROOT")
+                {
+                    aether::linux::grant_private_device_root(open_private_device_root(root)?)?;
                 }
                 for path in [
                     "/data/misc/apexdata/com.android.permission",
@@ -2309,6 +2323,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ENTRY,
                 artifacts.join("aet-030/ashmem-probe"),
                 &[ENTRY][..],
+                &[][..],
+            )
+        }
+        "device-root-probe" if args.len() == 3 => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/device-root-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            aether::linux::admit_binder_context_fixture(
+                inherited_policy_stream(&args[1])?,
+                binder_fixture_principal(&args[0])?,
+            )?;
+            aether::linux::grant_private_device_root(open_private_device_root(&args[2])?)?;
+            (
+                ENTRY,
+                artifacts.join("aet-030/device-root-probe"),
+                &[ENTRY, "headless"][..],
                 &[][..],
             )
         }

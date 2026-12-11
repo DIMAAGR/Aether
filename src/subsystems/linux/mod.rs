@@ -471,6 +471,16 @@ pub fn grant_private_server_state(path: &[u8], directory: std::fs::File) -> std:
         .grant_server_state(path, directory)
 }
 
+/// Project the session's private device directory into the admitted SystemServer.
+/// The caller supplies a directory it created for this session.
+#[doc(hidden)]
+pub fn grant_private_device_root(directory: std::fs::File) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_device_root(directory)
+}
+
 /// Let the authenticated system_server use the `/data` the session's installd
 /// prepared. `root` is the private host directory both share.
 #[doc(hidden)]

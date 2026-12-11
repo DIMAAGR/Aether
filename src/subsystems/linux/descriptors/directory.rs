@@ -65,7 +65,7 @@ impl Descriptors {
             path if self
                 .private_directories
                 .get(path)
-                .is_some_and(|d| d.enumerated()) =>
+                .is_some_and(|d| d.enumerated(path)) =>
             {
                 private_names = self.private_directories[path]
                     .entries

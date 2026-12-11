@@ -516,3 +516,15 @@ A regra não autoriza substituir os serviços Android em geral. Um serviço Java
 - O `BatteryService` cria também o callback HIDL antigo, mesmo sem usá-lo. O JNI da sessão inclui o `HwBinder` original, sem `/dev/hwbinder`.
 
 **Condição de revisão.** Reavaliar se um app depender de medida hoje ausente, se a interface `IHealth` fixada mudar, ou se a Apple mudar as chaves públicas de energia.
+
+## ADR 030 · Raiz de dispositivos privada no M05
+
+**Estado** — Aprovado em 11 dez. 2026 para a sessão headless.
+
+**Decisão e motivo.** A sessão fornece ao SystemServer um diretório privado que representa `/dev`. A concessão exige o papel e o UID do SystemServer na thread inicial e autorização de leitura, busca e observação para o rótulo Android `device`. O EventHub upstream admite a ausência de `/dev/input` e exige observar o diretório pai. A prova de referência confirmou a máscara de criação e remoção. [AET-030](../../tasks/030-inicializacao-sessao.md#systemclocktime-e-chegada-ao-inputmanager)
+
+**Alternativas.** Expor o `/dev` do Mac entregaria dispositivos e nomes fora da autoridade da sessão. Alterar o EventHub para dispensar o watch removeria a transição upstream que detecta mudanças no diretório. A projeção privada mantém o watch vinculado a um inode próprio da sessão.
+
+**Consequências.** A listagem usa o namespace mediado e a concessão não inclui filhos graváveis nem dispositivos de entrada. Os serviços que já recebem dispositivos específicos mantêm suas próprias concessões. O funcionamento do EventHub depende também dos contratos de suspensão e de epoll.
+
+**Revisão.** Reavaliar a projeção e a publicação de dispositivos na AET-033, quando a entrega de eventos de janelas do hospedeiro puder ser verificada. [AET-033](../../tasks/033-entrada-e-foco.md)

@@ -1410,6 +1410,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 env["AETHER_TEST_DEVICE_CONFIG_SERVICE"] = "1"
             if alarm_service:
                 env["AETHER_TEST_ALARM_SERVICE"] = "1"
+            if system_clock_service:
+                device_root = logs / "devices"
+                device_root.mkdir(mode=0o700)
+                env["AETHER_TEST_DEVICE_ROOT"] = str(device_root.resolve())
             if compiler_properties:
                 env["AETHER_TEST_COMPILER_PROPERTIES"] = "1"
             if system_server_no_trace:

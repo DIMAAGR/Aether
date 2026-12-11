@@ -1,9 +1,10 @@
-//! Mediated projection of private system data from session-owned handles.
+//! Mediated projection of private Android directories from session-owned handles.
 //! Android access vectors come from the pinned enforcing policy of the caller.
 use super::{Descriptors, FileResource};
 use std::{collections::BTreeSet, fs::File, io, os::unix::fs::MetadataExt, sync::Arc};
 
 pub(super) const SYSTEM: &[u8] = b"/data/system";
+pub(super) const DEVICE_ROOT: &[u8] = b"/dev";
 pub(super) const SYSTEM_UID: u32 = 1000;
 const DIRECTORY_CLASS: u16 = 8;
 pub(super) const FILE_CLASS: u16 = 6;
@@ -27,6 +28,12 @@ const SYSTEM_DATA: Placement = Placement {
     label: "u:object_r:system_data_file:s0",
     owner: (SYSTEM_UID, SYSTEM_UID),
     mode: 0o40700,
+};
+
+const DEVICE: Placement = Placement {
+    label: "u:object_r:device:s0",
+    owner: (0, 0),
+    mode: 0o40755,
 };
 
 /// State of an APEX module that runs inside system_server. Owner, mode and
@@ -68,12 +75,36 @@ impl PrivateDirectory {
             .is_none_or(|allowed| allowed.contains(name))
     }
 
-    pub(super) fn enumerated(&self) -> bool {
-        self.allowed.is_none()
+    pub(super) fn enumerated(&self, path: &[u8]) -> bool {
+        path == DEVICE_ROOT || self.allowed.is_none()
     }
 }
 
 impl Descriptors {
+    /// Give EventHub the guest device root. The underlying directory and any
+    /// entries on the host stay outside the guest's file namespace.
+    pub(in crate::subsystems::linux) fn grant_device_root(
+        &mut self,
+        directory: File,
+    ) -> io::Result<()> {
+        if self.has_path(DEVICE_ROOT) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        self.server_directory_domain()?.require_initial_access(
+            DEVICE.label,
+            DIRECTORY_CLASS,
+            READ_OPEN_GETATTR | SEARCH | WATCH,
+        )?;
+        self.place_directory(
+            DEVICE_ROOT,
+            directory,
+            Vec::new(),
+            Some(BTreeSet::new()),
+            SERVER_UMASK,
+            &DEVICE,
+        )
+    }
+
     pub(in crate::subsystems::linux) fn publish_system_directory(
         &mut self,
         path: &[u8],
@@ -158,14 +189,7 @@ impl Descriptors {
 
     /// The pinned policy must let the admitted system_server use the label.
     fn authorize_directory(&self, placement: &Placement) -> io::Result<()> {
-        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        let domain = self.binder_domain().ok_or_else(denied)?;
-        if !crate::platforms::process::is_initial_thread()
-            || !domain.is_system_server()
-            || domain.uid() != SYSTEM_UID
-        {
-            return Err(denied());
-        }
+        let domain = self.server_directory_domain()?;
         for (class, required) in [
             (
                 DIRECTORY_CLASS,
@@ -176,6 +200,20 @@ impl Descriptors {
             domain.require_initial_access(placement.label, class, required)?;
         }
         Ok(())
+    }
+
+    fn server_directory_domain(
+        &self,
+    ) -> io::Result<Arc<crate::subsystems::android::binder::Domain>> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let domain = self.binder_domain().ok_or_else(denied)?;
+        if !crate::platforms::process::is_initial_thread()
+            || !domain.is_system_server()
+            || domain.uid() != SYSTEM_UID
+        {
+            return Err(denied());
+        }
+        Ok(domain)
     }
 
     fn place_directory(
@@ -279,7 +317,7 @@ impl Descriptors {
     pub(in crate::subsystems::linux) fn grants_directory_watch(&self, path: &[u8]) -> bool {
         self.private_directories
             .get(path)
-            .is_some_and(|d| d.enumerated())
+            .is_some_and(|d| d.enumerated(path))
     }
 
     pub(super) fn private_child<'a>(&self, path: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
