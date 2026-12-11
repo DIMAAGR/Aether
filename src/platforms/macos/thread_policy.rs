@@ -1,5 +1,6 @@
 //! Native scheduling policies for one admitted pthread.
 use super::process;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 const DISK: i32 = 0; // sys/resource.h: IOPOL_TYPE_DISK
 const THREAD: i32 = 1; // IOPOL_SCOPE_THREAD
@@ -19,8 +20,10 @@ unsafe extern "C" {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Policy {
     pub(crate) importance: i32,
-    pub(crate) io: DiskPolicy,
-    pub(crate) latency: LatencyPolicy,
+    /// Absent keeps the policy the thread has.
+    pub(crate) io: Option<DiskPolicy>,
+    /// Absent keeps the policy the thread has.
+    pub(crate) latency: Option<LatencyPolicy>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +69,8 @@ pub(crate) enum Error {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Native {
     importance: i32,
-    io: i32,
+    /// Darwin only shows and changes the one of the calling thread.
+    io: Option<i32>,
     latency: i32,
     qos: u32,
     relative: i32,
@@ -90,18 +94,22 @@ fn io_result(result: i32) -> Result<i32, Error> {
     }
 }
 
-fn snapshot(port: libc::mach_port_t) -> Result<Native, Error> {
-    let key = process::thread_key();
-    // SAFETY: the current pthread owns its live Mach port. Native output slots
-    // match the single-word latency flavor and the public pthread ABI.
+/// # Safety
+/// The caller must keep the pthread alive.
+unsafe fn snapshot(key: usize) -> Result<Native, Error> {
+    // SAFETY: the caller keeps the pthread and its borrowed Mach port alive.
+    // Native output slots match the single-word latency flavor and the public
+    // pthread ABI.
     unsafe {
         let importance = process::thread_precedence(key, None).map_err(|_| Error::Unavailable)?;
-        let io = io_result(getiopolicy_np(DISK, THREAD))?;
+        let io = (key == process::thread_key())
+            .then(|| io_result(getiopolicy_np(DISK, THREAD)))
+            .transpose()?;
         let mut latency = 0;
         let mut count = 1;
         let mut defaults = 0;
         mach(libc::thread_policy_get(
-            port,
+            libc::pthread_mach_thread_np(key as libc::pthread_t),
             LATENCY,
             &mut latency,
             &mut count,
@@ -125,27 +133,64 @@ fn snapshot(port: libc::mach_port_t) -> Result<Native, Error> {
     }
 }
 
-fn apply(port: libc::mach_port_t, before: Native, after: Native) -> Result<(), Error> {
-    // SAFETY: this updates only the live calling thread. The latency flavor
+/// # Safety
+/// The caller must keep the pthread alive and serialize its policy updates.
+unsafe fn apply(key: usize, before: Native, after: Native) -> Result<(), Error> {
+    // SAFETY: the pthread and its borrowed port are live. The latency flavor
     // takes a single signed integer. No operation targets a process.
     unsafe {
-        if before.io != after.io {
-            io_result(setiopolicy_np(DISK, THREAD, after.io))?;
+        if let Some(io) = after.io
+            && before.io != after.io
+        {
+            set_disk(io)?;
         }
         if before.latency != after.latency {
             let mut latency = after.latency;
+            let port = libc::pthread_mach_thread_np(key as libc::pthread_t);
             mach(libc::thread_policy_set(port, LATENCY, &mut latency, 1))?;
         }
         if before.importance != after.importance || before.qos != after.qos {
             mach(
-                process::thread_precedence(process::thread_key(), Some(after.importance))
+                process::thread_precedence(key, Some(after.importance))
                     .map_or_else(|status| status, |_| 0),
             )?;
         }
+        (snapshot(key)? == after)
+            .then_some(())
+            .ok_or(Error::Unavailable)
     }
-    (snapshot(port)? == after)
-        .then_some(())
-        .ok_or(Error::Unavailable)
+}
+
+fn set_disk(native: i32) -> Result<(), Error> {
+    // SAFETY: the call takes no pointers and addresses the calling thread.
+    io_result(unsafe { setiopolicy_np(DISK, THREAD, native) }).map(|_| ())
+}
+
+/// The disk policy another thread asked of this one. Darwin only lets a thread
+/// change its own, so the owner takes it before it next asks for any I/O.
+#[derive(Default)]
+pub(crate) struct DiskRequest(AtomicI32);
+
+impl DiskRequest {
+    pub(crate) fn post(&self, policy: DiskPolicy) {
+        self.0.store(policy.native(), Ordering::Release);
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.0.store(0, Ordering::Release);
+    }
+
+    /// Only the owner may call this.
+    #[inline]
+    pub(crate) fn take(&self) -> Result<(), Error> {
+        if self.0.load(Ordering::Relaxed) == 0 {
+            return Ok(());
+        }
+        match self.0.swap(0, Ordering::Acquire) {
+            0 => Ok(()),
+            native => set_disk(native),
+        }
+    }
 }
 
 /// # Safety
@@ -169,51 +214,80 @@ pub(crate) unsafe fn set_importance(key: usize, value: i32) -> Result<(), Error>
 
 /// Apply and read back all native settings before the caller publishes its
 /// Android state. A failed rollback requires discarding the isolated worker.
-pub(crate) fn set_current(policy: Policy) -> Result<(), Error> {
-    // SAFETY: pthread_self's port is borrowed for the duration of this syscall.
-    let port = unsafe { libc::pthread_mach_thread_np(libc::pthread_self()) };
-    let before = snapshot(port)?;
-    let after = Native {
-        importance: policy.importance,
-        io: policy.io.native(),
-        latency: policy.latency.native(),
-        // Explicit Darwin policies supersede the requested pthread QoS class.
-        qos: 0,
-        relative: 0,
-    };
-    install(port, before, after)
+/// The disk policy of another thread has to go through [`DiskRequest`].
+///
+/// # Safety
+/// The caller must keep the pthread alive and serialize its policy updates.
+pub(crate) unsafe fn set(key: usize, policy: Policy) -> Result<(), Error> {
+    // SAFETY: the caller keeps the pthread alive through every step.
+    unsafe {
+        let before = snapshot(key)?;
+        if before.io.is_none() && policy.io.is_some() {
+            return Err(Error::Unavailable);
+        }
+        let after = Native {
+            importance: policy.importance,
+            io: policy.io.map(DiskPolicy::native).or(before.io),
+            latency: policy.latency.map_or(before.latency, LatencyPolicy::native),
+            // Explicit Darwin policies supersede the requested pthread QoS class.
+            qos: 0,
+            relative: 0,
+        };
+        install(key, before, after)
+    }
 }
 
-fn install(port: libc::mach_port_t, before: Native, after: Native) -> Result<(), Error> {
-    if let Err(error) = apply(port, before, after) {
-        let current = snapshot(port).map_err(|_| Error::Rollback)?;
-        // Explicit thread policies can permanently opt out of pthread QoS.
-        // Refuse to continue with mismatched observed state if that happened.
-        if current != before {
-            apply(port, current, before).map_err(|_| Error::Rollback)?;
+/// # Safety
+/// The caller must keep the pthread alive and serialize its policy updates.
+unsafe fn install(key: usize, before: Native, after: Native) -> Result<(), Error> {
+    // SAFETY: the caller keeps the pthread alive through every step.
+    unsafe {
+        if let Err(error) = apply(key, before, after) {
+            let current = snapshot(key).map_err(|_| Error::Rollback)?;
+            // Explicit thread policies can permanently opt out of pthread QoS.
+            // Refuse to continue with mismatched observed state if that happened.
+            if current != before {
+                apply(key, current, before).map_err(|_| Error::Rollback)?;
+            }
+            return Err(error);
         }
-        return Err(error);
     }
     Ok(())
+}
+
+/// The disk policy Darwin reports for the calling thread.
+#[cfg(test)]
+pub(crate) fn disk() -> Option<DiskPolicy> {
+    // SAFETY: the calling thread keeps its own pthread alive.
+    let io = unsafe { snapshot(process::thread_key()) }.unwrap().io;
+    [
+        DiskPolicy::Standard,
+        DiskPolicy::Throttle,
+        DiskPolicy::Utility,
+    ]
+    .into_iter()
+    .find(|policy| io == Some(policy.native()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn port() -> libc::mach_port_t {
-        // SAFETY: this is the live calling thread's borrowed port.
-        unsafe { libc::pthread_mach_thread_np(libc::pthread_self()) }
+    fn base_priority() -> i32 {
+        // SAFETY: the calling thread keeps its own pthread alive.
+        unsafe { base_priority_of(process::thread_key()) }
     }
 
-    fn base_priority() -> i32 {
+    /// # Safety
+    /// The caller must keep the pthread alive.
+    unsafe fn base_priority_of(key: usize) -> i32 {
         // SAFETY: this struct is all integer fields. The output array matches
         // THREAD_EXTENDED_INFO, and the borrowed port stays live.
         unsafe {
             let mut info: libc::thread_extended_info_data_t = std::mem::zeroed();
             let mut count = libc::THREAD_EXTENDED_INFO_COUNT;
             let status = libc::thread_info(
-                port(),
+                libc::pthread_mach_thread_np(key as libc::pthread_t),
                 libc::THREAD_EXTENDED_INFO as u32,
                 (&mut info as *mut libc::thread_extended_info_data_t).cast(),
                 &mut count,
@@ -225,44 +299,52 @@ mod tests {
 
     const TOP: Policy = Policy {
         importance: 8,
-        io: DiskPolicy::Standard,
-        latency: LatencyPolicy::Interactive,
+        io: Some(DiskPolicy::Standard),
+        latency: Some(LatencyPolicy::Interactive),
     };
+
+    fn own() -> Native {
+        // SAFETY: the calling thread keeps its own pthread alive.
+        unsafe { snapshot(process::thread_key()) }.unwrap()
+    }
+
+    fn set_own(policy: Policy) {
+        // SAFETY: the calling thread keeps its own pthread alive.
+        unsafe { set(process::thread_key(), policy) }.unwrap();
+    }
 
     #[test]
     fn native_policy_moves_cpu_io_and_latency_without_changing_a_peer() {
         let (ready, observed) = std::sync::mpsc::channel();
         let (check, requested) = std::sync::mpsc::channel();
         let peer = std::thread::spawn(move || {
-            let before = snapshot(port()).unwrap();
+            let before = own();
             ready.send(before).unwrap();
             requested.recv().unwrap();
-            snapshot(port()).unwrap()
+            own()
         });
         let before_peer = observed.recv().unwrap();
         std::thread::spawn(move || {
-            set_current(TOP).unwrap();
+            set_own(TOP);
             let top = base_priority();
-            set_current(Policy {
+            set_own(Policy {
                 importance: 10,
                 ..TOP
-            })
-            .unwrap();
-            let raised = snapshot(port()).unwrap();
+            });
+            let raised = own();
             assert_eq!(raised.importance, 10);
             assert!(base_priority() >= top);
-            set_current(Policy {
+            set_own(Policy {
                 importance: -6,
-                io: DiskPolicy::Throttle,
-                latency: LatencyPolicy::Background,
-            })
-            .unwrap();
+                io: Some(DiskPolicy::Throttle),
+                latency: Some(LatencyPolicy::Background),
+            });
             assert!(base_priority() <= top);
-            let background = snapshot(port()).unwrap();
+            let background = own();
             assert_eq!(background.importance, -6);
-            assert_eq!(background.io, DiskPolicy::Throttle.native());
+            assert_eq!(background.io, Some(DiskPolicy::Throttle.native()));
             assert_eq!(background.latency, LatencyPolicy::Background.native());
-            set_current(TOP).unwrap();
+            set_own(TOP);
             assert_eq!(base_priority(), top);
             check.send(()).unwrap();
         })
@@ -274,20 +356,87 @@ mod tests {
     #[test]
     fn invalid_second_operation_restores_the_first_native_setting() {
         std::thread::spawn(|| {
-            set_current(TOP).unwrap();
-            let before = snapshot(port()).unwrap();
+            set_own(TOP);
+            let before = own();
             let invalid = Native {
-                io: DiskPolicy::Utility.native(),
+                io: Some(DiskPolicy::Utility.native()),
                 latency: -1,
                 ..before
             };
-            assert!(matches!(
-                install(port(), before, invalid),
-                Err(Error::Unavailable)
-            ));
-            assert_eq!(snapshot(port()).unwrap(), before);
+            // SAFETY: the calling thread keeps its own pthread alive.
+            let failed = unsafe { install(process::thread_key(), before, invalid) };
+            assert!(matches!(failed, Err(Error::Unavailable)));
+            assert_eq!(own(), before);
         })
         .join()
         .unwrap();
+    }
+
+    #[test]
+    fn a_thread_changes_another_and_leaves_the_disk_policy_to_it() {
+        let request = DiskRequest::default();
+        let (ready, peer) = std::sync::mpsc::channel();
+        let (changed, resume) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let request = &request;
+            let owner = scope.spawn(move || {
+                let before = own();
+                ready.send(process::thread_key()).unwrap();
+                resume.recv().unwrap();
+                let moved = own();
+                // Taking twice changes nothing more, nor does a withdrawn request.
+                request.take().unwrap();
+                let taken = own();
+                request.take().unwrap();
+                assert_eq!(own(), taken);
+                request.post(DiskPolicy::Utility);
+                request.cancel();
+                request.take().unwrap();
+                assert_eq!(own(), taken);
+                (before, moved, taken)
+            });
+            let key = peer.recv().unwrap();
+            let mine = own();
+            let background = Policy {
+                importance: -6,
+                io: None,
+                latency: Some(LatencyPolicy::Background),
+            };
+            // SAFETY: the owner waits for this thread.
+            unsafe {
+                assert!(matches!(
+                    set(
+                        key,
+                        Policy {
+                            io: Some(DiskPolicy::Throttle),
+                            ..background
+                        }
+                    ),
+                    Err(Error::Unavailable)
+                ));
+                let before = base_priority_of(key);
+                set(key, background).unwrap();
+                assert!(base_priority_of(key) < before);
+            }
+            request.post(DiskPolicy::Throttle);
+            changed.send(()).unwrap();
+            let (before, moved, taken) = owner.join().unwrap();
+            let expected = Native {
+                importance: -6,
+                latency: LatencyPolicy::Background.native(),
+                qos: 0,
+                relative: 0,
+                ..before
+            };
+            assert_eq!(moved, expected);
+            assert_eq!(
+                taken,
+                Native {
+                    io: Some(DiskPolicy::Throttle.native()),
+                    ..expected
+                }
+            );
+            assert_eq!(own(), mine);
+        });
     }
 }

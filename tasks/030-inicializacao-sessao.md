@@ -524,9 +524,24 @@ Limites em aberto:
 
 Com o [`lmkd` em Rust](122-lmkd-rust.md#resultado), o ActivityManager conecta, registra o processo do sistema e conclui o `SetSystemProcess`. O JNI passou a incluir o `android_net_LocalSocketImpl.cpp` r1.
 
-O boot agora para no `DisplayManagerService.setupSchedulerPolicies`. Ele pede `Process.setThreadGroupAndCpuset` com o grupo 5 (`THREAD_GROUP_TOP_APP`), e o código original devolve erro. O ActivityManager recebe o mesmo erro ao pedir o grupo 2, mas o ignora. Depois da falha, o Watchdog tenta criar `/data/misc/critical-events`, que a sessão não concede.
+O limite seguinte era o `setThreadGroupAndCpuset` do DisplayManager, [resolvido abaixo](#grupo-e-cpuset-de-outras-threads).
 
 [Reprodução](../tests/differential/README.md#lmkd-da-sessão) · [Evidências](evidencias/122-lmkd-rust.tsv)
+
+### Grupo e cpuset de outras threads
+
+O DisplayManager põe suas três threads no grupo `top-app` pela thread principal. A sessão agora faz isso de verdade, com a [revisão da ADR 021](../docs/decisions/decisoes.md#revisão-grupo-e-cpuset-entre-threads). A prioridade e a latência mudam na hora. A política de disco é aplicada pela própria thread antes da próxima chamada ao sistema.
+
+O teste compara 54 casos com o `libprocessgroup` original: dois tipos de perfil, nove grupos e três alvos. A referência aceita todos. O Aether recusa 24, listados no teste: 18 são de uma thread inexistente e 6 são dos grupos -1, 6 e 7 de `setThreadGroup`.
+
+O `ResourcesManagerService` pediu em seguida o JNI original de `ResourceTimer`, compilado do r1 sem mudança de comportamento. Com ele, o SystemServer **conclui o `startBootstrapServices`** e entra no `startCoreServices`.
+
+O boot agora para no `BatteryService`. Ele procura o HAL de bateria (`android.hardware.health.IHealth/default`), não encontra, e cai no caminho HIDL antigo, que exige o `HwBinder`. Outras faltas observadas, sem interromper o boot:
+- o serviço `idmap2d`, pedido pelo OverlayManager. O aviso entra em repetição até o `dropbox` existir;
+- o JNI do `SensorService`, numa thread separada;
+- `/data/misc/critical-events`, pedido pelo Watchdog cerca de 20 s depois da parada.
+
+[Reprodução](../tests/differential/README.md#mediação-de-perfis-de-thread) · [Evidências](evidencias/030-binder-system-server.tsv)
 
 ### Divergência conhecida do R8
 

@@ -1,20 +1,22 @@
 //! Identidades e esperas no único espaço de endereços convidado deste perfil.
 mod clone;
 mod scheduling;
-pub(super) use scheduling::{SET_THREAD_CPUSET, SET_THREAD_GROUP, priority, set_cpuset, set_group};
+pub(super) use scheduling::{
+    SET_THREAD_CPUSET, SET_THREAD_GROUP, priority, set_cpuset, set_group, settle,
+};
 mod futex;
 pub(super) use clone::clone_bionic;
 pub(super) use futex::futex;
 use futex::wake;
 
 use super::{Pending, SPACE};
-use crate::platforms::process;
+use crate::platforms::{process, thread_policy::DiskRequest};
 use std::{
     cell::Cell,
     collections::BTreeMap,
     ops::Range,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU32, AtomicUsize, Ordering},
     },
 };
@@ -33,6 +35,7 @@ struct Thread {
 struct Attached {
     key: usize,
     scheduling: scheduling::Scheduling,
+    disk: Arc<DiskRequest>,
 }
 
 struct Threads {
@@ -157,11 +160,14 @@ fn attach(
         }
         return Err(error);
     }
+    let disk = scheduling::disk_request();
+    disk.cancel();
     threads.attached.insert(
         tid,
         Attached {
             key: process::thread_key(),
             scheduling,
+            disk,
         },
     );
     ATTACHED.store(threads.attached.len(), Ordering::Relaxed);

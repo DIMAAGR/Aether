@@ -1,8 +1,13 @@
 //! Experimental Android thread profiles, scoped to an admitted worker.
-use super::{THREADS, tid};
+use super::{Attached, THREADS, tid};
 use crate::platforms::{process, thread_policy};
 use crate::subsystems::linux::{FILES, Pending, errno::EACCES};
-use thread_policy::{DiskPolicy, LatencyPolicy, Policy};
+use std::{cell::OnceCell, sync::Arc};
+use thread_policy::{DiskPolicy, DiskRequest, LatencyPolicy, Policy};
+
+thread_local! {
+    static DISK: OnceCell<Arc<DiskRequest>> = const { OnceCell::new() };
+}
 
 /// Command in the private prctl ABI of the pinned Process JNI module.
 pub(in crate::subsystems::linux) const SET_THREAD_GROUP: u64 = 0x4145_5453;
@@ -15,6 +20,8 @@ const EOPNOTSUPP: i64 = 95;
 pub(super) struct Scheduling {
     nice: i32,
     group: Option<Group>,
+    /// What the Android profiles ask through the timer slack of the thread.
+    latency: Option<LatencyPolicy>,
 }
 
 #[derive(Clone, Copy)]
@@ -26,19 +33,64 @@ enum Group {
 }
 
 impl Group {
-    fn policy(self, nice: i32) -> Policy {
-        let (boost, io, latency) = match self {
-            Self::Background => (-6, DiskPolicy::Throttle, LatencyPolicy::Background),
-            Self::Foreground => (4, DiskPolicy::Standard, LatencyPolicy::Interactive),
-            Self::System => (0, DiskPolicy::Utility, LatencyPolicy::Interactive),
-            Self::TopApp => (8, DiskPolicy::Standard, LatencyPolicy::Interactive),
-        };
-        Policy {
-            importance: boost - nice,
-            io,
-            latency,
+    fn boost(self) -> i32 {
+        match self {
+            Self::Background => -6,
+            Self::Foreground => 4,
+            Self::System => 0,
+            Self::TopApp => 8,
         }
     }
+
+    fn disk(self) -> DiskPolicy {
+        match self {
+            Self::Background => DiskPolicy::Throttle,
+            Self::Foreground | Self::TopApp => DiskPolicy::Standard,
+            Self::System => DiskPolicy::Utility,
+        }
+    }
+
+    fn latency(self) -> LatencyPolicy {
+        match self {
+            Self::Background => LatencyPolicy::Background,
+            Self::Foreground | Self::System | Self::TopApp => LatencyPolicy::Interactive,
+        }
+    }
+}
+
+impl Scheduling {
+    fn importance(self) -> i32 {
+        self.group.map_or(0, Group::boost) - self.nice
+    }
+
+    fn join(&mut self, group: Group) {
+        self.group = Some(group);
+        self.latency = Some(group.latency());
+    }
+
+    fn policy(self) -> Policy {
+        Policy {
+            importance: self.importance(),
+            io: self.group.map(Group::disk),
+            latency: self.latency,
+        }
+    }
+}
+
+/// Where the calling thread finds the disk policy that another asked of it.
+pub(super) fn disk_request() -> Arc<DiskRequest> {
+    DISK.with(|disk| Arc::clone(disk.get_or_init(Arc::default)))
+}
+
+/// Take what another thread asked of this one. A guest reads and writes files
+/// through syscalls, and this runs ahead of each one.
+pub(in crate::subsystems::linux) fn settle() {
+    DISK.with(|disk| {
+        if disk.get().is_some_and(|disk| disk.take().is_err()) {
+            eprintln!("thread policy: disk policy refused, discarding the worker");
+            process::exit_worker(3);
+        }
+    });
 }
 
 pub(super) fn admitted() -> bool {
@@ -73,8 +125,9 @@ pub(super) fn current() -> Scheduling {
 }
 
 pub(super) fn inherit(state: Scheduling) -> Result<(), i64> {
-    if let Some(group) = state.group {
-        return thread_policy::set_current(group.policy(state.nice)).map_err(error);
+    if state.group.is_some() || state.latency.is_some() {
+        // SAFETY: the newly created thread owns its live pthread handle.
+        return unsafe { thread_policy::set(process::thread_key(), state.policy()) }.map_err(error);
     }
     if state.nice == 0 {
         return Ok(());
@@ -106,10 +159,11 @@ pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
     let Some(nice) = new.map(|nice| nice.clamp(-20, 19)) else {
         return Ok(i64::from(20 - entry.scheduling.nice));
     };
-    let importance = entry
-        .scheduling
-        .group
-        .map_or(-nice, |group| group.policy(nice).importance);
+    let importance = Scheduling {
+        nice,
+        ..entry.scheduling
+    }
+    .importance();
     // SAFETY: the thread table owns this live pthread under its lock.
     match unsafe { thread_policy::set_importance(entry.key, importance) } {
         Ok(()) => {
@@ -120,50 +174,142 @@ pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
     }
 }
 
-/// Private operation of the admitted framework JNI. Darwin's disk policy
-/// setter addresses the calling thread, so a live peer cannot be mutated here.
+/// Private operation of the admitted framework JNI: the cpu and blkio groups
+/// and the timer slack of a `SCHED_SP` profile.
 pub(crate) fn set_group(target: i32, requested: i32) -> Result<i64, Pending> {
     if !admitted() {
         return Ok(-EACCES);
     }
+    change(target, |state| {
+        state.join(match requested {
+            0 => Group::Background,
+            1 | 3 | 4 => Group::Foreground,
+            2 => Group::System,
+            5 => Group::TopApp,
+            -1 | 6 | 7 => return Err(-EOPNOTSUPP),
+            _ => return Err(-EINVAL),
+        });
+        Ok(())
+    })
+}
+
+/// Private operation of the admitted framework JNI: a `CPUSET_SP` profile.
+/// Some of them also move the thread to a cpu and a blkio group. The cpuset
+/// itself asks for nothing: like the ones of the reference Android, each one
+/// spans every CPU of the host. Darwin has no public CPU mask to narrow it.
+pub(crate) fn set_cpuset(target: i32, requested: i32) -> Result<i64, Pending> {
+    if !admitted() {
+        return Ok(-EACCES);
+    }
+    change(target, |state| {
+        match requested {
+            0 => state.join(Group::Background),
+            1 | 3 | 4 => state.join(Group::Foreground),
+            5 => state.join(Group::TopApp),
+            -1 | 2 | 6 | 7 => state.latency = Some(LatencyPolicy::Interactive),
+            _ => return Err(-EINVAL),
+        }
+        Ok(())
+    })
+}
+
+/// Change the scheduling of a live thread of this worker.
+fn change(
+    target: i32,
+    update: impl FnOnce(&mut Scheduling) -> Result<(), i64>,
+) -> Result<i64, Pending> {
     let caller = tid()? as i32;
     let target = if target == 0 { caller } else { target };
     let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = threads.attached.get_mut(&target) else {
         return Ok(-ESRCH);
     };
-    if target != caller {
-        return Ok(-EOPNOTSUPP);
-    }
-    let group = match requested {
-        0 => Group::Background,
-        1 => Group::Foreground,
-        2 => Group::System,
-        5 => Group::TopApp,
-        -1 | 3 | 4 | 6 | 7 => return Ok(-EOPNOTSUPP),
-        _ => return Ok(-EINVAL),
-    };
-    if let Err(failure) = thread_policy::set_current(group.policy(entry.scheduling.nice)) {
-        return Ok(error(failure));
-    }
-    entry.scheduling.group = Some(group);
-    Ok(0)
+    Ok(match reschedule(entry, target == caller, update) {
+        Ok(()) => 0,
+        Err(errno) => errno,
+    })
 }
 
-/// The Android profile joins a CPU cgroup and sets per-thread timer slack.
-/// Check authority and target before reporting that this combination is unavailable.
-pub(crate) fn set_cpuset(target: i32, requested: i32) -> Result<i64, Pending> {
-    if !admitted() {
-        return Ok(-EACCES);
+fn reschedule(
+    entry: &mut Attached,
+    own: bool,
+    update: impl FnOnce(&mut Scheduling) -> Result<(), i64>,
+) -> Result<(), i64> {
+    let mut state = entry.scheduling;
+    update(&mut state)?;
+    let mut policy = state.policy();
+    let disk = if own { None } else { policy.io.take() };
+    // SAFETY: the thread table owns this live pthread under its lock, which
+    // also serializes the updates.
+    unsafe { thread_policy::set(entry.key, policy) }.map_err(error)?;
+    match disk {
+        Some(disk) => entry.disk.post(disk),
+        // What the thread chose for itself is newer than what it was asked.
+        None if own && policy.io.is_some() => entry.disk.cancel(),
+        None => {}
     }
-    if !(-1..=7).contains(&requested) {
-        return Ok(-EINVAL);
+    entry.scheduling = state;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subsystems::linux::threads;
+    use std::sync::mpsc;
+
+    fn join(target: i32, group: Group) {
+        let caller = tid().unwrap() as i32;
+        let mut threads = THREADS.lock().unwrap();
+        let entry = threads.attached.get_mut(&target).unwrap();
+        reschedule(entry, target == caller, |state| {
+            state.join(group);
+            Ok(())
+        })
+        .unwrap();
     }
-    let target = if target == 0 { tid()? as i32 } else { target };
-    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(if threads.attached.contains_key(&target) {
-        -EOPNOTSUPP
-    } else {
-        -ESRCH
-    })
+
+    #[test]
+    fn a_thread_takes_the_group_another_gave_it_before_its_next_call() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "a_thread_takes_the_group_another_gave_it_before_its_next_call",
+            || {
+                let (ready, peer) = mpsc::channel();
+                let (changed, resume) = mpsc::channel();
+                std::thread::scope(|scope| {
+                    let owner = scope.spawn(move || {
+                        threads::run(|| {
+                            ready.send(tid().unwrap() as i32).unwrap();
+                            resume.recv().unwrap();
+                            let before = thread_policy::disk();
+                            settle();
+                            let given = thread_policy::disk();
+                            ready.send(0).unwrap();
+                            resume.recv().unwrap();
+                            // Its own choice comes after and wins.
+                            join(tid().unwrap() as i32, Group::TopApp);
+                            settle();
+                            (before, given, thread_policy::disk(), current())
+                        })
+                        .unwrap()
+                    });
+                    let target = peer.recv().unwrap();
+                    threads::run(|| {
+                        join(target, Group::Background);
+                        changed.send(()).unwrap();
+                        peer.recv().unwrap();
+                        join(target, Group::System);
+                        changed.send(()).unwrap();
+                    })
+                    .unwrap();
+                    let (before, given, own, state) = owner.join().unwrap();
+                    assert_eq!(before, None);
+                    assert_eq!(given, Some(DiskPolicy::Throttle));
+                    assert_eq!(own, Some(DiskPolicy::Standard));
+                    assert_eq!(state.importance(), Group::TopApp.boost());
+                });
+            },
+        );
+    }
 }

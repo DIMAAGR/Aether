@@ -339,11 +339,31 @@ Toda nova APEX ou novo patch exige build reproduzível, auditoria e admissão po
 
 **Decisão.** O registro Linux existente possui o nice e o grupo Android da thread viva. O compositor concede a autoridade pelo principal autenticado. O JNI upstream mantém a validação e o caminho de exceções. No perfil experimental, a operação de cgroup do JNI usa a mediação estática do worker. O backend Darwin traduz a combinação em precedência de CPU, política de disco e tier de latência. Darwin conserva o escalonamento efetivo e o estado do processo hospedeiro permanece fora da operação.
 
-**Consistência.** A tabela do worker serializa acesso, herança e revogação. A publicação lógica ocorre depois da aplicação e leitura do estado nativo. Se uma etapa falhar, o backend restaura o estado anterior. Uma falha irreversível de restauração encerra o worker isolado. A chamada de grupo está limitada à thread chamadora porque a política pública de disco usa esse escopo. A atualização de nice mantém a seleção prévia de uma thread viva do mesmo worker. A política de grupo nunca recebe um identificador de thread do host a partir do convidado.
+**Consistência.** A tabela do worker serializa acesso, herança e revogação. A publicação lógica ocorre depois da aplicação e leitura do estado nativo. Se uma etapa falhar, o backend restaura o estado anterior. Uma falha irreversível de restauração encerra o worker isolado. A chamada de grupo está limitada à thread chamadora porque a política pública de disco usa esse escopo. A atualização de nice mantém a seleção prévia de uma thread viva do mesmo worker. A política de grupo nunca recebe um identificador de thread do host a partir do convidado. A [revisão de 11 dez. 2026](#revisão-grupo-e-cpuset-entre-threads) ampliou esse limite às outras threads do worker.
 
 **Divergências.** Os perfis `BACKGROUND`, `FOREGROUND`, `SYSTEM` e `TOP_APP` são mapeamentos experimentais. As diferenças de compartilhamento de CPU, hierarquia de I/O, cgroups e granularidade de temporizador são explícitas. O tier de latência do Darwin não especifica uma janela em microssegundos. O backend usa precedência e política de latência Mach em vez de combinar políticas explícitas com a classe de QoS de pthread, cuja adoção é invalidada por essas operações no Darwin observado. Grupos e escopos que exigem outra implementação retornam erro.
 
 **Composição.** Linux e o subsistema Android conservam as regras observáveis do convidado. Primitivas públicas específicas do macOS ficam no backend. A entrada continua limitada à composição estática, headless e sem mudança de prioridade global. [ADR 017](#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore) · [ADR 018](#adr-018--host-native-first--native-capability-reuse) · [Contrato QoS do Darwin](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/qos.h)
+
+### Revisão: grupo e cpuset entre threads
+
+**Motivo.** No boot, o DisplayManager muda o grupo de três outras threads com `setThreadGroupAndCpuset`. Com o erro que esta decisão previa, o SystemServer não terminava de iniciar.
+
+**Fato.** Na imagem Android 15 r1 do AVD, todo cpuset contém todos os processadores (0–3) e todo grupo de CPU tem o mesmo peso. O `libprocessgroup` original aceitou todos os perfis para a própria thread e para outra. Também aceitou para uma thread inexistente, sem efeito.
+
+**Decisão.**
+- Uma thread admitida pode mudar o grupo de outra thread viva do mesmo worker. O nome usado continua sendo o TID do convidado.
+- A precedência e o tier de latência mudam na hora. A política de disco fica pedida à thread alvo, que a aplica antes da próxima chamada ao sistema. O Darwin só deixa cada thread mudar a sua.
+- O cpuset não restringe processadores, como na referência. O perfil `CPUSET_SP` aplica o restante do que ele pede.
+
+**Diferenças.**
+- Uma thread inexistente continua recebendo `ESRCH`. O worker não sabe distinguir uma thread que acabou de uma thread de outro worker, e aceitar a segunda sem efeito esconderia a falta. Por isso o ActivityManager ainda registra `Setting background thread cpuset failed`, ao usar o TID -1.
+- Os grupos -1, 6 e 7 de `setThreadGroup` continuam recusados.
+- Entre o pedido e a próxima chamada ao sistema, uma leitura por arquivo mapeado ainda usa a política de disco anterior.
+
+**Alternativas.** Devolver sucesso sem efeito esconderia a falta. Esperar a thread alvo aplicar tudo travaria quem pede quando ela dorme.
+
+**Revisão.** Reavaliar se um app ou a referência usar cpusets que de fato restringem processadores, ou quando a AET-031 pedir grupos para threads de outro worker.
 
 ## ADR 022 — Bloqueio do repouso ocioso durante o bootstrap
 

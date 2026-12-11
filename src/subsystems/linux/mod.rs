@@ -601,6 +601,7 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
     let regs = unsafe { &*regs };
     let nr = regs[8];
     let args = regs[..6].try_into().expect("seis argumentos");
+    threads::settle();
     if nr == 94 {
         #[cfg(feature = "runner-diagnostics")]
         diagnostics::mark("exit_group");

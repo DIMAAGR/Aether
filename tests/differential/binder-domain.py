@@ -105,6 +105,25 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     return broker, [client for _, client in pairs], notification
 
 
+# Where Aether answers something else than the original on purpose.
+SCHEDULER_DIVERGENCES = {
+    # The original says nothing about a thread it cannot find.
+    *(f"{kind} {policy} absent" for kind in ("cpuset", "group") for policy in range(-1, 8)),
+    # Groups with no counterpart on Darwin that this worker could apply.
+    *(f"group {policy} {target}" for policy in (-1, 6, 7) for target in ("own", "peer")),
+}
+
+
+def scheduler_profiles(transcript):
+    expected = dict(line.rsplit(" ", 1) for line in (HERE / "scheduler.expected").read_text().splitlines())
+    observed = dict(line.removeprefix("profile: ").rsplit(" ", 1) for line in transcript.splitlines()
+                    if line.startswith("profile: "))
+    different = {case for case in expected | observed if expected.get(case) != observed.get(case)}
+    if different != SCHEDULER_DIVERGENCES or any(observed[case] != "refused" for case in different):
+        raise RuntimeError(f"unexpected scheduler profiles: {sorted(different ^ SCHEDULER_DIVERGENCES)}")
+    print(f"scheduler: {len(expected)} profiles, {len(different)} refused where the reference takes them")
+
+
 def scheduler(driver, logs):
     logs.mkdir(parents=True)
     with ExitStack() as stack:
@@ -121,15 +140,16 @@ def scheduler(driver, logs):
                 channel.close()
                 if role == "system_server":
                     await_line(child, session / f"{role}.stdout", "top-app ready")
-                    workers.append((child, authority))
+                    workers.append((child, authority, session / f"{role}.stdout"))
                 else:
                     check_status(child, 0, "scheduler denial")
-        for child, _ in workers:
+        for child, _, _ in workers:
             child.stdin.write(b"\n")
             child.stdin.flush()
-        for child, authority in workers:
+        for child, authority, transcript in workers:
             check_status(child, 0, "scheduler transitions")
             check_status(authority, 0, "scheduler authority")
+            scheduler_profiles(transcript.read_text())
     print("scheduler: two overlapping sessions, admitted and denied workers, concurrent transitions")
 
 
@@ -679,9 +699,13 @@ def check_lmkd_boot(logs, areas, transcript, pid, deaths):
         raise RuntimeError(f"lmkd did not say that it reports what it ends: {value}")
     print("The ActivityManager reached lmkd and registered the system process"
           + (", and reached it again after its death" if deaths else ""))
-    # What comes after lmkd in the original boot.
-    if not re.search(r"setThreadGroupAndCpuset tid=\d+ grp=5", transcript):
+    # What comes after lmkd in the original boot: the display gives its threads
+    # their group, and the services that bring up the others are done.
+    if len(re.findall(r"setThreadGroupAndCpuset tid=\d+ grp=5", transcript)) != 3:
         raise RuntimeError("the boot did not reach the scheduler policies of the display")
+    if "startBootstrapServices took to complete" not in transcript:
+        raise RuntimeError("the bootstrap services did not all start")
+    print("SystemServer started all of its bootstrap services")
 
 
 def check_installd_boot(logs, transcript, dead, deferred=()):
@@ -1281,6 +1305,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 check_status(installd, -9, "installd")
             if lmkd_death:
                 await_line(probe, logs / "managed.stderr", "Connection with lmkd established", 60)
+                # It registers a moment later, and does not do it again by itself.
+                await_line(probe, logs / "lmkd.stderr", f"({probe.pid}) at -900")
                 lmkd.kill()
                 check_status(lmkd, -9, "lmkd")
                 await_line(probe, logs / "managed.stderr", "Lost connection to lmkd")

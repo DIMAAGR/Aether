@@ -202,7 +202,7 @@ unsafe fn probe_impl(
             | "cf64ed565c24580d0cedb460c5f69a92f9cd12ee01209a51bab2995ac6371051" // FileObserver Probe
             | "289124feadb6ec322ea9bc40d97a0499b3d5a40403c6d634cfc06882b2d688e1" // Private directory observer
             | "934a7805358a4b683ab33558b9692460abf7962e5b62d1121a439779ef9c3241" // HWUI MemoryPolicy probe
-            | "a538d7202612cfa35c987d3eac1e6912aad2535fa3b2d76695cc1f53e3854729" // Thread scheduling probe
+            | "1937eadd39ec8f34686ca597e83c5f9f0675fd65aa3f89bf4619919cc218d442" // Thread scheduling probe
             | SERVICE_MANAGER // Binder Service Manager bootstrap control
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
             | "0a26a72f1106b11c5fa0e78b34b7b57a7c481f162f4dfc9bd22eebfc78b22a4d" // Package bootstrap readiness observer

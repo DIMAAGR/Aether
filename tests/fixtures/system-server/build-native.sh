@@ -289,6 +289,15 @@ SOURCES
                                                 aether_pin=$(awk '$2 == "/system/lib64/libcutils.so" { print $1 }' tests/differential/art.lock)
                                                 printf '%s  %s\n' "$aether_pin" "$cutils" | shasum -a 256 -c
                                                 set -- "$@" -DAETHER_PACKAGE_SETTINGS "$aether_work/selinux.cpp" "$selinux" "$aether_upstream/android_net_LocalSocketImpl.cpp" "$cutils"
+                                                # ResourcesManagerService times the resources that libandroidfw opens.
+                                                stage_pressure_source a102f91aa6e4b2789755ed10269e3a4eda5f99ce4e88d3a6339ddd1df6c9da99 frameworks/base core/jni/android_content_res_ResourceTimer.cpp android_content_res_ResourceTimer.cpp
+                                                fmt_archive="$aether_upstream/fmt-headers.tar.gz"
+                                                printf '%s  %s\n' 6ebe768d5cbf9e2cb60f2d8f408a55c796754f81fbb2b56177a4fd90af6ec664 "$fmt_archive" | shasum -a 256 -c
+                                                mkdir -p "$aether_work/package-headers/fmt"
+                                                tar -xzf "$fmt_archive" -C "$aether_work/package-headers/fmt"
+                                                sed 's|^#include <core_jni_helpers.h>|#include "jni_wrappers.h"|' \
+                                                    "$aether_upstream/android_content_res_ResourceTimer.cpp" > "$aether_work/resource-timer.cpp"
+                                                set -- "$@" -DFMT_HEADER_ONLY "$aether_work/resource-timer.cpp"
                                             fi
                                         fi
                                         set -- "$@" -DAETHER_PACKAGE_SIGNATURE tests/fixtures/system-server/register_incfs_signature.cpp "$aether_platform_lib/libincfs.so"

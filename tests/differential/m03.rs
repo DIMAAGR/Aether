@@ -670,7 +670,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("package-settings") => Some((
                 "libandroid_servers-package-settings.so",
-                "1414d7a12273f440e7b647fef003d56466ecbbd8cf17d5aa48feea8cc091764e",
+                "6532fc056aadc0ab1b500a27bebc1bf786a0a31ee72303990eb147499ec34db7",
                 0x24000..0x28000,
             )),
             Ok("package-abi") => Some((
