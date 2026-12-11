@@ -443,3 +443,6 @@ O controle sem Power HAL percorreu o controlador original e iniciou HintManager 
 
 
 O JNI de VibratorManager agora usa o controlador original em `libvibratorservice`. O vínculo resolve AIDL C++ v2 e HIDL 1.0 a 1.3. No perfil headless a sessão chega ao AlarmManager, que exige `libalarm_jni.so` e os contratos Linux de relógio e espera de eventos. [Prova](../../tasks/030-inicializacao-sessao.md#vibratormanager-e-chegada-ao-alarmmanager)
+
+
+O JNI de alarmes da referência já carrega no worker do M05. Sua primeira criação de timer com despertar exige autorização Linux. A recusa `EPERM` foi reproduzida em Android sem a capacidade e no Aether. O próximo JNI é o de SystemClockTime. Qualquer alteração do relógio precisa respeitar a separação entre processos do convidado e o relógio do Mac. [Resultado e escopo](../../tasks/030-inicializacao-sessao.md#alarmmanager-sem-permissão-de-despertar)

@@ -11,6 +11,9 @@ use std::{
 };
 
 const CLOCK_MONOTONIC: u64 = 1;
+const CLOCK_REALTIME_ALARM: u64 = 8;
+const CLOCK_BOOTTIME_ALARM: u64 = 9;
+const EPERM: i64 = 1;
 const NONBLOCK: u32 = 0x800;
 pub(super) const CLOEXEC: u32 = 0x80000;
 
@@ -52,6 +55,11 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let flags = flags as u32;
     if flags & !(CLOEXEC | NONBLOCK) != 0 {
         return Ok(-EINVAL);
+    }
+    // Linux requires CAP_WAKE_ALARM for both clocks. A session currently
+    // has no grant to wake the host from sleep.
+    if matches!(clock, CLOCK_REALTIME_ALARM | CLOCK_BOOTTIME_ALARM) {
+        return Ok(-EPERM);
     }
     if clock != CLOCK_MONOTONIC {
         return Err(Pending("relógio de timerfd fora do perfil"));

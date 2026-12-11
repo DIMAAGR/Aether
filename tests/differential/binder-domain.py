@@ -1079,7 +1079,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
-                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False):
+                       role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1408,6 +1408,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 env["AETHER_TEST_BOOT_ID"] = str(boot.resolve())
             if device_config_service:
                 env["AETHER_TEST_DEVICE_CONFIG_SERVICE"] = "1"
+            if alarm_service:
+                env["AETHER_TEST_ALARM_SERVICE"] = "1"
             if compiler_properties:
                 env["AETHER_TEST_COMPILER_PROPERTIES"] = "1"
             if system_server_no_trace:
@@ -1467,7 +1469,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
             if package_storage:
                 # What the boot needs and the session does not have yet.
-                if vibrator_manager_service:
+                if alarm_service:
+                    failure_marker = "No implementation found for long com.android.server.SystemClockTime.init()"
+                elif vibrator_manager_service:
                     failure_marker = 'dlopen failed: library "libalarm_jni.so" not found'
                 elif hint_manager_service:
                     failure_marker = ("No implementation found for long com.android.server.vibrator."
@@ -1649,6 +1653,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                     or "AlarmManagerService$Injector.init" not in transcript):
                                 raise RuntimeError("VibratorManager did not advance to AlarmManager")
                             print("The original VibratorManager started and boot reached AlarmManager")
+                        if alarm_service:
+                            if ("timerfd_create(8) failed: Operation not permitted" not in transcript
+                                    or "AlarmManagerService$Injector.initializeTimeIfRequired" not in transcript):
+                                raise RuntimeError("AlarmManager did not reach the clock service after denying wake alarms")
+                            print("AlarmManager observed EPERM for wake timers and reached SystemClockTime")
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
@@ -1813,6 +1822,7 @@ def main():
     parser.add_argument("--device-config-service", action="store_true")
     parser.add_argument("--hint-manager-service", action="store_true")
     parser.add_argument("--vibrator-manager-service", action="store_true")
+    parser.add_argument("--alarm-service", action="store_true")
     parser.add_argument("--process-cpuset", action="store_true")
     parser.add_argument("--exercise-rule-updates", action="store_true")
     parser.add_argument("--property-service", action="store_true")
@@ -1861,6 +1871,8 @@ def main():
         parser.error("--installd-death requires --aosp-profile")
     if args.system_providers and not args.package_storage:
         parser.error("--system-providers requires --package-storage")
+    if args.alarm_service and not args.vibrator_manager_service:
+        parser.error("--alarm-service requires --vibrator-manager-service")
     if args.vibrator_manager_service and not args.hint_manager_service:
         parser.error("--vibrator-manager-service requires --hint-manager-service")
     if args.hint_manager_service and not args.device_config_service:
@@ -2012,7 +2024,7 @@ def main():
                            package_storage=args.package_storage, lmkd_death=args.lmkd_death,
                            system_providers=args.system_providers, device_config_service=args.device_config_service,
                            hint_manager_service=args.hint_manager_service,
-                           vibrator_manager_service=args.vibrator_manager_service)
+                           vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

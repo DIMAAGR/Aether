@@ -1620,6 +1620,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             include_str!("activity-vibrator-native.lock"),
                         ),
                         (
+                            server_vibrator
+                                && std::env::var_os("AETHER_TEST_ALARM_SERVICE").is_some(),
+                            include_str!("activity-alarm-native.lock"),
+                        ),
+                        (
                             server_memtrack,
                             include_str!("activity-memtrack-native.lock"),
                         ),
@@ -2275,6 +2280,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ENTRY,
                 artifacts.join("aet-122/lmkd-probe"),
                 binder_rpc_argv.as_slice(),
+                &[][..],
+            )
+        }
+        "wake-alarm-probe" if args.is_empty() => {
+            const ENTRY: &str = "/data/local/tmp/aether-diff/wake-alarm-probe";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            (
+                ENTRY,
+                artifacts.join("aet-030/wake-alarm-probe"),
+                &[ENTRY][..],
                 &[][..],
             )
         }

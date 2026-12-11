@@ -75,3 +75,6 @@ R05 e R06 · A AET-030 fixou as identidades dos pacotes de plataforma em uma aut
 
 
 R05 · O boot da AET-030 ultrapassou `InstallSystemProviders` com os APKs SettingsProvider e Shell e iniciou DeviceConfig com o JAR da referência. O JNI original do HintManager inicia no perfil headless sem Power HAL e conduz ao JNI do VibratorManager. Com esse JNI e as bibliotecas da referência, o boot alcança o carregamento de libalarm_jni e expõe o risco dos contratos de relógio e despertar no macOS. A referência oferece sessões ADPF. O boot hospedado ainda não demonstrou o contrato, nem a execução da Activity. [AET-030](../../tasks/030-inicializacao-sessao.md#settingsprovider-shell-e-deviceconfig)
+
+
+R05 e R14 · O Android de referência demonstrou a exigência de autorização para timers de despertar. O worker do Aether recusou os mesmos pedidos e o JNI original de AlarmManager chegou a SystemClockTime. Alteração do horário e despertar do Mac seguem fora da fronteira executada. [AET-030](../../tasks/030-inicializacao-sessao.md#alarmmanager-sem-permissão-de-despertar)

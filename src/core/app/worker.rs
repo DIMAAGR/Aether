@@ -203,6 +203,7 @@ unsafe fn probe_impl(
             | "289124feadb6ec322ea9bc40d97a0499b3d5a40403c6d634cfc06882b2d688e1" // Private directory observer
             | "934a7805358a4b683ab33558b9692460abf7962e5b62d1121a439779ef9c3241" // HWUI MemoryPolicy probe
             | "9995a28a3c935ad1bf8082d2cc9f3c05b0e1bf39f7289c74467c73ef73213a60" // SettingsProvider ashmem probe
+            | "93644d6b4cade89d4e2b65306a8a73edf1f4fa5a6b7f9f402d40c9e9a7f8e1a5" // Wake alarm permission probe
             | "1937eadd39ec8f34686ca597e83c5f9f0675fd65aa3f89bf4619919cc218d442" // Thread scheduling probe
             | SERVICE_MANAGER // Binder Service Manager bootstrap control
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState

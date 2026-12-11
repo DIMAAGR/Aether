@@ -578,6 +578,14 @@ No AVD, o Service Manager encontra `vibrator_manager`, `IVibratorManager/default
 
 O ponto seguinte é o carregamento upstream de `libalarm_jni.so` no AlarmManager. O ELF da referência usa `timerfd_create`, `timerfd_settime`, `timerfd_gettime` e epoll. O JNI cria seis timers com relógios monotônico, realtime e boottime, incluindo as variantes que acordam o dispositivo, e acompanha ajustes no relógio civil. O Aether já implementa o timerfd relativo usado pela primeira prova Binder. [Reprodução](../tests/differential/README.md#vibratormanager-no-perfil-headless) · [Evidências](evidencias/030-binder-system-server.tsv)
 
+### AlarmManager sem permissão de despertar
+
+A captura de referência fornece `libalarm_jni.so` no namespace de plataforma. O teste com o ELF original reproduziu a parada na primeira chamada a `timerfd_create(CLOCK_REALTIME_ALARM)`. O Linux exige `CAP_WAKE_ALARM` para esse relógio e para `CLOCK_BOOTTIME_ALARM`. O AVD abriu o dispositivo no controle privilegiado e recusou os dois relógios ao executar a fixture com UID 2000 e capacidades efetivas zeradas.
+
+O Aether valida os flags, recusa os dois relógios com `EPERM` no perfil atual e preserva a criação do timer monotônico. O mesmo ELF confirmou os três casos e os flags inválidos no AVD sem privilégio e no worker do Mac. No boot, o JNI real de alarmes recebe `EPERM`, limpa os descritores que abriu e o Android chega a `SystemClockTime.init()`. O teste verifica tanto a recusa quanto essa próxima marca. Esse recorte exercita a política de permissão do worker. Temporizadores absolutos, cancelamento após alteração do relógio e despertar do host seguem em aberto.
+
+O `init()` de SystemClockTime procura `/dev/rtc` e prepara o objeto JNI. A operação de escrita no Android chama `settimeofday` e `RTC_SET_TIME`. O Aether ainda precisa verificar a inicialização com o relógio de leitura já disponível e a separação de qualquer alteração de relógio do convidado. [Reprodução](../tests/differential/README.md#alarmmanager-sem-permissão-de-despertar) · [Evidências](evidencias/030-binder-system-server.tsv) · [UAPI Linux](https://github.com/torvalds/linux/blob/master/fs/timerfd.c)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:
