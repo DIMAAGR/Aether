@@ -4,7 +4,7 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M05 · Android Application Lifecycle** — 75% (6 de 8 tarefas)
+**Marco atual: M05 · Android Application Lifecycle** — 78% (7 de 9 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M02 · System Compatibility | `████████████████████` 100% | 6 de 6 |
 | M03 · Managed Runtime | `████████████████████` 100% | 3 de 3 |
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
-| **M05 · Android Application Lifecycle** ← atual | `███████████████░░░░░` 75% | 6 de 8 |
+| **M05 · Android Application Lifecycle** ← atual | `████████████████░░░░` 78% | 7 de 9 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 4 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
@@ -65,7 +65,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-025](tasks/025-jni-minimo.md) · Provar a primeira chamada JNI | Concluída | — |
 
-## M05 · Android Application Lifecycle · 75%
+## M05 · Android Application Lifecycle · 78%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
@@ -76,6 +76,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-030](tasks/030-inicializacao-sessao.md) · Compor uma sessão Android mínima | Em andamento | — |
 | [AET-121](tasks/121-installd-rust.md) · Oferecer o `installd` da sessão em Rust | Concluída | — |
 | [AET-122](tasks/122-lmkd-rust.md) · Oferecer o `lmkd` da sessão em Rust | Concluída | — |
+| [AET-124](tasks/124-hal-bateria-rust.md) · Oferecer o HAL de bateria da sessão em Rust | Concluída | — |
 | [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Em andamento | [AET-030](tasks/030-inicializacao-sessao.md) |
 
 ## M06 · Graphical Application · 0%

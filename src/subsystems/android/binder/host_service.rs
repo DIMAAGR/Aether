@@ -4,7 +4,7 @@
 use super::{
     Delivery, Domain, Parcel, STRONG, WEAK,
     parcel::{ACCEPT_FDS, ONE_WAY},
-    wire::{Reader, Writer},
+    wire::{Reader, TYPE_HANDLE, Writer},
 };
 use std::io::{self, ErrorKind};
 
@@ -12,8 +12,9 @@ const SERVICE_MANAGER: u32 = 0;
 const CHECK_SERVICE: u32 = 2;
 const ADD_SERVICE: u32 = 3;
 const TYPE_BINDER: u32 = 0x7362_2a85;
-const TYPE_HANDLE: u32 = 0x7368_2a85;
-const SYSTEM_STABILITY: i32 = 12;
+// Operations over a reference, as the broker numbers them.
+const RETAIN: u8 = 2;
+const RELEASE: u8 = 3;
 const DUMP_PRIORITY_DEFAULT: i32 = 8;
 // One service per process: the node only has to be nonzero and constant.
 const NODE: u64 = 1;
@@ -26,6 +27,31 @@ pub(crate) struct Call<'a> {
     /// Android UID of the caller, taken from the admitted worker.
     pub(crate) uid: u32,
     pub(crate) parcel: &'a [u8],
+    /// Where the parcel carries objects. A reference in it only lasts as long
+    /// as the call.
+    pub(crate) objects: &'a [u64],
+}
+
+/// Who may rely on the interface staying the same.
+#[derive(Clone, Copy)]
+pub(crate) enum Stability {
+    System = 0b001100,
+    Vintf = 0b111111,
+}
+
+/// What a service does with what reaches it.
+pub(crate) trait Service {
+    fn answer(&mut self, call: &Call<'_>) -> Vec<u8>;
+    /// A process watched with this cookie is gone.
+    fn died(&mut self, _cookie: u64) {}
+    /// Nothing is waiting. This runs many times a second.
+    fn idle(&mut self) {}
+}
+
+impl<F: FnMut(&Call<'_>) -> Vec<u8>> Service for F {
+    fn answer(&mut self, call: &Call<'_>) -> Vec<u8> {
+        self(call)
+    }
 }
 
 /// One participant of the session domain with a single thread.
@@ -113,7 +139,7 @@ impl HostClient {
 pub(crate) struct HostService(HostClient);
 
 impl HostService {
-    pub(crate) fn register(domain: Domain, name: &str) -> io::Result<Self> {
+    pub(crate) fn register(domain: Domain, name: &str, stability: Stability) -> io::Result<Self> {
         let client = HostClient::new(domain);
         client.domain.transport_looper_entered()?;
         let mut request = Writer::default();
@@ -124,7 +150,7 @@ impl HostService {
             .i32(0)
             .i64(NODE as i64)
             .i64(NODE as i64)
-            .i32(SYSTEM_STABILITY)
+            .i32(stability as i32)
             .i32(0) // allowIsolated
             .i32(DUMP_PRIORITY_DEFAULT);
         let parcel = Parcel::new(request.bytes, vec![offset]);
@@ -140,8 +166,35 @@ impl HostService {
         &self.0.domain
     }
 
+    /// Keep the binder of a call past its end, and learn of its death.
+    pub(crate) fn watch(&self, handle: u32, cookie: u64) -> io::Result<()> {
+        self.domain().change_reference(handle, RETAIN)?;
+        let watching = self.domain().death_notification(true, Some(handle), cookie);
+        if watching.is_err() {
+            self.domain().change_reference(handle, RELEASE)?;
+        }
+        watching
+    }
+
+    /// Let go of a watched binder. `died` is whether its death arrived.
+    pub(crate) fn forget(&self, handle: u32, cookie: u64, died: bool) -> io::Result<()> {
+        if died {
+            self.domain().death_notification(false, None, cookie)?;
+        }
+        self.domain()
+            .death_notification(false, Some(handle), cookie)?;
+        self.domain().change_reference(handle, RELEASE)
+    }
+
+    /// Call a watched binder without waiting for it.
+    pub(crate) fn notify(&self, handle: u32, code: u32, parcel: Vec<u8>) -> io::Result<()> {
+        let parcel = Parcel::new(parcel, Vec::new());
+        self.domain()
+            .submit_parcel(self.0.tid, false, handle, code, ONE_WAY, &parcel)
+    }
+
     /// Answer calls until the session ends.
-    pub(crate) fn run(&self, mut handle: impl FnMut(Call<'_>) -> Vec<u8>) -> io::Result<()> {
+    pub(crate) fn run(&self, service: &mut impl Service) -> io::Result<()> {
         let ended = |error: &io::Error| {
             matches!(
                 error.kind(),
@@ -154,16 +207,25 @@ impl HostService {
         loop {
             let call = match self.0.next(SLOT) {
                 Ok(Some(Delivery::Parcel(call))) if !call.reply => call,
+                Ok(Some(Delivery::Death(cookie))) => {
+                    service.died(cookie);
+                    continue;
+                }
+                Ok(None) => {
+                    service.idle();
+                    continue;
+                }
                 Ok(_) => continue,
                 Err(error) if ended(&error) => return Ok(()),
                 Err(error) => return Err(error),
             };
-            self.domain().free_buffer(SLOT)?;
-            let reply = handle(Call {
+            let reply = service.answer(&Call {
                 code: call.code,
                 uid: call.uid,
                 parcel: &call.parcel.bytes,
+                objects: &call.parcel.offsets,
             });
+            self.domain().free_buffer(SLOT)?;
             if call.flags & ONE_WAY != 0 {
                 continue;
             }

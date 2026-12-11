@@ -494,6 +494,20 @@ Para recapturar a referência, inicie o AVD, rode `adb root` e acrescente `--cap
 
 Com o ActivityManager original, acrescente `--lmkd-death` ao comando de `--package-storage`. O teste mata o `lmkd` depois da conexão e inicia outro. O ActivityManager deve perceber a queda e reconectar.
 
+### HAL de bateria da sessão
+
+O comando de `--package-storage` inicia o [HAL de bateria](../../tasks/124-hal-bateria-rust.md) e confere:
+- o registro recusado a um processo com o papel `installd`, que também não enxerga o serviço;
+- o aviso recebido pelo `BatteryService` e o fim de `startCoreServices`;
+- as 14 respostas do serviço, contra o HAL original em [health.expected](health.expected);
+- a retirada do serviço e do callback.
+
+O teste encerra o SystemServer quando ele não encontra o provedor de configurações. Para conferir a referência, inicie o AVD, rode `adb root` e depois:
+
+```sh
+sh tests/differential/health-reference.sh
+```
+
 ### Inicialização de PowerStats
 
 ```sh

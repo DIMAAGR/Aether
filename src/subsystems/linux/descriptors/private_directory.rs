@@ -36,9 +36,17 @@ const MODULE_STATE: Placement = Placement {
     owner: (0, SYSTEM_UID),
     mode: 0o40771,
 };
-const MODULE_STATE_PATHS: [&[u8]; 2] = [
-    b"/data/misc/apexdata/com.android.permission",
-    b"/data/misc_de/0/apexdata/com.android.permission",
+/// What init, vold and apexd leave empty for system_server, beside `/data/system`.
+const SERVER_STATE: [(&[u8], &Placement); 6] = [
+    (b"/data/misc/apexdata/com.android.permission", &MODULE_STATE),
+    (
+        b"/data/misc_de/0/apexdata/com.android.permission",
+        &MODULE_STATE,
+    ),
+    (b"/data/misc/critical-events", &SYSTEM_DATA),
+    (b"/data/rollback", &SYSTEM_DATA),
+    (b"/data/rollback-history", &SYSTEM_DATA),
+    (b"/data/rollback-observer", &SYSTEM_DATA),
 ];
 
 // system_server runs with umask 0077 in the reference.
@@ -78,25 +86,20 @@ impl Descriptors {
         self.publish_directory(path, directory, children, None)
     }
 
-    /// Hand system_server one empty state directory of a module it hosts. Only
-    /// the two paths of the permission module are granted.
-    pub(in crate::subsystems::linux) fn grant_module_state(
+    /// Hand system_server one of the empty state directories it expects.
+    pub(in crate::subsystems::linux) fn grant_server_state(
         &mut self,
         path: &[u8],
         directory: File,
     ) -> io::Result<()> {
-        if !MODULE_STATE_PATHS.contains(&path) || self.has_path(path) {
+        let Some((_, placement)) = SERVER_STATE.iter().find(|(known, _)| *known == path) else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        if self.has_path(path) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        self.authorize_directory(&MODULE_STATE)?;
-        self.place_directory(
-            path,
-            directory,
-            Vec::new(),
-            None,
-            SERVER_UMASK,
-            &MODULE_STATE,
-        )
+        self.authorize_directory(placement)?;
+        self.place_directory(path, directory, Vec::new(), None, SERVER_UMASK, placement)
     }
 
     /// Let system_server rewrite its own files in the otherwise read-only
@@ -653,7 +656,7 @@ mod module_state_tests {
         let root = scratch();
         let mut table = Descriptors::new();
         for (path, expected) in [
-            (MODULE_STATE_PATHS[0], io::ErrorKind::PermissionDenied),
+            (SERVER_STATE[0].0, io::ErrorKind::PermissionDenied),
             (
                 b"/data/misc/apexdata/com.android.wifi",
                 io::ErrorKind::InvalidInput,
@@ -665,7 +668,7 @@ mod module_state_tests {
             (b"/data/misc/apexdata", io::ErrorKind::InvalidInput),
         ] {
             let error = table
-                .grant_module_state(path, File::open(&root).unwrap())
+                .grant_server_state(path, File::open(&root).unwrap())
                 .unwrap_err();
             assert_eq!(error.kind(), expected);
         }
@@ -677,7 +680,7 @@ mod module_state_tests {
     fn module_state_keeps_the_reference_identity_and_private_files() {
         let root = scratch();
         let mut table = Descriptors::new();
-        let [path, _] = MODULE_STATE_PATHS;
+        let path = SERVER_STATE[0].0;
         table
             .place_directory(
                 path,
@@ -718,7 +721,7 @@ mod module_state_tests {
         fs::set_permissions(root.join("other"), fs::Permissions::from_mode(0o700)).unwrap();
         table
             .place_directory(
-                MODULE_STATE_PATHS[1],
+                SERVER_STATE[1].0,
                 File::open(root.join("other")).unwrap(),
                 Vec::new(),
                 None,
@@ -726,7 +729,7 @@ mod module_state_tests {
                 &MODULE_STATE,
             )
             .unwrap();
-        let other = [MODULE_STATE_PATHS[1], b"/access.abx"].concat();
+        let other = [SERVER_STATE[1].0, b"/access.abx"].concat();
         let other = table.private_open(&other, 0x241, 0o666).unwrap().unwrap() as i32;
         assert!(table.sendfile(other, source, 64).is_err());
 

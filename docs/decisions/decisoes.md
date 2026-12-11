@@ -495,3 +495,24 @@ A regra não autoriza substituir os serviços Android em geral. Um serviço Java
 - O ADR 027 continua valendo. A exceção dele deixa de ser única.
 
 **Condição de revisão.** Reavaliar se o diferencial mostrar comportamento que a implementação não reproduza, se o macOS mudar a interface de pressão de memória, ou se a revisão do Android fixada mudar.
+
+## ADR 029 · HAL de bateria da sessão em Rust
+
+**Decidido em 11 dez. 2026, pela regra do [ADR 028](#adr-028--lmkd-da-sessão-em-rust-e-serviços-ligados-ao-kernel-linux).** A sessão oferece `android.hardware.health.IHealth/default` por uma implementação própria e permanente em Rust. [AET-124](../../tasks/124-hal-bateria-rust.md)
+
+**Os quatro itens da regra.**
+- Necessidade: o `BatteryService` original não inicia sem o HAL, e o SystemServer para nele.
+- Dependência do kernel: o original lê `/sys/class/power_supply`, netlink e `timerfd` de alarme. O macOS não tem nenhum deles.
+- Contrato: a interface `IHealth` versão 3, comparada com 14 respostas da referência.
+- Segurança: papel próprio, registro recusado a outro papel, serviço oculto a quem a política não autoriza e retirada após a morte.
+
+**Alternativas.**
+- Rodar o HAL da imagem com um `sysfs` sintético. Rejeitada: seria um intermediário entre o IOKit e um formato de kernel que ninguém mais usa.
+- Entregar valores fixos, como faz o emulador. Rejeitada: o app veria uma bateria que não existe.
+
+**Consequências.**
+- A sessão passa a projetar um manifesto VINTF de aparelho, que declara só este HAL.
+- Os apps veem a bateria real do Mac. O que o macOS não informa sai como ausente. O número de série não é entregue.
+- O `BatteryService` cria também o callback HIDL antigo, mesmo sem usá-lo. O JNI da sessão inclui o `HwBinder` original, sem `/dev/hwbinder`.
+
+**Condição de revisão.** Reavaliar se um app depender de medida hoje ausente, se a interface `IHealth` fixada mudar, ou se a Apple mudar as chaves públicas de energia.

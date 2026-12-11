@@ -1029,6 +1029,12 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("installd-observer") {
         return m03::installd_observer(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref() == Some("health") {
+        return m03::health(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
+    if std::env::args().nth(1).as_deref() == Some("health-observer") {
+        return m03::health_observer(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     if std::env::args().nth(1).as_deref() == Some("linux-launch") {
         return m03::child(&std::env::args().skip(2).collect::<Vec<_>>());
     }

@@ -1,0 +1,12 @@
+tipo	ambiente	fixture ou contrato	esperado	observado	evidência bruta local
+build	macOS ARM64, NDK r28c	build-native.sh package-settings com HwBinder, HwBlob, HwParcel, HwRemoteBinder, NativeHandle, HidlMemory e LightsService r1	JNI original registrado	924c262536cfc53069ad597354d5915b5f37f9815898ee52d06ebac3f0e452ad	transcrição da sessão de 11 dez. 2026
+referência	Android 15 API 35 ARM64 16 KiB, AVD Aether_API35_16K	health-reference.sh --capture	respostas do HAL original	14 respostas em health.expected	transcrição da sessão de 11 dez. 2026
+referência	Android 15 API 35 ARM64 16 KiB, AVD Aether_API35_16K	ls -ldnZ dos diretórios do init	dono, modo e rótulo	1000:1000, 0700, system_data_file nos quatro	transcrição da sessão de 11 dez. 2026
+execução	SystemServer original, HAL ausente do JNI HwBinder	--package-storage	conhecer o próximo limite	parada em HwBinder.native_init	run-20261211-091420.o4ZQmpNL
+execução	SystemServer original, perfil 1326e6aa…	--package-storage	BatteryService recebe a bateria do Mac e startCoreServices termina	como esperado; parada em InstallSystemProviders sem SettingsProvider	run-20261211-092731.ea5tIPgS
+diferencial	SystemServer original, perfil 1326e6aa…	14 chamadas a IHealth	sete idênticas, três leituras no mesmo formato, HealthInfo coerente, três diferenças listadas	como esperado	run-20261211-092731.ea5tIPgS
+acesso	SystemServer original, perfil 1326e6aa…	registro por installd, consulta por installd, consulta após a morte	recusado, oculto, ausente	como esperado	run-20261211-092731.ea5tIPgS
+regressão	SystemServer original, perfil 1326e6aa…	--package-storage --lmkd-death; --installd-death; --package-storage --reopen-users	como antes	como esperado	run-20261211-093015.6uRLo7yL; run-20261211-093031.mC9LftYY; run-20261211-093110.boKZiPuB
+regressão	ART 0004 e framework-res da referência	package-abi; user-verity --expect-permission-class-timeout	como antes	como antes	run-20261211-092931.jrgYali5; run-20261211-093005.tsuo9N2O
+regressão	macOS ARM64	binder-domain.py, 16 modos	todos aprovados	16 aprovados	transcrição da sessão de 11 dez. 2026
+regressão	macOS ARM64, umask 022	tests/verify.sh	verificar a baseline do M00	227 testes convencionais e cinco casos do armazém aprovados	run-20261211-092848.pUp3RPGE

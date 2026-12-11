@@ -2,6 +2,7 @@
 
 pub(crate) mod binder;
 pub mod display;
+pub mod health;
 pub mod installd;
 pub mod lmkd;
 pub mod package;

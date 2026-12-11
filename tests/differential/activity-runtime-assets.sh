@@ -80,6 +80,9 @@ while read -r digest path _start _end; do
 done < tests/differential/activity-power-init-native.lock
 while read -r digest path _start _end; do
     fetch "$path" "$digest" </dev/null
+done < tests/differential/activity-package-settings-native.lock
+while read -r digest path _start _end; do
+    fetch "$path" "$digest" </dev/null
 done < tests/differential/activity-memory-pressure-native.lock
 while read -r digest path; do
     fetch "$path" "$digest" </dev/null

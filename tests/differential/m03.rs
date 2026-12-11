@@ -132,6 +132,7 @@ fn binder_fixture_principal(
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
         "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
+        "hal_health_default" => Ok(aether::linux::BinderFixturePrincipal::Health),
         _ => Err("identidade Binder não admitida".into()),
     }
 }
@@ -211,6 +212,67 @@ pub(super) fn installd_observer(args: &[String]) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("installd-observer: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The battery HAL of the session: a host process that holds its Binder channel.
+pub(super) fn health(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [channel] = args else {
+            return Err("uso: health CANAL".into());
+        };
+        Ok(aether::android::health::serve(inherited_policy_stream(
+            channel,
+        )?)?)
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("health: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The words of the answers that a participant gets from the battery HAL.
+pub(super) fn health_observer(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [channel, role, codes @ ..] = args else {
+            return Err("uso: health-observer CANAL PAPEL CODIGO...".into());
+        };
+        let codes = codes
+            .iter()
+            .map(|code| code.parse())
+            .collect::<Result<Vec<u32>, _>>()?;
+        let answers = aether::android::health::observe(
+            inherited_policy_stream(channel)?,
+            binder_fixture_principal(role)?,
+            &codes,
+        )?;
+        for (code, answer) in codes.iter().zip(answers) {
+            match answer {
+                Some(bytes) => {
+                    print!("{code} ");
+                    let mut separator = "";
+                    for word in bytes.chunks(4) {
+                        let mut padded = [0; 4];
+                        padded[..word.len()].copy_from_slice(word);
+                        print!("{separator}{:08x}", u32::from_le_bytes(padded));
+                        separator = " ";
+                    }
+                    println!();
+                }
+                None => println!("{code} not found"),
+            }
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("health-observer: {error}");
             ExitCode::FAILURE
         }
     }
@@ -670,8 +732,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("package-settings") => Some((
                 "libandroid_servers-package-settings.so",
-                "6532fc056aadc0ab1b500a27bebc1bf786a0a31ee72303990eb147499ec34db7",
-                0x24000..0x28000,
+                "924c262536cfc53069ad597354d5915b5f37f9815898ee52d06ebac3f0e452ad",
+                0x44000..0x4c000,
             )),
             Ok("package-abi") => Some((
                 "libandroid_servers-package-abi.so",
@@ -754,6 +816,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         None
     };
+    let server_package_settings = system_server_jni
+        .as_ref()
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-package-settings.so");
     let server_power_init = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
         matches!(
             *name,
@@ -1192,6 +1257,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 for path in [
                     "/data/misc/apexdata/com.android.permission",
                     "/data/misc_de/0/apexdata/com.android.permission",
+                    "/data/misc/critical-events",
+                    "/data/rollback",
+                    "/data/rollback-history",
+                    "/data/rollback-observer",
                 ] {
                     use std::os::unix::fs::OpenOptionsExt;
                     let directory = snapshot.join(&path[1..]);
@@ -1200,7 +1269,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             .read(true)
                             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
                             .open(directory)?;
-                        aether::linux::grant_private_module_state(path.as_bytes(), directory)?;
+                        aether::linux::grant_private_server_state(path.as_bytes(), directory)?;
                     }
                 }
                 if server_bootstrap_probe
@@ -1483,6 +1552,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             include_str!("activity-memory-pressure-native.lock"),
                         ),
                         (server_istats, include_str!("activity-istats-native.lock")),
+                        (
+                            server_package_settings,
+                            include_str!("activity-package-settings-native.lock"),
+                        ),
                         (
                             server_memtrack,
                             include_str!("activity-memtrack-native.lock"),

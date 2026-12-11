@@ -543,6 +543,17 @@ O boot agora para no `BatteryService`. Ele procura o HAL de bateria (`android.ha
 
 [Reprodução](../tests/differential/README.md#mediação-de-perfis-de-thread) · [Evidências](evidencias/030-binder-system-server.tsv)
 
+### HAL de bateria
+
+Com o [HAL de bateria em Rust](124-hal-bateria-rust.md#resultado), o SystemServer conclui o `startCoreServices` e entra no `startOtherServices`. Três peças acompanharam o HAL:
+- o JNI original do `HwBinder`, porque o `BatteryService` cria o callback HIDL antigo mesmo sem usá-lo;
+- o JNI original do `LightsService`, que apaga o LED de carga. Sem HAL de luzes, o código original desiste na primeira chamada;
+- os diretórios `/data/rollback`, `/data/rollback-history`, `/data/rollback-observer` e `/data/misc/critical-events`, que o `init` do Android cria. Dono, modo e rótulo vêm da referência. São vazios a cada sessão.
+
+O boot agora para em `InstallSystemProviders`: o ActivityManager procura o `SettingsProvider`, um app do sistema que o perfil da sessão não inclui. O erro é `Failed to find provider info for settings`. O `idmap2d` e o JNI do `SensorService` continuam ausentes, sem interromper o boot.
+
+[Evidências](evidencias/124-hal-bateria-rust.tsv)
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:

@@ -13,6 +13,9 @@ while read -r digest group path; do
         base) source="$vndk/system/libhidl/transport/base/1.0/android.hidl.base@1.0_genc++_headers/gen" ;;
         manager) source="$vndk/system/libhidl/transport/manager/1.0/android.hidl.manager@1.0_genc++_headers/gen" ;;
         hidl) source="$google/system/libhidl/+/$tag/base/include" ;;
+        transport) source="$google/system/libhidl/+/$tag/transport/include" ;;
+        hwbinder) source="$google/system/libhwbinder/+/$tag/include" ;;
+        light) source="$vndk/hardware/interfaces/light/2.0/android.hardware.light@2.0_genc++_headers/gen" ;;
         fmq) source="$google/system/libfmq/+/$tag/base" ;;
         *) exit 2 ;;
     esac

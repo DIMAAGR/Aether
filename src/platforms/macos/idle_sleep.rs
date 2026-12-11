@@ -1,18 +1,9 @@
 //! A process-owned IOKit assertion for automatic idle system sleep.
+use super::core_foundation::Text;
 use std::{
-    ffi::{CStr, c_char, c_void},
-    io, ptr,
+    ffi::{CStr, c_void},
+    io,
 };
-
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFStringCreateWithCString(
-        allocator: *const c_void,
-        text: *const c_char,
-        encoding: u32,
-    ) -> *const c_void;
-    fn CFRelease(value: *const c_void);
-}
 
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
@@ -25,27 +16,6 @@ unsafe extern "C" {
     fn IOPMAssertionRelease(id: u32) -> i32;
 }
 
-struct StringRef(*const c_void);
-
-impl StringRef {
-    fn new(text: &CStr) -> io::Result<Self> {
-        // SAFETY: CF copies the terminated UTF-8 text using its default allocator.
-        let value = unsafe { CFStringCreateWithCString(ptr::null(), text.as_ptr(), 0x08000100) };
-        if value.is_null() {
-            Err(io::ErrorKind::OutOfMemory.into())
-        } else {
-            Ok(Self(value))
-        }
-    }
-}
-
-impl Drop for StringRef {
-    fn drop(&mut self) {
-        // SAFETY: new owns exactly one reference to a non-null immutable CFString.
-        unsafe { CFRelease(self.0) }
-    }
-}
-
 pub(crate) struct IdleSleepAssertion(Option<u32>);
 
 impl IdleSleepAssertion {
@@ -55,12 +25,13 @@ impl IdleSleepAssertion {
     }
 
     fn create(assertion_type: &CStr) -> io::Result<Self> {
-        let kind = StringRef::new(assertion_type)?;
-        let name = StringRef::new(c"Aether SystemServer partial wake lock")?;
+        let kind = Text::new(assertion_type)?;
+        let name = Text::new(c"Aether SystemServer partial wake lock")?;
         let mut id = 0;
         // SAFETY: both strings live through the call and the output is writable.
         // kIOPMAssertionLevelOn = 255. IOKit transfers one assertion on success.
-        let code = unsafe { IOPMAssertionCreateWithName(kind.0, 255, name.0, &mut id) };
+        let code =
+            unsafe { IOPMAssertionCreateWithName(kind.as_ptr(), 255, name.as_ptr(), &mut id) };
         if code != 0 {
             return Err(io::Error::other(format!(
                 "IOPMAssertionCreateWithName returned {code:#x}"

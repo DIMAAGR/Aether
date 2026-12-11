@@ -10,7 +10,7 @@ mod storage;
 
 use super::binder::{
     Domain, FixturePrincipal,
-    host_service::{Call, HostClient, HostService},
+    host_service::{Call, HostClient, HostService, Stability},
     wire::{Reader, Writer},
 };
 use app_data::{AppData, CreateArgs, Created};
@@ -163,7 +163,7 @@ pub fn serve(channel: UnixStream, storage: File, seapp_contexts: &str) -> io::Re
     let contexts = SeappContexts::parse(seapp_contexts)?;
     let data = layout::prepare(storage)?;
     let domain = Domain::remote(channel, FixturePrincipal::Installd)?;
-    let service = HostService::register(domain, "installd")?;
+    let service = HostService::register(domain, "installd", Stability::System)?;
     println!("installd: registered");
     let app_data = AppData {
         data,
@@ -174,7 +174,7 @@ pub fn serve(channel: UnixStream, storage: File, seapp_contexts: &str) -> io::Re
                 .require_initial_access(label, class, permissions)
         }),
     };
-    service.run(|call| answer(&app_data, &call))
+    service.run(&mut |call: &Call<'_>| answer(&app_data, call))
 }
 
 fn transaction(method: &str) -> u32 {
@@ -377,6 +377,7 @@ mod tests {
                 code: transaction("createAppDataBatched"),
                 uid: AID_SYSTEM,
                 parcel: &parcel,
+                objects: &[],
             },
         );
         let mut reply = Reader::new(&reply);
@@ -425,7 +426,15 @@ mod tests {
             (0, AID_SYSTEM, &empty, EX_UNSUPPORTED_OPERATION),
             (53, AID_SYSTEM, &empty, EX_UNSUPPORTED_OPERATION),
         ] {
-            let reply = answer(&app_data, &Call { code, uid, parcel });
+            let reply = answer(
+                &app_data,
+                &Call {
+                    code,
+                    uid,
+                    parcel,
+                    objects: &[],
+                },
+            );
             let mut reply = Reader::new(&reply);
             assert_eq!(reply.i32().unwrap(), exception, "{code} {uid}");
             reply.string().unwrap();

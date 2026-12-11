@@ -16,6 +16,7 @@ pub enum FixturePrincipal {
     Apexd,
     Installd,
     Lmkd,
+    Health,
 }
 
 impl FixturePrincipal {
@@ -27,13 +28,14 @@ impl FixturePrincipal {
             Self::Apexd => "u:r:apexd:s0",
             Self::Installd => "u:r:installd:s0",
             Self::Lmkd => "u:r:lmkd:s0",
+            Self::Health => "u:r:hal_health_default:s0",
         }
     }
 
     pub(super) fn uid(self) -> u32 {
         match self {
             Self::Shell => 2000,
-            Self::ServiceManager | Self::SystemServer => 1000,
+            Self::ServiceManager | Self::SystemServer | Self::Health => 1000,
             Self::Apexd | Self::Installd => 0,
             Self::Lmkd => 1069,
         }
@@ -48,12 +50,13 @@ impl FixturePrincipal {
             Self::Apexd => "apexd",
             Self::Installd => "installd",
             Self::Lmkd => "lmkd",
+            Self::Health => "hal_health_default",
         }
     }
 
     /// Services of the host do not run Android code and are not its processes.
     pub(super) fn is_host_service(self) -> bool {
-        matches!(self, Self::Installd | Self::Lmkd)
+        matches!(self, Self::Installd | Self::Lmkd | Self::Health)
     }
 }
 

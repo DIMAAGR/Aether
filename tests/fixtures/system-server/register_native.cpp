@@ -63,6 +63,13 @@ namespace android {
 int register_android_os_SELinux(JNIEnv*);
 int register_android_net_LocalSocketImpl(JNIEnv*);
 int register_android_content_res_ResourceTimer(JNIEnv*);
+int register_android_server_LightsService(JNIEnv*);
+int register_android_os_HwBinder(JNIEnv*);
+int register_android_os_HwBlob(JNIEnv*);
+int register_android_os_HwParcel(JNIEnv*);
+int register_android_os_HwRemoteBinder(JNIEnv*);
+int register_android_os_NativeHandle(JNIEnv*);
+int register_android_os_HidlMemory(JNIEnv*);
 }
 #endif
 #endif
@@ -161,6 +168,13 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     if (android::register_android_os_SELinux(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_net_LocalSocketImpl(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
     if (android::register_android_content_res_ResourceTimer(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_server_LightsService(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_os_HwBinder(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_os_HwBlob(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_os_HwParcel(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_os_HwRemoteBinder(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_os_NativeHandle(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    if (android::register_android_os_HidlMemory(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
 #endif
 #endif
 #endif

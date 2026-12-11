@@ -513,10 +513,12 @@ def stage_aosp_profile(snapshot, profile):
         lines += [f"file /{relative} {digest} 0 0 0644", f"fs /{relative} {system_fs}"]
     with (snapshot / "manifest.txt").open("a") as manifest:
         manifest.write("".join(f"{line}\n" for line in lines))
-    # apexd and vold prepare these before SystemServer starts. The session
-    # snapshot is private, so every run begins without module state.
+    # init, apexd and vold prepare these before SystemServer starts. The session
+    # snapshot is private, so every run begins without any of this state.
     for relative in ("data/misc/apexdata/com.android.permission",
-                     "data/misc_de/0/apexdata/com.android.permission"):
+                     "data/misc_de/0/apexdata/com.android.permission",
+                     "data/misc/critical-events", "data/rollback",
+                     "data/rollback-history", "data/rollback-observer"):
         target = snapshot / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.mkdir(mode=0o700)
@@ -592,6 +594,41 @@ def start_installd(driver, logs, stack, peers):
     await_line(service, logs / "installd.stdout", "installd: registered")
     observe("hidden", "shell", "not found")
     observe("active", "system_server", "status 0")
+    return service, observe
+
+
+# The service, an intruder that runs the same program, and three observers.
+HEALTH_INFO = 12
+HEALTH_ROLES = ("hal_health_default", "installd", "installd", "system_server", "system_server")
+
+
+def start_health(driver, logs, stack, peers):
+    """Run the battery HAL of the session, and give what observes it."""
+    owner, intruder, *observers = peers
+
+    def launch(channel, name):
+        fd = channel.fileno()
+        worker = stack.enter_context(process([driver, "health", str(fd)], [fd], logs, name))
+        channel.close()
+        return worker
+
+    def observe(name, role, codes):
+        channel = observers.pop(0)
+        fd = channel.fileno()
+        worker = stack.enter_context(process(
+            [driver, "health-observer", str(fd), role, *map(str, codes)], [fd], logs, f"health-{name}"))
+        channel.close()
+        check_status(worker, 0, f"health observer {name}")
+        lines = (logs / f"health-{name}.stdout").read_text().splitlines()
+        return {int(line.split()[0]): line.split(maxsplit=1)[1] for line in lines}
+
+    check_status(launch(intruder, "health-intruder"), 1, "battery HAL registered by another role")
+    if "health: permission denied" not in (logs / "health-intruder.stderr").read_text():
+        raise RuntimeError("the Service Manager did not refuse the intruder")
+    service = launch(owner, "health")
+    await_line(service, logs / "health.stdout", "health: registered")
+    if observe("hidden", "installd", [HEALTH_INFO]) != {HEALTH_INFO: "not found"}:
+        raise RuntimeError("the battery HAL was shown to a role that cannot find it")
     return service, observe
 
 
@@ -706,6 +743,60 @@ def check_lmkd_boot(logs, areas, transcript, pid, deaths):
     if "startBootstrapServices took to complete" not in transcript:
         raise RuntimeError("the bootstrap services did not all start")
     print("SystemServer started all of its bootstrap services")
+    # BatteryService waits for the first report of the battery HAL.
+    health = (logs / "health.stderr").read_text()
+    if health.count(" registered") != 1 or "cannot" in health:
+        raise RuntimeError(f"unexpected callbacks of the battery HAL: {health}")
+    for mark in ("health: Waited ", "StartBatteryService took to complete", "startCoreServices took to complete"):
+        if mark not in transcript:
+            raise RuntimeError(f"the core services did not all start: {mark}")
+    print("SystemServer started all of its core services and knows the battery")
+
+
+# The methods of IHealth whose answer depends on the battery, and the ones that
+# answer otherwise here. The host reports no charge counter and no average
+# current, and a host service answers an unknown method with an exception where
+# the NDK answers with a transport error.
+HEALTH_READINGS = {5: "getCurrentNowMicroamps", 7: "getCapacity", 9: "getChargeStatus"}
+HEALTH_DIVERGENCES = {4: "getChargeCounterUah", 6: "getCurrentAverageMicroamps", 99: "unknown method"}
+HEALTH_UNSUPPORTED = "fffffff9 00000000 00000000 00000000"
+
+
+def health_answers():
+    """The answers of the reference by method."""
+    rows = (HERE / "health.expected").read_text().splitlines()
+    return {int(row.split()[0]): row.split(maxsplit=1)[1] for row in rows}
+
+
+def check_health(observed, expected):
+    """The battery HAL answered what the original answers, about this host."""
+    if observed.keys() != expected.keys():
+        raise RuntimeError(f"the battery HAL did not answer everything: {sorted(observed)}")
+    words = [int(word, 16) for word in observed[HEALTH_INFO].split()]
+    # Status, presence and size, then four chargers, two limits, status, health,
+    # presence and level.
+    info = words[3:]
+    if words[:2] != [0, 1] or words[2] != 4 * len(words[2:]) or len(info) < 26:
+        raise RuntimeError(f"HealthInfo is not a parcelable: {observed[HEALTH_INFO]}")
+    ac, status, present, level = info[0], info[6], info[8], info[9]
+    if ac not in (0, 1) or present not in (0, 1) or level > 100:
+        raise RuntimeError(f"HealthInfo makes no sense: {observed[HEALTH_INFO]}")
+    if status not in ((2, 3, 4, 5) if present else (1,)) or (status == 3) != (present and not ac):
+        raise RuntimeError(f"HealthInfo contradicts itself: {observed[HEALTH_INFO]}")
+    for code, answer in observed.items():
+        if code == HEALTH_INFO:
+            continue
+        if code in HEALTH_DIVERGENCES:
+            same = answer == HEALTH_UNSUPPORTED
+        elif code in HEALTH_READINGS:
+            same = answer.split()[0] == "00000000" and len(answer) == len(expected[code])
+            same = same or (not present and answer == HEALTH_UNSUPPORTED)
+        else:
+            same = answer == expected[code]
+        if not same:
+            raise RuntimeError(f"method {code} of IHealth: expected {expected[code]}, observed {answer}")
+    print(f"The battery HAL answered {len(observed)} methods like the original, "
+          f"{len(HEALTH_DIVERGENCES)} of them as listed differences")
 
 
 def check_installd_boot(logs, transcript, dead, deferred=()):
@@ -1066,6 +1157,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     struct.pack_into("<Q", info, 80, flags | 1)  # ST_RDONLY
                     manifest.write(f"fs /data/system {info.hex()}\n")
         if package_storage:
+            # The session serves one HAL, so it declares only that one.
+            guest = "/vendor/etc/vintf/manifest.xml"
+            payload = (ROOT / "tests/fixtures/health/device-manifest.xml").read_bytes()
+            target = snapshot / guest[1:]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(payload)
+            with (snapshot / "manifest.txt").open("a") as manifest:
+                manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
             # lmkd announces itself and the limits it received.
             mutable.append("system_lmk_prop")
             (areas / "u:object_r:system_lmk_prop:s0").write_bytes(empty_area)
@@ -1098,7 +1197,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if apex_archive:
             roles = (*roles, "apexd") if framework else (*roles, *APEX_ROLES)
         if package_storage:
-            roles = (*roles, "lmkd", "lmkd")
+            roles = (*roles, *HEALTH_ROLES, "lmkd", "lmkd")
         if aosp_profile:
             roles = (*roles, *INSTALLD_ROLES)
         query_power = expected_timeout in ("surface-control-jni", "color-space-jni", "display-events-jni", "display-enumeration-jni", "display-charset-jni", "compiler-settings")
@@ -1239,6 +1338,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if package_storage:
             lmkd_peers = [managed_peers.pop() for _ in lmkd_channels]
             lmkd = start_lmkd(driver, logs, stack, lmkd_peers.pop(), areas, lmkd_channels[0][1])
+            health, observe_health = start_health(
+                driver, logs, stack, [managed_peers.pop() for _ in HEALTH_ROLES][::-1])
         if apex_archive and framework:
             apex_provider = start_apex_provider(driver, logs, env, stack, managed_peers.pop())
         if apex_archive and not framework:
@@ -1335,6 +1436,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 else:
                     raise RuntimeError(f"unexpected IFW reload sequence {counts}")
                 print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
+            if package_storage:
+                # What the boot needs and the session does not have yet.
+                await_line(probe, logs / "managed.stderr",
+                           "Failed to find provider info for settings", 90)
+                await_line(probe, logs / "managed.stderr", "FrameworkProbe.main", 5)
+                expected = health_answers()
+                check_health(observe_health("active", "system_server", expected), expected)
+                # Nothing ends the process that failed, as init would.
+                probe.kill()
+                await_line(health, logs / "health.stderr", "died")
             try:
                 # In the forced-timeout control, revoke before the independent
                 # readiness observer reaches its own fixed ten-second deadline.
@@ -1550,6 +1661,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 # The places of an lmkd that did not need one hold the session.
                 for end in (*lmkd_peers, *(client for _, client in lmkd_channels)):
                     end.close()
+                health.terminate()
+                check_status(health, -15, "battery HAL at session shutdown")
+                if observe_health("revoked", "system_server", [HEALTH_INFO]) != {HEALTH_INFO: "not found"}:
+                    raise RuntimeError("the battery HAL outlived its process")
+                print("battery HAL: refused to another role, hidden from installd, told BatteryService "
+                      "about the battery and withdrawn after its death")
             if not installd_death:
                 installd.terminate()
                 check_status(installd, -15, "installd at session shutdown")

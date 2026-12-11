@@ -1,10 +1,12 @@
 //! Backend Darwin.
 
+pub(crate) mod core_foundation;
 pub(crate) mod fd_events;
 pub(crate) mod idle_sleep;
 pub mod memory;
 pub(crate) mod memory_pressure;
 pub(crate) mod packet_stream;
+pub(crate) mod power_source;
 pub(crate) mod private_files;
 pub(crate) mod process;
 pub(crate) mod process_identity;

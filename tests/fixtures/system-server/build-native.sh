@@ -298,6 +298,42 @@ SOURCES
                                                 sed 's|^#include <core_jni_helpers.h>|#include "jni_wrappers.h"|' \
                                                     "$aether_upstream/android_content_res_ResourceTimer.cpp" > "$aether_work/resource-timer.cpp"
                                                 set -- "$@" -DFMT_HEADER_ONLY "$aether_work/resource-timer.cpp"
+                                                # BatteryService creates the HIDL callback of the old battery HAL even when
+                                                # it uses the new one. Its class is the original HwBinder JNI over libhidlbase.
+                                                stage_pressure_source 390292c7b5ffab2dac986ce694f88219803ca29fa33787065b22bd42b6de758c frameworks/base core/jni/android_os_HidlMemory.cpp hwbinder-jni/android_os_HidlMemory.cpp
+                                                stage_pressure_source 23cd2b6d4015ad06ebc2daed6a8ffc4836f583985a9e30e8c0dd32fc007159a1 frameworks/base core/jni/android_os_HidlMemory.h hwbinder-jni/android_os_HidlMemory.h
+                                                stage_pressure_source e459b562d190a06564414a2e92055121698f379f135247d5155c6b4d76101ef7 frameworks/base core/jni/android_os_HwBinder.cpp hwbinder-jni/android_os_HwBinder.cpp
+                                                stage_pressure_source f58d8a927f31545314899c245cb170d8ba1773cce0f8a21a0e70fa85762a522a frameworks/base core/jni/android_os_HwBinder.h hwbinder-jni/android_os_HwBinder.h
+                                                stage_pressure_source eace2a7b9a02cab2e65306bf5bdc1d6ba91d2f2925d035a68be9d3106c6fa5cd frameworks/base core/jni/android_os_HwBlob.cpp hwbinder-jni/android_os_HwBlob.cpp
+                                                stage_pressure_source b2997db075031b04c684faf8c11fb86b87867caa93ba7dca724e2a5ec5135ac1 frameworks/base core/jni/android_os_HwBlob.h hwbinder-jni/android_os_HwBlob.h
+                                                stage_pressure_source 6d044343fe4376711d8b416e785bd06a268eb8d3ca20f06e3d94547c9160431a frameworks/base core/jni/android_os_HwParcel.cpp hwbinder-jni/android_os_HwParcel.cpp
+                                                stage_pressure_source 3cfe56cb6352e2d0e841e834c621232b7c702067f6e57bdc4d2b97e8a3a8a64c frameworks/base core/jni/android_os_HwParcel.h hwbinder-jni/android_os_HwParcel.h
+                                                stage_pressure_source 7dd3322fe7fba4a5243a6d1c33a315ae3b34f7d06cd5b725645f456efce985dc frameworks/base core/jni/android_os_HwRemoteBinder.cpp hwbinder-jni/android_os_HwRemoteBinder.cpp
+                                                stage_pressure_source 23804a9dea6339cb90f9fc64682f475b00bce026cc611ba483c8c745d77209f2 frameworks/base core/jni/android_os_HwRemoteBinder.h hwbinder-jni/android_os_HwRemoteBinder.h
+                                                stage_pressure_source d5a46dcfdf95886a00e6fe0728f720a15ff016b1c0c964284855641d1e85a1e1 frameworks/base core/jni/android_os_NativeHandle.cpp hwbinder-jni/android_os_NativeHandle.cpp
+                                                stage_pressure_source eb9604887ceeaba52d90f41cc769ebd4a9b80773d7dd0600c50e788e6c21158c frameworks/base core/jni/android_os_NativeHandle.h hwbinder-jni/android_os_NativeHandle.h
+                                                stage_pressure_source 0747ca4b21aa119feee3a820efaf62898876cbc3f4b9a40ec0a40885fa23564f frameworks/base core/jni/hwbinder/EphemeralStorage.cpp hwbinder-jni/hwbinder/EphemeralStorage.cpp
+                                                stage_pressure_source 9becb5db0a48cc037f5c4a460fadcd881347b1e55b4a50df923fdf0de815a8b9 frameworks/base core/jni/hwbinder/EphemeralStorage.h hwbinder-jni/hwbinder/EphemeralStorage.h
+                                                sh tests/fixtures/system-server/fetch-power-stats-headers.sh "$aether_work/hwbinder-headers" tests/fixtures/system-server/hwbinder-headers.lock
+                                                binder_jni=target/differential/framework-probe/libaether_system_server_binder_pool.so
+                                                printf '%s  %s\n' 08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15 "$binder_jni" | shasum -a 256 -c
+                                                mkdir -p "$aether_work/hwbinder-jni"
+                                                set -- "$@" -I"$aether_upstream/hwbinder-jni" -I"$aether_work/hwbinder-headers" -Itarget/differential/aet-029/upstream/frameworks-native/libs/binder/include "$binder_jni" "$aether_upstream/hwbinder-jni/hwbinder/EphemeralStorage.cpp"
+                                                for hw_unit in HwBinder HwBlob HwParcel HwRemoteBinder NativeHandle HidlMemory; do
+                                                    sed -e 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"\n#include <nativehelper/ScopedUtfChars.h>|' \
+                                                        -e 's|^#include "android_util_Binder.h".*|#include <binder/IBinder.h>\nnamespace android { void binder_report_exception(JNIEnv*, jthrowable, const char*); }|' \
+                                                        -e 's|^#include <android_runtime/AndroidRuntime.h>|namespace android { JNIEnv* binderFrameworkEnv(); }|' \
+                                                        -e 's/AndroidRuntime::getJNIEnv()/binderFrameworkEnv()/' \
+                                                        -e '/^using android::AndroidRuntime;/d' \
+                                                        "$aether_upstream/hwbinder-jni/android_os_$hw_unit.cpp" > "$aether_work/hwbinder-jni/$hw_unit.cpp"
+                                                    set -- "$@" "$aether_work/hwbinder-jni/$hw_unit.cpp"
+                                                done
+                                                # BatteryService turns the charging light off through the original JNI.
+                                                stage_pressure_source eab79a4f046acbdd9ca9dc3526acb8b57d0f04f313c30c006564fb65347c0dd3 frameworks/base services/core/jni/com_android_server_lights_LightsService.cpp com_android_server_lights_LightsService.cpp
+                                                sed '/^#include "android_runtime\/AndroidRuntime.h"/d' "$aether_upstream/com_android_server_lights_LightsService.cpp" > "$aether_work/lights.cpp"
+                                                lights="$aether_platform_lib/android.hardware.light@2.0.so"
+                                                printf '%s  %s\n' 436b22899b8b8bcf258102b125dc8bb733df0374b8566fbdb60a8c776f642908 "$lights" | shasum -a 256 -c
+                                                set -- "$@" "$aether_work/lights.cpp" "$lights"
                                             fi
                                         fi
                                         set -- "$@" -DAETHER_PACKAGE_SIGNATURE tests/fixtures/system-server/register_incfs_signature.cpp "$aether_platform_lib/libincfs.so"

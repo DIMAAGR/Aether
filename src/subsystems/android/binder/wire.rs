@@ -3,6 +3,7 @@
 use std::io::{self, ErrorKind};
 
 const INTERFACE_HEADER: u32 = 0x5359_5354; // "SYST"
+pub(super) const TYPE_HANDLE: u32 = 0x7368_2a85;
 
 fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
@@ -11,17 +12,29 @@ fn invalid() -> io::Error {
 /// Reads the bytes a caller sent. Nothing here trusts a length or a count.
 pub(crate) struct Reader<'a> {
     bytes: &'a [u8],
+    // Where the broker translated objects, and how far this has read.
+    objects: &'a [u64],
+    read: u64,
 }
 
 impl<'a> Reader<'a> {
     pub(crate) fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes }
+        Self::with_objects(bytes, &[])
+    }
+
+    pub(crate) fn with_objects(bytes: &'a [u8], objects: &'a [u64]) -> Self {
+        Self {
+            bytes,
+            objects,
+            read: 0,
+        }
     }
 
     fn take(&mut self, length: usize) -> io::Result<&'a [u8]> {
         let padded = length.checked_next_multiple_of(4).ok_or_else(invalid)?;
         let (value, rest) = self.bytes.split_at_checked(padded).ok_or_else(invalid)?;
         self.bytes = rest;
+        self.read += padded as u64;
         Ok(&value[..length])
     }
 
@@ -84,6 +97,19 @@ impl<'a> Reader<'a> {
         let size = usize::try_from(self.i32()?).map_err(|_| invalid())?;
         let body = size.checked_sub(4).ok_or_else(invalid)?;
         fields(&mut Reader::new(self.take(body)?))
+    }
+
+    /// A binder of another process. Only the broker writes its handle: bytes
+    /// that merely look like an object are not one.
+    pub(crate) fn handle(&mut self) -> io::Result<u32> {
+        if !self.objects.contains(&self.read) || self.i32()? as u32 != TYPE_HANDLE {
+            return Err(invalid());
+        }
+        let _flags = self.i32()?;
+        let handle = self.i32()?;
+        let [_unused, _cookie, _cookie_high, _stability] =
+            [self.i32()?, self.i32()?, self.i32()?, self.i32()?];
+        u32::try_from(handle).map_err(|_| invalid())
     }
 
     /// The strict mode policy and work source belong to the caller's runtime.
@@ -168,6 +194,27 @@ mod tests {
         assert_eq!(input.parcelable(|p| p.i32()).unwrap(), 41);
         assert_eq!(input.i32().unwrap(), 9);
         assert!(input.i32().is_err());
+    }
+
+    #[test]
+    fn only_objects_of_the_broker_are_binders() {
+        let mut out = Writer::default();
+        out.i32(7);
+        for word in [TYPE_HANDLE as i32, 0, 41, 0, 0, 0, 12] {
+            out.i32(word);
+        }
+        out.i32(9);
+        let read = |objects: &[u64]| {
+            let mut input = Reader::with_objects(&out.bytes, objects);
+            input.i32()?;
+            Ok::<_, io::Error>((input.handle()?, input.i32()?))
+        };
+        assert_eq!(read(&[4]).unwrap(), (41, 9));
+        assert!(read(&[]).is_err());
+        assert!(read(&[0]).is_err());
+        assert!(read(&[8]).is_err());
+        // An object of another type.
+        assert!(Reader::with_objects(&out.bytes, &[0]).handle().is_err());
     }
 
     #[test]
