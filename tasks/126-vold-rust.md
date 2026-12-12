@@ -1,0 +1,41 @@
+# AET-126 — IVold do ambiente em Rust
+
+**Estado** — Concluída para o recorte de diretório do M05 em 12 dez. 2026. [ADR 032](../docs/decisions/decisoes.md#adr-032--ivold-seletivo-para-o-diretório-privado-do-ambiente) · [AET-030](030-inicializacao-sessao.md#ivold-e-serviços-de-rede) · [Evidência](evidencias/030-binder-system-server.tsv)
+
+## Necessidade e fechamento
+
+Sem o serviço, o Watchdog encontrou IVold nulo em monitor e a thread de StorageManagerService morreu em needsCheckpoint. A política permitia find ao SystemServer. No AVD, init informa running e o processo pertence a root. O shell obtém not found e o auditd registra negação de find para vold_service. Storaged é visível ao shell. A ausência de storaged ainda produz tentativas periódicas no Aether e afeta notificações de início e parada de usuário. Esta consulta de manutenção não depende dele.
+
+O [inventário reproduzível](../tests/differential/vold-closure.py) leu a extensão system de system.img fixada em reference.lock sem extrair a partição. Reutilizou read_policy_image.c, libext2fs e llvm-readelf do NDK r28c. O SHA-256 de /system/bin/vold é `44b5e120f0bbc0f3a88f51d8f3847f5b13556db46656fa5ee91ad3ca9ab681ad`. Há 27 DT_NEEDED diretos, 40 nomes únicos na expansão e 23 sem arquivo idêntico nos dois caminhos comparados. Entre eles estão BootControl, KeyMint, Keystore2, libext4_utils, libf2fs_sparseblock e libincfs. A expansão usa os quatro objetos Bionic do APEX runtime verificados pelo manifesto da sessão. Não resolve namespaces, símbolos dinâmicos ou dlopen. O binário do AVD e o código r1 são referências distintas.
+
+No Android 15 r1, [Android.bp](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/Android.bp) inclui libvold, libdm, libfs_mgr, interfaces AIDL e ferramentas auxiliares. [vold.rc](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/vold.rc) define serviço crítico e contextos de fsck e blkid. [main.cpp](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/main.cpp) abre netlink, lê fstab e varre /sys/block. [VolumeManager::start](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/VolumeManager.cpp) começa desmontando volumes e destruindo loops. Nenhuma dessas operações é autorizada no Mac.
+
+## Contratos e composição
+
+O [IVold](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/binder/android/os/IVold.aidl) é SensitiveData. O [serviço upstream](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/VoldNativeService.cpp) exige system ou root nos métodos em questão. O recorte admite somente UID 1000 com SID do SystemServer no domínio. O supervisor entrega um canal por papel. O serviço não recebe o diretório, chaves ou acesso administrativo. A preparação, a reabertura e a validação de identidades continuam em installd. O lock exclusivo antecede a composição. Uma única instância atende os consumidores autorizados do ambiente ativo.
+
+| Transação r1 | Observação e limite |
+| --- | --- |
+| 1 setListener | O cliente original entrega um objeto Binder. O serviço retém e observa a referência, substitui a anterior e libera na morte. |
+| 3 monitor | A fila serializada funciona como barreira de progresso do Watchdog. O método original adquire os locks de volume e criptografia. |
+| 45 getUnlockedUsers | [FsCrypt](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/FsCrypt.cpp) enumera políticas CE instaladas. O perfil de diretório não carrega chaves fscrypt. O resultado vazio não declara o usuário 0 bloqueado nem comprova FBE. |
+| 53 needsCheckpoint | [Checkpoint.cpp](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/Checkpoint.cpp) considera checkpoint ativo, slot atual sem confirmação de sucesso e conteúdo do marcador /metadata/vold/checkpoint diferente do byte 0 ASCII. A decisão fica estável no boot. Sem BootControl, metadados ou operação de OTA no perfil admitido, nenhum gatilho existe. Estado desconhecido ou rollback ativo impede a admissão. |
+| 62 e 63 supportsCheckpoint e supportsBlockCheckpoint | A capacidade vem de checkpoint_fs e checkpoint_blk no fstab. O perfil recusa fstab e dispositivos extras. A consulta 62 foi comparada com sm supports-checkpoint. A 63 é condicional e não ocorre quando a 53 retorna falso. |
+| 28 fstrim | [IdleMaint::Trim](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/IdleMaint.cpp) filtra montagens, visita volumes privados montados e encerra a enumeração. A sessão admite apenas projeções de leitura e um diretório sem bloco. O serviço envia onFinished por Binder oneway com bundle vazio e nenhum onStatus. Não há descarte de blocos ou métricas de trim. |
+
+O [StorageManagerService](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/StorageManagerService.java) contém 48 nomes distintos de chamadas diretas em mVold. Reset, onUserAdded, onUserStarted, onSecureKeyguardStateChanged, preparação e desbloqueio de usuários têm precondições próprias. Continuam fora do recorte até prova. O serviço recusa as demais operações. A referência de [User Data Checkpoint](https://source.android.com/docs/core/ota/user-data-checkpoint) relaciona UDC à reversão de OTA. Clones APFS, CAS e integridade do PackageManager não constituem um checkpoint Android. F_PUNCHHOLE e F_TRIM_ACTIVE_FILE no SDK Darwin atuam sobre arquivos e não substituem FITRIM do volume.
+
+## Provas
+
+- [x] Comparar o fechamento de dependências e reproduzir a falha do cliente original.
+- [x] Verificar registro com papel correto, recusa do shell, consulta pelo SystemServer, retirada e morte do listener.
+- [x] Verificar o envio de TF_CLEAR_BUF pelo proxy original e restringir o destino ao serviço nativo. Testar bytes de transporte, flags desconhecidas, SID, UID, offsets de objeto e campos excedentes.
+- [x] Recusar inventário adulterado, montagens de escrita e origens de chave desconhecidas. Exercitar a decisão de checkpoint com slots e marcadores positivos e negativos em testes locais.
+- [x] Comparar visibilidade e capacidade com o AVD e repetir o boot sobre o mesmo ambiente.
+- [x] Verificar M00 após integração.
+
+Os testes locais de checkpoint não executam OTA no AVD. O shell não recebe privilégio para chamar IVold diretamente. O diferencial não cobre FBE, callbacks de volumes físicos, um dispositivo com checkpoint ativo ou armazenamento adotável. A prova com apps simultâneos e o custo de retenção permanecem na AET-125.
+
+## Resultado
+
+As sessões c0fe8420 e 7509f509 atingiram StartNetworkManagementService. Em ambas a política negou registro e consulta pelo shell e permitiu a consulta pelo SystemServer. Dos cinco papéis comparados, somente vold pôde registrar. O controle no Android 15 API 35 e o perfil no macOS 27 coincidiram na visibilidade pelo shell e em supportsCheckpoint falso. A tentativa de manutenção ocorreu somente na primeira execução. Na segunda o mesmo inode conservou o horário da tentativa. A M00 terminou com saída 0, 252 testes convencionais e as 76 classificações esperadas. [Reprodução](../tests/differential/README.md#ivold-do-ambiente)

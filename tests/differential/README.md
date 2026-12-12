@@ -715,3 +715,17 @@ A prova de [assinatura do perfil AOSP](../fixtures/aosp-profile/README.md) compa
 ### Horários do registro de manutenção
 
 Com o AVD de referência iniciado, execute `sh tests/differential/utimensat.sh`. A fixture NDK r28c aplica dois horários explícitos num arquivo de teste temporário do shell. Confere os nanossegundos, ENOENT, EINVAL e EFAULT e remove o arquivo. Os testes Rust verificam os mesmos valores no volume e na decodificação, além das recusas locais. São controles separados. O SystemServer original exercita a syscall integrada na [AET-030](../../tasks/030-inicializacao-sessao.md#registro-da-tentativa-de-manutenção).
+
+### IVold do ambiente
+
+Use o par de sessões de verificação ART descrito acima e acrescente `--vold` a ambas. Em cada execução use `--window-manager-boundary 'D SystemServerTiming: StartNetworkManagementService'`. O perfil exige `--persistent-data --artd` para obter a árvore verificada pelo installd e a lista de montagens projetadas. O limite é um ponto de observação. O harness encerra o processo depois de verificar a composição. A ausência do serviço de rede continua reproduzível pedindo StartConnectivityService.
+
+```sh
+python3 tests/differential/vold-inventory.py
+python3 tests/differential/vold-closure.py target/differential/ART-first/session
+tests/differential/reference.sh start
+python3 tests/differential/vold-reference.py target/differential/ART-first
+python3 tests/differential/vold-reference.py target/differential/ART-second
+```
+
+O inventário usa Python 3.11, e2fsprogs, NDK r28c e a imagem travada da AET-004. O controle de referência compara visibilidade do serviço pelo shell e suporte a checkpoint. A observação dos métodos sensíveis, da morte e da revogação é local. Em cada execução use uma pasta de logs nova e preserve o mesmo user-store. Não solicite trim ou alterações em partições do dispositivo.

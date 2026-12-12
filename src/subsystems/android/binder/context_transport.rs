@@ -231,14 +231,19 @@ impl RemoteContext {
         frame.extend_from_slice(&code.to_le_bytes());
         frame.extend_from_slice(&flags.to_le_bytes());
         parcel::write_parcel(&mut frame, parcel)?;
-        self.exchange_with_file(&frame, parcel.file.as_deref(), |_, code| match code {
-            0 => Ok(()),
-            2 => Err(io::ErrorKind::PermissionDenied.into()),
-            5 => Err(io::ErrorKind::InvalidInput.into()),
-            6 => Err(io::ErrorKind::NotConnected.into()),
-            7 => Err(io::ErrorKind::WouldBlock.into()),
-            _ => Err(io::ErrorKind::Other.into()),
-        })
+        let result =
+            self.exchange_with_file(&frame, parcel.file.as_deref(), |_, code| match code {
+                0 => Ok(()),
+                2 => Err(io::ErrorKind::PermissionDenied.into()),
+                5 => Err(io::ErrorKind::InvalidInput.into()),
+                6 => Err(io::ErrorKind::NotConnected.into()),
+                7 => Err(io::ErrorKind::WouldBlock.into()),
+                _ => Err(io::ErrorKind::Other.into()),
+            });
+        if flags & parcel::CLEAR_BUF != 0 {
+            parcel::wipe(&mut frame);
+        }
+        result
     }
 
     pub(super) fn thread_exit(&self, tid: i64) -> io::Result<()> {
@@ -306,7 +311,7 @@ impl RemoteContext {
                 uid: word(24),
                 flags: word(28),
                 reply: kind == 9,
-                parcel: parcel::read_parcel(channel)?,
+                parcel: parcel::read_parcel(channel, word(28))?,
                 security_context: parcel::read_payload(channel)?,
             })))
         })
@@ -985,7 +990,7 @@ fn serve_endpoint(
                     let handle = u32::from_le_bytes(numbers[..4].try_into().unwrap());
                     let code = u32::from_le_bytes(numbers[4..8].try_into().unwrap());
                     let flags = u32::from_le_bytes(numbers[8..].try_into().unwrap());
-                    let parcel = parcel::read_parcel(&channel)?;
+                    let parcel = parcel::read_parcel(&channel, flags)?;
                     let transactions = stacks.entry(tid).or_default();
                     let outcome = if !parcel::valid_transaction_flags(flags, opcode[0] == REPLY) {
                         Err(io::ErrorKind::InvalidInput.into())

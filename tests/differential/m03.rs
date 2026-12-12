@@ -136,10 +136,54 @@ fn binder_fixture_principal(
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         "artd" => Ok(aether::linux::BinderFixturePrincipal::Artd),
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
+        "vold" => Ok(aether::linux::BinderFixturePrincipal::Vold),
         "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
         "hal_health_default" => Ok(aether::linux::BinderFixturePrincipal::Health),
         _ => Err("identidade Binder não admitida".into()),
+    }
+}
+
+pub(super) fn vold(args: &[String]) -> ExitCode {
+    use aether::android::vold;
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        match args {
+            [fd, role, code] => {
+                let reply = vold::observe(
+                    inherited_policy_stream(fd)?,
+                    binder_fixture_principal(role)?,
+                    code.parse()?,
+                )?;
+                println!("{reply:?}");
+            }
+            [fd, slot, metadata, mounts, users] => {
+                let users = users
+                    .split_terminator(',')
+                    .map(str::parse)
+                    .collect::<Result<_, _>>()?;
+                // No BootControl or metadata reader is authorized in this profile.
+                // Mere presence cannot establish slot success or marker contents.
+                let slot_state = match slot.as_str() {
+                    "absent" => None,
+                    _ => return Err("unverified BootControl state".into()),
+                };
+                let marker = match metadata.as_str() {
+                    "absent" => None,
+                    _ => return Err("unverified checkpoint metadata".into()),
+                };
+                let boot = vold::DirectoryBoot::admit(slot_state, marker, mounts.parse()?, users)?;
+                vold::serve(inherited_policy_stream(fd)?, boot)?;
+            }
+            _ => return Err("invalid vold session".into()),
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("vold: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 

@@ -556,3 +556,17 @@ O [QGK](../architecture/qgk.md#vida-útil-do-ambiente) rege cada aquisição. Fe
 **Consequências.** A posse exclusiva do armazenamento e do display permanece no escopo da sessão do ambiente. Apps recebem acessos específicos, revogáveis por execução. O QuickCore mantém composição explícita e caminhos diretos. Não se aprova aqui um daemon obrigatório, um novo registro central ou uma mudança no bootstrap do M05.
 
 **Revisão.** Antes do M07, confrontar identidade, fechamento independente, reativação, custo e compatibilidade com a matriz da AET-125. Rever a granularidade se um contrato Android exigir outra duração ou se a separação não puder ser imposta pelo host. As metas de dormência continuam pendentes de medição.
+
+## ADR 032 — IVold seletivo para o diretório privado do ambiente
+
+**Direção autorizada em 12 dez. 2026.** Aplicar a regra do ADR 028 ao contrato Android 15 r1 de IVold. A [AET-126](../../tasks/126-vold-rust.md) delimita as provas e as lacunas. A autoridade do armazenamento continua no ambiente dos ADRs 024, 027 e 031.
+
+**Necessidade observada.** Sem vold, o monitor do Watchdog encontrou um objeto nulo. Depois de gravar a hora da manutenção, a thread do StorageManagerService morreu em needsCheckpoint. A recusa do shell no Android de referência é uma decisão de acesso distinta da ausência do serviço.
+
+**Alternativas e motivo.** O daemon original exige o contexto de init, root Android, gerenciamento de montagens e loop, netlink e dispositivos Linux. A projeção do M05 tem um diretório privado e nenhuma partição Android. O Mac administra os próprios blocos. O inventário encontrou 27 dependências dinâmicas diretas e 40 transitivas incluindo as diretas. Resolver a ligação ainda deixaria as operações de dispositivo sem equivalente autorizado. O original continua como referência diferencial.
+
+**Composição.** Reutilizar preparação e reabertura do installd, trava por ambiente, identidade de inode, política Android, Service Manager e HostService. O registro de participantes associa um papel a cada PID e o serviço nativo ocupa um nó por processo. Um segundo canal com o mesmo PID substituiria o papel anterior e juntaria a autoridade de escrita de installd ao serviço de consulta. Usar um participante Rust separado por ambiente ativo, limitado ao canal Binder e ao inventário fornecido pelo supervisor. Nenhum descritor de dados, dispositivo ou administração de APFS é entregue ao serviço. O UID Android 0 de vold não eleva privilégios no Mac.
+
+**Contrato e segurança.** O supervisor valida o perfil antes da publicação. O serviço confirma UID e contexto do SystemServer, mantém a referência do listener até substituição, morte ou revogação e serializa o monitor com as operações da sessão. O domínio aceita buffers sensíveis apenas na rota síncrona SystemServer → vold e apaga as cópias privadas. Métodos fora do recorte falham explicitamente. Uma enumeração sem alvos elegíveis termina sem relatar bytes, duração ou êxito de trim sobre um dispositivo.
+
+**Revisão.** Reavaliar ao introduzir FBE, metadados de OTA, slots, volumes adicionais ou um segundo papel autenticado no mesmo processo. Comparar permanência e saída por demanda na AET-125 depois do M06. Continua pendente a prova simultânea com aplicativos. Um novo backend precisa demonstrar autorização, isolamento e revogação antes de receber acesso.

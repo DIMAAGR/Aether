@@ -18,6 +18,7 @@ pub enum FixturePrincipal {
     Installd,
     Lmkd,
     Health,
+    Vold,
     SurfaceFlinger,
 }
 
@@ -31,6 +32,7 @@ impl FixturePrincipal {
             Self::Apexd => "u:r:apexd:s0",
             Self::Installd => "u:r:installd:s0",
             Self::Lmkd => "u:r:lmkd:s0",
+            Self::Vold => "u:r:vold:s0",
             Self::Health => "u:r:hal_health_default:s0",
             Self::SurfaceFlinger => "u:r:surfaceflinger:s0",
         }
@@ -40,7 +42,7 @@ impl FixturePrincipal {
         match self {
             Self::Shell => 2000,
             Self::ServiceManager | Self::SystemServer | Self::Health => 1000,
-            Self::Apexd | Self::Installd => 0,
+            Self::Apexd | Self::Installd | Self::Vold => 0,
             Self::Artd => 1082,
             Self::Lmkd => 1069,
             Self::SurfaceFlinger => 1000,
@@ -57,6 +59,7 @@ impl FixturePrincipal {
             Self::Apexd => "apexd",
             Self::Installd => "installd",
             Self::Lmkd => "lmkd",
+            Self::Vold => "vold",
             Self::Health => "hal_health_default",
             Self::SurfaceFlinger => "surfaceflinger",
         }
@@ -66,7 +69,7 @@ impl FixturePrincipal {
     pub(super) fn is_host_service(self) -> bool {
         matches!(
             self,
-            Self::Installd | Self::Lmkd | Self::Health | Self::SurfaceFlinger
+            Self::Vold | Self::Installd | Self::Lmkd | Self::Health | Self::SurfaceFlinger
         )
     }
 }

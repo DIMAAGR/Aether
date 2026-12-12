@@ -84,7 +84,9 @@ impl HostClient {
 
     /// Call `handle` and keep the reply in `slot` until `free`.
     fn transact(&self, slot: u32, handle: u32, code: u32, parcel: &Parcel) -> io::Result<Vec<u8>> {
-        Ok(self.transact_parcel(slot, handle, code, parcel)?.bytes)
+        Ok(std::mem::take(
+            &mut self.transact_parcel(slot, handle, code, parcel)?.bytes,
+        ))
     }
 
     fn transact_parcel(
@@ -303,6 +305,9 @@ impl HostService {
                 Err(error) if ended(&error) => return Ok(()),
                 Err(error) => return Err(error),
             };
+            if call.parcel.clear {
+                eprintln!("binder: TF_CLEAR_BUF method {}", call.code);
+            }
             let reply = service.answer(&Call {
                 node: call.binder,
                 pid: call.pid,
@@ -312,6 +317,8 @@ impl HostService {
                 parcel: &call.parcel.bytes,
                 objects: &call.parcel.offsets,
             });
+            // Erase sensitive bytes before returning the slot to the broker.
+            drop(call.parcel);
             self.domain().free_buffer(SLOT)?;
             if call.flags & ONE_WAY != 0 {
                 continue;

@@ -1,7 +1,7 @@
 # AET-030 — Compor uma sessão Android mínima
 
 **Estado** — Em andamento.
-**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md).
+**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md).
 
 ## Entrega
 
@@ -740,6 +740,16 @@ Em 12 dez. 2026 o boot inicial reproduziu a saída 3 na syscall ARM64 88. O [Sto
 O volume existente verifica busca, proprietário e SETATTR. A operação usa FileTimes no descritor privado do mesmo inode regular, sem seguir links. O arquivo permaneceu vazio, UID/GID 1000, modo 0600, rótulo system_data_file, um link e mtime 22:48:19.718 UTC após o registro 22:48:19.717. O [controle](../tests/differential/utimensat.sh) compara horários e erros em arquivo próprio no AVD e testes Rust no Mac. Os casos de política, proprietário e links são negativos locais. [Evidências](evidencias/030-binder-system-server.tsv)
 
 A thread principal concluiu StartLockSettingsService e StartTestHarnessMode. A thread StorageManagerService lançou NullPointerException em IVold.needsCheckpoint. O encerramento -9 pelo harness no limite solicitado não demonstra boot, trim ou conclusão de M05. M00 passou com 248 testes convencionais e as 76 classificações previstas.
+
+#### IVold e serviços de rede
+
+A [AET-126](126-vold-rust.md) introduz IVold no perfil de diretório. O primeiro ensaio com o serviço reproduziu a recusa do ioctl Binder na transação 1. O proxy Java de IVold usa TF_CLEAR_BUF. Na composição com limpeza das cópias de transporte, o SystemServer chamou os códigos 1, 45, 3, 53 e 28. O listener foi liberado quando o processo terminou. Nenhuma chave CE foi instalada e nenhuma partição foi aparada. O campo de suporte a checkpoint é independente da decisão de boot.
+
+Em dois boots com `--persistent-data --artd --artd-verify --vold`, o primeiro observou a tentativa de manutenção e o segundo preservou inode 205247411 e mtime 1797117143.897 do registro. UpdatePackagesIfNeeded levou 8798 e 1 ms respectivamente. A segunda execução não ativou artd no boot. O comparador confirmou packages.list idêntico e seleção real de VDEX para ExtShared. Os sete erros de compilação da primeira execução continuam pendentes. Ambos os processos foram encerrados pelo harness em StartNetworkManagementService. [Evidências](evidencias/030-binder-system-server.tsv)
+
+Uma execução separada exigiu StartConnectivityService e expirou com o worker vivo após 165 avisos de INetd nulo. Em [NetworkManagementService r1](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/net/NetworkManagementService.java), connectNativeNetdService obtém NetdService.get antes de registrar o listener de eventos. A política permite find de netd_service. O [daemon original](https://android.googlesource.com/platform/system/netd/+/android-15.0.0_r1/server/main.cpp) depende de NetlinkManager, Controllers e fwmark. O [netd.rc](https://android.googlesource.com/platform/system/netd/+/android-15.0.0_r1/server/netd.rc) exige privilégios de rede. A aprovação do ADR 032 limita-se ao armazenamento. Não houve concessão de rede.
+
+Há outra falha reproduzida nos dois boots. O SQLite registrou errno 9 em mmap de `/data/system/recoverablekeystore.db-shm` e SQLITE_IOERR_SHMMAP. O descritor pertence ao volume privado. Descriptors::mapping_source recusa arquivos com private_mode e a memória recusa mapeamento compartilhado gravável de arquivo comum. Investigar separadamente a capacidade restrita de índice WAL, a autorização de map, W^X e a vida do inode perante truncamento. A inicialização do serviço não comprova recuperação de chaves. Continuam as tentativas de conexão a storaged e as falhas anteriores de JNI das threads de estatísticas e rastreamento de descritores.
 
 ### Divergência conhecida do R8
 

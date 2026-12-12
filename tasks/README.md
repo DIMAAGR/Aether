@@ -79,7 +79,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Concluída | [AET-020](020-inventario-apk.md) |
 | AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Concluída | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
 | AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Concluída | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
-| AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Em andamento. [LockSettingsService iniciou, falta IVold](030-inicializacao-sessao.md#registro-da-tentativa-de-manutenção). [PackageManager reabriu o ambiente e o artd reutilizou o VDEX de ExtShared](030-inicializacao-sessao.md#provisionamento-e-reabertura-do-ambiente-art). | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md) |
+| AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Em andamento | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md) |
 | AET-121 | [Oferecer o `installd` da sessão em Rust](121-installd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |
 | AET-122 | [Oferecer o `lmkd` da sessão em Rust](122-lmkd-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-123 | [Completar o `lmkd` com apps reais](123-lmkd-apps-reais.md) | Planejada | [AET-031](031-activity-headless.md), [AET-122](122-lmkd-rust.md) |
@@ -91,6 +91,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
 | AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Condicional | [AET-032](032-superficie-2d-macos.md) |
 | AET-119 | [Avaliar a substituição seletiva de componentes internos por implementações nativas](119-substituicao-seletiva-componentes.md) | Condicional. Posterior ao M06. | [AET-032](032-superficie-2d-macos.md), [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-069](069-fixture-visual-probe.md) |
+| AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos após o M06](125-qgk-servicos-sob-demanda.md) | Planejada | [AET-032](032-superficie-2d-macos.md), [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-069](069-fixture-visual-probe.md) |
 | AET-120 | [Compilar a receita AOSP numa VM spot do Google Cloud](120-build-aosp-vm-spot.md) | Condicional. Depois do build atual no Colab e de projeto GCP autorizado. | [AET-030](030-inicializacao-sessao.md) |
 

@@ -14,7 +14,7 @@ pub(crate) use context_transport::supervise;
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
 pub(crate) use parcel::{
-    Delivery, MAX_OFFSETS, MAX_PARCEL, Parcel, STATUS_CODE, valid_transaction_flags,
+    CLEAR_BUF, Delivery, MAX_OFFSETS, MAX_PARCEL, Parcel, STATUS_CODE, valid_transaction_flags,
 };
 pub use policy::FixturePrincipal;
 

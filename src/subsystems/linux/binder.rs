@@ -499,21 +499,19 @@ fn submit_parcel(
         }
         return Err(Pending("parcel, flags ou alvo Binder fora do recorte"));
     }
-    let mut bytes = vec![0; data_size as usize];
-    if !read_bytes(u64_field(&transaction, 6) as usize, &mut bytes)? {
+    let mut parcel = Parcel::new(vec![0; data_size as usize], Vec::new());
+    parcel.clear = flags & crate::subsystems::android::binder::CLEAR_BUF != 0;
+    if !read_bytes(u64_field(&transaction, 6) as usize, &mut parcel.bytes)? {
         return Ok(Err(-EFAULT));
     }
     let mut table = vec![0; offsets_size as usize];
     if !read_bytes(u64_field(&transaction, 7) as usize, &mut table)? {
         return Ok(Err(-EFAULT));
     }
-    let mut parcel = Parcel::new(
-        bytes,
-        table
-            .chunks_exact(8)
-            .map(|offset| u64::from_le_bytes(offset.try_into().unwrap()))
-            .collect(),
-    );
+    parcel.offsets = table
+        .chunks_exact(8)
+        .map(|offset| u64::from_le_bytes(offset.try_into().unwrap()))
+        .collect();
     use std::io::ErrorKind;
     match parcel.file_offset() {
         Ok(Some(index)) => {
@@ -738,12 +736,12 @@ fn receive_parcel(
                     return Ok(Err(-EFAULT));
                 }
                 let payload_len = parcel.parcel.bytes.len();
-                let mut payload = parcel.parcel.bytes;
+                let mut payload = std::mem::take(&mut parcel.parcel.bytes);
                 let offsets_at = payload_len.next_multiple_of(8);
                 let offset_size = (parcel.parcel.offsets.len() * 8) as u64;
                 if offset_size != 0 {
                     payload.resize(offsets_at, 0);
-                    for offset in parcel.parcel.offsets {
+                    for offset in &parcel.parcel.offsets {
                         payload.extend_from_slice(&offset.to_le_bytes());
                     }
                 }

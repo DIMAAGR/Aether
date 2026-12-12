@@ -658,6 +658,16 @@ impl Authority {
             )
         };
         let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
+        // Only IVold currently consumes sensitive requests without publishing
+        // them to a guest arena. Other receivers need their own erase path.
+        if flags & super::parcel::CLEAR_BUF != 0
+            && !(matches!(endpoint.principal, super::FixturePrincipal::SystemServer)
+                && matches!(target.principal, super::FixturePrincipal::Vold)
+                && flags & super::parcel::ONE_WAY == 0
+                && parcel.file.is_none())
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         if !policy.binder_call(endpoint.principal, target.principal)? {
             return Err(ErrorKind::PermissionDenied.into());
         }

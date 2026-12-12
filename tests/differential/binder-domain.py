@@ -634,7 +634,80 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
     return worker
 
 
-# The service, an intruder that runs the same program, and three observers.
+# Distinct endpoints for service ownership, registration denial, visibility and revocation.
+VOLD_ROLES = ("vold", "shell", "shell", "system_server", "system_server", "system_server")
+
+
+def directory_boot(snapshot, volume):
+    # Called after installd verified the existing tree, under the environment lock.
+    # Transfer inventory only. No volume, key or device descriptor enters vold.
+    if volume.is_mount() or volume.stat().st_dev != volume.parent.stat().st_dev:
+        raise RuntimeError("data must be a private directory")
+    manifest = (snapshot / "manifest.txt").read_text().splitlines()
+    paths = {line.split()[1] for line in manifest}
+    metadata = any(p == "/metadata" or p.startswith("/metadata/") for p in paths)
+    for root in (snapshot, volume.parent):
+        try:
+            (root / "metadata").lstat()
+            metadata = True
+        except FileNotFoundError:
+            pass
+    slot = any(p.startswith(("/dev/block", "/sys/firmware", "/vendor/bin/hw/android.hardware.boot"))
+               for p in paths)
+    if any(Path(p).name.startswith("fstab") for p in paths):
+        raise RuntimeError("unexpected Android fstab in directory session")
+    raw = (snapshot / "proc/mounts").read_bytes()
+    if f"file /proc/mounts {hashlib.sha256(raw).hexdigest()} 0 0" not in manifest:
+        raise RuntimeError("mounts differ from the projection")
+    mounts = [line.split() for line in raw.decode().splitlines()]
+    if not mounts or any(len(row) != 6 or "ro" not in row[3].split(",") for row in mounts):
+        raise RuntimeError("expected the verified read-only system and APEX mounts")
+    targets = [src for src, _, _, flags, _, _ in mounts if src.startswith("/")
+               and not {"bind", "ro"}.intersection(flags.split(","))]
+    # The owner of this directory layout has no fscrypt key slot. CE directories
+    # and the host's APFS encryption are not Android keys.
+    try:
+        (volume / "misc/vold").lstat()
+    except FileNotFoundError:
+        policies = []
+    else:
+        raise RuntimeError("unexpected key store in directory session")
+    if any(p.startswith("/data/misc/vold/") for p in paths):
+        raise RuntimeError("unexpected key store in directory session")
+    inventory = ["unknown" if slot else "absent", "unknown" if metadata else "absent",
+                 str(len(targets)), ",".join(map(str, policies))]
+    print(f"vold inventory: slot={inventory[0]} metadata={inventory[1]} "
+          f"trim-targets={len(targets)} CE-policies={len(policies)}")
+    return inventory
+
+
+def start_vold(driver, logs, stack, peers, inventory):
+    owner, intruder, *observers = peers
+
+    def launch(channel, name, args):
+        fd = channel.fileno()
+        worker = stack.enter_context(process([driver, "vold", str(fd), *args], [fd], logs, name))
+        channel.close()
+        return worker
+
+    def observe(name, role, code, expected):
+        stage = f"vold-{name}"
+        worker = launch(observers.pop(0), stage, [role, str(code)])
+        check_status(worker, 0, stage)
+        if (logs / f"{stage}.stdout").read_text().strip() != expected:
+            raise RuntimeError(f"unexpected IVold response for {stage}")
+
+    check_status(launch(intruder, "vold-intruder", inventory), 1, "vold registered by shell")
+    if "vold: permission denied" not in (logs / "vold-intruder.stderr").read_text():
+        raise RuntimeError("expected Service Manager to refuse vold registration")
+    service = launch(owner, "vold", inventory)
+    await_line(service, logs / "vold.stdout", "vold: registered")
+    observe("hidden", "shell", 62, "None")
+    observe("supports", "system_server", 62, "Some([0, 0, 0, 0, 0, 0, 0, 0])")
+    observe("monitor", "system_server", 3, "Some([0, 0, 0, 0])")
+    return service, observe
+
+
 INSTALLD_ROLES = ("installd", "shell", "shell", "system_server", "system_server")
 
 
@@ -1262,7 +1335,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False):
+                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False, vold=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1390,6 +1463,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "apexd") if framework else (*roles, *APEX_ROLES)
         if package_storage:
             roles = (*roles, *HEALTH_ROLES, "lmkd", "lmkd")
+        if vold:
+            roles = (*roles, *VOLD_ROLES)
         if aosp_profile:
             roles = (*roles, *INSTALLD_ROLES)
         query_power = expected_timeout in ("surface-control-jni", "color-space-jni", "display-events-jni", "display-enumeration-jni", "display-charset-jni", "compiler-settings")
@@ -1582,6 +1657,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if aosp_profile:
             installd, observe_installd = start_installd(
                 driver, logs, stack, [managed_peers.pop() for _ in INSTALLD_ROLES][::-1], volume, reopen_users)
+        if vold:
+            volume_service, observe_vold = start_vold(
+                driver, logs, stack, [managed_peers.pop() for _ in VOLD_ROLES][::-1],
+                directory_boot(snapshot, volume))
         lmkd = None
         if package_storage:
             lmkd_peers = [managed_peers.pop() for _ in lmkd_channels]
@@ -2045,6 +2124,20 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError("the battery HAL outlived its process")
                 print("battery HAL: refused to another role, hidden from installd, told BatteryService "
                       "about the battery and withdrawn after its death")
+            if vold:
+                await_line(volume_service, logs / "vold.stderr", "vold: listener died")
+                history = (logs / "vold.stderr").read_text()
+                system = (logs / "managed.stderr").read_text()
+                if ("vold: rejected" in history or 'Exception in thread "StorageManagerService"' in system
+                        or "vold: unlocked CE policies 0" not in history):
+                    raise RuntimeError("IVold failed during SystemServer bootstrap")
+                if "Running fstrim idle maintenance" in system:
+                    required = ("vold: needsCheckpoint false", "vold: fstrim finished without block targets")
+                    if any(event not in history for event in required):
+                        raise RuntimeError("incomplete IVold maintenance")
+                volume_service.terminate()
+                check_status(volume_service, -15, "vold at session shutdown")
+                observe_vold("revoked", "system_server", 62, "None")
             if not installd_death:
                 installd.terminate()
                 check_status(installd, -15, "installd at session shutdown")
@@ -2120,6 +2213,7 @@ def main():
     parser.add_argument("--system-clock-service", action="store_true")
     parser.add_argument("--artd-verify", action="store_true")
     parser.add_argument("--artd", action="store_true")
+    parser.add_argument("--vold", action="store_true")
     parser.add_argument("--persistent-data", action="store_true")
     parser.add_argument("--window-manager-profile", type=Path, metavar="VERIFIED_PROFILE")
     parser.add_argument("--window-manager-boundary", metavar="BOOT_LOG_MARKER")
@@ -2173,6 +2267,8 @@ def main():
         parser.error("--system-providers requires --package-storage")
     if args.system_clock_service and not args.alarm_service:
         parser.error("--system-clock-service requires --alarm-service")
+    if args.vold and not (args.persistent_data and args.artd):
+        parser.error("--vold requires the persistent directory and verified mount inventory")
     if args.persistent_data and not (args.package_storage and args.user_store and args.aosp_profile):
         parser.error("--persistent-data requires --package-storage, --user-store and --aosp-profile")
     if args.artd_verify and not (args.artd and args.persistent_data):
@@ -2353,7 +2449,7 @@ def main():
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
                            window_manager_profile=args.window_manager_profile,
-                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify)
+                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

@@ -30,7 +30,27 @@ const TYPE_FD: u32 = 0x66642a85;
 pub(super) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
 const MAX_OBJECTS: usize = 1024;
 
+pub(crate) const CLEAR_BUF: u32 = 0x20;
+
+/// Clear private transport copies before the backing allocation can be reused.
+pub(super) fn wipe(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: exclusive live u8 reference, aligned for this store. Volatile
+        // keeps the compiler from eliding a final write before deallocation.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+}
+
+impl Drop for Parcel {
+    fn drop(&mut self) {
+        if self.clear {
+            wipe(&mut self.bytes);
+        }
+    }
+}
+
 pub(crate) struct Parcel {
+    pub(crate) clear: bool,
     pub bytes: Vec<u8>,
     pub offsets: Vec<u64>,
     pub(super) references: Vec<BufferReference>,
@@ -148,6 +168,7 @@ struct Reference {
 impl Parcel {
     pub(crate) fn new(bytes: Vec<u8>, offsets: Vec<u64>) -> Self {
         Self {
+            clear: false,
             bytes,
             offsets,
             references: Vec::new(),
@@ -717,7 +738,7 @@ pub(crate) fn valid_transaction_flags(flags: u32, reply: bool) -> bool {
     let allowed = if reply {
         ACCEPT_FDS | STATUS_CODE
     } else {
-        ONE_WAY | COLLECT_NOTED_APP_OPS | ACCEPT_FDS
+        ONE_WAY | COLLECT_NOTED_APP_OPS | ACCEPT_FDS | CLEAR_BUF
     };
     flags & !allowed == 0
 }
@@ -755,7 +776,10 @@ pub(super) fn read_payload(mut stream: impl Read) -> io::Result<Vec<u8>> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut bytes = vec![0; size];
-    stream.read_exact(&mut bytes)?;
+    if let Err(error) = stream.read_exact(&mut bytes) {
+        wipe(&mut bytes);
+        return Err(error);
+    }
     Ok(bytes)
 }
 
@@ -764,7 +788,7 @@ pub(super) fn write_payload(mut stream: impl Write, bytes: &[u8]) -> io::Result<
     stream.write_all(bytes)
 }
 
-pub(super) fn read_parcel(mut stream: &UnixStream) -> io::Result<Parcel> {
+pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Parcel> {
     let mut header = [0; 2];
     stream.read_exact(&mut header)?;
     let count = usize::from(header[0]);
@@ -777,8 +801,9 @@ pub(super) fn read_parcel(mut stream: &UnixStream) -> io::Result<Parcel> {
         stream.read_exact(&mut offset)?;
         offsets.push(u64::from_le_bytes(offset));
     }
-    let bytes = read_payload(stream)?;
-    let file = match header[1] {
+    let mut parcel = Parcel::new(read_payload(stream)?, offsets);
+    parcel.clear = flags & CLEAR_BUF != 0;
+    parcel.file = match header[1] {
         0 => None,
         1 => Some(Arc::new(
             unix_rights::receive_marked_file(stream.as_fd())
@@ -786,12 +811,7 @@ pub(super) fn read_parcel(mut stream: &UnixStream) -> io::Result<Parcel> {
         )),
         _ => return Err(io::ErrorKind::InvalidData.into()),
     };
-    Ok(Parcel {
-        bytes,
-        offsets,
-        references: Vec::new(),
-        file,
-    })
+    Ok(parcel)
 }
 
 pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Result<()> {
@@ -808,6 +828,21 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sensitive_request_preserves_clear_flag_and_erases_transport_bytes() {
+        let (mut sender, receiver) = UnixStream::pair().unwrap();
+        let payload = Parcel::new(vec![0x57; 64], vec![]);
+        write_parcel(&mut sender, &payload).unwrap();
+        let mut copy = read_parcel(&receiver, CLEAR_BUF | ACCEPT_FDS).unwrap();
+        assert!(copy.clear);
+        assert_eq!(copy.bytes, payload.bytes);
+        wipe(&mut copy.bytes);
+        assert_eq!(copy.bytes, [0; 64]);
+        assert!(valid_transaction_flags(CLEAR_BUF | ACCEPT_FDS, false));
+        assert!(!valid_transaction_flags(CLEAR_BUF, true));
+        assert!(!valid_transaction_flags(CLEAR_BUF | 0x8000, false));
+    }
 
     fn parcel_with(kind: u32, address: u64, cookie: u64) -> Parcel {
         let mut bytes = vec![0; OBJECT_SIZE];
