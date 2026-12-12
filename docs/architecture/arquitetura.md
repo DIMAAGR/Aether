@@ -102,6 +102,8 @@ Ao crescer para apps e serviços, a sessão compõe apenas os componentes requer
 
 ### Inicialização sob demanda
 
+O [ADR 031](../decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor) define uma sessão compartilhável por ambiente e uma execução privada por app. O [ciclo do ambiente](qgk.md#vida-útil-do-ambiente) distingue a saída de um consumidor do encerramento da infraestrutura. A prova multiapp permanece planejada.
+
 **Proposta.** Começar com composição explícita por sessão. Uma Activity de calculadora é candidata a exigir execução, memória, runtime, framework e gráficos. Câmera, Bluetooth, telefonia e sensores só entram se o grafo observado do app exigir. Esses exemplos são hipóteses de dependência, sem contagem de subsistemas presumida.
 
 Depois de medir a primeira sessão, avaliar inicialização no primeiro uso, mapeamentos compartilhados somente leitura, cache de artefatos e encerramento de serviços ociosos. Antes de adotar cada técnica, medir o custo de primeiro uso, a memória retida e o efeito de duas sessões. Validar inicialização concorrente, limpeza após falha e isolamento de dados. Vincular caches à revisão dos artefatos, à ABI e ao perfil quando afetarem seu conteúdo. A composição inicial usa chamadas diretas e extensões motivadas por testes. [Metas e metodologia](../engineering/validacao.md#metas-experimentais)

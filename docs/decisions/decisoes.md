@@ -542,3 +542,17 @@ A regra não autoriza substituir os serviços Android em geral. Um serviço Java
 **Consequências.** A listagem usa o namespace mediado e a concessão não inclui filhos graváveis nem dispositivos de entrada. Os serviços que já recebem dispositivos específicos mantêm suas próprias concessões. O funcionamento do EventHub depende também dos contratos de suspensão e de epoll.
 
 **Revisão.** Reavaliar a projeção e a publicação de dispositivos na AET-033, quando a entrega de eventos de janelas do hospedeiro puder ser verificada. [AET-033](../../tasks/033-entrada-e-foco.md)
+
+## ADR 031 — Ciclo de vida por ambiente e por consumidor
+
+**Estado** — Direção aprovada em 12 dez. 2026. Implementação e medições na [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md), depois do M06 e antes do M07. Complementa os ADRs 007, 008, 009, 017, 019, 023 e 024.
+
+**Decisão e motivo.** O ambiente Android persistente define a unidade de compartilhamento. Sua sessão ativa compõe um domínio Binder, SystemServer com PackageManager e ActivityManager, compositor e demais dependências comuns conforme a demanda. Uma execução de app consome essa sessão. Cada app tem processo próprio, identidade autenticada, permissões, espaço de endereçamento, classloader e dados privados. A associação ao ambiente exige autorização explícita. Mesmo APK, caminho do container ou UID numérico igual em dois ambientes não conferem acesso. O isolamento precisa ser imposto também pelo host.
+
+O [QGK](../architecture/qgk.md#vida-útil-do-ambiente) rege cada aquisição. Fechar uma janela, perder um cliente ou falhar durante a abertura libera apenas as respectivas posses. Trabalho legítimo em segundo plano tem dono, dependências e condição de término próprios. Sem demanda, a sessão devolve os componentes pesados após a retenção limitada pela política. A próxima ativação recompõe autoridades efêmeras e reabre o estado durável validado.
+
+**Alternativas.** Uma pilha por app duplica o custo e cria donos concorrentes do estado do mesmo ambiente. Um domínio global mistura autoridades de ambientes distintos. Manter a pilha inteira residente cobra o custo mesmo sem trabalho. Comparar retenção limitada, saída completa e ativação opcional pelo launchd antes de escolher a política padrão.
+
+**Consequências.** A posse exclusiva do armazenamento e do display permanece no escopo da sessão do ambiente. Apps recebem acessos específicos, revogáveis por execução. O QuickCore mantém composição explícita e caminhos diretos. Não se aprova aqui um daemon obrigatório, um novo registro central ou uma mudança no bootstrap do M05.
+
+**Revisão.** Antes do M07, confrontar identidade, fechamento independente, reativação, custo e compatibilidade com a matriz da AET-125. Rever a granularidade se um contrato Android exigir outra duração ou se a separação não puder ser imposta pelo host. As metas de dormência continuam pendentes de medição.

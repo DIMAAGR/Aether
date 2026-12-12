@@ -163,6 +163,8 @@ The diagnostic checks package structure, the DEX header, and the ARM64 library l
 
 ## Architecture
 
+[ADR 031](docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor) defines how apps in the same environment will share Android services while keeping separate processes and private data. Multi-app operation, idle resource targets and optional launchd activation await [AET-125](tasks/125-qgk-servicos-sob-demanda.md) after M06.
+
 AET-104 through AET-114 completed the QuickCore migration defined by ADR 017. The diagram shows the five source areas, with Services as a conceptual group within QuickCore. AET-112 verified the five direct calls from the ARM64 worker bridges to Linux. [Migration results](docs/engineering/quickcore-migration-results.md) · [ARM64 bridge evidence](tasks/112-integracao-estatica-arm64.md)
 
 <picture>

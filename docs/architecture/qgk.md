@@ -96,7 +96,8 @@ Essas equivalências são hipóteses arquiteturais. Nenhum conceito exige uma st
 | --- | --- | --- |
 | Global | Do executável, independente de sessão. Imutável ou somente leitura depois da inicialização. | Backends selecionados na compilação, tamanho de página do host, configuração da CLI. |
 | Por processo | Do runner ou de outro processo convidado. Termina com o processo. | Reservas de memória, imagens carregadas, TLS e tratamento de sinais do convidado. |
-| Por sessão | De um app em execução, compostos pela sessão do [ADR 007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão). | Serviços do framework usados pelo app, armazenamento, identidade e política de acesso. |
+| Por sessão do ambiente | Infraestrutura comum enquanto houver demanda autorizada ([ADR 031](../decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor)). | Domínio Binder, serviços do framework e autoridade do display. |
+| Por execução | Posses privadas de cada app ligado à sessão. | Processo, identidade, memória, classloader, concessões e referências à cena. |
 | Sob demanda | Do primeiro uso até o fim do uso ou da sessão, o que vier antes. | Backend de câmera, contexto de GPU, dispositivo de áudio. |
 
 ## 14. Auditoria da implementação atual
@@ -224,3 +225,18 @@ Uma nova trait, contrato, gerenciador, índice, roteador ou política entra no c
 6. Não duplica um mecanismo Android que o caminho upstream já fornece, como linker, namespaces, `servicemanager` ou PackageManager, sem justificativa técnica registrada.
 7. Não é apresentada como garantia de segurança sem validação no host.
 8. Motivo, alternativas e condição de revisão ficam registrados no ADR ou na tarefa correspondente.
+
+## Vida útil do ambiente
+
+O [ADR 031](../decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor) distingue o ambiente persistente, a sessão que o ativa e as execuções que a utilizam. As fases abaixo descrevem a posse observável em cada escopo, inclusive serviço, submódulo e recurso. Não exigem uma máquina de estados central.
+
+| Fase | Evento e obrigação |
+| --- | --- |
+| Dormant | Nenhum consumidor nem trabalho pendente. Restam dados duráveis. Gate IN autentica uma nova demanda antes de dar acesso ao ambiente. |
+| Activating | Couple adquire dependências em ordem. Pedidos concorrentes do mesmo ambiente compartilham a preparação. Publicar só após prontidão. Desfazer aquisições parciais em ordem inversa se falhar. |
+| Active | Execute usa os contratos diretos do QuickCore. Cada chamada mantém as verificações do próprio contrato. Gate OUT retira a posse de quem sai. A última referência relevante inicia a liberação. |
+| Cooling | Drenar operações, persistir alterações e soltar dependências em ordem inversa. Demanda durante retenção pode reutilizar estado válido. Após iniciar revogação irreversível, aguardar o término e reativar com novas credenciais. Concluir em Dormant. |
+
+Uma tarefa em segundo plano pode manter parte do ambiente ativa com zero janelas. Uma inscrição interna sem trabalho não pode circular entre serviços e perpetuar a sessão. Cancelamento e morte removem as posses correspondentes uma única vez. Um submódulo pode estar dormente enquanto seu serviço continua ativo. Retenção temporária conta como Cooling.
+
+O provisionamento prepara o ambiente inicial. Instalação e atualização alteram pacotes e seus artefatos. A sessão reabre o estado do PackageManager e a execução adquire só o que precisa. Manutenção e invalidação seguem as verificações originais do ART, com artd por demanda. Preservar dados, configurações, identidades de pacote, permissões e VDEX/OAT válidos. Recriar processos, canais, handles e concessões efêmeras. Ver [prova limitada da AET-030](../../tasks/030-inicializacao-sessao.md#provisionamento-e-reabertura-do-ambiente-art).

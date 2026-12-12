@@ -40,7 +40,8 @@ As dependências apontam só para baixo. Nenhum subsistema importa código de in
 | Pacote Android (`.apk`, splits) | Artefato original do desenvolvedor, preservado sem alterações | Sim |
 | Ambiente | Raiz de dados e configuração de um app: descartável, reutilizável ou persistente | Sim, em uma das três formas |
 | Container AET (`.aet`) | Forma persistente e portátil de um ambiente com o pacote instalado | Não |
-| Sessão | Execução supervisionada que compõe os componentes exigidos pelo app ([ADR 007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão)) | É a própria execução |
+| Sessão do ambiente | Composição supervisionada das capacidades comuns aos consumidores autorizados ([ADR 031](../decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor)) | Uma ativação do ambiente |
+| Execução do app | Processo e recursos privados ligados à sessão | Até a saída ou falha dessa execução |
 | Launcher nativo (`.app`) | Atalho do host que localiza um container e pede ao Aether para executá-lo | Não |
 | Runtime compartilhado | Executável do Aether e componentes Android selecionados, uma única cópia por instalação do Aether | Sim |
 
@@ -75,7 +76,7 @@ Segue o [QGK no Aether](qgk.md) e o [ADR 008](../decisions/decisoes.md#adr-008--
 
 - **Resolver uma vez.** A validação e o inventário feitos na instalação ficam registrados no container e são reaproveitados na execução. Só são refeitos quando o artefato muda ([AET-071](../../tasks/071-reuso-analise-apk.md)).
 - **Índice de domínio.** A lista de apps instalados é um índice específico do ambiente, não um QMAP genérico.
-- **Escopos.** Container, ambiente e trava de execução são recursos **por sessão** e liberados ao fim dela. Recursos como câmera, GPU e áudio são adquiridos **sob demanda**.
+- **Escopos.** A execução detém a trava do seu container. A sessão do ambiente detém a autoridade sobre o estado comum até a saída do último consumidor e a conclusão da limpeza. Câmera, GPU e áudio são adquiridos sob demanda.
 - **Posse explícita.** Transações de instalação e atualização são tipos donos da área de preparação. O descarte desfaz a transação, mas a recuperação na próxima abertura é obrigatória, porque um `Drop` não roda após um crash.
 - **Disponibilidade não é autorização.** Um app instalado não está automaticamente autorizado a executar (seção 8).
 - **Upstream First.** A visão do pacote para o código Android (PackageManager, caminhos de dados) vem do comportamento upstream. O manifest do container é estado do host e não substitui o PackageManagerService (questão aberta QA3).

@@ -1,6 +1,6 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
-**Estado** — Planejada. Começa depois do M06.
+**Estado** — Planejada. Depois do M06 e antes do M07, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
 
 **Dependências** — [AET-032](032-superficie-2d-macos.md), [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md) e [AET-069](069-fixture-visual-probe.md), isto é, o M06 concluído.
 
@@ -8,9 +8,17 @@
 
 ## Situação atual
 
-O [QGK](../docs/architecture/qgk.md) aparece hoje como posse, RAII e composição explícita, conforme o [ADR 008](../docs/decisions/decisoes.md#adr-008--aplicar-o-qgk-ao-comportamento-por-posse-tipos-e-composição). O ciclo em execução não existe: `installd`, `lmkd` e HAL de bateria são processos próprios, iniciados juntos no começo da sessão e mantidos até o fim. Os submódulos são divisões do código-fonte e sobem com o serviço.
+O [QGK](../docs/architecture/qgk.md) aparece hoje como posse, RAII e composição explícita, conforme o [ADR 008](../docs/decisions/decisoes.md#adr-008--aplicar-o-qgk-ao-comportamento-por-posse-tipos-e-composição). A ativação granular ainda é parcial. `installd`, `lmkd` e HAL de bateria são processos próprios, iniciados juntos no começo da sessão e mantidos até o fim. Os submódulos são divisões do código-fonte e sobem com o serviço.
 
 O ADR 008 prevê revisão quando existir o primeiro serviço com ciclo de vida próprio. Essa condição já foi atingida.
+
+### Acoplamentos observados no M05 em b3b9936
+
+- O [supervisor](../src/core/app/supervisor.rs) controla um filho por execução. Na [prova do domínio](../tests/differential/binder-domain.py), o escopo de limpeza de `exercise_readiness` vincula a pilha ao fim da prova. Separar o término de um cliente da posse da sessão antes de admitir dois apps.
+- O [domínio Binder](../src/subsystems/android/binder/members.rs) já atende vários processos autenticados. A [política](../src/subsystems/android/binder/policy.rs) e os canais da prova conhecem papéis específicos. Dois clientes de manutenção não demonstram admissão de apps arbitrários. Verificar ingresso tardio e morte individual sem conceder o papel do SystemServer.
+- A [cena](../src/subsystems/android/display/scene.rs) verifica o proprietário e o ADR 023 reserva o display ao SystemServer. Preservar esse dono comum. Testar referências por execução inclusive após reutilização de PID. Revogar uma janela não pode retirar o display dos demais clientes.
+- O [volume](../src/subsystems/linux/descriptors/volume.rs) atende o SystemServer com identidade específica. O [armazenamento de integridade](../src/subsystems/linux/verity/store.rs) exige exclusividade. Manter um dono por ambiente, validar concessões privadas por app e impedir duas ativações concorrentes de abrirem o mesmo estado para escrita.
+- A [AET-030](030-inicializacao-sessao.md#provisionamento-e-reabertura-do-ambiente-art) demonstrou ativação, saída e reativação do artd e reabertura preservando `packages.list`. A prova de ExtShared cobre VDEX, sem AOT. A segunda execução sem artd também ocorre sem artefatos provisionados. Medir seleção efetiva pelo ART e registrar separadamente os sete erros no dalvik-cache.
 
 ## Medição inicial
 
@@ -31,7 +39,7 @@ Duas hipóteses saem daí, ainda sem prova: trocar essa consulta por espera de e
 
 ## Modelo
 
-O ciclo vale em dois níveis. Um serviço inteiro é um Gate, e cada capacidade ou submódulo dentro dele também pode ser, com o mesmo Gate In → Couple → Execute → Gate Out. **Um Gate pode ficar disponível com seus subgates desacoplados.** O `installd`, por exemplo, pode manter a interface Binder no ar sem preparar antes os recursos de DexOpt, snapshots, cache ou perfis ART. Hoje o `installd` em Rust ainda recusa essas operações, então elas podem nascer já como subgates.
+Dentro da [sessão do ambiente](../docs/architecture/qgk.md#vida-útil-do-ambiente), o ciclo vale em dois níveis. Um serviço inteiro é um Gate, e cada capacidade ou submódulo dentro dele também pode ser, com o mesmo Gate In → Couple → Execute → Gate Out. **Um Gate pode ficar disponível com seus subgates desacoplados.** O `installd`, por exemplo, pode manter a interface Binder no ar sem preparar antes os recursos de DexOpt, snapshots, cache ou perfis ART. Hoje o `installd` em Rust ainda recusa essas operações, então elas podem nascer já como subgates.
 
 ### Granularidade
 
@@ -59,7 +67,7 @@ O Gate Out encerra um acoplamento. Depois dele, a política da capacidade escolh
 - **suspender**, guardando o estado e devolvendo o que for caro;
 - **liberar** por completo.
 
-Serviços essenciais podem ficar sempre ativos. Nesse caso, sem trabalho, dormem à espera de um evento.
+Serviços essenciais podem ficar sempre ativos enquanto durar a demanda do ambiente. Nesse caso, sem trabalho, dormem à espera de um evento.
 
 ## Políticas a avaliar
 
@@ -97,7 +105,7 @@ As duas latências decidem junto com a memória: uma capacidade que economiza po
 
 ## Limites
 
-- `lmkd` precisa continuar vigiando a memória. Ele pode dormir, mas não sair.
+- Enquanto houver processos sob sua proteção, `lmkd` precisa continuar vigiando a memória. Ele pode dormir, mas não sair.
 - Um serviço encerrado não pode perder estado que o Android espera encontrar, nem parecer morto para quem observa sua morte.
 - Nada de resposta fixa no lugar de um serviço ausente. Um serviço que não existe no aparelho deve aparecer como ausente pelos meios do próprio Android.
 - O ciclo não é fronteira de segurança. As permissões continuam verificadas a cada chamada.
@@ -114,3 +122,26 @@ As duas latências decidem junto com a memória: uma capacidade que economiza po
 - [ ] Ao menos uma dependência compartilhada por duas capacidades sair só depois da última.
 - [ ] Rever o [ADR 008](../docs/decisions/decisoes.md#adr-008--aplicar-o-qgk-ao-comportamento-por-posse-tipos-e-composição) e os [critérios do QGK](../docs/architecture/qgk.md#18-critérios-para-introduzir-abstrações), com a decisão registrada.
 - [ ] Verificar a [baseline do M00](../docs/engineering/baseline-m00.md).
+
+### Retenção e ativação a comparar
+
+| Política | Após a última posse | Evento que encerra retenção |
+| --- | --- | --- |
+| Econômica | Drenar e devolver imediatamente tudo que for dispensável. | Conclusão da limpeza. |
+| Inteligente | Estimar por recurso a probabilidade de reutilização a partir dos intervalos observados e do custo medido de reativação. Registrar memória e energia retidas. | Pressão de memória, restrição de energia ou vencimento único quando a economia esperada deixar de justificar o custo. |
+| Desempenho | Permitir um orçamento maior de memória e tempo para reduzir a latência, com teto explícito. | Prazo máximo, pressão ou revogação. |
+
+Usar eventos de saída, morte Binder, cancelamento, conclusão, pressão e mudança de energia. Cancelar vencimentos obsoletos ao readquirir. Não consultar periodicamente se ainda há consumidores. Distinguir espera interna de serviço, trabalho agendado legítimo e retenção. Nenhuma política autoriza retenção pesada indefinida.
+
+**Hipótese macOS.** Comparar a CLI que encerra a sessão com um LaunchAgent opcional por usuário. O [launchd da Apple](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) pode manter um endpoint Mach ou socket e iniciar o processo quando chega um pedido. Avaliar [SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice) para registro em instalações empacotadas, inclusive recusa ou revogação pelo usuário. Evitar KeepAlive permanente, início no login e temporizadores de sondagem. Autenticar cada conexão antes de selecionar o ambiente. Testar duas chegadas durante a saída, falhas repetidas, logout e indisponibilidade do agente. Preservar CLI headless independente de login gráfico ou pacote .app. Verificar se até o supervisor pode sair. Zero processos próprios residentes é uma hipótese.
+
+### Critérios adicionais do ambiente
+
+- [ ] Exercitar 0 → 1 → 2 → N (N ≥ 3) → 1 → 0 apps. Correlacionar PIDs e instâncias de SystemServer, PackageManager, ActivityManager, domínio Binder e compositor. Exigir uma única composição comum por ambiente mesmo com primeira abertura concorrente.
+- [ ] Com APKs iguais e diferentes, verificar processos, identidades, permissões, memória, classloaders e dados privados. Repetir em dois ambientes com UID numérico coincidente. Negar acessos cruzados a arquivos, IPC, entrada e cena, inclusive referências antigas após reativação.
+- [ ] Fechar, cancelar e provocar falha em um cliente enquanto o outro segue executando operações verificáveis. Injetar falha na ativação e nova demanda durante Cooling. Conferir limpeza parcial, ausência de dupla publicação, perdas e vazamentos.
+- [ ] Fechar a última janela com tarefa legítima em curso. Verificar progresso, conclusão e cancelamento em provas distintas. Conferir que só as dependências necessárias permanecem e que o último término libera a sessão.
+- [ ] Em Dormant verificar saída de SystemServer, ART, compositor e auxiliares pesados, liberação de descritores, buffers, recursos GPU e asserções de energia. Medir todos os processos próprios juntos. Metas ainda sem prova de footprint físico total ≤ 16 MiB, CPU indistinguível do repouso dentro da resolução registrada e zero wakeups periódicos dispensáveis.
+- [ ] Comparar as três políticas, saída completa e ativação via launchd com mesma carga e estado inicial. Declarar máquina, alimentação, pressão, janelas de observação, repetições e limites antes da coleta. Separar Cooling e Dormant. Registrar as sete métricas, energia, tempo até liberação e latências p50/p95 do pedido até prontidão e primeiro frame. Comparar abertura fria, reutilização e reativação, inclusive custo de ativar o agente.
+- [ ] Reabrir duas vezes o mesmo ambiente sem reprovisionar. Comparar dados, configurações, pacotes, permissões e decisões reais de validação do ART sobre VDEX e OAT. Alterar uma entrada relevante e comprovar invalidação e recompilação apenas quando exigidas, preservando os filtros.
+- [ ] Repetir os diferenciais funcionais e negativos de segurança do M05 e M06, incluindo AET-039, e registrar regressões, resultados ausentes e limites da prova por política.
