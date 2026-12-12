@@ -750,8 +750,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("window-manager") => Some((
                 "libandroid_servers-package-window-manager-surface-session.so",
-                "8a432fbc92ce3f924edad4164945ab30938a519069b1137dfd24b2d7b41825be",
-                0xe4000..0xf0000,
+                "a035cbc160c7566120e2ae58c3eed8bd5846b417300681ce9a28e7e134665a0e",
+                0xe4000..0xf4000,
             )),
             Ok("package-vibrator") => Some((
                 "libandroid_servers-package-vibrator.so",

@@ -39,11 +39,11 @@ def process(command, descriptors, logs, name, env=None):
                     child.wait(timeout=3)
 
 
-def await_line(worker, path, expected, timeout=12):
+def await_line(worker, path, expected, timeout=12, suffix=False):
     deadline = time.monotonic() + timeout
     with path.open("r") as log:
         while time.monotonic() < deadline:
-            if any(expected in line for line in log):
+            if any(line.rstrip().endswith(expected) if suffix else expected in line for line in log):
                 return
             if worker.poll() is not None:
                 break
@@ -956,7 +956,7 @@ def stage_readiness_areas(snapshot, artifacts):
     return areas
 
 
-def surface_compositor(driver, logs, artifacts):
+def surface_compositor(driver, logs, artifacts, layers=False, revoke_layers=False, isolation=None):
     """Drive the hosted AIDL service using the framework's native Binder wire."""
     logs = logs.resolve()
     logs.mkdir(parents=True)
@@ -995,9 +995,45 @@ def surface_compositor(driver, logs, artifacts):
         negative = stack.enter_context(process(args, fds, logs, "denied"))
         shell.close()
         check_status(negative, 0, "SurfaceFlinger shell control")
-        args, fds = command(driver, system, "system_server", "surface-listeners")
+        mode = "surface-layers" if layers else "surface-listeners"
+        args, fds = command(driver, system, "system_server", mode)
         probe = stack.enter_context(process(args, fds, logs, "surface"))
         system.close()
+        if layers:
+            await_line(probe, logs / "surface.stdout", "geometry transaction accepted")
+            await_line(broker, logs / "authority.stderr", "updated layer \"AetherSceneProbeChild#")
+            changes = (logs / "authority.stderr").read_text()
+            assert ("position=[12.0, 21.0] z=7 crop=[0, 0, 100, 90] "
+                    "alpha=0.5 hidden=false hidden_by_policy=true") in changes
+            parent = re.search(r'created layer "AetherSceneProbeParent#(\d+)" parent=None', changes)
+            assert parent and re.search(
+                rf'created layer "AetherSceneProbeChild#\d+" parent=Some\({parent[1]}\)', changes)
+            if isolation:
+                isolation.wait(timeout=12)
+            if revoke_layers:
+                control.sendall(b"\x01")
+                ack = control.recv(1)
+                assert ack == b"\x01", f"display revocation acknowledgement: {ack!r}"
+                await_line(broker, logs / "authority.stderr", "revoked 2 scene layers")
+            if isolation:
+                isolation.wait(timeout=12)
+            probe.stdin.write(b"r" if revoke_layers else b"x")
+            probe.stdin.flush()
+            check_status(probe, 0, "SurfaceFlinger logical layers")
+            if not revoke_layers:
+                await_line(broker, logs / "authority.stderr", 'destroyed layer "AetherSceneProbeParent#')
+                await_line(broker, logs / "authority.stderr", 'destroyed layer "AetherSceneProbeChild#')
+                assert "revoked 2 scene layers" not in (logs / "authority.stderr").read_text()
+            observed = (logs / "surface.stdout").read_text()
+            assert "references released" in observed
+            if revoke_layers:
+                assert "revoked connection denied" in observed
+            print(observed.strip())
+            print((logs / "denied.stdout").read_text().strip())
+            manager.kill()
+            check_status(manager, -9, "original Service Manager")
+            check_status(broker, 0, "compositor authority cleanup")
+            return
         await_line(probe, logs / "surface.stdout", "surface-probe: actual display 0 at 1080x2400; no windows")
         control.sendall(b"\x01")
         assert control.recv(1) == b"\x01"
@@ -1570,14 +1606,20 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     failure_marker = "Failed to find provider info for settings"
                 # ART is interpreted and the extended profile initializes SQLite.
                 # Allow for a loaded host while still requiring the exact boot marker.
+                stage_marker = bool(window_manager_profile and failure_marker.startswith("D SystemServerTiming: "))
                 await_line(probe, logs / "managed.stderr", failure_marker,
-                           180 if system_providers else 90)
-                if not window_manager_profile or not failure_marker.startswith("linux: syscall pendente "):
+                           180 if system_providers else 90, suffix=stage_marker)
+                if not window_manager_profile or not failure_marker.startswith(
+                    ("linux: syscall pendente ", "D SystemServerTiming: ")
+                ):
                     await_line(probe, logs / "managed.stderr", "FrameworkProbe.main", 5)
                 if window_manager_profile:
                     probe_lines = (logs / "managed.stderr").read_text()
                     if failure_marker not in probe_lines[probe_lines.index(attached):]:
                         raise RuntimeError("boot boundary preceded WindowManager attachment")
+                    scene = (logs / "authority.stderr").read_text()
+                    if not re.search(r'updated layer "Display Overlays#\d+" .*hidden_by_policy=false', scene):
+                        raise RuntimeError("WindowManager never applied the real display hierarchy")
                 expected = health_answers()
                 check_health(observe_health("active", "system_server", expected), expected)
                 # Nothing ends the process that failed, as init would.
@@ -1877,6 +1919,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--scheduler", action="store_true")
     modes.add_argument("--surface-compositor", type=Path, metavar="ANDROID_PROPERTY_AREAS")
+    modes.add_argument("--surface-layers", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--parcels", action="store_true")
     modes.add_argument("--manager-threads", action="store_true")
     modes.add_argument("--manager-ping", action="store_true")
@@ -2064,6 +2107,17 @@ def main():
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
     if args.surface_compositor:
         surface_compositor(driver, args.logs, args.surface_compositor)
+        return
+    if args.surface_layers:
+        isolation = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as peers:
+            release = peers.submit(surface_compositor, driver, args.logs / "release",
+                                   args.surface_layers, True, False, isolation)
+            revocation = peers.submit(surface_compositor, driver, args.logs / "revocation",
+                                      args.surface_layers, True, True, isolation)
+        failures = [error for result in (release, revocation) if (error := result.exception())]
+        if failures:
+            raise ExceptionGroup("logical layer isolation", failures)
         return
     if args.scheduler:
         scheduler(driver, args.logs)

@@ -419,6 +419,8 @@ Execute `sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSE
 
 ### Perfil verificado do WindowManager
 
+Execute `python3 tests/differential/surface-layers.py "$AETHER_PROPERTY_AREAS" --logs target/differential/surface-layers-run` para comparar a cena lógica com o SurfaceFlinger original. A sonda envia o mesmo ELF aos dois ambientes, consulta o descritor Binder da camada e aplica uma transação com geometria, ordem Z e máscara de visibilidade. No AVD, `dumpsys SurfaceFlinger --frontend` confere a hierarquia, a posição e o filho ocultado pelo pai. A comparação exige também o desaparecimento das duas camadas após o fechamento das referências. No Aether, o controle mantém duas sessões sobrepostas, revoga uma e verifica a destruição independente da outra. Cada sessão executa um cliente shell sem autorização.
+
 Use Python 3.11 com o filtro de extração TAR disponível, NDK r28c e o AVD conferido por `reference.sh check`. O [registro de link](window-manager-link.json) identifica o pacote de insumos por SHA-256. Preserve ou importe esse objeto pelo armazém compartilhado com `tests/support/artifacts.py put ARQUIVO --expect SHA256`. Ele contém as fontes, cabeçalhos, objetos já compilados e bibliotecas usados nesse link. O JNI também pode vir diretamente de uma cópia que passe pelo [hash fixado](window-manager-jni.lock).
 
 ```sh
@@ -427,7 +429,7 @@ python3 tests/differential/compose-window-manager.py target/m05-window-manager/p
   --jni target/m05-window-manager/jni.so
 ```
 
-A receita valida o JNI reproduzido e cada imagem puxada da referência. O driver confere também os hashes dos arquivos ao preparar a projeção. Use os insumos do bootstrap descritos nesta suíte, o [perfil AOSP](../fixtures/aosp-profile/README.md) e as três projeções de APEX de papel. Os diretórios do usuário e de logs precisam ser novos.
+A receita valida o JNI reproduzido e cada imagem puxada da referência. O driver confere também os hashes dos arquivos ao preparar a projeção. O perfil registra as operações lógicas sobre `SurfaceControl` e usa as duas interfaces Binder do SurfaceFlinger real. As transações de geometria têm confirmação de processamento pelo Binder sem esperar por apresentação de frame. Use os insumos do bootstrap descritos nesta suíte, o [perfil AOSP](../fixtures/aosp-profile/README.md) e as três projeções de APEX de papel. Os diretórios do usuário e de logs precisam ser novos.
 
 ```sh
 python3 tests/differential/binder-domain.py \
@@ -440,11 +442,11 @@ python3 tests/differential/binder-domain.py \
   --device-config-service --hint-manager-service --vibrator-manager-service \
   --alarm-service --system-clock-service --user-store target/differential/window-manager-user \
   --window-manager-profile target/m05-window-manager/profile \
-  --window-manager-boundary 'android.view.Surface$OutOfResourcesException: session has no layer backend' \
+  --window-manager-boundary 'linux: syscall pendente nr=83' \
   --logs target/differential/window-manager-run
 ```
 
-O harness exige a conclusão de `StartWindowManagerService`, a entrada em `SetWindowManagerService`, a recusa explícita de criação da camada após o JNI original de `InputEventReceiver` e os controles de revogação. O código de saída do SystemServer permanece nos logs da sessão, separado do resultado do harness.
+O harness exige a conclusão de `StartWindowManagerService`, a entrada em `SetWindowManagerService`, a aplicação efetiva da hierarquia no compositor, a fronteira pedida e os controles de revogação. Para exigir a entrada real na etapa seguinte, use o marcador exato `D SystemServerTiming: StartInputManager`. O código de saída do SystemServer permanece nos logs da sessão, separado do resultado do harness.
 
 ### Descoberta do serviço APEX
 

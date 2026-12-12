@@ -1,5 +1,5 @@
 {
-  "input_sha256": "46d97a4125d892a6d94bdc7fb3a317a99943a96565a30db1771bfef6a579c029",
+  "input_sha256": "981a7582780b71890dd8d7776ae521b65b13dead554fed7ba7845b96b0ba24e4",
   "arguments": [
     "-DAETHER_HEADLESS_VSYNC",
     "--target=aarch64-linux-android35",
@@ -16,7 +16,7 @@
     "target/differential/art/high-heap/aosp/bionic/libc/platform",
     "-Itarget/differential/framework-probe/upstream/include",
     "-Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1,-soname,libandroid_servers.so",
-    "target/differential/aet-030-sensor-upstream/register_window_manager_surface_session.cpp",
+    "target/m05-window-manager/input-receiver/register_window_manager_surface_session.cpp",
     "-DAETHER_HWUI_POLICY",
     "-D__ANDROID_VNDK__",
     "-Itarget/differential/aet-030/native-server/platform-libcxx",
@@ -76,7 +76,7 @@
     "target/differential/aet-030-sensor-upstream/assets/service.incremental.so",
     "-DAETHER_POWER_BOOTSTRAP",
     "-DAETHER_PRIVATE_DISPLAY",
-    "tests/fixtures/system-server/private_display.cpp",
+    "target/m05-window-manager/layers/private_display.o",
     "-DAETHER_PACKAGE_ABI",
     "-Itarget/differential/aet-030/native-server/package-headers",
     "-Itarget/differential/framework-probe/upstream/fw-headers",
@@ -210,6 +210,7 @@
     "target/differential/aet-030-sensor-upstream/android_window_WindowInfosListener.o",
     "target/differential/aet-030-sensor-upstream/android_os_PerformanceHintManager.o",
     "target/differential/aet-030-sensor-upstream/android_view_SurfaceSession.o",
-    "target/m05-window-manager/input-receiver/receiver.o"
+    "target/m05-window-manager/input-receiver/receiver.o",
+    "target/m05-window-manager/profile-final/system/lib64/libandroid_runtime.so"
   ]
 }

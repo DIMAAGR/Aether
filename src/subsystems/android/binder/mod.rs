@@ -13,7 +13,9 @@ pub(crate) mod wire;
 pub(crate) use context_transport::supervise;
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
-pub(crate) use parcel::{Delivery, MAX_OFFSETS, MAX_PARCEL, Parcel, valid_transaction_flags};
+pub(crate) use parcel::{
+    Delivery, MAX_OFFSETS, MAX_PARCEL, Parcel, STATUS_CODE, valid_transaction_flags,
+};
 pub use policy::FixturePrincipal;
 
 use std::{

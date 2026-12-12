@@ -1,5 +1,7 @@
 //! Logical Android display owned by the session compositor. No pixel storage,
 //! host display ID or window handle is part of this capability.
+mod scene;
+mod scene_wire;
 mod surface_flinger;
 mod vsync;
 pub(crate) use surface_flinger::serve;

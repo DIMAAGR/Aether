@@ -30,7 +30,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn take(&mut self, length: usize) -> io::Result<&'a [u8]> {
+    pub(crate) fn take(&mut self, length: usize) -> io::Result<&'a [u8]> {
         let padded = length.checked_next_multiple_of(4).ok_or_else(invalid)?;
         let (value, rest) = self.bytes.split_at_checked(padded).ok_or_else(invalid)?;
         self.bytes = rest;
@@ -113,6 +113,32 @@ impl<'a> Reader<'a> {
         let [_unused, _cookie, _cookie_high, _stability] =
             [self.i32()?, self.i32()?, self.i32()?, self.i32()?];
         u32::try_from(handle).map_err(|_| invalid())
+    }
+
+    /// A reference to a node exported by the receiving endpoint. The broker
+    /// translates returned handles back to the original binder and cookie.
+    pub(crate) fn nullable_local_binder(&mut self) -> io::Result<Option<u64>> {
+        let listed = self.objects.contains(&self.read);
+        let kind = self.i32()? as u32;
+        let _flags = self.i32()?;
+        let node = self.i64()? as u64;
+        let cookie = self.i64()? as u64;
+        let _stability = self.i32()?;
+        match (kind, node, cookie, listed) {
+            (0x7362_2a85, 0, 0, _) => Ok(None),
+            (0x7362_2a85, _, _, true) if node != 0 && node == cookie => Ok(Some(node)),
+            _ => Err(invalid()),
+        }
+    }
+
+    /// Consume an authenticated Binder queue token without taking a reference
+    /// beyond this transaction.
+    pub(crate) fn binder_token(&mut self) -> io::Result<()> {
+        if self.bytes.starts_with(&TYPE_HANDLE.to_le_bytes()) {
+            self.handle().map(drop)
+        } else {
+            self.nullable_local_binder().map(drop)
+        }
     }
 
     /// The strict mode policy and work source belong to the caller's runtime.

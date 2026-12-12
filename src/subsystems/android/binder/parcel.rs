@@ -293,6 +293,7 @@ pub(super) enum Message {
     Reply {
         sender: Arc<Endpoint>,
         destination: Weak<()>,
+        flags: u32,
         parcel: Parcel,
     },
     Dead(Arc<Endpoint>, Weak<()>),
@@ -706,6 +707,7 @@ impl Endpoint {
 }
 
 pub(crate) const ONE_WAY: u32 = 0x01;
+pub(crate) const STATUS_CODE: u32 = 0x08;
 pub(crate) const ACCEPT_FDS: u32 = 0x10;
 
 pub(crate) fn valid_transaction_flags(flags: u32, reply: bool) -> bool {
@@ -713,7 +715,7 @@ pub(crate) fn valid_transaction_flags(flags: u32, reply: bool) -> bool {
     // It travels with a request and never changes the authority checks.
     const COLLECT_NOTED_APP_OPS: u32 = 0x02;
     let allowed = if reply {
-        ACCEPT_FDS
+        ACCEPT_FDS | STATUS_CODE
     } else {
         ONE_WAY | COLLECT_NOTED_APP_OPS | ACCEPT_FDS
     };
@@ -831,6 +833,7 @@ mod tests {
         let reply = |ticket: &Arc<()>| Message::Reply {
             sender: service.clone(),
             destination: Arc::downgrade(ticket),
+            flags: 0,
             parcel: Parcel::new(vec![], vec![]),
         };
         client.post(reply(&abandoned)).unwrap();

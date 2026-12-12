@@ -48,6 +48,9 @@ pub(crate) enum Stability {
 /// What a service does with what reaches it.
 pub(crate) trait Service {
     fn answer(&mut self, call: &Call<'_>) -> Parcel;
+    fn reply_flags(&self, _node: u64, _code: u32) -> u32 {
+        0
+    }
     fn released(&mut self, _node: u64) {}
     fn active(&self) -> bool {
         true
@@ -193,22 +196,36 @@ impl HostService {
     ) -> io::Result<Self> {
         let client = HostClient::new(domain);
         client.domain.transport_looper_entered()?;
+        let service = Self(client);
+        service.add_service(name, NODE, stability, flags)?;
+        Ok(service)
+    }
+
+    pub(crate) fn add_service(
+        &self,
+        name: &str,
+        node: u64,
+        stability: Stability,
+        flags: i32,
+    ) -> io::Result<()> {
         let mut request = Writer::default();
         request.interface("android.os.IServiceManager").string(name);
         let offset = request.bytes.len() as u64;
         request
             .i32(TYPE_BINDER as i32)
             .i32(flags)
-            .i64(NODE as i64)
-            .i64(NODE as i64)
+            .i64(node as i64)
+            .i64(node as i64)
             .i32(stability as i32)
             .i32(0) // allowIsolated
             .i32(DUMP_PRIORITY_DEFAULT);
         let parcel = Parcel::new(request.bytes, vec![offset]);
-        let reply = client.transact(SLOT, SERVICE_MANAGER, ADD_SERVICE, &parcel)?;
-        client.domain.free_buffer(SLOT)?;
+        let reply = self
+            .0
+            .transact(SLOT, SERVICE_MANAGER, ADD_SERVICE, &parcel)?;
+        self.0.domain.free_buffer(SLOT)?;
         match Reader::new(&reply).i32()? {
-            0 => Ok(Self(client)),
+            0 => Ok(()),
             _ => Err(ErrorKind::PermissionDenied.into()),
         }
     }
@@ -288,11 +305,14 @@ impl HostService {
             if call.flags & ONE_WAY != 0 {
                 continue;
             }
-            if let Err(error) = self
-                .0
-                .domain
-                .submit_parcel(self.0.tid, true, 0, 0, 0, &reply)
-                && !ended(&error)
+            if let Err(error) = self.0.domain.submit_parcel(
+                self.0.tid,
+                true,
+                0,
+                0,
+                service.reply_flags(call.binder, call.code),
+                &reply,
+            ) && !ended(&error)
             {
                 return Err(error);
             }

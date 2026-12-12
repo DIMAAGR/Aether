@@ -862,6 +862,168 @@ static int surface_node(int fd, struct binder_transaction_data *reply, size_t of
     return binder_write(fd, BC_ACQUIRE, handle, sizeof(*handle));
 }
 
+// Android 15 r1 CreateSurfaceResult and legacy layer_state_t have the same
+// wire layout in the reference and the private compositor.
+struct layer_request {
+    unsigned char bytes[2048];
+    binder_size_t offsets[8];
+    size_t size, count;
+};
+
+static void layer_raw(struct layer_request *r, const void *p, size_t n) {
+    memcpy(r->bytes + r->size, p, n);
+    r->size += n;
+}
+
+static void layer_word(struct layer_request *r, uint32_t word) {
+    layer_raw(r, &word, sizeof(word));
+}
+
+static void layer_long(struct layer_request *r, uint64_t word) {
+    layer_raw(r, &word, sizeof(word));
+}
+
+static void layer_interface(struct layer_request *r, const char *name) {
+    const uint32_t header[] = {0x80000000, UINT32_MAX, 0x53595354};
+    layer_raw(r, header, sizeof(header));
+    r->size += encode_utf16(r->bytes + r->size, name);
+}
+
+static void layer_binder(struct layer_request *r, uint32_t handle) {
+    struct flat_binder_object object = {.hdr.type = handle ? BINDER_TYPE_HANDLE : BINDER_TYPE_BINDER};
+    if (handle) {
+        r->offsets[r->count++] = r->size;
+        object.handle = handle;
+    }
+    layer_raw(r, &object, sizeof(object));
+    layer_word(r, handle ? 12 : 0);
+}
+
+static int layer_transact(int fd, uint32_t node, uint32_t code, struct layer_request *r,
+                          struct binder_transaction_data *reply) {
+    struct binder_transaction_data request = {
+        .target.handle = node, .code = code, .flags = TF_ACCEPT_FDS,
+        .data_size = r->size, .offsets_size = r->count * sizeof(r->offsets[0]),
+        .data.ptr.buffer = (binder_uintptr_t)r->bytes,
+        .data.ptr.offsets = (binder_uintptr_t)r->offsets,
+    };
+    return binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) || binder_read(fd, BR_REPLY, reply);
+}
+
+static int layer_create(int fd, uint32_t connection, const char *name, uint32_t parent,
+                        uint32_t *handle, int32_t *id) {
+    struct layer_request r = {0};
+    layer_interface(&r, "android.gui.ISurfaceComposerClient");
+    r.size += encode_utf16(r.bytes + r.size, name);
+    layer_word(&r, 0x80004);
+    layer_binder(&r, parent);
+    layer_word(&r, 1); // non-null metadata
+    layer_word(&r, 0);
+    struct binder_transaction_data reply = {0};
+    if (layer_transact(fd, connection, 1, &r, &reply) || reply.data_size < 48) return -1;
+    const unsigned char *bytes = (const void *)(uintptr_t)reply.data.ptr.buffer;
+    uint32_t status;
+    memcpy(&status, bytes, 4);
+    if (status || surface_node(fd, &reply, 12, handle)) return -1;
+    memcpy(id, bytes + 40, 4);
+    return *id <= 0 || binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t));
+}
+
+static int layer_update(int fd, uint32_t root, uint32_t child, int32_t id) {
+    struct layer_request r = {0};
+    layer_interface(&r, "android.ui.ISurfaceComposer");
+    layer_word(&r, 44); // FrameTimelineInfo size including its header
+    layer_long(&r, UINT64_MAX);
+    layer_word(&r, 0);
+    layer_long(&r, 0);
+    layer_word(&r, 0);
+    layer_long(&r, UINT64_MAX);
+    layer_long(&r, 0);
+    layer_word(&r, 1);
+    layer_binder(&r, child);
+    layer_word(&r, id);
+    layer_long(&r, 0x0010005b); // position, z, alpha, matrix, flags, crop
+    layer_word(&r, 0x41400000); // 12.0
+    layer_word(&r, 0x41a80000); // 21.0
+    layer_word(&r, 7);
+    layer_word(&r, UINT32_MAX);
+    layer_word(&r, 0); // visible
+    layer_word(&r, 1); // visibility mask
+    const uint32_t matrix[4] = {0x3f800000, 0, 0, 0x3f800000};
+    layer_raw(&r, matrix, sizeof(matrix));
+    const uint32_t crop[4] = {0, 0, 100, 90};
+    layer_raw(&r, crop, sizeof(crop));
+    r.size += 20; // nullable relative/parent, RGB
+    layer_word(&r, 0x3f000000); // alpha 0.5
+    layer_word(&r, 0); // absent WindowInfo
+    layer_word(&r, 20); // Region with its empty bounding rectangle
+    layer_word(&r, 1);
+    r.size += 16 + 12;
+    layer_word(&r, 4); // HDR metadata
+    layer_word(&r, 0);
+    layer_word(&r, 20); // damage Region
+    layer_word(&r, 1);
+    r.size += 16 + 8 + 72; // API, sideband, transform, corner and blur
+    layer_word(&r, 1); // metadata presence
+    r.size += 4 + 24 + 4 + 48 + 4 + 80 + 4;
+    layer_word(&r, 1);
+    layer_word(&r, 16); // trusted thresholds size
+    r.size += 12;
+    layer_word(&r, 1);
+    layer_binder(&r, 0);
+    r.size += 16; // callback id, HDR ratios, caching
+    r.size += 8; // displays and flags
+    layer_binder(&r, root); // apply token
+    r.size += 16; // focus, reporting, desired time
+    layer_word(&r, 1); // auto timestamp
+    r.size += 12; // uncache, listener presence and callbacks
+    layer_long(&r, 1);
+    r.size += 4; // merged IDs
+    struct binder_transaction_data reply = {0};
+    if (layer_transact(fd, root, 8, &r, &reply)) return -1;
+    int32_t status = 0;
+    if (reply.flags & TF_STATUS_CODE) {
+        if (reply.data_size != sizeof(status)) return -1;
+        memcpy(&status, (const void *)(uintptr_t)reply.data.ptr.buffer, sizeof(status));
+    }
+    return status || binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t));
+}
+
+static int probe_layers(int fd, uintptr_t base, size_t arena, uint32_t connection) {
+    uint32_t root = 0, parent = 0, child = 0;
+    int32_t parent_id, child_id;
+    if (lookup_service(fd, base, arena, "SurfaceFlinger", 1, &root) || !root) return 121;
+    if (layer_create(fd, connection, "AetherSceneProbeParent", 0, &parent, &parent_id)) return 122;
+    if (layer_create(fd, connection, "AetherSceneProbeChild", parent, &child, &child_id)) return 123;
+    if (child == parent || child_id == parent_id) return 124;
+    struct binder_transaction_data descriptor = {0};
+    unsigned char expected[64] = {0};
+    const size_t size = encode_utf16(expected, "android.Layer.LayerHandle");
+    if (surface_call(fd, child, 0x5f4e5446, NULL, NULL, 0, &descriptor) ||
+        descriptor.data_size != size ||
+        memcmp((const void *)(uintptr_t)descriptor.data.ptr.buffer, expected, size) ||
+        binder_write(fd, BC_FREE_BUFFER, &descriptor.data.ptr.buffer, sizeof(binder_uintptr_t))) return 129;
+    if (layer_update(fd, root, child, child_id)) return 124;
+    puts("surface-layers: created parent and child; geometry transaction accepted");
+    fflush(stdout);
+    int control = getchar();
+    if (control == EOF) return 125;
+    if (control == 'r') {
+        struct binder_transaction_data reply = {0};
+        int32_t status;
+        if (surface_call(fd, connection, 0x5f504e47, NULL, NULL, 0, &reply) ||
+            reply.data_size < sizeof(status)) return 127;
+        memcpy(&status, (const void *)(uintptr_t)reply.data.ptr.buffer, sizeof(status));
+        if (status != -1 || binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer,
+                                        sizeof(binder_uintptr_t))) return 128;
+        puts("surface-layers: revoked connection denied");
+    }
+    if (binder_write(fd, BC_RELEASE, &child, sizeof(child)) ||
+        binder_write(fd, BC_RELEASE, &parent, sizeof(parent))) return 126;
+    puts("surface-layers: references released");
+    return 0;
+}
+
 static int64_t clock_ns(clockid_t clock) {
     struct timespec ts;
     if (clock_gettime(clock, &ts)) return -1;
@@ -961,6 +1123,7 @@ static int surface_probe(const char *mode) {
         binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 98;
     puts("surface-probe: connection is android.gui.ISurfaceComposerClient");
     if (strcmp(mode, "surface-connection") == 0) return 0;
+    if (strcmp(mode, "surface-layers") == 0) return probe_layers(fd, (uintptr_t)area, size, connection);
     int vsync[2];
     const int timing = probe_vsync(vsync);
     if (timing) return timing;

@@ -940,7 +940,14 @@ fn serve_endpoint(
                         transactions.last()
                     {
                         authority
-                            .send_reply(endpoint, tid, reply, parcel, *allows_files)
+                            .send_reply(
+                                endpoint,
+                                tid,
+                                reply,
+                                flags & parcel::STATUS_CODE != 0,
+                                parcel,
+                                *allows_files,
+                            )
                             .map(|()| {
                                 transactions.pop();
                             })
@@ -1007,14 +1014,16 @@ fn serve_endpoint(
                             }
                             continue;
                         }
-                        Some(Message::Reply { mut parcel, .. }) => {
+                        Some(Message::Reply {
+                            flags, mut parcel, ..
+                        }) => {
                             transactions.pop();
                             received_slots.insert(slot, std::mem::take(&mut parcel.references));
                             let record = ReceivedParcel {
                                 binder: 0,
                                 cookie: 0,
                                 code: 0,
-                                flags: 0,
+                                flags,
                                 pid: 0,
                                 uid: 0,
                                 reply: true,

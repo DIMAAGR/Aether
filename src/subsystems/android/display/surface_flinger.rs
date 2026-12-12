@@ -1,9 +1,9 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
-use super::{DisplayConfiguration, DisplayView};
+use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
 use crate::{
     platforms::process::{Clock, clock_time},
     subsystems::android::binder::{
-        Domain, FixturePrincipal, Parcel,
+        Domain, FixturePrincipal, Parcel, STATUS_CODE,
         host_service::{Call, HostService, Service, Stability},
         wire::{Reader, Writer},
     },
@@ -12,12 +12,15 @@ use std::{collections::BTreeMap, io, os::unix::net::UnixStream};
 
 const NAME: &str = "SurfaceFlingerAIDL";
 const COMPOSER: &str = "android.gui.ISurfaceComposer";
+const LEGACY: &str = "android.ui.ISurfaceComposer";
 const CONNECTION: &str = "android.gui.ISurfaceComposerClient";
 const PUBLISHER: &str = "android.gui.IWindowInfosPublisher";
 const LISTENER: &str = "android.gui.IWindowInfosListener";
 const TUNNEL_LISTENER: &str = "android.gui.ITunnelModeEnabledListener";
 
 const CREATE_CONNECTION: u32 = 3;
+const CREATE_SURFACE: u32 = 1;
+const SET_TRANSACTION_STATE: u32 = 8;
 const ADD_TUNNEL_LISTENER: u32 = 43;
 const REMOVE_TUNNEL_LISTENER: u32 = 44;
 const SET_GLOBAL_SHADOW_SETTINGS: u32 = 52;
@@ -29,6 +32,7 @@ const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
 const ROOT: u64 = 1;
 const UPDATE_PUBLISHER: u64 = 2;
+const LEGACY_ROOT: u64 = 3;
 const MAX_CONNECTIONS: usize = 32;
 const MAX_LISTENERS: usize = 32;
 const TUNNEL_DEATH: u64 = 1 << 32;
@@ -37,10 +41,13 @@ const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
 const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
+const EX_SERVICE_SPECIFIC: i32 = -8;
+const NAME_NOT_FOUND: i32 = -2;
 
 pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
+    binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1000)?;
     eprintln!("surfaceflinger: registered private session compositor");
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
@@ -49,7 +56,8 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         listeners: BTreeMap::new(),
         tunnel_listeners: BTreeMap::new(),
         global_shadow: None,
-        next_connection: UPDATE_PUBLISHER + 1,
+        scene: scene::Scene::default(),
+        next_connection: LEGACY_ROOT + 1,
         next_listener: 1,
         update_id: 1,
     })
@@ -69,6 +77,7 @@ struct SurfaceFlinger<'a> {
     listeners: BTreeMap<u32, Listener>,
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
+    scene: scene::Scene,
     next_connection: u64,
     next_listener: i64,
     update_id: i64,
@@ -105,18 +114,40 @@ impl ShadowSettings {
 
 impl Service for SurfaceFlinger<'_> {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if self.reply_flags(call.node, call.code) == STATUS_CODE {
+            let status = self.apply_transaction(call).err().unwrap_or(0);
+            if status != 0 {
+                eprintln!("surfaceflinger: layer transaction rejected with status {status}");
+            }
+            return Parcel::new(status.to_le_bytes().to_vec(), Vec::new());
+        }
         match self.dispatch(call) {
             Ok(reply) => reply,
             Err(exception) => {
                 let mut reply = Writer::default();
-                reply.i32(exception).string("").i32(0);
+                if exception == EX_SERVICE_SPECIFIC {
+                    reply.i32(exception).string("").i32(0).i32(NAME_NOT_FOUND);
+                } else {
+                    reply.i32(exception).string("").i32(0);
+                }
                 Parcel::new(reply.bytes, Vec::new())
             }
         }
     }
 
+    fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node == LEGACY_ROOT && code == SET_TRANSACTION_STATE {
+            STATUS_CODE
+        } else {
+            0
+        }
+    }
+
     fn released(&mut self, node: u64) {
         self.connections.remove(&node);
+        if let Some(id) = scene::LayerId::from_binder(node) {
+            self.scene.release(id);
+        }
     }
 
     fn died(&mut self, cookie: u64) {
@@ -137,6 +168,9 @@ impl Service for SurfaceFlinger<'_> {
 
     fn idle(&mut self) {
         let snapshot = self.display.configuration();
+        if snapshot.is_none() {
+            self.scene.revoke();
+        }
         let mut dead = Vec::new();
         for (&handle, entry) in &mut self.listeners {
             if entry.offered.is_some() || entry.sent == Some(snapshot) {
@@ -180,14 +214,52 @@ impl Service for SurfaceFlinger<'_> {
 }
 
 impl SurfaceFlinger<'_> {
+    fn apply_transaction(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+            return Err(-1);
+        }
+        if self.display.configuration().is_none() {
+            return Err(-19);
+        }
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request.interface(LEGACY).map_err(|_| -1)?;
+        let layers = scene_wire::transaction(&mut request).map_err(|error| {
+            if error.kind() == io::ErrorKind::Unsupported {
+                -38
+            } else {
+                -22
+            }
+        })?;
+        self.scene
+            .apply(call.pid, layers)
+            .map_err(|error| match error {
+                scene::Error::Owner => -1,
+                scene::Error::Missing => -2,
+                scene::Error::Invalid => -22,
+                scene::Error::Unsupported => -38,
+                scene::Error::Capacity => -12,
+            })
+    }
+
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
         if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
             return Err(EX_SECURITY);
         }
         let descriptor = match call.node {
             ROOT => COMPOSER,
+            LEGACY_ROOT => LEGACY,
             UPDATE_PUBLISHER => PUBLISHER,
-            node if self.connections.get(&node) == Some(&call.pid) => CONNECTION,
+            node if self.display.configuration().is_some()
+                && self.connections.get(&node) == Some(&call.pid) =>
+            {
+                CONNECTION
+            }
+            node if self.display.configuration().is_some()
+                && scene::LayerId::from_binder(node)
+                    .is_some_and(|id| self.scene.name(call.pid, id).is_ok()) =>
+            {
+                "android.Layer.LayerHandle"
+            }
             _ => return Err(EX_SECURITY),
         };
         let mut reply = Writer::default();
@@ -233,6 +305,30 @@ impl SurfaceFlinger<'_> {
                 self.next_connection = connection.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
                 self.connections.insert(connection, call.pid);
                 push_binder(&mut reply, &mut offsets, connection);
+            }
+            (node, CREATE_SURFACE) if self.connections.get(&node) == Some(&call.pid) => {
+                if self.display.configuration().is_none() {
+                    return Err(EX_ILLEGAL_STATE);
+                }
+                let create = read_creation(&mut request).map_err(|_| EX_BAD_PARCELABLE)?;
+                let parent = create.parent.map(scene::LayerId::sequence);
+                let id = self
+                    .scene
+                    .create(call.pid, create)
+                    .map_err(scene_exception)?;
+                let name = self.scene.name(call.pid, id).map_err(scene_exception)?;
+                let (flags, metadata) = self
+                    .scene
+                    .layer_metadata(call.pid, id)
+                    .map_err(scene_exception)?;
+                eprintln!(
+                    "surfaceflinger: created layer {name:?} parent={parent:?} flags={flags:#x} metadata={metadata}"
+                );
+                reply.parcelable(|parcel| {
+                    push_binder(parcel, &mut offsets, id.binder());
+                    // Identity rotation for the immutable logical display.
+                    parcel.i32(id.sequence()).string(name).i32(0);
+                });
             }
             (ROOT, ADD_LISTENER) => {
                 let handle = request.handle().map_err(|_| EX_BAD_PARCELABLE)?;
@@ -351,6 +447,47 @@ impl SurfaceFlinger<'_> {
     }
 }
 
+fn scene_exception(error: scene::Error) -> i32 {
+    match error {
+        scene::Error::Missing => EX_SERVICE_SPECIFIC,
+        scene::Error::Owner => EX_SECURITY,
+        scene::Error::Unsupported => EX_UNSUPPORTED_OPERATION,
+        scene::Error::Invalid => EX_BAD_PARCELABLE,
+        scene::Error::Capacity => EX_ILLEGAL_STATE,
+    }
+}
+
+fn read_creation(request: &mut Reader<'_>) -> io::Result<scene::Creation> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    let name = request.string()?;
+    let flags = request.i32()? as u32;
+    let parent = request
+        .nullable_local_binder()?
+        .map(|node| scene::LayerId::from_binder(node).ok_or_else(invalid))
+        .transpose()?;
+    // LayerMetadata is a C++ parcelable. Its payload is the map as written
+    // by gui::LayerMetadata, preceded by the AIDL non-null marker.
+    if request.i32()? != 1 || name.len() > 1024 {
+        return Err(invalid());
+    }
+    let entries = request.list(|reader| {
+        let key = reader.i32()? as u32;
+        let len = usize::try_from(reader.i32()?).map_err(|_| invalid())?;
+        Ok((key, reader.take(len)?.to_vec()))
+    })?;
+    let count = entries.len();
+    let metadata: BTreeMap<_, _> = entries.into_iter().collect();
+    if !request.is_empty() || metadata.len() != count {
+        return Err(invalid());
+    }
+    Ok(scene::Creation {
+        name,
+        flags,
+        parent,
+        metadata,
+    })
+}
+
 fn push_binder(reply: &mut Writer, offsets: &mut Vec<u64>, node: u64) {
     offsets.push(reply.bytes.len() as u64);
     reply
@@ -364,7 +501,7 @@ fn push_binder(reply: &mut Writer, offsets: &mut Vec<u64>, node: u64) {
 fn encode_update(display: Option<DisplayConfiguration>, id: i64, timestamp: i64) -> Vec<u8> {
     let mut payload = Writer::default();
     payload.interface(LISTENER).i32(1);
-    // No surfaces have been created in the headless profile.
+    // Container and no-fill layers have no input window unless one is supplied.
     payload.i32(0).i32(i32::from(display.is_some()));
     if let Some(display) = display {
         payload

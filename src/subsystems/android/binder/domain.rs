@@ -659,9 +659,15 @@ impl Authority {
         endpoint: &Arc<Endpoint>,
         tid: i64,
         caller: &Caller,
+        status_reply: bool,
         mut parcel: Parcel,
         allows_files: bool,
     ) -> std::io::Result<()> {
+        if status_reply
+            && (parcel.bytes.len() != 4 || !parcel.offsets.is_empty() || parcel.file.is_some())
+        {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
         let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
         if caller.transaction.strong_count() == 0 {
             return Ok(());
@@ -680,6 +686,11 @@ impl Authority {
         recipient.post(Message::Reply {
             sender: Arc::clone(endpoint),
             destination: caller.transaction.clone(),
+            flags: if status_reply {
+                super::parcel::STATUS_CODE
+            } else {
+                0
+            },
             parcel,
         })
     }
