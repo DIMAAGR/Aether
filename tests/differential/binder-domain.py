@@ -634,6 +634,34 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
     return worker
 
 
+NETD_ROLES = ("netd", "shell", "shell", "system_server", "system_server")
+
+
+def start_netd(driver, logs, stack, peers):
+    owner, intruder, *observers = peers
+
+    def launch(channel, name, *args):
+        fd = channel.fileno()
+        child = stack.enter_context(process([driver, "netd", str(fd), *args], [fd], logs, name))
+        channel.close()
+        return child
+
+    def observe(name, role, expected):
+        stage = f"netd-{name}"
+        check_status(launch(observers.pop(0), stage, role), 0, stage)
+        if (logs / f"{stage}.stdout").read_text().strip() != f"netd: visible={expected}":
+            raise RuntimeError(f"unexpected INetd visibility for {stage}")
+
+    check_status(launch(intruder, "netd-intruder"), 1, "netd registered by shell")
+    if "netd: permission denied" not in (logs / "netd-intruder.stderr").read_text():
+        raise RuntimeError("expected Service Manager to refuse netd registration")
+    service = launch(owner, "netd")
+    await_line(service, logs / "netd.stdout", "netd: registered")
+    observe("hidden", "shell", "false")
+    observe("active", "system_server", "true")
+    return service, observe
+
+
 # Distinct endpoints for service ownership, registration denial, visibility and revocation.
 VOLD_ROLES = ("vold", "shell", "shell", "system_server", "system_server", "system_server")
 
@@ -1335,7 +1363,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False, vold=False):
+                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1463,6 +1491,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "apexd") if framework else (*roles, *APEX_ROLES)
         if package_storage:
             roles = (*roles, *HEALTH_ROLES, "lmkd", "lmkd")
+        if netd:
+            roles = (*roles, *NETD_ROLES)
         if vold:
             roles = (*roles, *VOLD_ROLES)
         if aosp_profile:
@@ -1661,6 +1691,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             volume_service, observe_vold = start_vold(
                 driver, logs, stack, [managed_peers.pop() for _ in VOLD_ROLES][::-1],
                 directory_boot(snapshot, volume))
+        if netd:
+            network_service, observe_netd = start_netd(
+                driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1])
         lmkd = None
         if package_storage:
             lmkd_peers = [managed_peers.pop() for _ in lmkd_channels]
@@ -2124,6 +2157,17 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError("the battery HAL outlived its process")
                 print("battery HAL: refused to another role, hidden from installd, told BatteryService "
                       "about the battery and withdrawn after its death")
+            if netd:
+                await_line(network_service, logs / "netd.stderr", "died, remaining 0")
+                history = (logs / "netd.stderr").read_text()
+                system = (logs / "managed.stderr").read_text()
+                if ("netd: rejected" in history or "netd: watching listener" not in history
+                        or "StartNetworkManagementService took to complete" not in system
+                        or "Failure starting NetworkManagement Service" in system):
+                    raise RuntimeError("INetd listener registration or startup failed")
+                network_service.terminate()
+                check_status(network_service, -15, "netd at session shutdown")
+                observe_netd("revoked", "system_server", "false")
             if vold:
                 await_line(volume_service, logs / "vold.stderr", "vold: listener died")
                 history = (logs / "vold.stderr").read_text()
@@ -2213,6 +2257,7 @@ def main():
     parser.add_argument("--system-clock-service", action="store_true")
     parser.add_argument("--artd-verify", action="store_true")
     parser.add_argument("--artd", action="store_true")
+    parser.add_argument("--netd", action="store_true")
     parser.add_argument("--vold", action="store_true")
     parser.add_argument("--persistent-data", action="store_true")
     parser.add_argument("--window-manager-profile", type=Path, metavar="VERIFIED_PROFILE")
@@ -2267,6 +2312,8 @@ def main():
         parser.error("--system-providers requires --package-storage")
     if args.system_clock_service and not args.alarm_service:
         parser.error("--system-clock-service requires --alarm-service")
+    if args.netd and not args.vold:
+        parser.error("--netd follows the IVold bootstrap boundary")
     if args.vold and not (args.persistent_data and args.artd):
         parser.error("--vold requires the persistent directory and verified mount inventory")
     if args.persistent_data and not (args.package_storage and args.user_store and args.aosp_profile):
@@ -2449,7 +2496,7 @@ def main():
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
                            window_manager_profile=args.window_manager_profile,
-                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold)
+                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

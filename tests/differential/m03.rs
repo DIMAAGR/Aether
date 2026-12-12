@@ -136,11 +136,37 @@ fn binder_fixture_principal(
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         "artd" => Ok(aether::linux::BinderFixturePrincipal::Artd),
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
+        "netd" => Ok(aether::linux::BinderFixturePrincipal::Netd),
         "vold" => Ok(aether::linux::BinderFixturePrincipal::Vold),
         "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
         "hal_health_default" => Ok(aether::linux::BinderFixturePrincipal::Health),
         _ => Err("identidade Binder não admitida".into()),
+    }
+}
+
+pub(super) fn netd(args: &[String]) -> ExitCode {
+    use aether::android::netd;
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        match args {
+            [fd] => netd::serve(inherited_policy_stream(fd)?)?,
+            [fd, role] => println!(
+                "netd: visible={}",
+                netd::visible(
+                    inherited_policy_stream(fd)?,
+                    binder_fixture_principal(role)?
+                )?
+            ),
+            _ => return Err("invalid netd session".into()),
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("netd: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 

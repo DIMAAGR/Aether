@@ -570,3 +570,13 @@ O [QGK](../architecture/qgk.md#vida-útil-do-ambiente) rege cada aquisição. Fe
 **Contrato e segurança.** O supervisor valida o perfil antes da publicação. O serviço confirma UID e contexto do SystemServer, mantém a referência do listener até substituição, morte ou revogação e serializa o monitor com as operações da sessão. O domínio aceita buffers sensíveis apenas na rota síncrona SystemServer → vold e apaga as cópias privadas. Métodos fora do recorte falham explicitamente. Uma enumeração sem alvos elegíveis termina sem relatar bytes, duração ou êxito de trim sobre um dispositivo.
 
 **Revisão.** Reavaliar ao introduzir FBE, metadados de OTA, slots, volumes adicionais ou um segundo papel autenticado no mesmo processo. Comparar permanência e saída por demanda na AET-125 depois do M06. Continua pendente a prova simultânea com aplicativos. Um novo backend precisa demonstrar autorização, isolamento e revogação antes de receber acesso.
+
+## ADR 033 — INetd privado por ambiente
+
+**Aceito em 12 dez. 2026 pelo mantenedor.** O NetworkManagementService original depende do registro de eventos mesmo sem concessão IP. O daemon r1 reúne esse contrato e administração Linux de interfaces, rotas, marcas e firewall. Executá-lo integralmente exigiria capacidades ausentes no Darwin e alheias ao ambiente. Acrescentar o papel a vold ou ao cliente confundiria os principais autenticados por PID. [AET-127](../../tasks/127-netd-rust.md)
+
+**Decisão.** Compor um participante Rust do domínio Binder existente durante a sessão que requer INetd. Uma instância por ambiente ativo, sem registro global ou por aplicativo. O supervisor atribui o SID netd e UID Android 0 sem elevação no host. O principal autorizado é o SystemServer original. Reter a referência do listener somente após adquirir a referência Binder e instalar o aviso de morte. A morte desfaz ambos. A saída do participante revoga o nome no domínio. Nenhuma thread de sondagem.
+
+**Fronteira.** INetd cuida do plano de controle. O tráfego continua sujeito às permissões do aplicativo e às concessões do ambiente no caminho de sockets. Nenhum tráfego passa pelo registro. O perfil Unix não concede interfaces IP. Não enumerar interfaces do Mac como se fossem redes Android. Não instalar proxy, NAT, interfaces, DNS, rotas ou regras no host. Recusar métodos não implementados.
+
+**Revisão.** Antes de admitir outros clientes, exigir as permissões upstream correspondentes. Para uma concessão IP, provar a interseção das capacidades reais do Darwin com a política do ambiente, a entrega de eventos autorizados e a revogação. Avaliar retenção e simultaneidade na AET-125 conforme ADR 031 após M06.

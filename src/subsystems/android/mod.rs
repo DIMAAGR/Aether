@@ -6,6 +6,7 @@ pub mod health;
 pub(crate) mod inode;
 pub mod installd;
 pub mod lmkd;
+pub mod netd;
 pub mod package;
 #[doc(hidden)]
 pub mod properties;

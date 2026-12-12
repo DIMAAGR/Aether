@@ -1,0 +1,164 @@
+//! Android 15 r1 INetd control plane. EventReporter owns listeners until
+//! Binder death. This session has no IP interface grants or route authority.
+//! Based on system/netd/server/{NetdNativeService,EventReporter}.cpp.
+//! Copyright (C) The Android Open Source Project, Apache License 2.0.
+
+use super::binder::{
+    Domain, FixturePrincipal, Parcel,
+    host_service::{Call, HostClient, HostService, Service, Stability},
+    wire::{Reader, Writer},
+};
+use std::{collections::BTreeSet, io, os::unix::net::UnixStream};
+
+const NAME: &str = "netd";
+const DESCRIPTOR: &str = "android.net.INetd";
+const REGISTER_UNSOLICITED_EVENT_LISTENER: u32 = 90;
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_STATE: i32 = -5;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+
+#[doc(hidden)]
+pub fn serve(channel: UnixStream) -> io::Result<()> {
+    let domain = Domain::remote(channel, FixturePrincipal::Netd)?;
+    let service = HostService::register_with_security_context(domain, NAME, Stability::System)?;
+    println!("netd: registered");
+    let mut reporter = Reporter {
+        service: &service,
+        listeners: BTreeSet::new(),
+        failed: false,
+    };
+    service.run(&mut reporter)?;
+    if reporter.failed {
+        return Err(io::Error::other("netd listener release failed"));
+    }
+    Ok(())
+}
+
+#[doc(hidden)]
+pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<bool> {
+    let client = HostClient::new(Domain::remote(channel, principal)?);
+    let Some(reply) = client.call_by_name(NAME, DESCRIPTOR, 0x5f4e_5446)? else {
+        return Ok(false);
+    };
+    let mut reader = Reader::new(&reply);
+    if reader.string()? != DESCRIPTOR || !reader.is_empty() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(true)
+}
+
+struct Reporter<'a> {
+    service: &'a HostService,
+    listeners: BTreeSet<u32>,
+    failed: bool,
+}
+
+// The only admitted NETWORK_STACK caller here is the original SystemServer.
+// Never infer the permission from the numeric UID of another host service.
+fn listener(call: &Call<'_>) -> Result<u32, i32> {
+    if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+        return Err(EX_SECURITY);
+    }
+    if call.code != REGISTER_UNSOLICITED_EVENT_LISTENER {
+        return Err(EX_UNSUPPORTED_OPERATION);
+    }
+    let mut reader = Reader::with_objects(call.parcel, call.objects);
+    reader.interface(DESCRIPTOR).map_err(|_| EX_SECURITY)?;
+    let handle = reader.handle().map_err(|_| EX_BAD_PARCELABLE)?;
+    if !reader.is_empty() || call.objects.len() != 1 || handle == 0 {
+        return Err(EX_BAD_PARCELABLE);
+    }
+    Ok(handle)
+}
+
+impl Reporter<'_> {
+    fn register(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        let handle = listener(call)?;
+        if !self.listeners.contains(&handle) {
+            self.service
+                .watch(handle, u64::from(handle))
+                .map_err(|_| EX_ILLEGAL_STATE)?;
+            self.listeners.insert(handle);
+            eprintln!("netd: watching listener {handle}");
+        }
+        Ok(())
+    }
+}
+
+impl Service for Reporter<'_> {
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        let mut reply = Writer::default();
+        match call.code {
+            0x5f50_4e47 => {}
+            0x5f4e_5446 => {
+                reply.string(DESCRIPTOR);
+            }
+            _ => match self.register(call) {
+                Ok(()) => {
+                    reply.i32(0);
+                }
+                Err(exception) => {
+                    eprintln!("netd: rejected code={} exception={exception}", call.code);
+                    reply.i32(exception).string("INetd").i32(0);
+                }
+            },
+        }
+        Parcel::new(reply.bytes, Vec::new())
+    }
+
+    fn active(&self) -> bool {
+        !self.failed
+    }
+
+    fn died(&mut self, cookie: u64) {
+        if let Ok(handle) = u32::try_from(cookie)
+            && self.listeners.remove(&handle)
+        {
+            self.failed = self.service.forget(handle, cookie, true).is_err();
+            eprintln!(
+                "netd: listener {handle} died, remaining {}",
+                self.listeners.len()
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listener_requires_authenticated_server_and_translated_handle() {
+        let mut writer = Writer::default();
+        writer.interface(DESCRIPTOR);
+        let offset = writer.bytes.len() as u64;
+        let objects = [offset];
+        writer.i32(0x73682a85).i32(0).i32(9).i32(0).i64(0).i32(12);
+        let mut call = Call {
+            node: 1,
+            pid: 7,
+            uid: 1000,
+            security_context: b"u:r:system_server:s0\0",
+            code: REGISTER_UNSOLICITED_EVENT_LISTENER,
+            parcel: &writer.bytes,
+            objects: &objects,
+        };
+        assert_eq!(listener(&call), Ok(9));
+        call.uid = 2000;
+        assert_eq!(listener(&call), Err(EX_SECURITY));
+        call.uid = 1000;
+        call.security_context = b"u:r:hal_health_default:s0\0";
+        assert_eq!(listener(&call), Err(EX_SECURITY));
+        call.security_context = b"u:r:system_server:s0\0";
+        call.objects = &[];
+        assert_eq!(listener(&call), Err(EX_BAD_PARCELABLE));
+        call.objects = &objects;
+        call.parcel = &writer.bytes[..offset as usize];
+        assert_eq!(listener(&call), Err(EX_BAD_PARCELABLE));
+        call.parcel = &[];
+        assert_eq!(listener(&call), Err(EX_SECURITY));
+        call.code = 2;
+        assert_eq!(listener(&call), Err(EX_UNSUPPORTED_OPERATION));
+    }
+}

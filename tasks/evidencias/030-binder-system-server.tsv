@@ -392,3 +392,9 @@ execução	macOS 27 ARM64	duas sessões persistentes com IVold	atingir StartNetw
 comparação	API 35 ARM64 16 KiB e macOS 27	vold-reference.py com c0fe8420 e 7509f509	visibilidade e supportsCheckpoint iguais	shell sem acesso, capacidade false, apenas vold autorizado a registrar entre cinco papéis, manutenção apenas na primeira abertura	run-20261212-201506.ELMfxHCe, run-20261212-201553.DKGkM8kd, run-20261212-201603.iHK05788
 regressão	macOS 27 ARM64 Rust 1.100.1 e AVD 16 KiB	tests/verify.sh --android após IVold	preservar M00	saída 0, 252 convencionais, 30 receita, 5 CAS, 65 equivalentes, 10 conhecidas e 1 divergente previstas, TLS e relógio ART	run-20261212-201311.whiI0Nhs
 regressão	macOS ARM64	IVold com descarte antes de free_buffer	chegar a StartNetworkManagementService	códigos 1, 45, 53 e 28 com TF_CLEAR_BUF, morte do listener, saída 0 do harness	run-20261212-201640.JjABLHJR
+inspeção	Android 15	DEX do proxy INetd	identificar registro	transação 90	run-20261212-201843.bacuYRZk
+execução	macOS ARM64	SystemServer com INetd	chegar a StartConnectivityService	falhou em NetworkStats por classloader ausente	run-20261212-202104.Q4ztYxPv
+regressão	macOS ARM64	3798b36a com --netd	registrar, liberar e revogar	um listener, zero restantes, falha delimitada no carregamento do JAR	run-20261212-202504.tBUtoROY
+diferencial	AVD e Mac	netd-reference.py	visibilidade e política	shell sem acesso, ciclo do listener verificado localmente	run-20261212-202641.fNXvSA4X
+baseline	macOS ARM64 e AVD	INetd	preservar M00	saída 0, 65 equivalentes, 10 conhecidas, 1 divergente prevista, TLS e relógio ART	run-20261212-203006.4aCYQXjm
+inspeção	AVD	service-connectivity.jar	DEX original e dependências	SHA-256 8b3c8273f3ee72fec006e1a6c1bc84336930a47cc282dd1fe281f98fa535283f, INetd e IDnsResolver	run-20261212-203031.tkKlvRnp run-20261212-204342.99GOlaCm

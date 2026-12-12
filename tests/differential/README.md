@@ -729,3 +729,7 @@ python3 tests/differential/vold-reference.py target/differential/ART-second
 ```
 
 O inventário usa Python 3.11, e2fsprogs, NDK r28c e a imagem travada da AET-004. O controle de referência compara visibilidade do serviço pelo shell e suporte a checkpoint. A observação dos métodos sensíveis, da morte e da revogação é local. Em cada execução use uma pasta de logs nova e preserve o mesmo user-store. Não solicite trim ou alterações em partições do dispositivo.
+
+### Registro INetd
+
+No perfil persistente com `--vold`, acrescente `--netd` e use como fronteira diagnóstica `--window-manager-boundary 'Creating a ClassLoader from /apex/com.android.tethering/javalib/service-connectivity.jar is not allowed'` sem o JAR standalone. Com o AVD iniciado, rode `python3 tests/differential/netd-reference.py DIRETORIO_DE_LOGS`. O teste compara visibilidade pelo shell e consulta a política da imagem. O listener, sua morte e a revogação são observações do domínio local. Essa fronteira identifica a exceção e não aprova o boot.

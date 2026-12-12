@@ -1,7 +1,7 @@
 # AET-030 — Compor uma sessão Android mínima
 
 **Estado** — Em andamento.
-**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md).
+**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md), [AET-127](127-netd-rust.md).
 
 ## Entrega
 
@@ -750,6 +750,10 @@ Em dois boots com `--persistent-data --artd --artd-verify --vold`, o primeiro ob
 Uma execução separada exigiu StartConnectivityService e expirou com o worker vivo após 165 avisos de INetd nulo. Em [NetworkManagementService r1](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/net/NetworkManagementService.java), connectNativeNetdService obtém NetdService.get antes de registrar o listener de eventos. A política permite find de netd_service. O [daemon original](https://android.googlesource.com/platform/system/netd/+/android-15.0.0_r1/server/main.cpp) depende de NetlinkManager, Controllers e fwmark. O [netd.rc](https://android.googlesource.com/platform/system/netd/+/android-15.0.0_r1/server/netd.rc) exige privilégios de rede. A aprovação do ADR 032 limita-se ao armazenamento. Não houve concessão de rede.
 
 Há outra falha reproduzida nos dois boots. O SQLite registrou errno 9 em mmap de `/data/system/recoverablekeystore.db-shm` e SQLITE_IOERR_SHMMAP. O descritor pertence ao volume privado. Descriptors::mapping_source recusa arquivos com private_mode e a memória recusa mapeamento compartilhado gravável de arquivo comum. Investigar separadamente a capacidade restrita de índice WAL, a autorização de map, W^X e a vida do inode perante truncamento. A inicialização do serviço não comprova recuperação de chaves. Continuam as tentativas de conexão a storaged e as falhas anteriores de JNI das threads de estatísticas e rastreamento de descritores.
+
+#### INetd e NetworkStats
+
+A [AET-127](127-netd-rust.md) verificou o registro e descarte do listener. A espera por StartConnectivityService continuou falhando. Na execução 3798b36a o SystemServer registrou network_management, avançou até StartNetworkStatsService e lançou RuntimeException em SystemServerClassLoaderFactory. A mensagem de fim do temporizador também ocorre em erro. O JAR do APEX tethering exige pré-carga separada pelo ZygoteInit. O AVD lista o caminho em STANDALONE_SYSTEMSERVER_JARS.
 
 ### Divergência conhecida do R8
 
