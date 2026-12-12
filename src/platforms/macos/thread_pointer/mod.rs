@@ -46,6 +46,8 @@ fn cell() -> *mut usize {
 }
 
 const LINKER: &str = "3f3047ad0ce58675d3a106b1a5d67840e71f4c1a193f7062ec40ea740f349790";
+pub(crate) const ARTD: &str = "0e9f6a527df464cf19fe713634f65e24084b9d746168adc22daf282e549e0c95";
+const ARTD_SITES: &str = "921ab0a09130af491a533585423e29083977d1f31a8f15ee2060494386b5e44a";
 pub(crate) const SERVICE_MANAGER: &str =
     "bb2d2848b381240ea26da09109d09026565e685a89b7abdbf168f3661bdbe46f";
 const SERVICE_MANAGER_SITES: &str =
@@ -75,6 +77,7 @@ fn adapt(identity: &str, strategy: Strategy, file: &[u8], tail: usize) -> io::Re
     let (text, expected_sites): (Range<usize>, Option<&str>) = match identity {
         LINKER => (0x4c000..0x15f908, Some(LINKER_SITES)),
         BOOTSTRAP_LINKER => (0x4c000..0x1600e8, Some(BOOTSTRAP_LINKER_SITES)),
+        ARTD => (0x10000..0x41920, Some(ARTD_SITES)),
         SERVICE_MANAGER => (0x8000..0x131f4, Some(SERVICE_MANAGER_SITES)),
         DALVIKVM => (0x4000..0x4ee0, None),
         WINDOW | HOT => (0..file.len(), None), // Assembly próprio, só instruções.

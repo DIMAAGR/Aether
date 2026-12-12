@@ -292,6 +292,10 @@ impl Descriptors {
     pub(super) fn property_client(
         &self,
     ) -> Option<Arc<Mutex<crate::subsystems::android::properties::PropertyClient>>> {
+        // Consume the dedicated readiness connection before subsequent commands.
+        if self.property_endpoint.is_some() {
+            return None;
+        }
         self.property_client.clone()
     }
 

@@ -10,3 +10,6 @@ pub mod package;
 #[doc(hidden)]
 pub mod properties;
 pub(crate) mod suspend_blocker;
+
+#[doc(hidden)]
+pub use binder::host_service::artd::observe_artd;

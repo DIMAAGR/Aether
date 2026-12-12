@@ -52,6 +52,7 @@ const SERVE_LMKD: u8 = 25;
 const ADMIT_PROCESS: u8 = 26;
 const CONNECT_DISPLAY_VSYNC: u8 = 27;
 const DISPLAY_REFRESH_HZ: u8 = 28;
+const NODE_COUNTS: u8 = 29;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -361,6 +362,24 @@ impl RemoteContext {
         })
     }
 
+    pub(super) fn node_counts(&self, handle: u32) -> io::Result<(u32, u32)> {
+        let mut frame = [NODE_COUNTS; 5];
+        frame[1..].copy_from_slice(&handle.to_le_bytes());
+        self.exchange(&frame, |channel, code| match code {
+            0 => {
+                let mut data = [0; 8];
+                channel.read_exact(&mut data)?;
+                Ok((
+                    u32::from_le_bytes(data[..4].try_into().unwrap()),
+                    u32::from_le_bytes(data[4..].try_into().unwrap()),
+                ))
+            }
+            2 => Err(io::ErrorKind::PermissionDenied.into()),
+            5 => Err(io::ErrorKind::InvalidInput.into()),
+            _ => Err(io::ErrorKind::Other.into()),
+        })
+    }
+
     pub(super) fn change_reference(&self, handle: u32, operation: u8) -> io::Result<()> {
         let mut frame = [0; 6];
         frame[0] = CHANGE_REFERENCE;
@@ -468,12 +487,32 @@ fn policy_error(error: io::Error) -> u8 {
     }
 }
 
+// The supervisor serializes starts and owns the child. Each generation gets
+// a fresh Binder connection. A live child retains its original endpoint.
+fn request_artd(mut control: &UnixStream) -> io::Result<Option<UnixStream>> {
+    control.set_read_timeout(Some(Duration::from_secs(2)))?;
+    control.set_write_timeout(Some(Duration::from_secs(2)))?;
+    let (server, client) = UnixStream::pair()?;
+    unix_rights::send_marked_file(control.as_fd(), &File::from(OwnedFd::from(client)))?;
+    let mut reply = [0];
+    if let Err(error) = control.read_exact(&mut reply) {
+        let _ = control.shutdown(Shutdown::Both);
+        return Err(error);
+    }
+    match reply {
+        [1] => Ok(Some(server)),
+        [2] => Ok(None),
+        _ => Err(io::Error::other("artd launch refused")),
+    }
+}
+
 pub(crate) fn supervise(
     policy: UnixStream,
     participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
     readiness: Option<(UnixStream, Readiness)>,
     property_participants: Vec<(UnixStream, FixturePrincipal)>,
     mut display: Option<(usize, crate::android::display::PrivateDisplay)>,
+    mut artd: Option<UnixStream>,
 ) -> io::Result<()> {
     if let Some((index, _)) = &display {
         if !participants
@@ -537,8 +576,48 @@ pub(crate) fn supervise(
             .into_iter()
             .map(|(channel, identity)| {
                 let authority = &authority;
+                let supervisor = if matches!(identity, FixturePrincipal::ServiceManager) {
+                    artd.take()
+                } else {
+                    None
+                };
                 scope.spawn(move || {
                     serve_participant(channel, |name, value, durable| {
+                        if matches!(identity, FixturePrincipal::ServiceManager) {
+                            // Only the dedicated manager channel can request this interface.
+                            let Some(control) = supervisor.as_ref() else {
+                                return 0x20;
+                            };
+                            if name != b"ctl.interface_start"
+                                || value != b"aidl/artd"
+                                || !durable
+                                || !matches!(authority.authorize_artd_start(), Ok(true))
+                            {
+                                return 0x20;
+                            }
+                            return match request_artd(control) {
+                                Ok(Some(endpoint)) => {
+                                    scope.spawn(move || {
+                                        if let Err(error) = serve(
+                                            authority,
+                                            endpoint,
+                                            FixturePrincipal::Artd,
+                                            None,
+                                            None,
+                                            None,
+                                        ) {
+                                            eprintln!("artd Binder: {error}");
+                                        }
+                                    });
+                                    0
+                                }
+                                Ok(None) => 0,
+                                Err(error) => {
+                                    eprintln!("artd control: {error}");
+                                    0x20
+                                }
+                            };
+                        }
                         authority.set_session_property(identity, name, value, durable)
                     })
                 })
@@ -1088,6 +1167,24 @@ fn serve_endpoint(
                             )
                             .map_or_else(policy_error, |()| 0),
                         _ => 5,
+                    }
+                }
+                NODE_COUNTS => {
+                    let mut handle = [0; 4];
+                    channel.read_exact(&mut handle)?;
+                    if !authority.owns_context(endpoint) {
+                        2
+                    } else if let Ok(object) = endpoint.object(u32::from_le_bytes(handle)) {
+                        let (strong, weak) = object.node_counts()?;
+                        let mut data = [0; 9];
+                        data[1..5].copy_from_slice(&strong.to_le_bytes());
+                        data[5..].copy_from_slice(&weak.to_le_bytes());
+                        if !reply(channel.write_all(&data))? {
+                            break;
+                        }
+                        continue;
+                    } else {
+                        5
                     }
                 }
                 CHANGE_REFERENCE => {

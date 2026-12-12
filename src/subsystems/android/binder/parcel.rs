@@ -913,6 +913,41 @@ mod tests {
     }
 
     #[test]
+    fn node_counts_track_clients_local_pins_and_pending_acknowledgements() {
+        let owner = Endpoint::new(1, FixturePrincipal::Artd, None);
+        let manager = Endpoint::new(2, FixturePrincipal::ServiceManager, None);
+        let client = Endpoint::new(3, FixturePrincipal::SystemServer, None);
+        let mut exported = parcel_with(TYPE_BINDER, 100, 200);
+        exported
+            .transfer(&owner, 7, &manager, |_| Ok(true))
+            .unwrap();
+        let handle = u32::from_le_bytes(exported.bytes[8..12].try_into().unwrap());
+        let node = manager.object(handle).unwrap();
+        assert_eq!(node.node_counts().unwrap(), (1, 0));
+        assert_eq!(transitions(&owner), Some((WEAK | STRONG, 0)));
+        assert_eq!(node.node_counts().unwrap(), (2, 1));
+        owner.acknowledge(100, 200, WEAK).unwrap();
+        owner.acknowledge(100, 200, STRONG).unwrap();
+        manager.change_reference(handle, 2).unwrap();
+        assert_eq!(node.node_counts().unwrap(), (1, 0));
+        drop(exported);
+        let mut first = parcel_with(TYPE_HANDLE, handle.into(), 0);
+        let mut second = parcel_with(TYPE_HANDLE, handle.into(), 0);
+        first.transfer(&manager, 8, &client, |_| Ok(true)).unwrap();
+        second.transfer(&manager, 8, &client, |_| Ok(true)).unwrap();
+        assert_eq!(node.node_counts().unwrap(), (2, 0));
+        first.pin_target(&node).unwrap();
+        assert_eq!(node.node_counts().unwrap(), (3, 0));
+        drop(first);
+        assert_eq!(node.node_counts().unwrap(), (2, 0));
+        drop(second);
+        assert_eq!(node.node_counts().unwrap(), (1, 0));
+        manager.change_reference(handle, 3).unwrap();
+        assert!(manager.object(handle).is_err());
+        assert_eq!(node.node_counts().unwrap(), (0, 0));
+    }
+
+    #[test]
     fn imported_weak_reference_outlives_the_strong_one() {
         let owner = Endpoint::new(1, FixturePrincipal::SystemServer, None);
         let peer = Endpoint::new(2, FixturePrincipal::Shell, None);

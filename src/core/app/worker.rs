@@ -1,5 +1,5 @@
 //! Composição e política de término do processo convidado descartável.
-use crate::platforms::thread_pointer::{SERVICE_MANAGER, Strategy};
+use crate::platforms::thread_pointer::{ARTD, SERVICE_MANAGER, Strategy};
 use crate::subsystems::{
     execution::{
         elf::{PAGE_SIZE, ProcessImage},
@@ -208,6 +208,7 @@ unsafe fn probe_impl(
             | "9995a28a3c935ad1bf8082d2cc9f3c05b0e1bf39f7289c74467c73ef73213a60" // SettingsProvider ashmem probe
             | "93644d6b4cade89d4e2b65306a8a73edf1f4fa5a6b7f9f402d40c9e9a7f8e1a5" // Wake alarm permission probe
             | "1937eadd39ec8f34686ca597e83c5f9f0675fd65aa3f89bf4619919cc218d442" // Thread scheduling probe
+            | ARTD
             | SERVICE_MANAGER // Binder Service Manager bootstrap control
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
             | "0a26a72f1106b11c5fa0e78b34b7b57a7c481f162f4dfc9bd22eebfc78b22a4d" // Package bootstrap readiness observer
@@ -258,7 +259,9 @@ unsafe fn probe_impl(
     let main_load = if is_art {
         MainLoad::Dalvik
     } else if bootstrap_manager {
-        MainLoad::ServiceManager
+        MainLoad::Service("servicemanager")
+    } else if identity.as_deref() == Some(ARTD) && name == BIONIC_INTERP {
+        MainLoad::Service("artd")
     } else {
         MainLoad::Original
     };

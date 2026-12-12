@@ -1,6 +1,7 @@
 //! A Binder service whose implementation is host code. It is one more
 //! participant of the session domain: the original Service Manager decides the
 //! registration and the broker attaches the authenticated caller to each call.
+pub(crate) mod artd;
 use super::{
     Delivery, Domain, Parcel, STRONG, WEAK,
     parcel::{ACCEPT_FDS, ONE_WAY},
@@ -83,11 +84,21 @@ impl HostClient {
 
     /// Call `handle` and keep the reply in `slot` until `free`.
     fn transact(&self, slot: u32, handle: u32, code: u32, parcel: &Parcel) -> io::Result<Vec<u8>> {
+        Ok(self.transact_parcel(slot, handle, code, parcel)?.bytes)
+    }
+
+    fn transact_parcel(
+        &self,
+        slot: u32,
+        handle: u32,
+        code: u32,
+        parcel: &Parcel,
+    ) -> io::Result<Parcel> {
         self.domain
             .submit_parcel(self.tid, false, handle, code, ACCEPT_FDS, parcel)?;
         loop {
             match self.next(slot)? {
-                Some(Delivery::Parcel(reply)) if reply.reply => return Ok(reply.parcel.bytes),
+                Some(Delivery::Parcel(reply)) if reply.reply => return Ok(reply.parcel),
                 Some(Delivery::DeadReply) => return Err(ErrorKind::NotConnected.into()),
                 Some(Delivery::Node { .. }) | None => {}
                 Some(_) => return Err(ErrorKind::InvalidData.into()),

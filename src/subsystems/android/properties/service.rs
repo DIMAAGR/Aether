@@ -89,6 +89,12 @@ impl SessionAreas {
         Ok(())
     }
 
+    pub(super) fn artd_control_context(&self) -> Option<&str> {
+        self.info
+            .resolve("ctl.interface_start$aidl/artd")
+            .map(|(context, _)| context)
+    }
+
     pub(super) fn set(
         &mut self,
         publisher: &Publisher,

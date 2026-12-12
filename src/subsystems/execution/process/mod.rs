@@ -30,7 +30,7 @@ pub const BIONIC_BOOTSTRAP_INTERP: &str = "/system/bin/bootstrap/linker64";
 pub(crate) enum MainLoad {
     Original,
     Dalvik,
-    ServiceManager,
+    Service(&'static str),
 }
 
 #[doc(hidden)]
@@ -81,9 +81,9 @@ impl PreparedProcess {
                         crate::platforms::thread_pointer::prepare_dalvikvm(main.bytes, tail)?,
                         "dalvikvm64",
                     ),
-                    MainLoad::ServiceManager => (
+                    MainLoad::Service(name) => (
                         crate::platforms::thread_pointer::prepare(main.bytes, tail)?,
-                        "servicemanager",
+                        name,
                     ),
                     MainLoad::Original => unreachable!(),
                 };

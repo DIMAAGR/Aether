@@ -13,14 +13,18 @@ pub(super) struct Directory(File);
 impl Directory {
     /// Adopt the private directory the compositor hands over as `/data`.
     pub(super) fn root(file: File, identity: &Identity) -> io::Result<Self> {
+        let root = Self::private(file)?;
+        root.set_identity(identity)?;
+        Ok(root)
+    }
+
+    pub(super) fn private(file: File) -> io::Result<Self> {
         let metadata = file.metadata()?;
         // The handle already proves access; nobody else may share the directory.
         if !metadata.is_dir() || metadata.mode() & 0o7777 != 0o700 {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let root = Self(file);
-        root.set_identity(identity)?;
-        Ok(root)
+        Ok(Self(file))
     }
 
     pub(super) fn open(&self, name: &str) -> io::Result<Self> {

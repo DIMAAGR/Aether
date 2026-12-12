@@ -195,7 +195,14 @@ pub fn supervise_binder_context_fixture(
         Option<[std::os::fd::OwnedFd; 2]>,
     )>,
 ) -> std::io::Result<()> {
-    crate::subsystems::android::binder::supervise(policy, participants, None, Vec::new(), None)
+    crate::subsystems::android::binder::supervise(
+        policy,
+        participants,
+        None,
+        Vec::new(),
+        None,
+        None,
+    )
 }
 
 #[doc(hidden)]
@@ -215,6 +222,7 @@ pub fn supervise_private_display(
         None,
         Vec::new(),
         Some((owner, display)),
+        None,
     )
 }
 
@@ -243,6 +251,7 @@ pub unsafe fn supervise_binder_readiness_fixture(
         Some((endpoint, property)),
         Vec::new(),
         None,
+        None,
     )
 }
 
@@ -268,9 +277,9 @@ pub unsafe fn supervise_session_properties_fixture(
             policy,
             participants,
             readiness,
-            areas,
-            private_userdata,
+            (areas, private_userdata),
             property_participants,
+            None,
             None,
         )
     }
@@ -288,12 +297,13 @@ pub unsafe fn supervise_session_with_display(
         Option<[std::os::fd::OwnedFd; 2]>,
     )>,
     readiness: (std::os::unix::net::UnixStream, std::fs::File, std::fs::File),
-    areas: std::path::PathBuf,
-    private_userdata: Option<std::path::PathBuf>,
+    storage: (std::path::PathBuf, Option<std::path::PathBuf>),
     property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
     display: Option<(usize, crate::android::display::PrivateDisplay)>,
+    artd: Option<std::os::unix::net::UnixStream>,
 ) -> std::io::Result<()> {
     use crate::subsystems::android::properties::{Readiness, SessionAreas};
+    let (areas, private_userdata) = storage;
     let areas = SessionAreas::open(areas)?;
     let (endpoint, context, serial) = readiness;
     // SAFETY: the supervisor owns the fixed-size mappings.
@@ -305,6 +315,7 @@ pub unsafe fn supervise_session_with_display(
         Some((endpoint, properties)),
         property_participants,
         display,
+        artd,
     )
 }
 

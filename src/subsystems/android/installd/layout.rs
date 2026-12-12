@@ -53,18 +53,32 @@ fn identity((_, uid, gid, mode, label): Row) -> Identity {
     }
 }
 
+const ROOT: Row = (
+    "",
+    SYSTEM,
+    SYSTEM,
+    0o771,
+    "u:object_r:system_data_root_file:s0",
+);
+
+/// A reopened volume must already have the provisioned layout. Never create,
+/// repair or relabel directories on this path.
+pub(super) fn reopen(storage: std::fs::File) -> io::Result<Directory> {
+    let root = Directory::private(storage)?;
+    if root.identity()? != identity(ROOT) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    for row in DIRECTORIES {
+        if root.walk(row.0)?.identity()? != identity(row) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    Ok(root)
+}
+
 /// Prepare an empty session directory as `/data`.
 pub(super) fn prepare(storage: std::fs::File) -> io::Result<Directory> {
-    let root = Directory::root(
-        storage,
-        &identity((
-            "",
-            SYSTEM,
-            SYSTEM,
-            0o771,
-            "u:object_r:system_data_root_file:s0",
-        )),
-    )?;
+    let root = Directory::root(storage, &identity(ROOT))?;
     if !root.entries()?.is_empty() {
         return Err(io::ErrorKind::DirectoryNotEmpty.into());
     }
@@ -75,4 +89,31 @@ pub(super) fn prepare(storage: std::fs::File) -> io::Result<Directory> {
         };
     }
     Ok(root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subsystems::android::installd::storage::tests::Sandbox;
+
+    #[test]
+    fn reopen_requires_existing_layout_and_preserves_app_data() {
+        let host = Sandbox::new();
+        assert!(reopen(host.open()).is_err());
+        let root = prepare(host.open()).unwrap();
+        let app = root
+            .walk("user_de/0")
+            .unwrap()
+            .create("app", &identity(DIRECTORIES[2]))
+            .unwrap();
+        let again = reopen(host.open()).unwrap();
+        assert_eq!(
+            app.inode().unwrap(),
+            again.walk("user_de/0/app").unwrap().inode().unwrap()
+        );
+        let system = root.walk("system").unwrap();
+        system.set_identity(&identity(ROOT)).unwrap();
+        assert!(reopen(host.open()).is_err());
+        assert_eq!(system.identity().unwrap(), identity(ROOT));
+    }
 }

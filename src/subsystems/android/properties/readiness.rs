@@ -43,6 +43,10 @@ impl Readiness {
         Ok(self)
     }
 
+    pub(crate) fn artd_control_context(&self) -> Option<&str> {
+        self.session.as_ref()?.artd_control_context()
+    }
+
     pub(crate) fn set(
         &mut self,
         name: &[u8],

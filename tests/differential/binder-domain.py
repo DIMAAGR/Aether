@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise one supervised Binder context across three isolated workers."""
 import argparse
+import errno
+import fcntl
 from array import array
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
@@ -9,6 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from queue import Queue
 import runpy
 import shutil
 import socket
@@ -62,7 +65,68 @@ def command(driver, endpoint, role, stage):
     return [driver, "linux-launch", "binder-remote-context", role, str(fd), stage], [fd]
 
 
-def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None, display_owner=None, display_control=None):
+def stage_artd_mounts(snapshot):
+    # Derive only the readonly Android volumes visible to this worker.
+    mounts = set()
+    manifest = snapshot / "manifest.txt"
+    for row in manifest.read_text().splitlines():
+        fields = row.split()
+        if not fields or fields[0] != "fs":
+            continue
+        _, guest, geometry = fields
+        parts = Path(guest).parts
+        if parts[1] not in ("system", "apex"):
+            continue
+        data = bytes.fromhex(geometry)
+        if struct.unpack_from("<Q", data)[0] != 0xef53 or not struct.unpack_from("<Q", data, 80)[0] & 1:
+            raise RuntimeError(f"unexpected filesystem for {guest}")
+        mount = Path(*parts[:3 if parts[1] == "apex" else 2])
+        mounts.add(f"{mount.name} {mount} ext4 ro 0 0\n")
+    payload = "".join(sorted(mounts)).encode()
+    with (snapshot / "proc/mounts").open("xb") as stream:
+        stream.write(payload)
+    with manifest.open("a") as stream:
+        stream.write(f"file /proc/mounts {hashlib.sha256(payload).hexdigest()} 0 0\n")
+
+
+def supervise_artd(control, driver, framework, logs, env, exits):
+    def reap(worker, number):
+        status = worker.wait()
+        print(f"artd generation={number} exit={status}", flush=True)
+        exits.put((number, status))
+
+    generation = 0
+    child = None
+    with ThreadPoolExecutor(max_workers=1) as reaper, ExitStack() as running:
+        while True:
+            marker, rights, flags, _ = control.recvmsg(1, socket.CMSG_SPACE(4))
+            if not marker:
+                return
+            if (marker != b"\x01" or flags & socket.MSG_CTRUNC or len(rights) != 1
+                    or rights[0][:2] != (socket.SOL_SOCKET, socket.SCM_RIGHTS)
+                    or len(rights[0][2]) != 4):
+                raise RuntimeError("invalid artd activation")
+            with socket.socket(fileno=array("i", rights[0][2])[0]) as endpoint:
+                if child is not None and child.poll() is None:
+                    control.sendall(b"\x02")
+                    continue
+                running.close()
+                generation += 1
+                fd = endpoint.fileno()
+                args = [driver, "linux-launch", "artd", str(fd), str(ARTIFACTS["Store"]().objects), str(framework)]
+                try:
+                    child = running.enter_context(process(args, [fd], logs, f"artd-{generation}", env))
+                except OSError as error:
+                    print(f"artd spawn failed: {error}", flush=True)
+                    control.sendall(b"\x00")
+                    continue
+                reaper.submit(reap, child, generation)
+                print(f"artd generation={generation} pid={child.pid}", flush=True)
+                control.sendall(b"\x01")
+
+
+def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
+           display_owner=None, display_control=None, artd_control=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -79,6 +143,9 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     if display_control is not None:
         args.extend(("--display-control", str(display_control.fileno())))
         extra.append(display_control.fileno())
+    if artd_control is not None:
+        args.extend(("--artd-control", str(artd_control.fileno())))
+        extra.append(artd_control.fileno())
     if properties:
         root, property_peers, store = properties
         grants = ",".join(f"{peer.fileno()}:{role}" for peer, role in property_peers)
@@ -571,17 +638,21 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
 INSTALLD_ROLES = ("installd", "shell", "shell", "system_server", "system_server")
 
 
-def start_installd(driver, logs, stack, peers):
+def start_installd(driver, logs, stack, peers, volume=None, reopen=False):
     if hashlib.sha256(SEAPP_CONTEXTS.read_bytes()).hexdigest() != SEAPP_CONTEXTS_DIGEST:
         raise RuntimeError("seapp_contexts differs from the reference image")
     owner, intruder, *observers = peers
 
     def launch(channel, name):
-        storage = logs / f"{name}-data"
-        storage.mkdir(mode=0o700)
+        storage = volume if name == "installd" else None
+        if storage is None:
+            storage = logs / f"{name}-data"
+            storage.mkdir(mode=0o700)
         fd = channel.fileno()
-        worker = stack.enter_context(process(
-            [driver, "installd", str(fd), str(storage), str(SEAPP_CONTEXTS)], [fd], logs, name))
+        args = [driver, "installd", str(fd), str(storage), str(SEAPP_CONTEXTS)]
+        if volume and reopen and name == "installd":
+            args.append("--reopen")
+        worker = stack.enter_context(process(args, [fd], logs, name))
         channel.close()
         return worker
 
@@ -811,7 +882,7 @@ def check_health(observed, expected):
           f"{len(HEALTH_DIVERGENCES)} of them as listed differences")
 
 
-def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, deferred=()):
+def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, deferred=(), volume=None):
     """What PackageManager observed of installd, and what installd left behind."""
     service = (logs / "installd.stderr").read_text()
     if dead:
@@ -828,7 +899,7 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
                 "com.android.safetycenter.resources", *deferred}
     if system_providers:
         packages.update(PROVIDER_PACKAGES)
-    data = logs / "installd-data"
+    data = volume or logs / "installd-data"
     for parent, children in (("data", {"cache", "code_cache"}), ("user_de/0", {"cache", "code_cache"}),
                              ("misc/profiles/cur/0", set()), ("misc/profiles/ref", set())):
         found = {entry.name: {child.name for child in entry.iterdir()} for entry in (data / parent).iterdir()}
@@ -1191,7 +1262,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None):
+                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1325,6 +1396,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         query_display = expected_timeout in ("display-events-jni", "display-enumeration-jni", "display-charset-jni", "compiler-settings")
         query_peers = 2 * (int(query_power) + int(query_display))
         roles += ("shell",) * query_peers
+        if artd_verify:
+            roles += ("system_server",) * 3
         properties = None
         if property_service:
             property_peer, property_client = [
@@ -1341,13 +1414,37 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                   *((peer, "lmkd") for peer, _ in lmkd_channels),
                                   *((peer, "shell") for peer, _ in shell_channels)],
                           property_store)
+        artd_control = None
+        if artd:
+            stage_artd_mounts(snapshot)
+            artd_control, supervisor = [stack.enter_context(end) for end in socket.socketpair()]
+            manager_peer, control_client = [stack.enter_context(end) for end in socket.socketpair()]
+            properties[1].append((manager_peer, "servicemanager"))
         host_control, broker_control = ([stack.enter_context(end) for end in socket.socketpair()]
                                         if revoke_display else (None, None))
         with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
-                readiness=(address, context, serial), properties=properties, display_control=broker_control,
+                readiness=(address, context, serial), properties=properties, display_control=broker_control, artd_control=artd_control,
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
+        if artd:
+            artd_control.close()
+            manager_peer.close()
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+            artd_env = dict(env)
+            artd_env.pop("AETHER_TEST_ARTD_VERIFY", None)
+            if artd_verify:
+                artd_env["AETHER_TEST_ARTD_VERIFY"] = "1"
+            exits = Queue()
+            artd_worker = pool.submit(supervise_artd, supervisor, driver, framework.resolve(), logs, artd_env, exits)
+            def stop_artd():
+                if not artd_worker.done():
+                    try:
+                        supervisor.shutdown(socket.SHUT_RDWR)
+                    except OSError as error:
+                        if error.errno != errno.ENOTCONN:
+                            raise
+            stack.callback(stop_artd)
         if broker_control is not None:
             broker_control.close()
             host_control.settimeout(3)
@@ -1356,6 +1453,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             for shell_peer, _ in (*lmkd_channels, *shell_channels):
                 shell_peer.close()
         owner, observer, *managed_peers = peers
+        if artd_verify:
+            maintenance = [managed_peers.pop() for _ in range(3)]
         if query_power:
             service_peers = managed_peers[-query_peers:]
             del managed_peers[-query_peers:]
@@ -1411,7 +1510,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             print(f"binder session: cleanup verified after {failure}")
             return
         args = [driver, "linux-launch", "binder-service-manager", "remote", *map(str, (fd, poll_fd, prop_fd))]
-        manager = stack.enter_context(process(args, [fd, poll_fd, prop_fd], logs, "manager", env))
+        inherited = [fd, poll_fd, prop_fd]
+        if artd:
+            inherited.append(control_client.fileno())
+            args.append(str(control_client.fileno()))
+        manager = stack.enter_context(process(args, inherited, logs, "manager", env))
+        if artd:
+            control_client.close()
         owner.close()
         notify.close()
         manager_address.close()
@@ -1452,9 +1557,31 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             print("property wire: incomplete request timed out while other participants progressed")
         apex_provider = None
         installd = None
+        volume = None
+        if user_store:
+            user_store = user_store.resolve()
+            if not reopen_users:
+                user_store.mkdir(mode=0o700)
+                for sub in ("anchor", "objects"):
+                    (user_store / sub).mkdir(mode=0o700)
+            if persistent_data:
+                # Also serialize installd, which starts before IntegrityEnvironment opens.
+                lock = os.open(user_store, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                stack.callback(os.close, lock)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                volume = user_store / "data"
+                if not reopen_users:
+                    volume.mkdir(mode=0o700)
+                if not stat.S_ISDIR(volume.lstat().st_mode) or stat.S_IMODE(volume.lstat().st_mode) != 0o700:
+                    raise RuntimeError("invalid persistent installd volume")
+                secure = volume / "system/users/0/settings_secure.xml"
+                if reopen_users and system_providers:
+                    previous = secure.read_bytes()
+                    if not previous.startswith(b"ABX\x00") or b"android_id" not in previous:
+                        raise RuntimeError("missing original secure settings")
         if aosp_profile:
             installd, observe_installd = start_installd(
-                driver, logs, stack, [managed_peers.pop() for _ in INSTALLD_ROLES][::-1])
+                driver, logs, stack, [managed_peers.pop() for _ in INSTALLD_ROLES][::-1], volume, reopen_users)
         lmkd = None
         if package_storage:
             lmkd_peers = [managed_peers.pop() for _ in lmkd_channels]
@@ -1488,11 +1615,6 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if permission_service:
                 env["AETHER_TEST_PERMISSION_SERVICE"]="1"
             if user_store:
-                user_store = user_store.resolve()
-                if not reopen_users:
-                    user_store.mkdir(mode=0o700)
-                    for sub in ("anchor", "objects"):
-                        (user_store / sub).mkdir(mode=0o700)
                 (snapshot / "data/system/users").mkdir(mode=0o700)
                 (snapshot / "data/system/users/0").mkdir(mode=0o700)
                 env["AETHER_TEST_USER_STORE"] = str(user_store)
@@ -1502,7 +1624,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 env["AETHER_TEST_DISPLAY_STORAGE"] = "1"
             if package_storage:
                 env["AETHER_TEST_PACKAGE_STORAGE"] = "1"
-                env["AETHER_TEST_DATA_VOLUME"] = str((logs / "installd-data").resolve())
+                env["AETHER_TEST_DATA_VOLUME"] = str(volume or (logs / "installd-data").resolve())
                 boot = logs / "boot-id"
                 boot.write_text(f"{uuid.uuid4()}\n")
                 env["AETHER_TEST_BOOT_ID"] = str(boot.resolve())
@@ -1752,13 +1874,17 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     provider_ran = system_providers and package_storage and not installd_death
                     check_installd_boot(logs, transcript, installd_death, system_providers, provider_ran,
                                         deferred=("com.android.adservices.api", "com.android.packageinstaller")
-                                        if package_storage else ())
+                                        if package_storage else (), volume=volume)
                     print(f"PackageManager scanned {package_count} packages and resolved its required roles")
                     if provider_ran:
-                        for marker in ("SettingsProvider: Generated and saved new ANDROID_ID",
-                                       "InstallSystemProviders took to complete"):
-                            if marker not in transcript:
-                                raise RuntimeError(f"SettingsProvider did not reach {marker}")
+                        created = "SettingsProvider: Generated and saved new ANDROID_ID"
+                        if "InstallSystemProviders took to complete" not in transcript:
+                            raise RuntimeError("SettingsProvider did not finish")
+                        if volume and reopen_users:
+                            if created in transcript or secure.read_bytes() != previous:
+                                raise RuntimeError("SettingsProvider replaced the saved secure settings")
+                        elif created not in transcript:
+                            raise RuntimeError("SettingsProvider did not initialize ANDROID_ID")
                         print("The original SettingsProvider initialized user 0 during InstallSystemProviders")
                         if device_config_service:
                             lifecycle = "com.android.server.deviceconfig.DeviceConfigInit$Lifecycle"
@@ -1879,6 +2005,33 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print(f"binder probe against stock Service Manager with isolated provider=False: exit={status}")
                 check_status(probe, 1, "managed Binder Probe without activity")
                 assert "java.lang.AssertionError: Binder probe status 2" in (logs / "managed.stderr").read_text()
+        if artd_verify:
+            before = len(list(logs.glob("artd-*.stdout")))
+            print(f"artd launches before maintenance={before}", flush=True)
+            if before != int(not reopen_users):
+                raise RuntimeError("unexpected boot activation count for unchanged Android profile")
+            clients = []
+            for index, channel in enumerate(maintenance[:2]):
+                fd = channel.fileno()
+                clients.append(stack.enter_context(process(
+                    [driver, "artd-observer", str(fd)], [fd], logs, f"maintenance-{index}")))
+                channel.close()
+            for index, child in enumerate(clients):
+                check_status(child, 0, "artd maintenance")
+                print((logs / f"maintenance-{index}.stdout").read_text().strip())
+            if len(list(logs.glob("artd-*.stdout"))) != 1:
+                raise RuntimeError("concurrent requests launched more than one artd")
+            # LazyServiceRegistrar polls its actual client holds every five seconds.
+            if exits.get(timeout=15) != (1, 0):
+                raise RuntimeError("artd did not exit normally after losing clients")
+            channel = maintenance[2]
+            fd = channel.fileno()
+            child = stack.enter_context(process(
+                [driver, "artd-observer", str(fd)], [fd], logs, "maintenance-restart"))
+            channel.close()
+            check_status(child, 0, "reactivated artd")
+            if len(list(logs.glob("artd-*.stdout"))) != 2:
+                raise RuntimeError("missing artd reactivation")
         if installd:
             if lmkd:
                 lmkd.terminate()
@@ -1903,6 +2056,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             check_status(apex_provider, -15, "APEX provider at session shutdown")
         manager.kill()
         check_status(manager, -9, "original Service Manager")
+        if artd:
+            artd_worker.result(timeout=6)
         check_status(client, 0, "property reader")
         check_status(broker, 0, "context authority")
         assert "readiness withdrawn=false" in (logs / "reader.stdout").read_text()
@@ -1963,6 +2118,9 @@ def main():
     parser.add_argument("--vibrator-manager-service", action="store_true")
     parser.add_argument("--alarm-service", action="store_true")
     parser.add_argument("--system-clock-service", action="store_true")
+    parser.add_argument("--artd-verify", action="store_true")
+    parser.add_argument("--artd", action="store_true")
+    parser.add_argument("--persistent-data", action="store_true")
     parser.add_argument("--window-manager-profile", type=Path, metavar="VERIFIED_PROFILE")
     parser.add_argument("--window-manager-boundary", metavar="BOOT_LOG_MARKER")
     parser.add_argument("--process-cpuset", action="store_true")
@@ -2015,6 +2173,12 @@ def main():
         parser.error("--system-providers requires --package-storage")
     if args.system_clock_service and not args.alarm_service:
         parser.error("--system-clock-service requires --alarm-service")
+    if args.persistent_data and not (args.package_storage and args.user_store and args.aosp_profile):
+        parser.error("--persistent-data requires --package-storage, --user-store and --aosp-profile")
+    if args.artd_verify and not (args.artd and args.persistent_data):
+        parser.error("--artd-verify requires --artd and --persistent-data")
+    if args.artd and not (args.window_manager_profile and args.property_service and args.apex_archive):
+        parser.error("--artd requires the WindowManager session, property service and ART archive")
     if args.window_manager_profile and not (args.system_server_bootstrap and args.system_clock_service):
         parser.error("--window-manager-profile requires --system-server-bootstrap and --system-clock-service")
     if bool(args.window_manager_profile) != bool(args.window_manager_boundary):
@@ -2189,7 +2353,7 @@ def main():
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
                            window_manager_profile=args.window_manager_profile,
-                           window_manager_boundary=args.window_manager_boundary)
+                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

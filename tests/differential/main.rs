@@ -1026,6 +1026,9 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("lmkd") {
         return m03::lmkd(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref() == Some("artd-observer") {
+        return m03::artd_observer(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     if std::env::args().nth(1).as_deref() == Some("installd-observer") {
         return m03::installd_observer(&std::env::args().skip(2).collect::<Vec<_>>());
     }

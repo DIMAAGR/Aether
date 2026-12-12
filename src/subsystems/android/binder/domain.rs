@@ -289,6 +289,13 @@ impl Domain {
         }
     }
 
+    pub(crate) fn node_counts(&self, handle: u32) -> std::io::Result<(u32, u32)> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        };
+        remote.node_counts(handle)
+    }
+
     pub(crate) fn change_reference(&self, handle: u32, operation: u8) -> std::io::Result<()> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
@@ -341,6 +348,11 @@ impl Domain {
 }
 
 impl Authority {
+    pub(super) fn owns_context(&self, endpoint: &Arc<Endpoint>) -> bool {
+        let context = self.context.lock().unwrap_or_else(|e| e.into_inner());
+        context.node.strong_count() != 0 && context.endpoint.ptr_eq(&Arc::downgrade(endpoint))
+    }
+
     pub(super) fn manager_is_listening(&self) -> bool {
         let context = self.context.lock().unwrap_or_else(|e| e.into_inner());
         context.node.strong_count() != 0
@@ -553,6 +565,26 @@ impl Authority {
             return Err(ErrorKind::PermissionDenied.into());
         }
         Ok(member)
+    }
+
+    pub(super) fn authorize_artd_start(&self) -> std::io::Result<bool> {
+        use std::io::ErrorKind;
+        if !self.manager_is_listening() {
+            return Ok(false);
+        }
+        let session = self
+            .readiness
+            .as_ref()
+            .ok_or(ErrorKind::PermissionDenied)?
+            .lock()
+            .map_err(|_| ErrorKind::Other)?;
+        let target = session
+            .artd_control_context()
+            .ok_or(ErrorKind::PermissionDenied)?;
+        self.policy
+            .lock()
+            .map_err(|_| ErrorKind::Other)?
+            .set_property(FixturePrincipal::ServiceManager, target)
     }
 
     pub(super) fn set_session_property(

@@ -159,9 +159,18 @@ impl Failure {
 /// ends. `storage` becomes the session's `/data`; `seapp_contexts` is the file
 /// of the same image as the session policy.
 #[doc(hidden)]
-pub fn serve(channel: UnixStream, storage: File, seapp_contexts: &str) -> io::Result<()> {
+pub fn serve(
+    channel: UnixStream,
+    storage: File,
+    seapp_contexts: &str,
+    reopen: bool,
+) -> io::Result<()> {
     let contexts = SeappContexts::parse(seapp_contexts)?;
-    let data = layout::prepare(storage)?;
+    let data = if reopen {
+        layout::reopen(storage)?
+    } else {
+        layout::prepare(storage)?
+    };
     let domain = Domain::remote(channel, FixturePrincipal::Installd)?;
     let service = HostService::register(domain, "installd", Stability::System)?;
     println!("installd: registered");

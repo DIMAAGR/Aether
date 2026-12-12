@@ -118,6 +118,7 @@ const BCP: &str = concat!(
     "/apex/com.android.art/javalib/apache-xml.jar:",
     "/apex/com.android.i18n/javalib/core-icu4j.jar",
 );
+const ARTD_DIGEST: &str = "0e9f6a527df464cf19fe713634f65e24084b9d746168adc22daf282e549e0c95";
 const ART_ENV: &[&str] = &[
     "ANDROID_ROOT=/data/local/tmp/aether-diff/art-root",
     "ANDROID_ART_ROOT=/apex/com.android.art",
@@ -133,6 +134,7 @@ fn binder_fixture_principal(
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
         "servicemanager" => Ok(aether::linux::BinderFixturePrincipal::ServiceManager),
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
+        "artd" => Ok(aether::linux::BinderFixturePrincipal::Artd),
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
         "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
@@ -145,13 +147,22 @@ fn binder_fixture_principal(
 /// private directory that becomes `/data`.
 pub(super) fn installd(args: &[String]) -> ExitCode {
     let run = || -> Result<(), Box<dyn std::error::Error>> {
-        let [channel, storage, seapp_contexts] = args else {
+        use std::os::unix::fs::OpenOptionsExt;
+        let [channel, storage, seapp_contexts, mode @ ..] = args else {
             return Err("uso: installd CANAL DIRETORIO SEAPP_CONTEXTS".into());
         };
         Ok(aether::android::installd::serve(
             inherited_policy_stream(channel)?,
-            fs::File::open(storage)?,
+            fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                .open(storage)?,
             &fs::read_to_string(seapp_contexts)?,
+            match mode {
+                [] => false,
+                [flag] if flag == "--reopen" => true,
+                _ => return Err("modo de volume inválido".into()),
+            },
         )?)
     };
     match run() {
@@ -197,6 +208,20 @@ pub(super) fn lmkd(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+pub(super) fn artd_observer(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [fd] = args else {
+            return Err("artd-observer CANAL".into());
+        };
+        Ok(aether::android::observe_artd(inherited_policy_stream(fd)?)?)
+    };
+    if let Err(error) = run() {
+        eprintln!("artd observer: {error}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
 }
 
 /// Report whether a participant reaches installd through the Service Manager.
@@ -315,6 +340,15 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             }
             _ => (None, rest),
         };
+        let (artd, rest) = match rest {
+            [flag, fd, rest @ ..] if flag == "--artd-control" => {
+                if !descriptors.insert(fd.parse::<i32>()?) {
+                    return Err("controle do artd repetido".into());
+                }
+                (Some(inherited_policy_stream(fd)?), rest)
+            }
+            _ => (None, rest),
+        };
         let (properties, rest) = match rest {
             [flag, directory, property_peers, store, rest @ ..] if flag == "--properties" => {
                 let mut peers = Vec::new();
@@ -391,10 +425,10 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                             policy,
                             admitted,
                             (endpoint, context, serial),
-                            root,
-                            userdata,
+                            (root, userdata),
                             peers,
                             display,
+                            artd,
                         )?;
                     } else if display.is_some() {
                         return Err("perfil de prontidão sem composição de display".into());
@@ -534,6 +568,75 @@ fn publish_role_apexes(system_fs: Option<[u8; 120]>) -> Result<String, Box<dyn s
         inventory.push_str(&format!("{module}\t352090000\t{guest}\n"));
     }
     Ok(inventory)
+}
+
+const SYSTEM_SERVER_CLASSPATH: &str = include_str!("activity-system-server-classpath.lock");
+fn server_bcp() -> String {
+    let class_path = SYSTEM_SERVER_CLASSPATH
+        .lines()
+        .map(|entry| entry.split_once(' ').expect("digest and path").1)
+        .collect::<Vec<_>>()
+        .join(":");
+    format!("{class_path}:{FRAMEWORK_ENTRY}")
+}
+fn publish_framework_dex(
+    staged: &std::path::Path,
+    artifacts: &std::path::Path,
+    system_fs: [u8; 120],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let jar = staged.join("framework.jar");
+    if sha256(&fs::read(&jar)?)
+        != "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
+    {
+        return Err("framework.jar fora da referência fixada".into());
+    }
+
+    aether::linux::publish_readonly_file(FRAMEWORK_JAR.as_bytes(), fs::File::open(jar)?)?;
+    aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
+    let probe = artifacts.join("framework-probe/classes.dex");
+    if sha256(&fs::read(&probe)?)
+        != "bfc41261802a9f65026999d228d44f47117eee6ac6f00aee4e9a17b1945a0c98"
+    {
+        return Err("Framework Probe fora da prova fixada".into());
+    }
+    aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), fs::File::open(probe)?)?;
+    Ok(())
+}
+fn publish_conscrypt_jar(
+    staged: &std::path::Path,
+    system_fs: [u8; 120],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let conscrypt = staged.join("conscrypt.jar");
+    if sha256(&fs::read(&conscrypt)?)
+        != "c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c"
+    {
+        return Err("Conscrypt fora da referência fixada".into());
+    }
+    let guest = CONSCRYPT_JAR.as_bytes();
+    aether::linux::publish_readonly_file(guest, fs::File::open(conscrypt)?)?;
+    aether::linux::publish_filesystem(guest, system_fs)?;
+    Ok(())
+}
+fn publish_mainline(
+    staged: &std::path::Path,
+    manifest: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for entry in manifest.lines() {
+        let (digest, guest) = entry.split_once(' ').ok_or("entrada Mainline inválida")?;
+        if digest == "-" {
+            continue; // Validated by the base ART, Conscrypt, or framework profile.
+        }
+        if projected_role_path(guest) {
+            continue; // The verified projection already published its own JAR.
+        }
+        let name = guest.rsplit('/').next().ok_or("nome de JAR ausente")?;
+        let host = staged.join(name);
+        if sha256(&fs::read(&host)?) != digest {
+            return Err(format!("JAR Mainline fora da referência fixada: {name}").into());
+        }
+        aether::linux::publish_readonly_file(guest.as_bytes(), fs::File::open(host)?)?;
+    }
+    Ok(())
 }
 
 fn publish_binder_session_snapshot(
@@ -998,15 +1101,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         server_classpath.push(':');
         server_classpath.push_str(SERVER_PERMISSION_JAR);
     }
-    const SYSTEM_SERVER_CLASSPATH: &str = include_str!("activity-system-server-classpath.lock");
     let boot_class_path = if class == "FrameworkProbe" {
         framework_bcp = if system_server_launcher {
-            let class_path = SYSTEM_SERVER_CLASSPATH
-                .lines()
-                .map(|entry| entry.split_once(' ').expect("digest and path").1)
-                .collect::<Vec<_>>()
-                .join(":");
-            format!("-Xbootclasspath:{class_path}:{FRAMEWORK_ENTRY}")
+            format!("-Xbootclasspath:{}", server_bcp())
         } else if activity_thread_probe || server_bootstrap_probe {
             let class_path = ACTIVITY_MAINLINE
                 .lines()
@@ -1175,6 +1272,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         ART_ENV
     };
+    let artd_env;
+    let artd_bcp;
+    let dex2oat_bcp;
     let property_argv;
     let (entry, path, argv, env) = match profile {
         "namespace" if args.is_empty() => {
@@ -1449,29 +1549,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 )?;
             }
             if class == "FrameworkProbe" {
-                let jar = std::path::Path::new(&args[1]).join("framework.jar");
-                if sha256(&fs::read(&jar)?)
-                    != "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
-                {
-                    return Err("framework.jar fora da referência fixada".into());
-                }
                 let system_fs =
                     bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
-                aether::linux::publish_readonly_file(
-                    FRAMEWORK_JAR.as_bytes(),
-                    fs::File::open(jar)?,
-                )?;
-                aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
-                let probe = artifacts.join("framework-probe/classes.dex");
-                if sha256(&fs::read(&probe)?)
-                    != "bfc41261802a9f65026999d228d44f47117eee6ac6f00aee4e9a17b1945a0c98"
-                {
-                    return Err("Framework Probe fora da prova fixada".into());
-                }
-                aether::linux::publish_readonly_file(
-                    FRAMEWORK_ENTRY.as_bytes(),
-                    fs::File::open(probe)?,
-                )?;
+                publish_framework_dex(std::path::Path::new(&args[1]), &artifacts, system_fs)?;
                 if framework_launcher {
                     let (guest, name, digest) = if system_server_launcher {
                         if std::env::var_os("AETHER_TEST_PROCESS_CPUSET").is_some() {
@@ -1512,27 +1592,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     } else {
                         ACTIVITY_MAINLINE
                     };
-                    for entry in manifest.lines() {
-                        let (digest, guest) =
-                            entry.split_once(' ').ok_or("entrada Mainline inválida")?;
-                        if digest == "-" {
-                            continue; // Validated by the base ART, Conscrypt, or framework profile.
-                        }
-                        if projected_role_path(guest) {
-                            continue; // The verified projection already published its own JAR.
-                        }
-                        let name = guest.rsplit('/').next().ok_or("nome de JAR ausente")?;
-                        let host = staged.join(name);
-                        if sha256(&fs::read(&host)?) != digest {
-                            return Err(
-                                format!("JAR Mainline fora da referência fixada: {name}").into()
-                            );
-                        }
-                        aether::linux::publish_readonly_file(
-                            guest.as_bytes(),
-                            fs::File::open(host)?,
-                        )?;
-                    }
+                    publish_mainline(staged, manifest)?;
                 }
                 if server_classes_probe || server_bootstrap_probe {
                     let staged = std::path::Path::new(&args[1]);
@@ -1819,15 +1879,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         "/apex/com.android.art/lib64/libart.so",
                     )?;
                     aether::linux::publish_filesystem(b"/apex/com.android.art", art_fs)?;
-                    let conscrypt = staged.join("conscrypt.jar");
-                    if sha256(&fs::read(&conscrypt)?)
-                        != "c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c"
-                    {
-                        return Err("Conscrypt fora da referência fixada".into());
-                    }
-                    let guest = CONSCRYPT_JAR.as_bytes();
-                    aether::linux::publish_readonly_file(guest, fs::File::open(conscrypt)?)?;
-                    aether::linux::publish_filesystem(guest, system_fs)?;
+                    publish_conscrypt_jar(staged, system_fs)?;
                     let (crypto, digest) = if crypto_probe
                         || hosted_resources_probe
                         || activity_thread_probe
@@ -2176,7 +2228,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
-        "binder-service-manager" if args.len() <= 4 => {
+        "binder-service-manager" if args.len() <= 5 => {
             let session_snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES");
             let system_snapshot = if let Some(path) = session_snapshot {
                 let path = std::path::PathBuf::from(path);
@@ -2229,7 +2281,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     )?;
                     publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
                 }
-                [flag, fd, notify, property] if flag == "remote" => {
+                [flag, fd, notify, property, control @ ..] if flag == "remote" => {
+                    if let [fd] = control {
+                        aether::linux::attach_session_property_client_fixture(
+                            inherited_policy_stream(fd)?,
+                        )?;
+                    }
                     aether::linux::admit_binder_service_manager_fixture(
                         inherited_policy_stream(fd)?,
                         Some(inherited_binder_fd(notify)?),
@@ -2541,6 +2598,111 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 ART_ENV,
             )
         }
+        "artd" if args.len() == 3 => {
+            let snapshot = std::path::PathBuf::from(
+                std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
+                    .ok_or("snapshot do artd ausente")?,
+            );
+            publish_binder_session_snapshot(&snapshot)?;
+            let objects = std::path::Path::new(&args[1]);
+            let object = |digest: &str| objects.join(&digest[..2]).join(digest);
+            let staged = std::path::Path::new(&args[2]);
+            if std::env::var_os("AETHER_TEST_ARTD_VERIFY").is_some() {
+                use std::io::{Read, Seek};
+                for (suffix, digest) in [
+                    (
+                        "dex",
+                        "aff3c76db8bf5511ab17237d48e6228576bc0b37f06e081f8bbcab3771d5abd2",
+                    ),
+                    (
+                        "vdex",
+                        "132153382aa716c1c31657e2cf345b85abd85108145dccc97344142776365313",
+                    ),
+                ] {
+                    let mut file = fs::File::open(object(digest))?;
+                    let mut bytes = Vec::new();
+                    file.read_to_end(&mut bytes)?;
+                    if sha256(&bytes) != digest {
+                        return Err("artefato verify divergente".into());
+                    }
+                    file.rewind()?;
+                    let path = format!(
+                        "/data/dalvik-cache/arm64/system@app@ExtShared@ExtShared.apk@classes.{suffix}"
+                    );
+                    aether::linux::publish_readonly_file(path.as_bytes(), file)?;
+                }
+            }
+            let system_fs = bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
+            aether::linux::publish_readonly_file_with_owner(
+                b"/system",
+                fs::File::open(snapshot.join("system"))?,
+                0,
+                0,
+            )?;
+            aether::linux::publish_filesystem(b"/system", system_fs)?;
+            publish_framework_dex(staged, &artifacts, system_fs)?;
+            publish_conscrypt_jar(staged, system_fs)?;
+            publish_mainline(staged, SYSTEM_SERVER_CLASSPATH)?;
+            let bcp = server_bcp();
+            // Android 15 ends the non-mainline prefix after ICU. Keep only
+            // entries actually present in the hosted SystemServer.
+            let (core, _) = bcp
+                .split_once(":/apex/com.android.adservices/javalib/framework-adservices.jar:")
+                .ok_or("limite Mainline ausente")?;
+            dex2oat_bcp = format!("DEX2OATBOOTCLASSPATH={core}");
+            artd_bcp = format!("BOOTCLASSPATH={bcp}");
+            artd_env = ART_ENV
+                .iter()
+                .copied()
+                .map(|v| {
+                    if v.starts_with("ANDROID_ROOT=") {
+                        "ANDROID_ROOT=/system"
+                    } else {
+                        v
+                    }
+                })
+                .chain([artd_bcp.as_str(), dex2oat_bcp.as_str()])
+                .collect::<Vec<_>>();
+            let volume =
+                bionic_resources::filesystem(&snapshot, "/apex/com.android.art/lib64/libart.so")?;
+            for (name, digest) in [
+                (
+                    "libartservice.so",
+                    "a223b9977d3db4a8a046f5d1032a3fa9faea252e10e52d210c65bb6cd2be8a35",
+                ),
+                (
+                    "libarttools.so",
+                    "be63fb838b37cd14395ff6808410486f4861d23e6a233ece06ce1d934fb718ca",
+                ),
+            ] {
+                use std::io::{Read, Seek};
+                let mut file = fs::File::open(object(digest))?;
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
+                if sha256(&bytes) != digest {
+                    return Err("biblioteca artd divergente".into());
+                }
+                file.rewind()?;
+                let path = format!("/apex/com.android.art/lib64/{name}");
+                aether::linux::publish_readonly_file(path.as_bytes(), file)?;
+                aether::linux::publish_filesystem(path.as_bytes(), volume)?;
+                aether::linux::publish_file_relro(
+                    path.as_bytes(),
+                    process::art_file_relro(digest).ok_or("RELRO do artd ausente")?,
+                )?;
+            }
+            aether::linux::admit_binder_remote_fixture(
+                inherited_policy_stream(&args[0])?,
+                aether::linux::BinderFixturePrincipal::Artd,
+            )?;
+            const ENTRY: &str = "/apex/com.android.art/bin/artd";
+            (
+                ENTRY,
+                object(ARTD_DIGEST),
+                &[ENTRY][..],
+                artd_env.as_slice(),
+            )
+        }
         "apex-service" | "apex-query" if args.len() == 3 => {
             use std::io::{Read, Seek};
 
@@ -2725,6 +2887,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         _ => return Err("perfil de prova desconhecido".into()),
     };
     let bytes = fs::read(&path)?;
+    if profile == "artd" && sha256(&bytes) != ARTD_DIGEST {
+        return Err("artd fora do APEX 0004".into());
+    }
     println!("sha256: {}", sha256(&bytes));
     bionic_resources::publish_executable(&path, entry)?;
     let resolve = |name: &str| {
@@ -2741,6 +2906,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     | "binder-process-state"
                     | "binder-service-manager"
                     | "binder-provider"
+                    | "artd"
                     | "apex-service"
                     | "apex-query"
                     | "power-query"

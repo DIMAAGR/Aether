@@ -67,6 +67,18 @@ impl Object {
         })
     }
 
+    // binder_ioctl_get_node_info_for_ref counts one strong hold per importing
+    // process, local buffer pins and pending BR_* acknowledgements. Imported
+    // weak holds do not contribute to local_weak_refs.
+    pub(super) fn node_counts(&self) -> io::Result<(u32, u32)> {
+        let refs = self.refs.lock().map_err(|_| io::ErrorKind::Other)?;
+        let strong = u32::try_from(refs.strong)
+            .ok()
+            .and_then(|n| n.checked_add(u32::from(refs.awaiting_done & STRONG != 0)))
+            .ok_or(io::ErrorKind::InvalidData)?;
+        Ok((strong, u32::from(refs.awaiting_done & WEAK != 0)))
+    }
+
     pub(super) fn take_transitions(&self) -> (u8, u8) {
         let mut refs = self.refs.lock().unwrap_or_else(|e| e.into_inner());
         let needed = refs.needed();

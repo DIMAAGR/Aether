@@ -26,6 +26,7 @@ pub(super) fn detach(tid: i64) {
     }
 }
 
+const BINDER_GET_NODE_INFO_FOR_REF: u32 = 0xc018_620c;
 const BINDER_WRITE_READ: u32 = 0xc030_6201;
 const BINDER_THREAD_EXIT: u32 = 0x4004_6208;
 const BINDER_ENABLE_ONEWAY_SPAM_DETECTION: u32 = 0x4004_6210;
@@ -80,6 +81,7 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                     | BINDER_WRITE_READ
                     | BINDER_THREAD_EXIT
                     | BINDER_ENABLE_ONEWAY_SPAM_DETECTION
+                    | BINDER_GET_NODE_INFO_FOR_REF
                     | BINDER_SET_CONTEXT_MGR_EXT
             )
         {
@@ -93,7 +95,10 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
     };
     let domain = if matches!(
         request,
-        BINDER_SET_CONTEXT_MGR_EXT | BINDER_WRITE_READ | BINDER_THREAD_EXIT
+        BINDER_GET_NODE_INFO_FOR_REF
+            | BINDER_SET_CONTEXT_MGR_EXT
+            | BINDER_WRITE_READ
+            | BINDER_THREAD_EXIT
     ) {
         files.binder_domain()
     } else {
@@ -134,6 +139,38 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                 binder.set_oneway_spam_detection(value != 0);
             }
             Ok(0)
+        }
+        BINDER_GET_NODE_INFO_FOR_REF => {
+            let mut info = [0; 24];
+            if !space.accessible(address, info.len(), false)? || !copy::read(address, &mut info) {
+                return Ok(-EFAULT);
+            }
+            drop(space);
+            if info[4..].iter().any(|&b| b != 0) {
+                return Ok(-EINVAL);
+            }
+            let Some(domain) = domain else {
+                return Ok(-EPERM);
+            };
+            let handle = u32::from_le_bytes(info[..4].try_into().unwrap());
+            let (strong, weak) = match domain.node_counts(handle) {
+                Ok(counts) => counts,
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(-EPERM),
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => return Ok(-EINVAL),
+                Err(_) => return Ok(-EIO),
+            };
+            info[4..8].copy_from_slice(&strong.to_le_bytes());
+            info[8..12].copy_from_slice(&weak.to_le_bytes());
+            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+            if !space.accessible(address, info.len(), true)? {
+                return Ok(-EFAULT);
+            }
+            // SAFETY: SPACE pins the revalidated writable UAPI structure.
+            Ok(if unsafe { copy::write(address, &info) } {
+                0
+            } else {
+                -EFAULT
+            })
         }
         BINDER_SET_CONTEXT_MGR_EXT => {
             let mut object = [0; 24];
