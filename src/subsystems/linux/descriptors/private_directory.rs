@@ -718,6 +718,92 @@ mod module_state_tests {
     }
 
     #[test]
+    fn system_sync_pins_both_directories_without_granting_volume_operations() {
+        use super::super::{Content, O_CLOEXEC, O_PATH, volume::Backing};
+        use crate::subsystems::android::inode::Identity;
+        let root = scratch();
+        let dir = |name: &str| File::open(root.join(name)).unwrap();
+        for name in ["projection", "system"] {
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(root.join(name))
+                .unwrap();
+        }
+        let identity = Identity {
+            uid: SYSTEM_UID,
+            gid: SYSTEM_UID,
+            mode: 0o775,
+            label: SYSTEM_DATA.label.into(),
+        };
+        identity.record(&dir(".")).unwrap();
+        identity.record(&dir("system")).unwrap();
+        let session = |rights, grant| {
+            let mut table = Descriptors::new();
+            table
+                .publish(SYSTEM, dir("projection"), Some(SYSTEM_DATA.owner))
+                .unwrap();
+            if grant {
+                table
+                    .place_directory(
+                        SYSTEM,
+                        dir("projection"),
+                        vec![],
+                        Some(BTreeSet::new()),
+                        SERVER_UMASK,
+                        &SYSTEM_DATA,
+                    )
+                    .unwrap();
+            }
+            table.attach_test_volume(dir("."), rights);
+            table
+        };
+        let mut plain = session(u32::MAX, false);
+        let fd = plain.open(SYSTEM, 0).unwrap() as i32;
+        assert!(plain.sync_private_file(fd).is_err());
+        let mut refused = session(SEARCH, true);
+        assert_eq!(refused.open(SYSTEM, 0), Ok(-13));
+        let mut table = session(u32::MAX, true);
+        let fd = table.open(SYSTEM, O_CLOEXEC).unwrap() as i32;
+        assert!(fd >= 3 && table.opened[&fd].cloexec);
+        let Content::File(resource) = &table.opened[&fd].content else {
+            panic!()
+        };
+        let Some(Backing::SystemDirectory(pinned)) = &resource.volume else {
+            panic!()
+        };
+        assert_eq!(
+            pinned.metadata().unwrap().ino(),
+            dir("system").metadata().unwrap().ino()
+        );
+        assert_eq!(
+            resource.file.metadata().unwrap().ino(),
+            dir("projection").metadata().unwrap().ino()
+        );
+        let weak = Arc::downgrade(pinned);
+        assert!(!resource.in_volume());
+        assert!(table.transferable_file(fd).is_none());
+        assert_eq!(table.volume_write(fd, b"x", None), None);
+        assert_eq!(table.volume_set_open_mode(fd, 0o777), None);
+        fs::rename(root.join("system"), root.join("moved")).unwrap();
+        assert_eq!(table.sync_private_file(fd), Ok(0));
+        assert_eq!(table.open(SYSTEM, 0), Ok(-2));
+        assert_eq!(table.close(fd), 0);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(table.sync_private_file(fd), Ok(-9));
+        assert_eq!(table.open(SYSTEM, O_PATH), Ok(fd.into()));
+        assert_eq!(table.sync_private_file(fd), Ok(-9));
+        fs::rename(root.join("moved"), root.join("system")).unwrap();
+        Identity {
+            uid: 2000,
+            ..identity
+        }
+        .record(&dir("system"))
+        .unwrap();
+        assert_eq!(table.open(SYSTEM, 0), Ok(-13));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn module_state_is_refused_outside_its_paths_and_without_a_session() {
         let root = scratch();
         let mut table = Descriptors::new();

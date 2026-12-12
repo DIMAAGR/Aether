@@ -442,11 +442,13 @@ python3 tests/differential/binder-domain.py \
   --device-config-service --hint-manager-service --vibrator-manager-service \
   --alarm-service --system-clock-service --user-store target/differential/window-manager-user \
   --window-manager-profile target/m05-window-manager/profile \
-  --window-manager-boundary 'linux: syscall pendente nr=83' \
+  --window-manager-boundary 'D SystemServerTiming: UpdatePackagesIfNeeded' \
   --logs target/differential/window-manager-run
 ```
 
 O harness exige a conclusão de `StartWindowManagerService`, a entrada em `SetWindowManagerService`, a aplicação efetiva da hierarquia no compositor, a fronteira pedida e os controles de revogação. Para exigir a entrada real na etapa seguinte, use o marcador exato `D SystemServerTiming: StartInputManager`. O código de saída do SystemServer permanece nos logs da sessão, separado do resultado do harness.
+
+Para reutilizar a APEX ART 0004, use `AETHER_ART_0004_APEX=target/store/sha256/d0/d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d` quando o objeto já estiver no CAS. O driver valida o conteúdo. Use uma nova sessão e execute `python3 tests/differential/watchlist-sync.py target/differential/window-manager-run` depois do encerramento. A prova abre o banco hospedado somente para leitura e compara integridade, versão e definição de tabela com o SQLite do AVD. No Android, `strace` exige a sincronização do journal, a abertura, sincronização e fechamento do diretório pai e a sincronização do banco. O controle da etapa de boot encerra o worker deliberadamente. Para investigar a espera de dexopt use a etapa posterior `D SystemServerTiming: StartLockSettingsService`, que ainda expira.
 
 ### Descoberta do serviço APEX
 

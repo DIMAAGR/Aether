@@ -40,8 +40,8 @@ pub(super) struct FileResource {
     pub(super) private_mode: Option<u32>,
     transferable: bool,
     sealed: Option<super::verity::SealedObject>,
-    // Present in a file of the session's data volume.
-    volume: Option<volume::Listing>,
+    // Only direct volume files expose volume operations to the guest.
+    volume: Option<volume::Backing>,
     pub(super) observed_inode: Option<(u64, u64)>,
 }
 
@@ -723,7 +723,14 @@ impl Descriptors {
         let content = if let Some(content) = virtual_file {
             content
         } else if let Some(file) = self.exports.get(canonical) {
-            Content::File(file.clone())
+            let mut resource = file.clone();
+            if flags & O_PATH == 0
+                && canonical == private_directory::SYSTEM
+                && let Err(errno) = self.bind_system_sync(&mut resource)
+            {
+                return Ok(errno);
+            }
+            Content::File(resource)
         } else {
             return Ok(-NO_ENTRY);
         };

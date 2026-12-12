@@ -31,7 +31,7 @@ impl Descriptors {
         if !directory.file.metadata().map_err(|_| -5)?.is_dir() {
             return Err(-20);
         }
-        let listed = match &directory.volume {
+        let listed = match directory.volume_listing() {
             Some(listing) => Some(super::volume::listed(&directory.file, listing)?),
             None => None,
         };

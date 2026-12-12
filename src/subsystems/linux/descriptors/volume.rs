@@ -87,6 +87,15 @@ type Policy = Box<dyn Fn(&str, u16) -> io::Result<u32> + Send>;
 /// once so that removing them does not move the ones still to be listed.
 pub(super) type Listing = Arc<Mutex<Option<Vec<(Vec<u8>, bool)>>>>;
 
+#[derive(Clone)]
+pub(super) enum Backing {
+    Direct(Listing),
+    // The exported directory owns selected names. SQLite journals live in
+    // the volume. Pin the other directory for sync only, never for getdents,
+    // fchmod, transfer, or relative path resolution.
+    SystemDirectory(Arc<File>),
+}
+
 pub(super) struct Volume {
     root: File,
     filesystem: [u8; 120],
@@ -515,7 +524,14 @@ fn open_host(parent: &Directory, name: &[u8], flags: u32) -> Outcome<File> {
 
 impl FileResource {
     pub(in crate::subsystems::linux) fn in_volume(&self) -> bool {
-        self.volume.is_some()
+        self.volume_listing().is_some()
+    }
+
+    pub(super) fn volume_listing(&self) -> Option<&Listing> {
+        match &self.volume {
+            Some(Backing::Direct(listing)) => Some(listing),
+            _ => None,
+        }
     }
 
     /// What fstat reports, as any process of the session left it.
@@ -546,6 +562,12 @@ impl Descriptors {
         self.attach_volume(root, filesystem, policy)
     }
 
+    #[cfg(test)]
+    pub(super) fn attach_test_volume(&mut self, root: File, rights: u32) {
+        self.attach_volume(root, [0; 120], Box::new(move |_, _| Ok(rights)))
+            .unwrap();
+    }
+
     fn attach_volume(
         &mut self,
         root: File,
@@ -563,6 +585,26 @@ impl Descriptors {
             policy,
             vectors: RefCell::default(),
         });
+        Ok(())
+    }
+
+    // Called only on a non-O_PATH open of the canonical /data/system export.
+    // Resolve under the admitted volume root at open time so that renaming
+    // a directory or reusing a guest fd cannot redirect a later flush.
+    pub(super) fn bind_system_sync(&self, resource: &mut FileResource) -> Outcome<()> {
+        use super::private_directory::SYSTEM;
+        let Some(volume) = &self.volume else {
+            return Ok(());
+        };
+        if !self.private_directories.contains_key(SYSTEM) {
+            return Ok(());
+        }
+        let directory = volume.open(SYSTEM, O_DIRECTORY | O_NOFOLLOW, 0)?;
+        let identity = Identity::of(&directory).map_err(host)?;
+        if (identity.uid, identity.gid) != (UID, UID) || resource.owner != Some((UID, UID)) {
+            return Err(EACCES);
+        }
+        resource.volume = Some(Backing::SystemDirectory(Arc::new(directory)));
         Ok(())
     }
 
@@ -631,7 +673,7 @@ impl Descriptors {
                 system_mode: None,
                 sealed: None,
                 transferable: false,
-                volume: Some(Listing::default()),
+                volume: Some(Backing::Direct(Listing::default())),
             })
         };
         let resource = match open() {
@@ -791,6 +833,17 @@ impl Descriptors {
     }
 
     pub(super) fn volume_sync(&self, fd: i32) -> Option<i64> {
+        let descriptor = self.opened.get(&fd)?;
+        if let Content::File(resource) = &descriptor.content
+            && let Some(Backing::SystemDirectory(directory)) = &resource.volume
+        {
+            return Some(settle(
+                private_files::flush(directory)
+                    .and_then(|()| private_files::flush(&resource.file))
+                    .map(|()| 0)
+                    .map_err(host),
+            ));
+        }
         Some(settle(self.volume_file(fd, false)?.and_then(|resource| {
             private_files::flush(&resource.file).map_err(host)?;
             Ok(0)
@@ -901,8 +954,7 @@ impl Descriptors {
             return None;
         };
         let listing = resource
-            .volume
-            .as_ref()
+            .volume_listing()
             .filter(|_| !resource.private_regular())?;
         *listing.lock().unwrap_or_else(|e| e.into_inner()) = None;
         descriptor.offset = 0;
