@@ -44,6 +44,57 @@ pub(super) fn with_path(
     Ok(-36)
 }
 
+// UnixFileSystem.setLastModifiedTime0 passes two explicit timestamps via utimes.
+pub(super) fn utimensat(args: [u64; 6]) -> Result<i64, Pending> {
+    if args[0] as i32 != -100 || args[1] == 0 || args[2] == 0 || args[3] as u32 != 0 {
+        return Err(Pending("utimensat fora do perfil de utimes"));
+    }
+    let mut bytes = [0; 32];
+    {
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        let address = args[2] as usize;
+        if !space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes) {
+            return Ok(-EFAULT);
+        }
+    }
+    let times = match explicit_times(bytes)? {
+        Ok(times) => times,
+        Err(errno) => return Ok(errno),
+    };
+    with_path(args[1] as usize, -100, |path| {
+        FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .volume_set_times(path, times)
+    })
+}
+
+fn explicit_times(bytes: [u8; 32]) -> Result<Result<std::fs::FileTimes, i64>, Pending> {
+    use std::time::{Duration, UNIX_EPOCH};
+    let mut times = [UNIX_EPOCH; 2];
+    for (out, pair) in times.iter_mut().zip(bytes.chunks_exact(16)) {
+        let seconds = i64::from_le_bytes(pair[..8].try_into().unwrap());
+        let nanos = i64::from_le_bytes(pair[8..].try_into().unwrap());
+        if matches!(nanos, 0x3fff_ffff | 0x3fff_fffe) {
+            return Err(Pending("utimensat com UTIME_NOW ou UTIME_OMIT"));
+        }
+        if !(0..1_000_000_000).contains(&nanos) {
+            return Ok(Err(-super::errno::EINVAL));
+        }
+        let base = if seconds < 0 {
+            UNIX_EPOCH.checked_sub(Duration::from_secs(seconds.unsigned_abs()))
+        } else {
+            UNIX_EPOCH.checked_add(Duration::from_secs(seconds as u64))
+        };
+        *out = base
+            .and_then(|t| t.checked_add(Duration::from_nanos(nanos as u64)))
+            .ok_or(Pending("instante fora do intervalo do host"))?;
+    }
+    Ok(Ok(std::fs::FileTimes::new()
+        .set_accessed(times[0])
+        .set_modified(times[1])))
+}
+
 pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -767,4 +818,30 @@ pub(super) fn enable_verity(args: [u64; 6]) -> Result<i64, Pending> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .enable_verity(args[0] as i32))
+}
+
+#[cfg(test)]
+mod timestamp_tests {
+    use super::*;
+
+    #[test]
+    fn utimensat_rejects_bad_memory_invalid_nanoseconds_and_unsupported_modes() {
+        let args = [(-100_i32) as u32 as u64, 1, 1, 0, 0, 0];
+        assert_eq!(utimensat(args), Ok(-EFAULT));
+        let mut bytes = [0; 32];
+        for offset in [8, 24] {
+            for nanos in [-1_i64, 1_000_000_000] {
+                bytes[offset..offset + 8].copy_from_slice(&nanos.to_le_bytes());
+                assert_eq!(
+                    explicit_times(bytes).unwrap().unwrap_err(),
+                    -super::super::errno::EINVAL
+                );
+            }
+            for special in [0x3fff_ffff_i64, 0x3fff_fffe] {
+                bytes[offset..offset + 8].copy_from_slice(&special.to_le_bytes());
+                assert!(explicit_times(bytes).is_err());
+            }
+            bytes.fill(0);
+        }
+    }
 }

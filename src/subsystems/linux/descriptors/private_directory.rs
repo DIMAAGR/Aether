@@ -718,6 +718,75 @@ mod module_state_tests {
     }
 
     #[test]
+    fn utimensat_requires_owned_single_link_maintenance_record_and_setattr() {
+        use crate::subsystems::android::inode::Identity;
+        use std::{
+            os::unix::fs::MetadataExt,
+            time::{Duration, UNIX_EPOCH},
+        };
+        let root = scratch();
+        let system = root.join("system");
+        fs::create_dir(&system).unwrap();
+        let mut identity = Identity {
+            uid: SYSTEM_UID,
+            gid: SYSTEM_UID,
+            mode: 0o700,
+            label: SYSTEM_DATA.label.into(),
+        };
+        for dir in [&root, &system] {
+            identity.record(&File::open(dir).unwrap()).unwrap();
+        }
+        let session = |rights| {
+            let mut table = Descriptors::new();
+            table.attach_test_volume(File::open(&root).unwrap(), rights);
+            table
+        };
+        let table = session(u32::MAX);
+        let path = b"/data/system/last-fstrim";
+        let times = fs::FileTimes::new()
+            .set_accessed(UNIX_EPOCH + Duration::new(1700000000, 123456000))
+            .set_modified(UNIX_EPOCH + Duration::new(1700000001, 789000000));
+        assert_eq!(table.volume_set_times(path, times), Ok(-2));
+        let name = system.join("last-fstrim");
+        let file = File::create_new(&name).unwrap();
+        identity.mode = 0o600;
+        identity.record(&file).unwrap();
+        assert_eq!(table.volume_set_times(path, times), Ok(0));
+        let before = file.metadata().unwrap();
+        assert_eq!(
+            (before.atime(), before.atime_nsec()),
+            (1700000000, 123456000)
+        );
+        assert_eq!(
+            (before.mtime(), before.mtime_nsec()),
+            (1700000001, 789000000)
+        );
+        let change = fs::FileTimes::new().set_modified(UNIX_EPOCH);
+        assert!(
+            table
+                .volume_set_times(b"/data/system/other", change)
+                .is_err()
+        );
+        assert_eq!(session(SEARCH).volume_set_times(path, change), Ok(-13));
+        identity.uid += 1;
+        identity.record(&file).unwrap();
+        assert_eq!(table.volume_set_times(path, change), Ok(-1));
+        identity.uid -= 1;
+        identity.record(&file).unwrap();
+        let alias = system.join("alias");
+        fs::hard_link(&name, &alias).unwrap();
+        assert_eq!(table.volume_set_times(path, change), Ok(-13));
+        fs::remove_file(&name).unwrap();
+        std::os::unix::fs::symlink(&alias, &name).unwrap();
+        assert_eq!(table.volume_set_times(path, change), Ok(-40));
+        assert_eq!(
+            file.metadata().unwrap().modified().unwrap(),
+            before.modified().unwrap()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn system_sync_pins_both_directories_without_granting_volume_operations() {
         use super::super::{Content, O_CLOEXEC, O_PATH, volume::Backing};
         use crate::subsystems::android::inode::Identity;

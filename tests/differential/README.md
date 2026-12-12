@@ -711,3 +711,7 @@ Para o perfil seguinte, prepare as políticas com `tests/differential/package-po
 Com o AVD ativo, rode `tests/differential/incfs-signature.sh ACTIVITY_PROBE_ASSINADO APEX_ART_0004` para conferir a decisão da biblioteca original nos arquivos convencionais. O APEX composto pelo Aether é enviado a um diretório temporário do usuário shell na referência.
 
 A prova de [assinatura do perfil AOSP](../fixtures/aosp-profile/README.md) compara os mesmos arquivos experimentais com apksigner e o verificador da referência de 16 KiB. A partir da matriz de certificados ela testa a capacidade PERMISSION nos dois sentidos.
+
+### Horários do registro de manutenção
+
+Com o AVD de referência iniciado, execute `sh tests/differential/utimensat.sh`. A fixture NDK r28c aplica dois horários explícitos num arquivo de teste temporário do shell. Confere os nanossegundos, ENOENT, EINVAL e EFAULT e remove o arquivo. Os testes Rust verificam os mesmos valores no volume e na decodificação, além das recusas locais. São controles separados. O SystemServer original exercita a syscall integrada na [AET-030](../../tasks/030-inicializacao-sessao.md#registro-da-tentativa-de-manutenção).

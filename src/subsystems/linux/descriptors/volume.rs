@@ -427,16 +427,33 @@ impl Volume {
         Ok(0)
     }
 
+    fn set_times(&self, path: &[u8], times: std::fs::FileTimes) -> Outcome<i64> {
+        let (parent, name) = self.parent(path)?;
+        let found = self.find(&parent, name)?;
+        let expected = &found.entry.metadata;
+        if !expected.is_file() || expected.nlink() != 1 {
+            return Err(EACCES);
+        }
+        // Pin the exact inode before authorizing and updating its metadata.
+        let file = private_files::open(&parent.file, name, true, false, false).map_err(host)?;
+        if inode(&file)? != (expected.dev(), expected.ino()) {
+            return Err(EACCES);
+        }
+        self.may_set_attributes(&Identity::of(&file).map_err(host)?, FILE)?;
+        file.set_times(times).map_err(host)?;
+        Ok(0)
+    }
+
     fn set_mode(&self, path: &[u8], mode: u32) -> Outcome<i64> {
         let (parent, name) = self.parent(path)?;
         let mut found = self.find(&parent, name)?;
-        self.may_set_mode(&found.identity, found.class())?;
+        self.may_set_attributes(&found.identity, found.class())?;
         found.identity.mode = mode & 0o7777;
         found.identity.record_entry(&found.entry).map_err(host)?;
         Ok(0)
     }
 
-    fn may_set_mode(&self, identity: &Identity, class: u16) -> Outcome<()> {
+    fn may_set_attributes(&self, identity: &Identity, class: u16) -> Outcome<()> {
         if identity.uid != UID {
             return Err(EPERM);
         }
@@ -742,6 +759,20 @@ impl Descriptors {
             .map(|volume| settle(volume.make_directory(path, mode))))
     }
 
+    pub(in crate::subsystems::linux) fn volume_set_times(
+        &self,
+        path: &[u8],
+        times: std::fs::FileTimes,
+    ) -> Result<i64, Pending> {
+        if path != b"/data/system/last-fstrim" {
+            return Err(Pending("utimensat fora do registro de manutenção"));
+        }
+        let volume = self
+            .volume_at(path)?
+            .ok_or(Pending("utimensat sem volume autorizado"))?;
+        Ok(settle(volume.set_times(path, times)))
+    }
+
     pub(in crate::subsystems::linux) fn volume_set_mode(
         &self,
         path: &[u8],
@@ -824,7 +855,7 @@ impl Descriptors {
             self.volume
                 .as_ref()
                 .ok_or(EIO)?
-                .may_set_mode(&identity, class)?;
+                .may_set_attributes(&identity, class)?;
             identity.mode = mode & 0o7777;
             identity.record(&resource.file).map_err(host)?;
             Ok(0)

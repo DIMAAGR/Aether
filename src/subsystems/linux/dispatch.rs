@@ -244,6 +244,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         80 => fstat(args[0] as i32, args[1] as usize),
         85 => super::timerfd::create(args),
         86 => super::timerfd::set_time(args),
+        88 => super::file_syscalls::utimensat(args),
         MMAP => {
             let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             space.map(args, |fd| {
