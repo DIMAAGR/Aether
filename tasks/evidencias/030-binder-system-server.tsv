@@ -409,3 +409,12 @@ regressão	macOS ARM64	e30c2dbd	reproduzir fronteira após WindowManager	worker 
 diferencial	AVD e Mac	standalone-reference.py	mesma configuração e carga JNI	clns-shared-13 e clns-shared-2 com mesmo papel, parâmetros e chamador	run-20261212-205643.kjD1Lp29
 inspeção	Android 15 r1	ClassLoader e ClatCoordinator	identificar dependências	verificação fatal de clatd e BPF antes do registro de netstats	run-20261212-205657.4FIUnB9y run-20261212-205713.rfK91dKc run-20261212-205747.UxP7qB8j run-20261212-205814.4yR7wpSo
 baseline	macOS ARM64 e AVD	pré-carga seletiva e JNI integral	preservar M00	saída 0, 65 equivalentes, 10 conhecidas, 1 divergente prevista, TLS e relógio ART	run-20261212-205725.MMPkBU7S
+medição	Darwin 27 arm64	TCP_CONNECTION_INFO, IFMIB, getrusage	duas conexões loopback	TCP 4096/1024 e 8192/0 em seis ensaios, interface 13624, processo 3/3 mensagens, UDP EINVAL	run-20261212-210628.XbM0Xl5J run-20261212-211758.iHXNx0zc
+negativo	AVD shell	TrafficProbe sem init	medir tráfego	137, diagnóstico posterior TrafficStats not initialized	run-20261212-212648.xvGehI81 run-20261212-213323.Ms0mIDl5
+referência	AVD shell	TrafficProbe com init	mesmo payload TCP	UID 2000 com delta 0 nas amostras imediatas, sem equivalência demonstrada	run-20261212-213404.LUk8kMJs
+build	NDK r28c	JNI de NetworkStats	registros seletivos	38c499e8097439be324573d624fbf18f7b35bb683257e551b0b7bf2509a2c47b	run-20261212-211531.YklDT0r5
+execução	macOS ARM64	perfil seletivo	atingir NetworkPolicy	primeiro timeout de propriedades, depois JNI BpfMap ausente	run-20261212-211722.L6RRmna8 run-20261212-211915.6faTiEe6
+inspeção	Android 15	BpfNetMaps e BpfMap JNI	identificar configuração por UID	S32 e U32, BPF_OBJ_GET, ELF da referência verificado	run-20261212-212238.OEZjNsNR run-20261212-212624.Rkz5JWqj run-20261212-212825.lMYjyQME
+negativo	macOS ARM64	carregamento libnetworkstats	observar chamada BPF	faixa B fora de alcance e, em novo boot, ENOSYS reconhecido em Java	run-20261212-212847.Ac6brZ3C run-20261212-213021.RC5MMytA
+regressão	macOS ARM64	e9a7478b com --network-stats	reproduzir nativeBpfFdGet	ENOSYS na abertura, harness 0, worker encerrado -9	run-20261212-213443.Pqh8UrWQ
+baseline	macOS ARM64 e AVD	NetworkStats seletivo	preservar M00	entry_bionic sem evidência TLS e PC, repetição integral 0 com 65 equivalentes, 10 conhecidas e 1 divergente prevista	run-20261212-213531.NGpRtCJM run-20261212-214028.jsqLhaaR

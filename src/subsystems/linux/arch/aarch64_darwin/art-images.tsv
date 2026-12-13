@@ -351,3 +351,5 @@ a223b9977d3db4a8a046f5d1032a3fa9faea252e10e52d210c65bb6cd2be8a35 4000 2320 8000 
 be63fb838b37cd14395ff6808410486f4861d23e6a233ece06ce1d934fb718ca c000 1fa90 2c000 30000 /apex/com.android.art/lib64/libarttools.so
 8ce7fb83ffb775efc6a989d8d97a7332a493865a7274c470d98736dc67e4b6a5 1c000 546e0 74000 78000 /apex/com.android.tethering/lib64/libnetworkstats.so
 e0c63ad33a79663f1389f937910011082e14e6d0434b45f004b0904305dd2b05 8000 7380 10000 14000 /apex/com.android.tethering/lib64/libservice-connectivity.so
+38c499e8097439be324573d624fbf18f7b35bb683257e551b0b7bf2509a2c47b 192c 2904 c000 10000 /apex/com.android.tethering/lib64/libservice-connectivity.so
+95dfd7ccf0bcf3930ab676a151ab448708b3444e0e071a20f208c8795118be88 4000 3d60 8000 c000 /apex/com.android.tethering/lib64/libandroid_net_connectivity_com_android_net_module_util_jni.so

@@ -765,6 +765,24 @@ No ensaio e30c2dbd o harness confirmou a fronteira e terminou com zero. O worker
 
 O [build r1](https://android.googlesource.com/platform/packages/modules/Connectivity/+/android-15.0.0_r1/service/Android.bp) agrupa CLAT, TestNetworkService, ServiceManagerWrapper e netstats. NetworkStatsFactory usa parseBpfNetworkStatsDetail e parseBpfNetworkStatsDev. NetworkStatsService lê contadores e rastros BPF. Os totais das interfaces do Mac não atribuem tráfego ao UID convidado. Não inferir atividade de rede ou tráfego zero a partir da simples criação do serviço. [Reprodução](../tests/differential/README.md#classloader-standalone-do-systemserver)
 
+#### NetworkStats e contabilização no Darwin
+
+[ADR 034](../docs/decisions/decisoes.md#adr-034--networkstats-seletivo-e-medição-nativa) · [Receita](../tests/differential/README.md#networkstats-seletivo)
+
+O perfil seletivo compila os registros originais de ServiceManagerWrapper, NetworkStatsService e NetworkStatsFactory. Reaproveita a ABI C++ de plataforma, libnetworkstats e o JAR inalterado. O ELF de referência continua separado. O novo perfil não registra CLAT nem TestNetworkService. A primeira execução chegou a BpfMap e exigiu libandroid_net_connectivity_com_android_net_module_util_jni.so. O ELF original deste módulo foi conferido no AVD e no Mac. Numa execução o carregador recusou um desvio ARM64 fora de alcance ao publicar libnetworkstats. O caso é intermitente e continua aberto.
+
+Na execução e9a7478b o cliente entrou em [NetworkStatsFactory](https://android.googlesource.com/platform/packages/modules/Connectivity/+/android-15.0.0_r1/service-t/src/com/android/server/net/NetworkStatsFactory.java) e [BpfNetMaps](https://android.googlesource.com/platform/packages/modules/Connectivity/+/android-15.0.0_r1/service/src/com/android/server/BpfNetMaps.java). O [JNI original de BpfMap](https://android.googlesource.com/platform/packages/modules/Connectivity/+/android-15.0.0_r1/staticlibs/native/bpfmapjni/com_android_net_module_util_BpfMap.cpp) propagou ENOSYS em nativeBpfFdGet. O perfil Linux já responde ENOSYS a BPF_OBJ_GET. O SystemServer lançou IllegalStateException ao abrir a configuração de netd, antes da publicação de netstats. O harness atingiu a exceção delimitada, encerrou o worker e verificou a revogação do INetd. A inicialização de NetworkPolicy não foi demonstrada.
+
+| Domínio | Contrato r1 e limite observado |
+| --- | --- |
+| Configuração | SingleWriterBpfMap abre a configuração com chave S32 e valor U32. A posição 0 seleciona as cadeias de regras e a 1 seleciona o conjunto de estatísticas A ou B. O valor inicial de ambas é zero. São decisões diferentes. |
+| Permissão e política | A permissão por appId, as regras por UID, restrições de interface, economia de dados e descarte de entrada afetam decisões distintas. getNetPermForUid usa INTERNET como padrão para uma entrada ausente. Isso não concede IP ao aplicativo no Aether. É preciso intersectar a regra com o principal autenticado e a concessão do ambiente, inclusive após mudança ou revogação. |
+| Contabilização | O cookie identifica a atribuição do socket. Conjuntos de estatísticas e contadores de UID e interface têm escopos diferentes. A troca de conjunto não pode ser confirmada sem transferência consistente. O Aether ainda só concede sockets Unix. Não há leitura IP por aplicativo demonstrada. |
+
+Em macOS 27.0 ARM64 e Apple clang 21, seis execuções da [fixture Darwin](../tests/fixtures/network-stats/darwin.c) mediram 4096/1024 bytes em A e 8192/0 em B. O segundo socket permaneceu sem tráfego durante a primeira transferência e vice-versa. [TCP_CONNECTION_INFO](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/netinet/tcp.h) devolveu EINVAL em UDP, e o FD TCP fechado deu EBADF. IFMIB agregou 13624 bytes por direção, contra 13312 de payload. getrusage mediu três mensagens por direção. Na primeira execução três séries de 10000 consultas custaram 541 a 1167 ns por consulta. Nas outras cinco, sob carga concorrente, 1382 a 11944 ns, mediana das 15 médias de 3040 ns. Não houve medição do custo por pacote nem integração de contadores ao caminho de dados.
+
+No AVD a primeira fixture shell entrou sem TrafficStats.init. Após inicializar o contexto e confirmar UID 2000, TrafficStats manteve os totais do UID em 1000/1000 e do dispositivo em 160478/230098 nas três amostras. A diferença para os bytes TCP é real. O ensaio não distingue cache e exclusão de loopback. Não declarar equivalência, isolamento de tráfego entre aplicativos ou suporte a estatísticas persistentes.
+
 ### Divergência conhecida do R8
 
 Com o fechamento dos header jars já compilado no `out/`, o R8 r1 foi reexecutado fora do build duas vezes. O controle reproduziu dex, `unused.txt` e mapping byte a byte nos três módulos. No contexto de bibliotecas upstream, `service-adservices` saiu idêntico. Em `service-permission` e `service-sdksandbox`, mudam apenas dois pontos:

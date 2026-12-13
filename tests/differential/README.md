@@ -739,3 +739,17 @@ No perfil persistente com `--vold`, acrescente `--netd` e use como fronteira dia
 Use o AVD de referência com o log de inicialização ainda disponível. Refaça o DEX com `sh tests/fixtures/framework-probe/build.sh` e o JNI com `sh tests/fixtures/framework-probe/build-classloader.sh`. O segundo comando usa apenas um subconjunto da entrada do perfil WindowManager já verificada no CAS e requer NDK r28c. O preparo em `activity-runtime-assets.sh` confere os hashes do JAR, da configuração de bibliotecas APEX e das bibliotecas do APEX tethering. A geometria de filesystem em `activity-connectivity-fs.txt` vem de `aether-ref fs-info /apex/com.android.tethering/lib64/libservice-connectivity.so` no AVD.
 
 Compare `framework-probe.py --server-classes` nas duas plataformas. Ao perfil persistente da seção anterior acrescente `--connectivity-service` e use `--window-manager-boundary 'linux: syscall pendente nr=9 '` para reproduzir a falha de ClatCoordinator com o ELF integral. Confirme a configuração e o chamador JNI com `python3 tests/differential/standalone-reference.py DIRETORIO_DE_LOGS`. O número do namespace é local ao processo. O teste exige a mesma configuração e a carga bem-sucedida no mesmo namespace em cada processo. A ausência do registro de boot da referência impede a comparação. O caso sem pré-carga deve continuar falhando na criação tardia do classloader.
+
+### NetworkStats seletivo
+
+Com o material do perfil standalone, execute `python3 tests/fixtures/network-stats/build.py "$AETHER_FRAMEWORK_ASSETS"`. A receita usa NDK r28c, o arquivo de headers do WindowManager e cinco fontes do Android 15 r1 conferidos por hash no CAS. Recompila somente o JNI da prova em target/differential/network-stats. A entrada integral permanece no diretório de assets. A opção `--network-stats` exige `--connectivity-service`. Para o diagnóstico de BpfNetMaps use `--window-manager-boundary 'nativeBpfFdGet failed: ENOSYS (Function not implemented)'`. Remover apenas `--network-stats` restaura o controle integral com a fronteira da syscall 9.
+
+Para comparar os mesmos volumes de payload em duas conexões IPv4 locais, com o AVD fixado já iniciado, rode os comandos abaixo.
+
+```sh
+xcrun clang -O2 -Wall -Werror tests/fixtures/network-stats/darwin.c -o target/differential/traffic-darwin
+target/differential/traffic-darwin
+sh tests/fixtures/network-stats/reference.sh
+```
+
+O primeiro mede sockets do próprio probe, lo0 e mensagens do processo, com controle negativo de UDP e de FD fechado. O segundo consulta TrafficStats no UID shell antes e depois das transferências e do fechamento. O serviço Android pode agregar, excluir loopback ou usar cache. Essa comparação não equipara payload TCP aos bytes IP por UID. Nenhuma interface externa ou concessão IP no Aether é necessária.

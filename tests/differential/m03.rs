@@ -677,6 +677,7 @@ fn publish_framework_dex(
     Ok(())
 }
 fn publish_connectivity_native(
+    artifacts: &std::path::Path,
     staged: &std::path::Path,
     snapshot: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -692,6 +693,7 @@ fn publish_connectivity_native(
     )?;
     let mount =
         bionic_resources::decode_filesystem(include_str!("activity-connectivity-fs.txt").trim())?;
+    let stats = std::env::var_os("AETHER_TEST_NETWORK_STATS").is_some();
     for entry in include_str!("activity-connectivity-native.lock").lines() {
         let (digest, guest) = entry
             .split_once(' ')
@@ -699,12 +701,22 @@ fn publish_connectivity_native(
         let name = guest
             .strip_prefix("/apex/com.android.tethering/lib64/")
             .ok_or("namespace de conectividade inválido")?;
+        let digest = if stats && name == "libservice-connectivity.so" {
+            "38c499e8097439be324573d624fbf18f7b35bb683257e551b0b7bf2509a2c47b"
+        } else {
+            digest
+        };
+        if !stats && name == "libandroid_net_connectivity_com_android_net_module_util_jni.so" {
+            continue;
+        }
         // The reference APEX contains byte-identical copies of these system libraries.
         let path = match name {
             "libbase.so" | "libcutils.so" | "libc++.so" => snapshot.join("system/lib64").join(name),
-            "libnetdutils.so" | "libnetworkstats.so" | "libservice-connectivity.so" => {
-                staged.join(name)
-            }
+            "libservice-connectivity.so" if stats => artifacts.join("network-stats").join(name),
+            "libandroid_net_connectivity_com_android_net_module_util_jni.so"
+            | "libnetdutils.so"
+            | "libnetworkstats.so"
+            | "libservice-connectivity.so" => staged.join(name),
             _ => return Err("biblioteca de conectividade fora do perfil".into()),
         };
         if sha256(&fs::read(&path)?) != digest {
@@ -1763,7 +1775,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )?;
                     }
                     if standalone {
-                        publish_connectivity_native(staged, &snapshot)?;
+                        publish_connectivity_native(&artifacts, staged, &snapshot)?;
                         let library = artifacts.join("framework-probe/libaether_classloader.so");
                         if sha256(&fs::read(&library)?)
                             != "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f"
