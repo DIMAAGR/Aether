@@ -637,7 +637,7 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
 NETD_ROLES = ("netd", "shell", "shell", "system_server", "system_server")
 
 
-def start_netd(driver, logs, stack, peers):
+def start_netd(driver, logs, stack, peers, dnsresolver):
     owner, intruder, *observers = peers
 
     def launch(channel, name, *args):
@@ -651,6 +651,9 @@ def start_netd(driver, logs, stack, peers):
         check_status(launch(observers.pop(0), stage, role), 0, stage)
         if (logs / f"{stage}.stdout").read_text().strip() != f"netd: visible={expected}":
             raise RuntimeError(f"unexpected INetd visibility for {stage}")
+        dns = "alive" if name == "active" and dnsresolver else "absent"
+        if f"dnsresolver: {dns}" not in (logs / f"{stage}.stderr").read_text().splitlines():
+            raise RuntimeError(f"unexpected IDnsResolver visibility for {stage}")
         admission = {"hidden": "PermissionDenied", "active": "active", "revoked": "NotConnected"}
         if f"netd control: {admission[name]}" not in (logs / f"{stage}.stderr").read_text().splitlines():
             raise RuntimeError(f"unexpected private INetd admission for {stage}")
@@ -658,7 +661,7 @@ def start_netd(driver, logs, stack, peers):
     check_status(launch(intruder, "netd-intruder"), 1, "netd registered by shell")
     if "netd: permission denied" not in (logs / "netd-intruder.stderr").read_text():
         raise RuntimeError("expected Service Manager to refuse netd registration")
-    service = launch(owner, "netd")
+    service = launch(owner, "netd", *(["--dnsresolver"] if dnsresolver else []))
     await_line(service, logs / "netd.stdout", "netd: registered")
     observe("hidden", "shell", "false")
     observe("active", "system_server", "true")
@@ -1366,7 +1369,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False):
+                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1696,7 +1699,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 directory_boot(snapshot, volume))
         if netd:
             network_service, observe_netd = start_netd(
-                driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1])
+                driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
         lmkd = None
         if package_storage:
             lmkd_peers = [managed_peers.pop() for _ in lmkd_channels]
@@ -1868,6 +1871,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         "D SystemServerTiming: StartConnectivityService",
                         "D SystemServerTiming: StartSecurityStateManagerService",
                         "DnsResolverServiceManager.getService()",
+                        "No connectivity resource package found",
                     }:
                         stats_start = probe_lines.index("D SystemServerTiming: StartNetworkStatsService")
                         end = probe_lines.index(failure_marker, stats_start)
@@ -1875,6 +1879,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             connectivity = probe_lines.index("D SystemServerTiming: StartConnectivityService", stats_start, end)
                             if "No service published for: dnsresolver" not in probe_lines[connectivity:end]:
                                 raise RuntimeError("missing dnsresolver lookup failure")
+                            end = connectivity
+                        if failure_marker == "No connectivity resource package found":
+                            connectivity = probe_lines.index("D SystemServerTiming: StartConnectivityService", stats_start, end)
+                            if (not dnsresolver or "No service published for: dnsresolver" in probe_lines
+                                    or "DeviceConfigUtils.getConnectivityResourcesPackageName" not in probe_lines):
+                                raise RuntimeError("unexpected ConnectivityService failure")
                             end = connectivity
                         network = probe_lines[stats_start:end]
                         required = [
@@ -2300,6 +2310,7 @@ def main():
     parser.add_argument("--artd-verify", action="store_true")
     parser.add_argument("--artd", action="store_true")
     parser.add_argument("--netd", action="store_true")
+    parser.add_argument("--dnsresolver", action="store_true")
     parser.add_argument("--network-stats", action="store_true")
     parser.add_argument("--connectivity-service", action="store_true")
     parser.add_argument("--vold", action="store_true")
@@ -2360,6 +2371,8 @@ def main():
         parser.error("--network-stats requires --connectivity-service")
     if args.connectivity_service and not (args.netd and args.device_config_service):
         parser.error("--connectivity-service requires --netd and --device-config-service")
+    if args.dnsresolver and not args.netd:
+        parser.error("--dnsresolver requires --netd")
     if args.netd and not args.vold:
         parser.error("--netd follows the IVold bootstrap boundary")
     if args.vold and not (args.persistent_data and args.artd):
@@ -2544,7 +2557,7 @@ def main():
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
                            window_manager_profile=args.window_manager_profile,
-                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats)
+                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

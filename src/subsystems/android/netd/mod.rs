@@ -4,6 +4,7 @@
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
 pub(crate) mod control;
+mod resolver;
 
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
@@ -21,15 +22,29 @@ const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 #[doc(hidden)]
-pub fn serve(channel: UnixStream) -> io::Result<()> {
+pub fn serve(channel: UnixStream, dns: bool) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::Netd)?;
     let service = HostService::register_with_security_context(domain, NAME, Stability::System)?;
     service
         .domain()
         .network_control(control::Request::Activate)?;
+    // Publish only after INetd owns this domain. A failure on the second
+    // registration never changes the authority or the primary Binder node.
+    let resolver = if dns {
+        match resolver::Resolver::publish(&service) {
+            Ok(node) => Some(node),
+            Err(e) => {
+                eprintln!("dnsresolver: registration failed: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     println!("netd: registered");
     let mut reporter = Reporter {
         service: &service,
+        resolver,
         listeners: BTreeSet::new(),
         failed: false,
     };
@@ -47,6 +62,7 @@ pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<b
     let domain = Domain::remote(channel, principal)?;
     let generation = domain.network_control(control::Request::Open);
     let client = HostClient::new(domain);
+    resolver::observe(&client)?;
     let Some(reply) = client.call_by_name(NAME, DESCRIPTOR, 0x5f4e_5446)? else {
         let expected = match principal {
             FixturePrincipal::Shell => io::ErrorKind::PermissionDenied,
@@ -72,6 +88,7 @@ pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<b
 
 struct Reporter<'a> {
     service: &'a HostService,
+    resolver: Option<resolver::Resolver>,
     listeners: BTreeSet<u32>,
     failed: bool,
 }
@@ -110,6 +127,9 @@ impl Reporter<'_> {
 
 impl Service for Reporter<'_> {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if call.node != super::binder::host_service::NODE {
+            return resolver::answer(self.resolver.as_ref(), call);
+        }
         let mut reply = Writer::default();
         match call.code {
             0x5f50_4e47 => {}
@@ -127,6 +147,10 @@ impl Service for Reporter<'_> {
             },
         }
         Parcel::new(reply.bytes, Vec::new())
+    }
+
+    fn released(&mut self, node: u64) {
+        resolver::Resolver::released(&mut self.resolver, node);
     }
 
     fn active(&self) -> bool {

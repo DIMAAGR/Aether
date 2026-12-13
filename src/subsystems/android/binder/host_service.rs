@@ -20,8 +20,8 @@ const TYPE_BINDER: u32 = 0x7362_2a85;
 const RETAIN: u8 = 2;
 const RELEASE: u8 = 3;
 const DUMP_PRIORITY_DEFAULT: i32 = 8;
-// One service per process: the node only has to be nonzero and constant.
-const NODE: u64 = 1;
+// Primary service node. Additional names on this endpoint need distinct nodes.
+pub(crate) const NODE: u64 = 1;
 // The service has one thread, so it reuses one receive slot.
 const SLOT: u32 = 0;
 const HELD_SLOT: u32 = 1;

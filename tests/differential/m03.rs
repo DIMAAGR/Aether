@@ -153,7 +153,10 @@ pub(super) fn netd(args: &[String]) -> ExitCode {
     use aether::android::netd;
     let run = || -> Result<(), Box<dyn std::error::Error>> {
         match args {
-            [fd] => netd::serve(inherited_policy_stream(fd)?)?,
+            [fd] => netd::serve(inherited_policy_stream(fd)?, false)?,
+            [fd, option] if option == "--dnsresolver" => {
+                netd::serve(inherited_policy_stream(fd)?, true)?
+            }
             [fd, role] => println!(
                 "netd: visible={}",
                 netd::visible(
