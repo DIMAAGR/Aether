@@ -503,6 +503,21 @@ def check_connectivity_resources(transcript):
     print("ConnectivityService consumed the registered AOSP resources and handled unavailable IPv6")
 
 
+AUDIO_POLICY_WAIT = "AudioSystem: getService: waiting for media.audio_policy"
+
+
+def check_audio_policy_wait(transcript, pid):
+    start = transcript.index("D SystemServerTiming: StartAudioService\n")
+    section = transcript[start:]
+    lifecycle = section.index("Starting com.android.server.audio.AudioService$Lifecycle\n")
+    if not re.search(rf"\s{pid}\s+{pid} D {re.escape(AUDIO_POLICY_WAIT)}$", section[lifecycle:], re.M):
+        raise RuntimeError("expected the original AudioSystem lookup on the SystemServer main thread")
+    if any(error in section for error in ("UnsatisfiedLinkError", "No implementation found",
+                                          "Failure starting system services", "StartAudioService took")):
+        raise RuntimeError("AudioService did not remain in the policy lookup")
+    print("AudioService blocked waiting for media.audio_policy on the main thread")
+
+
 def check_connectivity_registration(transcript):
     """Resource and Binder milestone only. Does not certify network functionality."""
     check_connectivity_resources(transcript)
@@ -1425,7 +1440,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1826,6 +1841,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if native_system_server:
                 # Labelling packages.list takes the SELinux JNI on top of the profile.
                 env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
+                    "audio-client" if audio_client else
                     "window-manager" if window_manager_profile else
                     "package-clock" if system_clock_service else
                     "package-vibrator" if vibrator_manager_service else
@@ -1910,7 +1926,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 stage_marker = bool(window_manager_profile and failure_marker.startswith("D SystemServerTiming: "))
                 await_line(probe, logs / "managed.stderr", failure_marker,
                            180 if system_providers else 90, suffix=stage_marker)
-                if not window_manager_profile or not failure_marker.startswith(
+                if audio_client and failure_marker == AUDIO_POLICY_WAIT:
+                    check_audio_policy_wait((logs / "managed.stderr").read_text(), probe.pid)
+                elif not window_manager_profile or not failure_marker.startswith(
                     ("linux: syscall pendente ", "D SystemServerTiming: ")
                 ):
                     await_line(probe, logs / "managed.stderr", "FrameworkProbe.main", 5)
@@ -2379,6 +2397,7 @@ def main():
     parser.add_argument("--connectivity-service", action="store_true")
     parser.add_argument("--vold", action="store_true")
     parser.add_argument("--persistent-data", action="store_true")
+    parser.add_argument("--audio-client", action="store_true", help="use the verified routing and volume JNI")
     parser.add_argument("--window-manager-profile", type=Path, metavar="VERIFIED_PROFILE")
     parser.add_argument("--window-manager-boundary", metavar="BOOT_LOG_MARKER")
     parser.add_argument("--process-cpuset", action="store_true")
@@ -2447,6 +2466,8 @@ def main():
         parser.error("--artd-verify requires --artd and --persistent-data")
     if args.artd and not (args.window_manager_profile and args.property_service and args.apex_archive):
         parser.error("--artd requires the WindowManager session, property service and ART archive")
+    if args.audio_client and not args.tethering_apex:
+        parser.error("--audio-client requires --tethering-apex")
     if args.window_manager_profile and not (args.system_server_bootstrap and args.system_clock_service):
         parser.error("--window-manager-profile requires --system-server-bootstrap and --system-clock-service")
     if bool(args.window_manager_profile) != bool(args.window_manager_boundary):
@@ -2624,7 +2645,7 @@ def main():
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
-                           window_manager_profile=args.window_manager_profile,
+                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client,
                            window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:

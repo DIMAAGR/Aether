@@ -787,3 +787,17 @@ Para a prova hospedada, mantenha as três projeções de `--role-apex` e acresce
 Há dois resultados distintos. `--window-manager-boundary 'D SystemServerTiming: StartSecurityStateManagerService'` continua reprovando se ocorrer `nativeBpfFdGet failed` durante a inicialização de rede. Para conferir o fluxo do construtor em um log que chegou ao serviço de segurança, a função `check_connectivity_registration` exige registro pelo ApexManager, recusa de multicast e de monitoração de endereços, as quatro publicações no inicializador e término da seção StartConnectivityService. Ela relata as capacidades de rede indisponíveis. Para verificar os dois listeners e a retirada de INetd e IDnsResolver, use `python3 tests/differential/netd-reference.py "$logs" --resources` com o AVD ativo e uma execução que alcançou o encerramento supervisionado do harness. O perfil anterior conserva o teste de um listener.
 
 A execução de ciclo de vida usa `--window-manager-boundary 'D SystemServerTiming: StartDeviceMonitor'`. O supervisor encerra o worker quando observa esse marcador. O perfil exige o UID de com.android.connectivity.resources em packages.list igual ao preparado por installd, os dados DE e as oito reconciliações diferidas. O resultado dessa execução não substitui a prova estrita de rede.
+
+### Cliente de política de áudio
+
+Parta do [perfil verificado do WindowManager](#perfil-verificado-do-windowmanager) e da composição com tethering. Preserve o JNI anterior como controle. Para gerar o JNI adicional, use os arquivos r1 [android_media_AudioSystem.cpp](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/core/jni/android_media_AudioSystem.cpp) e [AudioSystem.h](https://android.googlesource.com/platform/frameworks/av/+/android-15.0.0_r1/media/libaudioclient/include/media/AudioSystem.h) já decodificados em um diretório de insumos. O link confere os dois hashes, a biblioteca e a saída ARM64. O diretório do perfil é o mesmo de `--window-manager-profile`.
+
+```sh
+profile=$(cd "$profile" && pwd)
+ln -s "$profile/system/lib64/libaudioclient.so" "$inputs/libaudioclient.so"
+python3 tests/differential/link-window-manager.py "$profile/libandroid_servers-audio-client.so" --audio-client "$inputs"
+```
+
+Adicione `--audio-client` a binder-domain.py com `--tethering-apex` e use `--window-manager-boundary 'AudioSystem: getService: waiting for media.audio_policy'`. A fronteira exige a espera do cliente original na thread principal depois de AudioService$Lifecycle. O supervisor encerra o processo após observar a consulta e verifica a revogação. Esse diagnóstico deixa de ser o alvo quando houver uma autoridade de política. Sem `--audio-client`, a ausência de native_register_routing_callback continua reproduzível.
+
+Com o AVD da suíte ativo, execute `sh tests/differential/audio-policy.sh`. O processo shell usa as classes do framework do Android e compara os digests das duas bibliotecas com os da composição local. Registra callbacks de rota e faixa de volume, lê as estratégias e repete a consulta para verificar o cache Java. Os listeners Java são retirados no encerramento da prova. Não há geração de eventos, reprodução ou captura. A consulta bloqueada no Aether é uma divergência observada.

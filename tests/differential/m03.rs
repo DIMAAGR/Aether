@@ -1023,6 +1023,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "3195cc0b9baabf7f9b752b4f146b252f592d20ec6e45248fa06c7988e709990f",
                 0x6c000..0x74000,
             )),
+            Ok("audio-client") => Some((
+                "libandroid_servers-audio-client.so",
+                "64c69b8a2df520ee78456ff2be191e368d78ec19b93091ef30e8b7169c9e4333",
+                0xe4000..0xf4000,
+            )),
             Ok("window-manager") => Some((
                 "libandroid_servers-package-window-manager-surface-session.so",
                 "a035cbc160c7566120e2ae58c3eed8bd5846b417300681ce9a28e7e134665a0e",
@@ -1125,7 +1130,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         None
     };
     let server_window_manager = system_server_jni.as_ref().is_some_and(|(name, _, _)| {
-        *name == "libandroid_servers-package-window-manager-surface-session.so"
+        matches!(
+            *name,
+            "libandroid_servers-package-window-manager-surface-session.so"
+                | "libandroid_servers-audio-client.so"
+        )
     });
     let window_manager_profile = if server_window_manager {
         Some(std::path::PathBuf::from(
@@ -1141,6 +1150,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             "libandroid_servers-package-vibrator.so"
                 | "libandroid_servers-package-clock.so"
                 | "libandroid_servers-package-window-manager-surface-session.so"
+                | "libandroid_servers-audio-client.so"
         )
     });
     let server_hint = server_vibrator
