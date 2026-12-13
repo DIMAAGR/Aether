@@ -682,7 +682,7 @@ pub(super) fn record_lock(fd: i32, command: u32, address: usize) -> Result<i64, 
     })
 }
 
-fn decode_lock(bytes: &[u8; 32]) -> Option<RecordLock> {
+pub(super) fn decode_lock(bytes: &[u8; 32]) -> Option<RecordLock> {
     let half = |at: usize| i16::from_le_bytes([bytes[at], bytes[at + 1]]);
     let long = |at: usize| i64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
     Some(RecordLock {

@@ -24,6 +24,7 @@ mod fd_events;
 mod file_syscalls;
 mod inotify;
 mod memory;
+mod network_config;
 mod procfs;
 mod runtime;
 mod signals;

@@ -691,6 +691,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn netd_control_does_not_admit_ip_sockets() {
+        for family in [2, 10] {
+            for kind in [SOCK_STREAM, SOCK_DGRAM] {
+                assert!(create([family, kind, 0, 0, 0, 0]).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn reports_unavailable_datagram_family() {
         let request = [
             AF_UNIX,

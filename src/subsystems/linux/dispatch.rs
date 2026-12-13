@@ -168,6 +168,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         {
             super::file_syscalls::record_lock(args[0] as i32, args[1] as u32, args[2] as usize)
         }
+        25 if args[1] == 37 => super::network_config::lock(args[0] as i32, args[2] as usize),
         25 => {
             let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
             let fd = args[0] as i32;
@@ -311,8 +312,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         PRCTL if args[0] == 56 => Ok(0),   // Tagged addresses estão desativados.
         160 => runtime::uname(args[0] as usize),
         163 => runtime::getrlimit(args[0], args[1] as usize),
-        280 if args[0] == 7 => Ok(-38), // BPF_OBJ_GET: no guest BPF object store.
-        282 => Ok(-38),                 // O backend não fornece userfaultfd.
+        280 if matches!(args[0], 1..=4 | 7 | 15) => super::network_config::control(args),
+        282 => Ok(-38), // O backend não fornece userfaultfd.
         // Ausência da syscall permite ao ART usar seu checkpoint de classes.
         // Nenhum comando pode registrar ou alegar uma barreira entre threads.
         283 => Ok(-38), // membarrier

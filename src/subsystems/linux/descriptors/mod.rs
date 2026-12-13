@@ -63,6 +63,7 @@ enum Content {
     UnconnectedUnix(Arc<UnconnectedUnix>),
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
+    NetworkConfig(Arc<super::network_config::Handle>),
     SelinuxContext(Vec<u8>),
     /// attr/fscreate of the thread with this identifier.
     CreationLabel(i64),
@@ -509,6 +510,48 @@ impl Descriptors {
             Content::Epoll(epoll) => Some(Arc::clone(epoll)),
             _ => None,
         }
+    }
+
+    pub(super) fn publish_network_config(
+        &mut self,
+        generation: u64,
+        object: super::network_config::Object,
+    ) -> i64 {
+        let Some(fd) = self.next_fd() else { return -24 };
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: Content::NetworkConfig(Arc::new(super::network_config::Handle::new(
+                    generation, object,
+                ))),
+                name: b"anon_inode:[bpf-map]".to_vec(),
+                offset: 0,
+                cloexec: true,
+                status_flags: 2,
+            },
+        );
+        i64::from(fd)
+    }
+
+    pub(super) fn network_config(&self, fd: i32) -> Option<Arc<super::network_config::Handle>> {
+        match &self.opened.get(&fd)?.content {
+            Content::NetworkConfig(handle) => Some(Arc::clone(handle)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn claim_network_writer(&self, handle: &Arc<super::network_config::Handle>) -> i64 {
+        for entry in self.opened.values() {
+            if let Content::NetworkConfig(other) = &entry.content
+                && !Arc::ptr_eq(other, handle)
+                && other.id() == handle.id()
+                && other.writable()
+            {
+                return -11;
+            }
+        }
+        handle.claim();
+        0
     }
 
     pub(super) fn publish_event_counter(
@@ -1000,6 +1043,7 @@ impl Descriptors {
             | Content::EventCounter(..)
             | Content::SelinuxContext(..)
             | Content::CreationLabel(..)
+            | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy
@@ -1041,6 +1085,7 @@ impl Descriptors {
             | Content::EventCounter(..)
             | Content::SelinuxContext(..)
             | Content::CreationLabel(..)
+            | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy
@@ -1206,6 +1251,7 @@ impl Descriptors {
             | Content::EventCounter(..)
             | Content::SelinuxContext(..)
             | Content::CreationLabel(..)
+            | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy => {
@@ -1283,6 +1329,7 @@ impl Descriptors {
             }
             Content::SelinuxContext(..)
             | Content::CreationLabel(..)
+            | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..) => {
                 return Err(super::Pending("lseek em Binder fora do perfil"));
@@ -1379,6 +1426,7 @@ impl Descriptors {
             Content::CreationLabel(_) => {
                 return Err(super::Pending("leitura de attr/fscreate"));
             }
+            Content::NetworkConfig(_) => return Ok(-22),
             Content::SelinuxAccess(access) => access
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())

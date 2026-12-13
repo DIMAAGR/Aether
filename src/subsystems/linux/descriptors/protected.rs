@@ -271,6 +271,7 @@ impl Descriptors {
         };
         let content = match &original.content {
             Content::SharedMemory(region) => Content::SharedMemory(region.clone()),
+            Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
             Content::File(resource)
                 if resource.in_volume()
                     || resource.private_regular() && self.record_path(&original.name) =>

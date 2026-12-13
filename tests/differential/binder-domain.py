@@ -651,6 +651,9 @@ def start_netd(driver, logs, stack, peers):
         check_status(launch(observers.pop(0), stage, role), 0, stage)
         if (logs / f"{stage}.stdout").read_text().strip() != f"netd: visible={expected}":
             raise RuntimeError(f"unexpected INetd visibility for {stage}")
+        admission = {"hidden": "PermissionDenied", "active": "active", "revoked": "NotConnected"}
+        if f"netd control: {admission[name]}" not in (logs / f"{stage}.stderr").read_text().splitlines():
+            raise RuntimeError(f"unexpected private INetd admission for {stage}")
 
     check_status(launch(intruder, "netd-intruder"), 1, "netd registered by shell")
     if "netd: permission denied" not in (logs / "netd-intruder.stderr").read_text():

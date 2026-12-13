@@ -53,6 +53,7 @@ const ADMIT_PROCESS: u8 = 26;
 const CONNECT_DISPLAY_VSYNC: u8 = 27;
 const DISPLAY_REFRESH_HZ: u8 = 28;
 const NODE_COUNTS: u8 = 29;
+const NETWORK_CONTROL: u8 = 30;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -108,6 +109,35 @@ impl RemoteContext {
             5 => Err(io::ErrorKind::InvalidInput.into()),
             _ => Err(io::ErrorKind::Other.into()),
         })
+    }
+
+    pub(super) fn network_control(
+        &self,
+        request: crate::android::netd::control::Request,
+    ) -> io::Result<u64> {
+        let mut frame = [NETWORK_CONTROL; 1 + crate::android::netd::control::FRAME];
+        frame[1..].copy_from_slice(&request.encode());
+        // A complete protocol error (including end of UID enumeration)
+        // is a reply. Only a broken or malformed frame revokes transport.
+        self.exchange(&frame, |channel, status| {
+            use io::ErrorKind::*;
+            let error = match status {
+                0 => {
+                    let mut value = [0; 8];
+                    channel.read_exact(&mut value)?;
+                    return Ok(Ok(u64::from_le_bytes(value)));
+                }
+                2 => PermissionDenied,
+                4 => Other,
+                5 => InvalidInput,
+                6 => NotConnected,
+                8 => Unsupported,
+                9 => NotFound,
+                10 => StorageFull,
+                _ => return Err(InvalidData.into()),
+            };
+            Ok(Err(error.into()))
+        })?
     }
 
     pub(super) fn display_descriptor(&self) -> io::Result<[u8; 32]> {
@@ -694,18 +724,18 @@ fn serve(
     let endpoint = Endpoint::new(pid, identity, notification);
     // The kernel credits the channel to the process that wrote the handshake.
     // A PID it does not confirm stays out of reach of lmkd.
-    let _membership = match ProcessIdentity::of_peer(channel.as_fd()) {
+    let membership = match ProcessIdentity::of_peer(channel.as_fd()) {
         Ok(process) if process.pid() == pid => Some(authority.members.join(process, identity)?),
         _ => None,
     };
     let Some(property) = property else {
-        return serve_endpoint(authority, &endpoint, channel, display);
+        return serve_endpoint(authority, &endpoint, channel, display, membership.is_some());
     };
     let revoke = property.try_clone()?;
     std::thread::scope(|scope| {
         let publisher =
             scope.spawn(|| serve_readiness(property, || authority.publish_readiness(&endpoint)));
-        let result = serve_endpoint(authority, &endpoint, channel, display);
+        let result = serve_endpoint(authority, &endpoint, channel, display, membership.is_some());
         let _ = revoke.shutdown(Shutdown::Both);
         let publication = publisher
             .join()
@@ -719,7 +749,9 @@ fn serve_endpoint(
     endpoint: &std::sync::Arc<Endpoint>,
     mut channel: UnixStream,
     mut display: Option<crate::android::display::PrivateDisplay>,
+    authenticated: bool,
 ) -> io::Result<()> {
+    let netd = crate::android::netd::control::Peer::default();
     let identity = endpoint.principal;
     let mut blockers = crate::subsystems::android::suspend_blocker::SuspendBlockers::default();
     let mut stacks = BTreeMap::<i64, Vec<TransactionFrame>>::new();
@@ -775,6 +807,31 @@ fn serve_endpoint(
                         *thread = 0;
                     }
                     0
+                }
+                NETWORK_CONTROL => {
+                    let mut data = [0; crate::android::netd::control::FRAME];
+                    channel.read_exact(&mut data)?;
+                    let result =
+                        crate::android::netd::control::Request::decode(data).and_then(|request| {
+                            if !authenticated {
+                                return Err(io::ErrorKind::PermissionDenied.into());
+                            }
+                            authority.network.apply(identity, &netd, request)
+                        });
+                    match result {
+                        Ok(value) => {
+                            let mut frame = [0; 9];
+                            frame[1..].copy_from_slice(&value.to_le_bytes());
+                            if !reply(channel.write_all(&frame))? {
+                                break;
+                            }
+                            continue;
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::Unsupported => 8,
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => 9,
+                        Err(error) if error.kind() == io::ErrorKind::StorageFull => 10,
+                        Err(error) => policy_error(error),
+                    }
                 }
                 DESCRIBE_DISPLAY => {
                     if let Some(grant) = display.as_ref().filter(|g| g.active()) {
@@ -1342,4 +1399,33 @@ fn notify_frames(
                 .post(Message::Dead(endpoint.clone(), caller.transaction));
         }
     }
+}
+
+#[test]
+fn netd_end_of_enumeration_keeps_transport_but_invalid_status_revokes_it() {
+    use crate::android::netd::control::Request;
+    let (client, mut server) = UnixStream::pair().unwrap();
+    let remote = RemoteContext::new(client).unwrap();
+    server
+        .write_all(&[9, 8, 10, 0, 1, 0, 0, 0, 0, 0, 0, 0, 255])
+        .unwrap();
+    for kind in [
+        io::ErrorKind::NotFound,
+        io::ErrorKind::Unsupported,
+        io::ErrorKind::StorageFull,
+    ] {
+        assert_eq!(
+            remote
+                .network_control(Request::FirstOwner(1))
+                .unwrap_err()
+                .kind(),
+            kind
+        );
+    }
+    assert_eq!(remote.network_control(Request::Open).unwrap(), 1);
+    assert_eq!(
+        remote.network_control(Request::Open).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert!(remote.network_control(Request::Open).is_err());
 }

@@ -42,7 +42,7 @@ struct Context {
 }
 
 enum ContextOwner {
-    Local(Authority),
+    Local(Box<Authority>),
     Remote(Arc<RemoteContext>),
 }
 
@@ -65,6 +65,7 @@ pub(super) struct Authority {
     context: Mutex<Context>,
     readiness: Option<Mutex<Readiness>>,
     pub(super) members: Members,
+    pub(super) network: crate::android::netd::control::Control,
     // Where the lmkd of the session receives its clients.
     lmkd: Mutex<Option<UnixStream>>,
 }
@@ -80,6 +81,7 @@ impl Authority {
             }),
             readiness: readiness.map(Mutex::new),
             members: Members::default(),
+            network: Default::default(),
             lmkd: Mutex::new(None),
         })
     }
@@ -103,7 +105,7 @@ impl Domain {
     pub(crate) fn new(channel: UnixStream, principal: FixturePrincipal) -> std::io::Result<Self> {
         Ok(Self {
             principal,
-            owner: ContextOwner::Local(Authority::new(channel, None)?),
+            owner: ContextOwner::Local(Box::new(Authority::new(channel, None)?)),
         })
     }
 
@@ -126,6 +128,16 @@ impl Domain {
 
     pub(crate) fn security_context(&self) -> &'static str {
         self.principal.context()
+    }
+
+    pub(crate) fn network_control(
+        &self,
+        request: crate::android::netd::control::Request,
+    ) -> std::io::Result<u64> {
+        match &self.owner {
+            ContextOwner::Remote(remote) => remote.network_control(request),
+            ContextOwner::Local(_) => Err(std::io::ErrorKind::NotConnected.into()),
+        }
     }
 
     pub(crate) fn is_system_server(&self) -> bool {

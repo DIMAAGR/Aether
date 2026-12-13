@@ -3,6 +3,8 @@
 //! Based on system/netd/server/{NetdNativeService,EventReporter}.cpp.
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+pub(crate) mod control;
+
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
     host_service::{Call, HostClient, HostService, Service, Stability},
@@ -22,6 +24,9 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 pub fn serve(channel: UnixStream) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::Netd)?;
     let service = HostService::register_with_security_context(domain, NAME, Stability::System)?;
+    service
+        .domain()
+        .network_control(control::Request::Activate)?;
     println!("netd: registered");
     let mut reporter = Reporter {
         service: &service,
@@ -37,10 +42,27 @@ pub fn serve(channel: UnixStream) -> io::Result<()> {
 
 #[doc(hidden)]
 pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<bool> {
-    let client = HostClient::new(Domain::remote(channel, principal)?);
+    // The differential observer checks both boundaries on the same
+    // authenticated endpoint. A private grant must never survive the service.
+    let domain = Domain::remote(channel, principal)?;
+    let generation = domain.network_control(control::Request::Open);
+    let client = HostClient::new(domain);
     let Some(reply) = client.call_by_name(NAME, DESCRIPTOR, 0x5f4e_5446)? else {
+        let expected = match principal {
+            FixturePrincipal::Shell => io::ErrorKind::PermissionDenied,
+            FixturePrincipal::SystemServer => io::ErrorKind::NotConnected,
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        };
+        if !generation.is_err_and(|e| e.kind() == expected) {
+            return Err(io::Error::other("unexpected private netd admission"));
+        }
+        eprintln!("netd control: {expected:?}");
         return Ok(false);
     };
+    if !matches!(principal, FixturePrincipal::SystemServer) || generation? == 0 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    eprintln!("netd control: active");
     let mut reader = Reader::new(&reply);
     if reader.string()? != DESCRIPTOR || !reader.is_empty() {
         return Err(io::ErrorKind::InvalidData.into());

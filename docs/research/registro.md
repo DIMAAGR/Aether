@@ -29,6 +29,7 @@ R01 e Q02 têm agora um ponto de reprodução no linker original. O primeiro con
 | R16 | ENV | Cópias físicas de snapshots, checkouts e builds esgotam o disco do Mac e bloqueiam capturas do AVD, que exige 4 GiB livres, ou levam à exclusão apressada de evidências. | Armazém imutável endereçado por conteúdo, manifestos por execução, materialização por clone APFS e retenção com aprovação. Nenhuma exclusão sem lista aprovada. | Fases 1 a 4 executadas em 10 dez. 2026:
 | R17 | ENV, SVC, SEC | Interpretar um diretório APFS como dispositivo Android pode emprestar autoridade sobre volumes do Mac ou declarar uma manutenção inexistente. | Recusar origens desconhecidas, conferir a política, o inventário de destinos, a morte do consumidor e o estado após reabertura. [AET-126](../../tasks/126-vold-rust.md) | Mitigado no perfil de diretório. FBE e OTA pendentes. |
 | R18 | ENV, SVC, SEC | Confundir disponibilidade de INetd com autorização de rede. | Separar controle de tráfego, restringir o principal e testar morte e revogação. [AET-127](../../tasks/127-netd-rust.md) |
+| R19 | ENV, SVC, SEC | Tomar uma associação de UID ou o padrão INTERNET por autorização de IP no Mac. | Manter IP fechado. Exigir aplicação e revogação reais antes de admitir sockets. Testar domínios simultâneos, negação explícita e geração antiga. [ADR 035](../decisions/decisoes.md#adr-035--controle-privado-de-rede-do-systemserver) |
 - harnesses por clone;
 - 40.242 cópias trocadas por clones verificados;
 - checkouts no armazém;
