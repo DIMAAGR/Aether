@@ -1,4 +1,5 @@
 # SHA-256 RX_offset RX_size RELRO_start RELRO_end archive_path
+3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f bec 6c4 8000 c000 /system/lib64/libaether_classloader.so
 25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153 3534 1c5c 4000 8000 /system/lib64/libaether_framework_queue.so
 34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0 45c0 57d0 8000 c000 /system/lib64/libaether_framework_assets.so
 531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced 44000 8b300 d0000 d4000 /system/lib64/libandroidfw.so
@@ -348,3 +349,5 @@ d7674face2379aeb556a6a3e2846662612f73a060bf44fc89e5431893a891640 1c000 141e0 340
 591dfec1cd53af1ca22aed70455af05dee0ed60f2e23f720ce5b53237da4d98b 50000 ce4a0 120000 124000 /system/lib64/libxml2.so
 a223b9977d3db4a8a046f5d1032a3fa9faea252e10e52d210c65bb6cd2be8a35 4000 2320 8000 c000 /apex/com.android.art/lib64/libartservice.so
 be63fb838b37cd14395ff6808410486f4861d23e6a233ece06ce1d934fb718ca c000 1fa90 2c000 30000 /apex/com.android.art/lib64/libarttools.so
+8ce7fb83ffb775efc6a989d8d97a7332a493865a7274c470d98736dc67e4b6a5 1c000 546e0 74000 78000 /apex/com.android.tethering/lib64/libnetworkstats.so
+e0c63ad33a79663f1389f937910011082e14e6d0434b45f004b0904305dd2b05 8000 7380 10000 14000 /apex/com.android.tethering/lib64/libservice-connectivity.so

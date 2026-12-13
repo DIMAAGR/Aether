@@ -1363,7 +1363,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False):
+                       window_manager_profile=None, window_manager_boundary=None, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1740,6 +1740,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 boot = logs / "boot-id"
                 boot.write_text(f"{uuid.uuid4()}\n")
                 env["AETHER_TEST_BOOT_ID"] = str(boot.resolve())
+            if connectivity_service:
+                env["AETHER_TEST_CONNECTIVITY_SERVICE"] = "1"
             if device_config_service:
                 env["AETHER_TEST_DEVICE_CONFIG_SERVICE"] = "1"
             if alarm_service:
@@ -1847,6 +1849,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     ("linux: syscall pendente ", "D SystemServerTiming: ")
                 ):
                     await_line(probe, logs / "managed.stderr", "FrameworkProbe.main", 5)
+                if connectivity_service:
+                    marker = "framework: standalone connectivity class loader verified"
+                    if (logs / "managed.stdout").read_text().splitlines().count(marker) != 1:
+                        raise RuntimeError("standalone class ownership was not verified")
                 if window_manager_profile:
                     probe_lines = (logs / "managed.stderr").read_text()
                     if failure_marker not in probe_lines[probe_lines.index(attached):]:
@@ -2258,6 +2264,7 @@ def main():
     parser.add_argument("--artd-verify", action="store_true")
     parser.add_argument("--artd", action="store_true")
     parser.add_argument("--netd", action="store_true")
+    parser.add_argument("--connectivity-service", action="store_true")
     parser.add_argument("--vold", action="store_true")
     parser.add_argument("--persistent-data", action="store_true")
     parser.add_argument("--window-manager-profile", type=Path, metavar="VERIFIED_PROFILE")
@@ -2312,6 +2319,8 @@ def main():
         parser.error("--system-providers requires --package-storage")
     if args.system_clock_service and not args.alarm_service:
         parser.error("--system-clock-service requires --alarm-service")
+    if args.connectivity_service and not (args.netd and args.device_config_service):
+        parser.error("--connectivity-service requires --netd and --device-config-service")
     if args.netd and not args.vold:
         parser.error("--netd follows the IVold bootstrap boundary")
     if args.vold and not (args.persistent_data and args.artd):
@@ -2496,7 +2505,7 @@ def main():
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
                            window_manager_profile=args.window_manager_profile,
-                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd)
+                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

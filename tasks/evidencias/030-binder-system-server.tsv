@@ -398,3 +398,14 @@ regressão	macOS ARM64	3798b36a com --netd	registrar, liberar e revogar	um liste
 diferencial	AVD e Mac	netd-reference.py	visibilidade e política	shell sem acesso, ciclo do listener verificado localmente	run-20261212-202641.fNXvSA4X
 baseline	macOS ARM64 e AVD	INetd	preservar M00	saída 0, 65 equivalentes, 10 conhecidas, 1 divergente prevista, TLS e relógio ART	run-20261212-203006.4aCYQXjm
 inspeção	AVD	service-connectivity.jar	DEX original e dependências	SHA-256 8b3c8273f3ee72fec006e1a6c1bc84336930a47cc282dd1fe281f98fa535283f, INetd e IDnsResolver	run-20261212-203031.tkKlvRnp run-20261212-204342.99GOlaCm
+negativo	macOS ARM64	ZygoteInit antes do registro JNI	expor pré-requisito	UnsatisfiedLinkError em createClassloaderNamespace	run-20261212-204619.8CYqCqQG
+build	NDK r28c	ClassLoaderFactory do perfil WindowManager	reproduzir ELF	3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f duas vezes	run-20261212-204825.oVgYRBdJ run-20261212-204844.lHpH5wp2
+diferencial	AVD e Mac	FrameworkProbe server-classes	mesmo proprietário das classes	classes do servidor resolvidas nas duas plataformas	run-20261212-204909.aoRLx9nA run-20261212-204923.A9muP3K4
+negativo	macOS ARM64	ELF novo sem admissão	recusar RX	ELF fora do inventário, auditoria posterior	run-20261212-204946.3LMZXrbC run-20261212-205023.IVYljaoS
+execução	macOS ARM64	JAR sem bibliotecas do APEX	chegar a NetworkPolicy	falha de dlopen libservice-connectivity.so	run-20261212-205030.Q3Sm8sPB
+inspeção	Android 15	APEX tethering	verificar namespace, ELF e filesystem	dois ELF novos e quatro arquivos reutilizados	run-20261212-205156.JEVepO5g run-20261212-205208.lkkxf1iR run-20261212-205241.25UwxoWZ run-20261212-205332.iDJqkBiD
+execução	macOS ARM64	JNI integral de conectividade	chegar a NetworkPolicy	falhou na syscall 9 durante registro CLAT	run-20261212-205434.qqFpMl46
+regressão	macOS ARM64	e30c2dbd	reproduzir fronteira após WindowManager	worker 3 na syscall 9, listener descartado, harness 0	run-20261212-205554.kDjj7sYU run-20261212-205645.tyOPSTnh
+diferencial	AVD e Mac	standalone-reference.py	mesma configuração e carga JNI	clns-shared-13 e clns-shared-2 com mesmo papel, parâmetros e chamador	run-20261212-205643.kjD1Lp29
+inspeção	Android 15 r1	ClassLoader e ClatCoordinator	identificar dependências	verificação fatal de clatd e BPF antes do registro de netstats	run-20261212-205657.4FIUnB9y run-20261212-205713.rfK91dKc run-20261212-205747.UxP7qB8j run-20261212-205814.4yR7wpSo
+baseline	macOS ARM64 e AVD	pré-carga seletiva e JNI integral	preservar M00	saída 0, 65 equivalentes, 10 conhecidas, 1 divergente prevista, TLS e relógio ART	run-20261212-205725.MMPkBU7S

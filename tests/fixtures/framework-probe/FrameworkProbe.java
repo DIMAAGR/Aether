@@ -50,7 +50,35 @@ public final class FrameworkProbe {
     }
 
     private static ClassLoader checkServerClasses(String path) throws Exception {
-        PathClassLoader loader = new PathClassLoader(path, Object.class.getClassLoader());
+        return checkServerClasses(new PathClassLoader(path, Object.class.getClassLoader()));
+    }
+
+    private static ClassLoader prefetchServerClasses(String path, String standalone) throws Exception {
+        System.load("/system/lib64/libaether_classloader.so");
+        if (!path.equals(System.getenv("SYSTEMSERVERCLASSPATH"))
+                || !standalone.equals(System.getenv("STANDALONE_SYSTEMSERVER_JARS"))) {
+            throw new AssertionError("unexpected system server class paths");
+        }
+        // Invoke the two original ZygoteInit entry points called by native Android.
+        Class<?> zygote = resolve("com.android.internal.os.ZygoteInit");
+        Method parent = zygote.getDeclaredMethod("getOrCreateSystemServerClassLoader");
+        parent.setAccessible(true);
+        ClassLoader loader = (ClassLoader) parent.invoke(null);
+        Method prefetch = zygote.getDeclaredMethod("prefetchStandaloneSystemServerJars");
+        prefetch.setAccessible(true);
+        prefetch.invoke(null);
+        ClassLoader child = (ClassLoader) resolve("com.android.internal.os.SystemServerClassLoaderFactory")
+                .getMethod("getOrCreateClassLoader", String.class, ClassLoader.class, boolean.class)
+                .invoke(null, standalone, loader, false);
+        if (child.getParent() != loader || Class.forName("com.android.server.NetworkStatsServiceInitializer",
+                false, child).getClassLoader() != child) {
+            throw new AssertionError("unexpected standalone class ownership");
+        }
+        System.out.println("framework: standalone connectivity class loader verified");
+        return checkServerClasses(loader);
+    }
+
+    private static ClassLoader checkServerClasses(ClassLoader loader) throws Exception {
         Class<?> manager = Class.forName("com.android.server.am.ActivityManagerService", false, loader);
         Class<?> tasks = Class.forName("com.android.server.wm.ActivityTaskManagerService", false, loader);
         Class<?> packages = Class.forName("com.android.server.pm.PackageManagerService", false, loader);
@@ -281,11 +309,12 @@ public final class FrameworkProbe {
             checkProcessName();
         } else if (args.length == 2 && args[0].equals("server-classes")) {
             checkServerClasses(args[1]);
-        } else if (args.length == 5 && (args[0].equals("server-bootstrap") || args[0].equals("server-rule-updates"))) {
+        } else if ((args.length == 5 || args.length == 6) && (args[0].equals("server-bootstrap") || args[0].equals("server-rule-updates"))) {
             System.load(args[1]);
             System.load(args[2]);
             System.load(args[3]);
-            ClassLoader loader = checkServerClasses(args[4]);
+            ClassLoader loader = args.length == 6 ? prefetchServerClasses(args[4], args[5])
+                    : checkServerClasses(args[4]);
             Thread.currentThread().setContextClassLoader(loader);
             if (args[0].equals("server-rule-updates")) exerciseRuleUpdates();
             System.out.println("framework: entering upstream SystemServer.main");

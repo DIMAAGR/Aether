@@ -1,0 +1,6 @@
+7e390ac59fc4db81b3f4319b41cac9fc5a59ef748a1e01dc2f9e19c6d27ff9a2 /apex/com.android.tethering/lib64/libbase.so
+ccd02e23cd08b837d8d79c389e267f9da62acea0b71acde0ca5524466c1facee /apex/com.android.tethering/lib64/libcutils.so
+ab478c5562549176e71d4d1557806a6dfc717d3258a1e4812fd8d49ea2c691a4 /apex/com.android.tethering/lib64/libnetdutils.so
+8ce7fb83ffb775efc6a989d8d97a7332a493865a7274c470d98736dc67e4b6a5 /apex/com.android.tethering/lib64/libnetworkstats.so
+794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195 /apex/com.android.tethering/lib64/libc++.so
+e0c63ad33a79663f1389f937910011082e14e6d0434b45f004b0904305dd2b05 /apex/com.android.tethering/lib64/libservice-connectivity.so

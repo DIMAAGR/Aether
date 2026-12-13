@@ -49,6 +49,10 @@ const SERVER_DEVICE_CONFIG_JAR: &str =
     "/apex/com.android.configinfrastructure/javalib/service-configinfrastructure.jar";
 const SERVER_DEVICE_CONFIG_SHA256: &str =
     "00c4f39b753c60b2b1ed7804cb4cc9461742d3e03962deb693df567235060cfd";
+const SERVER_CONNECTIVITY_JAR: &str =
+    "/apex/com.android.tethering/javalib/service-connectivity.jar";
+const SERVER_CONNECTIVITY_SHA256: &str =
+    "8b3c8273f3ee72fec006e1a6c1bc84336930a47cc282dd1fe281f98fa535283f";
 const SERVER_PERMISSION_JAR: &str = "/apex/com.android.permission/javalib/service-permission.jar";
 const SERVER_SERVICE_CLASSPATH: &str =
     "/system/framework/services.jar:/apex/com.android.art/javalib/service-art.jar";
@@ -665,13 +669,55 @@ fn publish_framework_dex(
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
     let probe = artifacts.join("framework-probe/classes.dex");
     if sha256(&fs::read(&probe)?)
-        != "bfc41261802a9f65026999d228d44f47117eee6ac6f00aee4e9a17b1945a0c98"
+        != "4d0c08ac2fc7fca2ecb103832ef13f38b4322831da603c0f401a469483a2f299"
     {
         return Err("Framework Probe fora da prova fixada".into());
     }
     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), fs::File::open(probe)?)?;
     Ok(())
 }
+fn publish_connectivity_native(
+    staged: &std::path::Path,
+    snapshot: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let config = staged.join("apex.libraries.config.txt");
+    if sha256(&fs::read(&config)?)
+        != "d37921d804080ae5111f77bd82bd900ccef86ad632533bea90ea1d3fb666bd5a"
+    {
+        return Err("configuração JNI dos APEX fora da referência".into());
+    }
+    aether::linux::publish_readonly_file(
+        b"/linkerconfig/apex.libraries.config.txt",
+        fs::File::open(config)?,
+    )?;
+    let mount =
+        bionic_resources::decode_filesystem(include_str!("activity-connectivity-fs.txt").trim())?;
+    for entry in include_str!("activity-connectivity-native.lock").lines() {
+        let (digest, guest) = entry
+            .split_once(' ')
+            .ok_or("manifesto de conectividade inválido")?;
+        let name = guest
+            .strip_prefix("/apex/com.android.tethering/lib64/")
+            .ok_or("namespace de conectividade inválido")?;
+        // The reference APEX contains byte-identical copies of these system libraries.
+        let path = match name {
+            "libbase.so" | "libcutils.so" | "libc++.so" => snapshot.join("system/lib64").join(name),
+            "libnetdutils.so" | "libnetworkstats.so" | "libservice-connectivity.so" => {
+                staged.join(name)
+            }
+            _ => return Err("biblioteca de conectividade fora do perfil".into()),
+        };
+        if sha256(&fs::read(&path)?) != digest {
+            return Err(format!("biblioteca de conectividade fora da referência: {name}").into());
+        }
+        let relro = process::art_file_relro(digest).ok_or("RELRO de conectividade ausente")?;
+        aether::linux::publish_readonly_file(guest.as_bytes(), fs::File::open(path)?)?;
+        aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
+        aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+    }
+    Ok(())
+}
+
 fn publish_conscrypt_jar(
     staged: &std::path::Path,
     system_fs: [u8; 120],
@@ -1157,6 +1203,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         server_art_service && std::env::var_os("AETHER_TEST_PERMISSION_SERVICE").is_some();
     let server_device_config =
         server_permission && std::env::var_os("AETHER_TEST_DEVICE_CONFIG_SERVICE").is_some();
+    let standalone =
+        server_bootstrap_probe && std::env::var_os("AETHER_TEST_CONNECTIVITY_SERVICE").is_some();
     let mut server_classpath = if server_art_service {
         SERVER_SERVICE_CLASSPATH.to_owned()
     } else {
@@ -1242,13 +1290,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [_, _, _] if crypto_probe => art_argv.push("crypto"),
             [_, _, _] if process_name_probe => art_argv.push("process-name"),
             [_, _, _] if server_classes_probe => art_argv.extend(["server-classes", SERVER_JAR]),
-            [_, _, _] if server_bootstrap_probe => art_argv.extend([
-                args[2].as_str(),
-                FRAMEWORK_BINDER,
-                FRAMEWORK_ASSET_MANAGER,
-                FRAMEWORK_QUEUE,
-                server_classpath.as_str(),
-            ]),
+            [_, _, _] if server_bootstrap_probe => {
+                art_argv.extend([
+                    args[2].as_str(),
+                    FRAMEWORK_BINDER,
+                    FRAMEWORK_ASSET_MANAGER,
+                    FRAMEWORK_QUEUE,
+                    server_classpath.as_str(),
+                ]);
+                if standalone {
+                    art_argv.push(SERVER_CONNECTIVITY_JAR);
+                }
+            }
             [_, _, _] if activity_thread_probe => art_argv.extend([
                 "activity-thread",
                 FRAMEWORK_BINDER,
@@ -1321,7 +1374,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let aosp_profile = std::env::var_os("AETHER_TEST_AOSP_PROFILE").map(std::path::PathBuf::from);
     let platform_scan =
         server_bootstrap_probe && std::env::var_os("AETHER_TEST_PLATFORM_SCAN").is_some();
-    let binder_env;
+    let system_path;
+    let standalone_path;
+    let mut binder_env;
+    if standalone && !(platform_scan && server_device_config) {
+        return Err("standalone connectivity requires the SystemServer profile".into());
+    }
     let art_env = if class == "BinderProbe" || platform_scan {
         binder_env = ART_ENV
             .iter()
@@ -1338,6 +1396,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
             })
             .collect::<Vec<_>>();
+        if standalone {
+            system_path = format!("SYSTEMSERVERCLASSPATH={server_classpath}");
+            standalone_path = format!("STANDALONE_SYSTEMSERVER_JARS={SERVER_CONNECTIVITY_JAR}");
+            binder_env.extend([system_path.as_str(), standalone_path.as_str()]);
+        }
         binder_env.as_slice()
     } else {
         ART_ENV
@@ -1697,6 +1760,33 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_readonly_file(
                             SERVER_DEVICE_CONFIG_JAR.as_bytes(),
                             fs::File::open(path)?,
+                        )?;
+                    }
+                    if standalone {
+                        publish_connectivity_native(staged, &snapshot)?;
+                        let library = artifacts.join("framework-probe/libaether_classloader.so");
+                        if sha256(&fs::read(&library)?)
+                            != "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f"
+                        {
+                            return Err("ClassLoaderFactory JNI fora da referência".into());
+                        }
+                        let guest = b"/system/lib64/libaether_classloader.so";
+                        aether::linux::publish_readonly_file(guest, fs::File::open(library)?)?;
+                        aether::linux::publish_filesystem(guest, system_fs)?;
+                        aether::linux::publish_file_relro(guest, 0x8000..0xc000)?;
+                        let mut jar = fs::File::open(staged.join("service-connectivity.jar"))?;
+                        use std::io::{Read, Seek};
+                        let mut bytes = Vec::new();
+                        jar.by_ref().take(1_761_269).read_to_end(&mut bytes)?;
+                        if bytes.len() as u64 != jar.metadata()?.len()
+                            || sha256(&bytes) != SERVER_CONNECTIVITY_SHA256
+                        {
+                            return Err("service-connectivity.jar fora da referência".into());
+                        }
+                        jar.rewind()?;
+                        aether::linux::publish_readonly_file(
+                            SERVER_CONNECTIVITY_JAR.as_bytes(),
+                            jar,
                         )?;
                     }
                     if server_permission && !projected_role_path(SERVER_PERMISSION_JAR) {
