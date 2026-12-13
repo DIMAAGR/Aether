@@ -761,3 +761,23 @@ O probe Darwin mede sockets próprios, lo0 e mensagens do processo, com controle
 
 
 O script cookie.sh usa o NDK r28c e o AVD em modo shell. A prova abre sockets UDP de referência sem enviar tráfego, verifica SO_COOKIE e acompanha somente as entradas correspondentes de dumpsys connectivity trafficcontroller. Confere associação, duplicação, reuso de FD, mudança de tag, retirada e fechamento. O perfil hospedado não concede IP. Execute `cargo test --lib netd` para a prova local de duração da atribuição e dos erros de consulta.
+
+### Recursos de conectividade
+
+Com o AVD fixado ativo e o JAR já coletado por activity-runtime-assets.sh, execute na raiz do repositório. A cópia do APK do AVD é temporária e exclusiva do diferencial.
+
+```sh
+(
+    set -eu
+    sh tests/differential/connectivity-resources.sh
+    tmp=$(mktemp -d)
+    trap 'rm -f "$tmp/avd.apk"; rmdir "$tmp"' EXIT
+    adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+    serial=$(tests/differential/reference.sh serial)
+    apk=$("$adb" -s "$serial" shell pm path com.google.android.connectivity.resources)
+    "$adb" -s "$serial" pull "${apk#package:}" "$tmp/avd.apk"
+    python3 -I tests/differential/connectivity-resources.py "$tmp/avd.apk" "$AETHER_FRAMEWORK_ASSETS/service-connectivity.jar"
+)
+```
+
+A sonda em app_process usa o UID shell e o ConnectivityResources do JAR do AVD. Exige o sourceDir de referência e lê três recursos no contexto descoberto. Em separado, PackageManager analisa o arquivo AOSP sem instalá-lo e Resources lê os mesmos IDs. O comparador exige os digests de referência, verifica a assinatura Google, compara os 54 IDs e nomes e as linhas de configuração padrão do aapt2, e inspeciona os três primeiros acessos do construtor no DEX. A prova não cobre todas as traduções, overlays ou entradas de arrays. O teste hospedado de ausência do APEX continua exigindo a falha do PackageManager.

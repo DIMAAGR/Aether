@@ -185,3 +185,9 @@ python3 tests/fixtures/aosp-profile/shell.py --jdk "$JDK21" --reference "$REFERE
 O Gradle 8.14.1 fornece a biblioteca e o compilador Kotlin usados no build do SettingsProvider. A ferramenta gera os bindings das flags e do protobuf a partir dos insumos fixados. Shell usa classes de `androidx.core` e as regras de retenção geradas pelo aapt2. As receitas verificam o SHA-256 dos APKs sem assinatura em `target/m05-aosp-profile`.
 
 Na composição já usada para o instalador e os pacotes de papel, acrescente `--settings` e `--shell` com os APKs gerados. `build.py` assina os dois com a identidade de plataforma já existente e instala suas cópias da fixture em `/system/priv-app`. O teste de boot verifica os hashes assinados e o conjunto completo de pacotes. [Controle e prova do boot](../../differential/README.md#settingsprovider-e-deviceconfig)
+
+### ServiceConnectivityResources do Android 15 r1
+
+`python3 -I tests/fixtures/aosp-profile/connectivity.py` produz o APK **sem assinatura** no CAS e imprime o caminho. Na ausência do objeto, usa o cache local de fontes ou obtém somente o [manifesto e os recursos r1](https://android.googlesource.com/platform/packages/modules/Connectivity/+/android-15.0.0_r1/service/ServiceConnectivityResources/). O digest da árvore inclui modos, nomes, conteúdo e os destinos dos cinco links de operadora para values-mcc310-mnc004. A extração continua recusando links por padrão. O APK usa aapt2 35.0.0, android.jar 35, mínimo 30 e alvo 35. A receita verifica a saída completa antes de reutilizá-la.
+
+A versão do Soong declara module_current e exporta os recursos para o JAR. O teste local usa o SDK público para esta tabela sem código. A [prova diferencial](../../differential/README.md#recursos-de-conectividade) verifica a correspondência dos IDs. A assinatura separada do app, a chave AVB do payload e o certificado do contêiner pertencem à admissão do APEX conforme o ADR 025. Não há instalação do APK sem assinatura.

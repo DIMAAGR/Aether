@@ -80,7 +80,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def sources(cache, work, inputs=SOURCES):
+def sources(cache, work, inputs=SOURCES, *, resource_links=None):
     cache.mkdir(parents=True, exist_ok=True)
     for name, (repo, path, expected) in inputs.items():
         cached = cache / name
@@ -101,11 +101,15 @@ def sources(cache, work, inputs=SOURCES):
                 digest = hashlib.sha256()
                 seen = set()
                 for entry in sorted(tar, key=lambda e: e.name):
-                    require(entry.name not in seen and (entry.isdir() or entry.isfile()),
+                    link = (entry.issym() and resource_links is not None
+                            and resource_links.get(entry.name) == entry.linkname)
+                    require(entry.name not in seen and (entry.isdir() or entry.isfile() or link),
                             f"unexpected archive member in {name}")
                     seen.add(entry.name)
-                    kind = "d" if entry.isdir() else "f"
+                    kind = "l" if link else "d" if entry.isdir() else "f"
                     digest.update(f"{kind} {entry.mode & 0o777:o} {entry.name}".encode() + b"\0")
+                    if link:
+                        digest.update(entry.linkname.encode() + b"\0")
                     if entry.isfile():
                         digest.update(hashlib.sha256(tar.extractfile(entry).read()).digest())
                 require(digest.hexdigest() == expected, f"source tree mismatch: {name}")
