@@ -2,6 +2,7 @@
 #include <arpa/inet.h>
 #include <assert.h>
 #include <errno.h>
+#include <libproc.h>
 #include <net/if.h>
 #include <net/if_mib.h>
 #include <netinet/tcp.h>
@@ -17,6 +18,15 @@ static struct tcp_connection_info sample(int fd) {
     assert(getsockopt(fd, IPPROTO_TCP, TCP_CONNECTION_INFO, &info, &len) == 0);
     assert(len == sizeof(info));
     return info;
+}
+
+// Check the opaque handle only while a live descriptor pins the socket.
+// Never export a Darwin kernel handle as an Android identifier.
+static uint64_t identity(int fd) {
+    struct socket_fdinfo info = {};
+    assert(proc_pidfdinfo(getpid(), fd, PROC_PIDFDSOCKETINFO, &info, sizeof(info)) == sizeof(info));
+    assert(info.psi.soi_family == AF_INET);
+    return info.psi.soi_so;
 }
 
 static struct ifmibdata loopback(void) {
@@ -75,6 +85,21 @@ int main(void) {
         for (int n = 0; n < 10000; ++n) (void)sample(a[0]);
         printf("TCP_CONNECTION_INFO ns/query=%llu\n", (clock_gettime_nsec_np(CLOCK_MONOTONIC)-t)/10000);
     }
+    int alias = dup(a[0]);
+    assert(alias >= 0);
+    uint64_t original = identity(a[0]);
+    assert(original && identity(alias) == original && identity(a[1]) != original);
+    assert(dup2(a[1], a[0]) == a[0]);
+    assert(identity(a[0]) == identity(a[1]) && identity(alias) == original);
+    assert(sample(alias).tcpi_txbytes == first.tcpi_txbytes);
+    assert(sample(a[0]).tcpi_txbytes == second.tcpi_txbytes);
+    char byte;
+    assert(recv(b[0], &byte, 1, MSG_DONTWAIT) == -1 && errno == EAGAIN);
+    struct timeval limit = {.tv_sec = 2};
+    assert(setsockopt(b[0], SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit)) == 0);
+    assert(close(alias) == 0);
+    assert(recv(b[0], &byte, 1, 0) == 0);
+    puts("socket identity: dup stable, dup2 reused FD, native counters preserved, last close EOF");
     int udp = socket(AF_INET, SOCK_DGRAM, 0);
     struct tcp_connection_info info;
     socklen_t len = sizeof(info);

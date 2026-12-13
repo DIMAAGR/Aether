@@ -27,6 +27,20 @@ struct Lease {
     active_stats: Option<u32>,
     owners: BTreeMap<u32, u32>,
     permissions: BTreeMap<u32, u8>,
+    // Only live, tagged IP grants. No guest operation can mint a grant by
+    // writing an arbitrary UID/cookie. Unix sockets never enter this index.
+    tags: BTreeMap<u64, Weak<SocketTag>>,
+    data_saver: Option<bool>,
+    foreground: BTreeMap<u32, ()>,
+}
+
+// The tag lives with the open socket description. Its weak index owns
+// neither a descriptor nor bytes of traffic. Only the host test creates
+// such descriptions until the network profile admits IP grants.
+struct SocketTag {
+    _socket: std::os::fd::OwnedFd,
+    uid: u32,
+    tag: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,9 +61,21 @@ pub(crate) enum Request {
     Permission(u64, u32),
     RemovePermission(u64, u32),
     SetPermission(u64, u32, u8),
+    FirstCookie(u64),
+    NextCookie(u64, u64),
+    CookieTag(u64, u64),
+    DataSaver(u64),
+    SetDataSaver(u64, u8),
+    FirstForeground(u64),
+    NextForeground(u64, u32),
+    Foreground(u64, u32),
+    MarkForeground(u64, u32),
+    ClearForeground(u64, u32),
 }
 
 pub(crate) const OWNER_LIMIT: usize = 4000;
+pub(crate) const COOKIE_LIMIT: u32 = 10000;
+pub(crate) const OBJECT_COUNT: u32 = 12;
 pub(crate) const FRAME: usize = 17;
 
 impl Request {
@@ -71,6 +97,16 @@ impl Request {
             Self::Permission(g, id) => (14, g, id),
             Self::RemovePermission(g, id) => (15, g, id),
             Self::SetPermission(g, id, _) => (16, g, id),
+            Self::DataSaver(g) => (20, g, 0),
+            Self::SetDataSaver(g, flag) => (21, g, u32::from(flag)),
+            Self::FirstForeground(g) => (22, g, 0),
+            Self::NextForeground(g, uid) => (23, g, uid),
+            Self::Foreground(g, uid) => (24, g, uid),
+            Self::MarkForeground(g, uid) => (25, g, uid),
+            Self::ClearForeground(g, uid) => (26, g, uid),
+            Self::FirstCookie(g) => (17, g, 0),
+            Self::NextCookie(g, id) => (18, g, id as u32),
+            Self::CookieTag(g, id) => (19, g, id as u32),
         };
         let mut out = [0; FRAME];
         out[0] = op;
@@ -79,6 +115,9 @@ impl Request {
         }
         if let Self::SetPermission(_, _, mask) = self {
             out[13] = mask;
+        }
+        if let Self::NextCookie(_, id) | Self::CookieTag(_, id) = self {
+            out[13..].copy_from_slice(&((id >> 32) as u32).to_le_bytes());
         }
         out[1..9].copy_from_slice(&generation.to_le_bytes());
         out[9..13].copy_from_slice(&value.to_le_bytes());
@@ -89,7 +128,7 @@ impl Request {
         let g = u64::from_le_bytes(bytes[1..9].try_into().unwrap());
         let v = u32::from_le_bytes(bytes[9..13].try_into().unwrap());
         let rules = u32::from_le_bytes(bytes[13..].try_into().unwrap());
-        if !matches!(bytes[0], 11 | 16) && rules != 0 {
+        if !matches!(bytes[0], 11 | 16 | 18 | 19) && rules != 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         match (bytes[0], g, v) {
@@ -109,6 +148,22 @@ impl Request {
             (14, 1.., _) => Ok(Self::Permission(g, v)),
             (15, 1.., _) => Ok(Self::RemovePermission(g, v)),
             (16, 1.., _) if rules <= 255 => Ok(Self::SetPermission(g, v, rules as u8)),
+            (20, 1.., 0) => Ok(Self::DataSaver(g)),
+            (21, 1.., 0..=255) => Ok(Self::SetDataSaver(g, v as u8)),
+            (22, 1.., 0) => Ok(Self::FirstForeground(g)),
+            (23, 1.., _) => Ok(Self::NextForeground(g, v)),
+            (24, 1.., _) => Ok(Self::Foreground(g, v)),
+            (25, 1.., _) => Ok(Self::MarkForeground(g, v)),
+            (26, 1.., _) => Ok(Self::ClearForeground(g, v)),
+            (17, 1.., 0) => Ok(Self::FirstCookie(g)),
+            (18, 1.., _) => Ok(Self::NextCookie(
+                g,
+                u64::from_le_bytes(bytes[9..].try_into().unwrap()),
+            )),
+            (19, 1.., _) => Ok(Self::CookieTag(
+                g,
+                u64::from_le_bytes(bytes[9..].try_into().unwrap()),
+            )),
             _ => Err(io::ErrorKind::InvalidInput.into()),
         }
     }
@@ -120,7 +175,10 @@ pub(crate) struct Peer {
     client: OnceLock<Arc<()>>,
 }
 
-fn next_key<V>(entries: &BTreeMap<u32, V>, after: Option<u32>) -> io::Result<u64> {
+fn next_key<K: Copy + Ord + Into<u64>, V>(
+    entries: &BTreeMap<K, V>,
+    after: Option<K>,
+) -> io::Result<u64> {
     use std::ops::Bound::*;
     let start = after
         .filter(|k| entries.contains_key(k))
@@ -128,7 +186,7 @@ fn next_key<V>(entries: &BTreeMap<u32, V>, after: Option<u32>) -> io::Result<u64
     entries
         .range((start, Unbounded))
         .next()
-        .map(|(&id, _)| u64::from(id))
+        .map(|(&id, _)| id.into())
         .ok_or(io::ErrorKind::NotFound.into())
 }
 
@@ -152,7 +210,7 @@ impl Control {
             state.generation = state
                 .generation
                 .checked_add(1)
-                .filter(|g| *g <= i32::MAX as u64 / 3)
+                .filter(|g| *g <= i32::MAX as u64 / u64::from(OBJECT_COUNT))
                 .ok_or(Other)?;
             state.owner = Arc::downgrade(&lease);
             peer.service.set(lease).map_err(|_| PermissionDenied)?;
@@ -173,6 +231,66 @@ impl Control {
         }
         match request {
             Request::Open => Ok(generation),
+            Request::FirstForeground(g) if g == generation => next_key(&config.foreground, None),
+            Request::NextForeground(g, uid) if g == generation => {
+                next_key(&config.foreground, Some(uid))
+            }
+            Request::Foreground(g, uid) if g == generation => config
+                .foreground
+                .get(&uid)
+                .map(|_| 1)
+                .ok_or(NotFound.into()),
+            Request::ClearForeground(g, uid) if g == generation => config
+                .foreground
+                .remove(&uid)
+                .map(|_| 0)
+                .ok_or(NotFound.into()),
+            Request::MarkForeground(g, uid) if g == generation => {
+                if uid > i32::MAX as u32 {
+                    return Err(InvalidInput.into());
+                }
+                if config.foreground.len() >= 4000 && !config.foreground.contains_key(&uid) {
+                    return Err(StorageFull.into());
+                }
+                config.foreground.insert(uid, ());
+                Ok(0)
+            }
+            Request::FirstCookie(g) | Request::NextCookie(g, _) if g == generation => {
+                // Prune only expired keys encountered by this walk. An
+                // enumeration of n live grants should not scan n² entries.
+                let after = if let Request::NextCookie(_, id) = request {
+                    Some(id)
+                } else {
+                    None
+                };
+                let after =
+                    after.filter(|id| config.tags.get(id).is_some_and(|s| s.strong_count() != 0));
+                loop {
+                    let id = next_key(&config.tags, after)?;
+                    if config.tags[&id].strong_count() != 0 {
+                        break Ok(id);
+                    }
+                    config.tags.remove(&id);
+                }
+            }
+            Request::CookieTag(g, id) if g == generation => config
+                .tags
+                .get(&id)
+                .and_then(Weak::upgrade)
+                .map(|t| u64::from(t.uid) | (u64::from(t.tag) << 32))
+                .ok_or(NotFound.into()),
+            Request::DataSaver(g) if g == generation => {
+                Ok(u64::from(config.data_saver.unwrap_or(false)))
+            }
+            Request::SetDataSaver(g, flag) if g == generation => {
+                // No metered IP enforcement is available in this profile.
+                match flag {
+                    0 => config.data_saver = Some(false),
+                    1 => return Err(Unsupported.into()),
+                    _ => return Err(InvalidInput.into()),
+                }
+                Ok(0)
+            }
             Request::Rules(g) if g == generation => Ok(config.uid_rules.unwrap_or_default().into()),
             Request::Stats(g) if g == generation => {
                 Ok(config.active_stats.unwrap_or_default().into())
@@ -406,6 +524,104 @@ mod tests {
     }
 
     #[test]
+    fn cookie_view_tracks_live_open_descriptions_without_holding_sockets() {
+        use std::net::UdpSocket;
+        let control = Control::default();
+        let owner = Peer::default();
+        let server = Peer::default();
+        let g = control.apply(Netd, &owner, Activate).unwrap();
+        let apply = |request| control.apply(SystemServer, &server, request);
+        apply(Open).unwrap();
+        assert_eq!(apply(FirstCookie(g)).unwrap_err().kind(), NotFound);
+        // The host fixture alone owns loopback sockets. Assign one opaque
+        // serial per real open description within this service generation.
+        let mut serial = g << 32;
+        let mut publish = |tag| {
+            let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+            let address = socket.local_addr().unwrap();
+            let description = Arc::new(SocketTag {
+                _socket: socket.into(),
+                uid: 2000,
+                tag,
+            });
+            serial += 1;
+            owner
+                .service
+                .get()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .tags
+                .insert(serial, Arc::downgrade(&description));
+            (serial, description, address)
+        };
+        let (a, first, address) = publish(0x1234);
+        let (b, second, _) = publish(0x2345);
+        let alias = Arc::clone(&first);
+        drop(first);
+        assert!(UdpSocket::bind(address).is_err());
+        assert_eq!(apply(FirstCookie(g)).unwrap(), a);
+        assert_eq!(apply(NextCookie(g, a)).unwrap(), b);
+        assert_eq!(apply(CookieTag(g, a)).unwrap(), (0x1234u64 << 32) | 2000);
+        assert_eq!(
+            control
+                .apply(Shell, &server, CookieTag(g, a))
+                .unwrap_err()
+                .kind(),
+            PermissionDenied
+        );
+        drop(alias);
+        let _reused = UdpSocket::bind(address).unwrap();
+        assert_eq!(apply(CookieTag(g, a)).unwrap_err().kind(), NotFound);
+        assert_eq!(apply(FirstCookie(g)).unwrap(), b);
+        assert_eq!(apply(NextCookie(g, b)).unwrap_err().kind(), NotFound);
+        drop(owner);
+        assert_eq!(apply(CookieTag(g, b)).unwrap_err().kind(), NotConnected);
+        drop(second);
+    }
+
+    #[test]
+    fn foreground_selection_is_not_a_traffic_record() {
+        let c = Control::default();
+        let owner = Peer::default();
+        let peer = Peer::default();
+        let g = c.apply(Netd, &owner, Activate).unwrap();
+        let apply = |request| c.apply(SystemServer, &peer, request);
+        apply(Open).unwrap();
+        assert_eq!(apply(FirstForeground(g)).unwrap_err().kind(), NotFound);
+        apply(MarkForeground(g, 100123)).unwrap();
+        assert_eq!(apply(FirstForeground(g)).unwrap(), 100123);
+        assert_eq!(apply(Foreground(g, 100123)).unwrap(), 1);
+        assert_eq!(apply(Foreground(g, 123)).unwrap_err().kind(), NotFound);
+        assert_eq!(apply(FirstCookie(g)).unwrap_err().kind(), NotFound);
+        assert_eq!(
+            apply(MarkForeground(g, u32::MAX)).unwrap_err().kind(),
+            InvalidInput
+        );
+        apply(ClearForeground(g, 100123)).unwrap();
+        assert_eq!(
+            apply(ClearForeground(g, 100123)).unwrap_err().kind(),
+            NotFound
+        );
+        drop(owner);
+        assert_eq!(apply(FirstForeground(g)).unwrap_err().kind(), NotConnected);
+    }
+
+    #[test]
+    fn data_saver_cannot_claim_metered_enforcement() {
+        let c = Control::default();
+        let owner = Peer::default();
+        let peer = Peer::default();
+        let g = c.apply(Netd, &owner, Activate).unwrap();
+        let apply = |request| c.apply(SystemServer, &peer, request);
+        apply(Open).unwrap();
+        apply(SetDataSaver(g, 0)).unwrap();
+        assert_eq!(apply(SetDataSaver(g, 1)).unwrap_err().kind(), Unsupported);
+        assert_eq!(apply(SetDataSaver(g, 2)).unwrap_err().kind(), InvalidInput);
+        assert_eq!(apply(DataSaver(g)).unwrap(), 0);
+    }
+
+    #[test]
     fn command_format_is_closed() {
         for req in [
             Activate,
@@ -423,6 +639,16 @@ mod tests {
             Permission(1, 12),
             SetPermission(1, 12, 8),
             RemovePermission(1, 12),
+            FirstForeground(1),
+            NextForeground(1, 10),
+            Foreground(1, 10),
+            MarkForeground(1, 10),
+            ClearForeground(1, 10),
+            DataSaver(1),
+            SetDataSaver(1, 1),
+            FirstCookie(1),
+            NextCookie(1, u64::MAX),
+            CookieTag(1, 1 << 48),
             RemoveOwner(1, 12),
         ] {
             assert_eq!(Request::decode(req.encode()).unwrap(), req);

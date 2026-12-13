@@ -15,6 +15,8 @@ mod rights;
 pub(super) use rights::Endpoint;
 
 const AF_UNIX: u64 = 1;
+const AF_NETLINK: u64 = 16;
+const NETLINK_INET_DIAG: u64 = 4;
 const SOCK_STREAM: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
 const SOCK_NONBLOCK: u64 = 0o4000;
@@ -370,8 +372,30 @@ pub(super) fn pair(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(0)
 }
 
+fn admitted_family(family: u64) -> bool {
+    family == AF_UNIX
+}
+
+pub(super) fn ip_available() -> bool {
+    const AF_INET: u64 = 2;
+    const AF_INET6: u64 = 10;
+    admitted_family(AF_INET) || admitted_family(AF_INET6)
+}
+
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, ..] = args;
+    // SkDestroyListener uses Linux socket destruction multicast groups.
+    // No such family exists in this Darwin profile. Never pass family 16
+    // through to Darwin or report a working notification subscription.
+    if family == AF_NETLINK
+        && protocol == NETLINK_INET_DIAG
+        && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_DGRAM
+    {
+        return Ok(-EAFNOSUPPORT);
+    }
+    if !admitted_family(family) {
+        return Err(Pending("família de socket fora do perfil"));
+    }
     if family == AF_UNIX && kind & !(SOCK_CLOEXEC | SOCK_NONBLOCK) == SOCK_DGRAM && protocol == 0 {
         // O perfil não fornece sockets datagrama Unix. A tentativa de log do
         // Bionic pode continuar pelo fallback sem reservar um descritor.
@@ -689,6 +713,13 @@ pub(super) fn set_option(args: [u64; 6]) -> Result<i64, Pending> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn netd_socket_diagnostics_are_unavailable_without_a_subscription() {
+        assert_eq!(create([16, 0x802, 4, 0, 0, 0]), Ok(-EAFNOSUPPORT));
+        assert!(create([16, 0x802, 0, 0, 0, 0]).is_err());
+        assert!(create([16, SOCK_STREAM, 4, 0, 0, 0]).is_err());
+    }
 
     #[test]
     fn netd_control_does_not_admit_ip_sockets() {

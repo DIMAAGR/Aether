@@ -11,30 +11,63 @@ pub(super) enum Object {
     Configuration,
     Owners,
     Permissions,
+    Cookies,
+    DataSaver,
+    Ingress,
+    Interfaces,
+    InterfaceStats,
+    AppStats,
+    StatsA,
+    StatsB,
+    CounterSet,
+}
+
+impl Object {
+    fn shared(self) -> bool {
+        matches!(
+            self,
+            Self::Cookies
+                | Self::CounterSet
+                | Self::Interfaces
+                | Self::InterfaceStats
+                | Self::AppStats
+                | Self::StatsA
+                | Self::StatsB
+        )
+    }
+    fn measurement(self) -> bool {
+        matches!(
+            self,
+            Self::InterfaceStats | Self::AppStats | Self::StatsA | Self::StatsB
+        )
+    }
 }
 
 pub(super) struct Handle {
     object: Object,
     pub(super) generation: u64,
-    writer: AtomicBool,
+    locked: AtomicBool,
 }
 
 impl Handle {
     pub(super) fn id(&self) -> u32 {
-        (self.generation as u32 - 1) * 3 + 1 + self.object as u32
+        (self.generation as u32 - 1) * crate::android::netd::control::OBJECT_COUNT
+            + 1
+            + self.object as u32
     }
     pub(super) fn new(generation: u64, object: Object) -> Self {
         Self {
             generation,
             object,
-            writer: AtomicBool::new(false),
+            locked: AtomicBool::new(false),
         }
     }
     pub(super) fn writable(&self) -> bool {
-        self.writer.load(Ordering::Acquire)
+        (!self.object.shared() || self.object == Object::CounterSet)
+            && self.locked.load(Ordering::Acquire)
     }
     pub(super) fn claim(&self) {
-        self.writer.store(true, Ordering::Release);
+        self.locked.store(true, Ordering::Release);
     }
 }
 
@@ -52,10 +85,14 @@ pub(super) fn lock(fd: i32, address: usize) -> Result<i64, Pending> {
     let Some(lock) = file_syscalls::decode_lock(&bytes) else {
         return Ok(-22);
     };
-    if !matches!(
-        lock.kind,
-        crate::platforms::private_files::LockKind::Exclusive
-    ) || lock.whence != 0
+    use crate::platforms::private_files::LockKind;
+    let expected = if handle.object.shared() {
+        LockKind::Shared
+    } else {
+        LockKind::Exclusive
+    };
+    if lock.kind != expected
+        || lock.whence != 0
         || lock.start != i64::from(handle.id())
         || lock.length != 1
         || bytes[24..28] != [0; 4]
@@ -75,6 +112,12 @@ pub(super) fn lock(fd: i32, address: usize) -> Result<i64, Pending> {
         .is_some_and(|current| std::sync::Arc::ptr_eq(&handle, &current))
     {
         return Ok(-9);
+    }
+    // Shared views admit only F_RDLCK. An exclusive
+    // acquisition on this object is rejected above for every participant.
+    if handle.object.shared() {
+        handle.claim();
+        return Ok(0);
     }
     Ok(files.claim_network_writer(&handle))
 }
@@ -117,6 +160,14 @@ fn errno(e: std::io::Error) -> i64 {
     }
 }
 
+fn project_absent_ip(object: Object, cmd: u64, ip_available: bool) -> i64 {
+    match cmd {
+        4 if !ip_available => -2,
+        1 if !ip_available && matches!(object, Object::Ingress | Object::Interfaces) => -2,
+        _ => -95,
+    }
+}
+
 pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending> {
     let domain = FILES
         .lock()
@@ -146,10 +197,24 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
         return file_syscalls::with_path(first as usize, -100, |name| {
             let object = match name {
                 PATH => Object::Configuration,
+                b"/sys/fs/bpf/netd_shared/map_netd_iface_index_name_map" => Object::Interfaces,
+                b"/sys/fs/bpf/netd_shared/map_netd_iface_stats_map" => Object::InterfaceStats,
+                b"/sys/fs/bpf/netd_shared/map_netd_app_uid_stats_map" => Object::AppStats,
+                b"/sys/fs/bpf/netd_shared/map_netd_stats_map_A" => Object::StatsA,
+                b"/sys/fs/bpf/netd_shared/map_netd_stats_map_B" => Object::StatsB,
+                b"/sys/fs/bpf/netd_shared/map_netd_uid_counterset_map" => Object::CounterSet,
+                b"/sys/fs/bpf/netd_shared/map_netd_ingress_discard_map" => Object::Ingress,
+                b"/sys/fs/bpf/netd_shared/map_netd_data_saver_enabled_map" => Object::DataSaver,
+                b"/sys/fs/bpf/netd_shared/map_netd_cookie_tag_map" => Object::Cookies,
                 b"/sys/fs/bpf/netd_shared/map_netd_uid_permission_map" => Object::Permissions,
                 b"/sys/fs/bpf/netd_shared/map_netd_uid_owner_map" => Object::Owners,
                 _ => return Ok(-38),
             };
+            // With IP the interface/address policy and socket tag writers must
+            // be backed by real grants before exposing either view.
+            if (object.shared() || object == Object::Ingress) && super::sockets::ip_available() {
+                return Ok(-95);
+            }
             if second != 0 {
                 return Ok(-22);
             }
@@ -182,12 +247,24 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
         let mut info = [0; 20];
         let (kind, width, limit) = match handle.object {
             Object::Configuration => (2, 4, 2u32),
+            Object::DataSaver => (2, 1, 1),
+            Object::Ingress => (1, 8, 100),
+            Object::Interfaces => (1, 16, 1000),
+            Object::InterfaceStats => (1, 32, 1000),
+            Object::AppStats => (1, 32, 10000),
+            Object::StatsA | Object::StatsB => (1, 32, 5000),
+            Object::CounterSet => (1, 1, 4000),
+            Object::Cookies => (1, 8, crate::android::netd::control::COOKIE_LIMIT),
             Object::Permissions => (1, 1, crate::android::netd::control::OWNER_LIMIT as u32),
             Object::Owners => (1, 8, crate::android::netd::control::OWNER_LIMIT as u32),
         };
         info[0] = kind;
         info[4..8].copy_from_slice(&handle.id().to_le_bytes());
-        info[8] = 4;
+        info[8] = match handle.object {
+            Object::Cookies => 8,
+            Object::Ingress | Object::StatsA | Object::StatsB => 16,
+            _ => 4,
+        };
         info[12] = width;
         info[16..].copy_from_slice(&limit.to_le_bytes());
         let count = len.min(info.len());
@@ -201,7 +278,88 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
         return Ok(-22);
     }
     let value = u64::from_le_bytes(attr[16..24].try_into().unwrap()) as usize;
-    if handle.object != Object::Configuration {
+    if !handle.locked.load(Ordering::Acquire) {
+        return Ok(-13);
+    }
+    if handle.object.measurement() || matches!(handle.object, Object::Interfaces | Object::Ingress)
+    {
+        if let Err(e) = domain.network_control(Request::Rules(g)) {
+            return Ok(errno(e));
+        }
+        // With neither IP family admitted there are no granted interface
+        // names, ingress destinations or live measurement records. Never
+        // return a numeric zero for an unavailable counter or accept writes.
+        let width = match handle.object {
+            Object::Ingress | Object::StatsA | Object::StatsB => 16,
+            _ => 4,
+        };
+        if (cmd != 4 || second != 0) && !load(second as usize, &mut [0; 16][..width])? {
+            return Ok(-14);
+        }
+        return Ok(project_absent_ip(
+            handle.object,
+            cmd,
+            super::sockets::ip_available(),
+        ));
+    }
+    if handle.object == Object::Cookies {
+        if matches!(cmd, 2 | 3) {
+            return Ok(-95);
+        }
+        let request = if cmd == 4 && second == 0 {
+            Request::FirstCookie(g)
+        } else {
+            let mut key = [0; 8];
+            if !load(second as usize, &mut key)? {
+                return Ok(-14);
+            }
+            let cookie = u64::from_le_bytes(key);
+            if cmd == 4 {
+                Request::NextCookie(g, cookie)
+            } else {
+                Request::CookieTag(g, cookie)
+            }
+        };
+        return match domain.network_control(request) {
+            Ok(data) => store(value, &data.to_le_bytes()),
+            Err(e) => Ok(errno(e)),
+        };
+    }
+    if handle.object == Object::CounterSet {
+        let req = if cmd == 4 && second == 0 {
+            Request::FirstForeground(g)
+        } else {
+            let Some(uid) = word(second as usize)? else {
+                return Ok(-14);
+            };
+            match cmd {
+                1 => Request::Foreground(g, uid),
+                4 => Request::NextForeground(g, uid),
+                3 => Request::ClearForeground(g, uid),
+                2 => {
+                    if attr[24..32] != [0; 8] {
+                        return Ok(-95);
+                    }
+                    let mut set = [0];
+                    if !load(value, &mut set)? {
+                        return Ok(-14);
+                    }
+                    if set[0] != 1 {
+                        return Ok(-22);
+                    }
+                    Request::MarkForeground(g, uid)
+                }
+                _ => return Ok(-22),
+            }
+        };
+        return match domain.network_control(req) {
+            Ok(set) if cmd == 1 => store(value, &[set as u8]),
+            Ok(uid) if cmd == 4 => store(value, &(uid as u32).to_le_bytes()),
+            Ok(_) => Ok(0),
+            Err(e) => Ok(errno(e)),
+        };
+    }
+    if matches!(handle.object, Object::Owners | Object::Permissions) {
         let permissions = handle.object == Object::Permissions;
         let request = if cmd == 4 && second == 0 {
             if permissions {
@@ -274,15 +432,22 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
             return Ok(errno(e));
         }
         return match key {
+            0 if handle.object == Object::DataSaver => Ok(-2),
             0 => store(value, &1u32.to_le_bytes()),
-            1 => Ok(-2),
+            1 if handle.object == Object::Configuration => Ok(-2),
             _ => store(value, &0u32.to_le_bytes()),
         };
     }
-    if key > 1 {
+    if key > u32::from(handle.object == Object::Configuration) {
         return Ok(if cmd == 2 { -7 } else { -2 });
     }
     if cmd == 1 {
+        if handle.object == Object::DataSaver {
+            return match domain.network_control(Request::DataSaver(g)) {
+                Ok(flag) => store(value, &[flag as u8]),
+                Err(e) => Ok(errno(e)),
+            };
+        }
         let request = if key == 0 {
             Request::Rules(g)
         } else {
@@ -301,6 +466,16 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
         1 => return Ok(-17),
         _ => return Ok(-22),
     }
+    if handle.object == Object::DataSaver {
+        let mut flag = [0];
+        if !load(value, &mut flag)? {
+            return Ok(-14);
+        }
+        return Ok(domain
+            .network_control(Request::SetDataSaver(g, flag[0]))
+            .map(|_| 0)
+            .unwrap_or_else(errno));
+    }
     let Some(data) = word(value)? else {
         return Ok(-14);
     };
@@ -318,6 +493,34 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
 #[cfg(test)]
 mod tests {
     use super::super::descriptors::Descriptors;
+
+    #[test]
+    fn netd_empty_inventory_never_returns_a_measurement() {
+        use super::{Object::*, project_absent_ip};
+        for object in [
+            StatsA,
+            StatsB,
+            InterfaceStats,
+            AppStats,
+            Ingress,
+            Interfaces,
+        ] {
+            assert_eq!(project_absent_ip(object, 4, false), -2);
+            assert_eq!(project_absent_ip(object, 4, true), -95);
+            assert_eq!(
+                project_absent_ip(object, 1, false),
+                if object.measurement() { -95 } else { -2 }
+            );
+            for command in [2, 3] {
+                assert_eq!(project_absent_ip(object, command, false), -95);
+            }
+        }
+        let cookie = super::Handle::new(1, Cookies);
+        cookie.claim();
+        assert!(!cookie.writable());
+        assert!(Cookies.shared());
+        assert!(!Ingress.shared());
+    }
 
     #[test]
     fn netd_writer_is_held_until_last_close_and_scoped_to_generation() {

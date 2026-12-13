@@ -706,7 +706,13 @@ fn publish_connectivity_native(
         } else {
             digest
         };
-        if !stats && name == "libandroid_net_connectivity_com_android_net_module_util_jni.so" {
+        if !stats
+            && matches!(
+                name,
+                "libandroid_net_connectivity_com_android_net_module_util_jni.so"
+                    | "libframework-connectivity-tiramisu-jni.so"
+            )
+        {
             continue;
         }
         // The reference APEX contains byte-identical copies of these system libraries.
@@ -714,6 +720,7 @@ fn publish_connectivity_native(
             "libbase.so" | "libcutils.so" | "libc++.so" => snapshot.join("system/lib64").join(name),
             "libservice-connectivity.so" if stats => artifacts.join("network-stats").join(name),
             "libandroid_net_connectivity_com_android_net_module_util_jni.so"
+            | "libframework-connectivity-tiramisu-jni.so"
             | "libnetdutils.so"
             | "libnetworkstats.so"
             | "libservice-connectivity.so" => staged.join(name),

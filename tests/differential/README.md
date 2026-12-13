@@ -742,7 +742,7 @@ Compare `framework-probe.py --server-classes` nas duas plataformas. Ao perfil pe
 
 ### NetworkStats seletivo
 
-Com o material do perfil standalone, execute `python3 tests/fixtures/network-stats/build.py "$AETHER_FRAMEWORK_ASSETS"`. A receita usa NDK r28c, o arquivo de headers do WindowManager e cinco fontes do Android 15 r1 conferidos por hash no CAS. Recompila somente o JNI da prova em target/differential/network-stats. A entrada integral permanece no diretório de assets. A opção `--network-stats` exige `--connectivity-service`. Com `--netd`, os observadores verificam o controle privado e a visibilidade Binder no shell, no SystemServer e após a morte do serviço. Para o diagnóstico de BpfNetMaps use `--window-manager-boundary 'Cannot open cookie tag map'`. O ENOSYS genérico também coincide com falhas anteriores e não identifica qual objeto foi aberto. Esse ensaio delimita uma exceção, sem provar a publicação de netstats. Remover apenas `--network-stats` restaura o controle integral com a fronteira da syscall 9.
+Com o material do perfil standalone, execute `python3 tests/fixtures/network-stats/build.py "$AETHER_FRAMEWORK_ASSETS"`. A receita usa NDK r28c, o arquivo de headers do WindowManager e cinco fontes do Android 15 r1 conferidos por hash no CAS. Recompila somente o JNI da prova em target/differential/network-stats. A entrada integral permanece no diretório de assets. A opção `--network-stats` exige `--connectivity-service`. Com `--netd`, os observadores verificam o controle privado e a visibilidade Binder no shell, no SystemServer e após a morte do serviço. O preparo inclui o ELF original libframework-connectivity-tiramisu-jni.so do APEX tethering. Use `--window-manager-boundary 'D SystemServerTiming: StartConnectivityService'` para conferir a inicialização de NetworkStats e NetworkPolicy. O harness exige o registro de netstats, o carregamento do JNI pelo namespace do APEX e o término dos dois estágios. Recusa falhas de abertura em nativeBpfFdGet e erros capturados na inicialização de NetworkPolicy. O marcador delimita a entrada em ConnectivityService. Para reproduzir a exceção posterior use `--window-manager-boundary 'DnsResolverServiceManager.getService()'`. Remover apenas `--network-stats` restaura o controle integral com a fronteira da syscall 9.
 
 Para comparar os mesmos volumes de payload em duas conexões IPv4 locais, com o AVD fixado já iniciado, rode os comandos abaixo.
 
@@ -750,6 +750,10 @@ Para comparar os mesmos volumes de payload em duas conexões IPv4 locais, com o 
 xcrun clang -O2 -Wall -Werror tests/fixtures/network-stats/darwin.c -o target/differential/traffic-darwin
 target/differential/traffic-darwin
 sh tests/fixtures/network-stats/reference.sh
+sh tests/fixtures/network-stats/cookie.sh
 ```
 
-O primeiro mede sockets do próprio probe, lo0 e mensagens do processo, com controle negativo de UDP e de FD fechado. O segundo consulta TrafficStats no UID shell antes e depois das transferências e do fechamento. O serviço Android pode agregar, excluir loopback ou usar cache. Essa comparação não equipara payload TCP aos bytes IP por UID. Nenhuma interface externa ou concessão IP no Aether é necessária.
+O probe Darwin mede sockets próprios, lo0 e mensagens do processo, com controle negativo de UDP e de FD fechado. Compara o identificador opaco e os contadores em dup e dup2 e exige EOF após o último fechamento. O script reference.sh consulta TrafficStats no UID shell antes e depois das transferências e do fechamento. O serviço Android pode agregar, excluir loopback ou usar cache. Essa comparação não equipara payload TCP aos bytes IP por UID. Nenhuma interface externa ou concessão IP no Aether é necessária.
+
+
+O script cookie.sh usa o NDK r28c e o AVD em modo shell. A prova abre sockets UDP de referência sem enviar tráfego, verifica SO_COOKIE e acompanha somente as entradas correspondentes de dumpsys connectivity trafficcontroller. Confere associação, duplicação, reuso de FD, mudança de tag, retirada e fechamento. O perfil hospedado não concede IP. Execute `cargo test --lib netd` para a prova local de duração da atribuição e dos erros de consulta.

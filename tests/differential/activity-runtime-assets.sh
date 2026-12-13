@@ -75,7 +75,7 @@ fetch /apex/com.android.configinfrastructure/javalib/service-configinfrastructur
 fetch /linkerconfig/apex.libraries.config.txt d37921d804080ae5111f77bd82bd900ccef86ad632533bea90ea1d3fb666bd5a
 while read -r digest path; do
     case "$path" in
-        */libservice-connectivity.so|*/libnetworkstats.so|*/libandroid_net_connectivity_com_android_net_module_util_jni.so) fetch "$path" "$digest" </dev/null ;;
+        */libframework-connectivity-tiramisu-jni.so|*/libservice-connectivity.so|*/libnetworkstats.so|*/libandroid_net_connectivity_com_android_net_module_util_jni.so) fetch "$path" "$digest" </dev/null ;;
         *) [ "$("$adb" -s "$serial" shell sha256sum "$path" </dev/null | cut -d" " -f1)" = "$digest" ] || exit 1 ;;
     esac
 done < tests/differential/activity-connectivity-native.lock

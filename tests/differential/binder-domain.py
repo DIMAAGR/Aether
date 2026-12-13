@@ -1863,6 +1863,36 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     probe_lines = (logs / "managed.stderr").read_text()
                     if failure_marker not in probe_lines[probe_lines.index(attached):]:
                         raise RuntimeError("boot boundary preceded WindowManager attachment")
+                    if network_stats and failure_marker in {
+                        "D SystemServerTiming: StartNetworkPolicyManagerService",
+                        "D SystemServerTiming: StartConnectivityService",
+                        "D SystemServerTiming: StartSecurityStateManagerService",
+                        "DnsResolverServiceManager.getService()",
+                    }:
+                        stats_start = probe_lines.index("D SystemServerTiming: StartNetworkStatsService")
+                        end = probe_lines.index(failure_marker, stats_start)
+                        if failure_marker == "DnsResolverServiceManager.getService()":
+                            connectivity = probe_lines.index("D SystemServerTiming: StartConnectivityService", stats_start, end)
+                            if "No service published for: dnsresolver" not in probe_lines[connectivity:end]:
+                                raise RuntimeError("missing dnsresolver lookup failure")
+                            end = connectivity
+                        network = probe_lines[stats_start:end]
+                        required = [
+                            "NetworkStatsServiceInitializer: Registering netstats",
+                            "Load libframework-connectivity-tiramisu-jni.so using APEX ns "
+                            "com_android_tethering for caller /apex/com.android.tethering/"
+                            "javalib/framework-connectivity-t.jar: ok",
+                            "StartNetworkStatsService took to complete",
+                        ]
+                        if not failure_marker.endswith("StartNetworkPolicyManagerService"):
+                            required.append("StartNetworkPolicyManagerService took to complete")
+                        if failure_marker.endswith("StartSecurityStateManagerService"):
+                            required.append("StartConnectivityService took to complete")
+                        if (any(entry not in network for entry in required)
+                                or "starting NetworkPolicy Service" in network
+                                or "nativeBpfFdGet failed" in network
+                                or "Failure starting system services" in network):
+                            raise RuntimeError("incomplete network service startup")
                     scene = (logs / "authority.stderr").read_text()
                     if not re.search(r'updated layer "Display Overlays#\d+" .*hidden_by_policy=false', scene):
                         raise RuntimeError("WindowManager never applied the real display hierarchy")
