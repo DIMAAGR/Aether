@@ -124,6 +124,9 @@ def env(work, resolved):
     run(python, "-m", "grpc_tools.protoc", f"--proto_path={proto}", f"--python_out={apexer}",
         proto / "apex_manifest.proto", proto / "apex_build_info.proto")
     for name, (source, digest) in TOOLS.items():
+        if not source.exists() and source.parent == HOST_TOOLS:
+            source.parent.mkdir(exist_ok=True, parents=True)
+            STORE.materialize(digest, source, mode=0o755)
         require(sha(source) == digest, f"ferramenta divergente: {name}")
         dest = bin_dir / name
         if not dest.exists() or sha(dest) != digest:
@@ -253,11 +256,62 @@ def init_authority():
         os.umask(old)
 
 
+TETHERING = "com.android.tethering"
+
+
+def add_tethering():
+    """Extend only the local fixture identities. Never overwrite a payload key."""
+    import fcntl
+    auth = check_authority()
+    with (auth / "password").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        store = auth / "container.p12"
+        payload = auth / f"{TETHERING}.payload.pem"
+        profile = runpy.run_path(str(HERE.parent / "build.py"))
+        present = profile["aliases"](store, auth / "password")
+        require(present in (set(MODULES), {*MODULES, TETHERING}), "unexpected container aliases")
+        pins = runpy.run_path(str(HERE / "projection.py"))["load_pins"]()
+        before = {m: container_certificate(auth, m) for m in present}
+        for m in present:
+            require(m not in pins or pins[m]["container_certificate"] == before[m], "container identity changed")
+            public = run("openssl", "rsa", "-in", auth / f"{m}.payload.pem", "-pubout")
+            if m in pins:
+                require(pins[m]["pem"].read_text() == public, "payload identity changed")
+        if TETHERING in present:
+            return
+        require(TETHERING not in pins and not os.path.lexists(payload), "partial or missing tethering authority")
+        with tempfile.TemporaryDirectory(dir=auth) as tmp:
+            staged = Path(tmp)
+            shutil.copyfile(store, staged / store.name)
+            (staged / store.name).chmod(0o600)
+            (staged / "password").symlink_to(auth / "password")
+            run("openssl", "genrsa", "-out", staged / payload.name, "4096")
+            (staged / payload.name).chmod(0o600)
+            run("keytool", "-genkeypair", "-keystore", staged / store.name, "-storetype", "PKCS12",
+                "-storepass:file", auth / "password", "-alias", TETHERING, "-keyalg", "RSA",
+                "-keysize", "4096", "-validity", "3650", "-dname", f"CN=Aether M05 APEX {TETHERING}")
+            require(profile["aliases"](staged / store.name, auth / "password") == present | {TETHERING},
+                    "unexpected staged aliases")
+            for m, der in before.items():
+                require(container_certificate(staged, m) == der, "rotated identity")
+            require(container_certificate(staged, TETHERING) not in before.values(), "reused certificate")
+            os.link(staged / payload.name, payload)
+            try:
+                os.replace(staged / store.name, store)
+            except OSError:
+                payload.unlink()
+                raise
+        print("preserved all original container certificates and payloads, added tethering")
+
+
 def check_authority():
     auth = identity()
     paths = [(auth, stat.S_IFDIR | 0o700), (auth / "password", stat.S_IFREG | 0o600),
              (auth / "container.p12", stat.S_IFREG | 0o600)]
-    paths += [(auth / f"{m}.payload.pem", stat.S_IFREG | 0o600) for m in MODULES]
+    modules = MODULES
+    if os.path.lexists(auth / f"{TETHERING}.payload.pem"):
+        modules += (TETHERING,)
+    paths += [(auth / f"{m}.payload.pem", stat.S_IFREG | 0o600) for m in modules]
     for path, mode in paths:
         info = path.lstat()
         require(info.st_uid == os.getuid() and info.st_mode == mode, f"autoridade APEX insegura: {path.name}")
@@ -306,6 +360,22 @@ def tree_digests(root):
     return out
 
 
+def sign_container(rt, auth, module, out, unsigned, build_info):
+    # Soong signs APEX with signapk -a 4096: every stored entry is page aligned.
+    aligned = out / f"{module}.aligned.apex"
+    run(ZIPALIGN, "-f", "4096", unsigned, aligned)
+    min_sdk = run(rt["python"], "-c", "import sys; sys.path.insert(0, sys.argv[1]); import apex_build_info_pb2 as b; "
+                  "i = b.ApexBuildInfo(); i.ParseFromString(open(sys.argv[2], 'rb').read()); print(i.min_sdk_version)",
+                  rt["apexer"].parent, build_info).strip()
+    signed = out / f"{module}.apex"
+    run(APKSIGNER, "sign", "--ks", auth / "container.p12", "--ks-pass", f"file:{auth / 'password'}",
+        "--ks-key-alias", module, "--v1-signer-name", "CERT", "--min-sdk-version", min_sdk,
+        "--v1-signing-enabled", "true",
+        "--v2-signing-enabled", "false", "--v3-signing-enabled", "true", "--v4-signing-enabled", "false",
+        "--alignment-preserved", "true", "--out", signed, aligned)
+    return signed
+
+
 def assemble(work, export, profile):
     """Steps 3 to 6 of the audit order: the role APKs already signed by build.py
     replace the test-key APKs of the exported tree; apexer builds the payload
@@ -349,18 +419,7 @@ def assemble(work, export, profile):
         "--assets_dir", assets, "--android_jar_path", SDK / "platforms/android-35/android.jar",
         "--payload_type", "image", "--payload_fs_type", "ext4", "--apexer_tool_path", rt["bin"],
         tree, unsigned)
-    # Soong signs APEX with signapk -a 4096: every stored entry is page aligned.
-    aligned = out / f"{module}.aligned.apex"
-    run(ZIPALIGN, "-f", "4096", unsigned, aligned)
-    min_sdk = run(rt["python"], "-c", "import sys; sys.path.insert(0, sys.argv[1]); import apex_build_info_pb2 as b; "
-                  "i = b.ApexBuildInfo(); i.ParseFromString(open(sys.argv[2], 'rb').read()); print(i.min_sdk_version)",
-                  rt["apexer"].parent, build_info).strip()
-    signed = out / f"{module}.apex"
-    run(APKSIGNER, "sign", "--ks", auth / "container.p12", "--ks-pass", f"file:{auth / 'password'}",
-        "--ks-key-alias", module, "--v1-signer-name", "CERT", "--min-sdk-version", min_sdk,
-        "--v1-signing-enabled", "true",
-        "--v2-signing-enabled", "false", "--v3-signing-enabled", "true", "--v4-signing-enabled", "false",
-        "--alignment-preserved", "true", "--out", signed, aligned)
+    signed = sign_container(rt, auth, module, out, unsigned, build_info)
     report = verify(rt, auth, export, record, signed, tree, out)
     report["apex_sha256"] = sha(signed)
     (out / "assembly.json").write_text(json.dumps(report, indent=1, sort_keys=True))
@@ -434,6 +493,9 @@ def verify(rt, auth, export, record, signed, tree, out):
 
 
 def main():
+    if sys.argv[1:] == ["add-tethering"]:
+        add_tethering()
+        return
     if sys.argv[1:] == ["init-authority"]:
         init_authority()
         print(identity())

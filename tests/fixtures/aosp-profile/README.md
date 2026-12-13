@@ -191,3 +191,25 @@ Na composição já usada para o instalador e os pacotes de papel, acrescente `-
 `python3 -I tests/fixtures/aosp-profile/connectivity.py` produz o APK **sem assinatura** no CAS e imprime o caminho. Na ausência do objeto, usa o cache local de fontes ou obtém somente o [manifesto e os recursos r1](https://android.googlesource.com/platform/packages/modules/Connectivity/+/android-15.0.0_r1/service/ServiceConnectivityResources/). O digest da árvore inclui modos, nomes, conteúdo e os destinos dos cinco links de operadora para values-mcc310-mnc004. A extração continua recusando links por padrão. O APK usa aapt2 35.0.0, android.jar 35, mínimo 30 e alvo 35. A receita verifica a saída completa antes de reutilizá-la.
 
 A versão do Soong declara module_current e exporta os recursos para o JAR. O teste local usa o SDK público para esta tabela sem código. A [prova diferencial](../../differential/README.md#recursos-de-conectividade) verifica a correspondência dos IDs. A assinatura separada do app, a chave AVB do payload e o certificado do contêiner pertencem à admissão do APEX conforme o ADR 025. Não há instalação do APK sem assinatura.
+
+### APEX seletivo com.android.tethering do M05
+
+A composição local do [ADR 025](../../../docs/decisions/decisoes.md#adr-025--autoridade-experimental-das-fixtures-aosp) usa apexer r1 e ext4. O arquivo `resolved.xml` original está em `m05-state/resolved.xml` no tar 9652a8ef. `ASSETS` aponta para os arquivos de activity-runtime-assets.sh. `CLASS_PATHS` é o diretório com bootclasspath.pb e systemserverclasspath.pb de /apex/com.android.tethering/etc/classpaths do AVD fixado. Uma vez admitidos no CAS, os arquivos são reutilizados pelos digests. A biblioteca JNI seletiva de NetworkStats sai da receita já existente. As quatro ferramentas de host são recuperadas do CAS pelos hashes da prova de equivalência.
+
+A ampliação da autoridade foi feita uma vez neste checkout. `build.py add-app-roles` acrescenta com.android.connectivity.resources à autoridade de aplicativos. `apex-tools/apex.py add-tethering` acrescenta o alias de contêiner na cópia do PKCS12 e um par de payload separado, conferindo os certificados e as chaves públicas anteriores. `projection.py pin` conserva os registros anteriores. Não reinicialize as autoridades para projetar ou verificar artefatos já publicados.
+
+Para montar quando a projeção estiver ausente ou verificar uma projeção existente, use os scripts a partir da raiz do projeto. A montagem não precisa do Colab.
+
+```sh
+tools=tests/fixtures/aosp-profile/apex-tools
+work=target/m05-netd/apex-tools
+projection=target/store/apex/266ad55aad65cee344b0bee1f738389b671573122ae6b4249e16b11ebb27787e
+if [ ! -d "$projection" ]; then
+    python3 -I "$tools/tethering.py" "$work" "$RESOLVED_XML" "$ASSETS" "$CLASS_PATHS"
+fi
+python3 -I "$tools/check_tethering.py" "$work" "$RESOLVED_XML" "$projection"
+```
+
+O módulo 352090000 inclui o APK r1 assinado, três JARs de boot e o service-connectivity.jar standalone do diagnóstico, os dois protobufs do classpath, sete bibliotecas do fechamento da referência, o JNI seletivo e o manifesto. O APK Google fica fora da montagem. O contêiner usa o AndroidManifest e a política de rótulos r1. A receita substitui o versionamento provisório do manifesto pelo valor da sessão. O inventário de permissões inclui somente os caminhos publicados. Os arquivos de carga têm dono e grupo 1000, modo 0644. Diretórios aninhados têm dono 0, grupo 2000 e modo 0755, exceto lost+found. Rótulos das bibliotecas e suas permissões são verificados separadamente.
+
+A montagem é uma fixture local, sem equivalência binária com o Soong e sem autorização de distribuição. O NOTICE identifica a composição de diagnóstico. Continuam de fora TetheringNext, Cronet, executáveis de rede, clatd, netbpfload, ot-daemon, objetos BPF, scripts init, configuração de compatibilidade e bibliotecas fora do fechamento. Nenhuma concessão IP, NAT, Thread, compartilhamento de conexão, serviço de resolução de nomes ou suporte à rede celular é inferido desses recursos. O controle de rede e a presença Binder do resolvedor continuam no netd compartilhado.

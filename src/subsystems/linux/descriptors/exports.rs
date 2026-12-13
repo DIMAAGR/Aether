@@ -156,6 +156,12 @@ impl Descriptors {
         // selinuxfs dir class 8: read=2, getattr=5, open=19 and search=29.
         let required = (1 << 1) | (1 << 4) | (1 << 18) | (1 << 28);
         domain.require_initial_access("u:object_r:system_file:s0", 8, required)?;
+        if self.has_path(b"/apex/com.android.tethering/lib64") {
+            // r1 tethering-file_contexts labels the libraries (not their parent)
+            // system_lib_file. File class 6: read, getattr, map, execute, open.
+            let load = (1 << 1) | (1 << 4) | (1 << 10) | (1 << 14) | (1 << 18);
+            domain.require_initial_access("u:object_r:system_lib_file:s0", 6, load)?;
+        }
         self.image_listing = true;
         Ok(())
     }

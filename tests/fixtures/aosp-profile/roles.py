@@ -23,7 +23,8 @@ TAG = "refs/tags/android-15.0.0_r1"
 
 # Roles absent from mac_permissions.xml: the product default certificate and the
 # Safety Center resources certificate. Both get the "default" seinfo upstream.
-APP_ROLES = ("testkey", "com.android.safetycenter.resources", "com.android.adservices.api")
+APP_ROLES = ("testkey", "com.android.safetycenter.resources", "com.android.adservices.api",
+             "com.android.connectivity.resources")
 
 ROLE_PACKAGES = {
     "PermissionController": dict(

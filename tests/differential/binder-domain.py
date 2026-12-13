@@ -479,8 +479,47 @@ ART_APEX = ("com.android.art", "352090000", "/system/apex/com.android.art.apex")
 
 
 ROLE_APEX = ("com.android.permission", "com.android.extservices", "com.android.adservices")
-# The worker models every /apex and /system node as system_file.
+TETHERING = "com.android.tethering"
+# Bind extracted metadata (including labels and statfs) to the verified M05 projection.
+TETHERING_RECORD = "17748d695c7a20705f1294f232d9508a08337f336393a5c556c43a91ec0655d3"
+TETHERING_ENTRIES = "6204b2f39411151706491271db065c62ec8142ae33c32bc05d62ad089b562ee5"
 ROLE_APEX_LABEL = "u:object_r:system_file:s0"
+
+
+def check_connectivity_resources(transcript):
+    """Witness the original constructor beyond its mandatory resource reads."""
+    registered = "ApexManager: Registering com.android.connectivity.resources as apk-in-apex of com.android.tethering"
+    if transcript.count(registered) != 1 or "No connectivity resource package found" in transcript:
+        raise RuntimeError("expected exactly one registered connectivity resource package")
+    start = transcript.index("D SystemServerTiming: StartConnectivityService", transcript.index(registered))
+    # The constructor reaches the multicast probe only after getBoolean, both
+    # getInteger calls, mark validation and loading config_protectedNetworks.
+    unavailable = transcript.index("failed to create multicast socket:", start)
+    caught = transcript.index("Skipping unsupported MulticastRoutingCoordinatorService", unavailable)
+    if ("EAFNOSUPPORT" not in transcript[unavailable:caught]
+            or "Resources$NotFoundException" in transcript[start:caught]
+            or "Bad config_networkWakeupPacketMark/Mask" in transcript[start:caught]):
+        raise RuntimeError("unexpected resource lookup or multicast probe outcome")
+    print("ConnectivityService consumed the registered AOSP resources and handled unavailable IPv6")
+
+
+def check_connectivity_registration(transcript):
+    """Resource and Binder milestone only. Does not certify network functionality."""
+    check_connectivity_resources(transcript)
+    start = transcript.index("D SystemServerTiming: StartConnectivityService")
+    end = transcript.index("D SystemServerTiming: StartSecurityStateManagerService", start)
+    section = transcript[start:end]
+    cursor = 0
+    for name in ("connectivity", "ipsec", "servicediscovery", "nearby"):
+        cursor = section.index("ConnectivityServiceInitializer: Registering " + name + "\n", cursor)
+    section.index("StartConnectivityService took to complete", cursor)
+    if ("SocketNetlinkMonitor] ERROR Failed to create rtnetlink socket: socket failed: EAFNOSUPPORT"
+            not in section or "SocketNetlinkMonitor.startMonitoring" not in section):
+        raise RuntimeError("missing NSD address monitor refusal")
+    print("ConnectivityServiceInitializer registered services. Network feature gate is separate.")
+    for line in section.splitlines():
+        if "nativeBpfFdGet failed" in line or "Unable to create DscpPolicyTracker" in line:
+            print("unavailable network feature:", line)
 
 
 def stage_role_apex(logs, snapshot, projections):
@@ -502,7 +541,12 @@ def stage_role_apex(logs, snapshot, projections):
             raise RuntimeError(f"role APEX projection refused: {error}") from None
         records.append((directory, record))
     modules = tuple(record["module"] for _, record in records)
-    if modules != ROLE_APEX:
+    if modules == (*ROLE_APEX, TETHERING):
+        directory = records[-1][0]
+        for name, digest in (("record.json", TETHERING_RECORD), ("entries.tsv", TETHERING_ENTRIES)):
+            if hashlib.sha256((directory / name).read_bytes()).hexdigest() != digest:
+                raise RuntimeError(f"tethering projection changed: {name}")
+    elif modules != ROLE_APEX:
         raise RuntimeError(f"role APEX set differs from the profile: {modules}")
     manifest = snapshot / "manifest.txt"
     rows = manifest.read_text().splitlines()
@@ -524,6 +568,12 @@ def stage_role_apex(logs, snapshot, projections):
         ARTIFACTS["clone"](directory / "tree", target)
         for line in (directory / "entries.tsv").read_text().splitlines():
             kind, path, mode, uid, gid, label, digest = line.split("\t")
+            # Only SystemServer admits these eight libraries, by digest and RELRO
+            # in publish_connectivity_native, with the mount from the projection.
+            if module == TETHERING and kind == "file" and path.startswith("/lib64/"):
+                if (label, mode, uid, gid) != ("u:object_r:system_lib_file:s0", "0644", "1000", "1000"):
+                    raise RuntimeError("unexpected tethering library metadata")
+                continue
             if label != ROLE_APEX_LABEL:
                 raise RuntimeError(f"label not representable in the session: {module}{path} {label}")
             guest = guest_root if path == "/" else guest_root + path
@@ -607,6 +657,9 @@ def stage_apex_inventory(logs, snapshot, archive, role_apex=()):
         roles, role_list = stage_role_apex(logs, snapshot, role_apex)
         rows += roles
         env["AETHER_TEST_ROLE_APEX"] = str(role_list)
+        env.pop("AETHER_TEST_TETHERING_APEX", None)
+        if roles[-1][0] == TETHERING:
+            env["AETHER_TEST_TETHERING_APEX"] = "1"
     inventory = logs / "projected-apex.tsv"
     inventory.write_text("".join("\t".join(row) + "\n" for row in rows))
     root = ET.Element("apex-info-list")
@@ -868,7 +921,7 @@ def check_sealed_records(snapshot, user_store, records):
         print(f"SystemServer committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
 
 
-def check_package_settings(logs, snapshot, user_store, transcript, system_providers):
+def check_package_settings(logs, snapshot, user_store, transcript, system_providers, tethering):
     """PackageManager stored its settings, then published itself."""
     failures = [line for line in transcript.splitlines() if any(mark in line for mark in (
         "Failed to verity-protect package", "Failed to write reserve copy", "Unable to write package manager",
@@ -890,6 +943,9 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     if system_providers:
         for package in PROVIDER_PACKAGES:
             expected[package] = (f"/data/user_de/0/{package}", "platform:privapp:targetSdkVersion=35:partition=system")
+    if tethering:
+        expected["com.android.connectivity.resources"] = (
+            "/data/user_de/0/com.android.connectivity.resources", "default:privapp:targetSdkVersion=10000:partition=system")
     listed = {}
     for line in (snapshot / "data/system/packages.list").read_text().splitlines():
         package, uid, debuggable, path, seinfo, *_ = line.split(" ")
@@ -902,7 +958,7 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     missing = [marker for marker in ("StartPackageManagerService took to complete",
                                      "StartUserManagerService took to complete",
                                      "InitAttributerCache took to complete", "SystemServerTiming: SetSystemProcess",
-                                     "Deferred reconcileAppsData finished 7 packages") if marker not in transcript]
+                                     f"Deferred reconcileAppsData finished {8 if tethering else 7} packages") if marker not in transcript]
     if missing:
         raise RuntimeError(f"SystemServer stopped before publishing the ActivityManager: {missing}")
     print("PackageManager stored its settings and published itself")
@@ -1903,6 +1959,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 or "nativeBpfFdGet failed" in network
                                 or "Failure starting system services" in network):
                             raise RuntimeError("incomplete network service startup")
+                    if len(role_apex) == 4 and "D SystemServerTiming: StartSecurityStateManagerService" in probe_lines:
+                        check_connectivity_registration(probe_lines)
                     scene = (logs / "authority.stderr").read_text()
                     if not re.search(r'updated layer "Display Overlays#\d+" .*hidden_by_policy=false', scene):
                         raise RuntimeError("WindowManager never applied the real display hierarchy")
@@ -2016,6 +2074,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         f"/apex/com.android.extservices/priv-app/ExtServices-sminus{release}",
                         f"/apex/com.android.adservices/priv-app/AdServicesApk{release}",
                         f"/apex/com.android.adservices/app/SdkSandbox{release}"}
+                    if len(role_apex) == 4:
+                        expected.update({"/system/apex/com.android.tethering.apex",
+                                         f"/apex/com.android.tethering/priv-app/ServiceConnectivityResources{release}"})
                     if system_providers:
                         expected.update(f"/{Path(apk).parent}" for apk in SYSTEM_PROVIDERS)
                     package_count = len(expected)
@@ -2036,9 +2097,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         raise RuntimeError(f"PackageManager did not pass its role lookups: {missing}")
                     # Packages that are not core get their data after the settings.
                     provider_ran = system_providers and package_storage and not installd_death
+                    deferred = ["com.android.adservices.api", "com.android.packageinstaller"] if package_storage else []
+                    if package_storage and len(role_apex) == 4:
+                        deferred.append("com.android.connectivity.resources")
                     check_installd_boot(logs, transcript, installd_death, system_providers, provider_ran,
-                                        deferred=("com.android.adservices.api", "com.android.packageinstaller")
-                                        if package_storage else (), volume=volume)
+                                        deferred=deferred, volume=volume)
                     print(f"PackageManager scanned {package_count} packages and resolved its required roles")
                     if provider_ran:
                         created = "SettingsProvider: Generated and saved new ANDROID_ID"
@@ -2088,7 +2151,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
-                        check_package_settings(logs, snapshot, user_store, transcript, system_providers)
+                        check_package_settings(logs, snapshot, user_store, transcript, system_providers, len(role_apex) == 4)
                         check_lmkd_boot(logs, areas, transcript, probe.pid, int(lmkd_death))
                     elif "unlinkat fora do diretório concedido" not in transcript:
                         raise RuntimeError("the boot did not stop at the PackageManager settings")
@@ -2287,6 +2350,7 @@ def main():
                         help="profile published by aosp-profile/build.py, with the r1 platform package")
     parser.add_argument("--installd-death", action="store_true",
                         help="kill installd while PackageManager scans the packages")
+    parser.add_argument("--tethering-apex", type=Path, help="verified M05 connectivity projection")
     parser.add_argument("--role-apex", type=Path, nargs=3, default=(),
                         metavar=("PERMISSION", "EXTSERVICES", "ADSERVICES"),
                         help="verified projections from apex-tools/projection.py, in this order")
@@ -2402,6 +2466,10 @@ def main():
     if args.aosp_profile and not (args.role_apex and args.permission_service
                                   and args.system_server_native == "package-abi"):
         parser.error("--aosp-profile requires --role-apex and the package-abi profile with --permission-service")
+    if args.tethering_apex:
+        if not (args.role_apex and args.network_stats and args.dnsresolver and args.window_manager_profile):
+            parser.error("--tethering-apex requires the WindowManager profile with role APEX, NetworkStats and DNS")
+        args.role_apex.append(args.tethering_apex)
     if args.role_apex and not args.apex_archive:
         parser.error("--role-apex requires --apex-archive")
     if args.apex_service and not args.apex_archive:

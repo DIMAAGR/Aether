@@ -148,14 +148,26 @@ def pin(work, resolved):
     auth = APEX["check_authority"]()
     PUBLIC.mkdir(exist_ok=True)
     rows = ["# module\tversion\tstate\tcontainer certificate SHA-256\tAVB payload key SHA-256"]
-    for module in MODULES:
+    modules = MODULES
+    extra = APEX["TETHERING"]
+    if (auth / f"{extra}.payload.pem").exists():
+        modules += (extra,)
+    for module in modules:
         pem = PUBLIC / f"{module}.payload.pem"
-        pem.write_text(run("openssl", "rsa", "-in", auth / f"{module}.payload.pem", "-pubout").stdout)
+        public = run("openssl", "rsa", "-in", auth / f"{module}.payload.pem", "-pubout").stdout
+        if pem.exists():
+            refuse(pem.read_text() == public, "chave pública existente divergente")
+        else:
+            with pem.open("x") as f:
+                f.write(public)
         with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
             blob = Path(tmp) / "avbpubkey"
             run(rt["avbtool"], "extract_public_key", "--key", pem, "--output", blob)
             key = sha_bytes(blob.read_bytes())
         rows.append("\t".join((module, "352090000", "active", APEX["container_certificate"](auth, module), key)))
+    # Extending a checkout must not rotate or reactivate a pinned role.
+    if PINS.exists():
+        refuse(set(PINS.read_text().splitlines()) <= set(rows), "alteração de identidade existente")
     PINS.write_text("\n".join(rows) + "\n")
 
 
@@ -416,6 +428,17 @@ def check_classpaths(classpaths, projections):
         module = record["module"]
         prefix = f"/apex/{module}/"
         report[module] = {"root": record["hashtree_root"]}
+        if module == APEX["TETHERING"]:
+            # STANDALONE_SYSTEMSERVER_JARS is separate from SYSTEMSERVERCLASSPATH.
+            standalone = prefix + "javalib/service-connectivity.jar"
+            server = classpath_jars((projection / "tree/etc/classpaths/systemserverclasspath.pb").read_bytes())
+            refuse(server == [(standalone, 4)] and (projection / "tree/javalib/service-connectivity.jar").is_file(),
+                   "standalone connectivity classpath mismatch")
+            boot = classpath_jars((projection / "tree/etc/classpaths/bootclasspath.pb").read_bytes())
+            wanted = [jar for jar in session["boot"] if jar.startswith(prefix)]
+            refuse(len(wanted) == 3 and boot == [(jar, 1) for jar in wanted],
+                   "tethering bootclasspath order mismatch")
+            report[module]["standalone"] = [standalone]
         for name, (proto, kind) in protos.items():
             source = projection / "tree/etc/classpaths" / proto
             jars = classpath_jars(source.read_bytes()) if source.exists() else []

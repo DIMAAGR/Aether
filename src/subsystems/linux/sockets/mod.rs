@@ -15,7 +15,11 @@ mod rights;
 pub(super) use rights::Endpoint;
 
 const AF_UNIX: u64 = 1;
+const AF_INET6: u64 = 10;
+const SOCK_RAW: u64 = 3;
+const IPPROTO_ICMPV6: u64 = 58;
 const AF_NETLINK: u64 = 16;
+const NETLINK_ROUTE: u64 = 0;
 const NETLINK_INET_DIAG: u64 = 4;
 const SOCK_STREAM: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
@@ -378,18 +382,27 @@ fn admitted_family(family: u64) -> bool {
 
 pub(super) fn ip_available() -> bool {
     const AF_INET: u64 = 2;
-    const AF_INET6: u64 = 10;
     admitted_family(AF_INET) || admitted_family(AF_INET6)
 }
 
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, ..] = args;
-    // SkDestroyListener uses Linux socket destruction multicast groups.
-    // No such family exists in this Darwin profile. Never pass family 16
-    // through to Darwin or report a working notification subscription.
+    // SkDestroyListener and the NSD address monitor use different Linux
+    // multicast groups. Neither has a subscription in this profile. Darwin
+    // routing events would expose addresses outside the session.
     if family == AF_NETLINK
-        && protocol == NETLINK_INET_DIAG
+        && matches!(protocol, NETLINK_INET_DIAG | NETLINK_ROUTE)
         && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_DGRAM
+    {
+        return Ok(-EAFNOSUPPORT);
+    }
+    // MulticastRoutingCoordinatorService probes ICMPv6 before MRT6_INIT.
+    // The session does not expose IPv6. Reject before allocating a descriptor,
+    // never forwarding Linux AF_INET6 to a Darwin socket.
+    if family == AF_INET6
+        && !admitted_family(family)
+        && protocol == IPPROTO_ICMPV6
+        && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_RAW
     {
         return Ok(-EAFNOSUPPORT);
     }
@@ -717,8 +730,27 @@ mod tests {
     #[test]
     fn netd_socket_diagnostics_are_unavailable_without_a_subscription() {
         assert_eq!(create([16, 0x802, 4, 0, 0, 0]), Ok(-EAFNOSUPPORT));
-        assert!(create([16, 0x802, 0, 0, 0, 0]).is_err());
+        assert!(create([16, 0x802, 1, 0, 0, 0]).is_err());
         assert!(create([16, SOCK_STREAM, 4, 0, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn nsd_route_monitor_cannot_subscribe_to_host_address_changes() {
+        assert_eq!(create([16, 0x802, 0, 0, 0, 0]), Ok(-EAFNOSUPPORT));
+        assert!(create([16, SOCK_STREAM, 0, 0, 0, 0]).is_err());
+        assert!(create([16, 0x902, 0, 0, 0, 0]).is_err());
+        assert!(!ip_available());
+    }
+
+    #[test]
+    fn multicast_probe_reports_absent_ipv6_without_admitting_other_protocols() {
+        assert!(!ip_available());
+        for flags in [0, SOCK_CLOEXEC, SOCK_NONBLOCK, SOCK_CLOEXEC | SOCK_NONBLOCK] {
+            assert_eq!(create([10, 3 | flags, 58, 0, 0, 0]), Ok(-EAFNOSUPPORT));
+        }
+        for (family, kind, protocol) in [(2, 3, 58), (10, 3, 6), (10, 2, 58), (10, 0x103, 58)] {
+            assert!(create([family, kind, protocol, 0, 0, 0]).is_err());
+        }
     }
 
     #[test]

@@ -7,10 +7,11 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--dnsresolver"]):
-    raise SystemExit("usage: netd-reference.py LOGS [--dnsresolver]")
+if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--dnsresolver"], ["--resources"]):
+    raise SystemExit("usage: netd-reference.py LOGS [--dnsresolver|--resources]")
 LOGS = Path(sys.argv[1])
 dns = len(sys.argv) == 3
+resources = sys.argv[2:] == ["--resources"]
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
 subprocess.run([HERE / "reference.sh", "check"], check=True)
 serial = subprocess.check_output([HERE / "reference.sh", "serial"], text=True).strip()
@@ -55,7 +56,26 @@ if worker.returncode:
     raise RuntimeError("policy evaluator failed")
 history = (LOGS / "netd.stderr").read_text()
 system = (LOGS / "managed.stderr").read_text()
-if not re.fullmatch(r"netd: watching listener ([1-9]\d*)\nnetd: listener \1 died, remaining 0\n", history):
+if resources:
+    runpy.run_path(str(HERE / "binder-domain.py"))["check_connectivity_registration"](system)
+    if shell("service", "check", "servicediscovery") != "Service servicediscovery: found":
+        raise RuntimeError("missing reference NSD")
+    # NetworkManagementService and ConnectivityService each register one listener.
+    lines = history.splitlines()
+    if len(lines) != 4:
+        raise RuntimeError(history)
+    held = set()
+    for line in lines[:2]:
+        held.add(re.fullmatch(r"netd: watching listener ([1-9]\d*)", line)[1])
+    if len(held) != 2:
+        raise RuntimeError(history)
+    for line in lines[2:]:
+        death = re.fullmatch(r"netd: listener ([1-9]\d*) died, remaining (\d+)", line)
+        if not death or death[1] not in held or int(death[2]) != len(held) - 1:
+            raise RuntimeError(history)
+        held.remove(death[1])
+    print("Aether: both distinct listeners released. AVD and Aether reached NSD registration.")
+elif not re.fullmatch(r"netd: watching listener ([1-9]\d*)\nnetd: listener \1 died, remaining 0\n", history):
     raise RuntimeError(history)
 if ("StartNetworkManagementService took to complete" not in system
         or "Failure starting NetworkManagement Service" in system

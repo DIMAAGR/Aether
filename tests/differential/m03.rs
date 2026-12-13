@@ -39,6 +39,17 @@ const ROLE_APEX: [(&str, &str); 3] = [
         "daaae2ccfbf27fa9eac53aaa3a15da7201638d8e10854413441c65116deee563",
     ),
 ];
+const TETHERING_APEX: (&str, &str) = (
+    "com.android.tethering",
+    "230af87c781f57c27aaa45c01c3279fee5b8a4b23cb23f234d98e268f4779c9d",
+);
+
+fn role_apexes() -> impl Iterator<Item = (&'static str, &'static str)> {
+    ROLE_APEX
+        .into_iter()
+        .chain(std::env::var_os("AETHER_TEST_TETHERING_APEX").map(|_| TETHERING_APEX))
+}
+
 const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
@@ -601,7 +612,7 @@ fn publish_projected_art_apex(archive: &std::path::Path) -> Result<(), Box<dyn s
 /// not provide it: a module never mixes the two builds.
 fn projected_role_path(path: &str) -> bool {
     std::env::var_os("AETHER_TEST_ROLE_APEX").is_some()
-        && ROLE_APEX.iter().any(|(module, _)| {
+        && role_apexes().any(|(module, _)| {
             path.strip_prefix("/apex/")
                 .and_then(|rest| rest.strip_prefix(module))
                 .is_some_and(|rest| rest.starts_with('/'))
@@ -619,11 +630,11 @@ fn publish_role_apexes(system_fs: Option<[u8; 120]>) -> Result<String, Box<dyn s
     };
     let listing = fs::read_to_string(listing)?;
     let rows: Vec<_> = listing.lines().collect();
-    if rows.len() != ROLE_APEX.len() {
+    if rows.len() != role_apexes().count() {
         return Err("conjunto de APEX de papel incompleto".into());
     }
     let mut inventory = String::new();
-    for (row, (module, digest)) in rows.into_iter().zip(ROLE_APEX) {
+    for (row, (module, digest)) in rows.into_iter().zip(role_apexes()) {
         let Some((name, host)) = row.split_once('\t') else {
             return Err("linha inválida na lista de APEX de papel".into());
         };
@@ -694,9 +705,16 @@ fn publish_connectivity_native(
         b"/linkerconfig/apex.libraries.config.txt",
         fs::File::open(config)?,
     )?;
-    let mount =
-        bionic_resources::decode_filesystem(include_str!("activity-connectivity-fs.txt").trim())?;
+    let projected = projected_role_path(SERVER_CONNECTIVITY_JAR);
+    let mount = if projected {
+        bionic_resources::filesystem(snapshot, "/apex/com.android.tethering/lib64")?
+    } else {
+        bionic_resources::decode_filesystem(include_str!("activity-connectivity-fs.txt").trim())?
+    };
     let stats = std::env::var_os("AETHER_TEST_NETWORK_STATS").is_some();
+    if projected && !stats {
+        return Err("tethering requires the NetworkStats profile".into());
+    }
     for entry in include_str!("activity-connectivity-native.lock").lines() {
         let (digest, guest) = entry
             .split_once(' ')
@@ -719,21 +737,37 @@ fn publish_connectivity_native(
             continue;
         }
         // The reference APEX contains byte-identical copies of these system libraries.
-        let path = match name {
-            "libbase.so" | "libcutils.so" | "libc++.so" => snapshot.join("system/lib64").join(name),
-            "libservice-connectivity.so" if stats => artifacts.join("network-stats").join(name),
-            "libandroid_net_connectivity_com_android_net_module_util_jni.so"
-            | "libframework-connectivity-tiramisu-jni.so"
-            | "libnetdutils.so"
-            | "libnetworkstats.so"
-            | "libservice-connectivity.so" => staged.join(name),
-            _ => return Err("biblioteca de conectividade fora do perfil".into()),
+        let path = if projected {
+            snapshot.join(&guest[1..])
+        } else {
+            match name {
+                "libbase.so" | "libcutils.so" | "libc++.so" => {
+                    snapshot.join("system/lib64").join(name)
+                }
+                "libservice-connectivity.so" if stats => artifacts.join("network-stats").join(name),
+                "libandroid_net_connectivity_com_android_net_module_util_jni.so"
+                | "libframework-connectivity-tiramisu-jni.so"
+                | "libnetdutils.so"
+                | "libnetworkstats.so"
+                | "libservice-connectivity.so" => staged.join(name),
+                _ => return Err("biblioteca de conectividade fora do perfil".into()),
+            }
         };
         if sha256(&fs::read(&path)?) != digest {
             return Err(format!("biblioteca de conectividade fora da referência: {name}").into());
         }
         let relro = process::art_file_relro(digest).ok_or("RELRO de conectividade ausente")?;
-        aether::linux::publish_readonly_file(guest.as_bytes(), fs::File::open(path)?)?;
+        if projected {
+            aether::linux::publish_system_image_node(
+                guest.as_bytes(),
+                fs::File::open(path)?,
+                1000,
+                1000,
+                0o644,
+            )?;
+        } else {
+            aether::linux::publish_readonly_file(guest.as_bytes(), fs::File::open(path)?)?;
+        }
         aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
     }
@@ -1796,6 +1830,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_readonly_file(guest, fs::File::open(library)?)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, 0x8000..0xc000)?;
+                    }
+                    if standalone && !projected_role_path(SERVER_CONNECTIVITY_JAR) {
                         let mut jar = fs::File::open(staged.join("service-connectivity.jar"))?;
                         use std::io::{Read, Seek};
                         let mut bytes = Vec::new();
