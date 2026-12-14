@@ -105,3 +105,7 @@ O SystemServer registrou `activity_task`, recuperou o objeto local de PlatformCo
 A composição que precede o attach concluiu WaitForDisplay e entrou no construtor do UserManager a partir do PackageManager. A prova ainda requer a publicação de `package` e `activity` e o lançamento do APK pelo framework. [Execução do SystemServer](030-inicializacao-sessao.md#fase-100-e-inicialização-do-packagemanager)
 
 A composição de pacotes da AET-030 já reproduz no Mac o APK de recursos da plataforma, ExtShared e o instalador upstream. Os dois papéis do instalador foram exercitados pelo parser da referência. A publicação de activity, o attach/bind da aplicação e os callbacks integrados da Activity continuam pendentes no host. [Prova e dependências](030-inicializacao-sessao.md#perfil-experimental-de-pacotes-aosp)
+
+## Lançamento explícito pelo Binder
+
+O [cliente shell](../tests/fixtures/framework-probe/InstallActivityProbe.java) conferiu assinatura e ActivityInfo no Android 15, recusou um certificado incorreto e executou o mesmo Intent de am start. Os dois caminhos produziram todos os eventos da AET-027 em `run-20261214-035230.CvSha5pW`. No Mac, o retorno de instalação chegou na sessão c661f4b3. A reabertura reconheceu o certificado e o UID 10009. O usuário ainda estava bloqueado e o componente não declara directBootAware. Nenhum callback da Activity no Mac foi contabilizado. [Diagnóstico e reprodução](../docs/engineering/primeira-activity.md).

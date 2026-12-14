@@ -209,7 +209,13 @@ impl AppData<'_> {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         self.require(DATA, REMOVE_NAME)?;
-        let stage = parent.open(name)?;
+        // Android 15 rm_package_dir uses ignore_if_missing=true. The
+        // installer can already have renamed this exact stage into place.
+        // Only the initial lookup under the authorized parent is idempotent.
+        let stage = match parent.open(name) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            other => other?,
+        };
         let owner = stage.identity()?;
         if !system(&owner) || !matches!(owner.label.as_str(), DATA | TEMP) {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -710,6 +716,13 @@ mod tests {
         reopened.authorize = Box::new(|_, _, _| Ok(()));
         reopened.remove_stage(name, path).unwrap();
         assert!(!stage.exists());
+        reopened.remove_stage(name, path).unwrap();
+        symlink(sandbox.0.join("missing"), &stage).unwrap();
+        assert!(reopened.remove_stage(name, path).is_err());
+        fs::remove_file(&stage).unwrap();
+        reopened.authorize = Box::new(|_, _, _| Err(io::ErrorKind::PermissionDenied.into()));
+        assert!(reopened.remove_stage(name, path).is_err());
+        reopened.authorize = Box::new(|_, _, _| Ok(()));
         assert!(other.0.join("data/app/vmdl42.tmp").exists());
         reopened.data = layout::reopen(other.open()).unwrap();
         reopened.remove_stage(name, path).unwrap();

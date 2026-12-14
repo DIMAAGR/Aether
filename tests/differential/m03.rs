@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const INSTALL_CLIENT_SHA: &str = "31ac3af74b2f6fd2bfbd207b59be2855953d1dc3cc6da5dc391326b1f30dc87f";
+const INSTALL_CLIENT_SHA: &str = "f10c45d8de2bd58ef4806495b117854ba24c178025612aa56093f6c71c0d282e";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -582,6 +582,10 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             }
             _ => (None, rest),
         };
+        let (system_user_home, rest) = match rest {
+            [flag, rest @ ..] if flag == "--system-user-home" => (true, rest),
+            _ => (false, rest),
+        };
         let (properties, rest) = match rest {
             [flag, directory, property_peers, store, rest @ ..] if flag == "--properties" => {
                 let mut peers = Vec::new();
@@ -658,7 +662,7 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                             policy,
                             admitted,
                             (endpoint, context, serial),
-                            (root, userdata),
+                            (root, userdata, system_user_home),
                             peers,
                             display,
                             artd,
@@ -1165,8 +1169,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         matches!(args, [case, _, mode] if case == "framework" && mode == "asset-manager");
     let hosted_resources_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "asset-manager-hosted");
-    let installer =
-        matches!(args, [case, _, mode] if case == "framework" && mode == "install-activity");
+    let launch_activity =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "launch-activity");
+    let installer = launch_activity
+        || matches!(args, [case, _, mode] if case == "framework" && mode == "install-activity");
     let signed_digest = if installer {
         if std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD").is_none() {
             return Err("installer needs an admitted shell".into());
@@ -1226,7 +1232,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "42f94e049295a2783e0fd8bf4477b1b2300ae435cc10aa1870ebd6e8c16d61c0",
+                "65ee3a9b7d58a3f1a2856ba2f99d8237f66633b54bf93d0eab95f4746eb2e61b",
                 0xe4000..0xf4000,
             )),
             Ok("audio-client") => Some((
@@ -2654,11 +2660,15 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             input("classes.dex", INSTALL_CLIENT_SHA)?,
                         )?;
                         aether::linux::publish_filesystem(guest, data_fs)?;
-                        install_fd = aether::linux::grant_binder_fixture_file(input(
-                            "activity-probe.apk",
-                            &signed_digest,
-                        )?)?
-                        .to_string();
+                        install_fd = if launch_activity {
+                            "launch".to_string()
+                        } else {
+                            aether::linux::grant_binder_fixture_file(input(
+                                "activity-probe.apk",
+                                &signed_digest,
+                            )?)?
+                            .to_string()
+                        };
                         art_argv.extend([install_fd.as_str(), signed_digest.as_str(), "hosted"]);
                     } else if r8_divergence_probe {
                         for (guest, name, digest) in R8_PROBE {
@@ -3247,6 +3257,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 inherited_policy_stream(&args[0])?,
                 aether::linux::BinderFixturePrincipal::Artd,
             )?;
+            if let Some(root) = std::env::var_os("AETHER_TEST_ARTD_DATA") {
+                use std::os::unix::fs::OpenOptionsExt;
+                let directory = fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .open(root)?;
+                aether::linux::grant_data_volume(directory)?;
+            }
             const ENTRY: &str = "/apex/com.android.art/bin/artd";
             (
                 ENTRY,

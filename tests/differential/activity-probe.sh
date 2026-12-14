@@ -39,8 +39,10 @@ unsigned="$fixture/build/activity-probe-unsigned.apk"
 (cd "$fixture/build" && shasum -a 256 -c ../sha256.lock)
 work=$(mktemp -d "${TMPDIR:-/tmp}/aether-activity-sign.XXXXXXXX")
 installed=
+remote=
 tracing=
 cleanup() {
+    case "${remote:-}" in /data/local/tmp/aether-launch.????????) "$adb" -s "$serial" shell rm -f "$remote" ;; esac
     if [ -n "$tracing" ]; then
         "$adb" -s "$serial" shell atrace --async_stop > "$out/atrace.partial" || true
     fi
@@ -98,4 +100,34 @@ diff -u "$fixture/events.expected" "$out/events.txt"
 cat "$out/events.txt"
 if [ -n "$trace" ]; then
     python3 tests/differential/activity-binder-trace.py "$out"
+fi
+
+# Independent shell Binder launch, after the unchanged am start -W oracle.
+if [ -n "$installer" ]; then
+    "$adb" -s "$serial" shell am force-stop --user 0 "$package"
+    cert=$("$tools/apksigner" verify --min-sdk-version 35 --print-certs "$out/activity-probe.apk" |
+        sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+    test "${#cert}" = 64
+    remote=$("$adb" -s "$serial" shell mktemp /data/local/tmp/aether-launch.XXXXXXXX)
+    case "$remote" in /data/local/tmp/aether-launch.????????) ;; *) exit 1 ;; esac
+    "$adb" -s "$serial" push "$out/classes.dex" "$remote"
+    "$adb" -s "$serial" shell chmod 400 "$remote"
+    binder_start() {
+        "$adb" -s "$serial" shell "CLASSPATH=$remote app_process /system/bin InstallActivityProbe launch $1"
+    }
+    if binder_start 0000000000000000000000000000000000000000000000000000000000000000 > "$out/invalid-signer.log" 2>&1; then
+        echo "unexpected acceptance of wrong signer" >&2
+        exit 1
+    fi
+    grep -F 'SecurityException: unexpected installed signer' "$out/invalid-signer.log"
+    start=$("$adb" -s "$serial" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
+    binder_start "$cert"
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        "$adb" -s "$serial" logcat -d -v raw -T "$start" 'AetherActivityProbe:I' '*:S' > "$out/binder-logcat.txt"
+        sed '/^--------- beginning of /d' "$out/binder-logcat.txt" > "$out/binder-events.txt"
+        if grep -Fxq 'destroy finishing=true' "$out/binder-events.txt"; then break; fi
+        sleep 1
+    done
+    diff -u "$fixture/events.expected" "$out/binder-events.txt"
+    cat "$out/binder-events.txt"
 fi

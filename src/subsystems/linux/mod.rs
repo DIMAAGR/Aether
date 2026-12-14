@@ -279,7 +279,7 @@ pub unsafe fn supervise_session_properties_fixture(
             policy,
             participants,
             readiness,
-            (areas, private_userdata),
+            (areas, private_userdata, false),
             property_participants,
             None,
             None,
@@ -299,18 +299,21 @@ pub unsafe fn supervise_session_with_display(
         Option<[std::os::fd::OwnedFd; 2]>,
     )>,
     readiness: (std::os::unix::net::UnixStream, std::fs::File, std::fs::File),
-    storage: (std::path::PathBuf, Option<std::path::PathBuf>),
+    storage: (std::path::PathBuf, Option<std::path::PathBuf>, bool),
     property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
     display: Option<(usize, crate::android::display::PrivateDisplay)>,
     artd: Option<std::os::unix::net::UnixStream>,
 ) -> std::io::Result<()> {
     use crate::subsystems::android::properties::{Readiness, SessionAreas};
-    let (areas, private_userdata) = storage;
+    let (areas, private_userdata, system_user_home) = storage;
     let areas = SessionAreas::open(areas)?;
     let (endpoint, context, serial) = readiness;
     // SAFETY: the supervisor owns the fixed-size mappings.
-    let properties =
-        unsafe { Readiness::new(context, serial)? }.with_session(areas, private_userdata)?;
+    let properties = unsafe { Readiness::new(context, serial)? }.with_session(
+        areas,
+        private_userdata,
+        system_user_home,
+    )?;
     crate::subsystems::android::binder::supervise(
         policy,
         participants,
@@ -502,8 +505,8 @@ pub fn grant_eventhub_power() -> std::io::Result<()> {
         .grant_eventhub_power()
 }
 
-/// Let the authenticated system_server use the `/data` the session's installd
-/// prepared. `root` is the private host directory both share.
+/// The session's private installd volume. Authenticated system_server
+/// uses its normal policy. artd receives read-only APK lookup only.
 #[doc(hidden)]
 pub fn grant_data_volume(root: std::fs::File) -> std::io::Result<()> {
     FILES
@@ -649,6 +652,42 @@ pub fn effective_protection(address: usize) -> std::io::Result<Option<String>> {
     Ok(crate::platforms::memory::protection_at(address)?.map(|p| p.to_string()))
 }
 
+// Diagnose a pending rt_tgsigqueueinfo(SIGABRT) on the syscall bridge,
+// outside the signal handler. Only report offsets inside guest RX mappings.
+fn report_abort(frame: usize) {
+    use crate::platforms::memory::copy;
+    eprintln!(
+        "linux: SIGABRT thread={}",
+        String::from_utf8_lossy(&runtime::name())
+    );
+    let Ok(space) = SPACE.try_lock() else { return };
+    let Ok(maps) = space.views() else { return };
+    // bridge_frame.S saves the guest frame pointer at sp + 688.
+    let mut at = frame + 688;
+    for _ in 0..24 {
+        let mut record = [0; 16];
+        if !matches!(space.accessible(at, 16, false), Ok(true)) || !copy::read(at, &mut record) {
+            break;
+        }
+        let next = usize::from_le_bytes(record[..8].try_into().unwrap());
+        let pc = usize::from_le_bytes(record[8..].try_into().unwrap()).saturating_sub(4);
+        if let Some(map) = maps
+            .iter()
+            .find(|m| m.range.contains(&pc) && m.protection.contains('x'))
+        {
+            eprintln!(
+                "linux: abort caller {}+{:#x}",
+                String::from_utf8_lossy(&map.name),
+                map.offset + (pc - map.range.start) as u64
+            );
+        }
+        if next <= at || next % 16 != 0 || next - at > 1024 * 1024 {
+            break;
+        }
+        at = next;
+    }
+}
+
 // SAFETY: símbolo chamado exclusivamente pela ponte ARM64 com x0..x8 salvos
 // numa pilha alinhada e válida, no filho dedicado ao bootstrap da imagem fixada.
 #[unsafe(no_mangle)]
@@ -685,6 +724,9 @@ unsafe extern "C" fn aether_linux_svc(regs: *const [u64; 9]) -> i64 {
             value
         }
         Err(Pending(why)) => {
+            if nr == 240 && regs[2] == 6 {
+                report_abort(regs.as_ptr() as usize);
+            }
             eprintln!("linux: syscall pendente nr={nr} args={args:x?}: {why}");
             process::exit_worker(3)
         }

@@ -47,6 +47,7 @@ const LOCK: u32 = 1 << 6;
 const RELABEL_FROM: u32 = 1 << 7;
 const RELABEL_TO: u32 = 1 << 8;
 const APPEND: u32 = 1 << 9;
+const MAP: u32 = 1 << 10;
 const UNLINK: u32 = 1 << 11;
 const RENAME: u32 = 1 << 13;
 const OPEN: u32 = 1 << 18;
@@ -100,6 +101,7 @@ pub(super) enum Backing {
 
 pub(super) struct Volume {
     root: File,
+    apk_reader: bool,
     filesystem: [u8; 120],
     policy: Policy,
     vectors: RefCell<BTreeMap<(String, u16), u32>>,
@@ -157,6 +159,18 @@ fn settle(outcome: Outcome<i64>) -> i64 {
 
 impl Volume {
     fn require(&self, label: &str, class: u16, access: u32) -> Outcome<()> {
+        // artd may inspect installed code only. Even an upstream allow
+        // for creating oat directories does not grant mutations here.
+        if self.apk_reader {
+            let available = match (label, class) {
+                ("u:object_r:system_data_root_file:s0" | APK_DATA, DIRECTORY) => SEARCH | GETATTR,
+                (APK_DATA, FILE) => READ | GETATTR | OPEN | MAP,
+                _ => 0,
+            };
+            if available == 0 || access & !available != 0 {
+                return Err(EACCES);
+            }
+        }
         let key = (label.to_owned(), class);
         let known = self.vectors.borrow().get(&key).copied();
         let vector = match known {
@@ -178,7 +192,10 @@ impl Volume {
 
     /// `wanted` in the rwx bits of the caller's class of the owner.
     fn permit(&self, identity: &Identity, wanted: u32) -> Outcome<()> {
-        let shift = if identity.uid == UID {
+        // No DAC_OVERRIDE for artd. Require traversal/read as other.
+        let shift = if self.apk_reader {
+            0
+        } else if identity.uid == UID {
             6
         } else if identity.gid == UID || GROUPS.contains(&identity.gid) {
             3
@@ -244,6 +261,15 @@ impl Volume {
             return Err(ELOOP);
         }
         let identity = Identity::of_entry(&entry).map_err(host)?;
+        if self.apk_reader
+            && (!entry.metadata.is_file()
+                || entry.metadata.nlink() != 1
+                || identity.uid != UID
+                || identity.gid != UID
+                || identity.label != APK_DATA)
+        {
+            return Err(EACCES);
+        }
         Ok(Found { entry, identity })
     }
 
@@ -617,13 +643,14 @@ impl FileResource {
 }
 
 impl Descriptors {
-    /// Let the admitted system_server use the session's `/data`.
+    /// Admit system_server or restrict the artd endpoint to published code.
     pub(in crate::subsystems::linux) fn grant_volume(&mut self, root: File) -> io::Result<()> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
         let domain = self
             .binder_domain()
-            .filter(|domain| domain.is_system_server() && domain.uid() == UID)
+            .filter(|domain| (domain.is_system_server() && domain.uid() == UID) || domain.is_artd())
             .ok_or_else(denied)?;
+        let apk_reader = domain.is_artd();
         let mut filesystem = self
             .filesystem_by_path(b"/data/system")
             .map_err(|_| io::ErrorKind::InvalidData)?
@@ -634,12 +661,18 @@ impl Descriptors {
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
             domain.access_vector(tid, label, class)
         });
-        self.attach_volume(root, filesystem, policy)
+        self.attach_volume(root, filesystem, policy, apk_reader)
     }
 
     #[cfg(test)]
     pub(super) fn attach_test_volume(&mut self, root: File, rights: u32) {
-        self.attach_volume(root, [0; 120], Box::new(move |_, _| Ok(rights)))
+        self.attach_volume(root, [0; 120], Box::new(move |_, _| Ok(rights)), false)
+            .unwrap();
+    }
+
+    #[cfg(test)]
+    pub(super) fn attach_test_apk_reader(&mut self, root: File) {
+        self.attach_volume(root, [0; 120], Box::new(|_, _| Ok(u32::MAX)), true)
             .unwrap();
     }
 
@@ -648,6 +681,7 @@ impl Descriptors {
         root: File,
         filesystem: [u8; 120],
         policy: Policy,
+        apk_reader: bool,
     ) -> io::Result<()> {
         let metadata = root.metadata()?;
         if self.volume.is_some() || !metadata.is_dir() || metadata.mode() & 0o7777 != 0o700 {
@@ -656,6 +690,7 @@ impl Descriptors {
         Identity::of(&root)?;
         self.volume = Some(Volume {
             root,
+            apk_reader,
             filesystem,
             policy,
             vectors: RefCell::default(),
@@ -697,6 +732,13 @@ impl Descriptors {
         if path.split(|byte| *byte == b'/').any(|part| part == b"..") {
             return Err(Pending("caminho com .. no volume de dados"));
         }
+        if volume.apk_reader
+            && !path
+                .strip_suffix(b"/base.apk")
+                .is_some_and(package_directory)
+        {
+            return Ok(None);
+        }
         Ok(Some(volume))
     }
 
@@ -721,6 +763,9 @@ impl Descriptors {
         let Some(volume) = self.volume_at(path)? else {
             return Ok(None);
         };
+        if volume.apk_reader && flags & !(O_CLOEXEC | O_NOFOLLOW | O_LARGEFILE) != 0 {
+            return Ok(Some(EACCES));
+        }
         if flags & !KNOWN != 0 {
             return Err(Pending("openat: flags fora do volume de dados"));
         }
@@ -1153,7 +1198,6 @@ impl Descriptors {
             return Err(EACCES);
         }
         let volume = self.volume.as_ref().ok_or(EACCES)?;
-        const MAP: u32 = 1 << 10;
         volume.require(&identity.label, FILE, READ | MAP)?;
         let file = private_files::readonly_clone(
             &volume.root,

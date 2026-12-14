@@ -528,18 +528,24 @@ impl Descriptors {
         &mut self,
         generation: u64,
         object: super::network_config::Object,
+        flags: u64,
     ) -> i64 {
+        let Some(read_only) = object.read_only(flags) else {
+            return -22;
+        };
         let Some(fd) = self.next_fd() else { return -24 };
+        let handle = super::network_config::Handle::new(generation, object);
+        if read_only {
+            handle.claim();
+        }
         self.opened.insert(
             fd,
             Descriptor {
-                content: Content::NetworkConfig(Arc::new(super::network_config::Handle::new(
-                    generation, object,
-                ))),
+                content: Content::NetworkConfig(Arc::new(handle)),
                 name: b"anon_inode:[bpf-map]".to_vec(),
                 offset: 0,
                 cloexec: true,
-                status_flags: 2,
+                status_flags: if read_only { 0 } else { 2 },
             },
         );
         i64::from(fd)

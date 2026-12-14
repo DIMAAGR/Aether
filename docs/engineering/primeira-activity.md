@@ -6,7 +6,47 @@ O M05 termina quando o mesmo APK Activity Probe da referência Android executar 
 
 ## Estado atual
 
-Em `00f1f2c3`, o Android passou pela validação de código, atribuiu o UID 10009 ao Activity Probe e criou seu diretório DE para o usuário 0. A instalação chegou a `PackageMetrics.onInstallSucceed`, mas o cliente não recebeu o resultado. Ainda falta demonstrar admissão persistente, resolução e lançamento da Activity no Mac.
+**O Android confirmou a instalação no Mac. Ainda falta executar a Activity.** Na sessão `c661f4b3`, o instalador recebeu o callback de sucesso do PackageInstaller para `dev.aether.activityprobe`. O cliente de teste não terminou no prazo de 60 segundos, por isso a sessão como um todo reprovou. Na reabertura `6aaa9855`, o PackageManager manteve o UID 10009 e reconheceu o certificado. O installd confirmou os diretórios de armazenamento CE e DE do pacote.
+
+Na instalação limpa `7a83647d`, o cliente terminou com código 0 após a confirmação da sessão 1090124574. A suíte detectou um erro posterior na limpeza do diretório temporário. O AOSP aceita a ausência do estágio já movido para o destino final.
+
+Em `80f04623`, a limpeza passou. A verificação de dados confirmou os 13 pacotes e o hash do APK. O teste ainda esperava que o instalador criasse os dados protegidos pela credencial (CE) junto com os protegidos pelo dispositivo (DE). O usuário bloqueado recebeu apenas DE na instalação. Na reabertura há CE e DE. Reaplicar os critérios específicos de cada fase aos dois registros confirmou UID, rótulos e persistência. As sessões completas continuam registradas como falhas.
+
+A consulta comum de ActivityInfo não devolveu a Activity. Em `a1033328`, o ActivityManager informou que o usuário 0 ainda estava bloqueado. A declaração do aplicativo existe e requer desbloqueio. A consulta com flags explícitas serviu só para diagnóstico. O lançamento exige a consulta normal.
+
+No Android de referência, o mesmo cliente shell rejeitou o certificado incorreto, resolveu a Activity e enviou o Intent pelo Binder. Os sete eventos coincidiram com os obtidos por `am start -W`, até `destroy finishing=true`. O UID da referência é 10207. O Android de cada ambiente atribui seus próprios identificadores.
+
+### Por que o usuário continua bloqueado
+
+Em `b687d0a9`, o SystemServer terminou `StartServices` em 52,529 segundos. O PackageManager resolveu a HOME da plataforma, disponível antes do desbloqueio. O ActivityManager aceitou o Intent da shell para essa HOME. Ao tentar criar o processo `android:ui`, o ProcessList não conseguiu conectar ao socket do Zygote. O WindowManager retirou o registro da HOME. Não houve desbloqueio nem execução do aplicativo.
+
+A próxima prova precisa ligar o pedido de criação ao supervisor do ambiente, conferir a identidade Android do novo processo e observar o attach real pelo Binder. A HOME e a Activity Probe têm identidades e ciclos separados.
+
+Para chegar a esse ponto, o Aether passou a reconhecer a abertura somente para leitura da visão de estatísticas por UID. O JNI original exige essa abertura e lê 24 bytes de metadados. A ausência de medição continua visível como indisponibilidade. A troca de mapas de estatísticas continua pendente e o perfil não concede rede IP.
+
+### O que conta como execução
+
+O [oráculo da fixture](../../tests/fixtures/activity-probe/events.expected) exige os sete eventos abaixo, na mesma ordem. A primeira linha demonstra que a Application leu o recurso do APK. A segunda confere a ação, a URI, o extra e o Context. A última identifica a destruição após o pedido de encerramento.
+
+```text
+application package=dev.aether.activityprobe resource=activity-probe-v1 sdk=35
+create action=dev.aether.activityprobe.RUN data=aether-probe://activity/open value=first context=true
+start
+resume
+pause
+stop
+destroy finishing=true
+```
+
+O retorno do ActivityManager confirma a aceitação do pedido. Ainda é preciso observar o processo do aplicativo e esses eventos durante a mesma sessão.
+
+### O que ocorreu na instalação
+
+O registro de `SecurityLog` foi recuperado de `libandroid_runtime.so`. O artd passou a abrir o APK publicado pelo descritor do volume restrito à sessão. A tentativa de criar `oat` está fora da concessão atual. A saída do artd foi 3 e o framework classificou o resultado como `SKIPPED`. Não há prova de VDEX novo nem de compilação AOT desse aplicativo. A prova anterior de reutilização de ExtShared é independente.
+
+### Tentativas anteriores
+
+Em `00f1f2c3`, o Android passou pela validação de código, atribuiu o UID 10009 ao Activity Probe e criou seu diretório DE para o usuário 0. A instalação chegou a `PackageMetrics.onInstallSucceed`, mas o cliente não recebeu o resultado. Um pedido posterior de reinstalação sem substituição recebeu INSTALL_FAILED_ALREADY_EXISTS.
 
 - O serviço original artd não enxergou o APK publicado. O filtro solicitado foi `verify`, o estado foi `FAILED` e o dex2oat não executou. Essa tentativa não produziu VDEX nem código AOT.
 - A thread do PackageManager caiu ao chamar `SecurityLog.isLoggingEnabled`. A chamada ocorre antes da resposta ao cliente. O limite de 60 segundos expirou.
@@ -17,7 +57,7 @@ Na sessão `bc14464d`, o SystemServer concluiu `StartServices` em 54.054 ms. A t
 | --- | --- | --- |
 | Inicialização do framework | Fases 480 a 600, migração do usuário, retorno de StartServices | Estabilidade das threads e regressões da sessão |
 | Processo do aplicativo | Pedido real ao Zygote | Supervisor atender ao contrato, aplicar identidade e iniciar ART e ActivityThread do app |
-| Admissão e entrega | APK publicado, código validado e diretório DE criado | PackageManager e ActivityManager resolverem a Activity, autorizarem e entregarem o Intent |
+| Admissão e entrega | Callback de instalação, identidade persistida e certificado reconhecido | PackageManager e ActivityManager resolverem a Activity, autorizarem e entregarem o Intent |
 | Ciclo de vida | Registro no Android de referência | Comparar Application, Context, callbacks, finish e destruição no Mac |
 | Encerramento | Provas parciais do domínio Binder | Sessão final com término normal, falha parcial, timeout e revogação |
 

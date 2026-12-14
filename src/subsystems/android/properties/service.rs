@@ -51,6 +51,20 @@ impl SessionAreas {
         })
     }
 
+    // A product choice made before any guest runs. The platform manifest
+    // disables SystemUserHomeActivity by default. AMS owns its enablement.
+    pub(super) fn system_user_home(&mut self, publisher: &Publisher) -> io::Result<()> {
+        let key = "ro.system_user_home_needed";
+        let (target, kind) = self.info.resolve(key).ok_or(io::ErrorKind::InvalidData)?;
+        if target != "u:object_r:default_prop:s0" || !valid_type(kind, "true") {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if self.publish(publisher, target.to_owned(), key, "true")? != 0 {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        Ok(())
+    }
+
     pub(super) fn load_persistent(
         &mut self,
         publisher: &Publisher,

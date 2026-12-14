@@ -22,7 +22,19 @@ pub(super) enum Object {
     CounterSet,
 }
 
+// BPF_OBJ_GET packs bpf_fd (must be zero) then file_flags after pathname.
+const READ_ONLY_OPEN: u64 = 8 << 32; // BPF_F_RDONLY on little-endian arm64
+
 impl Object {
+    // BpfMapRO opens the UID view directly. The Java map wrapper opens
+    // without flags and must still acquire its shared OFD lock.
+    pub(super) fn read_only(self, flags: u64) -> Option<bool> {
+        match (self, flags) {
+            (_, 0) => Some(false),
+            (Self::AppStats, READ_ONLY_OPEN) => Some(true),
+            _ => None,
+        }
+    }
     fn shared(self) -> bool {
         matches!(
             self,
@@ -50,6 +62,35 @@ pub(super) struct Handle {
 }
 
 impl Handle {
+    fn info(&self) -> [u8; 24] {
+        // bpf_map_info prefix: object type, id, widths and maximum entries
+        // and map_flags (no map-wide restrictions, distinct from FD flags).
+        let mut info = [0; 24];
+        let (kind, width, limit) = match self.object {
+            Object::Configuration => (2, 4, 2u32),
+            Object::DataSaver => (2, 1, 1),
+            Object::Ingress => (1, 8, 100),
+            Object::Interfaces => (1, 16, 1000),
+            Object::InterfaceStats => (1, 32, 1000),
+            Object::AppStats => (1, 32, 10000),
+            Object::StatsA | Object::StatsB => (1, 32, 5000),
+            Object::CounterSet => (1, 1, 4000),
+            Object::Cookies => (1, 8, crate::android::netd::control::COOKIE_LIMIT),
+            Object::Permissions => (1, 1, crate::android::netd::control::OWNER_LIMIT as u32),
+            Object::Owners => (1, 8, crate::android::netd::control::OWNER_LIMIT as u32),
+        };
+        info[0] = kind;
+        info[4..8].copy_from_slice(&self.id().to_le_bytes());
+        info[8] = match self.object {
+            Object::Cookies => 8,
+            Object::Ingress | Object::StatsA | Object::StatsB => 16,
+            _ => 4,
+        };
+        info[12] = width;
+        info[16..20].copy_from_slice(&limit.to_le_bytes());
+        info
+    }
+
     pub(super) fn id(&self) -> u32 {
         (self.generation as u32 - 1) * crate::android::netd::control::OBJECT_COUNT
             + 1
@@ -215,13 +256,10 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
             if (object.shared() || object == Object::Ingress) && super::sockets::ip_available() {
                 return Ok(-95);
             }
-            if second != 0 {
-                return Ok(-22);
-            }
             match domain.network_control(Request::Open) {
                 Ok(generation) => {
                     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-                    Ok(files.publish_network_config(generation, object))
+                    Ok(files.publish_network_config(generation, object, second))
                 }
                 Err(error) => Ok(errno(error)),
             }
@@ -243,30 +281,7 @@ pub(super) fn control([cmd, address, size, ..]: [u64; 6]) -> Result<i64, Pending
         if let Err(e) = domain.network_control(Request::Rules(g)) {
             return Ok(errno(e));
         }
-        // bpf_map_info prefix: object type, id, widths and maximum entries.
-        let mut info = [0; 20];
-        let (kind, width, limit) = match handle.object {
-            Object::Configuration => (2, 4, 2u32),
-            Object::DataSaver => (2, 1, 1),
-            Object::Ingress => (1, 8, 100),
-            Object::Interfaces => (1, 16, 1000),
-            Object::InterfaceStats => (1, 32, 1000),
-            Object::AppStats => (1, 32, 10000),
-            Object::StatsA | Object::StatsB => (1, 32, 5000),
-            Object::CounterSet => (1, 1, 4000),
-            Object::Cookies => (1, 8, crate::android::netd::control::COOKIE_LIMIT),
-            Object::Permissions => (1, 1, crate::android::netd::control::OWNER_LIMIT as u32),
-            Object::Owners => (1, 8, crate::android::netd::control::OWNER_LIMIT as u32),
-        };
-        info[0] = kind;
-        info[4..8].copy_from_slice(&handle.id().to_le_bytes());
-        info[8] = match handle.object {
-            Object::Cookies => 8,
-            Object::Ingress | Object::StatsA | Object::StatsB => 16,
-            _ => 4,
-        };
-        info[12] = width;
-        info[16..].copy_from_slice(&limit.to_le_bytes());
+        let info = handle.info();
         let count = len.min(info.len());
         let status = store(second as usize, &info[..count])?;
         if status != 0 {
@@ -495,6 +510,31 @@ mod tests {
     use super::super::descriptors::Descriptors;
 
     #[test]
+    fn uid_stats_read_only_view_cannot_claim_a_writer() {
+        use super::Object::*;
+        assert_eq!(AppStats.read_only(8 << 32), Some(true));
+        assert_eq!(AppStats.read_only(0), Some(false));
+        assert_eq!(Configuration.read_only(8 << 32), None);
+        for flags in [1, 8, 16 << 32, 24 << 32, 1 | (8 << 32)] {
+            assert_eq!(AppStats.read_only(flags), None);
+        }
+        let mut files = Descriptors::new();
+        let fd = files.publish_network_config(1, AppStats, 8 << 32) as i32;
+        let dup = files.dup_record(fd, 3, true).unwrap() as i32;
+        assert_eq!(files.close(fd), 0);
+        let handle = files.network_config(dup).unwrap();
+        assert!(handle.locked.load(super::Ordering::Acquire));
+        assert!(!handle.writable());
+        let info = handle.info();
+        assert_eq!(&info[8..12], &4u32.to_le_bytes());
+        assert_eq!(&info[12..16], &32u32.to_le_bytes());
+        assert_eq!(&info[16..20], &10000u32.to_le_bytes());
+        assert_eq!(&info[20..], &[0; 4]);
+        assert_eq!(files.close(dup), 0);
+        assert!(files.network_config(dup).is_none());
+    }
+
+    #[test]
     fn netd_empty_inventory_never_returns_a_measurement() {
         use super::{Object::*, project_absent_ip};
         for object in [
@@ -525,8 +565,8 @@ mod tests {
     #[test]
     fn netd_writer_is_held_until_last_close_and_scoped_to_generation() {
         let mut files = Descriptors::new();
-        let first = files.publish_network_config(1, super::Object::Configuration) as i32;
-        let other = files.publish_network_config(1, super::Object::Configuration) as i32;
+        let first = files.publish_network_config(1, super::Object::Configuration, 0) as i32;
+        let other = files.publish_network_config(1, super::Object::Configuration, 0) as i32;
         let writer = files.network_config(first).unwrap();
         let reader = files.network_config(other).unwrap();
         assert!(files.resource(first).is_none());
@@ -536,7 +576,7 @@ mod tests {
         assert_eq!(files.close(first), 0);
         assert_eq!(files.claim_network_writer(&reader), -11);
         assert!(!reader.writable());
-        let fresh = files.publish_network_config(2, super::Object::Configuration) as i32;
+        let fresh = files.publish_network_config(2, super::Object::Configuration, 0) as i32;
         assert_eq!(
             files.claim_network_writer(&files.network_config(fresh).unwrap()),
             0

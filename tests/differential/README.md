@@ -906,6 +906,16 @@ sh tests/fixtures/framework-probe/build-queue.sh alarm
 sh tests/differential/session-companions.sh "$NEW_STORE" 'D SystemServerTiming: UpdateWatchdogTimeout' provision "$ACTIVITY_INPUT" "$SIGNED_SHA256"
 ```
 
+Depois da instalação, use o mesmo ambiente e o mesmo APK assinado para testar o lançamento sem solicitar reinstalação.
+
+```sh
+sh tests/differential/session-companions.sh "$NEW_STORE" 'D SystemServerTiming: UpdateWatchdogTimeout' reopen "$ACTIVITY_INPUT" "$SIGNED_SHA256" launch
+```
+
+O supervisor extrai o certificado do APK verificado e passa apenas seu digest ao cliente de lançamento. O cliente usa UID shell, consulta o certificado no PackageManager e exige a Activity exportada no usuário 0. A aceitação do Intent pelo ActivityManager não comprova callbacks. Na referência, a opção `--installer` preserva o oráculo `am start -W` e repete a sequência completa por Binder após recusar um certificado errado.
+
 Use `reopen` apenas para um ambiente já provisionado com keystore. O ambiente antigo sem /data/app permanece legível e não recebe migração implícita. Os dois argumentos finais selecionam a prova com o JNI do ADR 044. Sem eles a prova de AlarmManager preserva o ELF de referência e a negativa a relógios com despertar.
 
 Confira `managed.stderr`, `installer.stdout` e `installer.stderr` no diretório indicado. A criação de sessão precede a gravação e o commit. O cliente exige a confirmação assíncrona do PackageInstaller com o pacote esperado. O ciclo da Activity no AVD é verificado separadamente por `events.expected`. Ainda falta executar esse ciclo no Aether.
+
+Na instalação do Activity Probe o usuário ainda está bloqueado. Confira o pedido de criação DE, ambos os perfis, os rótulos e a ausência do estágio sob /data/app. Na reabertura exija CE e DE, a reconciliação adicional e o mesmo APK publicado. O campo após profileableFromShell em packages.list é longVersionCode (1). O SDK alvo 35 vem de CreateArgs, independente do valor usado pelo SELinuxMMAC.

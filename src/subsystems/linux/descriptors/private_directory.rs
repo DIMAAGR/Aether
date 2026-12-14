@@ -749,6 +749,71 @@ mod module_state_tests {
     }
 
     #[test]
+    fn artd_only_reads_published_private_code_of_its_environment() {
+        use crate::subsystems::android::inode::Identity;
+        let root = scratch();
+        let path =
+            "app/~~GC8YovPtqOaL01m0FLLthg==/dev.aether.activityprobe-L31ae3fQw8Y_AODVFvO2lQ==";
+        let parent = root.join(path);
+        fs::create_dir_all(&parent).unwrap();
+        let mut dir = parent.as_path();
+        loop {
+            Identity {
+                uid: SYSTEM_UID,
+                gid: SYSTEM_UID,
+                mode: 0o771,
+                label: if dir == root {
+                    "u:object_r:system_data_root_file:s0"
+                } else {
+                    "u:object_r:apk_data_file:s0"
+                }
+                .into(),
+            }
+            .record(&File::open(dir).unwrap())
+            .unwrap();
+            if dir == root {
+                break;
+            }
+            dir = dir.parent().unwrap();
+        }
+        let file = parent.join("base.apk");
+        fs::write(&file, b"private code").unwrap();
+        let mut identity = Identity {
+            uid: SYSTEM_UID,
+            gid: SYSTEM_UID,
+            mode: 0o644,
+            label: "u:object_r:apk_tmp_file:s0".into(),
+        };
+        let mut reader = Descriptors::new();
+        reader.attach_test_apk_reader(File::open(&root).unwrap());
+        let apk = format!("/data/{path}/base.apk");
+        let apk = apk.as_bytes();
+        identity.record(&File::open(&file).unwrap()).unwrap();
+        assert_eq!(reader.volume_open(apk, 0, 0), Ok(Some(-13)));
+        identity.label = "u:object_r:apk_data_file:s0".into();
+        identity.record(&File::open(&file).unwrap()).unwrap();
+        for name in [
+            b"/data/app/vmdl42.tmp/base.apk".as_slice(),
+            b"/data/system/packages.xml",
+            b"/data/user/0/app/files",
+        ] {
+            assert_eq!(reader.volume_open(name, 0, 0), Ok(None));
+        }
+        for flags in [1, 2, 0o100, 0o1000] {
+            assert_eq!(reader.volume_open(apk, flags, 0), Ok(Some(-13)));
+        }
+        assert_eq!(reader.volume_remove(apk, false), Ok(Some(-13)));
+        let fd = reader.volume_open(apk, 0, 0).unwrap().unwrap() as i32;
+        assert!(fd >= 0);
+        assert_eq!(reader.volume_set_open_mode(fd, 0o777), Some(-13));
+        assert!(reader.apk_snapshot(fd).is_ok());
+        assert_eq!(reader.close(fd), 0);
+        assert!(reader.apk_snapshot(fd).is_err());
+        assert_eq!(fs::read(file).unwrap(), b"private code");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn apk_label_comes_from_private_inode_and_requires_getattr() {
         let root = scratch();
         let label = "u:object_r:apk_data_file:s0";

@@ -70,8 +70,8 @@ def command(driver, endpoint, role, stage):
     return [driver, "linux-launch", "binder-remote-context", role, str(fd), stage], [fd]
 
 
-def stage_artd_mounts(snapshot):
-    # Derive only the readonly Android volumes visible to this worker.
+def stage_artd_mounts(snapshot, published_code=False):
+    # Mount flags describe the Android volume, separately from artd's grants.
     mounts = set()
     manifest = snapshot / "manifest.txt"
     for row in manifest.read_text().splitlines():
@@ -80,6 +80,12 @@ def stage_artd_mounts(snapshot):
             continue
         _, guest, geometry = fields
         parts = Path(guest).parts
+        if published_code and guest == "/data/system":
+            # Same virtual filesystem as grant_volume. The environment is
+            # writable by system_server even though artd can only read APKs.
+            if struct.unpack_from("<Q", bytes.fromhex(geometry))[0] != 0xef53:
+                raise RuntimeError("unexpected data volume geometry")
+            mounts.add("data /data ext4 rw 0 0\n")
         if parts[1] not in ("system", "apex"):
             continue
         data = bytes.fromhex(geometry)
@@ -131,7 +137,7 @@ def supervise_artd(control, driver, framework, logs, env, exits):
 
 
 def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
-           display_owner=None, display_control=None, artd_control=None):
+           display_owner=None, display_control=None, artd_control=None, system_user_home=False):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -151,6 +157,10 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     if artd_control is not None:
         args.extend(("--artd-control", str(artd_control.fileno())))
         extra.append(artd_control.fileno())
+    if system_user_home:
+        for perm in ("read", "open", "getattr", "map"):
+            LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
+        args.append("--system-user-home")
     if properties:
         root, property_peers, store = properties
         grants = ",".join(f"{peer.fileno()}:{role}" for peer, role in property_peers)
@@ -904,7 +914,7 @@ def start_netd(driver, logs, stack, peers, dnsresolver):
 VOLD_ROLES = ("vold", "shell", "shell", "system_server", "system_server", "system_server")
 
 
-def directory_boot(snapshot, volume):
+def directory_boot(snapshot, volume, published_code=False):
     # Called after installd verified the existing tree, under the environment lock.
     # Transfer inventory only. No volume, key or device descriptor enters vold.
     if volume.is_mount() or volume.stat().st_dev != volume.parent.stat().st_dev:
@@ -926,7 +936,15 @@ def directory_boot(snapshot, volume):
     if f"file /proc/mounts {hashlib.sha256(raw).hexdigest()} 0 0" not in manifest:
         raise RuntimeError("mounts differ from the projection")
     mounts = [line.split() for line in raw.decode().splitlines()]
-    if not mounts or any(len(row) != 6 or "ro" not in row[3].split(",") for row in mounts):
+    # The directory-backed profile adds exactly one virtual /data mount.
+    # System and APEX mounts retain the original read-only invariant.
+    readonly = mounts.copy()
+    if published_code:
+        data = ["data", "/data", "ext4", "rw", "0", "0"]
+        if [row for row in mounts if row[1:2] == ["/data"]] != [data]:
+            raise RuntimeError("expected exactly the session data mount")
+        readonly.remove(data)
+    if not readonly or any(len(row) != 6 or "ro" not in row[3].split(",") for row in readonly):
         raise RuntimeError("expected the verified read-only system and APEX mounts")
     targets = [src for src, _, _, flags, _, _ in mounts if src.startswith("/")
                and not {"bind", "ro"}.intersection(flags.split(","))]
@@ -1108,7 +1126,15 @@ def check_sealed_records(snapshot, user_store, records):
         print(f"SystemServer committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
 
 
-def check_package_settings(logs, snapshot, user_store, transcript, system_providers, tethering, module_metadata, fused_location):
+def activity_uid(service, flags):
+    created = re.findall(r'CreateArgs \{ uuid: None, package: "dev\.aether\.activityprobe", user: 0, '
+                 rf'flags: {flags}, app: (\d+), .*?target_sdk: 35 .*?status: Ok\(\(\)\)', service)
+    if len(set(created)) != 1 or not 10000 <= int(created[0]) <= 19999:
+        raise RuntimeError("missing or conflicting Activity Probe identity")
+    return created[0]
+
+
+def check_package_settings(logs, snapshot, user_store, transcript, system_providers, tethering, module_metadata, fused_location, activity=None):
     """PackageManager stored its settings, then published itself."""
     failures = [line for line in transcript.splitlines() if any(mark in line for mark in (
         "Failed to verity-protect package", "Failed to write reserve copy", "Unable to write package manager",
@@ -1139,15 +1165,24 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     if fused_location:
         expected[FUSED["PACKAGE"]] = ("/data/user_de/0/" + FUSED["PACKAGE"],
                                       "platform:privapp:targetSdkVersion=35:partition=system")
+    probe = "dev.aether.activityprobe"
+    reopened_probe = bool(activity and len(activity) == 3)
+    if activity:
+        expected[probe] = ("/data/user/0/" + probe, "default:targetSdkVersion=10000")
+        apps[probe] = activity_uid(service, 3 if reopened_probe else 1)
     listed = {}
     for line in (snapshot / "data/system/packages.list").read_text().splitlines():
         package, uid, debuggable, path, seinfo, *extra = line.split(" ")
-        # SELinuxMMAC can apply CUR_DEVELOPMENT (10000) without changing
-        # the target SDK declared by the app. Check the independent field.
+        # Settings.writePackageListLPr writes longVersionCode in extra[2].
+        # The target SDK is checked independently via installd CreateArgs.
+        if package in listed:
+            raise RuntimeError(f"duplicate packages.list entry: {package}")
+        if activity and package == probe and extra != ["none", "0", "1", "1", "@null"]:
+            raise RuntimeError("unexpected Activity Probe groups, profile flags, version or installer")
         if module_metadata and package == MODULE["PACKAGE"] and extra[2:3] != ["35"]:
-            raise RuntimeError("unexpected ModuleMetadata target SDK")
+            raise RuntimeError("unexpected ModuleMetadata version")
         if fused_location and package == FUSED["PACKAGE"] and (uid != "1000" or extra[2:3] != ["35"]):
-            raise RuntimeError("unexpected FusedLocation identity or target SDK")
+            raise RuntimeError("unexpected FusedLocation identity or version")
         # The sandbox has an identity of its own, but no app data to prepare.
         if debuggable != "0" or (uid != apps.get(package) and package != "com.android.sdksandbox"):
             raise RuntimeError(f"packages.list differs from what installd was asked: {line}")
@@ -1157,7 +1192,7 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     missing = [marker for marker in ("StartPackageManagerService took to complete",
                                      "StartUserManagerService took to complete",
                                      "InitAttributerCache took to complete", "SystemServerTiming: SetSystemProcess",
-                                     f"Deferred reconcileAppsData finished {7 + int(tethering) + int(module_metadata)} packages") if marker not in transcript]
+                                     f"Deferred reconcileAppsData finished {7 + int(tethering) + int(module_metadata) + int(reopened_probe)} packages") if marker not in transcript]
     if missing:
         raise RuntimeError(f"SystemServer stopped before publishing the ActivityManager: {missing}")
     print("PackageManager stored its settings and published itself")
@@ -1244,7 +1279,7 @@ def check_health(observed, expected):
           f"{len(HEALTH_DIVERGENCES)} of them as listed differences")
 
 
-def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, deferred=(), volume=None, fused_location=False):
+def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, deferred=(), volume=None, fused_location=False, activity=None):
     """What PackageManager observed of installd, and what installd left behind."""
     service = (logs / "installd.stderr").read_text()
     if dead:
@@ -1264,16 +1299,31 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
     if fused_location:
         packages.add(FUSED["PACKAGE"])
     data = volume or logs / "installd-data"
+    probe = "dev.aether.activityprobe"
+    installing = activity and len(activity) == 2
+    if activity:
+        flags = 1 if installing else 3
+        probe_uid = activity_uid(service, flags)
+        published = list((data / "app").glob("~~*/dev.aether.activityprobe-*/base.apk"))
+        if (len(published) != 1 or hashlib.sha256(published[0].read_bytes()).hexdigest() != activity[1]
+                or any((data / "app").glob("vmdl*.tmp"))):
+            raise RuntimeError("Activity Probe code or stage inventory mismatch")
+        packages.add(probe)
     for parent, children in (("data", {"cache", "code_cache"}), ("user_de/0", {"cache", "code_cache"}),
                              ("misc/profiles/cur/0", set()), ("misc/profiles/ref", set())):
         found = {entry.name: {child.name for child in entry.iterdir()} for entry in (data / parent).iterdir()}
         expected = {package: children for package in packages}
+        if installing and parent == "data":
+            # At install time only DE is prepared for the locked user.
+            del expected[probe]
         if parent == "user_de/0" and provider_ran:
             # The provider ran, and keeps its database with what does not wait for the user.
             expected["com.android.providers.settings"] = children | {"databases"}
         if found != expected:
             raise RuntimeError(f"unexpected app data under {parent}: {found}")
     apps = dict(re.findall(r'CreateArgs \{ uuid: None, package: "([^"]+)", user: 0, flags: 3, app: (\d+),', service))
+    if activity:
+        apps[probe] = probe_uid
     for package, app in apps.items():
         app = int(app)
         cache = app + 10000 if app >= 10000 else app
@@ -1284,6 +1334,7 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
                  "com.android.shell": "shell_data_file:s0",
                  "android.ext.shared": "app_data_file:s0:c512,c768",
                  "com.android.packageinstaller": "app_data_file:s0:c512,c768",
+                 probe: f"app_data_file:s0:c{(app - 10000) % 256},c{256 + (app - 10000) // 256},c512,c768",
                  MODULE["PACKAGE"]: f"app_data_file:s0:c{app - 10000},c256,c512,c768",
                  "com.android.permissioncontroller":
                      f"privapp_data_file:s0:c{app - 10000},c256,c512,c768"}.get(
@@ -1292,6 +1343,8 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
         expected = {f"misc/profiles/cur/0/{package}": f"{app} {app} 700 {profile}",
                     f"misc/profiles/ref/{package}": f"1000 {shared} 770 {profile}"}
         for parent in ("data", "user_de/0"):
+            if installing and package == probe and parent == "data":
+                continue
             expected[f"{parent}/{package}"] = f"{app} {app} 700 u:object_r:{label}"
             for name in ("cache", "code_cache"):
                 expected[f"{parent}/{package}/{name}"] = f"{app} {cache} 2771 u:object_r:{label}"
@@ -1630,12 +1683,18 @@ def verify_activity(directory, digest):
     if hashlib.sha256(base.read_bytes()).hexdigest() != "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3":
         raise ValueError("unexpected Activity fixture")
     sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
-    subprocess.run([sdk / "build-tools/36.1.0/apksigner", "verify", "--min-sdk-version", "35", apk], check=True)
+    output = subprocess.check_output([sdk / "build-tools/36.1.0/apksigner", "verify",
+                                      "--min-sdk-version", "35", "--print-certs", apk], text=True)
+    signer, = [row.split(": ")[-1] for row in output.splitlines()
+               if row.startswith("Signer #") and " certificate SHA-256 digest: " in row]
+    if len(signer) != 64 or any(c not in "0123456789abcdef" for c in signer):
+        raise ValueError("invalid certificate digest")
     with zipfile.ZipFile(base) as original, zipfile.ZipFile(apk) as signed:
         entries = set(original.namelist()) | {"META-INF/ACTIVITY.EC", "META-INF/ACTIVITY.SF", "META-INF/MANIFEST.MF"}
         if (len(signed.namelist()) != len(entries) or set(signed.namelist()) != entries
                 or any(original.read(name) != signed.read(name) for name in original.namelist())):
             raise ValueError("signed Activity payload differs")
+    return signer
 
 
 def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial):
@@ -1645,17 +1704,20 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
     areas = stage_readiness_areas(snapshot, artifacts)
     for area in (ready, serial):
         (areas / area.name).write_bytes(area.read_bytes())
+    launch = len(inputs) == 3
     fd = peer.fileno()
     env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
                AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
-               AETHER_TEST_ACTIVITY_INPUT=str(Path(inputs[0]).resolve()), AETHER_TEST_ACTIVITY_HASH=inputs[1])
+               AETHER_TEST_ACTIVITY_INPUT=str(Path(inputs[0]).resolve()), AETHER_TEST_ACTIVITY_HASH=inputs[-1])
     args = [driver, "linux-launch", "dex-high-heap", "--no-trace", "framework",
-            str(framework.resolve()), "install-activity"]
+            str(framework.resolve()), "launch-activity" if launch else "install-activity"]
     with process(args, [fd], logs, "installer", env) as client:
         peer.close()
         client.wait(timeout=60)
         check_status(client, 0, "installer")
-        await_line(client, logs / "installer.stdout", "PackageInstaller committed dev.aether.activityprobe", suffix=True)
+        marker = ("ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
+                  "PackageInstaller committed dev.aether.activityprobe")
+        await_line(client, logs / "installer.stdout", marker, suffix=True)
 
 
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
@@ -1706,6 +1768,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         mutable = ["system_prop", "debug_prop", "dalvik_runtime_prop", "timezone_prop", cache_context]
         system_area.write_bytes(empty_area)
         cache_area.write_bytes(empty_area)
+        if install_activity and len(install_activity) == 3:
+            # Private, initially empty area. Only the supervisor can write,
+            # and the product choice is write-once before service publication.
+            with (areas / "u:object_r:default_prop:s0").open("xb") as area:
+                area.write(empty_area)
+            mutable.append("default_prop")
         if companions:
             # Each new boot owns its volatile areas. PowerManagerService and
             # PackageWatchdog derive values from UserManager and uptime.
@@ -1847,7 +1915,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                           property_store)
         artd_control = None
         if artd:
-            stage_artd_mounts(snapshot)
+            stage_artd_mounts(snapshot, bool(install_activity))
             artd_control, supervisor = [stack.enter_context(end) for end in socket.socketpair()]
             manager_peer, control_client = [stack.enter_context(end) for end in socket.socketpair()]
             properties[1].append((manager_peer, "servicemanager"))
@@ -1857,6 +1925,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control, artd_control=artd_control,
+                system_user_home=bool(install_activity and len(install_activity) == 3),
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
         if artd:
             artd_control.close()
@@ -1864,6 +1933,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
             artd_env = dict(env)
             artd_env.pop("AETHER_TEST_ARTD_VERIFY", None)
+            artd_env.pop("AETHER_TEST_ARTD_DATA", None)
+            if install_activity:
+                artd_env["AETHER_TEST_ARTD_DATA"] = str(user_store.resolve() / "data")
             if artd_verify:
                 artd_env["AETHER_TEST_ARTD_VERIFY"] = "1"
             exits = Queue()
@@ -2018,7 +2090,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if vold:
             volume_service, observe_vold = start_vold(
                 driver, logs, stack, [managed_peers.pop() for _ in VOLD_ROLES][::-1],
-                directory_boot(snapshot, volume))
+                directory_boot(snapshot, volume, bool(install_activity)))
         if netd:
             network_service, observe_netd = start_netd(
                 driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
@@ -2435,7 +2507,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if module_metadata:
                         deferred.append(MODULE["PACKAGE"])
                     check_installd_boot(logs, transcript, installd_death, system_providers, provider_ran,
-                                        deferred=deferred, volume=volume, fused_location=fused_location)
+                                        deferred=deferred, volume=volume, fused_location=fused_location, activity=install_activity)
                     print(f"PackageManager scanned {package_count} packages and resolved its required roles")
                     if provider_ran:
                         created = "SettingsProvider: Generated and saved new ANDROID_ID"
@@ -2488,7 +2560,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
-                        check_package_settings(logs, snapshot, user_store, transcript, system_providers, len(role_apex) == 4, module_metadata, fused_location)
+                        check_package_settings(logs, snapshot, user_store, transcript, system_providers, len(role_apex) == 4, module_metadata, fused_location, install_activity)
                         check_lmkd_boot(logs, areas, transcript, probe.pid, int(lmkd_death))
                     elif "unlinkat fora do diretório concedido" not in transcript:
                         raise RuntimeError("the boot did not stop at the PackageManager settings")
@@ -2725,7 +2797,9 @@ def main():
     parser.add_argument("--fused-location", action="store_true")
     parser.add_argument("--module-metadata", action="store_true")
     parser.add_argument("--companions", action="store_true")
-    parser.add_argument("--install-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
+    activity = parser.add_mutually_exclusive_group()
+    activity.add_argument("--launch-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
+    activity.add_argument("--install-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
     parser.add_argument("--keystore", choices=("create", "reopen"))
     parser.add_argument("--gatekeeper", action="store_true")
     parser.add_argument("--audio-parameters", action="store_true")
@@ -2805,10 +2879,16 @@ def main():
         parser.error("--module-metadata requires the persistent companion profile")
     if args.companions and not (args.connectivity_service and args.role_apex):
         parser.error("--companions requires connectivity and verified role APEXes")
+    if args.launch_activity:
+        if not args.reopen_users:
+            parser.error("launch requires the previously installed environment")
+        args.install_activity = args.launch_activity
     if args.install_activity:
         if not args.keystore or args.window_manager_boundary != "D SystemServerTiming: UpdateWatchdogTimeout":
             parser.error("installation requires the persistent SystemServer after startup")
-        verify_activity(Path(args.install_activity[0]), args.install_activity[1])
+        certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])
+        if args.launch_activity:
+            args.install_activity = [*args.install_activity, certificate]
     if args.keystore and not (args.gatekeeper and (args.reopen_users or args.keystore == "create") and args.system_server_no_trace):
         parser.error("--keystore requires GateKeeper, a persistent user and disabled guest traces")
     if args.gatekeeper and not (args.audio_parameters and args.persistent_data):

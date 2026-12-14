@@ -35,7 +35,11 @@ impl Readiness {
         mut self,
         mut session: super::SessionAreas,
         private_userdata: Option<std::path::PathBuf>,
+        system_user_home: bool,
     ) -> io::Result<Self> {
+        if system_user_home {
+            session.system_user_home(&self.property.publisher)?;
+        }
         if let Some(directory) = private_userdata {
             session.load_persistent(&self.property.publisher, directory)?;
         }

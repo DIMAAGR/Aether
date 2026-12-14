@@ -1,7 +1,13 @@
 // A shell client of Android 15's original PackageInstaller, for AET-030/031.
 // Uses the same local IntentSender as PackageManagerShellCommand. The APK
 // crosses Binder as one read-only descriptor, never a host filesystem path.
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.IBinder;
 import android.content.IntentSender;
 import android.content.pm.PackageInstaller;
 import android.os.ParcelFileDescriptor;
@@ -27,13 +33,100 @@ public final class InstallActivityProbe {
                 System.load("/system/lib64/libaether_framework_binder.so");
                 System.load("/system/lib64/libaether_framework_asset_manager.so");
                 System.load("/system/lib64/libaether_framework_queue.so");
-                args = new String[]{"fd:" + args[0], args[1]};
+                args = new String[]{args[0].equals("launch") ? "launch" : "fd:" + args[0], args[1]};
             }
-            install(args);
+            if (args.length == 2 && args[0].equals("launch")) {
+                launch(args[1]);
+            } else {
+                install(args);
+            }
+            // The hosted CLI uses dalvikvm, not AppRuntime.onStarted. Its
+            // native Binder pool remains attached when Java main returns.
+            // Terminate only after the checked Binder result and fd cleanup.
+            System.exit(0);
         } catch (Exception | LinkageError failure) {
             failure.printStackTrace(System.err);
             System.exit(1);
         }
+    }
+
+    private static void launch(String certificate) throws Exception {
+        if (android.os.Process.myUid() != 2000 || !certificate.matches("[0-9a-f]{64}")) {
+            throw new SecurityException("expected shell and pinned certificate");
+        }
+        byte[] digest = new byte[32];
+        for (int i = 0; i < digest.length; i++) {
+            digest[i] = (byte) Integer.parseInt(certificate.substring(2*i, 2*i+2), 16);
+        }
+        Object manager = Class.forName("android.app.ActivityThread")
+                .getMethod("getPackageManager").invoke(null);
+        Class<?> pm = Class.forName("android.content.pm.IPackageManager");
+        if (!(Boolean) pm.getMethod("hasSigningCertificate", String.class, byte[].class, int.class)
+                .invoke(manager, PACKAGE, digest, PackageManager.CERT_INPUT_SHA256)) {
+            throw new SecurityException("unexpected installed signer");
+        }
+        ComponentName component = new ComponentName(PACKAGE, PACKAGE + ".ProbeActivity");
+        ActivityInfo info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
+                long.class, int.class).invoke(manager, component, 0L, 0);
+        if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
+                || !PACKAGE.equals(info.packageName) || !component.getClassName().equals(info.name)
+                || info.applicationInfo.uid < 10000 || info.applicationInfo.uid > 19999) {
+            // Diagnostic only. Explicit direct-boot flags never select a
+            // component for launching or change the original eligibility test.
+            ActivityInfo declared = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
+                    long.class, int.class).invoke(manager, component,
+                    (long) (PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE), 0);
+            Object service = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+            Object unlocked = Class.forName("android.app.IActivityManager")
+                    .getMethod("isUserRunning", int.class, int.class).invoke(service, 0, 4); // ActivityManager.FLAG_AND_UNLOCKED
+            if (Boolean.FALSE.equals(unlocked) && info == null && declared != null
+                    && !declared.directBootAware) {
+                requestSystemHome(pm, manager);
+                info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
+                        long.class, int.class).invoke(manager, component, 0L, 0);
+            }
+            if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
+                    || !PACKAGE.equals(info.packageName) || !component.getClassName().equals(info.name)
+                    || info.applicationInfo.uid < 10000 || info.applicationInfo.uid > 19999) {
+                throw new SecurityException("unavailable Activity for user 0, unlocked=" + unlocked
+                    + " resolved=" + (info != null) + " declared=" + (declared != null)
+                    + " directBootAware=" + (declared != null && declared.directBootAware));
+            }
+        }
+        System.out.println("PackageManager resolved " + component.flattenToShortString()
+                + " uid=" + info.applicationInfo.uid);
+        Intent intent = new Intent(PACKAGE + ".RUN", Uri.parse("aether-probe://activity/open"))
+                .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("probe", "first");
+        start(intent);
+        System.out.println("ActivityManager accepted dev.aether.activityprobe/.ProbeActivity");
+    }
+
+    private static void requestSystemHome(Class<?> pm, Object manager) throws Exception {
+        ComponentName home = new ComponentName("android", "com.android.internal.app.SystemUserHomeActivity");
+        ActivityInfo info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
+                long.class, int.class).invoke(manager, home, 0L, 0);
+        int state = (Integer) pm.getMethod("getComponentEnabledSetting", ComponentName.class,
+                int.class).invoke(manager, home, 0);
+        if (info == null || !info.exported || !info.directBootAware || info.applicationInfo.uid != 1000
+                || !info.applicationInfo.enabled || state != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            throw new SecurityException("SystemUserHome unavailable state=" + state + " resolved=" + (info != null));
+        }
+        System.out.println("PackageManager resolved " + home.flattenToShortString() + " process=" + info.processName);
+        start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .setComponent(home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        System.out.println("ActivityManager accepted SystemUserHome");
+    }
+
+    private static void start(Intent intent) throws Exception {
+        Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+        Method start = Class.forName("android.app.IActivityManager").getMethod(
+                "startActivityAsUserWithFeature", Class.forName("android.app.IApplicationThread"),
+                String.class, String.class, Intent.class, String.class, IBinder.class, String.class,
+                int.class, int.class, Class.forName("android.app.ProfilerInfo"), Bundle.class, int.class);
+        int status = (Integer) start.invoke(am, null, "com.android.shell", null, intent, null,
+                null, null, 0, 0, null, null, 0);
+        if (status != 0) throw new IllegalStateException("startActivity returned " + status);
     }
 
     private static void install(String[] args) throws Exception {

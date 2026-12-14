@@ -140,6 +140,10 @@ impl Domain {
         }
     }
 
+    pub(crate) fn is_artd(&self) -> bool {
+        matches!(self.principal, FixturePrincipal::Artd)
+    }
+
     pub(crate) fn is_system_server(&self) -> bool {
         matches!(self.principal, FixturePrincipal::SystemServer)
     }

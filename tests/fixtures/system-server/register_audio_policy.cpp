@@ -81,6 +81,7 @@ extern "C" JavaVM* AndroidRuntimeGetJavaVM();
 extern JavaVM* runtimeVm asm("_ZN7android14AndroidRuntime7mJavaVME");
 extern JNIEnv* runtimeEnv() asm("_ZN7android14AndroidRuntime9getJNIEnvEv");
 namespace android {
+int register_android_app_admin_SecurityLog(JNIEnv*);
 int register_android_util_jar_StrictJarFile(JNIEnv*);
 int register_android_os_HidlSupport(JNIEnv*);
 int register_com_android_internal_os_KernelCpuBpfTracking(JNIEnv*);
@@ -143,6 +144,7 @@ bool register_audio_capabilities(JNIEnv* env) {
     const Register methods[] = {
         android::register_com_android_internal_os_KernelCpuBpfTracking,
         registerPullers,
+        android::register_android_app_admin_SecurityLog,
         android::register_android_util_jar_StrictJarFile,
         android::register_android_os_HidlSupport,
         android::register_android_os_SharedMemory,
