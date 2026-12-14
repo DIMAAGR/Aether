@@ -1039,6 +1039,48 @@ impl Descriptors {
         Some(outcome)
     }
 
+    pub(super) fn writable_stage(&self, fd: i32) -> Outcome<&FileResource> {
+        let resource = self.volume_file(fd, true).ok_or(EBADF)??;
+        if !resource.private_regular() || resource.sealed.is_some() {
+            return Err(EACCES);
+        }
+        let identity = Identity::of(&resource.file).map_err(host)?;
+        if identity.uid != UID || identity.label != "u:object_r:apk_tmp_file:s0" {
+            return Err(EACCES);
+        }
+        self.volume
+            .as_ref()
+            .ok_or(EACCES)?
+            .require(&identity.label, FILE, WRITE)?;
+        Ok(resource)
+    }
+
+    /// PackageInstaller requests mode zero, offset zero on a new staging file.
+    pub(in crate::subsystems::linux) fn allocate_stage(
+        &self,
+        fd: i32,
+        mode: u32,
+        offset: i64,
+        length: i64,
+    ) -> i64 {
+        if offset < 0 || length <= 0 {
+            return EINVAL;
+        }
+        if mode != 0 || offset != 0 {
+            return -95;
+        }
+        if length as u64 > MAX_FILE_SIZE {
+            return EFBIG;
+        }
+        let allocate = || {
+            let resource = self.writable_stage(fd)?;
+            private_files::allocate_empty(&resource.file, length).map_err(host)?;
+            self.notify_file(&self.opened[&fd], inotify::MODIFY);
+            Ok(0)
+        };
+        settle(allocate())
+    }
+
     pub(in crate::subsystems::linux) fn volume_truncate(
         &self,
         fd: i32,

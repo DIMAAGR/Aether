@@ -1,8 +1,11 @@
 //! Disponibilidade de famílias de socket no perfil de execução convidado.
 
 use super::{AddressSpace, FILES, Pending, SPACE};
-use crate::platforms::memory::copy;
 use crate::platforms::packet_stream::PacketStream;
+use crate::platforms::{
+    fd_events::{self, Interest},
+    memory::copy,
+};
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use std::{
     io,
@@ -261,6 +264,12 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
 
 pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, flags, source, source_len] = args;
+    if source == 0
+        && source_len == 0
+        && let Some(result) = pair_io(fd as i32, address as usize, len, flags, false)
+    {
+        return result;
+    }
     if let Some(socket) = packets::find(fd as i32) {
         if source != 0 || source_len != 0 {
             return Err(Pending("endereço no recebimento de pacote Unix anônimo"));
@@ -331,6 +340,9 @@ pub(super) fn send_to(args: [u64; 6]) -> Result<i64, Pending> {
     if destination != 0 || destination_len != 0 {
         return Err(Pending("endereço no envio de pacote Unix anônimo"));
     }
+    if let Some(result) = pair_io(fd as i32, address as usize, len, flags, true) {
+        return result;
+    }
     let Some(socket) = packets::find(fd as i32) else {
         return match endpoint(fd as i32) {
             Err(errno) => Ok(errno),
@@ -340,13 +352,98 @@ pub(super) fn send_to(args: [u64; 6]) -> Result<i64, Pending> {
     packets::send_buffer(&socket, address as usize, len, flags)
 }
 
+fn wait(stream: &impl AsFd, waits: bool, flags: u64, write: bool) -> io::Result<()> {
+    if !waits || flags & MSG_DONTWAIT != 0 {
+        return Err(io::ErrorKind::WouldBlock.into());
+    }
+    fd_events::poll(
+        &[Interest {
+            fd: stream.as_fd(),
+            read: !write,
+            write,
+        }],
+        None,
+    )
+    .map(drop)
+}
+
+// FileBridge uses read/write on an anonymous stream. Like packet
+// sockets, wait only after EAGAIN and never under FILES or SPACE.
+pub(super) fn pair_io(
+    fd: i32,
+    address: usize,
+    len: u64,
+    flags: u64,
+    write: bool,
+) -> Option<Result<i64, Pending>> {
+    let (stream, waits) = {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let stream = files.unix_stream(fd).filter(|s| s.paired)?;
+        let status = files.fcntl(fd, 3).ok()?;
+        (stream, status & SOCK_NONBLOCK as i64 == 0)
+    };
+    Some((|| {
+        if len > MAX_PAYLOAD as u64
+            || flags & !(MSG_DONTWAIT | if write { MSG_NOSIGNAL } else { MSG_PEEK }) != 0
+        {
+            return Err(Pending(
+                "anonymous Unix stream flags or length outside profile",
+            ));
+        }
+        if len == 0 {
+            return Ok(0);
+        }
+        let mut bytes = vec![0; len as usize];
+        {
+            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+            if !(if write {
+                read_guest(&space, address, &mut bytes)?
+            } else {
+                space.accessible(address, bytes.len(), true)?
+            }) {
+                return Ok(-EFAULT);
+            }
+        }
+        loop {
+            let result = if write {
+                stream.connected.send(&bytes)
+            } else {
+                stream
+                    .connected
+                    .receive(&mut bytes, flags & MSG_PEEK != 0, false)
+                    .map(|r| r.count)
+            };
+            match result {
+                Ok(n) => {
+                    if !write
+                        && !write_guest(
+                            &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
+                            address,
+                            &bytes[..n],
+                        )?
+                    {
+                        return Ok(-EFAULT);
+                    }
+                    return Ok(n as i64);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    if let Err(e) = wait(&stream, waits, flags, write) {
+                        return transport_error(e);
+                    }
+                }
+                Err(e) => return transport_error(e),
+            }
+        }
+    })())
+}
+
 pub(super) fn pair(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, output, ..] = args;
     if family != AF_UNIX {
         return Ok(-EAFNOSUPPORT);
     }
     let flags = kind & (SOCK_CLOEXEC | SOCK_NONBLOCK);
-    if kind & !flags != packets::SOCK_SEQPACKET {
+    if !matches!(kind & !flags, packets::SOCK_SEQPACKET | SOCK_STREAM) {
         return Ok(-94); // ESOCKTNOSUPPORT
     }
     if !matches!(protocol, 0 | AF_UNIX) {
@@ -356,12 +453,16 @@ pub(super) fn pair(args: [u64; 6]) -> Result<i64, Pending> {
     if !space.accessible(output as usize, 8, true)? {
         return Ok(-EFAULT);
     }
-    let pair = match PacketStream::pair() {
-        Ok(pair) => pair,
-        Err(error) => return Ok(-super::errno::of(&error)),
-    };
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    let Some([first, second]) = files.publish_packet_pair(pair, flags as u32) else {
+    let published = if kind & !flags == SOCK_STREAM {
+        Endpoint::pair().map(|pair| files.publish_stream_pair(pair, flags as u32))
+    } else {
+        PacketStream::pair().map(|pair| files.publish_packet_pair(pair, flags as u32))
+    };
+    let Some([first, second]) = (match published {
+        Ok(fds) => fds,
+        Err(error) => return Ok(-super::errno::of(&error)),
+    }) else {
         return Ok(-24);
     };
     let mut fds = [0; 8];

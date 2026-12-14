@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const INSTALL_CLIENT_SHA: &str = "065b1eb9217dcdd6d34aef4f05a5656c36862af2897096b825af983dc4ffa281";
+const INSTALL_CLIENT_SHA: &str = "31ac3af74b2f6fd2bfbd207b59be2855953d1dc3cc6da5dc391326b1f30dc87f";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";

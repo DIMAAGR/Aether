@@ -321,8 +321,13 @@ impl Descriptors {
         let volume = [src, dst]
             .iter()
             .all(|entry| matches!(&entry.content, Content::File(file) if file.in_volume()));
-        // A copy never crosses the boundary between two grants.
-        if !(records || siblings || volume) || (src.status_flags | dst.status_flags) & O_PATH != 0 {
+        // PackageInstaller reverse writes are the one import from a
+        // transferred regular file. Never export a volume descriptor.
+        let import = matches!(&src.content,Content::File(file) if file.transferable)
+            && matches!(&dst.content,Content::File(file) if file.in_volume());
+        if !(records || siblings || volume || import)
+            || (src.status_flags | dst.status_flags) & O_PATH != 0
+        {
             return Err(crate::linux::Pending(
                 "sendfile fora de arquivos privados concedidos",
             ));
@@ -332,6 +337,22 @@ impl Descriptors {
         };
         if src.status_flags & 3 == 1 || dst.status_flags & 3 == 0 || dest.sealed.is_some() {
             return Ok(-9);
+        }
+        if import {
+            use std::os::unix::fs::MetadataExt;
+            if let Err(errno) = self.writable_stage(output) {
+                return Ok(errno);
+            }
+            if !crate::platforms::unix_rights::read_only_regular(&source.file).unwrap_or(false) {
+                return Ok(-13);
+            }
+            let meta = source
+                .file
+                .metadata()
+                .map_err(|_| crate::linux::Pending("sendfile source metadata"))?;
+            if Some((meta.dev(), meta.ino())) == dest.observed_inode {
+                return Ok(-22);
+            }
         }
         if source.observed_inode == dest.observed_inode {
             return Ok(-22);

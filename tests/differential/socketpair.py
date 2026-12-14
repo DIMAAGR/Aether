@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one Android ELF over Linux and Aether packet pairs."""
+"""Run one Android ELF over Linux and Aether stream and packet pairs."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -11,6 +11,7 @@ HERE = ROOT / "tests/differential"
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
 PROBE = ROOT / "target/differential/socketpair/probe"
 GUEST = "/data/local/tmp/aether-diff/socketpair-probe"
+STREAM = b"socketpair: anonymous stream blocking partial reads reverse peek nonblock eof"
 ORACLE = b"socketpair: flags faults bidirectional boundaries peek truncate blocking ready rights half-close hup"
 
 
@@ -51,7 +52,9 @@ def main():
         with stdout.open("wb") as out, (args.logs / (label + ".stderr")).open("wb") as err:
             result = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err, timeout=30)
         (args.logs / (label + ".status")).write_text(f"{result.returncode}\n")
-        assert result.returncode == 0 and ORACLE in stdout.read_bytes().splitlines(), label
+        lines = stdout.read_bytes().splitlines()
+        assert result.returncode == 0 and ORACLE in lines and STREAM in lines, label
+        print(label, STREAM.decode(), flush=True)
         print(label, ORACLE.decode(), flush=True)
 
 

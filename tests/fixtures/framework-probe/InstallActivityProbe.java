@@ -83,7 +83,10 @@ public final class InstallActivityProbe {
             try (PackageInstaller.Session session = installer.openSession(id)) {
                 PackageInstaller.Session.class.getMethod("write", String.class, long.class,
                         long.class, ParcelFileDescriptor.class).invoke(session, "base.apk", 0L, length, apk);
-                System.out.println("PackageInstaller consumed signed base.apk");
+                if (!java.util.Arrays.asList(session.getNames()).contains("base.apk")) {
+                    throw new IllegalStateException("PackageInstaller did not stage base.apk");
+                }
+                System.out.println("PackageInstaller lists base.apk");
                 session.commit(sender);
                 committed = true;
             } catch (Exception | LinkageError failure) {

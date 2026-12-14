@@ -17,6 +17,7 @@ pub(in crate::subsystems::linux) struct Endpoint {
     pub(super) connected: Connected,
     grants: Vec<Grant>,
     pub(super) property_service: bool,
+    pub(in crate::subsystems::linux) paired: bool,
 }
 
 struct Grant {
@@ -26,6 +27,15 @@ struct Grant {
 }
 
 impl Endpoint {
+    pub(super) fn pair() -> io::Result<[Self; 2]> {
+        Ok(Connected::pair()?.map(|connected| Self {
+            connected,
+            grants: Vec::new(),
+            property_service: false,
+            paired: true,
+        }))
+    }
+
     pub(in crate::subsystems::linux) fn new(
         connected: Connected,
         files: Vec<File>,
@@ -47,6 +57,7 @@ impl Endpoint {
         Ok(Self {
             connected,
             grants,
+            paired: false,
             property_service: false,
         })
     }
@@ -55,6 +66,7 @@ impl Endpoint {
         Self {
             connected,
             grants: Vec::new(),
+            paired: false,
             property_service: true,
         }
     }

@@ -468,6 +468,37 @@ pub(crate) fn readonly_snapshot(dir: &File, bytes: &[u8]) -> io::Result<File> {
     Ok(reader)
 }
 
+/// Reserve physical storage before exposing the logical length of a fresh file.
+/// F_PEOFPOSMODE allocates after physical EOF, not at an arbitrary byte offset.
+pub(crate) fn allocate_empty(file: &File, length: i64) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.nlink() != 1
+        || metadata.len() != 0
+        || metadata.blocks() != 0
+        || length <= 0
+    {
+        return Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+    }
+    let mut request = libc::fstore_t {
+        fst_flags: libc::F_ALLOCATEALL,
+        fst_posmode: libc::F_PEOFPOSMODE,
+        fst_offset: 0,
+        fst_length: length,
+        fst_bytesalloc: 0,
+    };
+    // SAFETY: F_PREALLOCATE takes a pointer to an initialized, exclusive fstore_t.
+    // The caller pins the writable descriptor and serializes guest mutations.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_PREALLOCATE, &mut request) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if request.fst_bytesalloc < length {
+        return Err(io::Error::from_raw_os_error(libc::ENOSPC));
+    }
+    file.set_len(length as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

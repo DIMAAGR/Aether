@@ -96,6 +96,8 @@ No AVD API 35, a execução `run-20261214-025042.RwDNtkxE` recusou um hash errad
 
 A sessão `5c534a89` levou o pedido de escrita ao SystemServer com UID 2000. O serviço criou a pasta privada, aplicou o contexto SELinux `apk_tmp_file` e recebeu o descritor por Binder. O FileBridge falhou ao abrir o par Unix de fluxo. A pasta ficou vazia. O callback assíncrono trouxe `INSTALL_FAILED_INVALID_APK`, código 4. O APK que passou no AVD ainda não tinha sido gravado. A mensagem do primeiro cliente sobre consumo do arquivo foi prematura. O retorno de `Session.write` sozinho não garante a escrita.
 
+Na execução seguinte com o transporte corrigido (`175266be`), o FileBridge abriu o par de fluxo, o Darwin reservou 12.690 bytes e o Android listou `base.apk` na sessão. O SHA-256 do arquivo gravado coincidiu integralmente com o do APK assinado no AVD. A leitura do diretório central do ZIP parou em `mmap` com `EBADF`. O callback informou `INSTALL_PARSE_FAILED_NOT_APK`. O mesmo cliente, com a verificação de listagem, passou no AVD em `run-20261214-032337.5KwiRBqg`.
+
 A correção de alarmes já permitiu chegar a essa chamada sem a queda da thread principal por operação nula. Os dois pedidos de despertar o Mac continuaram negados. A prova de estabilidade do ambiente permanece aberta, inclusive pelas alterações entre sessões de `settings_secure.xml`.
 
 [Executar a prova de instalação](../../tests/differential/README.md#instalação-do-activity-probe-por-shell) · [Política de alarmes](../decisions/decisoes.md#adr-044--alarmes-da-sessão-sem-autorização-para-despertar-o-mac)

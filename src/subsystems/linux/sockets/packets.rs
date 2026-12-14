@@ -4,10 +4,7 @@ use super::{
     MSG_PEEK, MSGHDR_SIZE, Pending, SPACE, read_guest, read_u64, rights, transport_error,
     write_guest,
 };
-use crate::platforms::{
-    fd_events::{self, Interest},
-    packet_stream::{MAX_PACKET, Packet, PacketStream},
-};
+use crate::platforms::packet_stream::{MAX_PACKET, Packet, PacketStream};
 use std::{
     io,
     os::fd::{AsFd, BorrowedFd},
@@ -28,21 +25,6 @@ pub(super) fn find(fd: i32) -> Option<Socket> {
         .unix_packets(fd)
 }
 
-fn wait((stream, waits): &Socket, flags: u64, write: bool) -> io::Result<()> {
-    if !waits || flags & MSG_DONTWAIT != 0 {
-        return Err(io::ErrorKind::WouldBlock.into());
-    }
-    fd_events::poll(
-        &[Interest {
-            fd: stream.as_fd(),
-            read: !write,
-            write,
-        }],
-        None,
-    )
-    .map(drop)
-}
-
 fn send(socket: &Socket, packet: &[u8], flags: u64) -> Result<i64, Pending> {
     send_with_files(socket, packet, flags, &[])
 }
@@ -61,7 +43,7 @@ fn send_with_files(
         if error.kind() != io::ErrorKind::WouldBlock {
             return transport_error(error);
         }
-        if let Err(error) = wait(socket, flags, true) {
+        if let Err(error) = super::wait(&socket.0, socket.1, flags, true) {
             return transport_error(error);
         }
     }
@@ -71,7 +53,9 @@ fn send_with_files(
 fn receive(socket: &Socket, packet: &mut [u8], flags: u64) -> io::Result<Option<Packet>> {
     loop {
         match socket.0.receive(packet, flags & MSG_PEEK != 0) {
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => wait(socket, flags, false)?,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                super::wait(&socket.0, socket.1, flags, false)?
+            }
             result => return result,
         }
     }
@@ -262,7 +246,7 @@ pub(super) fn message(
         {
             Ok(received) => break received.unwrap_or_default(),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                if let Err(error) = wait(socket, flags, false) {
+                if let Err(error) = super::wait(&socket.0, socket.1, flags, false) {
                     return transport_error(error);
                 }
             }

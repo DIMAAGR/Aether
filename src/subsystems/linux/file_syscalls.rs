@@ -584,6 +584,7 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     if !positional
         && let Some(result) =
             super::sockets::packets::try_read(fd as i32, at as usize, len as usize)
+                .or_else(|| super::sockets::pair_io(fd as i32, at as usize, len, 0, false))
     {
         return result;
     }

@@ -807,6 +807,69 @@ mod module_state_tests {
     }
 
     #[test]
+    fn stage_reservation_is_physical_and_never_truncates_existing_data() {
+        use std::os::unix::fs::MetadataExt;
+        let root = scratch();
+        for sub in ["", "app", "app/vmdl1.tmp"] {
+            let path = root.join(sub);
+            if !sub.is_empty() {
+                fs::create_dir(&path).unwrap();
+            }
+            crate::subsystems::android::inode::Identity {
+                uid: SYSTEM_UID,
+                gid: SYSTEM_UID,
+                mode: 0o771,
+                label: match sub {
+                    "" => SYSTEM_DATA.label,
+                    "app" => "u:object_r:apk_data_file:s0",
+                    _ => "u:object_r:apk_tmp_file:s0",
+                }
+                .into(),
+            }
+            .record(&File::open(path).unwrap())
+            .unwrap();
+        }
+        let mut table = Descriptors::new();
+        table.attach_test_volume(File::open(&root).unwrap(), u32::MAX);
+        let path = b"/data/app/vmdl1.tmp/base.apk";
+        let fd = table.volume_open(path, 0x41, 0o644).unwrap().unwrap() as i32;
+        assert!(fd >= 3);
+        assert_eq!(table.allocate_stage(fd, 0, 0, 0), -22);
+        assert_eq!(table.allocate_stage(fd, 0, 0, 1 << 31), -27);
+        assert_eq!(table.allocate_stage(fd, 0, 1, 123), -95);
+        assert_eq!(table.allocate_stage(fd, 0, 0, 12690), 0);
+        let file = root.join("app/vmdl1.tmp/base.apk");
+        let meta = fs::metadata(&file).unwrap();
+        assert_eq!(meta.len(), 12690);
+        assert!(meta.blocks() * 512 >= 12690);
+        let input = root.join("signed");
+        fs::write(&input, b"apk").unwrap();
+        let source = table
+            .publish_transferred(vec![File::open(&input).unwrap()], true)
+            .unwrap()[0];
+        assert_eq!(table.sendfile(fd, source, 2), Ok(2));
+        assert_eq!(table.sendfile(fd, source, 32), Ok(1));
+        assert_eq!(table.sendfile(fd, source, 32), Ok(0));
+        let alias = table
+            .publish_transferred(vec![File::open(&file).unwrap()], true)
+            .unwrap()[0];
+        assert_eq!(table.sendfile(fd, alias, 1), Ok(-22));
+        assert!(table.sendfile(source, fd, 1).is_err());
+        assert_eq!(table.allocate_stage(fd, 0, 0, 1), -95);
+        assert_eq!(table.close(fd), 0);
+        assert_eq!(&fs::read(&file).unwrap()[..3], b"apk");
+        let read = table.volume_open(path, 0, 0).unwrap().unwrap() as i32;
+        assert_eq!(table.allocate_stage(read, 0, 0, 64), -9);
+        let other = table
+            .volume_open(b"/data/app/other", 0x41, 0o644)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.allocate_stage(other, 0, 0, 64), -13);
+        assert_eq!(table.sendfile(other, source, 1), Ok(-13));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn user_serial_is_create_only_persistent_and_scoped_to_volume() {
         let roots = [scratch(), scratch()];
         let session = |root: &std::path::Path, rights| {

@@ -195,6 +195,15 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             args[1] as i32,
             args[3],
         ),
+        47 => Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .allocate_stage(
+                args[0] as i32,
+                args[1] as u32,
+                args[2] as i64,
+                args[3] as i64,
+            )),
         46 => super::file_syscalls::truncate(args[0] as i32, args[1] as i64),
         82 | 83 => FILES
             .lock()
@@ -224,6 +233,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
                 .or_else(|| super::eventfd::try_write(fd as i32, address as usize, count))
                 .or_else(|| super::fd_events::try_write_pipe(fd as i32, address as usize, count))
                 .or_else(|| sockets::packets::try_write(fd as i32, address as usize, count))
+                .or_else(|| sockets::pair_io(fd as i32, address as usize, count, 0, true))
                 .unwrap_or_else(|| {
                     super::file_syscalls::private_write(fd as i32, address as usize, count, None)
                 })

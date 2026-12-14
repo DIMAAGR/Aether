@@ -89,6 +89,11 @@ pub(crate) struct Received {
 }
 
 impl Connected {
+    pub(crate) fn pair() -> io::Result<[Self; 2]> {
+        let (a, b) = UnixStream::pair()?;
+        Ok([Self::new(a)?, Self::new(b)?])
+    }
+
     pub(crate) fn new(stream: UnixStream) -> io::Result<Self> {
         let fd = stream.as_raw_fd();
         let mut address = std::mem::MaybeUninit::<libc::sockaddr_storage>::zeroed();

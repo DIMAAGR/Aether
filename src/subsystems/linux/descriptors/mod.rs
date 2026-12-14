@@ -340,12 +340,24 @@ impl Descriptors {
         pair: [PacketStream; 2],
         flags: u32,
     ) -> Option<[i32; 2]> {
+        self.publish_socket_pair(pair.map(|s| Content::UnixPackets(Arc::new(s))), flags)
+    }
+
+    pub(super) fn publish_stream_pair(
+        &mut self,
+        pair: [Endpoint; 2],
+        flags: u32,
+    ) -> Option<[i32; 2]> {
+        self.publish_socket_pair(pair.map(|s| Content::UnixStream(Arc::new(s))), flags)
+    }
+
+    fn publish_socket_pair(&mut self, pair: [Content; 2], flags: u32) -> Option<[i32; 2]> {
         let mut publish = |socket| {
             let fd = self.next_fd()?;
             self.opened.insert(
                 fd,
                 Descriptor {
-                    content: Content::UnixPackets(Arc::new(socket)),
+                    content: socket,
                     name: format!("socket:[{fd}]").into_bytes(),
                     offset: 0,
                     cloexec: flags & O_CLOEXEC != 0,
@@ -1208,6 +1220,11 @@ impl Descriptors {
             entry.content,
             Content::UnixPackets(..) | Content::UnconnectedUnix(..)
         ) && flags & !(3 | 0o4000) == 0
+        {
+            entry.status_flags = (flags as u32 & 0o4000) | 2;
+            return Ok(0);
+        }
+        if matches!(&entry.content,Content::UnixStream(s) if s.paired) && flags & !(3 | 0o4000) == 0
         {
             entry.status_flags = (flags as u32 & 0o4000) | 2;
             return Ok(0);
