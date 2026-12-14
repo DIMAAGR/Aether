@@ -5,13 +5,24 @@ cd "$(dirname "$0")/../.."
 
 fixture=tests/fixtures/activity-probe
 out=target/differential/activity-probe
+installer=
+reuse=
 trace=
 case "$#" in
     0) ;;
-    2) [ "$1" = "--trace" ] || exit 2; trace=yes; out=$2 ;;
-    *) echo "usage: $0 [--trace NEW_OUTPUT_DIRECTORY]" >&2; exit 2 ;;
+    3) [ "$1" = "--installer" ] && [ -n "$3" ] || exit 2
+       installer=yes; out=$2; reuse=$3 ;;
+    2) case "$1" in
+           --trace) trace=yes ;;
+           --installer) installer=yes ;;
+           *) exit 2 ;;
+       esac
+       out=$2 ;;
+    *) echo "usage: $0 [--trace|--installer NEW_OUTPUT_DIRECTORY] [PINNED_SIGNED_SHA256]" >&2; exit 2 ;;
 esac
-if [ -n "$trace" ]; then
+if [ -n "$reuse" ]; then
+    test "$(shasum -a 256 "$out/activity-probe.apk" | cut -d' ' -f1)" = "$reuse"
+elif [ -n "$trace$installer" ]; then
     mkdir -p "$(dirname "$out")"
     mkdir "$out"
 else
@@ -42,14 +53,20 @@ if "$adb" -s "$serial" shell pm path "$package" | grep -q '^package:'; then
     exit 1
 fi
 # The disposable test key has no role in APK admission or distribution.
+if [ -z "$reuse" ]; then
 keytool -genkeypair -keystore "$work/probe.p12" -storetype PKCS12 -storepass aether-probe \
     -keyalg EC -alias activity-probe -dname 'CN=Aether Activity Test' -validity 2
 "$tools/apksigner" sign --ks "$work/probe.p12" --ks-pass pass:aether-probe \
     --out "$out/activity-probe.apk" "$unsigned"
+fi
 "$tools/apksigner" verify --min-sdk-version 35 --print-certs "$out/activity-probe.apk"
 shasum -a 256 "$out/activity-probe.apk"
 "$tools/aapt2" dump badging "$out/activity-probe.apk" > "$out/badging.txt"
-"$adb" -s "$serial" install --no-incremental "$out/activity-probe.apk"
+if [ -n "$installer" ]; then
+    sh tests/differential/install-activity.sh "$out"
+else
+    "$adb" -s "$serial" install --no-incremental "$out/activity-probe.apk"
+fi
 installed=yes
 if [ -n "$trace" ]; then
     tests/differential/reference.sh info > "$out/reference.txt"

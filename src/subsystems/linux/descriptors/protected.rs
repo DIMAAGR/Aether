@@ -274,6 +274,7 @@ impl Descriptors {
             Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
             Content::File(resource)
                 if resource.in_volume()
+                    || resource.transferable
                     || resource.private_regular() && self.record_path(&original.name) =>
             {
                 Content::File(resource.clone())
@@ -472,6 +473,30 @@ mod tests {
         os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
         sync::Arc,
     };
+
+    #[test]
+    fn binder_dup_preserves_open_description_without_granting_reexport() {
+        let mut table = Descriptors::new();
+        let open = || File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+        let original = table.grant_binder_file(open()).unwrap();
+        let reference = Arc::downgrade(&table.binder_file(original).unwrap());
+        let copy = table.dup_record(original, 0, true).unwrap() as i32;
+        assert!(table.opened[&copy].cloexec);
+        let bytes = fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+        let mut buf = [0; 4];
+        for (n, fd) in [original, copy].into_iter().enumerate() {
+            assert!(table.binder_file(fd).is_some());
+            assert_eq!(table.read(fd, &mut buf, None, |_| true), Ok(4));
+            assert_eq!(buf, bytes[n * 4..n * 4 + 4]);
+            assert_eq!(table.close(fd), 0);
+        }
+        assert!(reference.upgrade().is_none());
+        let received = table.publish_transferred(vec![open()], true).unwrap()[0];
+        assert_eq!(received, original);
+        let alias = table.dup_record(received, 0, true).unwrap() as i32;
+        assert!(table.binder_file(alias).is_none());
+        assert!(table.binder_file(received).is_none());
+    }
 
     #[test]
     fn seal_excludes_writers_and_rechecks_each_read_through_existing_aliases() {

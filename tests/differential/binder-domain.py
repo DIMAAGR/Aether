@@ -21,6 +21,7 @@ import struct
 from threading import Barrier
 import time
 import uuid
+import zipfile
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
@@ -1621,13 +1622,49 @@ def property_value(data, name):
     return data[record + 4:record + 4 + (serial >> 24)]
 
 
+def verify_activity(directory, digest):
+    apk = directory / "activity-probe.apk"
+    base = ROOT / "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk"
+    if hashlib.sha256(apk.read_bytes()).hexdigest() != digest:
+        raise ValueError("unexpected signed APK")
+    if hashlib.sha256(base.read_bytes()).hexdigest() != "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3":
+        raise ValueError("unexpected Activity fixture")
+    sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+    subprocess.run([sdk / "build-tools/36.1.0/apksigner", "verify", "--min-sdk-version", "35", apk], check=True)
+    with zipfile.ZipFile(base) as original, zipfile.ZipFile(apk) as signed:
+        entries = set(original.namelist()) | {"META-INF/ACTIVITY.EC", "META-INF/ACTIVITY.SF", "META-INF/MANIFEST.MF"}
+        if (len(signed.namelist()) != len(entries) or set(signed.namelist()) != entries
+                or any(original.read(name) != signed.read(name) for name in original.namelist())):
+            raise ValueError("signed Activity payload differs")
+
+
+def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial):
+    # No writable system data, property service or privileged credentials.
+    snapshot = logs / "installer-session"
+    ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+    areas = stage_readiness_areas(snapshot, artifacts)
+    for area in (ready, serial):
+        (areas / area.name).write_bytes(area.read_bytes())
+    fd = peer.fileno()
+    env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
+               AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
+               AETHER_TEST_ACTIVITY_INPUT=str(Path(inputs[0]).resolve()), AETHER_TEST_ACTIVITY_HASH=inputs[1])
+    args = [driver, "linux-launch", "dex-high-heap", "--no-trace", "framework",
+            str(framework.resolve()), "install-activity"]
+    with process(args, [fd], logs, "installer", env) as client:
+        peer.close()
+        client.wait(timeout=60)
+        check_status(client, 0, "installer")
+        await_line(client, logs / "installer.stdout", "PackageInstaller committed dev.aether.activityprobe", suffix=True)
+
+
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1778,6 +1815,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, *GATEKEEPER_ROLES)
         if keystore:
             roles = (*roles, "keystore")
+        if install_activity:
+            roles = (*roles, "shell")
         if netd:
             roles = (*roles, *NETD_ROLES)
         if vold:
@@ -1983,6 +2022,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if netd:
             network_service, observe_netd = start_netd(
                 driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
+        if install_activity:
+            install_peer = managed_peers.pop()
         if keystore:
             keystore_peer = managed_peers.pop()
         if gatekeeper:
@@ -2047,6 +2088,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 env["AETHER_TEST_DEVICE_CONFIG_SERVICE"] = "1"
             if alarm_service:
                 env["AETHER_TEST_ALARM_SERVICE"] = "1"
+                if install_activity:
+                    env["AETHER_TEST_SESSION_ALARMS"] = "1"
             if system_clock_service:
                 device_root = logs / "devices"
                 device_root.mkdir(mode=0o700)
@@ -2157,7 +2200,23 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 try:
                     await_line(probe, logs / "managed.stderr", failure_marker,
                                180 if system_providers else 90, suffix=stage_marker)
-                except RuntimeError:
+                    if install_activity:
+                        await_line(probe, logs / "managed.stderr", "V SystemServerTiming: StartServices took to complete", 45)
+                        transcript = (logs / "managed.stderr").read_text()
+                        if ("timerfd_create(8) failed: Operation not permitted" not in transcript
+                                or "timerfd_create(9) failed: Operation not permitted" not in transcript
+                                or "Failed to open alarm driver" in transcript
+                                or 'Exception in thread "main"' in transcript):
+                            raise RuntimeError("session alarm delivery unavailable")
+                        install_probe(driver, logs, framework, artifacts, install_peer, install_activity,
+                                      ready_area, serial_area)
+                        if probe.poll() is not None or 'Exception in thread "main"' in (logs / "managed.stderr").read_text():
+                            raise RuntimeError("SystemServer did not survive installation")
+                except (RuntimeError, subprocess.TimeoutExpired):
+                    if install_activity and reopen_users and secure.is_file():
+                        current = secure.read_bytes()
+                        if current != previous:
+                            runpy.run_path(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
                     # Exercise revocation even when the next boot boundary fails.
                     if keystore:
                         shutdown_keystore()
@@ -2666,6 +2725,7 @@ def main():
     parser.add_argument("--fused-location", action="store_true")
     parser.add_argument("--module-metadata", action="store_true")
     parser.add_argument("--companions", action="store_true")
+    parser.add_argument("--install-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
     parser.add_argument("--keystore", choices=("create", "reopen"))
     parser.add_argument("--gatekeeper", action="store_true")
     parser.add_argument("--audio-parameters", action="store_true")
@@ -2745,6 +2805,10 @@ def main():
         parser.error("--module-metadata requires the persistent companion profile")
     if args.companions and not (args.connectivity_service and args.role_apex):
         parser.error("--companions requires connectivity and verified role APEXes")
+    if args.install_activity:
+        if not args.keystore or args.window_manager_boundary != "D SystemServerTiming: UpdateWatchdogTimeout":
+            parser.error("installation requires the persistent SystemServer after startup")
+        verify_activity(Path(args.install_activity[0]), args.install_activity[1])
     if args.keystore and not (args.gatekeeper and (args.reopen_users or args.keystore == "create") and args.system_server_no_trace):
         parser.error("--keystore requires GateKeeper, a persistent user and disabled guest traces")
     if args.gatekeeper and not (args.audio_parameters and args.persistent_data):
@@ -2932,7 +2996,7 @@ def main():
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
-                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, keystore=args.keystore, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
+                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, keystore=args.keystore, install_activity=args.install_activity, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
                            window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:

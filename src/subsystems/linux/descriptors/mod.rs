@@ -115,7 +115,7 @@ pub(super) struct Descriptors {
     eventhub_power: bool,
     binder_domain: Option<Arc<binder::Domain>>,
     binder_notification: Option<Arc<OwnedFd>>,
-    binder_file: Option<Arc<File>>,
+    binder_file: Option<std::sync::Weak<File>>,
     property_endpoint: Option<Endpoint>,
     property_client: Option<Arc<Mutex<crate::subsystems::android::properties::PropertyClient>>>,
     exports: BTreeMap<Vec<u8>, FileResource>,
@@ -903,7 +903,9 @@ impl Descriptors {
             .publish_transferred(vec![file], true)
             .and_then(|fds| fds.first().copied())
             .ok_or_else(|| std::io::Error::other("descritores convidados esgotados"))?;
-        self.binder_file = self.transferable_file(number);
+        // Track authority without keeping the file alive after the last
+        // descriptor and outstanding Binder parcel release it.
+        self.binder_file = self.transferable_file(number).as_ref().map(Arc::downgrade);
         Ok(number)
     }
 
@@ -911,6 +913,7 @@ impl Descriptors {
         let file = self.transferable_file(number)?;
         self.binder_file
             .as_ref()
+            .and_then(std::sync::Weak::upgrade)
             .filter(|grant| Arc::ptr_eq(grant, &file))?;
         Some(file)
     }

@@ -893,3 +893,19 @@ sh tests/differential/session-companions.sh "$root" 'D SystemServerTiming: Updat
 ```
 
 A primeira execução inicializa uma identidade própria. O modo reopen verifica os registros existentes. Se uma sessão de teste foi interrompida antes da criação do diretório de chaves, o modo create exige a criação exclusiva desse diretório. Não reexecutar a criação para reparar erros de leitura. Os critérios de settings_secure.xml e áudio permanecem obrigatórios mesmo depois da marca temporal. Em caso de diferença, secure-settings.py informa campos divergentes sem mostrar os valores.
+
+### Instalação do Activity Probe por shell
+
+Com a referência ligada e os insumos da sessão preparados, use uma pasta de saída nova. A primeira execução cria o APK de teste com chave descartável. Passe o SHA impresso como terceiro argumento de `activity-probe.sh` para repetir com os mesmos bytes. O APK e o DEX podem ser preservados separadamente no CAS.
+
+```sh
+sh tests/differential/activity-probe.sh --installer "$ACTIVITY_INPUT"
+sh tests/differential/wake-alarm.sh "$ALARM_LOGS"
+sh tests/fixtures/framework-probe/build-queue.sh process
+sh tests/fixtures/framework-probe/build-queue.sh alarm
+sh tests/differential/session-companions.sh "$NEW_STORE" 'D SystemServerTiming: UpdateWatchdogTimeout' provision "$ACTIVITY_INPUT" "$SIGNED_SHA256"
+```
+
+Use `reopen` apenas para um ambiente já provisionado com keystore. O ambiente antigo sem /data/app permanece legível e não recebe migração implícita. Os dois argumentos finais selecionam a prova com o JNI do ADR 044. Sem eles a prova de AlarmManager preserva o ELF de referência e a negativa a relógios com despertar.
+
+Confira `managed.stderr`, `installer.stdout` e `installer.stderr` no diretório indicado. A criação de sessão precede a gravação e o commit. O cliente exige a confirmação assíncrona do PackageInstaller com o pacote esperado. O ciclo da Activity no AVD é verificado separadamente por `events.expected`. Ainda falta executar esse ciclo no Aether.

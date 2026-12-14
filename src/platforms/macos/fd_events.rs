@@ -276,7 +276,12 @@ impl AsFd for ReadQueue {
 }
 
 impl ReadQueue {
-    pub(crate) fn arm_timer(&self, nanos: i64, repeating: bool) -> io::Result<()> {
+    pub(crate) fn arm_timer(
+        &self,
+        nanos: i64,
+        repeating: bool,
+        continuous: bool,
+    ) -> io::Result<()> {
         let flags = if nanos == 0 {
             libc::EV_DELETE
         } else {
@@ -286,7 +291,8 @@ impl ReadQueue {
             ident: 1,
             filter: libc::EVFILT_TIMER,
             flags,
-            fflags: libc::NOTE_NSECONDS,
+            // sys/event.h NOTE_MACH_CONTINUOUS_TIME. Include sleep without waking the Mac.
+            fflags: libc::NOTE_NSECONDS | if continuous { 0x80 } else { 0 },
             data: nanos as _,
             udata: std::ptr::null_mut(),
         };
@@ -312,7 +318,7 @@ impl ReadQueue {
         Ok(())
     }
 
-    pub(crate) fn read_timer(&self, nonblocking: bool) -> io::Result<u64> {
+    pub(crate) fn read_timer(&self, nonblocking: bool) -> io::Result<Option<u64>> {
         let timeout = libc::timespec {
             tv_sec: 0,
             tv_nsec: 0,
@@ -341,12 +347,78 @@ impl ReadQueue {
         }
         // SAFETY: count 1 initialized the event slot.
         let event = unsafe { event.assume_init() };
+        if event.filter == libc::EVFILT_READ && event.flags & libc::EV_ERROR == 0 {
+            return Ok(None);
+        }
         if event.filter != libc::EVFILT_TIMER
             || event.data <= 0
             || event.flags & libc::EV_ERROR != 0
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok(event.data as u64)
+        Ok(Some(event.data as u64))
+    }
+}
+
+// notify.h owns the fd until the last token is cancelled. No NOTIFY_REUSE.
+pub(crate) struct ClockChanges {
+    fd: libc::c_int,
+    token: libc::c_int,
+}
+
+unsafe extern "C" {
+    fn notify_register_file_descriptor(
+        name: *const libc::c_char,
+        fd: *mut libc::c_int,
+        flags: libc::c_int,
+        token: *mut libc::c_int,
+    ) -> u32;
+    fn notify_cancel(token: libc::c_int) -> u32;
+}
+
+impl AsFd for ClockChanges {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        // SAFETY: libnotify keeps this private descriptor open through Drop.
+        unsafe { BorrowedFd::borrow_raw(self.fd) }
+    }
+}
+
+impl Drop for ClockChanges {
+    fn drop(&mut self) {
+        // SAFETY: this unique registration was created by watch and is never shared with C.
+        unsafe {
+            notify_cancel(self.token);
+        }
+    }
+}
+
+impl ClockChanges {
+    pub(crate) fn watch(queue: &ReadQueue) -> io::Result<Self> {
+        let mut fd = -1;
+        let mut token = -1;
+        // SAFETY: kNotifyClockSet (notify_keys.h) is NUL terminated, the output
+        // slots are exclusive and live for this synchronous registration.
+        if unsafe {
+            notify_register_file_descriptor(
+                c"com.apple.system.clock_set".as_ptr(),
+                &mut fd,
+                0,
+                &mut token,
+            )
+        } != 0
+        {
+            return Err(io::Error::other("clock change registration failed"));
+        }
+        let changes = Self { fd, token };
+        set_nonblocking(changes.as_fd(), true)?;
+        queue.change(changes.as_fd(), Some(1))?;
+        Ok(changes)
+    }
+
+    pub(crate) fn consume(&self) -> io::Result<()> {
+        if read_pipe(self.as_fd(), &mut [0; 4])? != 4 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(())
     }
 }

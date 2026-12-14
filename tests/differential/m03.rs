@@ -146,6 +146,8 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
         "30e2f1092a94d87287ff8a68b359a49e518e33e7cd410ccf0f40a5485978aaca",
     ),
 ];
+const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
+const INSTALL_CLIENT_SHA: &str = "065b1eb9217dcdd6d34aef4f05a5656c36862af2897096b825af983dc4ffa281";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -1163,8 +1165,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         matches!(args, [case, _, mode] if case == "framework" && mode == "asset-manager");
     let hosted_resources_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "asset-manager-hosted");
-    let activity_thread_probe =
-        matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
+    let installer =
+        matches!(args, [case, _, mode] if case == "framework" && mode == "install-activity");
+    let signed_digest = if installer {
+        if std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD").is_none() {
+            return Err("installer needs an admitted shell".into());
+        }
+        let digest = std::env::var("AETHER_TEST_ACTIVITY_HASH")?;
+        if digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err("invalid Activity Probe digest".into());
+        }
+        digest
+    } else {
+        String::new()
+    };
+    let activity_thread_probe = installer
+        || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
     let process_name_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "process-name");
     let server_classes_probe =
@@ -1512,7 +1528,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 .map(|entry| entry.split_once(' ').expect("hash e JAR").1)
                 .collect::<Vec<_>>()
                 .join(":");
-            format!("{BCP}:{FRAMEWORK_JAR}:{CONSCRYPT_JAR}:{class_path}:{FRAMEWORK_ENTRY}")
+            let entry = if installer {
+                INSTALL_CLIENT
+            } else {
+                FRAMEWORK_ENTRY
+            };
+            format!("{BCP}:{FRAMEWORK_JAR}:{CONSCRYPT_JAR}:{class_path}:{entry}")
         } else if asset_manager_probe || crypto_probe {
             format!("{BCP}:{FRAMEWORK_JAR}:{CONSCRYPT_JAR}:{FRAMEWORK_ENTRY}")
         } else if queue_probe
@@ -1537,6 +1558,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         ART_ENTRY
     };
+    let install_fd;
     let mut art_argv = vec![
         art_entry,
         "-Xint",
@@ -1547,8 +1569,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         "-Xuse-stderr-logger",
         "-verbose:gc,image,heap",
         "-cp",
-        dex,
-        class,
+        if installer { INSTALL_CLIENT } else { dex },
+        if installer {
+            "InstallActivityProbe"
+        } else {
+            class
+        },
     ];
     if system_server_jni.is_some() {
         art_argv.insert(1, "-Djava.library.path=/system/lib64");
@@ -1586,6 +1612,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     art_argv.push(&standalone_jars);
                 }
             }
+            [_, _, _] if installer => {}
             [_, _, _] if activity_thread_probe => art_argv.extend([
                 "activity-thread",
                 FRAMEWORK_BINDER,
@@ -2011,7 +2038,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     };
                     publish_mainline(staged, manifest)?;
                 }
-                if server_classes_probe || server_bootstrap_probe {
+                if installer || server_classes_probe || server_bootstrap_probe {
                     let staged = std::path::Path::new(&args[1]);
                     let services = staged.join("services.jar");
                     if sha256(&fs::read(&services)?)
@@ -2192,7 +2219,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         (
                             server_vibrator
                                 && std::env::var_os("AETHER_TEST_ALARM_SERVICE").is_some(),
-                            include_str!("activity-alarm-native.lock"),
+                            if std::env::var_os("AETHER_TEST_SESSION_ALARMS").is_some() {
+                                include_str!("activity-alarm-session.lock")
+                            } else {
+                                include_str!("activity-alarm-native.lock")
+                            },
                         ),
                         (
                             server_memtrack,
@@ -2219,7 +2250,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 } else {
                                     return Err("biblioteca de serviço fora dos namespaces".into());
                                 };
-                            let file = staged.join(name);
+                            let file = if name == "libalarm_jni.so"
+                                && std::env::var_os("AETHER_TEST_SESSION_ALARMS").is_some()
+                            {
+                                artifacts.join("framework-probe/libaether_alarm_session.so")
+                            } else {
+                                staged.join(name)
+                            };
                             if sha256(&fs::read(&file)?) != *digest {
                                 return Err(format!(
                                     "biblioteca de serviço fora da referência: {name}"
@@ -2288,7 +2325,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                     let staged = std::path::Path::new(&args[1]);
                     let (binder_image, binder_digest) =
-                        if server_art_service && aosp_profile.is_some() {
+                        if installer || (server_art_service && aosp_profile.is_some()) {
+                            // The installer receives its asynchronous result on this pool.
                             // SystemServer with the Binder thread pool Zygote starts.
                             (
                                 "libaether_system_server_binder_pool.so",
@@ -2590,7 +2628,39 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         &artifacts.join("managed-probes/binder/files"),
                         "/data/local/tmp/aether-diff/libaether_binder_probe.so",
                     )?;
-                    if r8_divergence_probe {
+                    if installer {
+                        use std::io::{Read, Seek};
+                        let dir = std::path::PathBuf::from(
+                            std::env::var_os("AETHER_TEST_ACTIVITY_INPUT")
+                                .ok_or("missing installer input")?,
+                        );
+                        let input = |name:&str,expected:&str| ->Result<fs::File,Box<dyn std::error::Error>> {
+                            use std::os::unix::fs::OpenOptionsExt;
+                            let mut file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(dir.join(name))?;
+                            if !file.metadata()?.is_file() || file.metadata()?.len() > 1024 * 1024 {
+                                return Err("invalid installer input".into());
+                            }
+                            let mut bytes = Vec::new();
+                            file.read_to_end(&mut bytes)?;
+                            if sha256(&bytes) != expected {
+                                return Err("installer digest mismatch".into());
+                            }
+                            file.rewind()?;
+                            Ok(file)
+                        };
+                        let guest = INSTALL_CLIENT.as_bytes();
+                        aether::linux::publish_readonly_file(
+                            guest,
+                            input("classes.dex", INSTALL_CLIENT_SHA)?,
+                        )?;
+                        aether::linux::publish_filesystem(guest, data_fs)?;
+                        install_fd = aether::linux::grant_binder_fixture_file(input(
+                            "activity-probe.apk",
+                            &signed_digest,
+                        )?)?
+                        .to_string();
+                        art_argv.extend([install_fd.as_str(), signed_digest.as_str(), "hosted"]);
+                    } else if r8_divergence_probe {
                         for (guest, name, digest) in R8_PROBE {
                             let host = artifacts.join("r8-divergence-probe").join(name);
                             if sha256(&fs::read(&host)?) != digest {

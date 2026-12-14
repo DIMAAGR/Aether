@@ -749,6 +749,64 @@ mod module_state_tests {
     }
 
     #[test]
+    fn apk_label_comes_from_private_inode_and_requires_getattr() {
+        let root = scratch();
+        let label = "u:object_r:apk_data_file:s0";
+        for name in ["", "app", "app/vmdl1.tmp"] {
+            let path = root.join(name);
+            if !name.is_empty() {
+                fs::create_dir(&path).unwrap();
+            }
+            crate::subsystems::android::inode::Identity {
+                uid: SYSTEM_UID,
+                gid: SYSTEM_UID,
+                mode: 0o771,
+                label: if name.is_empty() {
+                    SYSTEM_DATA.label
+                } else {
+                    label
+                }
+                .into(),
+            }
+            .record(&File::open(path).unwrap())
+            .unwrap();
+        }
+        std::os::unix::fs::symlink("vmdl1.tmp", root.join("app/link")).unwrap();
+        let path = b"/data/app/vmdl1.tmp";
+        let session = |rights| {
+            let mut table = Descriptors::new();
+            table.attach_test_volume(File::open(&root).unwrap(), rights);
+            table
+        };
+        let table = session(u32::MAX);
+        assert_eq!(
+            table.apk_label(path).unwrap().unwrap(),
+            format!("{label}\0").as_bytes()
+        );
+        assert_eq!(table.apk_label(b"/data/app/link").unwrap(), Err(-40));
+        assert_eq!(table.apk_label(b"/data/app/absent").unwrap(), Err(-2));
+        assert!(table.apk_label(b"/data/app/../system").is_err());
+        assert!(table.apk_label(b"/data/app-private/file").is_err());
+        assert_eq!(session(!(1 << 4)).apk_label(path).unwrap(), Err(-13));
+        let target = b"u:object_r:apk_tmp_file:s0\0";
+        for bit in [7, 8] {
+            assert_eq!(session(!(1 << bit)).label_apk_stage(path, target), Ok(-13));
+        }
+        assert_eq!(
+            table.label_apk_stage(path, b"u:object_r:system_data_file:s0\0"),
+            Ok(-13)
+        );
+        assert_eq!(
+            table.label_apk_stage(b"/data/app/vmdl1.tmp/other", target),
+            Ok(-13)
+        );
+        assert_eq!(table.label_apk_stage(path, target), Ok(0));
+        assert_eq!(session(u32::MAX).apk_label(path).unwrap().unwrap(), target);
+        assert_eq!(table.label_apk_stage(path, target), Ok(-13));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn user_serial_is_create_only_persistent_and_scoped_to_volume() {
         let roots = [scratch(), scratch()];
         let session = |root: &std::path::Path, rights| {

@@ -86,6 +86,20 @@ O Android cria um segredo para proteger o estado do usuário mesmo sem bloqueio 
 
 No AVD, uma chave de teste importada permitiu decifrar, recusou cifrar e foi removida. No M3, um processo protegeu uma chave AES com uma chave P-256 do Secure Enclave. Um segundo processo recuperou o acesso ao conteúdo. A troca do proprietário ou do conteúdo invalidou a operação. O cliente original do LockSettings chegou ao Keystore2 da sessão. O serviço recusou a proteção contra rollback indisponível e o Android solicitou a importação comum. Depois da resposta do IVold para o diretório sem criptografia Android por arquivo, o serviço de manutenção criou duas chaves AES e uma P-521. O LockSettings confirmou a inicialização do usuário 0. A [AET-128](../../tasks/128-keystore-locksettings.md) ainda precisa demonstrar a recuperação completa, o uso da chave pelo cliente Binder e o isolamento em caso de interrupção.
 
+## Como o APK entra no ambiente
+
+No Android 15 r1, a varredura de `/data/app` exige que o PackageManager já conheça o pacote. Copiar um APK para essa pasta não constitui uma instalação. O [cliente de teste](../../tests/fixtures/framework-probe/InstallActivityProbe.java) usa a identidade Android **shell** (UID 2000) para abrir uma sessão do PackageInstaller. Ele confere o SHA-256, envia um descritor somente para leitura e exige o resultado assíncrono com o nome correto do pacote. Essa identidade pertence ao instalador. O aplicativo deve receber seu próprio UID.
+
+No AVD API 35, a execução `run-20261214-025042.RwDNtkxE` recusou um hash errado, instalou o APK assinado e concluiu o lançamento em 1.035 ms segundo `am start -W`. O registro coincidiu com os [sete eventos esperados](../../tests/fixtures/activity-probe/events.expected), incluindo a destruição com `finishing=true`. A prova removeu o pacote ao final. Esse tempo vale apenas para a referência.
+
+### Até onde o Mac chegou
+
+A sessão `5c534a89` levou o pedido de escrita ao SystemServer com UID 2000. O serviço criou a pasta privada, aplicou o contexto SELinux `apk_tmp_file` e recebeu o descritor por Binder. O FileBridge falhou ao abrir o par Unix de fluxo. A pasta ficou vazia. O callback assíncrono trouxe `INSTALL_FAILED_INVALID_APK`, código 4. O APK que passou no AVD ainda não tinha sido gravado. A mensagem do primeiro cliente sobre consumo do arquivo foi prematura. O retorno de `Session.write` sozinho não garante a escrita.
+
+A correção de alarmes já permitiu chegar a essa chamada sem a queda da thread principal por operação nula. Os dois pedidos de despertar o Mac continuaram negados. A prova de estabilidade do ambiente permanece aberta, inclusive pelas alterações entre sessões de `settings_secure.xml`.
+
+[Executar a prova de instalação](../../tests/differential/README.md#instalação-do-activity-probe-por-shell) · [Política de alarmes](../decisions/decisoes.md#adr-044--alarmes-da-sessão-sem-autorização-para-despertar-o-mac)
+
 ## Como verificar o resultado
 
 1. Admitir o APK assinado e resolver a Activity do manifesto pelo PackageManager.

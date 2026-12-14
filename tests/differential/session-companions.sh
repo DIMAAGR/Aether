@@ -4,6 +4,11 @@ set -eu
 cd "$(dirname "$0")/../.."
 store=${1:?expected persistent user store}
 marker=${2:?expected SystemServer boundary}
+case $# in
+    2|3) activity= ;;
+    5) activity=${4:?expected fixture directory}; digest=${5:?expected APK hash} ;;
+    *) exit 2 ;;
+esac
 case ${3:-} in
     provision) test ! -e "$store"; set -- --keystore create ;;
     create|reopen) set -- --reopen-users --keystore "$3" ;;
@@ -11,6 +16,7 @@ case ${3:-} in
     *) echo "expected provision, create or reopen for private keystore" >&2; exit 2 ;;
 esac
 if [ "$1" = --reopen-users ]; then test -d "$store/data"; fi
+if [ -n "$activity" ]; then set -- "$@" --install-activity "$activity" "$digest"; fi
 logs=target/differential/aet-030-window-manager-verified-$(uuidgen | cut -c1-8 | tr A-F a-f)
 test ! -e "$logs"
 secure=$store/data/system/users/0/settings_secure.xml

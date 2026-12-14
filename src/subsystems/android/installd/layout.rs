@@ -18,6 +18,10 @@ const MISC: u32 = 9998;
 
 type Row = (&'static str, u32, u32, u32, &'static str);
 
+// init.rc and plat_file_contexts, Android 15 r1. Pre-installation
+// environments can still reopen without an APK staging directory.
+const APP: Row = ("app", SYSTEM, SYSTEM, 0o771, "u:object_r:apk_data_file:s0");
+
 /// Parents precede children.
 #[rustfmt::skip]
 const DIRECTORIES: [Row; 21] = [
@@ -73,6 +77,12 @@ pub(super) fn reopen(storage: std::fs::File) -> io::Result<Directory> {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
     }
+    match root.walk(APP.0) {
+        Ok(app) if app.identity()? == identity(APP) => {}
+        Ok(_) => return Err(io::ErrorKind::PermissionDenied.into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
     Ok(root)
 }
 
@@ -82,7 +92,7 @@ pub(super) fn prepare(storage: std::fs::File) -> io::Result<Directory> {
     if !root.entries()?.is_empty() {
         return Err(io::ErrorKind::DirectoryNotEmpty.into());
     }
-    for row in DIRECTORIES {
+    for row in DIRECTORIES.into_iter().chain([APP]) {
         match row.0.rsplit_once('/') {
             Some((parent, name)) => root.walk(parent)?.create(name, &identity(row))?,
             None => root.create(row.0, &identity(row))?,
@@ -95,6 +105,42 @@ pub(super) fn prepare(storage: std::fs::File) -> io::Result<Directory> {
 mod tests {
     use super::*;
     use crate::subsystems::android::installd::storage::tests::Sandbox;
+
+    #[test]
+    fn apk_directory_requires_original_owner_mode_and_label() {
+        let host = Sandbox::new();
+        let root = prepare(host.open()).unwrap();
+        let app = root.walk("app").unwrap();
+        let expected = identity(APP);
+        assert_eq!(app.identity().unwrap(), expected);
+        assert_eq!(
+            reopen(host.open())
+                .unwrap()
+                .walk("app")
+                .unwrap()
+                .inode()
+                .unwrap(),
+            app.inode().unwrap()
+        );
+        for other in [
+            Identity {
+                uid: 2000,
+                ..identity(APP)
+            },
+            Identity {
+                mode: 0o777,
+                ..identity(APP)
+            },
+            Identity {
+                label: SYSTEM_DATA.into(),
+                ..identity(APP)
+            },
+        ] {
+            app.set_identity(&other).unwrap();
+            assert!(reopen(host.open()).is_err());
+            assert_eq!(app.identity().unwrap(), other);
+        }
+    }
 
     #[test]
     fn reopen_requires_existing_layout_and_preserves_app_data() {

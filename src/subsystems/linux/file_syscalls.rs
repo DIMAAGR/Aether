@@ -83,23 +83,72 @@ pub(super) fn user_serial(args: [u64; 6], create: bool) -> Result<i64, Pending> 
                 Ok(value) => value,
                 Err(errno) => return Ok(errno),
             };
-            if size == 0 || value.is_empty() {
-                return Ok(value.len() as i64);
-            }
-            if size < value.len() as u64 {
-                return Ok(-34); // ERANGE
-            }
-            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-            if !space.accessible(address, value.len(), true)? {
-                return Ok(-EFAULT);
-            }
-            // SAFETY: the exact guest destination remains writable under SPACE.
-            Ok(if unsafe { copy::write(address, &value) } {
-                value.len() as i64
-            } else {
-                -EFAULT
-            })
+            copy_attribute(address, size, &value)
         })
+    })
+}
+
+pub(super) fn lsetxattr(args: [u64; 6]) -> Result<i64, Pending> {
+    let [path, key, address, size, flags, _] = args;
+    with_path(path as usize, -100, |path| {
+        with_path(key as usize, -100, |key| {
+            if key != b"security.selinux" || flags as u32 != 0 || !(1..=256).contains(&size) {
+                return Err(Pending("lsetxattr outside SELinux profile"));
+            }
+            let mut buffer = [0; 256];
+            let label = &mut buffer[..size as usize];
+            {
+                let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+                if !space.accessible(address as usize, label.len(), false)?
+                    || !copy::read(address as usize, label)
+                {
+                    return Ok(-EFAULT);
+                }
+            }
+            FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .label_apk_stage(path, label)
+        })
+    })
+}
+
+/// lgetfilecon_raw reads the actual Android label without following symlinks.
+pub(super) fn lgetxattr(args: [u64; 6]) -> Result<i64, Pending> {
+    let [path, key, address, size, ..] = args;
+    with_path(path as usize, -100, |path| {
+        with_path(key as usize, -100, |key| {
+            if key != b"security.selinux" {
+                return Err(Pending("lgetxattr outside SELinux profile"));
+            }
+            let result = FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .apk_label(path)?;
+            match result {
+                Ok(value) => copy_attribute(address as usize, size, &value),
+                Err(errno) => Ok(errno),
+            }
+        })
+    })
+}
+
+fn copy_attribute(address: usize, size: u64, value: &[u8]) -> Result<i64, Pending> {
+    if size == 0 || value.is_empty() {
+        return Ok(value.len() as i64);
+    }
+    if size < value.len() as u64 {
+        return Ok(-34); // ERANGE
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, value.len(), true)? {
+        return Ok(-EFAULT);
+    }
+    // SAFETY: the exact guest destination remains writable under SPACE.
+    Ok(if unsafe { copy::write(address, value) } {
+        value.len() as i64
+    } else {
+        -EFAULT
     })
 }
 

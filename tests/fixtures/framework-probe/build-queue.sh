@@ -10,7 +10,7 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
-case "$mode" in queue|assets|binder|binder-system-server|binder-thread-pool|asset-manager|process|system-server|system-server-cpuset) ;; *) exit 2 ;; esac
+case "$mode" in alarm|queue|assets|binder|binder-system-server|binder-thread-pool|asset-manager|process|system-server|system-server-cpuset) ;; *) exit 2 ;; esac
 
 fetch() {
     repository=$1
@@ -217,6 +217,22 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
             set -- "$@" -I"$work"
         fi
     fi
+elif [ "$mode" = alarm ]; then
+    library=libalarm_jni.so
+    library_output=libaether_alarm_session.so
+    source=com_android_server_alarm_AlarmManagerService.cpp
+    fetch frameworks/base "apex/jobscheduler/service/jni/$source" "$source" ebf42be1f2ab2fcccfbcee0438788a153c6c512fcc3a20974487991eb66b6408
+    # Keep the alarm slots, clock domains and original failure path. When
+    # CAP_WAKE_ALARM is denied, deliver during execution or upon resume.
+    sed -e '/fds\[i\] = timerfd_create(android_alarm_to_clockid\[i\], TFD_NONBLOCK);/a\
+        const clockid_t requested = android_alarm_to_clockid[i];\
+        if (fds[i] < 0 && errno == EPERM &&\
+                (requested == CLOCK_REALTIME_ALARM || requested == CLOCK_BOOTTIME_ALARM)) {\
+            log_timerfd_create_error(requested);\
+            fds[i] = timerfd_create(requested == CLOCK_REALTIME_ALARM ? CLOCK_REALTIME : CLOCK_BOOTTIME, TFD_NONBLOCK);\
+        }
+' -e 's/event.events = EPOLLIN | EPOLLWAKEUP;/event.events = EPOLLIN;/' "$upstream/$source" > "$work/alarm_session.cpp"
+    set -- "$work/alarm_session.cpp" tests/fixtures/framework-probe/register_alarm.cpp
 elif [ "$mode" = process ] || [ "$mode" = system-server ] || [ "$mode" = system-server-cpuset ]; then
     library=libaether_framework_process.so
     set -- tests/fixtures/framework-probe/register_process.cpp \
@@ -281,7 +297,12 @@ if [ "$mode" = process ] || [ "$mode" = system-server ]; then
     toolchain=target/differential/art/high-heap/aosp
     art="$toolchain/art"
     nativehelper="$toolchain/libnativehelper"
-    test "$(git -C "$art" rev-parse HEAD)" = 6b5169a80473edff9d9fdd6a4bfa299f9c798e63
+    # A selective ART export contains only the two translation inputs.
+    # Verify both against android-15.0.0_r1 even for a full checkout.
+    if revision=$(git -C "$art" rev-parse --verify HEAD 2>/dev/null); then
+        test "$revision" = 6b5169a80473edff9d9fdd6a4bfa299f9c798e63
+    fi
+    test "$(shasum -a 256 "$art/libartbase/base/fast_exit.h" | cut -d ' ' -f 1)" = d1c1322ee09349c03e1ee620004dc14729e915514462e8a61ffc6133fd9aec8d
     test "$(shasum -a 256 "$art/dalvikvm/dalvikvm.cc" | cut -d ' ' -f 1)" = b685e53f81650df930723193f74e125747801216160fdd527eedb3bb1191a52f
     mkdir -p "$base/art/base"
     sed -e 's|^#include <base/macros.h>|#include <unistd.h>|' \

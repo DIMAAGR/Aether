@@ -44,6 +44,8 @@ const CREATE: u32 = 1 << 3;
 const GETATTR: u32 = 1 << 4;
 const SETATTR: u32 = 1 << 5;
 const LOCK: u32 = 1 << 6;
+const RELABEL_FROM: u32 = 1 << 7;
+const RELABEL_TO: u32 = 1 << 8;
 const APPEND: u32 = 1 << 9;
 const UNLINK: u32 = 1 << 11;
 const RENAME: u32 = 1 << 13;
@@ -787,6 +789,72 @@ impl Descriptors {
         Ok(self
             .volume_at(path)?
             .map(|volume| settle(volume.make_directory(path, mode))))
+    }
+
+    // PackageInstallerService.prepareStageDir calls restorecon after mkdir/chmod.
+    // Only allow this specific transition on a pinned, system-owned directory.
+    pub(in crate::subsystems::linux) fn label_apk_stage(
+        &self,
+        path: &[u8],
+        label: &[u8],
+    ) -> Result<i64, Pending> {
+        const STAGE: &str = "u:object_r:apk_tmp_file:s0";
+        let Some(id) = path
+            .strip_prefix(b"/data/app/vmdl")
+            .and_then(|s| s.strip_suffix(b".tmp"))
+        else {
+            return Ok(EACCES);
+        };
+        if id.is_empty()
+            || !id.iter().all(u8::is_ascii_digit)
+            || label.strip_suffix(&[0]) != Some(STAGE.as_bytes())
+        {
+            return Ok(EACCES);
+        }
+        let Some(volume) = self.volume_at(path)? else {
+            return Ok(EACCES);
+        };
+        Ok(settle((|| {
+            let (parent, name) = volume.parent(path)?;
+            let found = volume.find(&parent, name)?;
+            if !found.is_directory() {
+                return Err(ENOTDIR);
+            }
+            let dir = private_files::open_directory(&parent.file, name).map_err(host)?;
+            let observed = &found.entry.metadata;
+            if inode(&dir)? != (observed.dev(), observed.ino()) {
+                return Err(EACCES);
+            }
+            let mut identity = Identity::of(&dir).map_err(host)?;
+            if identity.uid != UID || identity.label != "u:object_r:apk_data_file:s0" {
+                return Err(EACCES);
+            }
+            volume.require(&identity.label, DIRECTORY, RELABEL_FROM)?;
+            volume.require(STAGE, DIRECTORY, RELABEL_TO)?;
+            identity.label = STAGE.into();
+            identity.record(&dir).map_err(host)?;
+            Ok(0)
+        })()))
+    }
+
+    pub(in crate::subsystems::linux) fn apk_label(
+        &self,
+        path: &[u8],
+    ) -> Result<Outcome<Vec<u8>>, Pending> {
+        if !path.starts_with(b"/data/app/") {
+            return Err(Pending("lgetxattr beyond APK directory"));
+        }
+        let volume = self
+            .volume_at(path)?
+            .ok_or(Pending("no private APK volume"))?;
+        Ok((|| {
+            let (parent, name) = volume.parent(path)?;
+            let found = volume.find(&parent, name)?;
+            volume.require(&found.identity.label, found.class(), GETATTR)?;
+            let mut bytes = found.identity.label.into_bytes();
+            bytes.push(0);
+            Ok(bytes)
+        })())
     }
 
     pub(in crate::subsystems::linux) fn volume_user_serial(

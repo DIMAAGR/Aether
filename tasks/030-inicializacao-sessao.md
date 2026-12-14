@@ -1046,3 +1046,11 @@ O DEX fixado de services.jar contém quatro chamadas a File.setLastModified. O a
 Em bc14464d o cliente original importou o protetor e inicializou as superchaves. A condição do IVold para ausência de FBE Android foi exercitada sem alterar o volume do Mac. O SystemServer concluiu StartServices em 54.054 ms e houve entrega de mensagem ao Looper principal. Em 6a30dd6b a mesma fase terminou em 49.899 ms. Os três registros privados permaneceram idênticos entre essas sessões. Nenhuma das duas passou o oráculo de settings_secure.xml. O erro anterior de SQLite da base de chaves recuperáveis é independente. [Custódia e limites](128-keystore-locksettings.md).
 
 A conexão ao Zygote para iniciar o PermissionController falhou. O tratamento de erro agora usa o símbolo original de freezeCgroupUid, que informou ausência de perfis Frozen e Unfrozen. Nenhum congelamento foi demonstrado. O início de SystemUI também informou serviços ausentes. Chegar ao Looper não satisfaz a AET-031. [Caminho da primeira Activity](../docs/engineering/primeira-activity.md).
+
+### Looper e entrada pelo PackageInstaller
+
+Depois de StartServices, a entrega de um alarme por listener expôs uma falha no handler alternativo do Android 15 r1. O [ADR 044](../docs/decisions/decisoes.md#adr-044--alarmes-da-sessão-sem-autorização-para-despertar-o-mac) preserva a negativa a despertar e usa o AlarmThread original. As sessões de instalação chegaram ao PackageInstaller sem repetir essa queda. O controle anterior ainda usa o ELF integral. Ajustes de relógio e retomada de suspensão não foram exercitados.
+
+O cliente shell entra depois do retorno de StartServices. A identidade UID 2000 recebe um único arquivo concedido para transferência. O SystemServer mantém sozinho o acesso ao volume do ambiente. Em `2155c84e`, o PackageInstaller abriu uma sessão e o restorecon original levou a pasta de `apk_data_file` para `apk_tmp_file`. Ainda falta comprovar a instalação e a entrega do Intent. As mudanças de settings_secure.xml, as recusas de áudio e de NetworkStats e a instabilidade de escalonamento e do watchdog continuam abertas.
+
+[Reprodução](../tests/differential/README.md#instalação-do-activity-probe-por-shell) · [Evidências](evidencias/030-binder-system-server.tsv) · [Primeira Activity](../docs/engineering/primeira-activity.md)

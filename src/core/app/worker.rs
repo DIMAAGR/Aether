@@ -207,6 +207,7 @@ unsafe fn probe_impl(
             | "934a7805358a4b683ab33558b9692460abf7962e5b62d1121a439779ef9c3241" // HWUI MemoryPolicy probe
             | "9995a28a3c935ad1bf8082d2cc9f3c05b0e1bf39f7289c74467c73ef73213a60" // SettingsProvider ashmem probe
             | "93644d6b4cade89d4e2b65306a8a73edf1f4fa5a6b7f9f402d40c9e9a7f8e1a5" // Wake alarm permission probe
+            | "ddceb215140714d370190b922bed0d326ece842a6e8331acaa582f994c98f7cd" // Session clock and wake alarm probe
             | "1937eadd39ec8f34686ca597e83c5f9f0675fd65aa3f89bf4619919cc218d442" // Thread scheduling probe
             | ARTD
             | SERVICE_MANAGER // Binder Service Manager bootstrap control
