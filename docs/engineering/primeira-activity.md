@@ -1,0 +1,29 @@
+# Caminho até a primeira Activity do Aether
+
+Atualização de 13 de dezembro de 2026 · [AET-030](../../tasks/030-inicializacao-sessao.md) · [AET-031](../../tasks/031-activity-headless.md)
+
+O M05 termina quando o mesmo APK Activity Probe da referência Android executar no macOS, sem janela, da admissão ao encerramento. A prova precisa identificar quem abriu o APK, qual processo recebeu o Intent, quais recursos vieram do pacote e em que ordem o framework chamou o código do aplicativo.
+
+## O que já funciona
+
+O ART hospedado executa o SystemServer original. O ambiente já dispõe de Binder, persistência do PackageManager, display lógico, camadas sem buffers e política de áudio. O APK já teve recursos lidos no Aether e seu ciclo completo registrado no Android de referência. Ainda falta comparar esse ciclo dentro de uma sessão real no Mac.
+
+## Por que o áudio aparece no caminho
+
+No Android 15 r1, SystemServer.java inicia AudioService na linha 2262, antes de chamar ActivityManagerService.systemReady na linha 3028. O caminho alternativo de áudio é próprio de ARC. A sessão não é ARC. Uma falha no construtor interrompe essa sequência mesmo quando o aplicativo não reproduz som.
+
+SoundDoseHelper solicita a interface de exposição sonora antes de habilitar a medição. A referência cria um objeto Binder que mantém o callback e recebe a configuração inicial. O serviço pode manter esse controle sem abrir saída, consultar microfone ou estimar decibéis. As interfaces compartilham a identidade audioserver do ambiente. A captura continua sem concessão.
+
+## Como verificar o resultado
+
+1. Admitir o APK assinado e resolver a Activity do manifesto pelo PackageManager.
+2. Observar o lançamento pelo framework, a identidade do processo, attach, bind, Application e Context.
+3. Conferir o recurso e o Intent no contexto da Activity. Comparar a ordem de criação, início, retomada, finish, pausa, parada e destruição com o [oráculo](../../tasks/027-fixture-activity.md).
+4. Verificar negações, isolamento, morte dos participantes e retirada dos recursos em saída normal, falha parcial e timeout.
+5. Preservar as divergências encontradas e repetir a M00. A aprovação da regressão isolada não prova o lançamento.
+
+## Depois da prova headless
+
+No M06 o Visual Probe precisa produzir a imagem da própria Activity. A interação deve alterar o contador e o próximo frame. Também serão verificados foco, redimensionamento, execução concorrente e encerramento independente. A otimização geral da AET-125 permanece entre M06 e M07.
+
+[Delegação e limites](../decisions/decisoes.md#adr-038--delegação-técnica-para-concluir-m05-e-m06) · [Evidências por execução](../../tasks/evidencias/030-binder-system-server.tsv)
