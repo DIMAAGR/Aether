@@ -939,6 +939,34 @@ O join de FontManagerService.java:175 impediu a saída da fase 480 em 68b5bc02. 
 
 Em ba39c2ec o serviço GateKeeper foi descoberto apenas pelo participante autorizado e retirado na limpeza da falha. A fase 480 completou em 49 ms. O diferencial passou nos 17 eventos até a **entrada** na fase 500, com controle negativo em e2b531e5. O callback de AMS retornou, mas PowerManagerService.systemReady encontrou SurfaceControlHdrLayerInfoListener.nGetDestructor ausente. O trace de duração em finally não confirma conclusão do serviço. M00 aprovada com 282 casos de corretude e as 76 classificações esperadas, além dos diferenciais ashmem e dose. AET-030 e AET-031 seguem abertas.
 
+#### Saída da fase 500
+
+O listener HDR usa o registro original do libandroid_runtime. Criar o listener não anuncia suporte a HDR. PowerManagerService publica o inteiro de modo de demonstração na área Bionic retaildemo_prop inicialmente vazia. Em 768ed7bb e 5a474fff publicou 0. O diferencial `companions-order.py --after-500` exige os 18 eventos na mesma thread e um evento posterior, pois o trace de duração sozinho aparece inclusive em falha. Em 5a474fff a fase levou 1822 ms, contra 344 ms no AVD. A thread android.bg perdeu StatsPullAtomService.initializeNativePullers. O resultado da thread principal não comprova saúde de todos os serviços.
+
+Em 768ed7bb o oráculo de persistência falhou. No clone privado settings_secure.after.abx, SHA-256 `c75c4cc762253e0a6ded087dbf6c890c3e226509e4dee09739da2b89be28bea5`, remover em memória bytes [1411,1486) recupera `6a0fa8090c6ea6c7c07458c066a1194c100aa003348cdbb838f31a664562e213`. O único registro ABX adicional é known_trust_agents_initialized=1 (id 69), coerente com TrustManagerService.java:315 e 1281–1345. O ANDROID_ID permaneceu intacto. Sem alteração do teste, 5a474fff reabriu c75c4cc7. O incidente 7009f738 continua sem causa comprovada.
+
+Em f77a12c9, StagingManager.java:792 remove o último registro de falha mesmo sem instalação pendente. A projeção da sessão, inclusive o inventário do IVold, não tem /metadata. unlinkat agora resolve ENOENT apenas para caminho canônico sob essa raiz ausente com volume de sessão. Uma publicação ou alias na árvore mantém a exigência de concessão. Não há operação no host para o nome ausente.
+
+#### Reconciliação do usuário e permissões padrão
+
+Em d49855b5 a limpeza de staging passou e em e930d7f1 o primeiro getxattr mostrou `/data/user_de/0`, `user.serial`. UserDataPreparer.java:211–269 verifica os diretórios antes de conceder permissões padrão. A ausência específica ENODATA permite criar o registro. Falha de leitura ou conflito de serial pode provocar remoção. O número vem de UserInfo, independentemente do nome do diretório.
+
+O perfil restringe a operação aos cinco caminhos do usuário inicial tratados pelo AOSP, via volume de dados e vínculo CE já existentes. Verifica travessia, identidade, modo e política Android no descritor aberto. Usa fgetxattr e fsetxattr do Darwin com nome privado fixo e traduz XATTR_CREATE Linux 1 para o flag Darwin 2. Não permite substituição nem encaminha nomes livres ao host. Os testes verificam negação, colisão, persistência e isolamento. [Prova Android](../../tests/differential/user-serial.sh) e Rust concordam em -61, -17 e valor 42.
+
+Em e24b9062 o Java original gravou o valor 0 nos quatro diretórios enumerados (user_de, system_de, system_ce, misc_ce). A enumeração do pai de user/0 não foi demonstrada. Não há comprovação de reconciliação CE completa. O fluxo entrou em grantDefaultPermissions e falhou em SyncManager.java:664. BackgroundThread.get().getLooper() retornou nulo após a morte de android.bg no registro de pullers.
+
+O [ADR 042](../docs/decisions/decisoes.md#adr-042--registro-de-estatísticas-do-compositor-no-perfil-headless) preserva o registro de estatísticas via libstatspull. Em f6c26b34, [check-user-serial.py](../tests/differential/check-user-serial.py) comprovou a reabertura dos quatro diretórios sem nova criação, com controle negativo sobre duas cópias do mesmo log. A execução alcançou StatsPullAtomService.registerPullers. O próximo método ausente foi KernelCpuBpfTracking.isSupported. O registro original está exportado pela libandroid_runtime. Em frameworks/native/libs/cputimeinstate/cputimeinstate.cpp:94 e 194, a falta de políticas cpufreq é um caso de indisponibilidade previsto.
+
+#### Entrada no ActivityManager
+
+Em 8141f0b7, a thread principal morreu em CharsetUtils.fromModifiedUtf8Bytes ao ler notification_policy.xml. O ABX preservado em clone APFS tem 5259 bytes e 40 pares de tags. A leitura seguinte com o mesmo digest 5d5e69f6 passou. Causa intermitente aberta. A espera por áudio agora detecta também a morte precoce da thread principal.
+
+Em e0e54722 o registro original KernelCpuBpfTracking preservou android.bg até o retorno do PackageManager (1151 ms). SyncManager declarou ausência de contas iniciais. Comparando settings_secure.xml, os 61 registros de c75c4cc7 permaneceram idênticos e houve uma adição, voice_interaction_service. A sessão d2721b1e preservou o novo digest 4517046f. O incidente 7009f738 permanece aberto.
+
+PackageWatchdog.java:1919 exige a área volátil crashrecovery_prop do boot. A autoridade de propriedades existente recebe a área vazia com a política da sessão. Nenhum comando de reinício ou recuperação do host é concedido. [Verificador](../tests/differential/check-boot-properties.py) confirmou modo de demonstração 0, contador 1, início da janela e mitigação 391580963 ms após o início do SystemServer em 391538582 ms de uptime. Não houve morte de android.bg no log. Em d2721b1e a fase 520 terminou em 51 ms e o ActivityManager entrou em systemReady:9047. AppRestrictionController.initSystemModuleNames falhou em getInstalledModules porque o PackageManager não encontrou com.android.modulemetadata. O marcador PhaseActivityManagerReady precede o callback StartActivityManagerReadyPhase. A fase 550 não foi atingida.
+
+A M00 passou com 284/284 e 76 classificações esperadas, além de ashmem e dose. A execução não explica os incidentes de escalonamento ou do watchdog LMKD e não encerra AET-030.
+
 #### Regressão de escalonamento e watchdog
 
 Em 135728.ayPYhik3 a política de thread observou 4 → 4 em vez da queda esperada. only_long_work_is_bitten recebeu a expiração durante o trabalho curto de 20 ms com limite de 100 ms no teste. O limite de produção é 2 s. A repetição 140706.w1RtbhIm na bateria e a nova 180114.JlswOgwl com alimentação externa passaram, ambas com prioridade inicial observada 31. A medição de alimentação e prioridade foi feita no início, sem instrumentar as threads dos testes. As observações não isolam causa. Permanecem os limites e as asserções originais. A [M00](evidencias/030-binder-system-server.tsv) com alimentação externa passou com 270/270 locais, 65 equivalências, dez diferenças conhecidas e uma divergência prevista.

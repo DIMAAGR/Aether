@@ -8,7 +8,7 @@
 
 Provar lançamento e callbacks da Activity antes da integração gráfica.
 
-O SystemServer hospedado ultrapassou `InstallSystemProviders`, iniciou HintManager, RoleManager e VibratorManager, concluiu o início do AlarmManager e alcançou o JNI do InputManager. A sequência completa da Activity continua verificada no AVD. A execução no macOS depende da prontidão da sessão da [AET-030](030-inicializacao-sessao.md#systemclocktime-e-chegada-ao-inputmanager).
+Na thread principal, o SystemServer hospedado concluiu a fase 500 e iniciou a reconciliação do usuário pelo PackageManager. A sequência completa da Activity continua verificada apenas no AVD. A prova no macOS depende da [sessão da AET-030](030-inicializacao-sessao.md#reconciliação-do-usuário-e-permissões-padrão). O [caminho da primeira Activity](../docs/engineering/primeira-activity.md) separa esses resultados.
 
 ## Critérios de conclusão
 

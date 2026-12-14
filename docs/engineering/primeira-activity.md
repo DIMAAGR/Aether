@@ -26,6 +26,26 @@ O serviço de biometria já encontra o GateKeeper do ambiente sem credencial. O 
 
 A [receita de reprodução](../../tests/differential/README.md#serviços-após-a-política-de-áudio) distingue o classpath do SystemServer dos carregadores de módulos e usa o armazenamento de conteúdo do Aether. O [manifesto das fontes](../../tests/differential/font-assets.lock) referencia os arquivos do AVD local por hash. Em `ba39c2ec` o JNI original de SharedMemory permitiu concluir a tarefa de fontes em 470 ms. O SystemServer concluiu a fase 480 e entrou na 500. O teste confirmou os mesmos 17 eventos da referência, na mesma ordem. A fase 500 ainda não terminou. O PowerManagerService parou no registro nativo do listener HDR. O callback de fase do ActivityManager já executou, mas a chamada posterior a systemReady e o lançamento do APK ainda precisam de prova.
 
+### Fase 500 do Android
+
+O registro do JNI original do listener HDR e a área de propriedades usada pelo PowerManager permitiram concluir a fase 500 na thread principal. A sessão reaberta `5a474fff` repetiu os 18 eventos da referência até o fim dessa fase e chegou a `MakePackageManagerServiceReady`. Um erro no registro de estatísticas ainda interrompeu a thread auxiliar `android.bg`.
+
+Na primeira passagem o teste de persistência detectou uma mudança real. O TrustManager gravou o indicador de inicialização dos agentes de confiança. Retirando só esse registro em memória, o arquivo inteiro recupera o hash anterior. A reabertura conservou o novo hash. A investigação do caso mais antigo `7009f738` continua aberta.
+
+### Reabertura do usuário e permissões
+
+O PackageManager passou pela limpeza de instalação anterior. Como o ambiente não tem partição Android `/metadata`, a tentativa de apagar o registro de falha termina em arquivo inexistente, sem acessar um caminho do Mac.
+
+O Android usa o serial gravado no diretório para evitar que um usuário herde dados de outro. Em `e24b9062`, o UserDataPreparer atribuiu o serial do usuário inicial a quatro diretórios. Em `f6c26b34`, releu os mesmos quatro valores sem regravar. O [verificador](../../tests/differential/check-user-serial.py) confere os dois logs e os atributos persistidos no volume. A enumeração do diretório de aplicativos protegido por credencial ainda precisa de prova.
+
+Ao conceder permissões padrão, o PackageManager consulta os adaptadores de sincronização. O SyncManager depende da thread `android.bg`. A primeira execução perdeu essa thread no registro de estatísticas do compositor. Na segunda, o [registro com libstatspull](../decisions/decisoes.md#adr-042--registro-de-estatísticas-do-compositor-no-perfil-headless) avançou até a consulta de suporte a estatísticas de CPU.
+
+### Entrada no ActivityManager
+
+O JNI original de KernelCpuBpfTracking permitiu que a thread auxiliar continuasse. O PackageManager retornou de systemReady e o PackageWatchdog registrou a inicialização no relógio da sessão. Em `d2721b1e` a fase 520 terminou em 51 ms. O ActivityManager entrou em systemReady e parou ao pedir ao PackageManager a lista de módulos. Faltou o pacote de metadados indicado pelos recursos do sistema. A fase 550 e os callbacks da Activity ainda estão pendentes.
+
+Uma execução anterior falhou na leitura UTF da política de notificações. A mesma política foi lida depois sem mudança de hash. A causa da falha intermitente continua em investigação.
+
 ## Como verificar o resultado
 
 1. Admitir o APK assinado e resolver a Activity do manifesto pelo PackageManager.

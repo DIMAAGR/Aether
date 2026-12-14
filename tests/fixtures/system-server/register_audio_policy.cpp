@@ -3,11 +3,60 @@
 #include <jni.h>
 #include <android/log.h>
 #include <nativehelper/JNIHelp.h>
+#include <string>
 #include <algorithm>
 #include <array>
 #include <vector>
 #include "sysmeminfo.h"
 #include "process-memory.inc"
+
+// Android 15 r1 stats_pull_atom_callback.h and atoms.proto:1303-1304.
+// libstatspull owns the registration queue and statsd lifetime. No graphics
+// work is requested until a real pull. The service and VM share process life.
+// Static method, platform libc++ ABI from the pinned libgui.so.
+extern int32_t onPullAtom(int32_t, std::string*, bool*)
+    asm("_ZN7android21SurfaceComposerClient10onPullAtomEiPNSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEEPb");
+struct AStatsEventList;
+struct AStatsManager_PullAtomMetadata;
+extern "C" void AStatsManager_setPullAtomCallback(
+        int32_t, AStatsManager_PullAtomMetadata*,
+        int32_t (*)(int32_t, AStatsEventList*, void*), void*);
+
+namespace {
+constexpr int32_t GLOBAL_INFO = 10062;
+constexpr int32_t LAYER_INFO = 10063;
+constexpr int32_t PULL_SKIP = 1;
+
+int32_t pullSurfaceStats(int32_t tag, AStatsEventList*, void*) {
+    if (tag != GLOBAL_INFO && tag != LAYER_INFO) return PULL_SKIP;
+    std::string proto;
+    bool success = false;
+    auto status = onPullAtom(tag, &proto, &success);
+    if (status != 0 || !success) return PULL_SKIP;
+    // A successful zero-length protobuf wrapper has zero repeated atoms.
+    // Never discard real samples as an empty report. The renderer must add
+    // the r1 TimeStatsAtoms decoder before serving non-empty payloads.
+    if (!proto.empty()) {
+        __android_log_print(ANDROID_LOG_ERROR, "AetherStats", "unsupported TimeStats atom %d", tag);
+        return PULL_SKIP;
+    }
+    return 0; // AStatsManager_PULL_SUCCESS
+}
+
+void initializeNativePullers(JNIEnv*, jobject) {
+    for (int32_t tag : {GLOBAL_INFO, LAYER_INFO}) {
+        AStatsManager_setPullAtomCallback(tag, nullptr, pullSurfaceStats, nullptr);
+    }
+}
+
+int registerPullers(JNIEnv* env) {
+    const JNINativeMethod methods[] = {
+        {"initializeNativePullers", "()V", reinterpret_cast<void*>(initializeNativePullers)},
+    };
+    return jniRegisterNativeMethods(env, "com/android/server/stats/pull/StatsPullAtomService",
+                                    methods, NELEM(methods));
+}
+} // namespace
 
 // Process.getTotalMemory reads just totalram * mem_unit. Use the same
 // process-visible MemTotal as Debug, without claiming a full Linux sysinfo.
@@ -26,7 +75,9 @@ extern JavaVM* runtimeVm asm("_ZN7android14AndroidRuntime7mJavaVME");
 extern JNIEnv* runtimeEnv() asm("_ZN7android14AndroidRuntime9getJNIEnvEv");
 namespace android {
 int register_android_os_HidlSupport(JNIEnv*);
+int register_com_android_internal_os_KernelCpuBpfTracking(JNIEnv*);
 int register_android_os_SharedMemory(JNIEnv*);
+int register_android_view_SurfaceControlHdrLayerInfoListener(JNIEnv*);
 int register_android_media_MediaMetrics(JNIEnv*);
 }
 int register_android_media_AudioEffectDescriptor(JNIEnv*);
@@ -56,8 +107,11 @@ bool register_audio_capabilities(JNIEnv* env) {
 
     using Register = int (*)(JNIEnv*);
     const Register methods[] = {
+        android::register_com_android_internal_os_KernelCpuBpfTracking,
+        registerPullers,
         android::register_android_os_HidlSupport,
         android::register_android_os_SharedMemory,
+        android::register_android_view_SurfaceControlHdrLayerInfoListener,
         android::register_android_media_MediaMetrics,
         register_android_media_AudioEffectDescriptor,
         register_android_media_AudioSystem,

@@ -80,6 +80,12 @@ def main():
                         digest = hashlib.file_digest(library, "sha256").hexdigest()
                     if f"file {path} {digest}" not in records:
                         raise ValueError(f"unexpected audio dependency: {path}")
+                # Use the same statsd APEX library as the hosted ART closure.
+                stats = "/apex/com.android.os.statsd/lib64/libstatspull.so"
+                digest, = [line.split()[0] for line in (HERE / "art.lock").read_text().splitlines()
+                           if line.split()[1:] == [stats]]
+                ARTIFACTS["Store"]().materialize(digest, stage / "libstatspull.so")
+                arguments.append("libstatspull.so")
                 # The original graphics registrar owns HardwareRenderer policy.
                 arguments.remove("-DAETHER_HWUI_POLICY")
                 arguments.remove("tests/fixtures/system-server/register_hwui_policy.cpp")

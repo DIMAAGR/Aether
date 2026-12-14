@@ -49,7 +49,7 @@ def await_line(worker, path, expected, timeout=12, suffix=False):
             for line in log:
                 if (line.rstrip().endswith(expected) if suffix else expected in line):
                     return
-                if suffix and expected.startswith("D SystemServerTiming: ") and line.startswith(
+                if (suffix and expected.startswith("D SystemServerTiming: ") or expected == AUDIO_POLICY_WAIT) and line.startswith(
                         'Exception in thread "main" '):
                     raise RuntimeError(f"main terminated before {expected!r}: {line.strip()}; see {path}")
             if worker.poll() is not None:
@@ -1603,6 +1603,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         mutable = ["system_prop", "debug_prop", "dalvik_runtime_prop", "timezone_prop", cache_context]
         system_area.write_bytes(empty_area)
         cache_area.write_bytes(empty_area)
+        if companions:
+            # Each new boot owns its volatile areas. PowerManagerService and
+            # PackageWatchdog derive values from UserManager and uptime.
+            for context in ("retaildemo_prop", "crashrecovery_prop"):
+                mutable.append(context)
+                with (areas / f"u:object_r:{context}:s0").open("xb") as area:
+                    area.write(empty_area)
         if apex_archive:
             # Android init creates /data/system before SystemServer starts.
             (snapshot / "data/system").mkdir(mode=0o700)

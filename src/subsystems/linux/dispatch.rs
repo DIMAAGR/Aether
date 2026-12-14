@@ -92,6 +92,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         op(&mut space, args)
     };
     match number {
+        5 | 8 => super::file_syscalls::user_serial(args, number == 5),
         90 => {
             let granted = FILES
                 .lock()

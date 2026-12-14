@@ -427,6 +427,27 @@ impl Volume {
         Ok(0)
     }
 
+    // UserDataPreparer uses a create-only inode attribute, independently
+    // of the user id in the path. Never expose arbitrary Darwin attributes.
+    fn user_serial(&self, path: &[u8], create: Option<&[u8]>) -> Outcome<Vec<u8>> {
+        const SERIAL: &std::ffi::CStr = c"aether.android.user.serial";
+        let (parent, name) = self.parent(path)?;
+        let file = private_files::open_directory(&parent.file, name).map_err(host)?;
+        let identity = Identity::of(&file).map_err(host)?;
+        if let Some(value) = create {
+            self.permit(&identity, 2)?;
+            self.may_set_attributes(&identity, DIRECTORY)?;
+            private_files::create_attribute(&file, SERIAL, value).map_err(host)?;
+            Ok(Vec::new())
+        } else {
+            self.permit(&identity, 4)?;
+            self.require(&identity.label, DIRECTORY, GETATTR)?;
+            private_files::attribute(&file, SERIAL)
+                .map_err(host)?
+                .ok_or(-61) // ENODATA
+        }
+    }
+
     fn set_times(&self, path: &[u8], times: std::fs::FileTimes) -> Outcome<i64> {
         let (parent, name) = self.parent(path)?;
         let found = self.find(&parent, name)?;
@@ -757,6 +778,27 @@ impl Descriptors {
         Ok(self
             .volume_at(path)?
             .map(|volume| settle(volume.make_directory(path, mode))))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_user_serial(
+        &self,
+        path: &[u8],
+        create: Option<&[u8]>,
+    ) -> Result<Outcome<Vec<u8>>, Pending> {
+        if !matches!(
+            path,
+            b"/data/user/0"
+                | b"/data/user_de/0"
+                | b"/data/system_de/0"
+                | b"/data/system_ce/0"
+                | b"/data/misc_ce/0"
+        ) {
+            return Err(Pending("user.serial fora dos diretórios do usuário"));
+        }
+        let volume = self
+            .volume_at(path)?
+            .ok_or(Pending("user.serial sem volume autorizado"))?;
+        Ok(volume.user_serial(path, create))
     }
 
     pub(in crate::subsystems::linux) fn volume_set_times(

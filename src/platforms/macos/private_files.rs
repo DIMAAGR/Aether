@@ -373,6 +373,14 @@ impl RecordLock {
 }
 
 pub(crate) fn set_attribute(file: &File, name: &CStr, value: &[u8]) -> io::Result<()> {
+    write_attribute(file, name, value, 0)
+}
+
+pub(crate) fn create_attribute(file: &File, name: &CStr, value: &[u8]) -> io::Result<()> {
+    write_attribute(file, name, value, libc::XATTR_CREATE)
+}
+
+fn write_attribute(file: &File, name: &CStr, value: &[u8], options: libc::c_int) -> io::Result<()> {
     // SAFETY: name and value live through the call.
     let status = unsafe {
         libc::fsetxattr(
@@ -381,7 +389,7 @@ pub(crate) fn set_attribute(file: &File, name: &CStr, value: &[u8]) -> io::Resul
             value.as_ptr().cast(),
             value.len(),
             0,
-            0,
+            options,
         )
     };
     if status < 0 {

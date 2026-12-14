@@ -511,6 +511,20 @@ impl Descriptors {
         &mut self,
         path: &[u8],
     ) -> Result<i64, crate::linux::Pending> {
+        // StagingManager unlinks its last failure record even on directory
+        // sessions without a metadata partition. Resolve absence from the
+        // guest namespace only. A projected tree still needs a removal grant.
+        if path.starts_with(b"/metadata/")
+            && super::exports::absolute(path)
+            && self.volume.is_some()
+            && !self
+                .exports
+                .keys()
+                .chain(self.aliases.keys())
+                .any(|key| key == b"/metadata" || key.starts_with(b"/metadata/"))
+        {
+            return Ok(-2);
+        }
         let (parent, name) = self.private_child(path).ok_or(crate::linux::Pending(
             "unlinkat fora do diretório concedido",
         ))?;
@@ -715,6 +729,96 @@ mod module_state_tests {
         ));
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn user_serial_is_create_only_persistent_and_scoped_to_volume() {
+        let roots = [scratch(), scratch()];
+        let session = |root: &std::path::Path, rights| {
+            let mut table = Descriptors::new();
+            table.attach_test_volume(File::open(root).unwrap(), rights);
+            table
+        };
+        for root in &roots {
+            fs::create_dir(root.join("data")).unwrap();
+            for dir in [root.clone(), root.join("data")] {
+                crate::subsystems::android::inode::Identity {
+                    uid: SYSTEM_UID,
+                    gid: SYSTEM_UID,
+                    mode: 0o700,
+                    label: SYSTEM_DATA.label.into(),
+                }
+                .record(&File::open(dir).unwrap())
+                .unwrap();
+            }
+        }
+        let path = b"/data/user/0";
+        let table = session(&roots[0], u32::MAX);
+        let absent = table.volume_user_serial(path, None).unwrap().unwrap_err();
+        assert_eq!(absent, -61);
+        assert!(
+            table
+                .volume_user_serial(b"/data/data", Some(b"42"))
+                .is_err()
+        );
+        assert!(
+            table
+                .volume_user_serial(b"/data/user/0/../0", None)
+                .is_err()
+        );
+        assert!(Descriptors::new().volume_user_serial(path, None).is_err());
+        let denied = session(&roots[0], !(1 << 5));
+        assert_eq!(denied.volume_user_serial(path, Some(b"42")), Ok(Err(-13)));
+        assert_eq!(table.volume_user_serial(path, Some(b"42")), Ok(Ok(vec![])));
+        let duplicate = table
+            .volume_user_serial(path, Some(b"43"))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(duplicate, -17);
+        drop(table);
+        let reopened = session(&roots[0], u32::MAX);
+        let value = reopened.volume_user_serial(path, None).unwrap().unwrap();
+        assert_eq!(value, b"42");
+        println!(
+            "user.serial absent={absent} duplicate={duplicate} serial={}",
+            std::str::from_utf8(&value).unwrap()
+        );
+        let denied = session(&roots[0], !(1 << 4));
+        assert_eq!(denied.volume_user_serial(path, None), Ok(Err(-13)));
+        let other = session(&roots[1], u32::MAX);
+        assert_eq!(other.volume_user_serial(path, None), Ok(Err(-61)));
+        for root in roots {
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn unlink_checks_metadata_projection_without_granting_removal() {
+        let root = scratch();
+        let path = b"/metadata/staged-install/failure_reason.txt";
+        let mut table = Descriptors::new();
+        assert!(table.private_remove(path).is_err());
+        let directory = File::open(&root).unwrap();
+        crate::subsystems::android::inode::Identity {
+            uid: SYSTEM_UID,
+            gid: SYSTEM_UID,
+            mode: 0o700,
+            label: SYSTEM_DATA.label.into(),
+        }
+        .record(&directory)
+        .unwrap();
+        table.attach_test_volume(directory, u32::MAX);
+        assert_eq!(table.private_remove(path), Ok(-2));
+        assert!(table.private_remove(b"/metadata/../data/x").is_err());
+        assert!(table.private_remove(b"/metadata2/x").is_err());
+        let record = root.join("record");
+        fs::write(&record, b"failure").unwrap();
+        table
+            .publish(path, File::open(&record).unwrap(), None)
+            .unwrap();
+        assert!(table.private_remove(path).is_err());
+        assert_eq!(fs::read(&record).unwrap(), b"failure");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -44,6 +44,65 @@ pub(super) fn with_path(
     Ok(-36)
 }
 
+/// Linux setxattr(XATTR_CREATE) and getxattr for UserDataPreparer.
+pub(super) fn user_serial(args: [u64; 6], create: bool) -> Result<i64, Pending> {
+    let [path, key, address, size, flags, _] = args;
+    let address = address as usize;
+    with_path(path as usize, -100, |path| {
+        with_path(key as usize, -100, |key| {
+            if key != b"user.serial" {
+                return Err(Pending("xattr fora do perfil do usuário"));
+            }
+            let mut serial = [0; 10];
+            let input = if create {
+                if flags as u32 != 1 || !(1..=10).contains(&size) {
+                    return Err(Pending("setxattr fora da criação de serial"));
+                }
+                let bytes = &mut serial[..size as usize];
+                let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+                if !space.accessible(address, bytes.len(), false)? || !copy::read(address, bytes) {
+                    return Ok(-EFAULT);
+                }
+                if !bytes.iter().all(u8::is_ascii_digit)
+                    || std::str::from_utf8(bytes)
+                        .ok()
+                        .and_then(|s| s.parse::<i32>().ok())
+                        .is_none()
+                {
+                    return Ok(-22);
+                }
+                Some(&bytes[..])
+            } else {
+                None
+            };
+            let result = FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .volume_user_serial(path, input)?;
+            let value = match result {
+                Ok(value) => value,
+                Err(errno) => return Ok(errno),
+            };
+            if size == 0 || value.is_empty() {
+                return Ok(value.len() as i64);
+            }
+            if size < value.len() as u64 {
+                return Ok(-34); // ERANGE
+            }
+            let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+            if !space.accessible(address, value.len(), true)? {
+                return Ok(-EFAULT);
+            }
+            // SAFETY: the exact guest destination remains writable under SPACE.
+            Ok(if unsafe { copy::write(address, &value) } {
+                value.len() as i64
+            } else {
+                -EFAULT
+            })
+        })
+    })
+}
+
 // UnixFileSystem.setLastModifiedTime0 passes two explicit timestamps via utimes.
 pub(super) fn utimensat(args: [u64; 6]) -> Result<i64, Pending> {
     if args[0] as i32 != -100 || args[1] == 0 || args[2] == 0 || args[3] as u32 != 0 {
