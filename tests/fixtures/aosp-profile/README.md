@@ -219,3 +219,19 @@ A montagem é uma fixture local, sem equivalência binária com o Soong e sem au
 Na autoridade de aplicativos já inicializada, execute `python3 -I tests/fixtures/aosp-profile/module_metadata.py`. A receita verifica as ferramentas e os arquivos de [ModuleMetadata r1](https://android.googlesource.com/platform/packages/modules/ModuleMetadata/+/android-15.0.0_r1/), aplica o manifest_fixer do Soong com SDK 35 e hasCode=false, compila os dois recursos e assina com o papel testkey existente. Verifica os digests antes e depois de assinar, o certificado, o alinhamento, a ausência de DEX e de permissões implícitas. Os hashes assinados são próprios da autoridade de testes. Não rotacione as chaves para recompor esta prova.
 
 O argumento `--module-metadata` do perfil persistente projeta o objeto do CAS em `/product/app/ModuleMetadata/ModuleMetadata.apk`. O APK selecionado pelo framework é com.android.modulemetadata. O manifesto aponta para android.content.pm.MODULE_METADATA. O XML distribuído no r1 é um catálogo sem entradas. Ele não substitui o inventário de APEX nem o catálogo Google do AVD, que tem 41 registros. A prova não declara equivalência de conteúdo nem um build Soong integral.
+
+### FusedLocation do Android 15 r1
+
+A fase 600 consulta um serviço de sistema habilitado antes do desbloqueio. A receita usa o manifesto, a string padrão e as quatro classes de packages/FusedLocation do AOSP, sem alterar a seleção de provedores. A fixture omite traduções e a otimização do Soong. A biblioteca compartilhada e seu XML vêm da imagem de referência fixada, com hashes próprios. O APK do AVD serve somente à comparação.
+
+Com a autoridade de plataforma inicializada e dex2jar do build do Shell disponível, use uma pasta privada com os dois arquivos abaixo. FRAMEWORK contém framework.jar e framework-location.jar da mesma captura usada pelo Shell.
+
+```sh
+tests/differential/reference.sh check
+serial=$(tests/differential/reference.sh serial)
+adb -s "$serial" pull /system/framework/com.android.location.provider.jar "$REFERENCE/"
+adb -s "$serial" pull /system/etc/permissions/com.android.location.provider.xml "$REFERENCE/"
+python3 -I tests/fixtures/aosp-profile/fused_location.py --jdk "$JDK21" --framework "$FRAMEWORK" --reference "$REFERENCE"
+```
+
+O CAS reutiliza o APK sem assinatura pelo SHA-256 revisto. A assinatura v3 é da identidade de plataforma local porque o manifesto exige android.uid.system. A projeção em system/priv-app mantém os serviços não exportados. O APK não substitui um provedor GPS ou de rede e a fixture não faz solicitações ao Core Location.

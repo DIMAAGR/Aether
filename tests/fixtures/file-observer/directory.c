@@ -50,6 +50,11 @@ int main(int argc, char **argv) {
     unsigned mask = IN_CREATE | IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE;
     int wd = inotify_add_watch(fd, argv[1], mask);
     CHECK(wd > 0);
+    int wallpaper = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    CHECK(wallpaper >= 0);
+    int second = inotify_add_watch(wallpaper, argv[1],
+            IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_DELETE_SELF);
+    CHECK(second > 0);
     int ep = epoll_create1(EPOLL_CLOEXEC);
     struct epoll_event ready = {.events = EPOLLIN, .data.u64 = 49};
     CHECK(ep >= 0 && epoll_ctl(ep, EPOLL_CTL_ADD, fd, &ready) == 0);
@@ -81,6 +86,18 @@ int main(int argc, char **argv) {
         else CHECK(event.e.cookie == 0);
     }
     CHECK(epoll_wait(ep, &ready, 1, 0) == 0);
+    CHECK(inotify_rm_watch(wallpaper, second) == 0);
+    const unsigned filtered[] = {IN_MOVED_TO, IN_CLOSE_WRITE, IN_DELETE, IN_IGNORED};
+    for (unsigned i = 0; i < 4; ++i) {
+        union { struct inotify_event e; char bytes[32]; } item;
+        CHECK(read(wallpaper, &item, sizeof(item)) == (i == 3 ? 16 : 32));
+        CHECK(item.e.wd == second && item.e.mask == filtered[i]);
+        CHECK(item.e.cookie == (i == 0 ? cookie : 0));
+        CHECK(i == 3 ? item.e.len == 0 : item.e.len == 16 && strcmp(item.e.name, "b.xml") == 0);
+    }
+    char extra[32];
+    CHECK(read(wallpaper, extra, sizeof(extra)) == -1 && errno == EAGAIN);
+    CHECK(close(wallpaper) == 0);
     CHECK(close(fd) == 0 && close(ep) == 0);
     CHECK(check_cancellation(argv[1]) == 0);
     puts("directory-observer: create modify move-pair close-renamed delete ignored names poll-queue threaded-cancel");

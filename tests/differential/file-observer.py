@@ -91,7 +91,12 @@ def main():
                            str(fd), private, "gated"]
                 worker = stack.enter_context(harness["process"](command, [fd], logs, "observer"))
                 sessions.append((worker, logs, private))
-                harness["await_line"](worker, logs / "observer.stdout", "directory-observer: watch installed")
+                try:
+                    harness["await_line"](worker, logs / "observer.stdout", "directory-observer: watch installed")
+                except RuntimeError:
+                    for stream in ("stdout", "stderr"):
+                        print((logs / f"observer.{stream}").read_text(), end="", file=sys.stderr)
+                    raise
             for worker, logs, private in sessions:
                 worker.stdin.write(b"G")
                 worker.stdin.flush()

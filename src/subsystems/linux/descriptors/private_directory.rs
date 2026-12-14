@@ -331,9 +331,12 @@ fn errno(error: io::Error) -> i64 {
 
 impl Descriptors {
     pub(in crate::subsystems::linux) fn grants_directory_watch(&self, path: &[u8]) -> bool {
+        // The user projection permits observing mutations of admitted names
+        // only. notify_parent applies private_child before publishing an event.
+        // This does not authorize getdents or a host directory watch.
         self.private_directories
             .get(path)
-            .is_some_and(|d| d.enumerated(path))
+            .is_some_and(|d| d.enumerated(path) || path == super::protected::USER_STATE)
     }
 
     pub(in crate::subsystems::linux) fn device_root_inode(&self) -> Option<(u64, u64)> {
@@ -902,6 +905,50 @@ mod module_state_tests {
             before.modified().unwrap()
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn user_watch_does_not_grant_listing_or_unprojected_names() {
+        use super::super::protected::{USER_STATE, record_names};
+        let root = scratch();
+        let mut table = Descriptors::new();
+        assert!(!table.grants_directory_watch(USER_STATE));
+        table
+            .place_directory(
+                USER_STATE,
+                File::open(&root).unwrap(),
+                vec![],
+                Some(record_names(USER_STATE)),
+                SERVER_UMASK,
+                &SYSTEM_DATA,
+            )
+            .unwrap();
+        use crate::subsystems::linux::inotify::{DELETE, Observer};
+        let inode = table.by_path(USER_STATE).unwrap().observed_inode.unwrap();
+        let fd = table
+            .publish_observer(Observer::watching_directory(inode), 0)
+            .unwrap();
+        let watcher = table.observer(fd).unwrap();
+        table.notify_parent(b"/data/system/users/0/wallpaper", DELETE, 0);
+        table.notify_parent(b"/data/system/users/1/package-restrictions.xml", DELETE, 0);
+        assert_eq!(watcher.available(), 0);
+        table.notify_parent(b"/data/system/users/0/package-restrictions.xml", DELETE, 0);
+        assert_eq!(watcher.available(), 48);
+        assert_eq!(table.close(fd), 0);
+        assert!(table.grants_directory_watch(USER_STATE));
+        assert!(!table.private_directories[USER_STATE].enumerated(USER_STATE));
+        assert!(!table.grants_directory_watch(b"/data/system/users/1"));
+        assert!(
+            table
+                .private_child(b"/data/system/users/0/package-restrictions.xml")
+                .is_some()
+        );
+        assert!(
+            table
+                .private_child(b"/data/system/users/0/wallpaper")
+                .is_none()
+        );
+        fs::remove_dir(root).unwrap();
     }
 
     #[test]

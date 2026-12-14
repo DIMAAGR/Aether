@@ -11,7 +11,7 @@ use std::{
 };
 
 const USERS: &[u8] = b"/data/system/users";
-const USER_STATE: &[u8] = b"/data/system/users/0";
+pub(super) const USER_STATE: &[u8] = b"/data/system/users/0";
 const MAX_BYTES: u64 = 1024 * 1024;
 
 /// A file system_server rewrites through ResilientAtomicFile: the primary, the

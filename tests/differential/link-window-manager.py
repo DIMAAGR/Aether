@@ -96,6 +96,17 @@ def main():
                 if hashlib.sha256(process).hexdigest() != "0b97cdd22d8c38cd3f707b122235a3c645d72254d76cb4867ef89b957e0ce9c5":
                     raise ValueError("unexpected android_util_Process.cpp")
                 source = Path("tests/fixtures/system-server/register_audio_policy.cpp")
+                power = stage / next(arg for arg in arguments if arg.endswith("/power_init_input.cpp"))
+                boost = (ROOT / source.with_name("power_boost.inc")).read_bytes()
+                if hashlib.sha256(boost).hexdigest() != "48c5d1e61bb5293526a521f15206f88419da5a422e467ce078e7c0b6b11ca8f5":
+                    raise ValueError("unexpected power boost adapter")
+                text = power.read_text()
+                mode = '        {"nativeSetPowerMode",'
+                if text.count(mode) != 1 or text.count("jboolean nativeSetPowerMode(") != 1:
+                    raise ValueError("unexpected power registrar")
+                text = text.replace("jboolean nativeSetPowerMode(", boost.decode() + "\njboolean nativeSetPowerMode(")
+                power.write_text(text.replace(mode,
+                    '        {"nativeSetPowerBoost", "(II)V", reinterpret_cast<void*>(nativeSetPowerBoost)},\n' + mode))
                 (stage / source.with_name("process-memory.inc")).write_bytes(
                     b"".join(process.splitlines(keepends=True)[656:676]))
                 (stage / source).write_bytes((ROOT / source).read_bytes())

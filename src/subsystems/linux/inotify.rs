@@ -18,9 +18,13 @@ pub(super) const MOVED_FROM: u32 = 0x40;
 pub(super) const MOVED_TO: u32 = 0x80;
 pub(super) const CREATE: u32 = 0x100;
 pub(super) const DELETE: u32 = 0x200;
+// Private directory roots stay pinned for the session. Neither unlink nor
+// rename may remove a root. Child deletion and explicit watch removal must
+// never produce DELETE_SELF. Revisit before admitting guest rmdir of roots.
+const DELETE_SELF: u32 = 0x400;
 const FILE_EVENTS: u32 = OPEN | CLOSE_NOWRITE;
 const DIRECTORY_EVENTS: u32 =
-    FILE_EVENTS | CREATE | MODIFY | CLOSE_WRITE | MOVED_FROM | MOVED_TO | DELETE;
+    FILE_EVENTS | CREATE | MODIFY | CLOSE_WRITE | MOVED_FROM | MOVED_TO | DELETE | DELETE_SELF;
 pub(super) const CLOSE_NOWRITE: u32 = 0x10;
 pub(super) const OPEN: u32 = 0x20;
 const IGNORED: u32 = 0x8000;
@@ -84,6 +88,15 @@ impl AsFd for Observer {
 }
 
 impl Observer {
+    #[cfg(test)]
+    pub(super) fn watching_directory(inode: (u64, u64)) -> Self {
+        let Ok(observer) = Self::new() else {
+            panic!("observer pipe unavailable")
+        };
+        assert!(observer.add(inode, CLOSE_WRITE | MOVED_TO | DELETE | DELETE_SELF) > 0);
+        observer
+    }
+
     fn new() -> Result<Self, host::PipeError> {
         let [ready, signal] = host::pipe(true)?;
         Ok(Self {

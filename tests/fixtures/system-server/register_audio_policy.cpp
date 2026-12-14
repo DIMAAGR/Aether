@@ -80,6 +80,7 @@ int register_android_os_SharedMemory(JNIEnv*);
 int register_android_view_SurfaceControlHdrLayerInfoListener(JNIEnv*);
 int register_android_media_MediaMetrics(JNIEnv*);
 }
+int register_android_hardware_location_ActivityRecognitionHardware(JNIEnv*);
 int register_android_media_AudioEffectDescriptor(JNIEnv*);
 int register_android_media_AudioSystem(JNIEnv*);
 int register_android_media_AudioDeviceAttributes(JNIEnv*);
@@ -113,6 +114,7 @@ bool register_audio_capabilities(JNIEnv* env) {
         android::register_android_os_SharedMemory,
         android::register_android_view_SurfaceControlHdrLayerInfoListener,
         android::register_android_media_MediaMetrics,
+        register_android_hardware_location_ActivityRecognitionHardware,
         register_android_media_AudioEffectDescriptor,
         register_android_media_AudioSystem,
         register_android_media_AudioDeviceAttributes,

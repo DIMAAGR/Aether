@@ -23,6 +23,7 @@ const CREATE_SURFACE: u32 = 1;
 const SET_TRANSACTION_STATE: u32 = 8;
 const ADD_TUNNEL_LISTENER: u32 = 43;
 const REMOVE_TUNNEL_LISTENER: u32 = 44;
+const NOTIFY_POWER_BOOST: u32 = 51;
 const SET_GLOBAL_SHADOW_SETTINGS: u32 = 52;
 const ADD_LISTENER: u32 = 65;
 const REMOVE_LISTENER: u32 = 66;
@@ -281,6 +282,19 @@ impl SurfaceFlinger<'_> {
                 }
                 self.update_tunnel_listener(call, handle)?;
             }
+            (ROOT, NOTIFY_POWER_BOOST) => {
+                let config = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
+                let boost = read_boost(&mut request, call.objects)?;
+                // r1 Scheduler::onTouchHint resets timers only when a touch
+                // timer exists. This display has one fixed cadence, no idle
+                // selector or kernel timer. A hint must never synthesize vsync.
+                if boost == 0 {
+                    eprintln!(
+                        "surfaceflinger: interaction hint on fixed {} Hz display",
+                        config.refresh_hz
+                    );
+                }
+            }
             (ROOT, SET_GLOBAL_SHADOW_SETTINGS) => {
                 if self.display.configuration().is_none() {
                     return Err(EX_ILLEGAL_STATE);
@@ -447,6 +461,14 @@ impl SurfaceFlinger<'_> {
     }
 }
 
+fn read_boost(request: &mut Reader<'_>, objects: &[u64]) -> Result<i32, i32> {
+    let boost = request.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+    if !objects.is_empty() || !request.is_empty() {
+        return Err(EX_BAD_PARCELABLE);
+    }
+    Ok(boost)
+}
+
 fn scene_exception(error: scene::Error) -> i32 {
     match error {
         scene::Error::Missing => EX_SERVICE_SPECIFIC,
@@ -511,6 +533,16 @@ fn encode_update(display: Option<DisplayConfiguration>, id: i64, timestamp: i64)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn composer_boost_requires_one_scalar_and_no_binder_objects() {
+        let decode = |bytes: &[u8], objects: &[u64]| read_boost(&mut Reader::new(bytes), objects);
+        assert_eq!(decode(&0i32.to_le_bytes(), &[]), Ok(0));
+        assert_eq!(decode(&3i32.to_le_bytes(), &[]), Ok(3));
+        assert_eq!(decode(&[0; 3], &[]), Err(EX_BAD_PARCELABLE));
+        assert_eq!(decode(&[0; 8], &[]), Err(EX_BAD_PARCELABLE));
+        assert_eq!(decode(&[0; 4], &[0]), Err(EX_BAD_PARCELABLE));
+    }
 
     #[test]
     fn shadow_settings_decode_the_two_colors_and_light_geometry() {

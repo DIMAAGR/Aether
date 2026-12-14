@@ -853,3 +853,13 @@ O perfil atual exige [ModuleMetadata r1](../fixtures/aosp-profile/README.md#modu
 Use `--after-500` em companions-order.py para incluir a saída da fase e exigir continuação em ambos os logs. A gravação filtrada do AVD contém StartActivityManagerReadyPhase, enquanto no Aether o primeiro evento é MakeWindowManagerServiceReady. Apenas os 18 eventos comuns são comparados.
 
 Com logcat de boot ainda disponível no AVD, `python3 -I tests/differential/companions-order.py "$logs"` compara 17 eventos da thread principal e exige que a tarefa assíncrona de fontes termine antes da entrada na fase 500. Para repetir sobre evidência preservada, usar `--recording` com logcat em formato threadtime dos canais system e main, tags SystemServerTiming e SystemServerInitThreadPool. A ordem das etapas é obrigatória. As durações não são comparadas. O teste não afirma conclusão da fase 500.
+
+### Localização na fase 600
+
+O perfil de session-companions.sh também exige [FusedLocation](../fixtures/aosp-profile/README.md#fusedlocation-do-android-15-r1). Para comparar somente a sequência da thread principal, grave no AVD verificado o logcat de SystemServerTiming com os níveis D e V do mesmo boot e use:
+
+```sh
+python3 tests/differential/location-phase.py "$LOGCAT" "$LOGS"
+```
+
+O fim do trecho medido por TimingsTraceAndSlog também aparece em exceções. Exija a continuação no TimeZoneDetector e em StartNetworkStack. Essa prova não substitui as verificações de áudio, rede e armazenamento nem mede a disponibilidade de localização.

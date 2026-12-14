@@ -8,7 +8,7 @@
 
 Provar lançamento e callbacks da Activity antes da integração gráfica.
 
-Na thread principal, o SystemServer hospedado concluiu a fase 550 e entrou na fase 600. A [prova de inicialização](../docs/engineering/primeira-activity.md) ainda não demonstra o lançamento do APK. A sequência completa da Activity continua verificada apenas no AVD. A prova no macOS depende da [sessão da AET-030](030-inicializacao-sessao.md#reconciliação-do-usuário-e-permissões-padrão). O [caminho da primeira Activity](../docs/engineering/primeira-activity.md) separa esses resultados.
+Na thread principal, o SystemServer hospedado concluiu a fase 600 e iniciou o usuário 0. A [prova de inicialização](../docs/engineering/primeira-activity.md) ainda não demonstra o lançamento do APK. A sequência completa da Activity continua verificada apenas no AVD. A prova no macOS depende da [sessão da AET-030](030-inicializacao-sessao.md#reconciliação-do-usuário-e-permissões-padrão). O [caminho da primeira Activity](../docs/engineering/primeira-activity.md) separa esses resultados.
 
 ## Critérios de conclusão
 

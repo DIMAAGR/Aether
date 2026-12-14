@@ -636,34 +636,40 @@ SEAPP_CONTEXTS_DIGEST = "1c11a3948878598e79a798fb2dec66e610fccb8e3d53082c40535ca
 AOSP_PROFILE_GRANTED = ("system/framework/framework-res.apk", "system/etc/selinux/plat_mac_permissions.xml")
 
 
+FUSED = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/fused_location.py"))
 MODULE = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/module_metadata.py"))
 
 
-def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=False):
+def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=False, fused_location=False):
     """Publish the profile's system packages and the directories PackageManager lists."""
     lines = ["dir /apex 0 0 0755"]
     manifest = (snapshot / "manifest.txt").read_text().splitlines()
     # The captured statfs of the reference system partition.
     [system_fs] = [row.split()[2] for row in manifest if row.startswith("fs /system/lib64/libbase.so ")]
     packages = AOSP_PROFILE | (SYSTEM_PROVIDERS if system_providers else {})
-    if module_metadata:
-        packages = packages | {MODULE["DEST"]: MODULE["SIGNED"]}
+    staged = {MODULE["DEST"]: MODULE["SIGNED"]} if module_metadata else {}
+    if fused_location:
+        staged.update(FUSED["LIBRARIES"])
+        staged[FUSED["DEST"]] = FUSED["SIGNED"]
+    packages = packages | staged
     for relative, digest in packages.items():
-        source = (ARTIFACTS["Store"]().object_path(digest) if relative == MODULE["DEST"]
+        source = (ARTIFACTS["Store"]().object_path(digest) if relative in staged
                   else profile / relative)
         if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"AOSP profile diverged: {relative}")
         if relative in AOSP_PROFILE_GRANTED:
             continue
         target = snapshot / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if relative == MODULE["DEST"]:
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if relative in staged:
             ARTIFACTS["Store"]().materialize(digest, target)
         else:
             ARTIFACTS["clone"](source, target)
         for parent in reversed(Path(relative).parents):
             row = f"dir /{parent} 0 0 0755"
-            # /system itself belongs to the platform framework grant.
+            # The platform scan already publishes /system and /system/framework.
+            if parent == Path("system/framework"):
+                continue
             if (len(parent.parts) > 1 or parent == Path("product")) and row not in lines:
                 lines += [row, f"fs /{parent} {system_fs}"]
         lines += [f"file /{relative} {digest} 0 0 0644", f"fs /{relative} {system_fs}"]
@@ -1067,7 +1073,7 @@ def check_sealed_records(snapshot, user_store, records):
         print(f"SystemServer committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
 
 
-def check_package_settings(logs, snapshot, user_store, transcript, system_providers, tethering, module_metadata):
+def check_package_settings(logs, snapshot, user_store, transcript, system_providers, tethering, module_metadata, fused_location):
     """PackageManager stored its settings, then published itself."""
     failures = [line for line in transcript.splitlines() if any(mark in line for mark in (
         "Failed to verity-protect package", "Failed to write reserve copy", "Unable to write package manager",
@@ -1095,6 +1101,9 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     if module_metadata:
         expected[MODULE["PACKAGE"]] = ("/data/user/0/" + MODULE["PACKAGE"],
                                        "default:targetSdkVersion=10000:partition=product")
+    if fused_location:
+        expected[FUSED["PACKAGE"]] = ("/data/user_de/0/" + FUSED["PACKAGE"],
+                                      "platform:privapp:targetSdkVersion=35:partition=system")
     listed = {}
     for line in (snapshot / "data/system/packages.list").read_text().splitlines():
         package, uid, debuggable, path, seinfo, *extra = line.split(" ")
@@ -1102,6 +1111,8 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
         # the target SDK declared by the app. Check the independent field.
         if module_metadata and package == MODULE["PACKAGE"] and extra[2:3] != ["35"]:
             raise RuntimeError("unexpected ModuleMetadata target SDK")
+        if fused_location and package == FUSED["PACKAGE"] and (uid != "1000" or extra[2:3] != ["35"]):
+            raise RuntimeError("unexpected FusedLocation identity or target SDK")
         # The sandbox has an identity of its own, but no app data to prepare.
         if debuggable != "0" or (uid != apps.get(package) and package != "com.android.sdksandbox"):
             raise RuntimeError(f"packages.list differs from what installd was asked: {line}")
@@ -1198,7 +1209,7 @@ def check_health(observed, expected):
           f"{len(HEALTH_DIVERGENCES)} of them as listed differences")
 
 
-def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, deferred=(), volume=None):
+def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, deferred=(), volume=None, fused_location=False):
     """What PackageManager observed of installd, and what installd left behind."""
     service = (logs / "installd.stderr").read_text()
     if dead:
@@ -1215,6 +1226,8 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
                 "com.android.safetycenter.resources", *deferred}
     if system_providers:
         packages.update(PROVIDER_PACKAGES)
+    if fused_location:
+        packages.add(FUSED["PACKAGE"])
     data = volume or logs / "installd-data"
     for parent, children in (("data", {"cache", "code_cache"}), ("user_de/0", {"cache", "code_cache"}),
                              ("misc/profiles/cur/0", set()), ("misc/profiles/ref", set())):
@@ -1232,6 +1245,7 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
         shared = app + 40000 if app >= 10000 else app
         label = {"android": "system_app_data_file:s0",
                  "com.android.providers.settings": "system_app_data_file:s0",
+                 FUSED["PACKAGE"]: "system_app_data_file:s0",
                  "com.android.shell": "shell_data_file:s0",
                  "android.ext.shared": "app_data_file:s0:c512,c768",
                  "com.android.packageinstaller": "app_data_file:s0:c512,c768",
@@ -1579,7 +1593,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, companions=False, module_metadata=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1699,7 +1713,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     if apex_archive:
         env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex))
     if aosp_profile:
-        env.update(stage_aosp_profile(snapshot, aosp_profile.resolve(), system_providers, module_metadata))
+        env.update(stage_aosp_profile(snapshot, aosp_profile.resolve(), system_providers, module_metadata, fused_location))
     if role_apex and framework:
         projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
         projection["check_classpaths"](framework / "classpaths.txt", role_apex)
@@ -1908,6 +1922,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     volume.mkdir(mode=0o700)
                 if not stat.S_ISDIR(volume.lstat().st_mode) or stat.S_IMODE(volume.lstat().st_mode) != 0o700:
                     raise RuntimeError("invalid persistent installd volume")
+                fused_installed = fused_location and (volume / "user_de/0" / FUSED["PACKAGE"]).is_dir()
                 metadata_installed = module_metadata and (volume / "user_de/0" / MODULE["PACKAGE"]).is_dir()
                 secure = volume / "system/users/0/settings_secure.xml"
                 if reopen_users and system_providers:
@@ -1957,7 +1972,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 args = [driver, "linux-launch", "dex-high-heap", "binder"]
             if permission_service and native_system_server in ("package-signature", "package-abi"):
                 env["AETHER_TEST_PLATFORM_SCAN"] = "1"
-                (snapshot / "system/framework").mkdir(mode=0o700)
+                (snapshot / "system/framework").mkdir(mode=0o700, exist_ok=fused_location)
             if permission_service:
                 env["AETHER_TEST_PERMISSION_SERVICE"]="1"
             if user_store:
@@ -2280,6 +2295,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if module_metadata:
                         metadata_dir = "/" + str(Path(MODULE["DEST"]).parent)
                         expected.add(metadata_dir)
+                    if fused_location:
+                        fused_dir = "/" + str(Path(FUSED["DEST"]).parent)
+                        expected.add(fused_dir)
                     package_count = len(expected)
                     if package_storage and reopen_users:
                         # The stored settings vouch for every application that did not
@@ -2289,6 +2307,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                     if path.endswith((".apex", "/framework-res.apk"))}
                         if module_metadata and not metadata_installed:
                             expected.add(metadata_dir)
+                        if fused_location and not fused_installed:
+                            expected.add(fused_dir)
                         if "[firstBoot]" in transcript:
                             raise RuntimeError("PackageManager did not recognize its own settings")
                     if scanned != expected:
@@ -2306,7 +2326,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if module_metadata:
                         deferred.append(MODULE["PACKAGE"])
                     check_installd_boot(logs, transcript, installd_death, system_providers, provider_ran,
-                                        deferred=deferred, volume=volume)
+                                        deferred=deferred, volume=volume, fused_location=fused_location)
                     print(f"PackageManager scanned {package_count} packages and resolved its required roles")
                     if provider_ran:
                         created = "SettingsProvider: Generated and saved new ANDROID_ID"
@@ -2356,7 +2376,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
-                        check_package_settings(logs, snapshot, user_store, transcript, system_providers, len(role_apex) == 4, module_metadata)
+                        check_package_settings(logs, snapshot, user_store, transcript, system_providers, len(role_apex) == 4, module_metadata, fused_location)
                         check_lmkd_boot(logs, areas, transcript, probe.pid, int(lmkd_death))
                     elif "unlinkat fora do diretório concedido" not in transcript:
                         raise RuntimeError("the boot did not stop at the PackageManager settings")
@@ -2588,6 +2608,7 @@ def main():
     parser.add_argument("--connectivity-service", action="store_true")
     parser.add_argument("--vold", action="store_true")
     parser.add_argument("--persistent-data", action="store_true")
+    parser.add_argument("--fused-location", action="store_true")
     parser.add_argument("--module-metadata", action="store_true")
     parser.add_argument("--companions", action="store_true")
     parser.add_argument("--gatekeeper", action="store_true")
@@ -2662,6 +2683,8 @@ def main():
         parser.error("--artd-verify requires --artd and --persistent-data")
     if args.artd and not (args.window_manager_profile and args.property_service and args.apex_archive):
         parser.error("--artd requires the WindowManager session, property service and ART archive")
+    if args.fused_location and not args.module_metadata:
+        parser.error("--fused-location requires the module metadata profile")
     if args.module_metadata and not (args.companions and args.aosp_profile and args.persistent_data):
         parser.error("--module-metadata requires the persistent companion profile")
     if args.companions and not (args.connectivity_service and args.role_apex):
@@ -2851,7 +2874,7 @@ def main():
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
-                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, companions=args.companions, module_metadata=args.module_metadata,
+                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
                            window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:

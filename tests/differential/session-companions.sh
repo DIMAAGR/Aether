@@ -39,6 +39,7 @@ python3 tests/differential/binder-domain.py \
     --audio-policy \
     --audio-parameters \
     --gatekeeper \
+    --fused-location \
     --module-metadata \
     --companions \
     --artd \

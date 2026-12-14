@@ -54,6 +54,14 @@ O PackageManager encontrou o [APK de metadados do AOSP](../../tasks/030-iniciali
 
 O Android entrou em `ThirdPartyAppsCanStart` após o PermissionMonitor comunicar as permissões de dois UIDs de sistema ao INetd. Isso não concede rede IP. Em `9191eb34`, o LocationManagerService interrompeu a fase porque o PackageManager não encontrou o serviço de localização combinada antes do desbloqueio do usuário. No AVD, o pacote de sistema `com.android.location.fused` atende à consulta e a fase retorna. O nome da fase não comprova que um aplicativo iniciou.
 
+O Aether agora compila e assina o [provedor original](../../tasks/030-inicializacao-sessao.md#provedor-de-localização-e-alimentação-externa). Em `2925fa9e`, o framework escolheu o serviço com UID 1000. Em `3a514a56`, o JNI original informou a indisponibilidade do reconhecimento de atividade e o serviço de fuso horário executou em seguida. Não houve entrega de coordenadas.
+
+Com o Mac carregando, o PowerManager enviou uma notificação de interação ao compositor. A HAL de aceleração estava ausente. O display lógico permaneceu a 60 Hz e o Aether não mudou a política de energia do Mac.
+
+### Saída da fase 600
+
+Em `d08c498a`, a fase retornou e o SystemServer iniciou o usuário 0. O [diferencial](../../tests/differential/README.md#localização-na-fase-600) confirmou os mesmos sete eventos até a entrada em StartNetworkStack. A thread principal alcançou LockSettingsThirdPartyAppsStarted. A thread do ActivityManager encontrou uma biblioteca ausente na verificação VINTF. Outra thread parou nas consultas de memória que antecedem a criação de um processo. As verificações de áudio ainda reprovam o diagnóstico completo.
+
 ## Como verificar o resultado
 
 1. Admitir o APK assinado e resolver a Activity do manifesto pelo PackageManager.
