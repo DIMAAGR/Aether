@@ -1086,3 +1086,11 @@ O [APEX de tethering](../tests/fixtures/aosp-profile/README.md#jni-cliente-de-ne
 ### Eventos nativos da HOME
 
 O [ADR 047](../docs/decisions/decisoes.md#adr-047--eventos-nativos-do-display-para-a-home-da-sessão) mantém um relógio do display e acrescenta o transporte nativo de eventos. O processo 97356 chegou a dup(45) ao ler a resposta Binder. Com a descrição aberta compartilhada, o processo 97954 passou pela criação do Choreographer. O preload de EGL abortou sem driver. A sessão não confirmou onCreate nem resolução comum da Activity Probe.
+
+### HOME do pacote persistente e SettingsProvider
+
+O [ADR 048](../docs/decisions/decisoes.md#adr-048--política-gráfica-da-home-persistente-no-perfil-headless) aplica a política de desenho do framework ao processo da plataforma. A execução sem a configuração no cliente falhou antes de ActivityThread.main. Com a área verificada por hash, 8bc06f0a passou pelo preload sem solicitar EGL. O ContentProviderHelper considerou o processo do SettingsProvider indisponível ao consultar o provedor.
+
+O [ContentProviderHelper r1](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/am/ContentProviderHelper.java) confere o estado e o UID de quem hospeda o provedor. O procfs do Aether agora resolve o PID numérico próprio para os mesmos nós stat e status de self. A linha Uid usa a identidade convidada de getuid, inclusive na sessão com Binder. Não há consulta à lista de processos do Mac.
+
+Em 3a8aaf27, o parser original passou pela leitura do estado e a chamada seguinte revelou a ausência de readProcLines no registro JNI. A recomposição de libandroid_servers vincula a função já presente em libandroid_runtime. Em 03d683a2 houve ANR de inicialização antes de finishAttachApplicationInner. O cliente chegou a Activity.attach e PhoneWindow. A rejeição de WaitResult pelo instalador precedeu DeadSystemException em acquireProvider. O próximo diagnóstico imprime os campos de WaitResult preservando todas as condições do teste.

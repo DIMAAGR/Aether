@@ -4,7 +4,7 @@ use super::file_syscalls::{
     readonly_system_directory, statfs,
 };
 use super::{
-    AddressSpace, FILES, GETPID, GETTID, GUEST_UID, MMAP, MPROTECT, MREMAP, MUNMAP, PRCTL, Pending,
+    AddressSpace, FILES, GETPID, GETTID, MMAP, MPROTECT, MREMAP, MUNMAP, PRCTL, Pending,
     SET_TID_ADDRESS, SPACE, runtime, signals, sockets, streams, threads,
 };
 use crate::platforms::{memory::copy, process};
@@ -336,10 +336,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         169 => gettimeofday(args),
         174 | 175 => {
             let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-            let uid = files
-                .binder_domain()
-                .map_or(GUEST_UID, |domain| domain.uid());
-            Ok(i64::from(uid))
+            Ok(i64::from(files.guest_uid()))
         }
         198 => sockets::create(args),
         199 => sockets::pair(args),

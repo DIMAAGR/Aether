@@ -194,8 +194,8 @@ unsafe fn probe_impl(
             | "2be5176ffc95354e39ea94f64a4ecbd562a0e257d21a2ee2c293e98ec7e04351" // ART LOS bitmap probe
             | "194f34c8182b9c023f0fa2a58db3bcee77c4191345f3d9e0c2ca6c19d5eac4eb" // ART CPU clock contract probe
             | "3221fabfe6cf5a4ff90fe62ad5da846ae63f139905787bc4f87a10145db948b0" // AET-096 clock benchmark
-            | "e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d" // ProcFS Probe
-            | "7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448" // ProcFS Memory Probe
+            | "557cad2243a3d2718446e38932cc35092b7ff8f7bf4d6b233e75ff2668998445" // ProcFS Probe
+            | "64fe5ae28fbc432298a33b23518c1ed489c86a741de7247842f9f2ace9de5914" // ProcFS Memory Probe
             | "30ec7f07bd46f5bcae3c1e9af9a0748a8f274d55f35902cfb74b17bcb8dc9b11" // Unix Stream Probe
             | "a4f773d70b8356c70f8371df94854d770883f6cd4a611f2dae533658f37835f7" // Unix Stream Probe with shutdown
             | "f2cd267bea5d48c7a91895e9c251e6ddd00aa72110e61db768e77d51f33f1576" // Session properties probe

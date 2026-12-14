@@ -78,7 +78,14 @@ if [ -n "$trace" ]; then
     tracing=yes
     "$adb" -s "$serial" shell atrace --async_start -b 8192 -a "$package"         aidl am wm res binder_driver > "$out/atrace-start.stdout" 2> "$out/atrace-start.stderr"
 fi
-start=$("$adb" -s "$serial" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
+# Both launches can finish in one wall-clock second. Rounding down can
+# admit an earlier destroy and terminate collection before this launch.
+device_timestamp() {
+    stamp=$("$adb" -s "$serial" shell "date '+%m-%d %H:%M:%S.%N'" | tr -d '\r')
+    printf '%s\n' "$stamp" | grep -Ex '[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}'
+}
+start=$(device_timestamp)
+printf '%s\n' "$start" > "$out/start.timestamp"
 "$adb" -s "$serial" shell am start -W -n "$package/.ProbeActivity" \
     -a "$package.RUN" -d 'aether-probe://activity/open' --es probe first \
     > "$out/start.stdout"
@@ -120,7 +127,8 @@ if [ -n "$installer" ]; then
         exit 1
     fi
     grep -F 'SecurityException: unexpected installed signer' "$out/invalid-signer.log"
-    start=$("$adb" -s "$serial" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
+    start=$(device_timestamp)
+    printf '%s\n' "$start" > "$out/binder-start.timestamp"
     binder_start "$cert"
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
         "$adb" -s "$serial" logcat -d -v raw -T "$start" 'AetherActivityProbe:I' '*:S' > "$out/binder-logcat.txt"
@@ -128,6 +136,8 @@ if [ -n "$installer" ]; then
         if grep -Fxq 'destroy finishing=true' "$out/binder-events.txt"; then break; fi
         sleep 1
     done
+    "$adb" -s "$serial" logcat -d -v threadtime -v usec -T "$(cat "$out/start.timestamp")" \
+        'AetherActivityProbe:I' '*:S' > "$out/both-launches.txt"
     diff -u "$fixture/events.expected" "$out/binder-events.txt"
     cat "$out/binder-events.txt"
 fi

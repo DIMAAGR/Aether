@@ -194,3 +194,7 @@ A HOME do sistema executou a configuração original da versão de compatibilida
 ### AET-030 · Canal de eventos do compositor
 
 O Choreographer nativo da HOME recebeu os dois descritores da BitTube e ultrapassou a inicialização em 17d6ea71. A entrega de pulsos pelo canal foi exercitada em teste unitário. A sessão falhou no pré-carregamento de EGL. Não há prova de apresentação nem de consumo de VSync pela Activity. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)
+
+### AET-030 · Consulta de identidade do provedor
+
+O próprio PID numérico usa stat e status do procfs privado. A linha Uid acompanha a identidade Binder ou a identidade padrão da sonda, como getuid. O perfil JNI expressa a consulta original por readProcFile e readProcLines de libandroid_runtime. A sonda de memória detectou a interceptação indevida de smaps_rollup na primeira versão. [Registro das execuções](../../tasks/evidencias/030-binder-system-server.tsv)

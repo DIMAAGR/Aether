@@ -5,11 +5,11 @@ cd "$(dirname "$0")/../.."
 case "$#:${1:-}" in
     0:)
         profile=procfs
-        expected=e3107dca11d8d743aca77e02caa499d8fc248f7c4324c2a6ca6655751e01985d
+        expected=557cad2243a3d2718446e38932cc35092b7ff8f7bf4d6b233e75ff2668998445
         ;;
     1:memory)
         profile=procfs-memory
-        expected=7fa0783aa4d272bdcaa386a39d6578fce69bec68b16d1bce5f1acb27f7a2b448
+        expected=64fe5ae28fbc432298a33b23518c1ed489c86a741de7247842f9f2ace9de5914
         ;;
     *) echo "uso: $0 [memory]" >&2; exit 2 ;;
 esac

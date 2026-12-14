@@ -66,3 +66,24 @@ with tempfile.TemporaryDirectory(dir=domain["ROOT"] / "target") as folder:
     icu(root)
     assert (root / "manifest.txt").read_text() == "dir /apex/com.android.i18n/etc/icu 0 2000\n"
     print("verified ICU directory projection")
+
+    config = domain["project_ui_config"]
+    path = "dev/__properties__/u:object_r:config_prop:s0"
+    for folder in ("ui", "invalid", "denied"):
+        (root / folder / path).parent.mkdir(parents=True)
+    config(session, root / "ui")
+    assert (root / "ui" / path).stat().st_ino != (session / path).stat().st_ino
+    digest = hashlib.sha256((session / path).read_bytes()).hexdigest()
+    assert (root / "ui/manifest.txt").read_text() == f"file /{path} {digest} 0 0\n"
+    domain["ARTIFACTS"]["clone"](session / path, root / "invalid" / path, allow_copy=False)
+    with (root / "invalid" / path).open("r+b") as stream:
+        stream.seek(-1, 2)
+        stream.write(b"x")
+    try:
+        config(root / "invalid", root / "denied")
+    except RuntimeError as error:
+        assert "unexpected headless" in str(error)
+    else:
+        raise AssertionError("modified config_prop accepted")
+    assert not (root / "denied/manifest.txt").exists()
+    print("verified headless config_prop grant and rejected modified area")

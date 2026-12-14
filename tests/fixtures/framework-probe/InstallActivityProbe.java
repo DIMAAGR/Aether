@@ -122,10 +122,13 @@ public final class InstallActivityProbe {
                 int.class, int.class, Class.forName("android.app.ProfilerInfo"), Bundle.class, int.class);
         Object result = wait.invoke(atm, null, "com.android.shell", null, intent, null,
                 null, null, 0, 0, null, null, 0);
-        if (result.getClass().getField("result").getInt(result) != 0
-                || result.getClass().getField("timeout").getBoolean(result)
-                || !home.equals(result.getClass().getField("who").get(result))) {
-            throw new IllegalStateException("HOME launch did not complete: " + result);
+        int code = result.getClass().getField("result").getInt(result);
+        boolean timeout = result.getClass().getField("timeout").getBoolean(result);
+        Object who = result.getClass().getField("who").get(result);
+        System.out.println("HOME WaitResult result=" + code + " timeout=" + timeout
+                + " who=" + who + " totalTime=" + result.getClass().getField("totalTime").getLong(result));
+        if (code != 0 || timeout || !home.equals(who)) {
+            throw new IllegalStateException("HOME launch did not complete");
         }
         System.out.println("ActivityManager accepted SystemUserHome");
     }

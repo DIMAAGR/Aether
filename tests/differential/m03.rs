@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const INSTALL_CLIENT_SHA: &str = "f6836684e76215d2d6ffd2ac998efbf82c287dacf672d760a16c512397a9b2d3";
+const INSTALL_CLIENT_SHA: &str = "e61fb606c1a055f459400d5f3a568b4e73a0273fae5c44f99294acf128b9dd4a";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -838,7 +838,7 @@ fn publish_framework_dex(
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
     let probe = artifacts.join("framework-probe/classes.dex");
     if sha256(&fs::read(&probe)?)
-        != "c7bcd48e143dba97d44eacdb878650359bc70e3e7fc4c1d554cfa263da4c4ac0"
+        != "40894fb2d8e04c70890b9c7de3a324e452de33952fed1f46f26667d56c3470cf"
     {
         return Err("Framework Probe fora da prova fixada".into());
     }
@@ -1330,8 +1330,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "65ee3a9b7d58a3f1a2856ba2f99d8237f66633b54bf93d0eab95f4746eb2e61b",
-                0xe4000..0xf4000,
+                "68319a447dbd7ce11170289c0c1238d1c02a268c849a6dfa2f025a761dd8fb1b",
+                0xe8000..0xf4000,
             )),
             Ok("audio-client") => Some((
                 "libandroid_servers-audio-client.so",

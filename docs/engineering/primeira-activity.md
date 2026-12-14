@@ -50,6 +50,14 @@ O registro das classes passou em `bf62a1ab`. A consulta do proxy pediu a bibliot
 
 Em `d3407586`, o compositor entregou o canal ao processo da HOME. A biblioteca original tentou duplicar os descritores antes de devolver a mensagem Binder. Após implementar essa operação sobre o mesmo socket, a sessão `17d6ea71` passou pela criação do Choreographer e parou na procura de um driver OpenGL ES pelo pré-carregamento do HWUI. O [ADR 047](../decisions/decisoes.md#adr-047--eventos-nativos-do-display-para-a-home-da-sessão) descreve como o canal usa o relógio do display e encerra a entrega ao perder a concessão. Os testes isolados verificaram o pulso sob demanda. Ainda falta observar a Activity consumindo o evento.
 
+### Como a HOME passou pela inicialização gráfica
+
+A HOME pertence ao pacote persistente do sistema. O [perfil headless](../decisions/decisoes.md#adr-048--política-gráfica-da-home-persistente-no-perfil-headless) publica a decisão de evitar aceleração gráfica. O Android aplicou a política de desenho por software em `8bc06f0a`. A mesma inicialização sem a configuração no cliente falhou em `4bdfc239`. A política é exclusiva do processo da plataforma nesta prova.
+
+Ao obter as configurações, o Android verificou se o processo do SettingsProvider continuava vivo. Ele consulta o estado e a identidade do provedor pelo PID. Em `3a8aaf27`, a leitura do estado funcionou e o SystemServer chegou à consulta do UID. Faltava registrar o método nativo readProcLines, já exportado pelo runtime original.
+
+O registro original de readProcLines permitiu avançar até Activity.attach. Em `03d683a2` houve ANR no início do processo. Em `a151a28e` o construtor de PhoneWindow consultou render_shadows_in_compositor no SettingsProvider. O servidor recebeu EACCES ao responder pelo Binder. A HOME ainda não confirmou onCreate. Na referência, a repetição com horário e PID separados confirmou as duas sequências completas do APK, inclusive o lançamento via Binder.
+
 Para chegar a esse ponto, o Aether passou a reconhecer a abertura somente para leitura da visão de estatísticas por UID. O JNI original exige essa abertura e lê 24 bytes de metadados. A ausência de medição continua visível como indisponibilidade. A troca de mapas de estatísticas continua pendente e o perfil não concede rede IP.
 
 ### O que conta como execução

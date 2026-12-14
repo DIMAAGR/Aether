@@ -54,9 +54,22 @@ impl SessionAreas {
     // A product choice made before any guest runs. The platform manifest
     // disables SystemUserHomeActivity by default. AMS owns its enablement.
     pub(super) fn system_user_home(&mut self, publisher: &Publisher) -> io::Result<()> {
-        let key = "ro.system_user_home_needed";
+        self.boot_flag(
+            publisher,
+            "ro.system_user_home_needed",
+            "u:object_r:default_prop:s0",
+        )?;
+        // The headless system UI has a logical display but no EGL provider.
+        self.boot_flag(
+            publisher,
+            "ro.config.avoid_gfx_accel",
+            "u:object_r:config_prop:s0",
+        )
+    }
+
+    fn boot_flag(&mut self, publisher: &Publisher, key: &str, expected: &str) -> io::Result<()> {
         let (target, kind) = self.info.resolve(key).ok_or(io::ErrorKind::InvalidData)?;
-        if target != "u:object_r:default_prop:s0" || !valid_type(kind, "true") {
+        if target != expected || !valid_type(kind, "true") {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if self.publish(publisher, target.to_owned(), key, "true")? != 0 {

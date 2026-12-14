@@ -385,6 +385,14 @@ public final class FrameworkProbe {
                 if (android.os.Process.myUid() != 1000 || !args[4].matches("seq=[1-9][0-9]*")) {
                     throw new SecurityException("unexpected system application launch");
                 }
+                // Only the persistent platform package's android:ui worker.
+                // Use the product policy before ActivityThread preloads HWUI.
+                Class<?> renderer = resolve("android.view.ThreadedRenderer");
+                renderer.getMethod("initForSystemProcess").invoke(null);
+                if (renderer.getField("sRendererEnabled").getBoolean(null)) {
+                    throw new IllegalStateException("headless system renderer policy missing");
+                }
+                System.out.println("framework: android:ui software drawing policy");
                 start = new String[]{args[4]};
             }
             System.out.println("framework: entering upstream ActivityThread.main");

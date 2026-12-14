@@ -102,6 +102,7 @@ int register_android_media_AudioVolumeGroups(JNIEnv*);
 // ProcessList catches RuntimeException from SetUserProfiles when the
 // requested Android cgroup profile is unavailable in this environment.
 extern void android_os_Process_freezeCgroupUID(JNIEnv*, jobject, jint, jboolean);
+extern void android_os_Process_readProcLines(JNIEnv*, jobject, jstring, jobjectArray, jlongArray);
 extern jboolean android_os_Process_readProcFile(JNIEnv*, jobject, jstring, jintArray,
                                                 jobjectArray, jlongArray, jfloatArray);
 extern jintArray android_os_Process_getPids(JNIEnv*, jobject, jstring, jintArray);
@@ -119,6 +120,8 @@ bool register_audio_capabilities(JNIEnv* env) {
     if (AndroidRuntimeGetJavaVM() != vm || runtimeEnv() != env) return false;
 
     const JNINativeMethod process[] = {
+        {"readProcLines", "(Ljava/lang/String;[Ljava/lang/String;[J)V",
+         reinterpret_cast<void*>(android_os_Process_readProcLines)},
         {"readProcFile", "(Ljava/lang/String;[I[Ljava/lang/String;[J[F)Z",
          reinterpret_cast<void*>(android_os_Process_readProcFile)},
         {"freezeCgroupUid", "(IZ)V", reinterpret_cast<void*>(android_os_Process_freezeCgroupUID)},

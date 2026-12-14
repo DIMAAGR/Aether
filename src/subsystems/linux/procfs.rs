@@ -6,7 +6,7 @@ use std::io::Write;
 pub(super) enum Node {
     Stat,
     Maps,
-    Status,
+    Status(u32),
     SmapsRollup,
     MemInfo,
 }
@@ -22,8 +22,22 @@ impl Node {
             }
             b"/proc/self/stat" => Some(Self::Stat),
             b"/proc/self/maps" => Some(Self::Maps),
-            b"/proc/self/status" => Some(Self::Status),
+            b"/proc/self/status" => Some(Self::Status(files.guest_uid())),
             b"/proc/self/smaps_rollup" => Some(Self::SmapsRollup),
+            _ if path.starts_with(b"/proc/") && path.get(6).is_some_and(u8::is_ascii_digit) => {
+                // ContentProviderHelper verifies its own process via numeric
+                // PID. Never consult the host process list or alias a peer.
+                let end = path[6..].iter().position(|&b| b == b'/')? + 6;
+                let (pid, node) = (&path[6..end], &path[end + 1..]);
+                if pid != crate::platforms::process::pid().to_string().as_bytes() {
+                    return None;
+                }
+                match node {
+                    b"stat" => Some(Self::Stat),
+                    b"status" => Some(Self::Status(files.guest_uid())),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -33,7 +47,7 @@ impl Node {
             Self::MemInfo => b"/proc/meminfo",
             Self::Stat => b"/proc/self/stat",
             Self::Maps => b"/proc/self/maps",
-            Self::Status => b"/proc/self/status",
+            Self::Status(_) => b"/proc/self/status",
             Self::SmapsRollup => b"/proc/self/smaps_rollup",
         }
     }
@@ -43,7 +57,7 @@ impl Node {
         let inode = match self {
             Self::Stat => 1u64,
             Self::Maps => 2,
-            Self::Status => 3,
+            Self::Status(_) => 3,
             Self::SmapsRollup => 4,
             Self::MemInfo => 5,
         };
@@ -78,7 +92,7 @@ impl Node {
             }
             Self::Stat => stat(space)?,
             Self::Maps => maps(space)?,
-            Self::Status | Self::SmapsRollup => self.render_memory(space)?,
+            Self::Status(_) | Self::SmapsRollup => self.render_memory(space)?,
         })
     }
 
@@ -90,7 +104,7 @@ impl Node {
         let external = kib(pages.external);
         let rss = anon + external;
         let mut out = Vec::new();
-        if matches!(self, Self::Status) {
+        if let Self::Status(uid) = self {
             out.extend_from_slice(b"Name:\t");
             let name = runtime::process_name();
             for byte in name.into_iter().take_while(|&b| b != 0) {
@@ -102,6 +116,8 @@ impl Node {
             }
             let pid = crate::platforms::process::pid();
             writeln!(out, "\nTgid:\t{pid}\nPid:\t{pid}").unwrap();
+            // This worker has no change of real, effective, saved or FS uid.
+            writeln!(out, "Uid:\t{uid}\t{uid}\t{uid}\t{uid}").unwrap();
             for (field, value) in [
                 ("VmSize", space.virtual_size() / 1024),
                 ("VmHWM", rss_peak / 1024),
@@ -193,4 +209,36 @@ fn maps(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
         output.push(b'\n');
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_identity_is_limited_to_the_current_process() {
+        let files = super::super::descriptors::Descriptors::new();
+        let pid = crate::platforms::process::pid();
+        let node = |path: &str| Node::at(path.as_bytes(), &files);
+        assert!(matches!(
+            node("/proc/self/smaps_rollup"),
+            Some(Node::SmapsRollup)
+        ));
+        assert!(matches!(
+            node(&format!("/proc/{pid}/stat")),
+            Some(Node::Stat)
+        ));
+        assert!(
+            matches!(node(&format!("/proc/{pid}/status")), Some(Node::Status(uid)) if uid == files.guest_uid())
+        );
+        for path in [
+            format!("/proc/{}/stat", pid + 1),
+            format!("/proc/0{pid}/status"),
+            format!("/proc/{pid}/maps"),
+            format!("/proc/{pid}/status/extra"),
+            format!("/proc/{pid}/fd/0"),
+        ] {
+            assert!(node(&path).is_none());
+        }
+    }
 }

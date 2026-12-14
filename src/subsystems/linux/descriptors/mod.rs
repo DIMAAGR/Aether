@@ -229,6 +229,12 @@ impl Descriptors {
         self.binder_domain.clone()
     }
 
+    pub(super) fn guest_uid(&self) -> u32 {
+        self.binder_domain
+            .as_ref()
+            .map_or(super::GUEST_UID, |domain| domain.uid())
+    }
+
     pub(super) fn binder_admitted(&self) -> bool {
         self.binder_admitted
     }

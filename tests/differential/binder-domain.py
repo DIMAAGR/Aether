@@ -146,6 +146,20 @@ def project_ui_boot_jars(session, snapshot, role_env):
             manifest.write(row + "\n")
 
 
+def project_ui_config(session, snapshot):
+    # The client uses its own Bionic snapshot. Grant only the immutable
+    # product choice from the supervisor, never the default property area.
+    guest = "dev/__properties__/u:object_r:config_prop:s0"
+    expected = "effc22132dabb2dfe9f14810ecf5f4ff9b720dc1a7f1d536def14bbea534c4b9"
+    ARTIFACTS["clone"](session / guest, snapshot / guest, allow_copy=False)
+    data = (snapshot / guest).read_bytes()
+    if (hashlib.sha256(data).hexdigest() != expected
+            or property_value(data, b"ro.config.avoid_gfx_accel") != b"true"):
+        raise RuntimeError("unexpected headless UI product configuration")
+    with (snapshot / "manifest.txt").open("a") as manifest:
+        manifest.write(f"file /{guest} {expected} 0 0\n")
+
+
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
                  session, role_env):
     # A single process grant. Neither paths nor executable arguments are
@@ -173,6 +187,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
             project_icu_directory(snapshot)
             project_ui_boot_jars(session, snapshot, role_env)
+            project_ui_config(session, snapshot)
             if "AETHER_TEST_TETHERING_APEX" in role_env:
                 # Only the client JNI. The worker checks the digest and RELRO.
                 for name in ("libframework-connectivity-jni.so", "libframework-connectivity-tiramisu-jni.so"):
@@ -256,6 +271,8 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     if system_user_home:
         for perm in ("read", "open", "getattr", "map"):
             LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
+            for domain in ("system_server", "system_app"):
+                LOCAL["expect"](policy, f"u:r:{domain}:s0 u:object_r:config_prop:s0 file {perm}", 1)
         args.extend(("--system-user-home", str(system_user_home.fileno())))
         extra.append(system_user_home.fileno())
     if properties:
@@ -1868,9 +1885,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if install_activity and len(install_activity) == 3:
             # Private, initially empty area. Only the supervisor can write,
             # and the product choice is write-once before service publication.
-            with (areas / "u:object_r:default_prop:s0").open("xb") as area:
-                area.write(empty_area)
-            mutable.append("default_prop")
+            for context in ("default_prop", "config_prop"):
+                with (areas / f"u:object_r:{context}:s0").open("xb") as area:
+                    area.write(empty_area)
+                mutable.append(context)
         if companions:
             # Each new boot owns its volatile areas. PowerManagerService and
             # PackageWatchdog derive values from UserManager and uptime.
