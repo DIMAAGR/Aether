@@ -914,6 +914,13 @@ static int layer_transact(int fd, uint32_t node, uint32_t code, struct layer_req
 // assigns the same physical ID as the private headless compositor.
 static int probe_display_token(int fd, uint32_t service, const char *composer) {
     struct binder_transaction_data reply = {0};
+    if (surface_call(fd, service, 64, composer, NULL, 0, &reply) ||
+        reply.data_size != 8 || reply.offsets_size) return 135;
+    int32_t limit[2];
+    memcpy(limit, (const void *)(uintptr_t)reply.data.ptr.buffer, sizeof(limit));
+    if (limit[0] || limit[1] < 1 ||
+        binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 136;
+    printf("surface-probe: max acquired buffers %d\n", limit[1]);
     if (surface_call(fd, service, 6, composer, NULL, 0, &reply) ||
         reply.data_size < 16 || reply.offsets_size) return 130;
     const void *body = (const void *)(uintptr_t)reply.data.ptr.buffer;

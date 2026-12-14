@@ -26,6 +26,7 @@ const LATEST_VSYNC: u32 = 4;
 const CREATE_CONNECTION: u32 = 3;
 const GET_PHYSICAL_DISPLAY_IDS: u32 = 6;
 const GET_PHYSICAL_DISPLAY_TOKEN: u32 = 7;
+const GET_MAX_ACQUIRED_BUFFER_COUNT: u32 = 64;
 const CREATE_SURFACE: u32 = 1;
 const SET_TRANSACTION_STATE: u32 = 8;
 const ADD_TUNNEL_LISTENER: u32 = 43;
@@ -410,6 +411,13 @@ impl SurfaceFlinger<'_> {
                     eprintln!("surfaceflinger: stored session global shadow settings");
                 }
             }
+            (ROOT, GET_MAX_ACQUIRED_BUFFER_COUNT) => {
+                if !request.is_empty() || !call.objects.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                let config = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
+                reply.i32(super::vsync::max_acquired_buffers(config.refresh_hz as u64));
+            }
             (ROOT, GET_PHYSICAL_DISPLAY_IDS) => {
                 if !request.is_empty() || !call.objects.is_empty() {
                     return Err(EX_BAD_PARCELABLE);
@@ -603,7 +611,8 @@ impl SurfaceFlinger<'_> {
 
 fn home_client_call(call: &Call<'_>, owners: &BTreeMap<u64, u32>) -> bool {
     call.pid != 0
-        && ((call.node == ROOT && call.code == CREATE_CONNECTION)
+        && ((call.node == ROOT
+            && matches!(call.code, CREATE_CONNECTION | GET_MAX_ACQUIRED_BUFFER_COUNT))
             || (matches!(call.code, PING | INTERFACE) && owners.get(&call.node) == Some(&call.pid)))
 }
 
@@ -701,6 +710,8 @@ mod tests {
             parcel: &[],
             objects: &[],
         };
+        assert!(home_client_call(&call, &owners));
+        call.code = GET_MAX_ACQUIRED_BUFFER_COUNT;
         assert!(home_client_call(&call, &owners));
         call.pid = 0;
         assert!(!home_client_call(&call, &owners));

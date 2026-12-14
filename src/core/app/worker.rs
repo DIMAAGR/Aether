@@ -214,7 +214,7 @@ unsafe fn probe_impl(
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
             | "0a26a72f1106b11c5fa0e78b34b7b57a7c481f162f4dfc9bd22eebfc78b22a4d" // Package bootstrap readiness observer
             | "c9357880de91ce3da570aac829e4e91962e73d8a6d2818ce058f0b081a01c9b5" // Binder UAPI bootstrap
-            | "2ed375948bfa8e8524e9d6192dd3ed4809872b5bc4f3498225e801a1b0c5c77d" // SurfaceFlinger scene probe
+            | "1d6f483121bac61801802fcdba70718d154e6a0a481e1ce4a4308f563a50ccb2" // SurfaceFlinger scene probe
             | "c2be3425687e3fd26bec08e01399c867c73c70017e12290ce207419075e5d0ec" // SurfaceFlinger Binder contract
             | "73dd9f53533c1e716910d5724280d0770d2f5deb6da4389798a054b130d95ba6" // SurfaceFlinger and logical VSync
             | "a288e9f6536f98a7017c6c6a45bcb3337eed4adb2e30c4df5ff8d2a222e32e13" // Packet pair probe

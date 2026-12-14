@@ -42,6 +42,29 @@ impl Cadence {
     }
 }
 
+// Android 15 SurfaceFlinger::calculateMaxAcquiredBufferCount. Our only
+// timeline gives the application until the next pulse and schedules no
+// separate scanout stage. The platform minimum is one acquired buffer.
+pub(super) fn max_acquired_buffers(hz: u64) -> i32 {
+    let cadence = Cadence { hz };
+    let period = cadence.deadline(1);
+    let app_budget = period;
+    let compositor_budget = 0;
+    acquired_limit(period, app_budget + compositor_budget)
+}
+
+fn acquired_limit(period: u64, latency: u64) -> i32 {
+    latency.div_ceil(period).saturating_sub(1).max(1) as i32
+}
+
+#[test]
+fn acquired_limit_rounds_up_partial_pipeline_stages() {
+    assert_eq!(max_acquired_buffers(60), 1);
+    assert_eq!(acquired_limit(10, 20), 1);
+    assert_eq!(acquired_limit(10, 21), 2);
+    assert_eq!(acquired_limit(10, 40), 3);
+}
+
 fn monotonic_ns() -> io::Result<u64> {
     let (seconds, nanos) = clock_time(Clock::Monotonic)?;
     Ok(seconds as u64 * NANOS_PER_SECOND + nanos as u64)

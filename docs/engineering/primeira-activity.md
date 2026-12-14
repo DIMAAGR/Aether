@@ -102,6 +102,10 @@ São observações de sessões individuais. O tempo inclui esperas por outros se
 
 Em `15f031f1` o compositor criou a camada BLAST 50, filha de 49, inicialmente oculta e sem pixels. O GraphicBufferMapper abortou no PID 54245. O retorno da shell com `timeout=false` e `totalTime=-1` coincidiu com a morte da HOME. A resolução do APK instalado falhou porque o usuário continuava bloqueado e a Activity requer desbloqueio. O teste reprovou.
 
+Na reabertura `03a30311` a consulta de limite da BLAST deixou de ser recusada. O mesmo ELF observou um buffer adquirido no AVD e no Aether. O processo 70158 ainda abortou no mapper. O limite de aquisição é independente do total de slots da fila.
+
+A [sonda de buffers](../../tests/fixtures/graphics-buffer/probe.c) confirmou no AVD que um buffer RGBA de 67 × 13 preserva o ID e os pixels após a transferência por socket e a liberação do produtor. O Android recusou conteúdo protegido com acesso por CPU. O uso combinado de Surface e BLAST inclui textura e composição, além de leitura e escrita por CPU. Esses resultados ainda precisam de comparação no Mac.
+
 O próximo passo é prover o mapeamento real dos buffers necessários ao desenho por CPU e verificar a conclusão do boot pelo próprio framework.
 
 No AVD, a FallbackHome observada pelo dumpsys SurfaceFlinger tinha região de toque de 2400 × 1080 e os mesmos dois bits. Na cena hospedada, os ancestrais da HOME ainda não tinham recorte finito na transação inicial. A região herdou os limites provisórios do [LayerSnapshotBuilder](https://android.googlesource.com/platform/frameworks/native/+/android-15.0.0_r1/services/surfaceflinger/FrontEnd/LayerSnapshotBuilder.cpp), de (−10800, −24000) a (10800, 24000). As Activities e os momentos da captura são diferentes. Ainda falta comparar a geometria após o layout e provar despacho real de entrada.

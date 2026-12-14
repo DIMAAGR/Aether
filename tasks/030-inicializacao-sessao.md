@@ -1108,3 +1108,5 @@ A HOME chegou a handleResumeActivity em 8f14ae68. Em 1df275a8, com a conexão da
 Na sessão 69f97896 o compositor validou a projeção enviada pela libgui. O diferencial de SurfaceFlinger confirmou identidade estável e ID ausente nulo. A HOME expirou após a recusa de 0x40000002 no ActivityRecordInputSink. A M00 passou. Ver ADR 050 e evidências da AET-030.
 
 Na reabertura 15f031f1 o ViewRootImpl recebeu o canal por Binder e a camada BLAST 50 nasceu sob a janela 49. O GraphicBufferMapper abortou por falta de mapper. Investigar o desenho por CPU, a autorização das transações da janela e o término do boot antes de repetir a resolução do pacote. [Tempos e falhas](../docs/engineering/primeira-activity.md#do-canal-de-entrada-ao-primeiro-desenho).
+
+Em 03a30311 a HOME voltou a abortar no mapper após a correção de getMaxAcquiredBufferCount. O diferencial do compositor mediu 1 nas duas pontas. A sonda AHardwareBuffer confirmou os pixels e o ID após transferir o handle apenas no AVD. A combinação solicitada por Surface e BLAST inclui textura e overlay. A memória compartilhada sozinha não comprova essas capacidades.

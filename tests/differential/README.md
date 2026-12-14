@@ -948,4 +948,10 @@ Os dois perfis de `tests/differential/art-procfs.sh` (sem argumento e com `memor
 
 Para distinguir os lançamentos consecutivos do Activity Probe, cada leitura de logcat começa no horário do aparelho antes da chamada, com fração de segundo. O arquivo both-launches.txt mantém PID, TID e horário das duas execuções para diagnóstico. Cada sequência continua comparada integralmente com events.expected.
 
-Para diagnóstico exclusivo da HOME, execute a composição de lançamento com `AETHER_TEST_OBSERVE_LATE_HOME=1`. Se o WaitResult original já reprovou por timeout, o supervisor observa a saída do processo existente por até 12 segundos adicionais antes da revogação. A exceção original continua sendo propagada. Nenhum evento tardio conta como aprovação. O modo normal encerra a sessão assim que a prova falha.
+Para diagnóstico exclusivo da HOME, execute a composição de lançamento com `AETHER_TEST_OBSERVE_LATE_HOME=1`. Se o WaitResult original já reprovou por timeout, o supervisor observa a saída do processo existente por até 40 segundos adicionais antes da revogação. A exceção original continua sendo propagada. Nenhum evento tardio conta como aprovação. O modo normal encerra a sessão assim que a prova falha.
+
+### Buffers da HOME
+
+Com a referência ligada, `sh tests/differential/graphics-buffer.sh` compila a sonda para API 35 e verifica a cópia pelo SHA-256. A sonda usa a combinação de uso da Surface por CPU com o consumidor BLAST. Exige recusa de conteúdo protegido com CPU, transferência pelo socket, ID estável e persistência dos pixels nos extremos após liberar o produtor. O stride é específico do provedor. Essa etapa cobre somente o Android de referência.
+
+A comparação de `getMaxAcquiredBufferCount` integra `surface-layers.py`. As duas execuções usam o mesmo ELF. A prova compara a resposta do compositor com a referência e mantém as verificações de hierarquia e revogação.
