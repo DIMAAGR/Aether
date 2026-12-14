@@ -585,6 +585,10 @@ O [QGK](../architecture/qgk.md#vida-útil-do-ambiente) rege cada aquisição. Fe
 
 **Revisão.** Antes de admitir outros clientes, exigir as permissões upstream correspondentes. Para uma concessão IP, provar a interseção das capacidades reais do Darwin com a política do ambiente, a entrega de eventos autorizados e a revogação. Avaliar retenção e simultaneidade na AET-125 conforme ADR 031 após M06.
 
+**Extensão de 13 dez. 2026 pelo ADR 038.** NetworkController.cpp:586 e 907 mantém permissões de seleção por UID completo. Usar a mesma instância de INetd e a ordem de transações do seu laço Binder. Reter apenas decisões diferentes do padrão. Limpar um UID de sistema deve impor NONE explicitamente, pois a ausência restauraria SYSTEM. O orçamento por ambiente segue o limite de proprietários do controle privado. Recusar o lote inteiro se excedido. Os bits INTERNET e UPDATE_DEVICE_STATS por appId continuam exclusivos do contrato do ADR 035. Nenhum desses registros cria uma interface.
+
+**Alerta de tráfego.** NetworkStatsService pede um limiar global. Darwin não expõe uma quota Android por ambiente e o perfil não concede sockets IP. Não há fonte elegível para ativar o alerta. AIDL prevê ServiceSpecificException. Retornar ERANGE para zero, como BandwidthController, e EOPNOTSUPP na ausência da capacidade. EREMOTEIO do caminho iptables r1 descreve uma tentativa de instalação que não existe no Mac. Não criar contador, timer ou sucesso sem entrega. Antes de conceder IP, rever a seleção por UID, a aplicação efetiva e os alertas com os provedores nativos.
+
 ## ADR 034 — NetworkStats seletivo e medição nativa
 
 **Autorizado em 12 dez. 2026.** O registro do JNI integral no UID system exige clatd privilegiado, programas e mapas Linux. A verificação do CLAT falhou no worker antes de criar NetworkStatsService. O perfil de rede atual admite apenas sockets Unix. O ADR 028 permite selecionar os registros realmente usados. [Provas e limites](../../tasks/030-inicializacao-sessao.md#networkstats-e-contabilização-no-darwin)

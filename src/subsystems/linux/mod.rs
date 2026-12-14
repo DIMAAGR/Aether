@@ -29,6 +29,7 @@ mod procfs;
 mod runtime;
 mod signals;
 mod sockets;
+pub(crate) use sockets::ip_available;
 mod streams;
 mod suspend_blocker;
 mod threads;

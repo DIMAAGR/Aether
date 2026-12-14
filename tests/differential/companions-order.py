@@ -1,4 +1,4 @@
-"""Compare the SystemServer path up to entry into phase 500 with API 35 logcat."""
+"""Compare the original SystemServer sequence through phase 500 or 550 against API 35."""
 from pathlib import Path
 import argparse
 import re
@@ -13,12 +13,15 @@ phases = (
 )
 
 
-def compare(label, lines, after_500):
+def compare(label, lines, after_500, phase_550, complete_550):
+    phase_550 = phase_550 or complete_550
+    complete = after_500 or complete_550
+    checked = phases + (("StartActivityManagerReadyPhase",) if phase_550 else ())
     events = []
     thread = None
-    for line in lines.splitlines():
-        match = re.search(r"\s(\d+)\s+(\d+) ([DV]) SystemServerTiming: (\w+)(.*)$", line)
-        if not match or match[4] not in phases:
+    timing = r"[ \t](\d+)[ \t]+(\d+) ([DV]) SystemServerTiming: (\w+)(.*)$"
+    for match in re.finditer(timing, lines, re.M):
+        if match[4] not in checked:
             continue
         pid, tid, level, name, suffix = match.groups()
         if pid != tid or (thread and pid != thread):
@@ -28,16 +31,32 @@ def compare(label, lines, after_500):
             events.append(name)
         elif level == "V" and re.fullmatch(r" took to complete: [0-9]+ms", suffix):
             events.append(name + " complete")
-        if events and events[-1] == phases[-1] + (" complete" if after_500 else ""):
+        if events and events[-1] == checked[-1] + (" complete" if complete else ""):
             break
-    expected = [event for name in phases for event in (name, name + " complete")]
-    if not after_500:
+    expected = [event for name in checked for event in (name, name + " complete")]
+    if not complete:
         expected.pop()
     if events != expected:
         raise ValueError(f"{label}: unexpected boot sequence: {events}")
     font = re.search(rf"\s{thread}\s+(\d+) D SystemServerInitThreadPool: Finished executing FontManagerService_create", lines)
     if not font or font.start() > lines.index("D SystemServerTiming: " + phases[-1]):
         raise ValueError(f"{label}: no completed font job before phase 500")
+    if phase_550:
+        if label == "hosted":
+            if "PackageManager.ModuleInfoProvider:" in lines:
+                raise ValueError("module catalog discovery or parsing error")
+            before = lines[:match.start()]
+            if not re.search(rf"\s{thread}\s+{thread} I ActivityManager: System now ready$", before, re.M):
+                raise ValueError("missing ActivityManager readiness")
+            if complete_550:
+                if not re.search(rf"\s{thread}\s+{thread} D SystemServerTiming: StartObservingNativeCrashes$",
+                                 lines[match.end():], re.M):
+                    raise ValueError("missing continuation after phase 550")
+                netd = (args.logs / "netd.stderr").read_text()
+                if "netd: global alert unavailable errno=95" not in netd or "netd: rejected" in netd:
+                    raise ValueError("unexpected global alert contract")
+        print(f"{label}: {len(events)} events, phase 550 " + ("returned" if complete_550 else "entered"))
+        return
     if after_500:
         # Android recording filters MakeWindowManagerServiceReady. Require a
         # subsequent main-thread event on each side, not just a finally trace.
@@ -52,7 +71,10 @@ def compare(label, lines, after_500):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("logs", type=Path)
 parser.add_argument("--recording", type=Path)
-parser.add_argument("--after-500", action="store_true")
+stage = parser.add_mutually_exclusive_group()
+stage.add_argument("--after-500", action="store_true")
+stage.add_argument("--phase-550", action="store_true")
+stage.add_argument("--complete-550", action="store_true")
 args = parser.parse_args()
 if args.recording:
     reference = args.recording.read_text()
@@ -64,5 +86,5 @@ else:
     reference = subprocess.check_output([adb, "-s", serial, "shell", "logcat", "-b", "system",
                                          "-b", "main", "-d", "-s", "SystemServerTiming:V",
                                          "SystemServerInitThreadPool:V"], text=True)
-compare("reference", reference, args.after_500)
-compare("hosted", (args.logs / "managed.stderr").read_text(), args.after_500)
+compare("reference", reference, args.after_500, args.phase_550, args.complete_550)
+compare("hosted", (args.logs / "managed.stderr").read_text(), args.after_500, args.phase_550, args.complete_550)

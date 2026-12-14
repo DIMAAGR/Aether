@@ -4,6 +4,7 @@
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
 pub(crate) mod control;
+mod permissions;
 mod resolver;
 
 use super::binder::{
@@ -15,6 +16,8 @@ use std::{collections::BTreeSet, io, os::unix::net::UnixStream};
 
 const NAME: &str = "netd";
 const DESCRIPTOR: &str = "android.net.INetd";
+const BANDWIDTH_SET_GLOBAL_ALERT: u32 = 49;
+const EX_SERVICE_SPECIFIC: i32 = -8;
 const REGISTER_UNSOLICITED_EVENT_LISTENER: u32 = 90;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
@@ -46,6 +49,7 @@ pub fn serve(channel: UnixStream, dns: bool) -> io::Result<()> {
         service: &service,
         resolver,
         listeners: BTreeSet::new(),
+        permissions: permissions::Permissions::default(),
         failed: false,
     };
     service.run(&mut reporter)?;
@@ -90,15 +94,42 @@ struct Reporter<'a> {
     service: &'a HostService,
     resolver: Option<resolver::Resolver>,
     listeners: BTreeSet<u32>,
+    permissions: permissions::Permissions,
     failed: bool,
 }
 
 // The only admitted NETWORK_STACK caller here is the original SystemServer.
 // Never infer the permission from the numeric UID of another host service.
-fn listener(call: &Call<'_>) -> Result<u32, i32> {
+fn authorize(call: &Call<'_>) -> Result<(), i32> {
     if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
         return Err(EX_SECURITY);
     }
+    Ok(())
+}
+
+// BandwidthController::setGlobalAlert rejects zero before touching quota
+// state. Without an IP family the environment has no global byte source.
+// Never arm a counter based on Unix traffic or the host's interfaces.
+fn global_alert(call: &Call<'_>) -> Result<(i32, &'static str), i32> {
+    authorize(call)?;
+    let mut reader = Reader::new(call.parcel);
+    reader.interface(DESCRIPTOR).map_err(|_| EX_SECURITY)?;
+    let bytes = reader.i64().map_err(|_| EX_BAD_PARCELABLE)?;
+    if !reader.is_empty() || !call.objects.is_empty() {
+        return Err(EX_BAD_PARCELABLE);
+    }
+    if bytes == 0 {
+        return Ok((34, "Numerical result out of range")); // Linux ERANGE
+    }
+    if crate::subsystems::linux::ip_available() {
+        // A future IP grant requires actual threshold delivery.
+        return Err(EX_UNSUPPORTED_OPERATION);
+    }
+    Ok((95, "Operation not supported")) // Linux EOPNOTSUPP
+}
+
+fn listener(call: &Call<'_>) -> Result<u32, i32> {
+    authorize(call)?;
     if call.code != REGISTER_UNSOLICITED_EVENT_LISTENER {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
@@ -112,7 +143,10 @@ fn listener(call: &Call<'_>) -> Result<u32, i32> {
 }
 
 impl Reporter<'_> {
-    fn register(&mut self, call: &Call<'_>) -> Result<(), i32> {
+    fn update(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        if matches!(call.code, permissions::SET | permissions::CLEAR) {
+            return self.permissions.update(call);
+        }
         let handle = listener(call)?;
         if !self.listeners.contains(&handle) {
             self.service
@@ -136,7 +170,23 @@ impl Service for Reporter<'_> {
             0x5f4e_5446 => {
                 reply.string(DESCRIPTOR);
             }
-            _ => match self.register(call) {
+            BANDWIDTH_SET_GLOBAL_ALERT => match global_alert(call) {
+                Ok((errno, message)) => {
+                    // BinderUtil::statusFromErrcode writes a positive Linux
+                    // errno after the empty remote stack trace header.
+                    reply
+                        .i32(EX_SERVICE_SPECIFIC)
+                        .string(message)
+                        .i32(0)
+                        .i32(errno);
+                    eprintln!("netd: global alert unavailable errno={errno}");
+                }
+                Err(exception) => {
+                    eprintln!("netd: rejected code={} exception={exception}", call.code);
+                    reply.i32(exception).string("INetd").i32(0);
+                }
+            },
+            _ => match self.update(call) {
                 Ok(()) => {
                     reply.i32(0);
                 }
@@ -173,6 +223,43 @@ impl Service for Reporter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn global_alert_requires_authority_and_reports_unavailable_ip_accounting() {
+        let mut writer = Writer::default();
+        writer.interface(DESCRIPTOR).i64(1_i64 << 40);
+        let mut call = Call {
+            node: 1,
+            pid: 7,
+            uid: 1000,
+            security_context: b"u:r:system_server:s0\0",
+            code: BANDWIDTH_SET_GLOBAL_ALERT,
+            parcel: &writer.bytes,
+            objects: &[],
+        };
+        assert_eq!(global_alert(&call).unwrap().0, 95);
+        call.uid = 2000;
+        assert_eq!(global_alert(&call), Err(EX_SECURITY));
+        call.uid = 1000;
+        call.security_context = b"u:r:netd:s0\0";
+        assert_eq!(global_alert(&call), Err(EX_SECURITY));
+        call.security_context = b"u:r:system_server:s0\0";
+        call.objects = &[0];
+        assert_eq!(global_alert(&call), Err(EX_BAD_PARCELABLE));
+        call.objects = &[];
+        call.parcel = &writer.bytes[..writer.bytes.len() - 1];
+        assert_eq!(global_alert(&call), Err(EX_BAD_PARCELABLE));
+        let mut zero = Writer::default();
+        zero.interface(DESCRIPTOR).i64(0);
+        call.parcel = &zero.bytes;
+        assert_eq!(global_alert(&call).unwrap().0, 34);
+        let mut extra = Writer::default();
+        extra.interface(DESCRIPTOR).i64(42).i32(0);
+        call.parcel = &extra.bytes;
+        assert_eq!(global_alert(&call), Err(EX_BAD_PARCELABLE));
+        call.parcel = &[];
+        assert_eq!(global_alert(&call), Err(EX_SECURITY));
+    }
 
     #[test]
     fn listener_requires_authenticated_server_and_translated_handle() {

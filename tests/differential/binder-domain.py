@@ -636,25 +636,35 @@ SEAPP_CONTEXTS_DIGEST = "1c11a3948878598e79a798fb2dec66e610fccb8e3d53082c40535ca
 AOSP_PROFILE_GRANTED = ("system/framework/framework-res.apk", "system/etc/selinux/plat_mac_permissions.xml")
 
 
-def stage_aosp_profile(snapshot, profile, system_providers):
+MODULE = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/module_metadata.py"))
+
+
+def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=False):
     """Publish the profile's system packages and the directories PackageManager lists."""
     lines = ["dir /apex 0 0 0755"]
     manifest = (snapshot / "manifest.txt").read_text().splitlines()
     # The captured statfs of the reference system partition.
     [system_fs] = [row.split()[2] for row in manifest if row.startswith("fs /system/lib64/libbase.so ")]
     packages = AOSP_PROFILE | (SYSTEM_PROVIDERS if system_providers else {})
+    if module_metadata:
+        packages = packages | {MODULE["DEST"]: MODULE["SIGNED"]}
     for relative, digest in packages.items():
-        if hashlib.sha256((profile / relative).read_bytes()).hexdigest() != digest:
+        source = (ARTIFACTS["Store"]().object_path(digest) if relative == MODULE["DEST"]
+                  else profile / relative)
+        if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"AOSP profile diverged: {relative}")
         if relative in AOSP_PROFILE_GRANTED:
             continue
         target = snapshot / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        ARTIFACTS["clone"](profile / relative, target)
+        if relative == MODULE["DEST"]:
+            ARTIFACTS["Store"]().materialize(digest, target)
+        else:
+            ARTIFACTS["clone"](source, target)
         for parent in reversed(Path(relative).parents):
             row = f"dir /{parent} 0 0 0755"
             # /system itself belongs to the platform framework grant.
-            if len(parent.parts) > 1 and row not in lines:
+            if (len(parent.parts) > 1 or parent == Path("product")) and row not in lines:
                 lines += [row, f"fs /{parent} {system_fs}"]
         lines += [f"file /{relative} {digest} 0 0 0644", f"fs /{relative} {system_fs}"]
     with (snapshot / "manifest.txt").open("a") as manifest:
@@ -1057,7 +1067,7 @@ def check_sealed_records(snapshot, user_store, records):
         print(f"SystemServer committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
 
 
-def check_package_settings(logs, snapshot, user_store, transcript, system_providers, tethering):
+def check_package_settings(logs, snapshot, user_store, transcript, system_providers, tethering, module_metadata):
     """PackageManager stored its settings, then published itself."""
     failures = [line for line in transcript.splitlines() if any(mark in line for mark in (
         "Failed to verity-protect package", "Failed to write reserve copy", "Unable to write package manager",
@@ -1082,9 +1092,16 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     if tethering:
         expected["com.android.connectivity.resources"] = (
             "/data/user_de/0/com.android.connectivity.resources", "default:privapp:targetSdkVersion=10000:partition=system")
+    if module_metadata:
+        expected[MODULE["PACKAGE"]] = ("/data/user/0/" + MODULE["PACKAGE"],
+                                       "default:targetSdkVersion=10000:partition=product")
     listed = {}
     for line in (snapshot / "data/system/packages.list").read_text().splitlines():
-        package, uid, debuggable, path, seinfo, *_ = line.split(" ")
+        package, uid, debuggable, path, seinfo, *extra = line.split(" ")
+        # SELinuxMMAC can apply CUR_DEVELOPMENT (10000) without changing
+        # the target SDK declared by the app. Check the independent field.
+        if module_metadata and package == MODULE["PACKAGE"] and extra[2:3] != ["35"]:
+            raise RuntimeError("unexpected ModuleMetadata target SDK")
         # The sandbox has an identity of its own, but no app data to prepare.
         if debuggable != "0" or (uid != apps.get(package) and package != "com.android.sdksandbox"):
             raise RuntimeError(f"packages.list differs from what installd was asked: {line}")
@@ -1094,7 +1111,7 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     missing = [marker for marker in ("StartPackageManagerService took to complete",
                                      "StartUserManagerService took to complete",
                                      "InitAttributerCache took to complete", "SystemServerTiming: SetSystemProcess",
-                                     f"Deferred reconcileAppsData finished {8 if tethering else 7} packages") if marker not in transcript]
+                                     f"Deferred reconcileAppsData finished {7 + int(tethering) + int(module_metadata)} packages") if marker not in transcript]
     if missing:
         raise RuntimeError(f"SystemServer stopped before publishing the ActivityManager: {missing}")
     print("PackageManager stored its settings and published itself")
@@ -1218,6 +1235,7 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
                  "com.android.shell": "shell_data_file:s0",
                  "android.ext.shared": "app_data_file:s0:c512,c768",
                  "com.android.packageinstaller": "app_data_file:s0:c512,c768",
+                 MODULE["PACKAGE"]: f"app_data_file:s0:c{app - 10000},c256,c512,c768",
                  "com.android.permissioncontroller":
                      f"privapp_data_file:s0:c{app - 10000},c256,c512,c768"}.get(
                          package, "privapp_data_file:s0:c512,c768")
@@ -1561,7 +1579,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, companions=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, companions=False, module_metadata=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1681,7 +1699,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     if apex_archive:
         env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex))
     if aosp_profile:
-        env.update(stage_aosp_profile(snapshot, aosp_profile.resolve(), system_providers))
+        env.update(stage_aosp_profile(snapshot, aosp_profile.resolve(), system_providers, module_metadata))
     if role_apex and framework:
         projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
         projection["check_classpaths"](framework / "classpaths.txt", role_apex)
@@ -1890,6 +1908,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     volume.mkdir(mode=0o700)
                 if not stat.S_ISDIR(volume.lstat().st_mode) or stat.S_IMODE(volume.lstat().st_mode) != 0o700:
                     raise RuntimeError("invalid persistent installd volume")
+                metadata_installed = module_metadata and (volume / "user_de/0" / MODULE["PACKAGE"]).is_dir()
                 secure = volume / "system/users/0/settings_secure.xml"
                 if reopen_users and system_providers:
                     previous = secure.read_bytes()
@@ -2258,6 +2277,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                          f"/apex/com.android.tethering/priv-app/ServiceConnectivityResources{release}"})
                     if system_providers:
                         expected.update(f"/{Path(apk).parent}" for apk in SYSTEM_PROVIDERS)
+                    if module_metadata:
+                        metadata_dir = "/" + str(Path(MODULE["DEST"]).parent)
+                        expected.add(metadata_dir)
                     package_count = len(expected)
                     if package_storage and reopen_users:
                         # The stored settings vouch for every application that did not
@@ -2265,6 +2287,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         # is staged anew each session.
                         expected = {path for path in expected
                                     if path.endswith((".apex", "/framework-res.apk"))}
+                        if module_metadata and not metadata_installed:
+                            expected.add(metadata_dir)
                         if "[firstBoot]" in transcript:
                             raise RuntimeError("PackageManager did not recognize its own settings")
                     if scanned != expected:
@@ -2279,6 +2303,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     deferred = ["com.android.adservices.api", "com.android.packageinstaller"] if package_storage else []
                     if package_storage and len(role_apex) == 4:
                         deferred.append("com.android.connectivity.resources")
+                    if module_metadata:
+                        deferred.append(MODULE["PACKAGE"])
                     check_installd_boot(logs, transcript, installd_death, system_providers, provider_ran,
                                         deferred=deferred, volume=volume)
                     print(f"PackageManager scanned {package_count} packages and resolved its required roles")
@@ -2330,7 +2356,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if package_storage and reopen_users:
                         print("PackageManager recognized the settings of the previous session")
                     if package_storage:
-                        check_package_settings(logs, snapshot, user_store, transcript, system_providers, len(role_apex) == 4)
+                        check_package_settings(logs, snapshot, user_store, transcript, system_providers, len(role_apex) == 4, module_metadata)
                         check_lmkd_boot(logs, areas, transcript, probe.pid, int(lmkd_death))
                     elif "unlinkat fora do diretório concedido" not in transcript:
                         raise RuntimeError("the boot did not stop at the PackageManager settings")
@@ -2562,6 +2588,7 @@ def main():
     parser.add_argument("--connectivity-service", action="store_true")
     parser.add_argument("--vold", action="store_true")
     parser.add_argument("--persistent-data", action="store_true")
+    parser.add_argument("--module-metadata", action="store_true")
     parser.add_argument("--companions", action="store_true")
     parser.add_argument("--gatekeeper", action="store_true")
     parser.add_argument("--audio-parameters", action="store_true")
@@ -2635,6 +2662,8 @@ def main():
         parser.error("--artd-verify requires --artd and --persistent-data")
     if args.artd and not (args.window_manager_profile and args.property_service and args.apex_archive):
         parser.error("--artd requires the WindowManager session, property service and ART archive")
+    if args.module_metadata and not (args.companions and args.aosp_profile and args.persistent_data):
+        parser.error("--module-metadata requires the persistent companion profile")
     if args.companions and not (args.connectivity_service and args.role_apex):
         parser.error("--companions requires connectivity and verified role APEXes")
     if args.gatekeeper and not (args.audio_parameters and args.persistent_data):
@@ -2822,7 +2851,7 @@ def main():
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
-                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, companions=args.companions,
+                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, companions=args.companions, module_metadata=args.module_metadata,
                            window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:

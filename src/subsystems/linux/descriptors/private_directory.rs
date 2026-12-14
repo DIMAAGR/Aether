@@ -340,6 +340,20 @@ impl Descriptors {
         self.by_path(DEVICE_ROOT)?.observed_inode
     }
 
+    /// A negative decision only. Being listed as a file is never a grant
+    /// to bind a socket, and an unprojected parent needs separate resolution.
+    pub(in crate::subsystems::linux) fn excludes_private_name(&self, path: &[u8]) -> bool {
+        if !super::exports::absolute(path) {
+            return false;
+        }
+        let Some(slash) = path.iter().rposition(|&b| b == b'/') else {
+            return false;
+        };
+        self.private_directories
+            .get(&path[..slash])
+            .is_some_and(|dir| !dir.accepts(&path[slash + 1..]))
+    }
+
     pub(super) fn private_child<'a>(&self, path: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
         let slash = path.iter().rposition(|&b| b == b'/')?;
         let parent = &path[..slash];
@@ -936,6 +950,12 @@ mod module_state_tests {
         let mut refused = session(SEARCH, true);
         assert_eq!(refused.open(SYSTEM, 0), Ok(-13));
         let mut table = session(u32::MAX, true);
+        let socket = b"/data/system/ndebugsocket";
+        assert!(!plain.excludes_private_name(socket));
+        assert!(table.excludes_private_name(socket));
+        assert!(!table.excludes_private_name(b"/data/system/../ndebugsocket"));
+        assert!(!table.excludes_private_name(b"/data/system2/ndebugsocket"));
+        assert!(!root.join("projection/ndebugsocket").exists());
         let fd = table.open(SYSTEM, O_CLOEXEC).unwrap() as i32;
         assert!(fd >= 3 && table.opened[&fd].cloexec);
         let Content::File(resource) = &table.opened[&fd].content else {

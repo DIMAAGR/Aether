@@ -967,6 +967,20 @@ PackageWatchdog.java:1919 exige a área volátil crashrecovery_prop do boot. A a
 
 A M00 passou com 284/284 e 76 classificações esperadas, além de ashmem e dose. A execução não explica os incidentes de escalonamento ou do watchdog LMKD e não encerra AET-030.
 
+#### Catálogo de módulos e entrada na fase 550
+
+O catálogo do produto vem de config_defaultModuleMetadataProvider. O PackageManager consulta GET_META_DATA, cria o contexto do pacote e lê android.content.pm.MODULE_METADATA. O [pacote AOSP r1](../tests/fixtures/aosp-profile/README.md#modulemetadata-do-produto-aosp) declara um catálogo sem entradas, distinto do APK Google do AVD. A consulta continua no código Java original. AppRestrictionController.java:1628 também consulta o caminho real de APKs em APEX. Nenhum módulo é acrescentado ao catálogo e o inventário de apexd permanece independente.
+
+O perfil inclui agora 17 pacotes. Em 30981818 o PackageManager verificou o novo APK, atribuiu UID 10008 e o installd preparou seus dados. Em dfabfea3 o mesmo UID foi recuperado sem nova coleta de certificados para o pacote. A mudança de escopo no teste distingue o SDK declarado 35 do seinfo 10000, calculado por SELinuxMMAC.java:368 para SELINUX_LATEST_CHANGES. Ambos são exigidos. Um clone com um byte alterado falhou na verificação v3 e na admissão no CAS.
+
+Nas duas execuções, controllersReady terminou e ActivityManager registrou System now ready. O diferencial verificou 19 eventos da thread principal até StartActivityManagerReadyPhase. Em dfabfea3, NetworkStatsService.systemReady chamou INetd.bandwidthSetGlobalAlert e a fase 550 parou. DisplayManagerService.systemReady também registrou uma falha capturada em nativeGetHdrOutputConversionSupport. Não há prova de encerramento da fase ou do lançamento do APK.
+
+#### Entrada na fase 600
+
+Em b3088048 a fase 550 retornou. NativeCrashListener captura a recusa de bind em /data/system/ndebugsocket pela concessão de diretório. O perfil não oferece o socket para crash_dump. Em 090c7188 o PermissionMonitor morreu ao enviar as permissões e a thread principal ficou esperando em MakeConnectivityServiceReady até o timeout. O INetd agora aplica as atualizações por UID completo conforme o ADR 033, sem habilitar sockets IP.
+
+Em 9191eb34, o callback de LocationManagerService na fase 600 falhou na consulta MATCH_DIRECT_BOOT_AWARE e MATCH_SYSTEM_ONLY do usuário 0. Na referência, FusedLocationService existe e a fase retorna. Os dois registros hospedados atravessaram interrupções do relógio e só servem para ordem. Continuam abertas as recusas de áudio, firewall e DNS e a ocorrência de utimensat em 888f1e97. [Evidências](evidencias/030-binder-system-server.tsv)
+
 #### Regressão de escalonamento e watchdog
 
 Em 135728.ayPYhik3 a política de thread observou 4 → 4 em vez da queda esperada. only_long_work_is_bitten recebeu a expiração durante o trabalho curto de 20 ms com limite de 100 ms no teste. O limite de produção é 2 s. A repetição 140706.w1RtbhIm na bateria e a nova 180114.JlswOgwl com alimentação externa passaram, ambas com prioridade inicial observada 31. A medição de alimentação e prioridade foi feita no início, sem instrumentar as threads dos testes. As observações não isolam causa. Permanecem os limites e as asserções originais. A [M00](evidencias/030-binder-system-server.tsv) com alimentação externa passou com 270/270 locais, 65 equivalências, dez diferenças conhecidas e uma divergência prevista.

@@ -330,6 +330,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         }
         198 => sockets::create(args),
         199 => sockets::pair(args),
+        200 => sockets::bind(args),
         203 => sockets::connect(args),
         205 => sockets::get_peer_name(args),
         206 => sockets::send_to(args),

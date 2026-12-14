@@ -380,7 +380,7 @@ fn admitted_family(family: u64) -> bool {
     family == AF_UNIX
 }
 
-pub(super) fn ip_available() -> bool {
+pub(crate) fn ip_available() -> bool {
     const AF_INET: u64 = 2;
     admitted_family(AF_INET) || admitted_family(AF_INET6)
 }
@@ -434,14 +434,11 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     ))
 }
 
-pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
-    let [fd, address, len, ..] = args;
-    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-
-    if files.unconnected_unix(fd as i32).is_none() {
-        return Err(Pending("connect fora do namespace Unix admitido"));
-    }
-    drop(files);
+fn with_unix_name(
+    address: u64,
+    len: u64,
+    operation: impl FnOnce(&[u8]) -> Result<i64, Pending>,
+) -> Result<i64, Pending> {
     if !(3..=110).contains(&len) {
         return Ok(-EINVAL);
     }
@@ -459,6 +456,45 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     let path = &packed[2..];
     let end = path.iter().position(|&b| b == 0).unwrap_or(path.len());
     let endpoint = &path[..end];
+    drop(space);
+    operation(endpoint)
+}
+
+pub(super) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, address, len, ..] = args;
+    with_unix_name(address, len, |name| {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(socket) = files.unconnected_unix(fd as i32) else {
+            return if files.fcntl(fd as i32, 1) == Ok(-EBADF) {
+                Ok(-EBADF)
+            } else {
+                Err(Pending("bind sem socket Unix disponível"))
+            };
+        };
+        if socket.kind == SOCK_STREAM && files.excludes_private_name(name) {
+            if name == b"/data/system/ndebugsocket" {
+                eprintln!("linux: bind ndebugsocket denied by directory grant");
+            }
+            return Ok(-EACCES);
+        }
+        Err(Pending("bind fora do namespace Unix concedido"))
+    })
+}
+
+pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
+    let [fd, address, len, ..] = args;
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+
+    if files.unconnected_unix(fd as i32).is_none() {
+        return Err(Pending("connect fora do namespace Unix admitido"));
+    }
+    drop(files);
+    with_unix_name(address, len, |endpoint| {
+        connect_endpoint(fd as i32, endpoint)
+    })
+}
+
+fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
     let Some(name) = endpoint
         .strip_prefix(b"/dev/socket/")
         .filter(|name| !name.is_empty() && !name.contains(&b'/') && !matches!(*name, b"." | b".."))
@@ -470,8 +506,6 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
         b"lmkd" => packets::SOCK_SEQPACKET,
         _ => return Ok(-ENOENT),
     };
-    drop(space);
-    let number = fd as i32;
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let token = match files.unix_connect_token(number) {
         Ok(token) => token,

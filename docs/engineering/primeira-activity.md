@@ -1,6 +1,6 @@
 # Caminho até a primeira Activity do Aether
 
-Atualização de 13 de dezembro de 2026 · [AET-030](../../tasks/030-inicializacao-sessao.md) · [AET-031](../../tasks/031-activity-headless.md)
+Atualização de 14 de dezembro de 2026 · [AET-030](../../tasks/030-inicializacao-sessao.md) · [AET-031](../../tasks/031-activity-headless.md)
 
 O M05 termina quando o mesmo APK Activity Probe da referência Android executar no macOS, sem janela, da admissão ao encerramento. A prova precisa identificar quem abriu o APK, qual processo recebeu o Intent, quais recursos vieram do pacote e em que ordem o framework chamou o código do aplicativo.
 
@@ -24,7 +24,7 @@ Nas execuções seguintes, os doze grupos receberam seus limites. O SystemServer
 
 O serviço de biometria já encontra o GateKeeper do ambiente sem credencial. O SystemServer iniciou os serviços de estatísticas, agendamento e personalização. Em `68b5bc02`, entrou na fase 480 (LockSettingsReady) e esperou a tarefa de fontes. Faltavam os dois arquivos de configuração. Em `e2b531e5`, o Android abriu os dois XML e iniciou o pré-carregamento de Roboto. A tarefa chegou à criação do mapa em memória compartilhada.
 
-A [receita de reprodução](../../tests/differential/README.md#serviços-após-a-política-de-áudio) distingue o classpath do SystemServer dos carregadores de módulos e usa o armazenamento de conteúdo do Aether. O [manifesto das fontes](../../tests/differential/font-assets.lock) referencia os arquivos do AVD local por hash. Em `ba39c2ec` o JNI original de SharedMemory permitiu concluir a tarefa de fontes em 470 ms. O SystemServer concluiu a fase 480 e entrou na 500. O teste confirmou os mesmos 17 eventos da referência, na mesma ordem. A fase 500 ainda não terminou. O PowerManagerService parou no registro nativo do listener HDR. O callback de fase do ActivityManager já executou, mas a chamada posterior a systemReady e o lançamento do APK ainda precisam de prova.
+A [receita de reprodução](../../tests/differential/README.md#serviços-após-a-política-de-áudio) distingue o classpath do SystemServer dos carregadores de módulos e usa o armazenamento de conteúdo do Aether. O [manifesto das fontes](../../tests/differential/font-assets.lock) referencia os arquivos do AVD local por hash. Em `ba39c2ec` o JNI original de SharedMemory permitiu concluir a tarefa de fontes em 470 ms. O SystemServer concluiu a fase 480 e entrou na 500. O teste confirmou os mesmos 17 eventos da referência, na mesma ordem. Naquela execução a fase 500 ficou incompleta. O PowerManagerService parou no registro nativo do listener HDR. O callback de fase do ActivityManager já executou, mas a chamada posterior a systemReady e o lançamento do APK ainda precisam de prova.
 
 ### Fase 500 do Android
 
@@ -45,6 +45,14 @@ Ao conceder permissões padrão, o PackageManager consulta os adaptadores de sin
 O JNI original de KernelCpuBpfTracking permitiu que a thread auxiliar continuasse. O PackageManager retornou de systemReady e o PackageWatchdog registrou a inicialização no relógio da sessão. Em `d2721b1e` a fase 520 terminou em 51 ms. O ActivityManager entrou em systemReady e parou ao pedir ao PackageManager a lista de módulos. Faltou o pacote de metadados indicado pelos recursos do sistema. A fase 550 e os callbacks da Activity ainda estão pendentes.
 
 Uma execução anterior falhou na leitura UTF da política de notificações. A mesma política foi lida depois sem mudança de hash. A causa da falha intermitente continua em investigação.
+
+### Entrada na fase 550
+
+O PackageManager encontrou o [APK de metadados do AOSP](../../tasks/030-inicializacao-sessao.md#catálogo-de-módulos-e-entrada-na-fase-550) e preservou sua identidade na reabertura. O ActivityManager registrou `System now ready` e entrou na fase 550. São 19 eventos na ordem observada no Android de referência. Em `b3088048`, a fase terminou e o diferencial passou com 20 eventos. Uma falha capturada na consulta de conversão HDR também permanece aberta.
+
+### Fase 600 e localização
+
+O Android entrou em `ThirdPartyAppsCanStart` após o PermissionMonitor comunicar as permissões de dois UIDs de sistema ao INetd. Isso não concede rede IP. Em `9191eb34`, o LocationManagerService interrompeu a fase porque o PackageManager não encontrou o serviço de localização combinada antes do desbloqueio do usuário. No AVD, o pacote de sistema `com.android.location.fused` atende à consulta e a fase retorna. O nome da fase não comprova que um aplicativo iniciou.
 
 ## Como verificar o resultado
 
