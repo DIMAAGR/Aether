@@ -4,7 +4,7 @@ use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
 use crate::subsystems::android::binder::{
     ContextError, ContextNode, Delivery, Domain, LooperCommand, MAX_OFFSETS, MAX_PARCEL, OpenFile,
-    Parcel, STRONG, Submission, VERSION, WEAK, valid_transaction_flags,
+    Parcel, STRONG, SharedRegion, Submission, VERSION, WEAK, valid_transaction_flags,
 };
 use std::{cell::Cell, sync::Mutex, time::Duration};
 
@@ -531,13 +531,22 @@ fn submit_parcel(
             let fd = i32::from_le_bytes(parcel.bytes[index + 8..index + 12].try_into().unwrap());
             let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(Some(region)) = files.shared_memory(fd) {
-                let Some((size, view)) = region
-                    .font_map()
-                    .filter(|_| !reply && domain.is_system_server())
-                else {
+                if !domain.is_system_server() {
+                    return Ok(Err(-EACCES));
+                }
+                let export = if reply {
+                    region
+                        .settings_reader()
+                        .map(|(name, view)| (SharedRegion::Settings(name), view))
+                } else {
+                    region
+                        .font_map()
+                        .map(|(size, view)| (SharedRegion::Fonts(size), view))
+                };
+                let Some((kind, view)) = export else {
                     return Ok(Err(-EACCES));
                 };
-                parcel.font_size = Some(size);
+                parcel.region = Some(kind);
                 parcel.file = Some(view);
             } else {
                 parcel.file = files.binder_file(fd);
@@ -776,9 +785,16 @@ fn receive_parcel(
                         .ok_or(Pending("descritor Binder fora do parcel"))?;
                     let native = std::sync::Arc::try_unwrap(file)
                         .map_err(|_| Pending("descritor Binder sem posse exclusiva"))?;
-                    let fd = if let Some(size) = parcel.parcel.font_size {
-                        let region = super::ashmem::Region::received_fonts(size, native)
-                            .ok_or(Pending("invalid Binder font region"))?;
+                    let fd = if let Some(kind) = parcel.parcel.region {
+                        let region = match kind {
+                            SharedRegion::Fonts(size) => {
+                                super::ashmem::Region::received_fonts(size, native)
+                            }
+                            SharedRegion::Settings(name) => {
+                                super::ashmem::Region::received_settings(name, native)
+                            }
+                        }
+                        .ok_or(Pending("invalid read-only Binder region"))?;
                         FILES
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())

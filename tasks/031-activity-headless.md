@@ -113,3 +113,5 @@ O [cliente shell](../tests/fixtures/framework-probe/InstallActivityProbe.java) c
 ### Processo da plataforma antes do desbloqueio
 
 O PID 64881 da sessão 7b39ad75 recebeu a chamada unidirecional de bindApplication. O processo era android:ui, UID 1000, e falhou ao reconstruir SharedMemory. O UID 10009 pertence à instalação persistida da Activity Probe e não participou desse attach. O [relato por sessão](../docs/engineering/primeira-activity.md) mantém separados o processo da plataforma e o aplicativo.
+
+Em 20afdba0 a HOME da plataforma entrou em onCreate e falhou dentro de setContentView. O processo do sistema (PID 23018, UID 1000) é distinto do processo exigido aqui. A prova continua aberta para o UID 10009. O [relatório](../docs/engineering/primeira-activity.md) distingue os dois.

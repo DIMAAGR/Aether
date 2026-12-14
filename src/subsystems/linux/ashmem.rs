@@ -65,6 +65,21 @@ fn pages(size: u64) -> u64 {
     size.checked_next_multiple_of(PAGE_SIZE as u64).unwrap_or(0)
 }
 
+// GenerationRegistry uses the maximum MemoryIntArray (1024 atomic ints)
+// and Android names each array with a random UUID. Shape only identifies
+// a candidate. Binder independently authorizes the provider reply.
+const SETTINGS_BYTES: u64 = 1024 * 4;
+fn settings_array(name: &[u8], size: u64) -> bool {
+    size == SETTINGS_BYTES
+        && name.len() == 36
+        && name[14] == b'4'
+        && matches!(name[19], b'8' | b'9' | b'a' | b'b')
+        && name.iter().enumerate().all(|(i, &b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+        })
+}
+
 pub(super) struct Region(Mutex<State>);
 
 struct State {
@@ -114,9 +129,11 @@ impl Region {
                 if state.size > MAX_SIZE {
                     return Err(-ENOMEM);
                 }
-                let (memory, reader) =
-                    file::shared_memory(pages(state.size), state.name == b"fontMap")
-                        .map_err(|_| -ENOMEM)?;
+                let (memory, reader) = file::shared_memory(
+                    pages(state.size),
+                    state.name == b"fontMap" || settings_array(&state.name, state.size),
+                )
+                .map_err(|_| -ENOMEM)?;
                 state.reader = reader.map(Arc::new);
                 let memory = Arc::new(memory);
                 state.memory = Some(Arc::clone(&memory));
@@ -131,6 +148,24 @@ impl Region {
         })
     }
 
+    pub(super) fn settings_reader(&self) -> Option<([u8; 36], Arc<File>)> {
+        let state = self.state();
+        if state.allowed != 1 || !settings_array(&state.name, state.size) {
+            return None;
+        }
+        Some((
+            state.name.as_slice().try_into().ok()?,
+            state.reader.clone()?,
+        ))
+    }
+
+    pub(super) fn received_settings(name: [u8; 36], memory: File) -> Option<Self> {
+        if !settings_array(&name, SETTINGS_BYTES) {
+            return None;
+        }
+        Self::received(name.to_vec(), SETTINGS_BYTES, memory)
+    }
+
     pub(super) fn font_map(&self) -> Option<(u64, Arc<File>)> {
         let state = self.state();
         if state.allowed != 1 || state.name != b"fontMap" {
@@ -140,11 +175,15 @@ impl Region {
     }
 
     pub(super) fn received_fonts(size: u64, memory: File) -> Option<Self> {
+        Self::received(b"fontMap".to_vec(), size, memory)
+    }
+
+    fn received(name: Vec<u8>, size: u64, memory: File) -> Option<Self> {
         if size == 0 || size > MAX_SIZE || !file::readonly_shm(&memory, pages(size)).ok()? {
             return None;
         }
         Some(Self(Mutex::new(State {
-            name: b"fontMap".to_vec(),
+            name,
             size,
             allowed: 1,
             memory: Some(Arc::new(memory)),
@@ -287,6 +326,57 @@ mod tests {
         assert_eq!(region.set_name(b"test"), 0);
         assert_eq!(region.set_size(size), 0);
         region
+    }
+
+    #[test]
+    fn generation_view_is_live_read_only_and_not_reexportable() {
+        use crate::platforms::memory::{Protection, anonymous};
+        use std::os::fd::AsFd;
+        let name = *b"2aca1958-57e1-42d9-bd70-e6b1c0fe4492";
+        let source = region(SETTINGS_BYTES);
+        assert_eq!(source.set_name(&name), 0);
+        let writer = source.view(PAGE, 3).unwrap();
+        assert!(source.settings_reader().is_none());
+        assert_eq!(source.set_allowed(1), 0);
+        let (label, reader) = source.settings_reader().unwrap();
+        assert_eq!(label, name);
+        assert!(source.font_map().is_none());
+        assert!(Region::received_settings(label, writer.memory.try_clone().unwrap()).is_none());
+        let peer = Region::received_settings(label, reader.try_clone().unwrap()).unwrap();
+        assert!(peer.settings_reader().is_none());
+        assert_eq!(peer.view(PAGE, 3).err(), Some(-EPERM));
+        assert_eq!(peer.set_allowed(3), -EINVAL);
+        let read = peer.view(PAGE, 1).unwrap();
+        // SAFETY: fresh page-aligned mappings, same backing, single thread.
+        // Access only the first aligned word while both mappings are live.
+        unsafe {
+            let w = file::map(
+                writer.memory.as_fd(),
+                None,
+                PAGE_SIZE,
+                0,
+                true,
+                Protection::ReadWrite,
+            )
+            .unwrap();
+            let r = file::map(
+                read.memory.as_fd(),
+                None,
+                PAGE_SIZE,
+                0,
+                true,
+                Protection::Read,
+            )
+            .unwrap();
+            for generation in [1, 2, 42] {
+                (w as *mut i32).write_volatile(generation);
+                assert_eq!((r as *const i32).read_volatile(), generation);
+            }
+            anonymous::unmap(r, PAGE_SIZE).unwrap();
+            anonymous::unmap(w, PAGE_SIZE).unwrap();
+        }
+        assert!(!settings_array(&name, SETTINGS_BYTES + 4));
+        assert!(!settings_array(b"fontMap", SETTINGS_BYTES));
     }
 
     #[test]

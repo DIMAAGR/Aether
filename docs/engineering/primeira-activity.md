@@ -6,11 +6,13 @@ O M05 termina quando o mesmo APK Activity Probe da referência Android executar 
 
 ## Estado atual
 
-**O Android confirmou a instalação no Mac. Ainda falta executar a Activity.** Na sessão `c661f4b3`, o instalador recebeu o callback de sucesso do PackageInstaller para `dev.aether.activityprobe`. O cliente de teste não terminou no prazo de 60 segundos, por isso a sessão como um todo reprovou. Na reabertura `6aaa9855`, o PackageManager manteve o UID 10009 e reconheceu o certificado. O installd confirmou os diretórios de armazenamento CE e DE do pacote.
+**O Mac entrou em onCreate da HOME do Android. Ainda falta executar a Activity Probe.** A HOME roda com UID 1000 e registrou a entrada no método antes de tentar carregar o layout. O lançamento expirou. O APK de teste instalado tem UID 10009 e precisa de outro processo.
+
+Na sessão `c661f4b3`, o instalador recebeu o callback de sucesso do PackageInstaller para `dev.aether.activityprobe`. O cliente de teste não terminou no prazo de 60 segundos, por isso a sessão como um todo reprovou. Na reabertura `6aaa9855`, o PackageManager manteve o UID 10009 e reconheceu o certificado. O installd confirmou os diretórios de armazenamento CE e DE do pacote.
 
 | Prova | O que já foi observado | O que ainda falta no Mac |
 | --- | --- | --- |
-| AET-030 · Sessão | O SystemServer terminou StartServices. O pacote persistiu e o processo da HOME recebeu bindApplication. | Verificar confiança, escopo e recursos do display padrão. Exercitar autorização e recusa pelo PackageManagerInternal. Provar limpeza da sessão final em saída normal, falha parcial e timeout. |
+| AET-030 · Sessão | O SystemServer terminou StartServices. O pacote persistiu e a HOME entrou em onCreate. | Verificar confiança, escopo e recursos do display padrão. Exercitar autorização e recusa pelo PackageManagerInternal. Provar limpeza da sessão final em saída normal, falha parcial e timeout. |
 | AET-031 · Activity | O APK assinado completou os sete eventos no Android de referência. | Desbloquear o usuário 0 pelo caminho do framework e lançar o pacote com a própria identidade. Conferir recurso, Intent e callbacks até a destruição. |
 | M06 · Interface gráfica | O compositor mantém camadas lógicas do sistema. | Apresentar a imagem do aplicativo, verificar interação e demonstrar isolamento e encerramento independente. |
 
@@ -56,7 +58,13 @@ A HOME pertence ao pacote persistente do sistema. O [perfil headless](../decisio
 
 Ao obter as configurações, o Android verificou se o processo do SettingsProvider continuava vivo. Ele consulta o estado e a identidade do provedor pelo PID. Em `3a8aaf27`, a leitura do estado funcionou e o SystemServer chegou à consulta do UID. Faltava registrar o método nativo readProcLines, já exportado pelo runtime original.
 
-O registro original de readProcLines permitiu avançar até Activity.attach. Em `03d683a2` houve ANR no início do processo. Em `a151a28e` o construtor de PhoneWindow consultou render_shadows_in_compositor no SettingsProvider. O servidor recebeu EACCES ao responder pelo Binder. A HOME ainda não confirmou onCreate. Na referência, a repetição com horário e PID separados confirmou as duas sequências completas do APK, inclusive o lançamento via Binder.
+O registro original de readProcLines permitiu avançar até Activity.attach. Em `03d683a2` houve ANR no início do processo. Em `a151a28e` o construtor de PhoneWindow consultou render_shadows_in_compositor no SettingsProvider. O servidor recebeu EACCES ao responder pelo Binder. Essa sessão terminou antes de onCreate. Na referência, a repetição com horário e PID separados confirmou as duas sequências completas do APK, inclusive o lançamento via Binder.
+
+### Entrada em onCreate da HOME
+
+Em `9f71419c` a resposta recusada continha 4.096 bytes de memória compartilhada, mapeada e restrita a leitura para novos consumidores. O [ADR 049](../decisions/decisoes.md#adr-049--leitura-da-geração-de-configurações-pela-home) explica como a HOME acompanha as mudanças sem copiar os dados nem ganhar permissão de escrita.
+
+Na sessão `20afdba0`, o PID 23018 registrou `SystemUserHome: onCreate` às 06h03min51s. O [código original](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/core/java/com/android/internal/app/SystemUserHomeActivity.java) imprime essa mensagem depois de chamar super.onCreate e antes de carregar o layout. O ProgressBar da linha 36 pediu uma referência forte para o desenho vetorial. Faltou o registro JNI de VirtualRefBasePtr. O ActivityManager registrou ANR e devolveu timeout=true e totalTime=-1. A sessão reprovou.
 
 Para chegar a esse ponto, o Aether passou a reconhecer a abertura somente para leitura da visão de estatísticas por UID. O JNI original exige essa abertura e lê 24 bytes de metadados. A ausência de medição continua visível como indisponibilidade. A troca de mapas de estatísticas continua pendente e o perfil não concede rede IP.
 

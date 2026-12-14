@@ -4,7 +4,7 @@ import argparse
 import errno
 import fcntl
 from array import array
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import os
 import hashlib
@@ -161,7 +161,7 @@ def project_ui_config(session, snapshot):
 
 
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
-                 session, role_env):
+                 session, role_env, launched):
     # A single process grant. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
@@ -207,6 +207,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                        "framework", str(framework), "activity-thread"]
             child = running.enter_context(process(command, [fd], logs, "android-ui", env))
             peer.close()
+            launched.set_result(child)
             print(f"android:ui seq={seq} pid={child.pid}", flush=True)
             control.sendall(struct.pack("<i", child.pid))
 
@@ -2216,11 +2217,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 ui_control.close()
                 ui_peer = managed_peers.pop()
                 ui_pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+                launched = Future()
                 ui_task = ui_pool.submit(supervise_ui, ui_requests, driver, framework.resolve(), logs,
                                          ui_peer, user_store.resolve(), ready_area, serial_area, artifacts,
                                          window_manager_profile, snapshot,
                                          {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
-                                                              "AETHER_TEST_TETHERING_APEX") if k in env})
+                                                              "AETHER_TEST_TETHERING_APEX") if k in env}, launched)
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)
@@ -2418,6 +2420,18 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if probe.poll() is not None or 'Exception in thread "main"' in (logs / "managed.stderr").read_text():
                             raise RuntimeError("SystemServer did not survive installation")
                 except (RuntimeError, subprocess.TimeoutExpired):
+                    # Preserve the failed WaitResult and the original deadline.
+                    # A diagnostic run can observe the already launched child
+                    # after rejection to distinguish a late crash from teardown.
+                    if (install_activity and ui_control is not None and launched.done()
+                            and os.environ.get("AETHER_TEST_OBSERVE_LATE_HOME") == "1"
+                            and (logs / "installer.stdout").is_file()
+                            and "HOME WaitResult result=0 timeout=true " in (logs / "installer.stdout").read_text()):
+                        try:
+                            status = launched.result().wait(timeout=12)
+                            print(f"HOME after failed WaitResult: exit={status}", flush=True)
+                        except subprocess.TimeoutExpired:
+                            print("HOME still active 12s after failed WaitResult", flush=True)
                     if install_activity and reopen_users and secure.is_file():
                         current = secure.read_bytes()
                         if current != previous:

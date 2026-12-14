@@ -668,7 +668,7 @@ impl Authority {
 
     pub(super) fn send_call(
         &self,
-        source: Caller,
+        mut source: Caller,
         handle: u32,
         code: u32,
         flags: u32,
@@ -696,7 +696,15 @@ impl Authority {
         if parcel.tube.is_some() {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        if parcel.font_size.is_some() {
+        source.settings_read = matches!(endpoint.principal, FixturePrincipal::SystemUi)
+            && matches!(target.principal, FixturePrincipal::SystemServer)
+            && flags & super::parcel::ONE_WAY == 0
+            && code == 21
+            && settings_read(&parcel.bytes).unwrap_or(false);
+        if matches!(parcel.region, Some(super::SharedRegion::Settings(_))) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        if parcel.region.is_some() {
             let mut input = super::wire::Reader::new(&parcel.bytes);
             if !matches!(endpoint.principal, FixturePrincipal::SystemServer)
                 || !matches!(target.principal, FixturePrincipal::SystemUi)
@@ -788,7 +796,13 @@ impl Authority {
         mut parcel: Parcel,
         allows_files: bool,
     ) -> std::io::Result<()> {
-        if parcel.font_size.is_some()
+        if matches!(parcel.region, Some(super::SharedRegion::Fonts(_)))
+            || (parcel.region.is_some()
+                && (status_reply
+                    || !allows_files
+                    || !caller.settings_read
+                    || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
+                    || !matches!(caller.endpoint.principal, FixturePrincipal::SystemUi)))
             || (parcel.tube.is_some()
                 && (status_reply
                     || !allows_files
@@ -827,5 +841,50 @@ impl Authority {
             },
             parcel,
         })
+    }
+}
+
+// IContentProvider.call writes AttributionSourceState as a sized Parcelable
+// before the authority and method. Android still validates the attribution
+// and enforces access to the requested setting inside the original provider.
+fn settings_read(bytes: &[u8]) -> std::io::Result<bool> {
+    let mut input = super::wire::Reader::new(bytes);
+    input.interface("android.content.IContentProvider")?;
+    let size = input.i32()?;
+    if size < 8 || size % 4 != 0 {
+        return Ok(false);
+    }
+    input.take((size - 4) as usize)?;
+    Ok(input.string()? == "settings"
+        && matches!(
+            input.string()?.as_str(),
+            "GET_global" | "GET_secure" | "GET_system"
+        ))
+}
+
+#[test]
+fn generation_access_requires_the_provider_read_contract() {
+    use super::wire::Writer;
+    let request = |authority: &str, method: &str, size| {
+        let mut w = Writer::default();
+        w.interface("android.content.IContentProvider")
+            .i32(size)
+            .i32(1000)
+            .string(authority)
+            .string(method);
+        w.bytes
+    };
+    let valid = request("settings", "GET_global", 8);
+    assert!(settings_read(&valid).unwrap());
+    for n in 0..valid.len() {
+        assert!(!settings_read(&valid[..n]).unwrap_or(false));
+    }
+    for bad in [
+        request("other", "GET_global", 8),
+        request("settings", "PUT_global", 8),
+        request("settings", "GET_global", i32::MAX),
+        request("settings", "GET_global", -4),
+    ] {
+        assert!(!settings_read(&bad).unwrap_or(false));
     }
 }

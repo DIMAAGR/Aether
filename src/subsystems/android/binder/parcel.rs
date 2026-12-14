@@ -49,13 +49,19 @@ impl Drop for Parcel {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum SharedRegion {
+    Fonts(u64),
+    Settings([u8; 36]),
+}
+
 pub(crate) struct Parcel {
     pub(crate) clear: bool,
     pub bytes: Vec<u8>,
     pub offsets: Vec<u64>,
     pub(super) references: Vec<BufferReference>,
     pub file: Option<Arc<File>>,
-    pub(crate) font_size: Option<u64>,
+    pub(crate) region: Option<SharedRegion>,
     // Only the typed SurfaceFlinger stealReceiveChannel reply may hold a BitTube.
     pub(crate) tube: Option<[File; 2]>,
 }
@@ -176,7 +182,7 @@ impl Parcel {
             offsets,
             references: Vec::new(),
             file: None,
-            font_size: None,
+            region: None,
             tube: None,
         }
     }
@@ -201,7 +207,7 @@ impl Parcel {
                 .chunks_exact(OBJECT_SIZE)
                 .any(|o| o[..4] != TYPE_FD.to_le_bytes() || o[4..].iter().any(|&v| v != 0))
             || self.file.is_some()
-            || self.font_size.is_some()
+            || self.region.is_some()
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -337,6 +343,7 @@ pub(super) struct Caller {
     pub endpoint: Arc<Endpoint>,
     pub tid: i64,
     pub transaction: Weak<()>,
+    pub settings_read: bool,
 }
 
 pub(super) struct Incoming {
@@ -858,6 +865,16 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             None
         }
         0 => None,
+        4 => {
+            let mut name = [0; 36];
+            stream.read_exact(&mut name)?;
+            let memory = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+            if !crate::platforms::memory::file::readonly_shm(&memory, 16384)? {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            parcel.region = Some(SharedRegion::Settings(name));
+            Some(Arc::new(memory))
+        }
         2 => {
             let mut length = [0; 8];
             stream.read_exact(&mut length)?;
@@ -871,7 +888,7 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            parcel.font_size = Some(length);
+            parcel.region = Some(SharedRegion::Fonts(length));
             Some(Arc::new(memory))
         }
         1 => Some(Arc::new(
@@ -891,10 +908,11 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
         parcel.check_tube()?;
         3
     } else {
-        match (parcel.file.is_some(), parcel.font_size) {
+        match (parcel.file.is_some(), parcel.region) {
             (false, None) => 0,
             (true, None) => 1,
-            (true, Some(_)) => 2,
+            (true, Some(SharedRegion::Fonts(_))) => 2,
+            (true, Some(SharedRegion::Settings(_))) => 4,
             (false, Some(_)) => return Err(io::ErrorKind::InvalidInput.into()),
         }
     };
@@ -903,8 +921,10 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
         stream.write_all(&offset.to_le_bytes())?;
     }
     write_payload(&mut stream, &parcel.bytes)?;
-    if let Some(size) = parcel.font_size {
-        stream.write_all(&size.to_le_bytes())?;
+    match parcel.region {
+        Some(SharedRegion::Fonts(size)) => stream.write_all(&size.to_le_bytes())?,
+        Some(SharedRegion::Settings(name)) => stream.write_all(&name)?,
+        None => {}
     }
     Ok(())
 }

@@ -1078,6 +1078,7 @@ fn serve_endpoint(
                                         endpoint: endpoint.clone(),
                                         tid,
                                         transaction: Arc::downgrade(&transaction),
+                                        settings_read: false,
                                     },
                                     handle,
                                     code,

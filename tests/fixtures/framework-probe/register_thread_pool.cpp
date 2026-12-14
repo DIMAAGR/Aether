@@ -27,6 +27,8 @@ extern JNIEnv* runtimeEnv() asm("_ZN7android14AndroidRuntime9getJNIEnvEv");
 extern "C" int register_android_graphics_classes(JNIEnv*);
 extern int register_android_hardware_OverlayProperties(JNIEnv*);
 namespace android {
+int register_android_util_MemoryIntArray(JNIEnv*);
+int register_com_android_internal_util_VirtualRefBasePtr(JNIEnv*);
 int register_android_os_SharedMemory(JNIEnv*);
 int register_android_app_ActivityThread(JNIEnv*);
 int register_android_os_GraphicsEnvironment(JNIEnv*);
@@ -46,6 +48,8 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     // Original bindings used by ActivityThread.handleBindApplication.
     int (*const methods[])(JNIEnv*) = {
         android::register_android_os_SharedMemory,
+        android::register_com_android_internal_util_VirtualRefBasePtr,
+        android::register_android_util_MemoryIntArray,
         register_android_graphics_classes,
         android::register_android_os_GraphicsEnvironment,
         register_android_hardware_OverlayProperties,

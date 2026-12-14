@@ -198,3 +198,7 @@ O Choreographer nativo da HOME recebeu os dois descritores da BitTube e ultrapas
 ### AET-030 · Consulta de identidade do provedor
 
 O próprio PID numérico usa stat e status do procfs privado. A linha Uid acompanha a identidade Binder ou a identidade padrão da sonda, como getuid. O perfil JNI expressa a consulta original por readProcFile e readProcLines de libandroid_runtime. A sonda de memória detectou a interceptação indevida de smaps_rollup na primeira versão. [Registro das execuções](../../tasks/evidencias/030-binder-system-server.tsv)
+
+### AET-030 · Entrada em onCreate da HOME
+
+O PID 23018 passou pela leitura do SettingsProvider em 20afdba0. A HOME original entrou em onCreate e falhou ao carregar um desenho vetorial no layout. A Activity Probe continua sem prova de execução no Mac. [Relatório](../engineering/primeira-activity.md)
