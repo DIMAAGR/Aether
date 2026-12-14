@@ -21,6 +21,7 @@ pub enum FixturePrincipal {
     Vold,
     Netd,
     AudioServer,
+    Gatekeeper,
     SurfaceFlinger,
 }
 
@@ -35,6 +36,7 @@ impl FixturePrincipal {
             Self::Installd => "u:r:installd:s0",
             Self::Lmkd => "u:r:lmkd:s0",
             Self::Netd => "u:r:netd:s0",
+            Self::Gatekeeper => "u:r:gatekeeperd:s0",
             Self::AudioServer => "u:r:audioserver:s0",
             Self::Vold => "u:r:vold:s0",
             Self::Health => "u:r:hal_health_default:s0",
@@ -50,7 +52,7 @@ impl FixturePrincipal {
             Self::Artd => 1082,
             Self::Lmkd => 1069,
             Self::AudioServer => 1041,
-            Self::SurfaceFlinger => 1000,
+            Self::SurfaceFlinger | Self::Gatekeeper => 1000,
         }
     }
 
@@ -65,6 +67,7 @@ impl FixturePrincipal {
             Self::Installd => "installd",
             Self::Lmkd => "lmkd",
             Self::Netd => "netd",
+            Self::Gatekeeper => "gatekeeperd",
             Self::AudioServer => "audioserver",
             Self::Vold => "vold",
             Self::Health => "hal_health_default",
@@ -77,6 +80,7 @@ impl FixturePrincipal {
         matches!(
             self,
             Self::Netd
+                | Self::Gatekeeper
                 | Self::AudioServer
                 | Self::Vold
                 | Self::Installd

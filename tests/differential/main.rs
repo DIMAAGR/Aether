@@ -1020,6 +1020,9 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("binder-domain") {
         return m03::broker(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref() == Some("gatekeeperd") {
+        return m03::gatekeeper(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     if std::env::args().nth(1).as_deref() == Some("audioserver") {
         return m03::audioserver(&std::env::args().skip(2).collect::<Vec<_>>());
     }

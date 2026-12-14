@@ -60,6 +60,45 @@ const SERVER_DEVICE_CONFIG_JAR: &str =
     "/apex/com.android.configinfrastructure/javalib/service-configinfrastructure.jar";
 const SERVER_DEVICE_CONFIG_SHA256: &str =
     "00c4f39b753c60b2b1ed7804cb4cc9461742d3e03962deb693df567235060cfd";
+const SHARED_SERVICES: &[(&str, &str, u64)] = &[
+    (
+        "/apex/com.android.appsearch/javalib/service-appsearch.jar",
+        "f2512f6a0ddcb804fee1879e4547b9b89e843dbd1d42b5b12a393af15477d4f2",
+        847991,
+    ),
+    (
+        "/apex/com.android.healthfitness/javalib/service-healthfitness.jar",
+        "87b5e4c4410fce264801d631b4558f233549b3925abafc779d6b2f8e0c6ffc8e",
+        427050,
+    ),
+    (
+        "/apex/com.android.media/javalib/service-media-s.jar",
+        "de29d58225d63fd685b7d63e52244b5bde9fc2a89ed664e2f37ec39fd6984742",
+        21202,
+    ),
+    (
+        "/apex/com.android.ondevicepersonalization/javalib/service-ondevicepersonalization.jar",
+        "171d46a77ec22cd6306c8ba683054c1d854df8e133e542a49eb09d9660ab15d8",
+        10474,
+    ),
+];
+const COMPANIONS: &[(&str, &str, u64)] = &[
+    (
+        "/apex/com.android.os.statsd/javalib/service-statsd.jar",
+        "0e52ebf4eead53242813adb94bb80c462b719f3c83fb8d38a50d7156e3856b6f",
+        40374,
+    ),
+    (
+        "/apex/com.android.profiling/javalib/service-profiling.jar",
+        "ecb7fa2ca1937af21439bc67c03a04b0a850d0d114380355a3db0691279363ce",
+        486766,
+    ),
+    (
+        "/apex/com.android.scheduling/javalib/service-scheduling.jar",
+        "47dc586e72732a89ffe178ae392b2349c63b2ffd2231468ee77dbfdd7078fdf7",
+        40017,
+    ),
+];
 const SERVER_CONNECTIVITY_JAR: &str =
     "/apex/com.android.tethering/javalib/service-connectivity.jar";
 const SERVER_CONNECTIVITY_SHA256: &str =
@@ -151,6 +190,7 @@ fn binder_fixture_principal(
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         "artd" => Ok(aether::linux::BinderFixturePrincipal::Artd),
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
+        "gatekeeperd" => Ok(aether::linux::BinderFixturePrincipal::Gatekeeper),
         "audioserver" => Ok(aether::linux::BinderFixturePrincipal::AudioServer),
         "netd" => Ok(aether::linux::BinderFixturePrincipal::Netd),
         "vold" => Ok(aether::linux::BinderFixturePrincipal::Vold),
@@ -158,6 +198,39 @@ fn binder_fixture_principal(
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
         "hal_health_default" => Ok(aether::linux::BinderFixturePrincipal::Health),
         _ => Err("identidade Binder não admitida".into()),
+    }
+}
+
+pub(super) fn gatekeeper(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        if let [fd, role, mode] = args
+            && mode == "observe"
+        {
+            let visible = aether::android::gatekeeper::visible(
+                inherited_policy_stream(fd)?,
+                binder_fixture_principal(role)?,
+            )?;
+            println!("{}", if visible { "found" } else { "not found" });
+            return Ok(());
+        }
+        let [fd, dir] = args else {
+            return Err("invalid gatekeeper arguments".into());
+        };
+        if fd.parse::<i32>()? == dir.parse::<i32>()? {
+            return Err("duplicate descriptor".into());
+        }
+        aether::android::gatekeeper::serve(
+            inherited_policy_stream(fd)?,
+            fs::File::from(inherited_binder_fd(dir)?),
+        )?;
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("gatekeeper: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -709,13 +782,55 @@ fn publish_framework_dex(
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
     let probe = artifacts.join("framework-probe/classes.dex");
     if sha256(&fs::read(&probe)?)
-        != "4d0c08ac2fc7fca2ecb103832ef13f38b4322831da603c0f401a469483a2f299"
+        != "7cd17eaa64a1ecf53f474aaa3d41a7499dd875bad8a6f250a532d97055a2cc7e"
     {
         return Err("Framework Probe fora da prova fixada".into());
     }
     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), fs::File::open(probe)?)?;
     Ok(())
 }
+fn publish_system_fonts() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Seek};
+    let mut bytes = Vec::new();
+    use std::os::unix::fs::OpenOptionsExt;
+    for row in include_str!("font-assets.lock").lines() {
+        let mut fields = row.split_whitespace();
+        let (Some(digest), Some(size), Some(guest), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err("invalid font manifest".into());
+        };
+        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("invalid font digest".into());
+        }
+        let path = root()
+            .join("target/store/sha256")
+            .join(&digest[..2])
+            .join(digest);
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)?;
+        let metadata = file.metadata()?;
+        bytes.clear();
+        if !metadata.is_file()
+            || !metadata.permissions().readonly()
+            || metadata.len() != size.parse::<u64>()?
+            || file
+                .by_ref()
+                .take(metadata.len() + 1)
+                .read_to_end(&mut bytes)? as u64
+                != metadata.len()
+            || sha256(&bytes) != digest
+        {
+            return Err(format!("invalid system font input {guest}").into());
+        }
+        file.rewind()?;
+        aether::linux::publish_system_image_node(guest.as_bytes(), file, 0, 0, 0o644)?;
+    }
+    Ok(())
+}
+
 fn publish_connectivity_native(
     artifacts: &std::path::Path,
     staged: &std::path::Path,
@@ -1051,7 +1166,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "b6435960462a97a1e7dfcb1f3a80a0287091bdec584e2e46ffa3ce7221e2b4a9",
+                "2a651da0c3eebd622e0ade14859bd74ae7a8ddee8cac72e2f19a75632473cb4a",
                 0xe4000..0xf4000,
             )),
             Ok("audio-client") => Some((
@@ -1304,17 +1419,43 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         server_permission && std::env::var_os("AETHER_TEST_DEVICE_CONFIG_SERVICE").is_some();
     let standalone =
         server_bootstrap_probe && std::env::var_os("AETHER_TEST_CONNECTIVITY_SERVICE").is_some();
-    let mut server_classpath = if server_art_service {
+    let companions = standalone && std::env::var_os("AETHER_TEST_COMPANIONS").is_some();
+    let mut standalone_jars = Vec::new();
+    if companions {
+        standalone_jars.extend(COMPANIONS.iter().map(|row| row.0));
+    }
+    standalone_jars.push(SERVER_CONNECTIVITY_JAR);
+    let standalone_jars = standalone_jars.join(":");
+    let mut server_classpath = if companions {
+        if !projected_role_path("/apex/com.android.adservices/javalib/service-sdksandbox.jar") {
+            return Err("companions require the verified AdServices projection".into());
+        }
+        // Relative order from the API 35 SYSTEMSERVERCLASSPATH. AdServices
+        // comes from the signed role projection, not from the loose JARs.
+        [
+            SERVER_JAR,
+            "/apex/com.android.adservices/javalib/service-adservices.jar",
+            "/apex/com.android.adservices/javalib/service-sdksandbox.jar",
+            SHARED_SERVICES[0].0,
+            SERVER_ART_JAR,
+            SERVER_DEVICE_CONFIG_JAR,
+            SHARED_SERVICES[1].0,
+            SHARED_SERVICES[2].0,
+            SHARED_SERVICES[3].0,
+            SERVER_PERMISSION_JAR,
+        ]
+        .join(":")
+    } else if server_art_service {
         SERVER_SERVICE_CLASSPATH.to_owned()
     } else {
         SERVER_JAR.to_owned()
     };
     // Keep the relative order of the included jars in SYSTEMSERVERCLASSPATH.
-    if server_device_config {
+    if server_device_config && !companions {
         server_classpath.push(':');
         server_classpath.push_str(SERVER_DEVICE_CONFIG_JAR);
     }
-    if server_permission {
+    if server_permission && !companions {
         server_classpath.push(':');
         server_classpath.push_str(SERVER_PERMISSION_JAR);
     }
@@ -1398,7 +1539,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     server_classpath.as_str(),
                 ]);
                 if standalone {
-                    art_argv.push(SERVER_CONNECTIVITY_JAR);
+                    art_argv.push(&standalone_jars);
                 }
             }
             [_, _, _] if activity_thread_probe => art_argv.extend([
@@ -1497,7 +1638,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             .collect::<Vec<_>>();
         if standalone {
             system_path = format!("SYSTEMSERVERCLASSPATH={server_classpath}");
-            standalone_path = format!("STANDALONE_SYSTEMSERVER_JARS={SERVER_CONNECTIVITY_JAR}");
+            standalone_path = format!("STANDALONE_SYSTEMSERVER_JARS={standalone_jars}");
             binder_env.extend([system_path.as_str(), standalone_path.as_str()]);
         }
         binder_env.as_slice()
@@ -1873,6 +2014,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_readonly_file(guest, fs::File::open(library)?)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, 0x8000..0xc000)?;
+                    }
+                    if companions {
+                        publish_system_fonts()?;
+                        use std::io::{Read, Seek};
+                        for &(guest, digest, size) in COMPANIONS.iter().chain(SHARED_SERVICES) {
+                            let name = guest.rsplit('/').next().unwrap();
+                            let mut file = fs::File::open(staged.join(name))?;
+                            let mut bytes = Vec::new();
+                            file.by_ref().take(size + 1).read_to_end(&mut bytes)?;
+                            if bytes.len() as u64 != size || sha256(&bytes) != digest {
+                                return Err(format!("unverified system server jar: {guest}").into());
+                            }
+                            file.rewind()?;
+                            aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
+                        }
                     }
                     if standalone && !projected_role_path(SERVER_CONNECTIVITY_JAR) {
                         let mut jar = fs::File::open(staged.join("service-connectivity.jar"))?;

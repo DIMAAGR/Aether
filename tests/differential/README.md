@@ -830,3 +830,20 @@ for code in 23 24 26; do
     "$adb" -s "$serial" shell service call media.audio_policy "$code" "$@"
 done
 ```
+
+### Serviços após a política de áudio
+
+A receita [session-companions.sh](session-companions.sh) consolida os argumentos, os digests das projeções e os caminhos do perfil local. Requer o ambiente de testes persistente já provisionado por binder-domain.py, as áreas de propriedades da AET-030, o perfil de WindowManager, os ativos de activity-runtime-assets.sh e o DEX de tests/fixtures/framework-probe/build.sh. Reabrir apenas a fixture de teste, que pode receber escritas do framework.
+
+```sh
+sh tests/differential/session-companions.sh "$user_store" 'D SystemServerTiming: StartBootPhaseSystemServicesReady'
+```
+
+O segundo argumento é uma fronteira de observação. Ao alcançá-la, o supervisor encerra o worker e verifica o ciclo dos serviços. Um marcador isolado não atesta que a fase completou. Os dois hashes impressos de settings_secure.xml delimitam a sessão.
+
+* `--gatekeeper` exige o volume persistente privado. Exige publicação sob gatekeeperd, invisibilidade para shell, descoberta por system_server e retirada após morte. O perfil só admite um diretório de credenciais vazio.
+* `--companions` usa os JARs de AdServices e SDK Sandbox já projetados. Os JARs adicionais do AVD são entradas DEX de diagnóstico com tamanho e SHA-256 verificados. Não são novos APEX instalados. Os papéis e a ordem respeitam o subconjunto do classpath do AVD. O teste exige um filho distinto do carregador de serviços para cada JAR standalone e a classe original no filho correto. O ZygoteInit original faz o prefetch. Não há fork ou Zygote persistente.
+
+Antes de usar `--companions`, executar `python3 -I tests/differential/font-assets.py`. O coletor exige a system.img de reference.lock e debugfs de e2fsprogs. Ele lê apenas as entradas regulares do diretório de fontes do sistema e os dois XML da imagem fixada, sem montar o volume. Os arquivos ficam no CAS local. O worker confere o manifesto compilado e reutiliza o mesmo descritor somente leitura. O perfil não inclui personalizações de produto nem os links legados DroidSans. A distribuição dessas fontes não faz parte da prova.
+
+Com logcat de boot ainda disponível no AVD, `python3 -I tests/differential/companions-order.py "$logs"` compara 17 eventos da thread principal e exige que a tarefa assíncrona de fontes termine antes da entrada na fase 500. Para repetir sobre evidência preservada, usar `--recording` com logcat em formato threadtime dos canais system e main, tags SystemServerTiming e SystemServerInitThreadPool. A ordem das etapas é obrigatória. As durações não são comparadas. O teste não afirma conclusão da fase 500.

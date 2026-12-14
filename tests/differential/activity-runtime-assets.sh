@@ -79,6 +79,13 @@ while read -r digest path; do
         *) [ "$("$adb" -s "$serial" shell sha256sum "$path" </dev/null | cut -d" " -f1)" = "$digest" ] || exit 1 ;;
     esac
 done < tests/differential/activity-connectivity-native.lock
+fetch /apex/com.android.appsearch/javalib/service-appsearch.jar f2512f6a0ddcb804fee1879e4547b9b89e843dbd1d42b5b12a393af15477d4f2
+fetch /apex/com.android.healthfitness/javalib/service-healthfitness.jar 87b5e4c4410fce264801d631b4558f233549b3925abafc779d6b2f8e0c6ffc8e
+fetch /apex/com.android.media/javalib/service-media-s.jar de29d58225d63fd685b7d63e52244b5bde9fc2a89ed664e2f37ec39fd6984742
+fetch /apex/com.android.ondevicepersonalization/javalib/service-ondevicepersonalization.jar 171d46a77ec22cd6306c8ba683054c1d854df8e133e542a49eb09d9660ab15d8
+fetch /apex/com.android.os.statsd/javalib/service-statsd.jar 0e52ebf4eead53242813adb94bb80c462b719f3c83fb8d38a50d7156e3856b6f
+fetch /apex/com.android.profiling/javalib/service-profiling.jar ecb7fa2ca1937af21439bc67c03a04b0a850d0d114380355a3db0691279363ce
+fetch /apex/com.android.scheduling/javalib/service-scheduling.jar 47dc586e72732a89ffe178ae392b2349c63b2ffd2231468ee77dbfdd7078fdf7
 fetch /apex/com.android.tethering/javalib/service-connectivity.jar 8b3c8273f3ee72fec006e1a6c1bc84336930a47cc282dd1fe281f98fa535283f
 fetch /apex/com.android.art/javalib/service-art.jar c22380b6666d6b1eaea44ab086b107fb827eaa91f578142221f5c8e607d768be
 while read -r digest path _start _end; do

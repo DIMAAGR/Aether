@@ -707,6 +707,55 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
     return worker
 
 
+GATEKEEPER_ROLES = ("gatekeeperd", "shell", "system_server", "system_server")
+
+
+def start_gatekeeper(driver, logs, stack, peers, volume):
+    peer, shell, system, revoked = peers
+
+    def observe(channel, role, name, expected):
+        fd = channel.fileno()
+        child = stack.enter_context(process([driver, "gatekeeperd", str(fd), role, "observe"],
+                                            [fd], logs, name))
+        channel.close()
+        check_status(child, 0, name)
+        if (logs / (name + ".stdout")).read_text().strip() != expected:
+            raise RuntimeError("unexpected GateKeeper visibility: " + name)
+
+    # Only the dedicated directory crosses the service boundary.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    misc = os.open(volume / "misc", flags)
+    try:
+        try:
+            os.mkdir("gatekeeper", 0o700, dir_fd=misc)
+        except FileExistsError:
+            pass
+        directory = os.open("gatekeeper", flags, dir_fd=misc)
+    finally:
+        os.close(misc)
+    try:
+        info = os.fstat(directory)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise RuntimeError("invalid GateKeeper storage")
+        fd = peer.fileno()
+        service = stack.enter_context(process([driver, "gatekeeperd", str(fd), str(directory)],
+                                              [fd, directory], logs, "gatekeeper"))
+    finally:
+        os.close(directory)
+        peer.close()
+    await_line(service, logs / "gatekeeper.stdout", "gatekeeper: registered")
+    observe(shell, "shell", "gatekeeper-shell", "not found")
+    observe(system, "system_server", "gatekeeper-active", "found")
+
+    def shutdown():
+        service.terminate()
+        check_status(service, -15, "gatekeeper at shutdown")
+        observe(revoked, "system_server", "gatekeeper-revoked", "not found")
+        if "gatekeeper: rejected" in (logs / "gatekeeper.stderr").read_text():
+            raise RuntimeError("incomplete GateKeeper operation")
+    return shutdown
+
+
 AUDIO_ROLES = ("audioserver", "shell", "shell", "system_server")
 
 
@@ -1512,7 +1561,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, companions=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1644,6 +1693,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, *HEALTH_ROLES, "lmkd", "lmkd")
         if audio_policy:
             roles = (*roles, *AUDIO_ROLES)
+        if gatekeeper:
+            roles = (*roles, *GATEKEEPER_ROLES)
         if netd:
             roles = (*roles, *NETD_ROLES)
         if vold:
@@ -1847,6 +1898,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if netd:
             network_service, observe_netd = start_netd(
                 driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
+        if gatekeeper:
+            gatekeeper_peers = [managed_peers.pop() for _ in GATEKEEPER_ROLES][::-1]
         if audio_policy:
             audio_peers = [managed_peers.pop() for _ in AUDIO_ROLES][::-1]
         lmkd = None
@@ -1898,6 +1951,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             env.pop("AETHER_TEST_NETWORK_STATS", None)
             if network_stats:
                 env["AETHER_TEST_NETWORK_STATS"] = "1"
+            env.pop("AETHER_TEST_COMPANIONS", None)
+            if companions:
+                env["AETHER_TEST_COMPANIONS"] = "1"
             if connectivity_service:
                 env["AETHER_TEST_CONNECTIVITY_SERVICE"] = "1"
             if device_config_service:
@@ -1985,6 +2041,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         await_line(probe, stderr, AUDIO_POLICY_WAIT, 180)
                         check_audio_policy_wait(stderr.read_text(), probe.pid)
                         shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters)
+                    if gatekeeper:
+                        shutdown_gatekeeper = start_gatekeeper(driver, logs, stack, gatekeeper_peers, volume)
                     failure_marker = window_manager_boundary
                 elif system_clock_service:
                     failure_marker = ("No implementation found for long com.android.server.input."
@@ -2007,8 +2065,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 # ART is interpreted and the extended profile initializes SQLite.
                 # Allow for a loaded host while still requiring the exact boot marker.
                 stage_marker = bool(window_manager_profile and failure_marker.startswith("D SystemServerTiming: "))
-                await_line(probe, logs / "managed.stderr", failure_marker,
-                           180 if system_providers else 90, suffix=stage_marker)
+                try:
+                    await_line(probe, logs / "managed.stderr", failure_marker,
+                               180 if system_providers else 90, suffix=stage_marker)
+                except RuntimeError:
+                    # Exercise revocation even when the next boot boundary fails.
+                    if gatekeeper:
+                        shutdown_gatekeeper()
+                    raise
                 if audio_policy and failure_marker == AUDIO_FLINGER_WAIT:
                     history = (logs / "managed.stderr").read_text()
                     policy_wait = history.index(AUDIO_POLICY_WAIT, history.index("D SystemServerTiming: StartAudioService"))
@@ -2380,6 +2444,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError("the battery HAL outlived its process")
                 print("battery HAL: refused to another role, hidden from installd, told BatteryService "
                       "about the battery and withdrawn after its death")
+            if gatekeeper:
+                shutdown_gatekeeper()
             if audio_policy:
                 shutdown_audio(probe.pid)
             if netd:
@@ -2489,6 +2555,8 @@ def main():
     parser.add_argument("--connectivity-service", action="store_true")
     parser.add_argument("--vold", action="store_true")
     parser.add_argument("--persistent-data", action="store_true")
+    parser.add_argument("--companions", action="store_true")
+    parser.add_argument("--gatekeeper", action="store_true")
     parser.add_argument("--audio-parameters", action="store_true")
     parser.add_argument("--audio-policy", action="store_true")
     parser.add_argument("--audio-client", action="store_true", help="use the verified routing and volume JNI")
@@ -2560,6 +2628,10 @@ def main():
         parser.error("--artd-verify requires --artd and --persistent-data")
     if args.artd and not (args.window_manager_profile and args.property_service and args.apex_archive):
         parser.error("--artd requires the WindowManager session, property service and ART archive")
+    if args.companions and not (args.connectivity_service and args.role_apex):
+        parser.error("--companions requires connectivity and verified role APEXes")
+    if args.gatekeeper and not (args.audio_parameters and args.persistent_data):
+        parser.error("--gatekeeper requires persistent data and audio parameters")
     if args.audio_parameters and (not args.audio_policy or args.window_manager_boundary == AUDIO_FLINGER_WAIT):
         parser.error("--audio-parameters requires --audio-policy and a later boundary")
     if args.audio_policy and (not args.audio_client or args.window_manager_boundary == AUDIO_POLICY_WAIT):
@@ -2743,7 +2815,7 @@ def main():
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
-                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters,
+                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, companions=args.companions,
                            window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:

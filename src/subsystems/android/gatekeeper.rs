@@ -1,0 +1,129 @@
+//! Read-only Android 15 r1 GateKeeperProxy for a session without enrollment.
+use super::binder::{
+    Domain, FixturePrincipal,
+    host_service::{Call, HostClient, HostService, Stability},
+    wire::{Reader, Writer},
+};
+use crate::platforms::private_files;
+use std::{fs::File, io, os::unix::net::UnixStream};
+
+const NAME: &str = "android.service.gatekeeper.IGateKeeperService";
+const GET_SECURE_USER_ID: u32 = 4;
+const SECURITY: i32 = -1;
+const MALFORMED: i32 = -2;
+const STATE: i32 = -5;
+const UNSUPPORTED: i32 = -7;
+
+fn query(call: &Call<'_>, directory: &File) -> Result<i64, i32> {
+    if call.pid == 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+        return Err(SECURITY);
+    }
+    if call.code != GET_SECURE_USER_ID {
+        return Err(UNSUPPORTED);
+    }
+    let mut input = Reader::new(call.parcel);
+    input.interface(NAME).map_err(|_| SECURITY)?;
+    let user = input.i32().map_err(|_| MALFORMED)?;
+    if !input.is_empty() || !call.objects.is_empty() {
+        return Err(MALFORMED);
+    }
+    if user != 0 {
+        return Err(SECURITY);
+    }
+    // The directory is exclusively owned by the environment. Never follow
+    // links or interpret unauthenticated records as an Android identity.
+    match private_files::entries(directory) {
+        Ok(entries) if entries.is_empty() => Ok(0),
+        _ => Err(STATE),
+    }
+}
+
+#[doc(hidden)]
+pub fn serve(channel: UnixStream, directory: File) -> io::Result<()> {
+    if !directory.metadata()?.is_dir() || !private_files::entries(&directory)?.is_empty() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let domain = Domain::remote(channel, FixturePrincipal::Gatekeeper)?;
+    let service = HostService::register_with_security_context(domain, NAME, Stability::System)?;
+    println!("gatekeeper: registered");
+    service.run(&mut |call: &Call<'_>| {
+        let mut out = Writer::default();
+        match call.code {
+            0x5f50_4e47 => {}
+            0x5f4e_5446 => {
+                out.string(NAME);
+            }
+            _ => match query(call, &directory) {
+                Ok(sid) => {
+                    out.i32(0).i64(sid);
+                }
+                Err(code) => {
+                    eprintln!("gatekeeper: rejected method={} exception={code}", call.code);
+                    out.i32(code).string(NAME).i32(0);
+                }
+            },
+        }
+        out.bytes
+    })
+}
+
+#[doc(hidden)]
+pub fn visible(channel: UnixStream, principal: FixturePrincipal) -> io::Result<bool> {
+    let client = HostClient::new(Domain::remote(channel, principal)?);
+    let Some(bytes) = client.call_by_name(NAME, NAME, 0x5f4e_5446)? else {
+        return Ok(false);
+    };
+    let mut reply = Reader::new(&bytes);
+    if reply.string()? != NAME || !reply.is_empty() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    #[test]
+    fn sid_requires_authenticated_caller_and_verified_absence() {
+        let root = std::env::temp_dir().join(format!("aether-gatekeeper-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let directory = File::open(&root).unwrap();
+        let mut data = Writer::default();
+        data.interface(NAME).i32(0);
+        let mut call = Call {
+            node: 1,
+            pid: 83,
+            uid: 1000,
+            security_context: b"u:r:system_server:s0\0",
+            code: GET_SECURE_USER_ID,
+            parcel: &data.bytes,
+            objects: &[],
+        };
+        assert_eq!(query(&call, &directory), Ok(0));
+        call.security_context = b"u:r:gatekeeperd:s0\0";
+        assert_eq!(query(&call, &directory), Err(SECURITY));
+        call.security_context = b"u:r:system_server:s0\0";
+        call.uid = 2000;
+        assert_eq!(query(&call, &directory), Err(SECURITY));
+        call.uid = 1000;
+        for code in [1, 2, 3, 5, 6] {
+            call.code = code;
+            assert_eq!(query(&call, &directory), Err(UNSUPPORTED));
+        }
+        call.code = GET_SECURE_USER_ID;
+        call.objects = &[0];
+        assert_eq!(query(&call, &directory), Err(MALFORMED));
+        call.objects = &[];
+        let mut other = Writer::default();
+        other.interface(NAME).i32(1);
+        call.parcel = &other.bytes;
+        assert_eq!(query(&call, &directory), Err(SECURITY));
+        call.parcel = &data.bytes;
+        let file = File::create_new(root.join("0")).unwrap();
+        assert_eq!(query(&call, &directory), Err(STATE));
+        assert_eq!(query(&call, &file), Err(STATE));
+        fs::remove_file(root.join("0")).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+}

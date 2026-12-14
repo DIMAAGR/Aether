@@ -80,7 +80,12 @@ def main():
                         digest = hashlib.file_digest(library, "sha256").hexdigest()
                     if f"file {path} {digest}" not in records:
                         raise ValueError(f"unexpected audio dependency: {path}")
-                arguments.append(str((args.audio_policy / "libhwui.so").resolve()))
+                # The original graphics registrar owns HardwareRenderer policy.
+                arguments.remove("-DAETHER_HWUI_POLICY")
+                arguments.remove("tests/fixtures/system-server/register_hwui_policy.cpp")
+                arguments.remove("target/differential/framework-probe/upstream/MemoryPolicy.cpp")
+                hwui = arguments.index("target/differential/aet-030-sensor-upstream/assets/libhwui.so")
+                arguments[hwui] = str((args.audio_policy / "libhwui.so").resolve())
                 process = (ROOT / "target/differential/framework-probe/upstream/android_util_Process.cpp").read_bytes()
                 if hashlib.sha256(process).hexdigest() != "0b97cdd22d8c38cd3f707b122235a3c645d72254d76cb4867ef89b957e0ce9c5":
                     raise ValueError("unexpected android_util_Process.cpp")

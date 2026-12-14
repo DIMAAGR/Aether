@@ -927,6 +927,18 @@ O r1 inicializa limites com AudioPolicyInterfaceImpl.cpp:1051 e AudioPolicyManag
 
 Em 9a9da826, SystemServer.java:2463 exigiu GraphicsStatsService.nGetAshmemSize. O libhwui já admitido exporta register_android_graphics_GraphicsStatsService. Reutilizar o registro completo de libs/hwui/jni/GraphicsStatsService.cpp preserva sizeof(ProfileData) e o registro de coleta nativo. Em f1eb253a a etapa completou em 41 ms. Sem prova de coleta ou apresentação. O bloqueio seguinte ocorreu em BiometricService.java:1122, que exige GateKeeper.getService antes de consultar sensores.
 
+#### GateKeeper e serviços modulares
+
+O [ADR 041](../docs/decisions/decisoes.md#adr-041--consulta-gatekeeper-no-ambiente-sem-credencial) restringe o perfil ao ambiente sem cadastro. Em e8c21376 o SystemServer ultrapassou o construtor de BiometricService. Em d5623050 a política negou descoberta ao shell e permitiu a system_server. No AVD de referência o shell também não descobre o serviço embora init.svc.gatekeeperd informe running. A negação não comprova equivalência do SID nem autenticação.
+
+A [receita de diagnóstico](../tests/differential/README.md#serviços-após-a-política-de-áudio) mantém as projeções assinadas e permite reproduzir o perfil sem um argv.nul local. Com ZygoteInit original, o SystemServer passou por StatsCompanion, RebootReadinessManagerService e AdServicesManagerService em a449c361 e por OnDevicePersonalization em d5623050. O controle sem o JAR de profiling terminou em recusa do carregador. Os JARs avulsos da referência servem à investigação de execução e não substituem a integração de APEX assinados no inventário.
+
+#### Fontes e entrada na fase 500
+
+O join de FontManagerService.java:175 impediu a saída da fase 480 em 68b5bc02. Faltavam os XML e o registro gráfico do JNI. Reutilizamos o libhwui fixado e os 208 objetos regulares da imagem de referência no CAS. Em e2b531e5 a tarefa já chegava à serialização de Typeface, mas SharedMemory.nCreate estava ausente. Em ba39c2ec, com o registro original do libandroid_runtime e a implementação de ashmem existente, a tarefa terminou em 470 ms. Não há prova de renderização.
+
+Em ba39c2ec o serviço GateKeeper foi descoberto apenas pelo participante autorizado e retirado na limpeza da falha. A fase 480 completou em 49 ms. O diferencial passou nos 17 eventos até a **entrada** na fase 500, com controle negativo em e2b531e5. O callback de AMS retornou, mas PowerManagerService.systemReady encontrou SurfaceControlHdrLayerInfoListener.nGetDestructor ausente. O trace de duração em finally não confirma conclusão do serviço. M00 aprovada com 282 casos de corretude e as 76 classificações esperadas, além dos diferenciais ashmem e dose. AET-030 e AET-031 seguem abertas.
+
 #### Regressão de escalonamento e watchdog
 
 Em 135728.ayPYhik3 a política de thread observou 4 → 4 em vez da queda esperada. only_long_work_is_bitten recebeu a expiração durante o trabalho curto de 20 ms com limite de 100 ms no teste. O limite de produção é 2 s. A repetição 140706.w1RtbhIm na bateria e a nova 180114.JlswOgwl com alimentação externa passaram, ambas com prioridade inicial observada 31. A medição de alimentação e prioridade foi feita no início, sem instrumentar as threads dos testes. As observações não isolam causa. Permanecem os limites e as asserções originais. A [M00](evidencias/030-binder-system-server.tsv) com alimentação externa passou com 270/270 locais, 65 equivalências, dez diferenças conhecidas e uma divergência prevista.

@@ -20,6 +20,12 @@ Na execução `cd598d4a`, o serviço recebeu o callback real de exposição sono
 
 Nas execuções seguintes, os doze grupos receberam seus limites. O SystemServer alcançou JobScheduler e, em `f1eb253a`, concluiu o registro de GraphicsStatsService usando o JNI original de libhwui. A thread principal parou quando BiometricService tentou obter GateKeeper. Ainda existem falhas em threads auxiliares e operações de política de áudio recusadas. [Histórico das provas](../../tasks/030-inicializacao-sessao.md#controle-de-exposição-sonora)
 
+### Fase 480 do Android
+
+O serviço de biometria já encontra o GateKeeper do ambiente sem credencial. O SystemServer iniciou os serviços de estatísticas, agendamento e personalização. Em `68b5bc02`, entrou na fase 480 (LockSettingsReady) e esperou a tarefa de fontes. Faltavam os dois arquivos de configuração. Em `e2b531e5`, o Android abriu os dois XML e iniciou o pré-carregamento de Roboto. A tarefa chegou à criação do mapa em memória compartilhada.
+
+A [receita de reprodução](../../tests/differential/README.md#serviços-após-a-política-de-áudio) distingue o classpath do SystemServer dos carregadores de módulos e usa o armazenamento de conteúdo do Aether. O [manifesto das fontes](../../tests/differential/font-assets.lock) referencia os arquivos do AVD local por hash. Em `ba39c2ec` o JNI original de SharedMemory permitiu concluir a tarefa de fontes em 470 ms. O SystemServer concluiu a fase 480 e entrou na 500. O teste confirmou os mesmos 17 eventos da referência, na mesma ordem. A fase 500 ainda não terminou. O PowerManagerService parou no registro nativo do listener HDR. O callback de fase do ActivityManager já executou, mas a chamada posterior a systemReady e o lançamento do APK ainda precisam de prova.
+
 ## Como verificar o resultado
 
 1. Admitir o APK assinado e resolver a Activity do manifesto pelo PackageManager.

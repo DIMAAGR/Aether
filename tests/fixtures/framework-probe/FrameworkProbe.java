@@ -67,13 +67,36 @@ public final class FrameworkProbe {
         Method prefetch = zygote.getDeclaredMethod("prefetchStandaloneSystemServerJars");
         prefetch.setAccessible(true);
         prefetch.invoke(null);
-        ClassLoader child = (ClassLoader) resolve("com.android.internal.os.SystemServerClassLoaderFactory")
-                .getMethod("getOrCreateClassLoader", String.class, ClassLoader.class, boolean.class)
-                .invoke(null, standalone, loader, false);
-        if (child.getParent() != loader || Class.forName("com.android.server.NetworkStatsServiceInitializer",
-                false, child).getClassLoader() != child) {
-            throw new AssertionError("unexpected standalone class ownership");
+        Method lookup = resolve("com.android.internal.os.SystemServerClassLoaderFactory")
+                .getMethod("getOrCreateClassLoader", String.class, ClassLoader.class, boolean.class);
+        java.util.Set<ClassLoader> children = new java.util.HashSet<>();
+        boolean connectivity = false;
+        for (String jar : standalone.split(":", -1)) {
+            String service;
+            switch (jar) {
+                case "/apex/com.android.tethering/javalib/service-connectivity.jar":
+                    service = "com.android.server.NetworkStatsServiceInitializer";
+                    connectivity = true;
+                    break;
+                case "/apex/com.android.os.statsd/javalib/service-statsd.jar":
+                    service = "com.android.server.stats.StatsCompanion$Lifecycle";
+                    break;
+                case "/apex/com.android.profiling/javalib/service-profiling.jar":
+                    service = "android.os.profiling.ProfilingService$Lifecycle";
+                    break;
+                case "/apex/com.android.scheduling/javalib/service-scheduling.jar":
+                    service = "com.android.server.scheduling.RebootReadinessManagerService$Lifecycle";
+                    break;
+                default:
+                    throw new AssertionError("unexpected standalone jar " + jar);
+            }
+            ClassLoader child = (ClassLoader) lookup.invoke(null, jar, loader, false);
+            if (child.getParent() != loader || !children.add(child)
+                    || Class.forName(service, false, child).getClassLoader() != child) {
+                throw new AssertionError("unexpected standalone class ownership " + jar);
+            }
         }
+        if (!connectivity) throw new AssertionError("missing connectivity loader");
         System.out.println("framework: standalone connectivity class loader verified");
         return checkServerClasses(loader);
     }

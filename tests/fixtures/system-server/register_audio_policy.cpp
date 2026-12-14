@@ -19,12 +19,14 @@ static jlong totalMemory(JNIEnv*, jclass) {
     return static_cast<jlong>(kib * 1024);
 }
 
+extern "C" int register_android_graphics_classes(JNIEnv*);
 extern "C" int register_android_graphics_GraphicsStatsService(JNIEnv*);
 extern "C" JavaVM* AndroidRuntimeGetJavaVM();
 extern JavaVM* runtimeVm asm("_ZN7android14AndroidRuntime7mJavaVME");
 extern JNIEnv* runtimeEnv() asm("_ZN7android14AndroidRuntime9getJNIEnvEv");
 namespace android {
 int register_android_os_HidlSupport(JNIEnv*);
+int register_android_os_SharedMemory(JNIEnv*);
 int register_android_media_MediaMetrics(JNIEnv*);
 }
 int register_android_media_AudioEffectDescriptor(JNIEnv*);
@@ -55,6 +57,7 @@ bool register_audio_capabilities(JNIEnv* env) {
     using Register = int (*)(JNIEnv*);
     const Register methods[] = {
         android::register_android_os_HidlSupport,
+        android::register_android_os_SharedMemory,
         android::register_android_media_MediaMetrics,
         register_android_media_AudioEffectDescriptor,
         register_android_media_AudioSystem,
@@ -62,6 +65,7 @@ bool register_audio_capabilities(JNIEnv* env) {
         register_android_media_AudioAttributes,
         register_android_media_AudioProductStrategies,
         register_android_media_AudioVolumeGroups,
+        register_android_graphics_classes,
         register_android_graphics_GraphicsStatsService,
     };
     for (auto method : methods) {
