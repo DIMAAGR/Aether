@@ -883,3 +883,13 @@ Reutilize a libvintf.so da extração da AET-029. O Build.isBuildConsistent cons
 ## Custódia de LockSettings
 
 Com o AVD fixado ativo, executar `sh tests/differential/keystore-import.sh`. A prova usa um alias descartável do shell e verifica a finalidade e a remoção. Para o inventário executar `python3 tests/differential/vold-closure.py DIRETORIO_DA_SESSAO keystore2` com libandroidicu.so da referência no CAS (digest no script). No Mac com Secure Enclave executar `sh tests/differential/keystore-wrapping.sh` para criar e reabrir o envelope em processos distintos e verificar rejeições. A prova separada de Keychain compila com `cc tests/fixtures/system-server/keystore_custody.c -framework Security -framework CoreFoundation -o target/keystore-custody`. O executável só tenta incluir um marcador aleatório e removê-lo. A falha de autorização é preservada como falha. Estes ensaios independentes ainda não são o diferencial Binder da [AET-128](../../tasks/128-keystore-locksettings.md).
+
+Para testar o perfil opcional, executar `cargo test --locked --features keystore --lib keystore` e `python3 tests/differential/keystore-policy.py`. A ferramenta de compilação usa o Swift do SDK macOS. O perfil exige Secure Enclave. Com os demais insumos de session-companions preparados, usar os comandos abaixo num diretório novo e exclusivo de teste. Nunca copiar a âncora para outro inode nem alimentar uma instalação pessoal com esse perfil.
+
+```sh
+root=target/differential/aet-030-keystore-$(uuidgen)
+sh tests/differential/session-companions.sh "$root" 'D SystemServerTiming: UpdateWatchdogTimeout' provision
+sh tests/differential/session-companions.sh "$root" 'D SystemServerTiming: UpdateWatchdogTimeout' reopen
+```
+
+A primeira execução inicializa uma identidade própria. O modo reopen verifica os registros existentes. Se uma sessão de teste foi interrompida antes da criação do diretório de chaves, o modo create exige a criação exclusiva desse diretório. Não reexecutar a criação para reparar erros de leitura. Os critérios de settings_secure.xml e áudio permanecem obrigatórios mesmo depois da marca temporal. Em caso de diferença, secure-settings.py informa campos divergentes sem mostrar os valores.

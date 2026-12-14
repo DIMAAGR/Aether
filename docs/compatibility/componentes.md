@@ -60,3 +60,5 @@ Em cada prova, acrescentar ao grafo o consumidor, o fornecedor, a condição de 
 G2 · Linker → TLS da thread → primeira syscall Linux getpid. As duas primeiras arestas foram observadas no M3. A continuação depende da semântica Linux. [AET-014](../../tasks/014-tls-e-registros.md)
 
 LockSettingsService → SyntheticPasswordCrypto → AndroidKeyStoreSpi → IKeystoreService. A chamada foi observada no SystemServer após a fase 600. A integração de custódia no Mac permanece em [AET-128](../../tasks/128-keystore-locksettings.md).
+
+Em bc14464d foi observada a cadeia LockSettings → IKeystoreSecurityLevel.importKey → IVold.setCeStorageProtection → IKeystoreMaintenance.initUserSuperKeys → retorno de StartServices. O supervisor forneceu uma identidade de ambiente e uma pasta privada ao keystore. A inicialização do usuário antecede a prova de criação do aplicativo. [AET-030](../../tasks/030-inicializacao-sessao.md#jobstore-custódia-e-retorno-de-startservices)

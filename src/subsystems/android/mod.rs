@@ -7,6 +7,8 @@ pub mod gatekeeper;
 pub mod health;
 pub(crate) mod inode;
 pub mod installd;
+#[cfg(feature = "keystore")]
+pub mod keystore;
 pub mod lmkd;
 pub mod netd;
 pub mod package;

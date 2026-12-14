@@ -25,15 +25,64 @@ struct KeyWrapping {
         return sender.encapsulatedKey + (try sender.seal(material, authenticating: binding))
     }
 
-    func decrypt(_ combined: Data, with sealed: Data, binding: Data) throws -> Data {
+    private func recover(_ sealed: Data, binding: Data) throws -> Data {
         // RFC 9180 DHKEM(P-256) uses an uncompressed 65-byte encapsulated key.
         guard sealed.count == 65 + 32 + 16, !binding.isEmpty else { throw Failure.invalidInput }
         var receiver = try HPKE.Recipient(privateKey: owner, ciphersuite: Self.suite, info: Self.info,
                                           encapsulatedKey: sealed.prefix(65),
                                           authenticatedBy: owner.publicKey)
-        var material = try receiver.open(sealed.dropFirst(65), authenticating: binding)
+        return try receiver.open(sealed.dropFirst(65), authenticating: binding)
+    }
+
+    func verify(_ sealed: Data, binding: Data) throws -> Bool {
+        var material = try recover(sealed, binding: binding)
+        defer { material.resetBytes(in: 0..<material.count) }
+        return material.count == 32
+    }
+
+    func decrypt(_ combined: Data, with sealed: Data, binding: Data) throws -> Data {
+        var material = try recover(sealed, binding: binding)
         defer { material.resetBytes(in: 0..<material.count) }
         let box = try AES.GCM.SealedBox(combined: combined)
         return try AES.GCM.open(box, using: SymmetricKey(data: material))
     }
+}
+
+// C ABI used only by the private custodian. All buffers are borrowed for the
+// duration of the call. No pointer escapes, including on CryptoKit errors.
+@_cdecl("aether_owner_create")
+public func createOwner(_ out: UnsafeMutablePointer<UInt8>, _ capacity: Int) -> Int {
+    do {
+        let data = try KeyWrapping().representation
+        guard !data.isEmpty, data.count <= capacity else { return 0 }
+        data.copyBytes(to: out, count: data.count)
+        return data.count
+    } catch { return 0 }
+}
+
+@_cdecl("aether_owner_seal")
+public func sealKey(_ owner: UnsafePointer<UInt8>, _ size: Int,
+                    _ binding: UnsafePointer<UInt8>, _ count: Int,
+                    _ raw: UnsafePointer<UInt8>, _ out: UnsafeMutablePointer<UInt8>) -> Int {
+    do {
+        let key = try KeyWrapping(reopening: Data(bytes: owner, count: size))
+        // CryptoKit reads the borrowed immutable parcel synchronously.
+        let input = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: raw), count: 32,
+                         deallocator: .none)
+        let wrapped = try key.seal(input, binding: Data(bytes: binding, count: count))
+        guard wrapped.count == 113 else { return 0 }
+        wrapped.copyBytes(to: out, count: wrapped.count)
+        return wrapped.count
+    } catch { return 0 }
+}
+
+@_cdecl("aether_owner_verify")
+public func verifyKey(_ owner: UnsafePointer<UInt8>, _ size: Int,
+                      _ binding: UnsafePointer<UInt8>, _ count: Int,
+                      _ sealed: UnsafePointer<UInt8>) -> Int {
+    do {
+        let key = try KeyWrapping(reopening: Data(bytes: owner, count: size))
+        return try key.verify(Data(bytes: sealed, count: 113),
+                              binding: Data(bytes: binding, count: count)) ? 1 : 0
+    } catch { return 0 }
 }

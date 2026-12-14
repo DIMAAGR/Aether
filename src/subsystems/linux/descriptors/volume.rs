@@ -452,15 +452,24 @@ impl Volume {
         let (parent, name) = self.parent(path)?;
         let found = self.find(&parent, name)?;
         let expected = &found.entry.metadata;
-        if !expected.is_file() || expected.nlink() != 1 {
-            return Err(EACCES);
-        }
+        // JobStore timestamps its directory after committing split job files.
+        // Keep the type tied to the exact grant, including after a rename.
+        let file = if path == b"/data/system/job" {
+            if !expected.is_dir() {
+                return Err(ENOTDIR);
+            }
+            private_files::open_directory(&parent.file, name).map_err(host)?
+        } else {
+            if !expected.is_file() || expected.nlink() != 1 {
+                return Err(EACCES);
+            }
+            private_files::open(&parent.file, name, true, false, false).map_err(host)?
+        };
         // Pin the exact inode before authorizing and updating its metadata.
-        let file = private_files::open(&parent.file, name, true, false, false).map_err(host)?;
         if inode(&file)? != (expected.dev(), expected.ino()) {
             return Err(EACCES);
         }
-        self.may_set_attributes(&Identity::of(&file).map_err(host)?, FILE)?;
+        self.may_set_attributes(&Identity::of(&file).map_err(host)?, found.class())?;
         file.set_times(times).map_err(host)?;
         Ok(0)
     }
@@ -806,8 +815,10 @@ impl Descriptors {
         path: &[u8],
         times: std::fs::FileTimes,
     ) -> Result<i64, Pending> {
-        if path != b"/data/system/last-fstrim" {
-            return Err(Pending("utimensat fora do registro de manutenção"));
+        if !matches!(path, b"/data/system/last-fstrim" | b"/data/system/job") {
+            return Err(Pending(
+                "utimensat fora dos registros de manutenção e JobStore",
+            ));
         }
         let volume = self
             .volume_at(path)?

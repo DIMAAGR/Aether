@@ -22,6 +22,7 @@ pub enum FixturePrincipal {
     Netd,
     AudioServer,
     Gatekeeper,
+    Keystore,
     SurfaceFlinger,
 }
 
@@ -36,6 +37,7 @@ impl FixturePrincipal {
             Self::Installd => "u:r:installd:s0",
             Self::Lmkd => "u:r:lmkd:s0",
             Self::Netd => "u:r:netd:s0",
+            Self::Keystore => "u:r:keystore:s0",
             Self::Gatekeeper => "u:r:gatekeeperd:s0",
             Self::AudioServer => "u:r:audioserver:s0",
             Self::Vold => "u:r:vold:s0",
@@ -52,6 +54,7 @@ impl FixturePrincipal {
             Self::Artd => 1082,
             Self::Lmkd => 1069,
             Self::AudioServer => 1041,
+            Self::Keystore => 1017,
             Self::SurfaceFlinger | Self::Gatekeeper => 1000,
         }
     }
@@ -68,6 +71,7 @@ impl FixturePrincipal {
             Self::Lmkd => "lmkd",
             Self::Netd => "netd",
             Self::Gatekeeper => "gatekeeperd",
+            Self::Keystore => "keystore",
             Self::AudioServer => "audioserver",
             Self::Vold => "vold",
             Self::Health => "hal_health_default",
@@ -81,6 +85,7 @@ impl FixturePrincipal {
             self,
             Self::Netd
                 | Self::Gatekeeper
+                | Self::Keystore
                 | Self::AudioServer
                 | Self::Vold
                 | Self::Installd
@@ -156,6 +161,34 @@ impl Policy {
             }
         }
         Ok(true)
+    }
+
+    pub(super) fn change_keystore_user(
+        &mut self,
+        caller: FixturePrincipal,
+    ) -> std::io::Result<bool> {
+        if !matches!(caller, FixturePrincipal::SystemServer) {
+            return Ok(false);
+        }
+        self.query(&format!(
+            "{} {} keystore2 change_user",
+            caller.context(),
+            FixturePrincipal::Keystore.context()
+        ))
+    }
+
+    pub(super) fn locksettings_key(
+        &mut self,
+        caller: FixturePrincipal,
+        operation: &str,
+    ) -> std::io::Result<bool> {
+        if !matches!(caller, FixturePrincipal::SystemServer) {
+            return Ok(false);
+        }
+        self.query(&format!(
+            "{} u:object_r:locksettings_key:s0 keystore2_key {operation}",
+            caller.context()
+        ))
     }
 
     pub(super) fn binder_call(

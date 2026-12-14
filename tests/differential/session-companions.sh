@@ -1,14 +1,20 @@
 #!/bin/sh
-# Android 15 r1 diagnostic composition. Reopen an existing private fixture only.
+# Android 15 r1 diagnostic composition. New fixtures require explicit provision.
 set -eu
 cd "$(dirname "$0")/../.."
 store=${1:?expected persistent user store}
 marker=${2:?expected SystemServer boundary}
-test -d "$store/data"
+case ${3:-} in
+    provision) test ! -e "$store"; set -- --keystore create ;;
+    create|reopen) set -- --reopen-users --keystore "$3" ;;
+    "") set -- --reopen-users ;;
+    *) echo "expected provision, create or reopen for private keystore" >&2; exit 2 ;;
+esac
+if [ "$1" = --reopen-users ]; then test -d "$store/data"; fi
 logs=target/differential/aet-030-window-manager-verified-$(uuidgen | cut -c1-8 | tr A-F a-f)
 test ! -e "$logs"
 secure=$store/data/system/users/0/settings_secure.xml
-shasum -a 256 "$secure"
+if [ "$1" = --reopen-users ]; then shasum -a 256 "$secure"; fi
 printf '%s\n' "$logs"
 trap 'shasum -a 256 "$secure"' EXIT
 python3 tests/differential/binder-domain.py \
@@ -51,4 +57,4 @@ python3 tests/differential/binder-domain.py \
     --network-stats \
     --dnsresolver \
     --tethering-apex target/store/apex/266ad55aad65cee344b0bee1f738389b671573122ae6b4249e16b11ebb27787e \
-    --reopen-users
+    "$@"

@@ -1,10 +1,11 @@
 use super::digest::{Hash, measure};
+use crate::platforms::private_files::{publish, read_object};
 use crate::platforms::{memory, private_files as native, process};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::File,
-    io::{self, Read, Write},
+    io,
     os::{fd::AsFd, unix::fs::MetadataExt},
 };
 
@@ -46,46 +47,6 @@ fn hex(bytes: &[u8]) -> Vec<u8> {
         .iter()
         .flat_map(|b| [HEX[(b >> 4) as usize], HEX[(b & 15) as usize]])
         .collect()
-}
-
-fn read_object(dir: &File, name: &[u8], limit: usize) -> io::Result<(Vec<u8>, u64)> {
-    let file = native::open(dir, name, true, false, false)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file()
-        || metadata.mode() & 0o7777 != 0o600
-        || metadata.nlink() != 1
-        || metadata.uid() != dir.metadata()?.uid()
-        || metadata.len() > limit as u64
-    {
-        return Err(invalid());
-    }
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != metadata.len() {
-        return Err(invalid());
-    }
-    Ok((bytes, metadata.ino()))
-}
-
-// Install fully written bytes by rename relative to a private, pinned directory.
-// A crash before rename leaves an unreferenced staging name.
-fn publish(dir: &File, name: &[u8], bytes: &[u8], replace: bool) -> io::Result<u64> {
-    let mut nonce = [0; 16];
-    process::entropy(&mut nonce)?;
-    let stage = [b"stage-".as_slice(), &hex(&nonce)].concat();
-    let mut file = native::open(dir, &stage, false, true, true)?;
-    let result = (|| {
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        let ino = file.metadata()?.ino();
-        native::rename(dir, &stage, dir, name, replace)?;
-        dir.sync_all()?;
-        Ok(ino)
-    })();
-    if result.is_err() {
-        let _ = native::remove(dir, &stage);
-    }
-    result
 }
 
 fn object_name(prefix: &[u8], hash: &Hash) -> Vec<u8> {

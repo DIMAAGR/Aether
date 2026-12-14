@@ -6,6 +6,48 @@ use std::{
     os::fd::{AsRawFd, FromRawFd},
 };
 
+pub(crate) fn read_object(dir: &File, name: &[u8], limit: usize) -> io::Result<(Vec<u8>, u64)> {
+    use std::{io::Read, os::unix::fs::MetadataExt};
+    let file = open(dir, name, true, false, false)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.mode() & 0o7777 != 0o600
+        || metadata.nlink() != 1
+        || metadata.uid() != dir.metadata()?.uid()
+        || metadata.len() > limit as u64
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok((bytes, metadata.ino()))
+}
+
+// Install fully written bytes by rename relative to a private, pinned directory.
+// A crash before rename leaves an unreferenced staging name.
+pub(crate) fn publish(dir: &File, name: &[u8], bytes: &[u8], replace: bool) -> io::Result<u64> {
+    use std::{io::Write, os::unix::fs::MetadataExt};
+    let mut nonce = [0; 16];
+    super::process::entropy(&mut nonce)?;
+    let stage = format!("stage-{:032x}", u128::from_be_bytes(nonce)).into_bytes();
+    let mut file = open(dir, &stage, false, true, true)?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        let ino = file.metadata()?.ino();
+        rename(dir, &stage, dir, name, replace)?;
+        dir.sync_all()?;
+        Ok(ino)
+    })();
+    if result.is_err() {
+        let _ = remove(dir, &stage);
+    }
+    result
+}
+
 fn component(name: &[u8]) -> io::Result<CString> {
     if name.is_empty() || matches!(name, b"." | b"..") || name.contains(&b'/') {
         return Err(io::ErrorKind::InvalidInput.into());

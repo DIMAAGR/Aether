@@ -1,6 +1,8 @@
 //! Primitivas do hospedeiro por capacidade.
 
 mod macos;
+#[cfg(feature = "keystore")]
+pub(crate) use macos::key_wrapping;
 
 // A seleção do backend de cada capacidade fica nesta fronteira.
 pub(crate) use macos::{

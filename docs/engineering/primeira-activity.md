@@ -4,6 +4,18 @@ Atualização de 14 de dezembro de 2026 · [AET-030](../../tasks/030-inicializac
 
 O M05 termina quando o mesmo APK Activity Probe da referência Android executar no macOS, sem janela, da admissão ao encerramento. A prova precisa identificar quem abriu o APK, qual processo recebeu o Intent, quais recursos vieram do pacote e em que ordem o framework chamou o código do aplicativo.
 
+## Estado atual
+
+Na sessão `bc14464d`, o SystemServer concluiu `StartServices` em 54.054 ms. A thread principal chegou ao Looper e processou uma mensagem. A suíte recusou a sessão porque `settings_secure.xml` mudou. A segunda sessão (`6a30dd6b`) terminou a mesma fase em 49.899 ms e preservou os três registros de custódia. Na terceira (`69bf7748`), o XML permaneceu estável e o teste reprovou operações de áudio recusadas. A causa das mudanças anteriores continua em investigação. A tentativa de criação de processo pelo Zygote também falhou. Ainda não há callbacks da Activity Probe no Mac.
+
+| Etapa | Evidência atual | O que falta demonstrar |
+| --- | --- | --- |
+| Inicialização do framework | Fases 480 a 600, migração do usuário, retorno de StartServices | Estabilidade das threads e regressões da sessão |
+| Processo do aplicativo | Pedido real ao Zygote | Supervisor atender ao contrato, aplicar identidade e iniciar ART e ActivityThread do app |
+| Admissão e entrega | APK e recursos verificados separadamente | PackageManager e ActivityManager resolverem a Activity, autorizarem e entregarem o Intent |
+| Ciclo de vida | Registro no Android de referência | Comparar Application, Context, callbacks, finish e destruição no Mac |
+| Encerramento | Provas parciais do domínio Binder | Sessão final com término normal, falha parcial, timeout e revogação |
+
 ## O que já funciona
 
 O ART hospedado executa o SystemServer original. O ambiente já dispõe de Binder, persistência do PackageManager, display lógico, camadas sem buffers e política de áudio. O APK já teve recursos lidos no Aether e seu ciclo completo registrado no Android de referência. Ainda falta comparar esse ciclo dentro de uma sessão real no Mac.
@@ -62,17 +74,17 @@ Com o Mac carregando, o PowerManager enviou uma notificação de interação ao 
 
 Em `d08c498a`, a fase retornou e o SystemServer iniciou o usuário 0. O [diferencial](../../tests/differential/README.md#localização-na-fase-600) confirmou os mesmos sete eventos até a entrada em StartNetworkStack. A thread principal alcançou LockSettingsThirdPartyAppsStarted. A thread do ActivityManager encontrou uma biblioteca ausente na verificação VINTF. Outra thread parou nas consultas de memória que antecedem a criação de um processo. As verificações de áudio ainda reprovam o diagnóstico completo.
 
-### Onde o lançamento ainda para
+### Primeira tentativa de criação de processo
 
 Em `b6594c6d`, o primeiro pedido de novo processo observado foi do PermissionController. A preparação de memória avançou e a conexão ao Zygote falhou. O supervisor ainda precisa atender ao pedido com identidade própria para o aplicativo. O Activity Probe não chegou a ser lançado.
 
-O verificador VINTF original carregou e informou a ausência das matrizes de compatibilidade. Em `5b29d2ed`, o registro das leituras de processo do Android eliminou a exceção observada em `readProcFile`. O tratamento da falha de criação do processo ainda parou em `freezeCgroupUid`. Na thread principal, o Android tentou proteger o estado do usuário 0 sem senha de tela e encontrou o Keystore2 indisponível.
+O verificador VINTF original carregou e informou a ausência das matrizes de compatibilidade. Em `5b29d2ed`, o registro das leituras de processo do Android eliminou a exceção observada em `readProcFile`. Depois do registro de `freezeCgroupUid`, a biblioteca original informou que faltam os perfis de congelamento. A conexão ao Zygote continua pendente. O próximo passo para a Activity Probe é a instalação pelo PackageInstaller. O PackageManager rejeita pacotes desconhecidos encontrados na varredura de `/data/app` durante o boot.
 
 ### Por que o usuário sem senha precisa de uma chave
 
 O Android cria um segredo para proteger o estado do usuário mesmo sem bloqueio de tela. Se o Mac aceitar a importação e perder a chave no encerramento, a próxima sessão poderá perder acesso ao estado anterior.
 
-No AVD, uma chave de teste importada permitiu decifrar, recusou cifrar e foi removida. No M3, um processo protegeu uma chave AES com uma chave P-256 do Secure Enclave. Um segundo processo recuperou o acesso ao conteúdo. A troca do proprietário ou do conteúdo invalidou a operação. A [AET-128](../../tasks/128-keystore-locksettings.md) ainda precisa comprovar o uso pelo próprio LockSettings, a persistência e o isolamento entre ambientes.
+No AVD, uma chave de teste importada permitiu decifrar, recusou cifrar e foi removida. No M3, um processo protegeu uma chave AES com uma chave P-256 do Secure Enclave. Um segundo processo recuperou o acesso ao conteúdo. A troca do proprietário ou do conteúdo invalidou a operação. O cliente original do LockSettings chegou ao Keystore2 da sessão. O serviço recusou a proteção contra rollback indisponível e o Android solicitou a importação comum. Depois da resposta do IVold para o diretório sem criptografia Android por arquivo, o serviço de manutenção criou duas chaves AES e uma P-521. O LockSettings confirmou a inicialização do usuário 0. A [AET-128](../../tasks/128-keystore-locksettings.md) ainda precisa demonstrar a recuperação completa, o uso da chave pelo cliente Binder e o isolamento em caso de interrupção.
 
 ## Como verificar o resultado
 

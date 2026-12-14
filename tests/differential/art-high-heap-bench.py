@@ -167,9 +167,10 @@ def check_dex(device, cases):
     return dex
 
 
-def driver():
+def driver(*, keystore=False):
     build = subprocess.check_output(
         ["cargo", "test", "--locked", "--no-default-features", "--release",
+         *(["--features", "keystore"] if keystore else []),
          "--test", "differential", "--no-run", "--message-format=json"], cwd=ROOT, text=True)
     return next(row["executable"] for row in map(json.loads, build.splitlines())
                 if row.get("executable") and row["target"]["name"] == "differential")

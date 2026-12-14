@@ -3,6 +3,8 @@
 pub(crate) mod core_foundation;
 pub(crate) mod fd_events;
 pub(crate) mod idle_sleep;
+#[cfg(feature = "keystore")]
+pub(crate) mod key_wrapping;
 pub mod memory;
 pub(crate) mod memory_pressure;
 pub(crate) mod packet_stream;

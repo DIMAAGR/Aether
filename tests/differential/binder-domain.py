@@ -723,6 +723,32 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
     return worker
 
 
+def start_keystore(driver, logs, stack, peer, root, mode):
+    # The supervisor already holds the environment lock. Never pass the
+    # entire store, Android /data, or access to the identity for writing.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as scope:
+        parent = os.open(root, flags)
+        scope.callback(os.close, parent)
+        if mode == "create":
+            os.mkdir("keystore", 0o700, dir_fd=parent)
+        directory = os.open("keystore", flags, dir_fd=parent)
+        scope.callback(os.close, directory)
+        identity = os.open("identity", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        scope.callback(os.close, identity)
+        fd = peer.fileno()
+        service = stack.enter_context(process(
+            [driver, "keystore", str(fd), str(directory), str(identity), mode],
+            [fd, directory, identity], logs, "keystore"))
+        peer.close()
+    await_line(service, logs / "keystore.stdout", "keystore: registered")
+
+    def shutdown():
+        service.terminate()
+        check_status(service, -15, "keystore at shutdown")
+    return shutdown
+
+
 GATEKEEPER_ROLES = ("gatekeeperd", "shell", "system_server", "system_server")
 
 
@@ -903,6 +929,14 @@ def directory_boot(snapshot, volume):
         raise RuntimeError("expected the verified read-only system and APEX mounts")
     targets = [src for src, _, _, flags, _, _ in mounts if src.startswith("/")
                and not {"bind", "ro"}.intersection(flags.split(","))]
+    # fscrypt::IsFbeEnabled reads ro.crypto.type with default "none".
+    # This profile admits only absence. Any value needs explicit review.
+    areas = snapshot / "dev/__properties__"
+    for area in areas.iterdir():
+        if area.is_symlink() or not area.is_file():
+            raise RuntimeError("unexpected property area")
+        if b"ro.crypto.type\0" in area.read_bytes():
+            raise RuntimeError("unexpected Android encryption property")
     # The owner of this directory layout has no fscrypt key slot. CE directories
     # and the host's APFS encryption are not Android keys.
     try:
@@ -1593,7 +1627,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1653,6 +1687,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             target = snapshot / guest[1:]
             target.parent.mkdir(parents=True, exist_ok=True)
             payload = source.read_bytes()
+            if keystore:
+                # system/security/keystore2, android-15.0.0_r1, Apache 2.0.
+                fragment = source.with_name("android.system.keystore2-service.xml").read_bytes()
+                if hashlib.sha256(fragment).hexdigest() != "d6b3ec8fd3bff9f57fb0c845843b0bab6221368b9e9819f1cabdb45c56064be9":
+                    raise RuntimeError("unexpected keystore2 VINTF declaration")
+                vintf_manifest = ET.fromstring(payload)
+                vintf_manifest.extend(ET.fromstring(fragment).findall("hal"))
+                payload = ET.tostring(vintf_manifest, encoding="utf-8", xml_declaration=True)
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
@@ -1734,6 +1776,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, *AUDIO_ROLES)
         if gatekeeper:
             roles = (*roles, *GATEKEEPER_ROLES)
+        if keystore:
+            roles = (*roles, "keystore")
         if netd:
             roles = (*roles, *NETD_ROLES)
         if vold:
@@ -1939,6 +1983,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if netd:
             network_service, observe_netd = start_netd(
                 driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
+        if keystore:
+            keystore_peer = managed_peers.pop()
         if gatekeeper:
             gatekeeper_peers = [managed_peers.pop() for _ in GATEKEEPER_ROLES][::-1]
         if audio_policy:
@@ -2084,6 +2130,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters)
                     if gatekeeper:
                         shutdown_gatekeeper = start_gatekeeper(driver, logs, stack, gatekeeper_peers, volume)
+                    if keystore:
+                        shutdown_keystore = start_keystore(driver, logs, stack, keystore_peer, user_store, keystore)
                     failure_marker = window_manager_boundary
                 elif system_clock_service:
                     failure_marker = ("No implementation found for long com.android.server.input."
@@ -2111,6 +2159,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                180 if system_providers else 90, suffix=stage_marker)
                 except RuntimeError:
                     # Exercise revocation even when the next boot boundary fails.
+                    if keystore:
+                        shutdown_keystore()
                     if gatekeeper:
                         shutdown_gatekeeper()
                     raise
@@ -2333,7 +2383,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if "InstallSystemProviders took to complete" not in transcript:
                             raise RuntimeError("SettingsProvider did not finish")
                         if volume and reopen_users:
-                            if created in transcript or secure.read_bytes() != previous:
+                            current = secure.read_bytes()
+                            if current != previous:
+                                runpy.run_path(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
+                            if created in transcript or current != previous:
                                 raise RuntimeError("SettingsProvider replaced the saved secure settings")
                         elif created not in transcript:
                             raise RuntimeError("SettingsProvider did not initialize ANDROID_ID")
@@ -2497,6 +2550,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError("the battery HAL outlived its process")
                 print("battery HAL: refused to another role, hidden from installd, told BatteryService "
                       "about the battery and withdrawn after its death")
+            if keystore:
+                shutdown_keystore()
             if gatekeeper:
                 shutdown_gatekeeper()
             if audio_policy:
@@ -2611,6 +2666,7 @@ def main():
     parser.add_argument("--fused-location", action="store_true")
     parser.add_argument("--module-metadata", action="store_true")
     parser.add_argument("--companions", action="store_true")
+    parser.add_argument("--keystore", choices=("create", "reopen"))
     parser.add_argument("--gatekeeper", action="store_true")
     parser.add_argument("--audio-parameters", action="store_true")
     parser.add_argument("--audio-policy", action="store_true")
@@ -2689,6 +2745,8 @@ def main():
         parser.error("--module-metadata requires the persistent companion profile")
     if args.companions and not (args.connectivity_service and args.role_apex):
         parser.error("--companions requires connectivity and verified role APEXes")
+    if args.keystore and not (args.gatekeeper and (args.reopen_users or args.keystore == "create") and args.system_server_no_trace):
+        parser.error("--keystore requires GateKeeper, a persistent user and disabled guest traces")
     if args.gatekeeper and not (args.audio_parameters and args.persistent_data):
         parser.error("--gatekeeper requires persistent data and audio parameters")
     if args.audio_parameters and (not args.audio_policy or args.window_manager_boundary == AUDIO_FLINGER_WAIT):
@@ -2790,7 +2848,7 @@ def main():
         args.system_server_native == "memory-pressure" and args.apex_archive
     ):
         parser.error("the IntentFirewall controls require the memory-pressure profile and --apex-archive")
-    driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"]()
+    driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"](keystore=bool(args.keystore))
     if args.surface_compositor:
         surface_compositor(driver, args.logs, args.surface_compositor)
         return
@@ -2874,7 +2932,7 @@ def main():
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
-                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
+                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, keystore=args.keystore, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
                            window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:

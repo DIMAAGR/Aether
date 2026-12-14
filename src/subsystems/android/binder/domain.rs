@@ -670,11 +670,44 @@ impl Authority {
             )
         };
         let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
-        // Only IVold currently consumes sensitive requests without publishing
-        // them to a guest arena. Other receivers need their own erase path.
+        // HostService erases these requests before returning the slot. Never
+        // deliver a key through a guest arena, a file, or an unmarked parcel.
+        if matches!(target.principal, super::FixturePrincipal::Vold)
+            && code == 44
+            && flags & super::parcel::CLEAR_BUF == 0
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        if matches!(target.principal, super::FixturePrincipal::Keystore) {
+            use super::parcel::{CLEAR_BUF, ONE_WAY};
+            let access = match (node.binder, code) {
+                (2, 3) => Some("rebind"),
+                (1, 2) => Some("get_info"),
+                (1, 5) => Some("delete"),
+                _ => None,
+            };
+            if flags & ONE_WAY != 0
+                || parcel.file.is_some()
+                || !parcel.offsets.is_empty()
+                || (matches!((node.binder, code), (2, 3) | (3, 2)) && flags & CLEAR_BUF == 0)
+                || (node.binder == 3
+                    && code == 2
+                    && !policy.change_keystore_user(endpoint.principal)?)
+            {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            if let Some(op) = access
+                && !policy.locksettings_key(endpoint.principal, op)?
+            {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+        }
         if flags & super::parcel::CLEAR_BUF != 0
             && !(matches!(endpoint.principal, super::FixturePrincipal::SystemServer)
-                && matches!(target.principal, super::FixturePrincipal::Vold)
+                && matches!(
+                    target.principal,
+                    super::FixturePrincipal::Vold | super::FixturePrincipal::Keystore
+                )
                 && flags & super::parcel::ONE_WAY == 0
                 && parcel.file.is_none())
         {

@@ -839,6 +839,62 @@ mod module_state_tests {
     }
 
     #[test]
+    fn utimensat_job_directory_keeps_children_and_checks_ownership_and_type() {
+        use crate::subsystems::android::inode::Identity;
+        use std::{
+            os::unix::fs::MetadataExt,
+            time::{Duration, UNIX_EPOCH},
+        };
+        let root = scratch();
+        let system = root.join("system");
+        let job = system.join("job");
+        fs::create_dir_all(&job).unwrap();
+        let mut owner = Identity {
+            uid: SYSTEM_UID,
+            gid: SYSTEM_UID,
+            mode: 0o700,
+            label: SYSTEM_DATA.label.into(),
+        };
+        for dir in [&root, &system, &job] {
+            owner.record(&File::open(dir).unwrap()).unwrap();
+        }
+        let session = |rights| {
+            let mut table = Descriptors::new();
+            table.attach_test_volume(File::open(&root).unwrap(), rights);
+            table
+        };
+        let table = session(u32::MAX);
+        let path = b"/data/system/job";
+        let child = job.join("jobs_1000.xml");
+        fs::write(&child, b"preserve").unwrap();
+        let times = fs::FileTimes::new()
+            .set_accessed(UNIX_EPOCH + Duration::new(1700000000, 123456000))
+            .set_modified(UNIX_EPOCH + Duration::new(1700000001, 789000000));
+        assert_eq!(table.volume_set_times(path, times), Ok(0));
+        let meta = fs::metadata(&job).unwrap();
+        assert_eq!((meta.atime(), meta.atime_nsec()), (1700000000, 123456000));
+        assert_eq!((meta.mtime(), meta.mtime_nsec()), (1700000001, 789000000));
+        assert_eq!(fs::read(&child).unwrap(), b"preserve");
+        assert!(
+            table
+                .volume_set_times(b"/data/system/job/jobs_1000.xml", times)
+                .is_err()
+        );
+        assert_eq!(session(SEARCH).volume_set_times(path, times), Ok(-13));
+        owner.uid += 1;
+        owner.record(&File::open(&job).unwrap()).unwrap();
+        assert_eq!(table.volume_set_times(path, times), Ok(-1));
+        let moved = system.join("moved");
+        fs::rename(&job, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &job).unwrap();
+        assert_eq!(table.volume_set_times(path, times), Ok(-40));
+        fs::remove_file(&job).unwrap();
+        owner.record(&File::create_new(&job).unwrap()).unwrap();
+        assert_eq!(table.volume_set_times(path, times), Ok(-20));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn utimensat_requires_owned_single_link_maintenance_record_and_setattr() {
         use crate::subsystems::android::inode::Identity;
         use std::{

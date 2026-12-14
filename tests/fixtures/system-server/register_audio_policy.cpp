@@ -97,6 +97,9 @@ int register_android_media_AudioVolumeGroups(JNIEnv*);
 
 // Exported by the pinned runtime. Reads stay inside the guest filesystem.
 // Android handles missing proc entries using its own false/null result.
+// ProcessList catches RuntimeException from SetUserProfiles when the
+// requested Android cgroup profile is unavailable in this environment.
+extern void android_os_Process_freezeCgroupUID(JNIEnv*, jobject, jint, jboolean);
 extern jboolean android_os_Process_readProcFile(JNIEnv*, jobject, jstring, jintArray,
                                                 jobjectArray, jlongArray, jfloatArray);
 extern jintArray android_os_Process_getPids(JNIEnv*, jobject, jstring, jintArray);
@@ -116,6 +119,7 @@ bool register_audio_capabilities(JNIEnv* env) {
     const JNINativeMethod process[] = {
         {"readProcFile", "(Ljava/lang/String;[I[Ljava/lang/String;[J[F)Z",
          reinterpret_cast<void*>(android_os_Process_readProcFile)},
+        {"freezeCgroupUid", "(IZ)V", reinterpret_cast<void*>(android_os_Process_freezeCgroupUID)},
         {"getPids", "(Ljava/lang/String;[I)[I", reinterpret_cast<void*>(android_os_Process_getPids)},
         {"getPidsForCommands", "([Ljava/lang/String;)[I",
          reinterpret_cast<void*>(android_os_Process_getPidsForCommands)},

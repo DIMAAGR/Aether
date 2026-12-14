@@ -190,6 +190,8 @@ fn binder_fixture_principal(
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         "artd" => Ok(aether::linux::BinderFixturePrincipal::Artd),
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
+        #[cfg(feature = "keystore")]
+        "keystore" => Ok(aether::linux::BinderFixturePrincipal::Keystore),
         "gatekeeperd" => Ok(aether::linux::BinderFixturePrincipal::Gatekeeper),
         "audioserver" => Ok(aether::linux::BinderFixturePrincipal::AudioServer),
         "netd" => Ok(aether::linux::BinderFixturePrincipal::Netd),
@@ -198,6 +200,48 @@ fn binder_fixture_principal(
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
         "hal_health_default" => Ok(aether::linux::BinderFixturePrincipal::Health),
         _ => Err("identidade Binder não admitida".into()),
+    }
+}
+
+#[cfg(feature = "keystore")]
+pub(super) fn keystore(args: &[String]) -> ExitCode {
+    use std::{io::Read, os::unix::fs::MetadataExt};
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [fd, dir, identity, mode] = args else {
+            return Err("invalid custodian arguments".into());
+        };
+        let provision = match mode.as_str() {
+            "create" => true,
+            "reopen" => false,
+            _ => return Err("invalid opening mode".into()),
+        };
+        let fds = [fd.parse::<i32>()?, dir.parse()?, identity.parse()?];
+        if fds[0] == fds[1] || fds[0] == fds[2] || fds[1] == fds[2] {
+            return Err("duplicate descriptor".into());
+        }
+        let mut source = fs::File::from(inherited_binder_fd(identity)?);
+        let meta = source.metadata()?;
+        let directory = fs::File::from(inherited_binder_fd(dir)?);
+        if !meta.is_file()
+            || meta.nlink() != 1
+            || meta.len() != 16
+            || meta.mode() & 0o7777 != 0o600
+            || meta.uid() != directory.metadata()?.uid()
+        {
+            return Err("invalid identity".into());
+        }
+        let mut id = [0; 16];
+        source.read_exact(&mut id)?;
+        drop(source);
+        aether::android::keystore::serve(inherited_policy_stream(fd)?, directory, id, provision)?;
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("keystore: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -1166,7 +1210,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "40d5b195bcc611cb2ba0bad935358801a1864e280717659f9fd1f607f9fa093f",
+                "ca0618bfee5aa73d6bfd898ddfa44f36c10001597587b6883e35c424c8bd8d03",
                 0xe4000..0xf4000,
             )),
             Ok("audio-client") => Some((

@@ -12,6 +12,7 @@ const DESCRIPTOR: &str = "android.os.IVold";
 const SET_LISTENER: u32 = 1;
 const MONITOR: u32 = 3;
 const FSTRIM: u32 = 28;
+const SET_CE_STORAGE_PROTECTION: u32 = 44;
 const GET_UNLOCKED_USERS: u32 = 45;
 const NEEDS_CHECKPOINT: u32 = 53;
 const SUPPORTS_CHECKPOINT: u32 = 62;
@@ -90,11 +91,21 @@ pub fn observe(
 }
 
 fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
-    if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+    if call.pid == 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
         return Err(SECURITY);
     }
     let mut input = Reader::with_objects(call.parcel, call.objects);
     input.interface(DESCRIPTOR).map_err(|_| SECURITY)?;
+    if call.code == SET_CE_STORAGE_PROTECTION {
+        let user = input.i32().map_err(|_| BAD_PARCEL)?;
+        if user != 0 {
+            return Err(SECURITY);
+        }
+        // IVold takes a non-null byte vector. Check its complete extent
+        // without copying, decoding or retaining the derived secret.
+        let len = usize::try_from(input.i32().map_err(|_| BAD_PARCEL)?).map_err(|_| BAD_PARCEL)?;
+        input.take(len).map_err(|_| BAD_PARCEL)?;
+    }
     let flags = if call.code == FSTRIM {
         input.i32().map_err(|_| BAD_PARCEL)?
     } else {
@@ -134,6 +145,14 @@ impl Vold<'_> {
             // This call is serialized behind every operation on volume and
             // CE state by the single Binder receive loop (watchdog barrier).
             MONITOR => eprintln!("vold: monitor"),
+            // Android 15 r1 FsCrypt.cpp:735 returns before reading the
+            // secret when IsFbeEnabled() is false. Admission rejects an
+            // Android crypto property, fstab, key store or block mounts.
+            SET_CE_STORAGE_PROTECTION
+                if self.boot.ce_policies.is_empty() && self.boot.block_mounts == 0 =>
+            {
+                eprintln!("vold: setCeStorageProtection user 0, Android FBE absent");
+            }
             GET_UNLOCKED_USERS => {
                 out.i32(self.boot.ce_policies.len() as i32);
                 for user in &self.boot.ce_policies {
@@ -229,6 +248,41 @@ mod tests {
         assert!(DirectoryBoot::admit(None, Some(b"1"), 0, vec![]).is_err());
         assert!(DirectoryBoot::admit(None, None, 1, vec![]).is_err());
         assert!(DirectoryBoot::admit(None, None, 0, vec![0]).is_err());
+    }
+
+    #[test]
+    fn ce_request_checks_user_vector_and_ownership_without_copying() {
+        let mut writer = Writer::default();
+        writer.interface(DESCRIPTOR).i32(0).i32(32);
+        writer.bytes.extend([0; 32]);
+        let mut call = Call {
+            node: 1,
+            pid: 7,
+            code: SET_CE_STORAGE_PROTECTION,
+            uid: 1000,
+            security_context: b"u:r:system_server:s0\0",
+            parcel: &writer.bytes,
+            objects: &[],
+        };
+        assert_eq!(request(&call), Ok((0, None)));
+        for n in 0..writer.bytes.len() {
+            call.parcel = &writer.bytes[..n];
+            assert!(request(&call).is_err());
+        }
+        for (user, length) in [(1, 0), (0, -1), (0, 1), (0, i32::MAX)] {
+            let mut other = Writer::default();
+            other.interface(DESCRIPTOR).i32(user).i32(length);
+            assert!(
+                request(&Call {
+                    parcel: &other.bytes,
+                    ..call
+                })
+                .is_err()
+            );
+        }
+        call.parcel = &writer.bytes;
+        call.uid = 2000;
+        assert_eq!(request(&call), Err(SECURITY));
     }
 
     #[test]

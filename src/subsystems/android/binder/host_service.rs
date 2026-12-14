@@ -28,13 +28,22 @@ const HELD_SLOT: u32 = 1;
 
 /// Export a system-stable child Binder with the caller security context.
 pub(crate) fn push_binder(reply: &mut Writer, offsets: &mut Vec<u64>, node: u64) {
+    push_stable_binder(reply, offsets, node, Stability::System);
+}
+
+pub(crate) fn push_stable_binder(
+    reply: &mut Writer,
+    offsets: &mut Vec<u64>,
+    node: u64,
+    stability: Stability,
+) {
     offsets.push(reply.bytes.len() as u64);
     reply
         .i32(TYPE_BINDER as i32)
         .i32(0x1000)
         .i64(node as i64)
         .i64(node as i64)
-        .i32(Stability::System as i32);
+        .i32(stability as i32);
 }
 
 pub(crate) struct Call<'a> {

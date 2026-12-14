@@ -21,5 +21,14 @@ int main(void) {
         st.st_mtim.tv_sec != 1700000001 || st.st_mtim.tv_nsec != 789000000) return 6;
     printf("atime=%ld.%09ld mtime=%ld.%09ld ENOENT EINVAL EFAULT\n",
            st.st_atim.tv_sec, st.st_atim.tv_nsec, st.st_mtim.tv_sec, st.st_mtim.tv_nsec);
-    return close(fd) || unlink(path);
+    if (close(fd) || unlink(path)) return 7;
+    // JobStore updates the containing directory after committing its files.
+    times[1].tv_nsec = 789000000;
+    if (syscall(SYS_utimensat, AT_FDCWD, ".", times, 0)) return 8;
+    if (stat(".", &st) || !S_ISDIR(st.st_mode) ||
+        st.st_atim.tv_sec != 1700000000 || st.st_atim.tv_nsec != 123456000 ||
+        st.st_mtim.tv_sec != 1700000001 || st.st_mtim.tv_nsec != 789000000) return 9;
+    printf("directory atime=%ld.%09ld mtime=%ld.%09ld\n",
+           st.st_atim.tv_sec, st.st_atim.tv_nsec, st.st_mtim.tv_sec, st.st_mtim.tv_nsec);
+    return 0;
 }

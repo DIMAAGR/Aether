@@ -1020,6 +1020,10 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("binder-domain") {
         return m03::broker(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    #[cfg(feature = "keystore")]
+    if std::env::args().nth(1).as_deref() == Some("keystore") {
+        return m03::keystore(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     if std::env::args().nth(1).as_deref() == Some("gatekeeperd") {
         return m03::gatekeeper(&std::env::args().skip(2).collect::<Vec<_>>());
     }
