@@ -106,6 +106,18 @@ Na reabertura `03a30311` a consulta de limite da BLAST deixou de ser recusada. O
 
 A [sonda de buffers](../../tests/fixtures/graphics-buffer/probe.c) confirmou no AVD que um buffer RGBA de 67 × 13 preserva o ID e os pixels após a transferência por socket e a liberação do produtor. O Android recusou conteúdo protegido com acesso por CPU. O uso combinado de Surface e BLAST inclui textura e composição, além de leitura e escrita por CPU. Esses resultados ainda precisam de comparação no Mac.
 
+### Armazenamento dos pixels
+
+Comparei o mesmo padrão RGBA de 67 × 13 nas três provas. A largura útil é sempre 67. O stride inclui o espaço de alinhamento no fim de cada linha.
+
+| Caminho medido | Stride em pixels | Resultado |
+| --- | ---: | --- |
+| Android 15, AHardwareBuffer | 67 | ID e pixels preservados após envio por socket |
+| M3, IOSurface | 96 | Direito Mach preservou o objeto após liberação do produtor. A textura Metal leu os pixels no mesmo processo |
+| M3, memória compartilhada | 68 | Outro processo recebeu um descritor somente leitura. O Darwin recusou mapeamento gravável. A textura Metal leu os pixels |
+
+Os dois caminhos do Mac usaram uma página de 16 KiB cada. O teste copiou os pixels da textura para conferir o resultado, sem apresentar imagem na tela. As cinco repetições adicionais passaram. O [ADR 052](../decisions/decisoes.md#adr-052--armazenamento-de-pixels-da-home-headless) prioriza a memória compartilhada já disponível no Aether. A prova entre processos usou posix_spawn. Ainda falta demonstrar o transporte autorizado por Binder e o uso pelo libui original.
+
 O próximo passo é prover o mapeamento real dos buffers necessários ao desenho por CPU e verificar a conclusão do boot pelo próprio framework.
 
 No AVD, a FallbackHome observada pelo dumpsys SurfaceFlinger tinha região de toque de 2400 × 1080 e os mesmos dois bits. Na cena hospedada, os ancestrais da HOME ainda não tinham recorte finito na transação inicial. A região herdou os limites provisórios do [LayerSnapshotBuilder](https://android.googlesource.com/platform/frameworks/native/+/android-15.0.0_r1/services/surfaceflinger/FrontEnd/LayerSnapshotBuilder.cpp), de (−10800, −24000) a (10800, 24000). As Activities e os momentos da captura são diferentes. Ainda falta comparar a geometria após o layout e provar despacho real de entrada.

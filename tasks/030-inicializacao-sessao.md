@@ -1110,3 +1110,5 @@ Na sessão 69f97896 o compositor validou a projeção enviada pela libgui. O dif
 Na reabertura 15f031f1 o ViewRootImpl recebeu o canal por Binder e a camada BLAST 50 nasceu sob a janela 49. O GraphicBufferMapper abortou por falta de mapper. Investigar o desenho por CPU, a autorização das transações da janela e o término do boot antes de repetir a resolução do pacote. [Tempos e falhas](../docs/engineering/primeira-activity.md#do-canal-de-entrada-ao-primeiro-desenho).
 
 Em 03a30311 a HOME voltou a abortar no mapper após a correção de getMaxAcquiredBufferCount. O diferencial do compositor mediu 1 nas duas pontas. A sonda AHardwareBuffer confirmou os pixels e o ID após transferir o handle apenas no AVD. A combinação solicitada por Surface e BLAST inclui textura e overlay. A memória compartilhada sozinha não comprova essas capacidades.
+
+O [ADR 052](../docs/decisions/decisoes.md#adr-052--armazenamento-de-pixels-da-home-headless) registra o experimento nativo de memória compartilhada e textura Metal. Continuam pendentes a HAL de alocação, o mapper, a autorização de transporte e o uso efetivo pelo framework.

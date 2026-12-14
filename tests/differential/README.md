@@ -955,3 +955,5 @@ Para diagnóstico exclusivo da HOME, execute a composição de lançamento com `
 Com a referência ligada, `sh tests/differential/graphics-buffer.sh` compila a sonda para API 35 e verifica a cópia pelo SHA-256. A sonda usa a combinação de uso da Surface por CPU com o consumidor BLAST. Exige recusa de conteúdo protegido com CPU, transferência pelo socket, ID estável e persistência dos pixels nos extremos após liberar o produtor. O stride é específico do provedor. Essa etapa cobre somente o Android de referência.
 
 A comparação de `getMaxAcquiredBufferCount` integra `surface-layers.py`. As duas execuções usam o mesmo ELF. A prova compara a resposta do compositor com a referência e mantém as verificações de hierarquia e revogação.
+
+No M3, `sh tests/differential/graphics-buffer-macos.sh` compara IOSurface local com memória compartilhada consumida em outro processo. O teste exige que o mapeamento compartilhado gravável seja recusado ao leitor e que os dois caminhos devolvam os extremos do padrão RGBA na leitura da textura Metal. O teste usa o mesmo padrão da sonda de Android. Não executa libui, HAL ou Binder.
