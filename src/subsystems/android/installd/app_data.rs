@@ -181,6 +181,56 @@ impl AppData<'_> {
         (self.authorize)(label, DIRECTORY, permissions)
     }
 
+    pub(super) fn remove_stage(&self, name: &str, path: &str) -> Result<(), Failure> {
+        let id = name
+            .strip_prefix("vmdl")
+            .and_then(|s| s.strip_suffix(".tmp"))
+            .and_then(|s| s.parse::<i32>().ok())
+            .filter(|&id| id > 0);
+        if !id.is_some_and(|id| name == format!("vmdl{id}.tmp"))
+            || path != format!("/data/app/{name}")
+        {
+            return Err(Failure::argument("expected private PackageInstaller stage"));
+        }
+        self.remove_stage_locked(name)
+            .map_err(|e| Failure::io(&e, path))
+    }
+
+    fn remove_stage_locked(&self, name: &str) -> io::Result<()> {
+        const DATA: &str = "u:object_r:apk_data_file:s0";
+        const TEMP: &str = "u:object_r:apk_tmp_file:s0";
+        const LIST: u32 = (1 << 1) | (1 << 4) | (1 << 18) | (1 << 28);
+        const FILE: u16 = 6;
+        const GETATTR_UNLINK: u32 = (1 << 4) | (1 << 11);
+        let system = |i: &Identity| i.uid == AID_SYSTEM && i.gid == AID_SYSTEM;
+        let parent = self.data.walk("app")?;
+        let owner = parent.identity()?;
+        if !system(&owner) || owner.label != DATA {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.require(DATA, REMOVE_NAME)?;
+        let stage = parent.open(name)?;
+        let owner = stage.identity()?;
+        if !system(&owner) || !matches!(owner.label.as_str(), DATA | TEMP) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.require(&owner.label, LIST | RMDIR)?;
+        let apk = match stage.entries()?.as_slice() {
+            [] => None,
+            [(file, false)] if file == "base.apk" && owner.label == TEMP => {
+                self.require(TEMP, REMOVE_NAME)?;
+                let (identity, inode) = stage.single_file(file)?;
+                if !system(&identity) || identity.label != TEMP {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                (self.authorize)(TEMP, FILE, GETATTR_UNLINK)?;
+                Some(inode)
+            }
+            _ => return Err(io::ErrorKind::PermissionDenied.into()),
+        };
+        parent.remove_stage(name, &stage, apk)
+    }
+
     pub(super) fn create_app_data(&self, args: &CreateArgs) -> Created {
         let mut created = Created {
             ce_inode: -1,
@@ -588,6 +638,81 @@ mod tests {
             contexts: SeappContexts::parse(seapp::tests::REFERENCE).unwrap(),
             authorize: Box::new(|_, _, _| Ok(())),
         }
+    }
+
+    #[test]
+    fn only_the_named_system_stage_and_its_single_private_apk_are_removed() {
+        use std::{fs, os::unix::fs::symlink};
+        let sandbox = Sandbox::new();
+        let other = Sandbox::new();
+        let mut data = app_data(&sandbox);
+        let name = "vmdl42.tmp";
+        let path = "/data/app/vmdl42.tmp";
+        let mut identity = Identity {
+            uid: AID_SYSTEM,
+            gid: AID_SYSTEM,
+            mode: 0o775,
+            label: "u:object_r:apk_tmp_file:s0".into(),
+        };
+        for env in [&data, &app_data(&other)] {
+            env.data
+                .walk("app")
+                .unwrap()
+                .create(name, &identity)
+                .unwrap();
+        }
+        for invalid in [
+            "vmdl0.tmp",
+            "vmdl042.tmp",
+            "../vmdl42.tmp",
+            "vmdl2147483648.tmp",
+            "real.apk",
+        ] {
+            assert!(
+                data.remove_stage(invalid, &format!("/data/app/{invalid}"))
+                    .is_err()
+            );
+        }
+        assert!(
+            data.remove_stage(name, "/data/app/../app/vmdl42.tmp")
+                .is_err()
+        );
+        let stage = sandbox.0.join("data/app/vmdl42.tmp");
+        let apk = stage.join("base.apk");
+        symlink(sandbox.0.join("outside/secret"), &apk).unwrap();
+        assert!(data.remove_stage(name, path).is_err());
+        fs::remove_file(&apk).unwrap();
+        let file = fs::File::create(&apk).unwrap();
+        identity.uid = 2000;
+        identity.record(&file).unwrap();
+        assert!(data.remove_stage(name, path).is_err());
+        identity.uid = AID_SYSTEM;
+        identity.record(&file).unwrap();
+        let extra = stage.join("unknown");
+        fs::write(&extra, b"keep").unwrap();
+        assert!(data.remove_stage(name, path).is_err());
+        fs::remove_file(&extra).unwrap();
+        fs::hard_link(&apk, &extra).unwrap();
+        fs::rename(&extra, sandbox.0.join("alias")).unwrap();
+        assert!(data.remove_stage(name, path).is_err());
+        fs::remove_file(sandbox.0.join("alias")).unwrap();
+        data.authorize = Box::new(|_, class, _| {
+            if class == 6 {
+                Err(io::ErrorKind::PermissionDenied.into())
+            } else {
+                Ok(())
+            }
+        });
+        assert!(data.remove_stage(name, path).is_err());
+        assert!(apk.exists());
+        let mut reopened = data;
+        reopened.data = layout::reopen(sandbox.open()).unwrap();
+        reopened.authorize = Box::new(|_, _, _| Ok(()));
+        reopened.remove_stage(name, path).unwrap();
+        assert!(!stage.exists());
+        assert!(other.0.join("data/app/vmdl42.tmp").exists());
+        reopened.data = layout::reopen(other.open()).unwrap();
+        reopened.remove_stage(name, path).unwrap();
     }
 
     fn args() -> CreateArgs {

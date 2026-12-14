@@ -803,6 +803,62 @@ mod module_state_tests {
         assert_eq!(table.label_apk_stage(path, target), Ok(0));
         assert_eq!(session(u32::MAX).apk_label(path).unwrap().unwrap(), target);
         assert_eq!(table.label_apk_stage(path, target), Ok(-13));
+        let mut table = table;
+        let outer = b"/data/app/~~GC8YovPtqOaL01m0FLLthg==";
+        let package = [
+            outer.as_slice(),
+            b"/dev.aether.activityprobe-L31ae3fQw8Y_AODVFvO2lQ==",
+        ]
+        .concat();
+        let apk = [package.as_slice(), b"/base.apk"].concat();
+        let data = b"u:object_r:apk_data_file:s0\0";
+        let writer = table
+            .volume_open(b"/data/app/vmdl1.tmp/base.apk", 0o101, 0o644)
+            .unwrap()
+            .unwrap() as i32;
+        assert!(writer >= 0);
+        assert_eq!(table.close(writer), 0);
+        assert_eq!(table.label_apk_stage(path, data), Ok(-13));
+        assert_eq!(table.volume_make_directory(outer, 0o771), Ok(Some(0)));
+        assert_eq!(table.volume_rename(path, &package, false), Ok(Some(0)));
+        let fd = table.volume_open(&package, 0, 0).unwrap().unwrap() as i32;
+        assert!(fd >= 0);
+        assert!(table.apk_child_status(fd, b"../base.apk").is_err());
+        assert!(matches!(
+            table.apk_child_status(-1, b"base.apk"),
+            Ok(Err(-9))
+        ));
+        assert_eq!(table.label_apk_stage(&apk, data), Ok(-13));
+        for bit in [7, 8] {
+            assert_eq!(
+                session(!(1 << bit)).label_apk_stage(&package, data),
+                Ok(-13)
+            );
+        }
+        assert_eq!(table.label_apk_stage(&package, data), Ok(0));
+        for bit in [7, 8] {
+            assert_eq!(session(!(1 << bit)).label_apk_stage(&apk, data), Ok(-13));
+        }
+        assert_eq!(table.label_apk_stage(&apk, data), Ok(0));
+        assert_eq!(table.label_apk_stage(&apk, target), Ok(-13));
+        assert_eq!(session(u32::MAX).apk_label(&apk).unwrap().unwrap(), data);
+        let read = table.volume_open(&apk, 0, 0).unwrap().unwrap() as i32;
+        assert!(table.apk_snapshot(read).is_ok());
+        assert_eq!(table.close(read), 0);
+        let mut denied = session(!(1 << 10));
+        let read = denied.volume_open(&apk, 0, 0).unwrap().unwrap() as i32;
+        assert!(matches!(denied.apk_snapshot(read), Err(-13)));
+        assert_eq!(denied.close(read), 0);
+        let child = table.apk_child_status(fd, b"base.apk").unwrap().unwrap();
+        assert_eq!(child.owner, (SYSTEM_UID, SYSTEM_UID));
+        assert_eq!(table.volume_rename(&package, path, false), Ok(Some(0)));
+        assert_eq!(table.volume_make_directory(&package, 0o771), Ok(Some(0)));
+        assert!(table.apk_child_status(fd, b"base.apk").unwrap().is_ok());
+        assert_eq!(table.close(fd), 0);
+        assert!(matches!(
+            table.apk_child_status(fd, b"base.apk"),
+            Ok(Err(-9))
+        ));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -860,6 +916,44 @@ mod module_state_tests {
         assert_eq!(&fs::read(&file).unwrap()[..3], b"apk");
         let read = table.volume_open(path, 0, 0).unwrap().unwrap() as i32;
         assert_eq!(table.allocate_stage(read, 0, 0, 64), -9);
+        let mut denied = Descriptors::new();
+        denied.attach_test_volume(File::open(&root).unwrap(), !(1 << 10)); // no file:map
+        let untrusted = denied.volume_open(path, 0, 0).unwrap().unwrap() as i32;
+        assert!(untrusted >= 3);
+        assert!(matches!(denied.apk_snapshot(untrusted), Err(-13)));
+        let writer = table.volume_open(path, 1, 0).unwrap().unwrap() as i32;
+        assert!(matches!(table.apk_snapshot(writer), Err(-13)));
+        assert_eq!(table.close(writer), 0);
+        let mut space = crate::subsystems::linux::memory::AddressSpace::new();
+        let mut map = |length, prot, flags| {
+            space.map([0, length, prot, flags, read as u64, 0], |fd| {
+                table.mapping_source(fd)
+            })
+        };
+        assert_eq!(map(12691, 1, 1), Ok(-22));
+        assert_eq!(map(12690, 3, 1), Ok(-13));
+        assert_eq!(map(12690, 5, 1), Ok(-13));
+        assert_eq!(map(12690, 1, 0x11), Ok(-13));
+        assert_eq!(map(12690, 3, 0x8001), Ok(-13));
+        assert_eq!(map(12690, 1, 0x8002), Ok(-13));
+        let populated = map(8192, 1, 0x8001).unwrap();
+        assert!(populated > 0);
+        let addr = map(12690, 1, 1).unwrap();
+        assert!(addr > 0);
+        let addr = addr as u64;
+        assert_eq!(space.mprotect([addr, 12690, 3, 0, 0, 0]), Ok(-13));
+        assert_eq!(space.mprotect([addr, 12690, 5, 0, 0, 0]), Ok(-13));
+        File::create(&file).unwrap();
+        let mut prefix = [0; 3];
+        assert!(crate::platforms::memory::copy::read(
+            addr as usize,
+            &mut prefix
+        ));
+        assert_eq!(&prefix, b"apk");
+        assert_eq!(space.munmap([populated as u64, 8192, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([addr, 12690, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+
         let other = table
             .volume_open(b"/data/app/other", 0x41, 0o644)
             .unwrap()

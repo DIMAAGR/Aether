@@ -1226,7 +1226,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "ca0618bfee5aa73d6bfd898ddfa44f36c10001597587b6883e35c424c8bd8d03",
+                "42f94e049295a2783e0fd8bf4477b1b2300ae435cc10aa1870ebd6e8c16d61c0",
                 0xe4000..0xf4000,
             )),
             Ok("audio-client") => Some((
@@ -3482,7 +3482,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             resolve,
             argv,
             env,
-            super::DEVICE_DIR,
+            // Android init starts system_server's ancestor at the guest root.
+            if system_server_launcher {
+                "/"
+            } else {
+                super::DEVICE_DIR
+            },
             trace,
             &mut std::io::stdout().lock(),
         )

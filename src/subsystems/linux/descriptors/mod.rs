@@ -1149,6 +1149,14 @@ impl Descriptors {
                 region,
             )));
         }
+        if descriptor.name.starts_with(b"/data/app/")
+            && descriptor.name.ends_with(b".apk")
+            && self.resource(number).is_some_and(|file| file.in_volume())
+        {
+            return Some(super::memory::MappingSource::ApkSnapshot(
+                self.apk_snapshot(number),
+            ));
+        }
         if self
             .resource(number)
             .is_some_and(|f| f.private_mode.is_some())

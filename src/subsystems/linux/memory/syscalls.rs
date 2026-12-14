@@ -32,6 +32,7 @@ const MAP_SHARED_VALIDATE: u64 = 0x03;
 pub(super) const MAP_FIXED: u64 = 0x10;
 pub(super) const MAP_ANONYMOUS: u64 = 0x20;
 const MAP_NORESERVE: u64 = 0x4000;
+const MAP_POPULATE: u64 = 0x8000;
 
 pub(super) const MREMAP_MAYMOVE: u64 = 0x1;
 pub(super) const MREMAP_FIXED: u64 = 0x2;
@@ -77,11 +78,30 @@ impl AddressSpace {
         let anonymous = flags & MAP_ANONYMOUS != 0;
         let kind = flags & MAP_TYPE;
         let shared = kind == MAP_SHARED || kind == MAP_SHARED_VALIDATE;
+        let mut prefault = false;
         let file = if anonymous {
             None
         } else {
             match resolve(fd as i32) {
                 Some(MappingSource::File(file)) => Some(file),
+                Some(MappingSource::ApkSnapshot(result)) => {
+                    let file = match result {
+                        Ok(file) => file,
+                        Err(errno) => return Ok(errno),
+                    };
+                    if prot != PROT_READ || flags & !MAP_POPULATE != MAP_SHARED {
+                        return Ok(-EACCES);
+                    }
+                    prefault = flags & MAP_POPULATE != 0;
+                    let Ok(meta) = file.file.metadata() else {
+                        return Ok(-5);
+                    };
+                    if offset.checked_add(len).is_none_or(|end| end > meta.len()) {
+                        return Ok(-EINVAL);
+                    }
+
+                    Some(file)
+                }
                 Some(MappingSource::Binder(binder)) => {
                     return self.map_binder_receiver(
                         args,
@@ -107,6 +127,11 @@ impl AddressSpace {
         if !shared && kind != MAP_PRIVATE {
             return Ok(-EINVAL);
         }
+        let flags = if prefault {
+            flags & !MAP_POPULATE
+        } else {
+            flags
+        };
         if (anonymous && shared)
             || flags & !(MAP_TYPE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE) != 0
             || prot & !(PROT_READ | PROT_WRITE | PROT_EXEC) != 0
@@ -204,6 +229,15 @@ impl AddressSpace {
             // SAFETY: o destino fixo só pode substituir páginas do convidado.
             let start = unsafe { file::map(file.as_fd(), at, len, offset, shared, protection) }
                 .map_err(host)?;
+            if prefault {
+                // Linux MAP_POPULATE is best effort. Fault in each page of the
+                // pinned, read-only APK through Mach before publishing it.
+                for page in (start..start + len).step_by(PAGE_SIZE) {
+                    if !crate::platforms::memory::copy::read(page, &mut [0u8]) {
+                        break;
+                    }
+                }
+            }
             (start, backing)
         } else {
             let address = match at {

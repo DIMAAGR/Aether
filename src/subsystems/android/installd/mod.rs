@@ -257,6 +257,17 @@ fn dispatch(
         // The session mounts no external storage and has no project quotas, so
         // there is nothing to read again and nothing to enable.
         "invalidateMounts" | "setFirstBoot" => {}
+        "rmPackageDir" => {
+            let name = input.string().map_err(malformed)?;
+            let path = input.string().map_err(malformed)?;
+            if !input.is_empty() || !call.objects.is_empty() {
+                return Err(Failure::exception(
+                    EX_BAD_PARCELABLE,
+                    "unexpected package arguments",
+                ));
+            }
+            app_data.remove_stage(&name, &path)?;
+        }
         "cleanupInvalidPackageDirs" => {
             let uuid = input.nullable_string().map_err(malformed)?;
             let user = input.i32().map_err(malformed)?;
@@ -425,6 +436,13 @@ mod tests {
         for (code, uid, parcel, exception) in [
             (create_batched, 10_189, parcel.as_slice(), EX_SECURITY),
             (create_batched, 2000, &parcel, EX_SECURITY),
+            (transaction("rmPackageDir"), 2000, &parcel, EX_SECURITY),
+            (
+                transaction("rmPackageDir"),
+                AID_SYSTEM,
+                &empty,
+                EX_BAD_PARCELABLE,
+            ),
             (
                 create_batched,
                 AID_SYSTEM,

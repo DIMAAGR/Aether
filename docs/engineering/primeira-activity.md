@@ -6,13 +6,18 @@ O M05 termina quando o mesmo APK Activity Probe da referência Android executar 
 
 ## Estado atual
 
+Em `00f1f2c3`, o Android passou pela validação de código, atribuiu o UID 10009 ao Activity Probe e criou seu diretório DE para o usuário 0. A instalação chegou a `PackageMetrics.onInstallSucceed`, mas o cliente não recebeu o resultado. Ainda falta demonstrar admissão persistente, resolução e lançamento da Activity no Mac.
+
+- O serviço original artd não enxergou o APK publicado. O filtro solicitado foi `verify`, o estado foi `FAILED` e o dex2oat não executou. Essa tentativa não produziu VDEX nem código AOT.
+- A thread do PackageManager caiu ao chamar `SecurityLog.isLoggingEnabled`. A chamada ocorre antes da resposta ao cliente. O limite de 60 segundos expirou.
+
 Na sessão `bc14464d`, o SystemServer concluiu `StartServices` em 54.054 ms. A thread principal chegou ao Looper e processou uma mensagem. A suíte recusou a sessão porque `settings_secure.xml` mudou. A segunda sessão (`6a30dd6b`) terminou a mesma fase em 49.899 ms e preservou os três registros de custódia. Na terceira (`69bf7748`), o XML permaneceu estável e o teste reprovou operações de áudio recusadas. A causa das mudanças anteriores continua em investigação. A tentativa de criação de processo pelo Zygote também falhou. Ainda não há callbacks da Activity Probe no Mac.
 
 | Etapa | Evidência atual | O que falta demonstrar |
 | --- | --- | --- |
 | Inicialização do framework | Fases 480 a 600, migração do usuário, retorno de StartServices | Estabilidade das threads e regressões da sessão |
 | Processo do aplicativo | Pedido real ao Zygote | Supervisor atender ao contrato, aplicar identidade e iniciar ART e ActivityThread do app |
-| Admissão e entrega | APK e recursos verificados separadamente | PackageManager e ActivityManager resolverem a Activity, autorizarem e entregarem o Intent |
+| Admissão e entrega | APK publicado, código validado e diretório DE criado | PackageManager e ActivityManager resolverem a Activity, autorizarem e entregarem o Intent |
 | Ciclo de vida | Registro no Android de referência | Comparar Application, Context, callbacks, finish e destruição no Mac |
 | Encerramento | Provas parciais do domínio Binder | Sessão final com término normal, falha parcial, timeout e revogação |
 
@@ -97,6 +102,20 @@ No AVD API 35, a execução `run-20261214-025042.RwDNtkxE` recusou um hash errad
 A sessão `5c534a89` levou o pedido de escrita ao SystemServer com UID 2000. O serviço criou a pasta privada, aplicou o contexto SELinux `apk_tmp_file` e recebeu o descritor por Binder. O FileBridge falhou ao abrir o par Unix de fluxo. A pasta ficou vazia. O callback assíncrono trouxe `INSTALL_FAILED_INVALID_APK`, código 4. O APK que passou no AVD ainda não tinha sido gravado. A mensagem do primeiro cliente sobre consumo do arquivo foi prematura. O retorno de `Session.write` sozinho não garante a escrita.
 
 Na execução seguinte com o transporte corrigido (`175266be`), o FileBridge abriu o par de fluxo, o Darwin reservou 12.690 bytes e o Android listou `base.apk` na sessão. O SHA-256 do arquivo gravado coincidiu integralmente com o do APK assinado no AVD. A leitura do diretório central do ZIP parou em `mmap` com `EBADF`. O callback informou `INSTALL_PARSE_FAILED_NOT_APK`. O mesmo cliente, com a verificação de listagem, passou no AVD em `run-20261214-032337.5KwiRBqg`.
+
+### Da assinatura à publicação
+
+O leitor ZIP abriu o diretório central a partir de um clone APFS somente de leitura, desvinculado antes do mapeamento. Em `6b22e193`, a assinatura v3 parou ao tentar antecipar a leitura de 8 KiB. Após o suporte a `MAP_POPULATE`, o Android chegou à verificação independente de integridade. Na sessão `3382cb01`, a thread do verificador caiu por falta do registro JNI de `StrictJarFile`. O PackageManager recusou o APK após 30 segundos.
+
+Em `3d4ee249`, o registro original de `libandroid_runtime.so` permitiu concluir a verificação. O PackageManager registrou `Integrity check passed`. A publicação parou em `mkdir` com `ENOENT`. O Android converte esse erro em `INSTALL_FAILED_INSUFFICIENT_STORAGE` durante a mudança de caminho. Essa mensagem sozinha não mede a capacidade do disco.
+
+Em `b8bfd8e7`, o próprio PackageInstaller identificou cinco diretórios órfãos e o installd os retirou do volume de prova. Os demais permaneceram sob decisão do framework. Um segundo pedido sobre o estágio já removido encontrou `ENOENT`.
+
+### Publicação do APK
+
+O diagnóstico de `58509748` mostrou que a suíte usava a pasta de trabalho da prova como base dos caminhos relativos. O Android procurava criar `/data/local/tmp/aether-diff/data`. Com o SystemServer na raiz virtual e a consulta de existência resolvida antes da escolha da concessão, `d539628c` chegou a mover o APK para o nome aleatório escolhido pelo Android em `/data/app`.
+
+Em `58cd208a`, a política SELinux permitiu trocar o rótulo temporário por `apk_data_file`. O Android recusou o pacote com a mensagem `code is missing`. O arquivo continha o DEX de 4.348 bytes e manteve o SHA-256 original. A leitura do diretório central do ZIP falhou com `EACCES` ao reabrir o arquivo no novo caminho. O método `ScanPackageUtils.apkHasCode` também retorna falso quando a abertura falha.
 
 A correção de alarmes já permitiu chegar a essa chamada sem a queda da thread principal por operação nula. Os dois pedidos de despertar o Mac continuaram negados. A prova de estabilidade do ambiente permanece aberta, inclusive pelas alterações entre sessões de `settings_secure.xml`.
 

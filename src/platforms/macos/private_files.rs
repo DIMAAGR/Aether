@@ -468,6 +468,33 @@ pub(crate) fn readonly_snapshot(dir: &File, bytes: &[u8]) -> io::Result<File> {
     Ok(reader)
 }
 
+/// Pin a CoW snapshot so truncating the staging file cannot cause SIGBUS.
+/// The caller holds the private volume lock and supplies a fresh hidden name.
+pub(crate) fn readonly_clone(dir: &File, source: &File, name: &str) -> io::Result<File> {
+    use std::os::unix::fs::MetadataExt;
+    let name = CString::new(name).map_err(|_| io::ErrorKind::InvalidInput)?;
+    if name.as_bytes().contains(&b'/') {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let meta = dir.metadata()?;
+    if !meta.is_dir() || meta.mode() & 0o7777 != 0o700 || source.metadata()?.uid() != meta.uid() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    // SAFETY: both capabilities and the NUL-terminated relative name stay
+    // live. fclonefileat creates a new inode and never overwrites an entry.
+    if unsafe { libc::fclonefileat(source.as_raw_fd(), dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let reader = open(dir, name.as_bytes(), true, false, false);
+    remove(dir, name.as_bytes())?;
+    let reader = reader?;
+    let cloned = reader.metadata()?;
+    if !cloned.is_file() || cloned.nlink() != 0 || cloned.len() != source.metadata()?.len() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(reader)
+}
+
 /// Reserve physical storage before exposing the logical length of a fresh file.
 /// F_PEOFPOSMODE allocates after physical EOF, not at an arbitrary byte offset.
 pub(crate) fn allocate_empty(file: &File, length: i64) -> io::Result<()> {

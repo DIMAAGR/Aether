@@ -309,6 +309,8 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
             return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
         }
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let resolved = files.data_lookup(name);
+        let name = resolved.as_ref();
         if let Some(outcome) = files.volume_access(name, mode)? {
             return Ok(outcome);
         }
@@ -411,11 +413,22 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
     if flags & !(0x100 | 0x1000) != 0 {
         return Ok(-22);
     }
-    with_path(args[1] as usize, args[0] as i32, |name| {
+    // A relative child is checked against the open directory below.
+    with_path(args[1] as usize, -100, |name| {
         if name.is_empty() && flags & 0x1000 != 0 {
             return fstat(args[0] as i32, args[2] as usize);
         }
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if args[0] as i32 != -100 && !name.is_empty() && !name.starts_with(b"/") {
+            if flags != 0x100 {
+                return Err(Pending("fstatat relative without AT_SYMLINK_NOFOLLOW"));
+            }
+            let status = files.apk_child_status(args[0] as i32, name)?;
+            drop(files);
+            return write_status(status, args[2] as usize);
+        }
+        let resolved = files.data_lookup(name);
+        let name = resolved.as_ref();
         if let Some(node) = procfs::Node::at(name, &files) {
             drop(files);
             return write_stat_bytes(&node.metadata(), args[2] as usize);

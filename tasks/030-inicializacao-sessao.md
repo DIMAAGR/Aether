@@ -1054,3 +1054,9 @@ Depois de StartServices, a entrega de um alarme por listener expôs uma falha no
 O cliente shell entra depois do retorno de StartServices. A identidade UID 2000 recebe um único arquivo concedido para transferência. O SystemServer mantém sozinho o acesso ao volume do ambiente. Em `2155c84e`, o PackageInstaller abriu uma sessão e o restorecon original levou a pasta de `apk_data_file` para `apk_tmp_file`. Ainda falta comprovar a instalação e a entrega do Intent. As mudanças de settings_secure.xml, as recusas de áudio e de NetworkStats e a instabilidade de escalonamento e do watchdog continuam abertas.
 
 [Reprodução](../tests/differential/README.md#instalação-do-activity-probe-por-shell) · [Evidências](evidencias/030-binder-system-server.tsv) · [Primeira Activity](../docs/engineering/primeira-activity.md)
+
+### Verificação da instalação no host
+
+O APK de referência passou na verificação de integridade em `3d4ee249` com o JNI original de StrictJarFile. A sessão ainda falha em makeDirRecursive durante a publicação. Em `b8bfd8e7`, o installd retirou cinco estágios órfãos selecionados pelo PackageInstaller. Só são elegíveis diretórios vmdl numéricos do sistema, vazios ou com um único base.apk temporário autorizado. A promoção ao caminho instalado, o processo do app e o ciclo de vida permanecem em aberto.
+
+A raiz virtual do SystemServer corrigiu a composição de caminhos da suíte. Após rename e restorecon recursivo, o Android abriu classes.dex no APK publicado. Em `00f1f2c3`, installd criou o diretório DE do UID 10009. O artd não encontrou a montagem nem abriu o APK. O filtro verify falhou antes do dex2oat. PackageMetrics.onInstallSucceed caiu por falta do registro de SecurityLog e o cliente expirou em 60 s. Não contar como callback nem como instalação persistente. O teste também observou falha intermitente no alcance de B durante a publicação RX em `2cfeb483`, ainda sem causa confirmada.

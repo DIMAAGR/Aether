@@ -20,6 +20,7 @@ pub(super) enum Backing {
 
 pub(in crate::subsystems::linux) enum MappingSource {
     File(FileMapping),
+    ApkSnapshot(Result<FileMapping, i64>),
     Binder(Arc<Mutex<OpenFile>>),
     SharedMemory(Arc<crate::subsystems::linux::ashmem::Region>),
 }

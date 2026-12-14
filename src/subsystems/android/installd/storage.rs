@@ -91,6 +91,38 @@ impl Directory {
         private_files::rename(&self.0, name.as_bytes(), &to.0, name.as_bytes(), false)
     }
 
+    pub(super) fn single_file(&self, name: &str) -> io::Result<(Identity, u64)> {
+        let entry = private_files::entry(&self.0, name.as_bytes())?;
+        if !entry.metadata.is_file() || entry.metadata.nlink() != 1 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok((Identity::of_entry(&entry)?, entry.metadata.ino()))
+    }
+
+    // Never recurse into a package tree. An unexpected entry must leave
+    // the directory present, even if added after enumeration.
+    pub(super) fn remove_stage(
+        &self,
+        name: &str,
+        stage: &Self,
+        apk: Option<u64>,
+    ) -> io::Result<()> {
+        let inode = stage.inode()?;
+        if self.open(name)?.inode()? != inode {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if let Some(expected) = apk {
+            if stage.single_file("base.apk")?.1 != expected {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            private_files::remove(&stage.0, b"base.apk")?;
+        }
+        if self.open(name)?.inode()? != inode {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        private_files::remove_directory(&self.0, name.as_bytes())
+    }
+
     /// Names in the directory, and whether each is a directory. A name outside
     /// UTF-8 cannot have been created through this service.
     pub(super) fn entries(&self) -> io::Result<Vec<(String, bool)>> {

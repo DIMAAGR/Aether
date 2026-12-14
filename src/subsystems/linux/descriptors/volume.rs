@@ -545,6 +545,32 @@ impl Volume {
 }
 
 /// The mount point itself.
+const APK_DATA: &str = "u:object_r:apk_data_file:s0";
+const APK_TEMP: &str = "u:object_r:apk_tmp_file:s0";
+
+// Android 15 PackageManagerServiceUtils.getNextCodePath uses two independent
+// 16-byte URL-safe base64 suffixes. Names restrict scope, never grant access.
+fn package_directory(path: &[u8]) -> bool {
+    fn suffix(s: &[u8]) -> bool {
+        s.len() == 24
+            && s.ends_with(b"==")
+            && s[..22]
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    }
+    let Some(rest) = path.strip_prefix(b"/data/app/~~") else {
+        return false;
+    };
+    let mut parts = rest.split(|b| *b == b'/');
+    let (Some(level), Some(package), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    suffix(level)
+        && package.len() > 25
+        && package[package.len() - 25] == b'-'
+        && suffix(&package[package.len() - 24..])
+}
+
 fn is_root(path: &[u8]) -> bool {
     path == ROOT || path == ROOT.strip_suffix(b"/").unwrap_or(ROOT)
 }
@@ -743,6 +769,21 @@ impl Descriptors {
         Ok(Some(i64::from(fd)))
     }
 
+    // PackageManagerServiceUtils checks each relative prefix before mkdir.
+    // Resolve only metadata queries at the guest root, never at the host cwd.
+    pub(in crate::subsystems::linux) fn data_lookup<'a>(
+        &self,
+        path: &'a [u8],
+    ) -> std::borrow::Cow<'a, [u8]> {
+        if self.volume.is_some()
+            && (path == b"data" || path.starts_with(b"data/"))
+            && super::super::runtime::child_of_cwd(b"data").as_deref() == Some(b"/data")
+        {
+            return [b"/".as_slice(), path].concat().into();
+        }
+        path.into()
+    }
+
     pub(in crate::subsystems::linux) fn volume_status(
         &self,
         path: &[u8],
@@ -791,24 +832,64 @@ impl Descriptors {
             .map(|volume| settle(volume.make_directory(path, mode))))
     }
 
-    // PackageInstallerService.prepareStageDir calls restorecon after mkdir/chmod.
-    // Only allow this specific transition on a pinned, system-owned directory.
+    // libselinux walks the renamed package using fts and fstatat. Use the
+    // pinned directory even if its original name has since been replaced.
+    pub(in crate::subsystems::linux) fn apk_child_status(
+        &self,
+        fd: i32,
+        name: &[u8],
+    ) -> Result<Outcome<Status>, Pending> {
+        let Some(descriptor) = self.opened.get(&fd) else {
+            return Ok(Err(EBADF));
+        };
+        if !descriptor.name.starts_with(b"/data/app/") || name != b"base.apk" {
+            return Err(Pending("relative stat outside APK directory"));
+        }
+        Ok((|| {
+            let volume = self.volume.as_ref().ok_or(EACCES)?;
+            let file = self.volume_file(fd, false).ok_or(EBADF)??;
+            let directory = volume.enter(file.file.try_clone().map_err(host)?)?;
+            if directory.identity.uid != UID
+                || !matches!(directory.identity.label.as_str(), APK_DATA | APK_TEMP)
+            {
+                return Err(EACCES);
+            }
+            let found = volume.find(&directory, name)?;
+            if !found.entry.metadata.is_file()
+                || found.entry.metadata.nlink() != 1
+                || found.identity.uid != UID
+                || !matches!(found.identity.label.as_str(), APK_DATA | APK_TEMP)
+            {
+                return Err(EACCES);
+            }
+            volume.require(&found.identity.label, found.class(), GETATTR)?;
+            Ok(status(found.entry.metadata, &found.identity))
+        })())
+    }
+
+    // prepareStageDir and restoreconRecursive perform opposite transitions.
     pub(in crate::subsystems::linux) fn label_apk_stage(
         &self,
         path: &[u8],
         label: &[u8],
     ) -> Result<i64, Pending> {
-        const STAGE: &str = "u:object_r:apk_tmp_file:s0";
-        let Some(id) = path
+        let stage = path
             .strip_prefix(b"/data/app/vmdl")
             .and_then(|s| s.strip_suffix(b".tmp"))
-        else {
+            .is_some_and(|s| !s.is_empty() && s.iter().all(u8::is_ascii_digit));
+        let base = path.strip_suffix(b"/base.apk");
+        let (source, target, class) = if stage {
+            (APK_DATA, APK_TEMP, DIRECTORY)
+        } else if package_directory(base.unwrap_or(path)) {
+            (
+                APK_TEMP,
+                APK_DATA,
+                if base.is_some() { FILE } else { DIRECTORY },
+            )
+        } else {
             return Ok(EACCES);
         };
-        if id.is_empty()
-            || !id.iter().all(u8::is_ascii_digit)
-            || label.strip_suffix(&[0]) != Some(STAGE.as_bytes())
-        {
+        if label.strip_suffix(&[0]) != Some(target.as_bytes()) {
             return Ok(EACCES);
         }
         let Some(volume) = self.volume_at(path)? else {
@@ -817,22 +898,32 @@ impl Descriptors {
         Ok(settle((|| {
             let (parent, name) = volume.parent(path)?;
             let found = volume.find(&parent, name)?;
-            if !found.is_directory() {
-                return Err(ENOTDIR);
-            }
-            let dir = private_files::open_directory(&parent.file, name).map_err(host)?;
             let observed = &found.entry.metadata;
-            if inode(&dir)? != (observed.dev(), observed.ino()) {
+            if found.class() != class
+                || parent.identity.uid != UID
+                || parent.identity.label != APK_DATA
+            {
                 return Err(EACCES);
             }
-            let mut identity = Identity::of(&dir).map_err(host)?;
-            if identity.uid != UID || identity.label != "u:object_r:apk_data_file:s0" {
+            let file = if class == DIRECTORY {
+                private_files::open_directory(&parent.file, name).map_err(host)?
+            } else {
+                if !observed.is_file() || observed.nlink() != 1 {
+                    return Err(EACCES);
+                }
+                private_files::open(&parent.file, name, true, false, false).map_err(host)?
+            };
+            if inode(&file)? != (observed.dev(), observed.ino()) {
                 return Err(EACCES);
             }
-            volume.require(&identity.label, DIRECTORY, RELABEL_FROM)?;
-            volume.require(STAGE, DIRECTORY, RELABEL_TO)?;
-            identity.label = STAGE.into();
-            identity.record(&dir).map_err(host)?;
+            let mut identity = Identity::of(&file).map_err(host)?;
+            if identity.uid != UID || identity.gid != UID || identity.label != source {
+                return Err(EACCES);
+            }
+            volume.require(source, class, RELABEL_FROM)?;
+            volume.require(target, class, RELABEL_TO)?;
+            identity.label = target.into();
+            identity.record(&file).map_err(host)?;
             Ok(0)
         })()))
     }
@@ -1037,6 +1128,44 @@ impl Descriptors {
             self.notify_file(&self.opened[&fd], inotify::MODIFY);
         }
         Some(outcome)
+    }
+
+    pub(super) fn apk_snapshot(&self, fd: i32) -> Outcome<super::super::memory::FileMapping> {
+        let resource = self.volume_file(fd, false).ok_or(EBADF)??;
+        let descriptor = &self.opened[&fd];
+        if descriptor.status_flags & 3 != 0
+            || !resource.private_regular()
+            || resource.sealed.is_some()
+            || !descriptor.name.starts_with(b"/data/app/")
+            || !descriptor.name.ends_with(b".apk")
+        {
+            return Err(EACCES);
+        }
+        let identity = Identity::of(&resource.file).map_err(host)?;
+        let published = descriptor
+            .name
+            .strip_suffix(b"/base.apk")
+            .is_some_and(package_directory);
+        if identity.uid != UID
+            || identity.gid != UID
+            || !(identity.label == APK_TEMP || published && identity.label == APK_DATA)
+        {
+            return Err(EACCES);
+        }
+        let volume = self.volume.as_ref().ok_or(EACCES)?;
+        const MAP: u32 = 1 << 10;
+        volume.require(&identity.label, FILE, READ | MAP)?;
+        let file = private_files::readonly_clone(
+            &volume.root,
+            &resource.file,
+            &deleted_name().map_err(host)?,
+        )
+        .map_err(host)?;
+        Ok(super::super::memory::FileMapping {
+            file: Arc::new(file),
+            name: Arc::from(descriptor.name.as_slice()),
+            relro: None,
+        })
     }
 
     pub(super) fn writable_stage(&self, fd: i32) -> Outcome<&FileResource> {
