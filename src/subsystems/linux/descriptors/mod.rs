@@ -634,7 +634,17 @@ impl Descriptors {
         })
     }
 
-    fn open_binder(&mut self, flags: u32) -> Result<i64, super::Pending> {
+    pub(super) fn admits_binder_path(&self, path: &[u8]) -> bool {
+        self.binder_admitted
+            && (path == binder::DEVICE
+                || (path == binder::HW_DEVICE
+                    && self
+                        .binder_domain
+                        .as_ref()
+                        .is_some_and(|domain| domain.is_system_server())))
+    }
+
+    fn open_binder(&mut self, path: &[u8], flags: u32) -> Result<i64, super::Pending> {
         const O_RDWR: u32 = 2;
         if flags != (O_RDWR | O_CLOEXEC) {
             return Err(super::Pending("openat de Binder fora do perfil"));
@@ -642,7 +652,9 @@ impl Descriptors {
         let Some(number) = self.next_fd() else {
             return Ok(-EMFILE);
         };
-        let readiness = if self.binder_domain.is_some() {
+        // Local HwNoService parcels need a ProcessState but no remote broker.
+        let hardware = path == binder::HW_DEVICE;
+        let readiness = if !hardware && self.binder_domain.is_some() {
             match super::eventfd::Counter::empty() {
                 Ok(counter) => Some(Arc::new(counter)),
                 Err(_) => return Err(super::Pending("canal de eventos Binder indisponível")),
@@ -654,10 +666,14 @@ impl Descriptors {
             number,
             Descriptor {
                 content: Content::Binder(
-                    Arc::new(Mutex::new(binder::OpenFile::default())),
+                    Arc::new(Mutex::new(if hardware {
+                        binder::OpenFile::hardware()
+                    } else {
+                        binder::OpenFile::default()
+                    })),
                     readiness,
                 ),
-                name: binder::DEVICE.to_vec(),
+                name: path.to_vec(),
                 offset: 0,
                 cloexec: true,
                 status_flags: O_RDWR | O_LARGEFILE,
@@ -667,8 +683,8 @@ impl Descriptors {
     }
 
     pub(super) fn open(&mut self, path: &[u8], flags: u32) -> Result<i64, super::Pending> {
-        if self.binder_admitted && path == binder::DEVICE {
-            return self.open_binder(flags);
+        if self.admits_binder_path(path) {
+            return self.open_binder(path, flags);
         }
         if self.binder_domain.is_some() && path == super::binder_policy::ACCESS {
             if flags != (2 | O_CLOEXEC) {
@@ -1004,10 +1020,14 @@ impl Descriptors {
             return Ok(None);
         };
         match &entry.content {
-            Content::Binder(..) if self.binder_notification.is_some() => Ok(self
-                .binder_notification
-                .as_ref()
-                .map(|fd| PollDescriptor::Pipe(Arc::clone(fd)))),
+            Content::Binder(..)
+                if entry.name == binder::DEVICE && self.binder_notification.is_some() =>
+            {
+                Ok(self
+                    .binder_notification
+                    .as_ref()
+                    .map(|fd| PollDescriptor::Pipe(Arc::clone(fd))))
+            }
             Content::Binder(_, Some(counter)) => {
                 Ok(Some(PollDescriptor::EventCounter(Arc::clone(counter))))
             }
@@ -1516,6 +1536,35 @@ impl Descriptors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_hardware_binder_has_no_shared_driver_or_notification() {
+        use binder::FixturePrincipal::{AudioServer, Shell, SurfaceFlinger, SystemServer};
+        for role in [Shell, AudioServer, SurfaceFlinger, SystemServer] {
+            let (channel, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+            let mut ds = Descriptors::new();
+            assert!(!ds.admits_binder_path(binder::HW_DEVICE));
+            ds.attach_binder_domain(binder::Domain::new(channel, role).unwrap())
+                .unwrap();
+            assert!(ds.admits_binder_path(binder::DEVICE));
+            if !matches!(role, SystemServer) {
+                assert!(!ds.admits_binder_path(binder::HW_DEVICE));
+                assert_eq!(ds.open(binder::HW_DEVICE, 2 | O_CLOEXEC), Ok(-EACCES));
+                continue;
+            }
+            let normal = ds.open(binder::DEVICE, 2 | O_CLOEXEC).unwrap() as i32;
+            let hw = ds.open(binder::HW_DEVICE, 2 | O_CLOEXEC).unwrap() as i32;
+            let ordinary = ds.binder(normal).unwrap();
+            let local = ds.binder(hw).unwrap();
+            assert!(!Arc::ptr_eq(&ordinary, &local));
+            assert_eq!(local.lock().unwrap().device(), binder::HW_DEVICE);
+            assert_eq!(ordinary.lock().unwrap().device(), binder::DEVICE);
+            assert!(matches!(ds.pollable(hw), Err(super::super::Pending(_))));
+            assert_eq!(ds.close(hw), 0);
+            assert!(ds.binder(hw).is_none());
+            assert!(ds.binder(normal).is_some());
+        }
+    }
 
     #[test]
     fn projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse() {

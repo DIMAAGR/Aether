@@ -46,8 +46,12 @@ def await_line(worker, path, expected, timeout=12, suffix=False):
     deadline = time.monotonic() + timeout
     with path.open("r") as log:
         while time.monotonic() < deadline:
-            if any(line.rstrip().endswith(expected) if suffix else expected in line for line in log):
-                return
+            for line in log:
+                if (line.rstrip().endswith(expected) if suffix else expected in line):
+                    return
+                if suffix and expected.startswith("D SystemServerTiming: ") and line.startswith(
+                        'Exception in thread "main" '):
+                    raise RuntimeError(f"main terminated before {expected!r}: {line.strip()}; see {path}")
             if worker.poll() is not None:
                 break
             time.sleep(0.025)
@@ -728,6 +732,8 @@ def start_audio_policy(driver, logs, stack, peers, parameters):
 
     def shutdown(pid):
         await_line(service, logs / "audio.stderr", "remaining=0")
+        if parameters:
+            await_line(service, logs / "audio.stderr", "audio: dose released handle=")
         history = (logs / "audio.stderr").read_text()
         clients = re.findall(rf"audio: client uid=1000 pid={pid} handle=(\d+) node=(\d+)", history)
         released = re.findall(r"audio: released handle=(\d+) remaining=", history)
@@ -741,6 +747,14 @@ def start_audio_policy(driver, logs, stack, peers, parameters):
             if re.findall(r"audio: (\S+) NO_INIT", history) != [
                     "BT_SCO=off", "A2dpSuspended=false", "LeAudioSuspended=false"]:
                 raise RuntimeError(f"unexpected Bluetooth startup: {history}")
+            callbacks = re.findall(rf"audio: dose pid={pid} handle=(\d+) node=(\d+)", history)
+            if len(callbacks) != 1:
+                raise RuntimeError(f"unexpected SoundDose ownership: {history}")
+            callback, child = callbacks[0]
+            if (int(child) <= 2 or callback in released
+                    or re.findall(r"audio: dose released handle=(\d+)", history) != [callback]
+                    or re.findall(r"audio: dose enabled=(\w+)", history) != ["false"]):
+                raise RuntimeError(f"unexpected SoundDose lifecycle: {history}")
             ranges = re.findall(r"audio: group=(\d+) maximum=(true|false) index=(-?\d+)", history)
             expected = [(str(group), maximum, "-1")
                         for group in (3, 1, 13, 5, 6, 4, 8, 2, 7, 11, 12, 14)
@@ -1473,7 +1487,7 @@ BOOTSTRAP_TIMEOUTS = {
         "ServiceManagerCppClient: Waited one second for apexservice ",
     ),
     "istats-jni": (
-        "HidlServiceManagement: getService: defaultServiceManager() is null",
+        "Trying to get transport of android.hardware.power.stats@1.0::IPowerStats/default without hwservicemanager",
         "PowerStatsService: nativeInit failed to connect to power.stats HAL",
         "StartPowerStatsService took to complete",
         "No implementation found for void com.android.server.SystemServer.startIStatsService()",
@@ -1554,7 +1568,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
-        if native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
+        if audio_policy:
+            (snapshot / "proc").mkdir(exist_ok=True)  # mount inventory, live meminfo comes from procfs
+        if not audio_policy and native_system_server in ("meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
             # A captured input for the bootstrap fixture. Project only this file.
             meminfo = (ROOT / "tests/fixtures/system-server/meminfo.android15").read_bytes()
             digest = hashlib.sha256(meminfo).hexdigest()
@@ -2215,7 +2231,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if hint_manager_service:
                             hint_start = transcript.index("SystemServerTiming: StartHintManager")
                             hint_end = transcript.index("StartHintManager took to complete", hint_start)
-                            if ("HidlServiceManagement: getService: defaultServiceManager() is null"
+                            if ("Trying to get transport of android.hardware.power@1.0::IPower/default without hwservicemanager"
                                     not in transcript[hint_start:hint_end]
                                     or "Unable to start service com.android.server.power.hint.HintManagerService"
                                     in transcript

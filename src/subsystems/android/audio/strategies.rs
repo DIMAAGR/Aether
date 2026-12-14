@@ -245,3 +245,5 @@ pub(super) const INITIAL_RANGES: &[(i32, i32, i32)] = &[
     (14, -1, -1),
     (23, 0, 100),
 ];
+
+pub(super) const CALL_SCREEN_SUPPORTED: bool = false;

@@ -1,11 +1,12 @@
 //! Android 15 r1 IAudioPolicyService control plane, scoped to one Binder domain.
 //! No hardware, stream or capture authority. See frameworks/av/services/audiopolicy.
+mod dose;
 mod parameters;
 mod strategies;
 
 use super::binder::{
     Domain, FixturePrincipal, Parcel, STATUS_CODE,
-    host_service::{Call, HostClient, HostService, Service, Stability},
+    host_service::{Call, HostClient, HostService, Service, Stability, push_binder},
     wire::{Reader, Writer},
 };
 use std::{collections::BTreeMap, io, os::unix::net::UnixStream};
@@ -17,6 +18,13 @@ const REGISTER: u32 = 51;
 const PORT_CALLBACKS: u32 = 52;
 const VOLUME_CALLBACKS: u32 = 53;
 const STRATEGY_LIST: u32 = 80;
+const SET_FORCE_USE: u32 = 6;
+const GET_FORCE_USE: u32 = 7;
+const SET_ACTIVE_ASSISTANTS: u32 = 74;
+const SET_RTT: u32 = 84;
+const SET_MONO: u32 = 66;
+const GET_MONO: u32 = 67;
+const CALL_SCREEN_QUERY: u32 = 85;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
 const EX_ILLEGAL_STATE: i32 = -5;
@@ -67,12 +75,24 @@ enum Request {
     Ports(bool),
     Volumes(bool),
     Strategies,
+    CallScreenSupported,
+    ActiveAssistants(Vec<i32>),
+    ForceUse(usize, Option<i32>),
+    InitVolume(i32, i32, i32),
+    DefaultIndex(i32, i32),
+    Rtt(bool),
+    Mono(bool),
+    GetMono,
+    GetMicMute,
     CommunicationOutputs,
     Index { group: i32, maximum: bool },
 }
 
 // Exact attributes produced by the configured AudioProductStrategy Java objects.
 // No general strategy fallback for unrelated or future capture requests.
+const SET_STREAM_INDEX: u32 = 19;
+const OUT_DEFAULT: i32 = 129;
+const INIT_STREAM_VOLUME: u32 = 18;
 const MAX_VOLUME: u32 = 23;
 const MIN_VOLUME: u32 = 24;
 const DEVICES: u32 = 26;
@@ -134,6 +154,13 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
             DESCRIPTOR
         })
         .map_err(|_| EX_SECURITY)?;
+    if flinger && system && call.code == parameters::GET_MIC_MUTE {
+        return if reader.is_empty() && call.objects.is_empty() {
+            Ok(Request::GetMicMute)
+        } else {
+            Err(EX_BAD_PARCELABLE)
+        };
+    }
     if flinger && (!system || call.code != parameters::REGISTER) {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
@@ -149,19 +176,88 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
             }
             Request::Register(handle)
         }
-        PORT_CALLBACKS | VOLUME_CALLBACKS => {
+        SET_STREAM_INDEX => {
+            let stream = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            let (device, connection) = reader
+                .parcelable(|r| Ok((r.i32()?, r.string()?)))
+                .map_err(|_| EX_BAD_PARCELABLE)?;
+            let index = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            if !(0..12).contains(&stream) {
+                return Err(EX_BAD_PARCELABLE);
+            }
+            if device != OUT_DEFAULT || !connection.is_empty() {
+                return Err(EX_UNSUPPORTED_OPERATION);
+            }
+            Request::DefaultIndex(stream, index)
+        }
+        INIT_STREAM_VOLUME => {
+            let stream = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            let low = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            let high = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            if !(0..12).contains(&stream) {
+                return Err(EX_BAD_PARCELABLE);
+            }
+            Request::InitVolume(stream, low, high)
+        }
+        SET_FORCE_USE | GET_FORCE_USE => {
+            let usage = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            // Engine::setForceUse validates the configuration per usage.
+            if !(0..8).contains(&usage) {
+                return Err(EX_BAD_PARCELABLE);
+            }
+            let config = if code == SET_FORCE_USE {
+                let c = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+                if !matches!(
+                    (usage, c),
+                    (_, 0)
+                        | (0, 1 | 3)
+                        | (1, 1 | 2 | 4 | 5 | 8..=10)
+                        | (2, 3 | 5)
+                        | (3, 5..=9)
+                        | (4, 11)
+                        | (5, 12)
+                        | (6, 13..=15)
+                        | (7, 3)
+                ) {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                Some(c)
+            } else {
+                None
+            };
+            Request::ForceUse(usage as usize, config)
+        }
+        SET_ACTIVE_ASSISTANTS => {
+            let n = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            if !(0..=1024).contains(&n) {
+                return Err(EX_BAD_PARCELABLE);
+            }
+            let mut uids = Vec::with_capacity(n as usize);
+            for _ in 0..n {
+                let uid = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+                if uid < 0 {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                uids.push(uid);
+            }
+            Request::ActiveAssistants(uids)
+        }
+        GET_MONO => Request::GetMono,
+        PORT_CALLBACKS | VOLUME_CALLBACKS | SET_RTT | SET_MONO => {
             let enabled = match reader.i32() {
                 Ok(0) => false,
                 Ok(1) => true,
                 _ => return Err(EX_BAD_PARCELABLE),
             };
-            if call.code == PORT_CALLBACKS {
-                Request::Ports(enabled)
-            } else {
-                Request::Volumes(enabled)
+            match code {
+                SET_RTT => Request::Rtt(enabled),
+                SET_MONO => Request::Mono(enabled),
+                PORT_CALLBACKS => Request::Ports(enabled),
+                _ => Request::Volumes(enabled),
             }
         }
         STRATEGY_LIST => Request::Strategies,
+        CALL_SCREEN_QUERY => Request::CallScreenSupported,
         MAX_VOLUME | MIN_VOLUME | DEVICES => query(&mut reader, code)?,
         _ => return Err(EX_UNSUPPORTED_OPERATION),
     };
@@ -182,9 +278,75 @@ struct Policy<'a> {
     clients: BTreeMap<(u64, u32, u32), Client>,
     flinger: bool,
     failed: bool,
+    dose: dose::Dose,
+    force_use: [i32; 8],
+    ranges: Vec<(i32, i32, i32)>,
+    default_indices: BTreeMap<i32, i32>,
+    mono: bool,
+    rtt: bool,
+    active_assistants: Vec<i32>,
+    memory_error: bool,
+    memory: Option<parameters::Memory>,
+}
+
+fn stream_group(stream: i32) -> Result<i32, i32> {
+    let group = STRATEGIES
+        .iter()
+        .flat_map(|s| s.attributes)
+        .find(|a| a.stream == stream)
+        .ok_or(EX_ILLEGAL_STATE)?
+        .group;
+    Ok(group)
+}
+
+// The default r1 engine matches only the stream itself. Its attributes
+// share one volume group. No device index or host volume is changed here.
+fn init_volume(
+    ranges: &mut [(i32, i32, i32)],
+    stream: i32,
+    low: i32,
+    high: i32,
+) -> Result<i32, i32> {
+    let group = stream_group(stream)?;
+    let entry = ranges
+        .iter_mut()
+        .find(|r| r.0 == group)
+        .ok_or(EX_ILLEGAL_STATE)?;
+    // AudioPolicyManager ignores negative bounds without changing the curve.
+    if low >= 0 && high >= 0 {
+        *entry = (group, low, high);
+    }
+    Ok(group)
 }
 
 impl Policy<'_> {
+    fn child(&mut self, call: &Call<'_>, offsets: &mut Vec<u64>) -> Result<Writer, i32> {
+        if !self.flinger {
+            return Err(EX_ILLEGAL_STATE);
+        }
+        if call.node > parameters::NODE {
+            return self.dose.transact(call);
+        }
+        let handle = dose::callback(call)?;
+        if !self.clients.contains_key(&(call.node, call.uid, call.pid)) {
+            return Err(EX_SECURITY);
+        }
+        if self.dose.owner.is_none() {
+            if self.clients.values().any(|c| c.handle == handle) {
+                return Err(EX_BAD_PARCELABLE);
+            }
+            self.service
+                .watch(handle, handle.into())
+                .map_err(|_| EX_ILLEGAL_STATE)?;
+        }
+        let node = self.dose.attach(call.pid, handle)?;
+        let mut out = Writer::default();
+        out.i32(0);
+        push_binder(&mut out, offsets, node);
+        eprintln!("audio: dose pid={} handle={handle} node={node}", call.pid);
+        Ok(out)
+    }
+
     fn transact(&mut self, call: &Call<'_>) -> Result<Writer, i32> {
         let key = (call.node, call.uid, call.pid);
         let mut out = Writer::default();
@@ -228,14 +390,73 @@ impl Policy<'_> {
                 out.i32(0);
                 eprintln!("audio: voice route has no admitted output");
             }
+            Request::DefaultIndex(stream, index) => {
+                let group = stream_group(stream)?;
+                let &(_, low, high) = self
+                    .ranges
+                    .iter()
+                    .find(|v| v.0 == group)
+                    .ok_or(EX_ILLEGAL_STATE)?;
+                if index > high || (index < low && !(index == 0 && matches!(stream, 0 | 6))) {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                // VolumeCurve::addCurrentVolumeIndex for OUT_DEFAULT. Stored
+                // policy only, with no selected output or active client.
+                self.default_indices.insert(group, index);
+                eprintln!("audio: default group={group} index={index}");
+            }
+            Request::InitVolume(stream, low, high) => {
+                let group = init_volume(&mut self.ranges, stream, low, high)?;
+                eprintln!("audio: init stream={stream} group={group} min={low} max={high}");
+            }
             Request::Index { group, maximum } => {
-                let (_, low, high) = strategies::INITIAL_RANGES
+                let (_, low, high) = self
+                    .ranges
                     .iter()
                     .find(|v| v.0 == group)
                     .ok_or(EX_ILLEGAL_STATE)?;
                 let value = if maximum { *high } else { *low };
                 out.i32(value);
                 eprintln!("audio: group={group} maximum={maximum} index={value}");
+            }
+            Request::ForceUse(usage, config) => {
+                if let Some(config) = config {
+                    self.force_use[usage] = config;
+                    eprintln!("audio: force use={usage} config={config}");
+                } else {
+                    out.i32(self.force_use[usage]);
+                }
+            }
+            Request::ActiveAssistants(uids) => {
+                self.active_assistants = uids;
+                eprintln!("audio: active assistants={}", self.active_assistants.len());
+            }
+            Request::Rtt(enabled) => {
+                self.rtt = enabled;
+                eprintln!("audio: rtt={}", self.rtt);
+            }
+            Request::Mono(enabled) => {
+                // No offloaded or active outputs to close or reconfigure.
+                self.mono = enabled;
+                eprintln!("audio: master mono={}", self.mono);
+            }
+            Request::GetMono => {
+                out.i32(i32::from(self.mono));
+            }
+            Request::GetMicMute => {
+                // AudioFlinger::getMicMute returns false if initCheck fails.
+                // This does not grant access to or query the host microphone.
+                out.i32(0);
+                eprintln!("audio: microphone mute unavailable without primary HAL");
+            }
+            Request::CallScreenSupported => {
+                // AudioPolicyConfig.h defaults to false. The r1 globalConfiguration
+                // only enables speaker DRC. This profile admits no telephony route.
+                out.i32(i32::from(strategies::CALL_SCREEN_SUPPORTED));
+                eprintln!(
+                    "audio: call screening supported={}",
+                    strategies::CALL_SCREEN_SUPPORTED
+                );
             }
             Request::Strategies => {
                 write_strategies(&mut out);
@@ -248,14 +469,42 @@ impl Policy<'_> {
 
 impl Service for Policy<'_> {
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        self.memory_error = false;
         let mut reply = Writer::default();
-        let descriptor = if call.node == parameters::NODE {
+        let mut offsets = Vec::new();
+        let descriptor = if call.node > parameters::NODE {
+            dose::DESCRIPTOR
+        } else if call.node == parameters::NODE {
             parameters::DESCRIPTOR
         } else {
             DESCRIPTOR
         };
         if call.node == parameters::NODE && !self.flinger {
             reply.i32(EX_ILLEGAL_STATE).string(descriptor).i32(0);
+        } else if call.node > parameters::NODE
+            || (call.node == parameters::NODE && call.code == dose::GET)
+        {
+            match self.child(call, &mut offsets) {
+                Ok(result) => reply = result,
+                Err(code) => {
+                    eprintln!(
+                        "audio: rejected node={} code={} exception={code}",
+                        call.node, call.code
+                    );
+                    reply.i32(code).string(descriptor).i32(0);
+                }
+            }
+        } else if call.node == parameters::NODE && call.code == parameters::SET_MEMORY {
+            match parameters::configure_memory(call, &mut self.memory) {
+                Ok(()) => {
+                    reply.i32(0);
+                }
+                Err(status) => {
+                    eprintln!("audio: rejected code={} status={status}", call.code);
+                    self.memory_error = true;
+                    return Parcel::new(status.to_le_bytes().to_vec(), Vec::new());
+                }
+            }
         } else if self.reply_flags(call.node, call.code) == STATUS_CODE {
             reply.i32(parameters::without_hal(call));
         } else {
@@ -267,17 +516,26 @@ impl Service for Policy<'_> {
                 _ => match self.transact(call) {
                     Ok(result) => reply = result,
                     Err(code) => {
-                        eprintln!("audio: rejected code={} exception={code}", call.code);
+                        eprintln!(
+                            "audio: rejected node={} code={} exception={code}",
+                            call.node, call.code
+                        );
                         reply.i32(code).string(descriptor).i32(0);
                     }
                 },
             }
         }
-        Parcel::new(reply.bytes, Vec::new())
+        Parcel::new(reply.bytes, offsets)
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
-        if self.flinger && node == parameters::NODE && code == parameters::SET_PARAMETERS {
+        if self.flinger
+            && node == parameters::NODE
+            && (matches!(
+                code,
+                parameters::SET_PARAMETERS | parameters::SET_BALANCE | parameters::SET_MIC_MUTE
+            ) || (code == parameters::SET_MEMORY && self.memory_error))
+        {
             STATUS_CODE
         } else {
             0
@@ -295,6 +553,12 @@ impl Service for Policy<'_> {
     }
 
     fn died(&mut self, cookie: u64) {
+        if self.dose.owner.is_some_and(|(_, h)| u64::from(h) == cookie) {
+            self.dose.died(cookie as u32);
+            self.failed |= self.service.forget(cookie as u32, cookie, true).is_err();
+            eprintln!("audio: dose released handle={cookie}");
+            return;
+        }
         let before = self.clients.len();
         self.clients
             .retain(|_, client| u64::from(client.handle) != cookie);
@@ -325,6 +589,18 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
         service: &service,
         clients: BTreeMap::new(),
         failed: false,
+        dose: dose::Dose::default(),
+        force_use: [0; 8],
+        ranges: strategies::INITIAL_RANGES.to_vec(),
+        default_indices: strategies::INITIAL_RANGES
+            .iter()
+            .map(|v| (v.0, 0))
+            .collect(),
+        mono: false,
+        rtt: false,
+        active_assistants: Vec::new(),
+        memory_error: false,
+        memory: None,
     };
     println!("audio: registered");
     service.run(&mut policy)?;
@@ -371,6 +647,36 @@ mod tests {
             parcel: &writer.bytes,
             objects: &[],
         }
+    }
+
+    #[test]
+    fn volume_bounds_are_per_group_and_environment() {
+        let mut ranges = strategies::INITIAL_RANGES.to_vec();
+        let mut seen = std::collections::BTreeSet::new();
+        for stream in 0..12 {
+            let group = init_volume(&mut ranges, stream, 1, 9).unwrap();
+            assert!(seen.insert(group));
+            assert!(
+                STRATEGIES
+                    .iter()
+                    .flat_map(|s| s.attributes)
+                    .filter(|a| a.stream == stream)
+                    .all(|a| a.group == group)
+            );
+            init_volume(&mut ranges, stream, -1, 12).unwrap();
+            assert!(ranges.contains(&(group, 1, 9)));
+            assert!(strategies::INITIAL_RANGES.contains(&(group, -1, -1)));
+        }
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR).i32(12).i32(1).i32(4);
+        assert_eq!(
+            request(&call(INIT_STREAM_VOLUME, &w)),
+            Err(EX_BAD_PARCELABLE)
+        );
+        let mut other = call(INIT_STREAM_VOLUME, &w);
+        other.uid = 2000;
+        other.security_context = b"u:r:shell:s0\0";
+        assert_eq!(request(&other), Err(EX_SECURITY));
     }
 
     #[test]
@@ -437,6 +743,37 @@ mod tests {
             request(&call(MAX_VOLUME, &attributes(-1, 9876))),
             Err(EX_UNSUPPORTED_OPERATION)
         );
+    }
+
+    #[test]
+    fn audio_policy_configuration_cannot_authorize_capture() {
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR).i32(1).i32(10007);
+        assert_eq!(
+            request(&call(SET_ACTIVE_ASSISTANTS, &w)),
+            Ok(Request::ActiveAssistants(vec![10007]))
+        );
+        let mut shell = call(SET_ACTIVE_ASSISTANTS, &w);
+        shell.uid = 2000;
+        shell.security_context = b"u:r:shell:s0\0";
+        assert_eq!(request(&shell), Err(EX_SECURITY));
+        for count in [-1, 1, 1025] {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(count);
+            assert_eq!(
+                request(&call(SET_ACTIVE_ASSISTANTS, &w)),
+                Err(EX_BAD_PARCELABLE)
+            );
+        }
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR).i32(0);
+        assert_eq!(request(&call(SET_RTT, &w)), Ok(Request::Rtt(false)));
+        assert_eq!(request(&call(SET_MONO, &w)), Ok(Request::Mono(false)));
+        assert_eq!(
+            request(&call(CALL_SCREEN_QUERY, &w)),
+            Err(EX_BAD_PARCELABLE)
+        );
+        assert_eq!(request(&call(SET_MONO, w.i32(0))), Err(EX_BAD_PARCELABLE));
     }
 
     #[test]

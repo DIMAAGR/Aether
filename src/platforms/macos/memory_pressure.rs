@@ -56,6 +56,8 @@ impl PressureLevel {
 pub(crate) struct HostMemory {
     pub(crate) total: u64,
     pub(crate) free: u64,
+    /// Already included in free_count (mach/vm_statistics.h).
+    pub(crate) speculative: u64,
     /// Resident pages backed by a file.
     pub(crate) file_backed: u64,
     /// Darwin grows its swap on demand, so this is the free part of the swap
@@ -88,6 +90,7 @@ impl HostMemory {
         Ok(Self {
             total: sysctl(c"hw.memsize")?,
             free: u64::from(statistics.free_count) * page,
+            speculative: u64::from(statistics.speculative_count) * page,
             file_backed: u64::from(statistics.external_page_count) * page,
             swap_free: swap.xsu_avail,
         })

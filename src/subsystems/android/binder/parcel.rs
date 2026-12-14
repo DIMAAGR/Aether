@@ -21,8 +21,8 @@ use std::{
     time::Duration,
 };
 
-pub(crate) const MAX_PARCEL: usize = 12 * 1024;
-pub(crate) const MAX_OFFSETS: usize = 24;
+pub(crate) const MAX_PARCEL: usize = 28 * 1024;
+pub(crate) const MAX_OFFSETS: usize = 64;
 const OBJECT_SIZE: usize = 24;
 const TYPE_BINDER: u32 = 0x73622a85;
 const TYPE_HANDLE: u32 = 0x73682a85;
@@ -815,7 +815,7 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
 }
 
 pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Result<()> {
-    if parcel.offsets.len() > MAX_OFFSETS {
+    if parcel.bytes.len() > MAX_PARCEL || parcel.offsets.len() > MAX_OFFSETS {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     stream.write_all(&[parcel.offsets.len() as u8, u8::from(parcel.file.is_some())])?;
@@ -828,6 +828,29 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_page_transport_checks_both_limits_before_writing() {
+        let (sender, receiver) = UnixStream::pair().unwrap();
+        for (bytes, count) in [(6332, 21), (21272, 42), (MAX_PARCEL, MAX_OFFSETS)] {
+            let msg = Parcel::new(
+                vec![0xa5; bytes],
+                (0..count).map(|i| (i * 32) as u64).collect(),
+            );
+            std::thread::scope(|scope| {
+                scope.spawn(|| write_parcel(&sender, &msg).unwrap());
+                let received = read_parcel(&receiver, 0).unwrap();
+                assert_eq!(received.bytes, msg.bytes);
+                assert_eq!(received.offsets, msg.offsets);
+            });
+        }
+        for (bytes, count) in [(MAX_PARCEL + 1, 0), (0, MAX_OFFSETS + 1)] {
+            let mut buf = Vec::new();
+            assert!(write_parcel(&mut buf, &Parcel::new(vec![0; bytes], vec![0; count])).is_err());
+            assert!(buf.is_empty());
+        }
+        assert!(read_payload(&(u16::MAX.to_le_bytes())[..]).is_err());
+    }
 
     #[test]
     fn sensitive_request_preserves_clear_flag_and_erases_transport_bytes() {

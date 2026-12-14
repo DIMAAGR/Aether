@@ -14,7 +14,7 @@ ROOT = HERE.parents[1]
 ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 
 
-def audio_client(stage, inputs, arguments, *, parameters=False):
+def audio_client(stage, inputs, arguments):
     """Build only the r1 JNI entry points used by the selected audio profile."""
     def verified(file, expected):
         data = (inputs / file).read_bytes()
@@ -36,23 +36,6 @@ def audio_client(stage, inputs, arguments, *, parameters=False):
     declarations = (lines(header, 87, 88) + "class AudioSystem { public:\n"
                     + lines(header, 176, 177) + "};\n")
     callbacks = lines(jni, 621, 648) + lines(jni, 2056, 2065)
-    if parameters:
-        arguments.append("-DAETHER_AUDIO_PARAMETERS")
-        devices = verified("AudioDeviceTypeAddr.h",
-                           "9dff67c44bed5d8412eb0fe947e11268ce41b6d100b11e23025a544009fb8bcd").decode()
-        attrs = verified("android_media_AudioAttributes.h",
-                         "a3dc21bb90e02775255525c86a04d8327aa79e6816ba9c14da3e362b6cfe4c79").decode()
-        conversion = verified("android_media_AudioDeviceAttributes.h",
-                              "f049bc895f6a6a39349b10ae87e68c706002b5a7b5a0cdaeb23fc14575aea9dd").decode()
-        errors = verified("android_media_AudioErrors.h",
-                          "1ed0ee27aed6e036586734d566128c6d1887601c2f48aedb60f6094422932fbe").decode()
-        # AudioAttributes remain opaque and are allocated and converted by libandroid_runtime.
-        declarations = (lines(devices, 32, 72) + lines(attrs, 27, 72) + lines(conversion, 29, 30)
-                        + lines(errors, 27, 36) + declarations.removesuffix("};\n")
-                        + lines(header, 161, 161) + lines(header, 398, 400)
-                        + lines(header, 403, 405) + "};\n")
-        callbacks += lines(jni, 266, 270) + lines(jni, 380, 399) + lines(jni, 498, 510)
-        callbacks += lines(jni, 802, 838) + lines(jni, 2986, 3026)
     folder = Path("tests/fixtures/system-server")
     (stage / folder / "audio-client.inc").write_text(
         declarations + callbacks.replace("AndroidRuntime::getJNIEnv()", "binderFrameworkEnv()"))
@@ -66,7 +49,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     audio = parser.add_mutually_exclusive_group()
-    audio.add_argument("--audio-policy", type=Path, help="same inputs with r1 setParameters")
+    audio.add_argument("--audio-policy", type=Path, help="verified audio profile with original AudioSystem registration")
     audio.add_argument("--audio-client", type=Path, help="r1 audio sources and verified client library")
     args = parser.parse_args()
     recipe = json.loads((HERE / "window-manager-link.json").read_text())
@@ -89,8 +72,25 @@ def main():
         if args.audio_client or args.audio_policy:
             arguments = recipe["arguments"]
             arguments[arguments.index("-o") + 1] = image
-            audio_client(stage, args.audio_client or args.audio_policy, arguments,
-                         parameters=bool(args.audio_policy))
+            if args.audio_policy:
+                for name in ("libandroid_runtime.so", "audioflinger-aidl-cpp.so", "libaudioclient.so", "libhwui.so"):
+                    path = "/system/lib64/" + name
+                    records = (HERE / "window-manager-files.lock").read_text().splitlines()
+                    with (args.audio_policy / name).open("rb") as library:
+                        digest = hashlib.file_digest(library, "sha256").hexdigest()
+                    if f"file {path} {digest}" not in records:
+                        raise ValueError(f"unexpected audio dependency: {path}")
+                arguments.append(str((args.audio_policy / "libhwui.so").resolve()))
+                process = (ROOT / "target/differential/framework-probe/upstream/android_util_Process.cpp").read_bytes()
+                if hashlib.sha256(process).hexdigest() != "0b97cdd22d8c38cd3f707b122235a3c645d72254d76cb4867ef89b957e0ce9c5":
+                    raise ValueError("unexpected android_util_Process.cpp")
+                source = Path("tests/fixtures/system-server/register_audio_policy.cpp")
+                (stage / source.with_name("process-memory.inc")).write_bytes(
+                    b"".join(process.splitlines(keepends=True)[656:676]))
+                (stage / source).write_bytes((ROOT / source).read_bytes())
+                arguments[arguments.index(str(source.with_name("register_audio_capabilities.cpp")))] = str(source)
+            else:
+                audio_client(stage, args.audio_client, arguments)
         clang = subprocess.check_output(
             ["/bin/sh", "-ec", '. tests/fixtures/ndk.sh; printf "%s" "$ndk_bin/clang++"'],
             cwd=ROOT, text=True,

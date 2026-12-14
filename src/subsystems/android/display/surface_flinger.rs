@@ -4,7 +4,7 @@ use crate::{
     platforms::process::{Clock, clock_time},
     subsystems::android::binder::{
         Domain, FixturePrincipal, Parcel, STATUS_CODE,
-        host_service::{Call, HostService, Service, Stability},
+        host_service::{Call, HostService, Service, Stability, push_binder},
         wire::{Reader, Writer},
     },
 };
@@ -486,16 +486,6 @@ fn read_creation(request: &mut Reader<'_>) -> io::Result<scene::Creation> {
         parent,
         metadata,
     })
-}
-
-fn push_binder(reply: &mut Writer, offsets: &mut Vec<u64>, node: u64) {
-    offsets.push(reply.bytes.len() as u64);
-    reply
-        .i32(0x7362_2a85)
-        .i32(0x1000)
-        .i64(node as i64)
-        .i64(node as i64)
-        .i32(Stability::System as i32);
 }
 
 fn encode_update(display: Option<DisplayConfiguration>, id: i64, timestamp: i64) -> Vec<u8> {

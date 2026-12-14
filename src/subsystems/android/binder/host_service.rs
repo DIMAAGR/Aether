@@ -26,6 +26,17 @@ pub(crate) const NODE: u64 = 1;
 const SLOT: u32 = 0;
 const HELD_SLOT: u32 = 1;
 
+/// Export a system-stable child Binder with the caller security context.
+pub(crate) fn push_binder(reply: &mut Writer, offsets: &mut Vec<u64>, node: u64) {
+    offsets.push(reply.bytes.len() as u64);
+    reply
+        .i32(TYPE_BINDER as i32)
+        .i32(0x1000)
+        .i64(node as i64)
+        .i64(node as i64)
+        .i32(Stability::System as i32);
+}
+
 pub(crate) struct Call<'a> {
     pub(crate) node: u64,
     pub(crate) pid: u32,

@@ -93,6 +93,16 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
             -ENOTTY
         });
     };
+    // Never route the HIDL descriptor into the session's /dev/binder domain.
+    // The local HIDL process may configure its own open file and map its arena.
+    if !matches!(
+        request,
+        BINDER_VERSION | BINDER_SET_MAX_THREADS | BINDER_ENABLE_ONEWAY_SPAM_DETECTION
+    ) && binder.lock().unwrap_or_else(|e| e.into_inner()).device()
+        == crate::subsystems::android::binder::HW_DEVICE
+    {
+        return Ok(-EPERM);
+    }
     let domain = if matches!(
         request,
         BINDER_GET_NODE_INFO_FOR_REF
@@ -492,11 +502,10 @@ fn submit_parcel(
         || offsets_size > (MAX_OFFSETS * 8) as u64
         || data_size > MAX_PARCEL as u64
     {
-        if super::trace_enabled() {
-            eprintln!(
-                "binder: parcel refused handle={handle} code={code} flags={flags:#x} bytes={data_size} offsets_bytes={offsets_size} reply={reply}"
-            );
-        }
+        // Preserve rejection metadata without logging any guest parcel contents.
+        eprintln!(
+            "binder: parcel refused handle={handle} code={code} flags={flags:#x} bytes={data_size} offsets_bytes={offsets_size} reply={reply}"
+        );
         return Err(Pending("parcel, flags ou alvo Binder fora do recorte"));
     }
     let mut parcel = Parcel::new(vec![0; data_size as usize], Vec::new());
@@ -747,12 +756,16 @@ fn receive_parcel(
                 }
                 let context_at = payload.len();
                 payload.extend_from_slice(&parcel.security_context);
-                if receiver.publish(slot, &payload).is_err() {
+                let file_ref = receiver.file.clone();
+                let start = receiver.base;
+                let Ok(base) = receiver.publish(slot, &payload, |at| {
+                    space.binder_receiver_at(at, &file_ref, at - start)
+                }) else {
                     drop(file);
                     drop(space);
                     close_failed_delivery(binder, Some(domain), buffer);
                     return Err(Pending("publicação do parcel indisponível"));
-                }
+                };
                 published = Some(Published::Parcel(buffer));
                 let command = if parcel.reply {
                     BR_REPLY

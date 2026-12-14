@@ -14,6 +14,12 @@ No Android 15 r1, SystemServer.java inicia AudioService na linha 2262, antes de 
 
 SoundDoseHelper solicita a interface de exposição sonora antes de habilitar a medição. A referência cria um objeto Binder que mantém o callback e recebe a configuração inicial. O serviço pode manter esse controle sem abrir saída, consultar microfone ou estimar decibéis. As interfaces compartilham a identidade audioserver do ambiente. A captura continua sem concessão.
 
+## Até onde chegou a sessão no Mac
+
+Na execução `cd598d4a`, o serviço recebeu o callback real de exposição sonora, aplicou a configuração desativada e retirou a referência ao encerrar a sessão. O ActivityManager informou os 8 GiB físicos do host. O SystemServer entrou em `StartSoundTriggerMiddlewareService`. A verificação encontrou uma mudança na consulta ao HAL Power e a primeira inicialização de volume foi recusada. O teste terminou com erro. A comparação dos callbacks da Activity segue pendente.
+
+Nas execuções seguintes, os doze grupos receberam seus limites. O SystemServer alcançou JobScheduler e, em `f1eb253a`, concluiu o registro de GraphicsStatsService usando o JNI original de libhwui. A thread principal parou quando BiometricService tentou obter GateKeeper. Ainda existem falhas em threads auxiliares e operações de política de áudio recusadas. [Histórico das provas](../../tasks/030-inicializacao-sessao.md#controle-de-exposição-sonora)
+
 ## Como verificar o resultado
 
 1. Admitir o APK assinado e resolver a Activity do manifesto pelo PackageManager.

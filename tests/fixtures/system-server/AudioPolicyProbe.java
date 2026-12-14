@@ -7,6 +7,19 @@ import java.util.Set;
 /** Read the reference policy through the framework without opening a stream. */
 public final class AudioPolicyProbe {
     public static void main(String[] args) throws Exception {
+        Class<?> process = Class.forName("android.os.Process");
+        long total = (Long) process.getMethod("getTotalMemory").invoke(null);
+        long free = (Long) process.getMethod("getFreeMemory").invoke(null);
+        try (java.io.BufferedReader in = new java.io.BufferedReader(
+                new java.io.FileReader("/proc/meminfo"))) {
+            String first = in.readLine();
+            if (first == null || !first.startsWith("MemTotal:")
+                    || Long.parseLong(first.split("\\s+")[1]) * 1024 != total
+                    || free < 0 || free > total) {
+                throw new AssertionError("inconsistent memory snapshot");
+            }
+        }
+        System.out.println("memory total=" + total + " free+cached=" + free);
         Class<?> system = Class.forName("android.media.AudioSystem");
         Class<?> routing = Class.forName("android.media.AudioSystem$RoutingUpdateCallback");
         Class<?> volume = Class.forName("android.media.AudioSystem$VolumeRangeInitRequestCallback");

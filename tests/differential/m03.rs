@@ -1051,7 +1051,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "774fa0fd97fdafc0512e50b7c10f6db60fea3bd1ef02d124e5475c729214d528",
+                "b6435960462a97a1e7dfcb1f3a80a0287091bdec584e2e46ffa3ce7221e2b4a9",
                 0xe4000..0xf4000,
             )),
             Ok("audio-client") => Some((

@@ -165,7 +165,7 @@ pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i
 pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        let result = match procfs::Node::at(name) {
+        let result = match procfs::Node::at(name, &files) {
             Some(node) => files.open_proc(node, args[2] as u32),
             None => match files.volume_open(name, args[2] as u32, args[3] as u32) {
                 Ok(Some(outcome)) => Ok(outcome),
@@ -193,11 +193,10 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-22);
     }
     with_path(args[1] as usize, args[0] as i32, |name| {
-        if name == crate::subsystems::android::binder::DEVICE
-            && FILES
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .binder_admitted()
+        if FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .admits_binder_path(name)
         {
             return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
         }
@@ -218,8 +217,9 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
             });
         }
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
-        let exists =
-            name == b"/dev/urandom" || procfs::Node::at(name).is_some() || files.has_path(name);
+        let exists = name == b"/dev/urandom"
+            || procfs::Node::at(name, &files).is_some()
+            || files.has_path(name);
         if !exists {
             return Ok(-2);
         }
@@ -307,10 +307,11 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
         if name.is_empty() && flags & 0x1000 != 0 {
             return fstat(args[0] as i32, args[2] as usize);
         }
-        if let Some(node) = procfs::Node::at(name) {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(node) = procfs::Node::at(name, &files) {
+            drop(files);
             return write_stat_bytes(&node.metadata(), args[2] as usize);
         }
-        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         if flags & 0x100 != 0 && files.link(name).is_some() {
             return Err(Pending("metadados do próprio link fora do perfil"));
         }
@@ -337,7 +338,7 @@ pub(super) fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
                 return Ok(status.map_or_else(|errno| errno, |_| -22));
             }
             return Ok(
-                if files.has_path(name) || procfs::Node::at(name).is_some() {
+                if files.has_path(name) || procfs::Node::at(name, &files).is_some() {
                     -22
                 } else {
                     -2

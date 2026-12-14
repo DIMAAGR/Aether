@@ -21,6 +21,11 @@ volumes = source("audio_policy_volumes.xml", "6732440a6237e80159e71cd4b861d94b9a
 # system/media/audio/include/system
 enums = source("audio-hal-enums.h", "4779709ebf23a2c7dcefb83fc8a48dbc8ff49fb61c7ee6c66a0921a05fde4420")
 audio = source("audio.h", "fb568c511413ba80cf891d2eaf1c9bd58af76b086fad1ba0db8b9a222b389a26")
+policy = source("audio_policy_configuration.xml", "4fe50b67e90f1baab8d4e8ecd59efded4bfd45b2acefe8171d1668b1cba1fae7")
+defaults = source("AudioPolicyConfig.h", "d46d7d89ee88c4cfb46b55bf50136f70f688b268548034704d1eb4e860f90a43")
+if ET.fromstring(policy).find("globalConfiguration").attrib != {"speaker_drc_enabled": "true"}:
+    raise ValueError("review global policy overrides")
+screen = re.search(r"bool mIsCallScreenModeSupported = (true|false);", defaults)[1]
 values = dict(re.findall(r"V\((AUDIO_\w+), (\d+)\)", enums))
 values.update(re.findall(r"(AUDIO_FLAG_\w+)\s*=\s*(0x[0-9a-fA-F]+)", audio))
 tag = re.search(r'#define AUDIO_TAG_APM_RESERVED_INTERNAL "(\w+)"', header)[1]
@@ -64,4 +69,5 @@ for stream, group in groups.items():
     low, high = (-1, -1) if int(values[stream]) < public_count else (0, 100)
     text += f"({group}, {low}, {high}),\n"
 text += "];\n"
+text += f"\npub(super) const CALL_SCREEN_SUPPORTED: bool = {screen};\n"
 subprocess.run(["rustfmt", "--edition", "2024"], input=text, text=True, check=True)

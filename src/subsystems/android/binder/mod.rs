@@ -27,6 +27,7 @@ use std::{
 };
 
 pub(crate) const DEVICE: &[u8] = b"/dev/binder";
+pub(crate) const HW_DEVICE: &[u8] = b"/dev/hwbinder";
 pub(crate) const VERSION: u32 = 8; // binder_uintptr_t de 64 bits.
 
 #[derive(Default)]
@@ -44,18 +45,25 @@ pub(crate) struct Receiver {
     pub(crate) base: usize,
     pub(crate) file: Arc<File>,
     capacity: usize,
-    active: std::collections::BTreeSet<usize>,
+    // Broker slots name outstanding deliveries. The mapped extent can span
+    // more than one page, and only its first byte can release the slot.
+    active: BTreeMap<usize, std::ops::Range<usize>>,
     reserved: std::collections::BTreeSet<usize>,
 }
 
 impl Receiver {
     pub(crate) fn full(&self) -> bool {
-        self.active.len() == self.capacity
+        self.active
+            .values()
+            .map(std::ops::Range::len)
+            .sum::<usize>()
+            == self.capacity
     }
 
     pub(crate) fn reserve(&mut self) -> Option<u32> {
-        let slot = (0..self.capacity)
-            .find(|slot| !self.active.contains(slot) && !self.reserved.contains(slot))?;
+        let slot = (0..self.capacity).find(|slot| {
+            !self.active.values().any(|pages| pages.contains(slot)) && !self.reserved.contains(slot)
+        })?;
         self.reserved.insert(slot);
         Some(slot as u32)
     }
@@ -68,28 +76,48 @@ impl Receiver {
         self.base + slot as usize * crate::subsystems::linux::PAGE_SIZE
     }
 
-    pub(crate) fn publish(&mut self, slot: u32, bytes: &[u8]) -> io::Result<()> {
+    pub(crate) fn publish(
+        &mut self,
+        slot: u32,
+        bytes: &[u8],
+        mapped: impl Fn(usize) -> bool,
+    ) -> io::Result<usize> {
         let slot = slot as usize;
         let page = crate::subsystems::linux::PAGE_SIZE;
-        if !self.reserved.contains(&slot) || self.active.contains(&slot) || bytes.len() > page {
+        let count = bytes.len().max(1).div_ceil(page);
+        if !self.reserved.contains(&slot)
+            || self.active.contains_key(&slot)
+            || count > self.capacity
+        {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut buffer = vec![0; page];
+        // Avoid overlapping another inbound call, even if its receiver thread
+        // has not returned from the broker yet. Keep the original slot inside
+        // its own extent so that no live broker ID can be reused.
+        let start = (slot.saturating_sub(count - 1)..=slot.min(self.capacity - count))
+            .rev()
+            .find(|start| {
+                (*start..*start + count).all(|i| {
+                    (i == slot || !self.reserved.contains(&i))
+                        && !self.active.values().any(|pages| pages.contains(&i))
+                        && mapped(self.address(i as u32))
+                })
+            })
+            .ok_or(io::ErrorKind::WouldBlock)?;
+        let mut buffer = vec![0; count * page];
         buffer[..bytes.len()].copy_from_slice(bytes);
-        self.file.write_all_at(&buffer, (slot * page) as u64)?;
-        self.active.insert(slot);
-        Ok(())
+        self.file.write_all_at(&buffer, (start * page) as u64)?;
+        self.active.insert(slot, start..start + count);
+        Ok(self.address(start as u32))
     }
 
     pub(crate) fn free_pointer(&mut self, pointer: usize) -> io::Result<u32> {
-        let page = crate::subsystems::linux::PAGE_SIZE;
-        let delta = pointer
-            .checked_sub(self.base)
-            .filter(|delta| delta % page == 0)
+        let slot = self
+            .active
+            .iter()
+            .find(|(_, pages)| self.address(pages.start as u32) == pointer)
+            .map(|(id, _)| *id as u32)
             .ok_or(io::ErrorKind::InvalidInput)?;
-        let slot = (delta / page)
-            .try_into()
-            .map_err(|_| io::ErrorKind::InvalidInput)?;
         self.clear(slot)?;
         Ok(slot)
     }
@@ -97,20 +125,21 @@ impl Receiver {
     pub(crate) fn clear(&mut self, slot: u32) -> io::Result<()> {
         let page = crate::subsystems::linux::PAGE_SIZE;
         let slot = slot as usize;
-        if !self.active.contains(&slot) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        if self.active.last() == Some(&slot) {
+        let pages = self.active.get(&slot).ok_or(io::ErrorKind::InvalidInput)?;
+        if self
+            .active
+            .last_key_value()
+            .is_some_and(|(id, _)| *id == slot)
+        {
             let remaining = self
                 .active
                 .range(..slot)
                 .next_back()
-                .map_or(0, |slot| slot + 1);
+                .map_or(0, |(_, p)| p.end);
             self.file.set_len((remaining * page) as u64)?;
         } else {
-            // Keep older parcels mapped while clearing the bytes of the released slot.
             self.file
-                .write_all_at(&vec![0; page], (slot * page) as u64)?;
+                .write_all_at(&vec![0; pages.len() * page], (pages.start * page) as u64)?;
         }
         self.active.remove(&slot);
         Ok(())
@@ -127,6 +156,7 @@ pub(crate) enum Submission {
 
 #[derive(Default)]
 pub(crate) struct OpenFile {
+    hardware: bool,
     max_threads: u32,
     oneway_spam_detection: bool,
     loopers: BTreeMap<i64, Looper>,
@@ -137,6 +167,17 @@ pub(crate) struct OpenFile {
 }
 
 impl OpenFile {
+    pub(crate) fn hardware() -> Self {
+        Self {
+            hardware: true,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn device(&self) -> &'static [u8] {
+        if self.hardware { HW_DEVICE } else { DEVICE }
+    }
+
     pub(crate) fn hold_context(&mut self, manager: Lease) {
         self.context_manager = Some(manager);
     }
@@ -178,5 +219,70 @@ impl OpenFile {
 
     pub(crate) fn set_max_threads(&mut self, limit: u32) {
         self.max_threads = limit;
+    }
+}
+
+#[cfg(test)]
+mod arena_tests {
+    use super::*;
+    use crate::subsystems::linux::PAGE_SIZE;
+
+    #[test]
+    fn compositor_parcel_preserves_live_neighbors_and_exact_release() {
+        let path = std::env::temp_dir().join(format!("aether-binder-arena-{}", std::process::id()));
+        let file = File::options()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut arena = Receiver {
+            base: PAGE_SIZE,
+            file: Arc::new(file),
+            capacity: 4,
+            active: Default::default(),
+            reserved: Default::default(),
+        };
+        let small = arena.reserve().unwrap();
+        let first = arena.publish(small, &[7; 12], |_| true).unwrap();
+        arena.unreserve(small);
+        let large = arena.reserve().unwrap();
+        let bytes = vec![0x5a; 21272 + 42 * 8 + 21];
+        assert!(
+            arena
+                .publish(large, &bytes, |address| address != first + 2 * PAGE_SIZE)
+                .is_err()
+        );
+        let next = arena.reserve().unwrap();
+        assert!(arena.publish(large, &bytes, |_| true).is_err());
+        arena.unreserve(next);
+        let base = arena.publish(large, &bytes, |_| true).unwrap();
+        arena.unreserve(large);
+        assert!(arena.free_pointer(base + PAGE_SIZE).is_err());
+        let last = arena.reserve().unwrap();
+        let end = arena.publish(last, &[9; 12], |_| true).unwrap();
+        arena.unreserve(last);
+        assert!(arena.full());
+        let file = arena.file.clone();
+        let read = |at: usize, n: usize| {
+            let mut data = vec![0; n];
+            file.read_exact_at(&mut data, (at - PAGE_SIZE) as u64)
+                .unwrap();
+            data
+        };
+        assert_eq!(read(base, bytes.len()), bytes);
+        assert_eq!(arena.free_pointer(base).unwrap(), large);
+        assert!(arena.free_pointer(base).is_err());
+        assert_eq!(read(base, 2 * PAGE_SIZE), vec![0; 2 * PAGE_SIZE]);
+        assert_eq!(read(first, 12), [7; 12]);
+        assert_eq!(read(end, 12), [9; 12]);
+        let again = arena.reserve().unwrap();
+        assert_eq!(arena.publish(again, &bytes, |_| true).unwrap(), base);
+        arena.unreserve(again);
+        for ptr in [end, base, first] {
+            arena.free_pointer(ptr).unwrap();
+        }
+        assert_eq!(file.metadata().unwrap().len(), 0);
     }
 }

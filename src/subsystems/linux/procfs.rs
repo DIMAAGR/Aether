@@ -8,11 +8,18 @@ pub(super) enum Node {
     Maps,
     Status,
     SmapsRollup,
+    MemInfo,
 }
 
 impl Node {
-    pub(super) fn at(path: &[u8]) -> Option<Self> {
+    pub(super) fn at(path: &[u8], files: &super::descriptors::Descriptors) -> Option<Self> {
         match path {
+            b"/proc/meminfo"
+                if !files.has_path(path)
+                    && files.binder_domain().is_some_and(|d| d.is_system_server()) =>
+            {
+                Some(Self::MemInfo)
+            }
             b"/proc/self/stat" => Some(Self::Stat),
             b"/proc/self/maps" => Some(Self::Maps),
             b"/proc/self/status" => Some(Self::Status),
@@ -23,6 +30,7 @@ impl Node {
 
     pub(super) fn path(self) -> &'static [u8] {
         match self {
+            Self::MemInfo => b"/proc/meminfo",
             Self::Stat => b"/proc/self/stat",
             Self::Maps => b"/proc/self/maps",
             Self::Status => b"/proc/self/status",
@@ -37,6 +45,7 @@ impl Node {
             Self::Maps => 2,
             Self::Status => 3,
             Self::SmapsRollup => 4,
+            Self::MemInfo => 5,
         };
         stat[8..16].copy_from_slice(&inode.to_le_bytes());
         stat[16..20].copy_from_slice(&0o100444u32.to_le_bytes());
@@ -49,6 +58,24 @@ impl Node {
 
     pub(super) fn render(self, space: &mut AddressSpace) -> Result<Vec<u8>, Pending> {
         Ok(match self {
+            Self::MemInfo => {
+                // Process.getFreeMemory adds MemFree and Cached. Project the
+                // resident file cache once, excluding speculative pages from
+                // Darwin free_count. This is not a MemAvailable estimate.
+                let m = crate::platforms::memory_pressure::HostMemory::current()
+                    .map_err(|_| Pending("estatísticas de memória do Darwin indisponíveis"))?;
+                format!(
+                    "MemTotal: {} kB\nMemFree: {} kB\nCached: {} kB\nSwapFree: {} kB\n",
+                    m.total / 1024,
+                    m.free
+                        .checked_sub(m.speculative)
+                        .ok_or(Pending("contagem de páginas especulativas inconsistente"))?
+                        / 1024,
+                    m.file_backed / 1024,
+                    m.swap_free / 1024
+                )
+                .into_bytes()
+            }
             Self::Stat => stat(space)?,
             Self::Maps => maps(space)?,
             Self::Status | Self::SmapsRollup => self.render_memory(space)?,

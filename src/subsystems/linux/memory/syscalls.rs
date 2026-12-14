@@ -315,7 +315,7 @@ impl AddressSpace {
         let start =
             unsafe { file::map(backing.as_fd(), None, len, 0, true, protection) }.map_err(host)?;
         let view = FileView {
-            name: Arc::from(crate::subsystems::android::binder::DEVICE),
+            name: Arc::from(binder.device()),
             offset: 0,
             file: Arc::clone(&backing),
         };
