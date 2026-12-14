@@ -108,6 +108,23 @@ def main():
                 (stage / source.with_name("zygote-memory.inc")).write_bytes(
                     excerpt("2a39db03481d559d1ef8629ce713b142252ab61dc12fa3cb32bfeaec29549d29", 40, 47)
                     + excerpt("9ba3ef6aa4db5c6796fceb1f4ea97e282636c77c35e790edadb5928c165223ba", 2970, 2985))
+                arguments.append("-DAETHER_COMPOSITOR_TOKEN")
+                device = source.with_name("display_device.cpp")
+                (stage / device).write_bytes((ROOT / device).read_bytes())
+                # Use the runtime's WindowInfo conversion and libgui transaction.
+                # Register the private display methods last to retain their scope.
+                registrar = stage / next(arg for arg in arguments if arg.endswith(
+                    "/register_window_manager_surface_session.cpp"))
+                text = registrar.read_text()
+                declaration = "int register_android_view_SurfaceSession(JNIEnv*);"
+                private = "    if (!register_private_display(env)) return JNI_ERR;"
+                if text.count(declaration) != 1 or text.count(private) != 1:
+                    raise ValueError("unexpected SurfaceSession registrar")
+                text = text.replace(declaration,
+                    "int register_android_view_SurfaceControl(JNIEnv*);\n" + declaration)
+                registrar.write_text(text.replace(private,
+                    "    if (android::register_android_view_SurfaceControl(env) != 0 || "
+                    "env->ExceptionCheck()) return JNI_ERR;\n" + private))
                 power = stage / next(arg for arg in arguments if arg.endswith("/power_init_input.cpp"))
                 boost = (ROOT / source.with_name("power_boost.inc")).read_bytes()
                 if hashlib.sha256(boost).hexdigest() != "cde9d788325b035d7f929d080e1e5588bc8adcf10d8cddcf32cb3ebd13f44153":

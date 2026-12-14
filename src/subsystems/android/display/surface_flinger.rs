@@ -23,6 +23,8 @@ const EVENTS: &str = "android.gui.IDisplayEventConnection";
 const STEAL_CHANNEL: u32 = 1;
 const REQUEST_VSYNC: u32 = 3;
 const CREATE_CONNECTION: u32 = 3;
+const GET_PHYSICAL_DISPLAY_IDS: u32 = 6;
+const GET_PHYSICAL_DISPLAY_TOKEN: u32 = 7;
 const CREATE_SURFACE: u32 = 1;
 const SET_TRANSACTION_STATE: u32 = 8;
 const ADD_TUNNEL_LISTENER: u32 = 43;
@@ -38,6 +40,7 @@ const INTERFACE: u32 = 0x5f4e_5446;
 const ROOT: u64 = 1;
 const UPDATE_PUBLISHER: u64 = 2;
 const LEGACY_ROOT: u64 = 3;
+pub(super) const DISPLAY_TOKEN: u64 = LEGACY_ROOT + 1;
 const MAX_CONNECTIONS: usize = 32;
 const MAX_LISTENERS: usize = 32;
 const TUNNEL_DEATH: u64 = 1 << 32;
@@ -63,7 +66,7 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         tunnel_listeners: BTreeMap::new(),
         global_shadow: None,
         scene: scene::Scene::default(),
-        next_connection: LEGACY_ROOT + 1,
+        next_connection: DISPLAY_TOKEN + 1,
         next_listener: 1,
         update_id: 1,
     })
@@ -226,18 +229,15 @@ impl SurfaceFlinger<'_> {
         if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
             return Err(-1);
         }
-        if self.display.configuration().is_none() {
-            return Err(-19);
-        }
+        let display = self.display.configuration().ok_or(-19)?;
         let mut request = Reader::with_objects(call.parcel, call.objects);
         request.interface(LEGACY).map_err(|_| -1)?;
-        let layers = scene_wire::transaction(&mut request).map_err(|error| {
-            if error.kind() == io::ErrorKind::Unsupported {
-                -38
-            } else {
-                -22
-            }
-        })?;
+        let layers =
+            scene_wire::transaction(&mut request, display).map_err(|error| match error.kind() {
+                io::ErrorKind::PermissionDenied => -1,
+                io::ErrorKind::Unsupported => -38,
+                _ => -22,
+            })?;
         self.scene
             .apply(call.pid, layers)
             .map_err(|error| match error {
@@ -391,6 +391,28 @@ impl SurfaceFlinger<'_> {
                 if self.global_shadow.as_ref() != Some(&settings) {
                     self.global_shadow = Some(settings);
                     eprintln!("surfaceflinger: stored session global shadow settings");
+                }
+            }
+            (ROOT, GET_PHYSICAL_DISPLAY_IDS) => {
+                if !request.is_empty() || !call.objects.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                if self.display.configuration().is_some() {
+                    reply.i32(1).i64(0);
+                } else {
+                    reply.i32(0);
+                }
+            }
+            (ROOT, GET_PHYSICAL_DISPLAY_TOKEN) => {
+                let port = request.i64().map_err(|_| EX_BAD_PARCELABLE)?;
+                if !request.is_empty() || !call.objects.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                if port == 0 && self.display.configuration().is_some() {
+                    push_binder(&mut reply, &mut offsets, DISPLAY_TOKEN);
+                } else {
+                    // Nullable IBinder, no object offset for a null reference.
+                    reply.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
                 }
             }
             (ROOT, CREATE_CONNECTION) => {

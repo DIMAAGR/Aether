@@ -74,6 +74,12 @@ Em `8f14ae68`, depois do registro de VirtualRefBasePtr, a pilha do cliente mostr
 
 Em `1df275a8` a recusa anterior não reapareceu, mas o log não comprova a aquisição. A thread android.anim do servidor falhou porque faltou o JNI de nativeSetInputWindowInfo. A espera pela HOME expirou com totalTime=-1. O PID 32124 permaneceu vivo durante os 12 segundos de observação após a falha. O prazo de aprovação original continua valendo. A M00 passou com 313 testes Rust e 76 casos Android, dos quais 65 equivalentes, dez diferenças conhecidas e uma divergência esperada.
 
+### Projeção do display e proteção de entrada
+
+O registro original de SurfaceControl expôs uma dependência anterior à criação da janela. Na sessão `5633fbab` o WindowManager incluiu o display numa transação. O compositor a recusou, a thread de animação morreu e o lançamento foi cancelado quando o servidor tentou mudar a prioridade dessa thread. O [ADR 050](../decisions/decisoes.md#adr-050--identidade-binder-do-display-na-transação-do-windowmanager) descreve como o compositor fornece o token da própria sessão ao cliente original da libgui.
+
+A sessão `69f97896` aplicou a projeção integral do display 1080 × 2400, sem rotação, com pilha 0 e entrada habilitada. O servidor criou a camada 48 de proteção de entrada, filha do ActivityRecord 47. O compositor recusou a transação `0x40000002` que combina ordem Z e informações de entrada. O PID 42093 entrou em onCreate. A espera pela HOME expirou novamente. Ainda falta demonstrar o lançamento da Activity Probe.
+
 ### O que conta como execução
 
 O [oráculo da fixture](../../tests/fixtures/activity-probe/events.expected) exige os sete eventos abaixo, na mesma ordem. A primeira linha demonstra que a Application leu o recurso do APK. A segunda confere a ação, a URI, o extra e o Context. A última identifica a destruição após o pedido de encerramento.

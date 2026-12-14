@@ -20,12 +20,20 @@ fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
 }
 
+#[track_caller]
 fn unsupported() -> io::Error {
+    eprintln!(
+        "surfaceflinger: unsupported parcel at {}",
+        std::panic::Location::caller()
+    );
     ErrorKind::Unsupported.into()
 }
 
+#[track_caller]
 fn empty(r: &mut Reader<'_>) -> io::Result<()> {
-    if r.i32()? != 0 {
+    let value = r.i32()?;
+    if value != 0 {
+        eprintln!("surfaceflinger: expected empty field, got {value}");
         return Err(unsupported());
     }
     Ok(())
@@ -130,20 +138,76 @@ fn blob_with_size<'a>(r: &mut Reader<'a>) -> io::Result<&'a [u8]> {
     r.take(size.checked_sub(4).ok_or_else(invalid)?)
 }
 
-pub(super) fn transaction(r: &mut Reader<'_>) -> io::Result<Vec<(LayerId, Update)>> {
+// DisplayState::write, Android 15 r1. The session already owns the
+// identity projection. Only idempotent updates can use that fixed plane.
+// Validate the whole display part before publishing any layer changes.
+fn display_state(r: &mut Reader<'_>, display: super::DisplayConfiguration) -> io::Result<()> {
+    const STACK: i32 = 2;
+    const PROJECTION: i32 = 4;
+    const SIZE: i32 = 8;
+    const FLAGS: i32 = 16;
+    if r.nullable_local_binder()? != Some(super::surface_flinger::DISPLAY_TOKEN) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    if r.nullable_local_binder()?.is_some() {
+        return Err(unsupported());
+    }
+    let what = r.i32()?;
+    let flags = r.i32()?;
+    let stack = r.i32()?;
+    let orientation = r.i32()?;
+    // Rect is a fixed-size LightFlattenablePod, with no length word.
+    let source = r.take(16)?;
+    let destination = r.take(16)?;
+    let size = [r.i32()?, r.i32()?];
+    let extent = [display.width as i32, display.height as i32];
+    let rect = [0, 0, extent[0], extent[1]].map(i32::to_le_bytes);
+    if what & !(STACK | PROJECTION | SIZE | FLAGS) != 0
+        || what & STACK != 0 && stack != 0
+        || what & FLAGS != 0 && flags != 1
+        || what & SIZE != 0 && size != extent
+        || what & PROJECTION != 0
+            && (orientation != 0
+                || source != rect.as_flattened()
+                || destination != rect.as_flattened())
+    {
+        eprintln!(
+            "surfaceflinger: unsupported display what={what:#x} flags={flags} stack={stack} orientation={orientation} size={size:?}"
+        );
+        return Err(unsupported());
+    }
+    eprintln!(
+        "surfaceflinger: verified display state what={what:#x} flags={flags} stack={stack} orientation={orientation}"
+    );
+    Ok(())
+}
+
+pub(super) fn transaction(
+    r: &mut Reader<'_>,
+    display: super::DisplayConfiguration,
+) -> io::Result<Vec<(LayerId, Update)>> {
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
     }
     let layers = r.list(layer)?;
-    empty(r)?; // display updates
+    match r.i32()? {
+        0 => {}
+        1 => display_state(r, display)?,
+        _ => return Err(unsupported()),
+    }
     // No early wakeup or frame-scheduling hints are admitted.
-    if r.i32()? & !0x20 != 0 {
+    let flags = r.i32()?;
+    if flags & !0x20 != 0 {
+        eprintln!("surfaceflinger: transaction flags {flags:#x}");
         return Err(unsupported());
     }
     r.binder_token()?;
     empty(r)?; // focus requests
     empty(r)?; // window info reporting
-    if r.i64()? != 0 || r.i32()? != 1 {
+    let desired = r.i64()?;
+    let automatic = r.i32()?;
+    if desired != 0 || automatic != 1 {
+        eprintln!("surfaceflinger: desired={desired} auto={automatic}");
         return Err(unsupported());
     }
     empty(r)?; // uncache buffer commands
@@ -155,4 +219,66 @@ pub(super) fn transaction(r: &mut Reader<'_>) -> io::Result<Vec<(LayerId, Update
         return Err(invalid());
     }
     Ok(layers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subsystems::android::{
+        binder::wire::Writer,
+        display::{DisplayConfiguration, surface_flinger::DISPLAY_TOKEN},
+    };
+
+    fn projection(token: u64) -> Vec<u8> {
+        let mut w = Writer::default();
+        for node in [token, 0] {
+            w.i32(0x7362_2a85)
+                .i32(0)
+                .i64(node as i64)
+                .i64(node as i64)
+                .i32(0);
+        }
+        w.i32(0x1e).i32(1).i32(0).i32(0);
+        for _ in 0..2 {
+            w.i32(0).i32(0).i32(1080).i32(2400);
+        }
+        w.i32(1080).i32(2400);
+        w.bytes
+    }
+
+    #[test]
+    fn display_projection_requires_a_live_local_reference_and_identity_geometry() {
+        let display = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let validate = |bytes: &[u8]| {
+            let mut r = Reader::with_objects(bytes, &[0]);
+            display_state(&mut r, display)?;
+            assert!(r.is_empty());
+            Ok::<_, io::Error>(())
+        };
+        let bytes = projection(DISPLAY_TOKEN);
+        validate(&bytes).unwrap();
+        assert!(display_state(&mut Reader::new(&bytes), display).is_err());
+        assert_eq!(
+            validate(&projection(DISPLAY_TOKEN + 1)).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        );
+        for end in 0..bytes.len() {
+            assert!(validate(&bytes[..end]).is_err());
+        }
+        for (word, value) in [
+            (14, 1i32),
+            (15, 0),
+            (16, 1),
+            (17, 1),
+            (18, 1),
+            (19, 1),
+            (24, 1),
+            (26, 720),
+            (27, 1280),
+        ] {
+            let mut invalid = bytes.clone();
+            invalid[4 * word..4 * word + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(validate(&invalid).is_err(), "field {word}");
+        }
+    }
 }

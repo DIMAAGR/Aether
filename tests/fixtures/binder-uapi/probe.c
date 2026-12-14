@@ -910,6 +910,48 @@ static int layer_transact(int fd, uint32_t node, uint32_t code, struct layer_req
     return binder_write(fd, BC_TRANSACTION, &request, sizeof(request)) || binder_read(fd, BR_REPLY, reply);
 }
 
+// Use the live primary display in each domain. Do not assume the AVD
+// assigns the same physical ID as the private headless compositor.
+static int probe_display_token(int fd, uint32_t service, const char *composer) {
+    struct binder_transaction_data reply = {0};
+    if (surface_call(fd, service, 6, composer, NULL, 0, &reply) ||
+        reply.data_size < 16 || reply.offsets_size) return 130;
+    const void *body = (const void *)(uintptr_t)reply.data.ptr.buffer;
+    int32_t fields[2];
+    uint64_t primary;
+    memcpy(fields, body, sizeof(fields));
+    memcpy(&primary, (const unsigned char *)body + 8, sizeof(primary));
+    if (fields[0] || fields[1] < 1 || reply.data_size != 8 + 8ULL * fields[1] ||
+        binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 131;
+    uint32_t token = 0;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        struct layer_request r = {0};
+        layer_interface(&r, composer);
+        // Port and model all ones, with the physical (non-virtual) type bit clear.
+        layer_long(&r, attempt == 2 ? UINT64_C(0x00ffffffffffffff) : primary);
+        if (layer_transact(fd, service, 7, &r, &reply) || reply.data_size < 28) return 132;
+        int32_t status;
+        memcpy(&status, (const void *)(uintptr_t)reply.data.ptr.buffer, sizeof(status));
+        if (status) return 133;
+        if (attempt == 2) {
+            struct flat_binder_object object;
+            memcpy(&object, (const void *)(uintptr_t)(reply.data.ptr.buffer + 4), sizeof(object));
+            if (reply.offsets_size || object.hdr.type != BINDER_TYPE_BINDER ||
+                object.binder || object.cookie) return 134;
+        } else {
+            uint32_t handle;
+            if (surface_node(fd, &reply, 4, &handle) || !handle ||
+                (attempt && handle != token)) return 135;
+            token = handle;
+        }
+        if (binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 136;
+    }
+    for (int i = 0; i < 2; ++i)
+        if (binder_write(fd, BC_RELEASE, &token, sizeof(token))) return 137;
+    puts("surface-probe: stable primary token and absent unknown display");
+    return 0;
+}
+
 static int layer_create(int fd, uint32_t connection, const char *name, uint32_t parent,
                         uint32_t *handle, int32_t *id) {
     struct layer_request r = {0};
@@ -1123,7 +1165,10 @@ static int surface_probe(const char *mode) {
         binder_write(fd, BC_FREE_BUFFER, &reply.data.ptr.buffer, sizeof(binder_uintptr_t))) return 98;
     puts("surface-probe: connection is android.gui.ISurfaceComposerClient");
     if (strcmp(mode, "surface-connection") == 0) return 0;
-    if (strcmp(mode, "surface-layers") == 0) return probe_layers(fd, (uintptr_t)area, size, connection);
+    if (strcmp(mode, "surface-layers") == 0) {
+        int result = probe_display_token(fd, service, composer);
+        return result ? result : probe_layers(fd, (uintptr_t)area, size, connection);
+    }
     int vsync[2];
     const int timing = probe_vsync(vsync);
     if (timing) return timing;

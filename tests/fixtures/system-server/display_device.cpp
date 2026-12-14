@@ -1,11 +1,26 @@
 // Platform inputs for Android's LocalDisplayAdapter, scoped to the authenticated
-// compositor port. The Binder object is an opaque device token in this VM.
+// compositor port. The compositor owns the Binder token for this display.
 #include <jni.h>
 #include <nativehelper/JNIHelp.h>
 #include <mutex>
 #include <sys/prctl.h>
 #include <stdint.h>
 #include <errno.h>
+
+#ifdef AETHER_COMPOSITOR_TOKEN
+#include <binder/IBinder.h>
+
+namespace android {
+// android-15.0.0_r1 ui/DisplayId.h: PhysicalDisplayId::fromPort(0) is
+// one trivial uint64_t with value zero. Bind the exported static libgui
+// method by its exact arm64 symbol without redeclaring the client class.
+// The returned sp owns the Binder until Java has acquired its reference.
+struct PortDisplayId { uint64_t value; };
+sp<IBinder> physicalToken(PortDisplayId)
+        asm("_ZN7android21SurfaceComposerClient23getPhysicalDisplayTokenENS_17PhysicalDisplayIdE");
+jobject javaObjectForIBinder(JNIEnv*, const sp<IBinder>&);
+}
+#endif
 
 namespace {
 struct Descriptor {
@@ -49,7 +64,13 @@ jobject token(JNIEnv* env, jclass, jlong id) {
         env->DeleteWeakGlobalRef(tokenRef);
         tokenRef = nullptr;
     }
+#ifdef AETHER_COMPOSITOR_TOKEN
+    auto display = android::physicalToken({port});
+    if (!display) return nullptr;
+    auto object = android::javaObjectForIBinder(env, display);
+#else
     auto object = construct(env, env->FindClass("android/os/Binder"));
+#endif
     if (!object) return nullptr;
     tokenRef = env->NewWeakGlobalRef(object);
     return tokenRef ? object : nullptr;
