@@ -20,7 +20,17 @@ No Android de referência, o mesmo cliente shell rejeitou o certificado incorret
 
 Em `b687d0a9`, o SystemServer terminou `StartServices` em 52,529 segundos. O PackageManager resolveu a HOME da plataforma, disponível antes do desbloqueio. O ActivityManager aceitou o Intent da shell para essa HOME. Ao tentar criar o processo `android:ui`, o ProcessList não conseguiu conectar ao socket do Zygote. O WindowManager retirou o registro da HOME. Não houve desbloqueio nem execução do aplicativo.
 
-A próxima prova precisa ligar o pedido de criação ao supervisor do ambiente, conferir a identidade Android do novo processo e observar o attach real pelo Binder. A HOME e a Activity Probe têm identidades e ciclos separados.
+### Primeiro processo solicitado pelo ActivityManager
+
+O [ADR 046](../decisions/decisoes.md#adr-046--solicitação-de-processo-pelo-zygoteprocess-da-sessão) registra a ativação privada. Em `040f4c81`, o supervisor iniciou o processo `android:ui` com PID 62942. Ele entrou em `ActivityThread.main`, mas a primeira tentativa de attach expirou em 10 segundos. A única thread Binder do servidor aguardava o lançamento solicitado pela shell.
+
+Na sessão `7e110ae7`, a libbinder original criou outra thread e o ActivityManager recebeu o attach do PID 63838. A chamada de volta ao processo, `bindApplication`, falhou. A captura seguinte identificou o mapa de fontes em memória compartilhada como o descritor recusado. Esses resultados pertencem à HOME do Android. A Activity Probe ainda precisa de um processo próprio.
+
+Em `7b39ad75`, o processo recebeu o mapa, mas faltava registrar o JNI de SharedMemory. A abertura transmitida é somente leitura. O teste no Darwin confirmou que o destinatário ainda lê o conteúdo após o fechamento na origem e não pode escrever, elevar a proteção ou reenviar a região.
+
+Em `2d3fe898`, o processo 66506 entrou em `ActivityThread.handleBindApplication`. A thread principal parou na inicialização de StatsLog, chamada pelo código de compatibilidade do Android. A biblioteca original já existia no ambiente do SystemServer. A sessão também registrou um aviso ao tentar ler o DEX bruto de diagnóstico como ZIP e falhas ao ajustar a prioridade do novo processo. Esses sinais ficam separados da exceção que encerrou a thread principal.
+
+Na execução seguinte, `71b7bba1`, StatsLog carregou a biblioteca do APEX com.android.os.statsd. O framework tentou ajustar a versão de compatibilidade de Canvas, antes de criar a Application. Faltava o registro gráfico do HWUI nesse processo. A operação configura o comportamento do framework para o SDK do pacote. Ela não demonstra apresentação de frames.
 
 Para chegar a esse ponto, o Aether passou a reconhecer a abertura somente para leitura da visão de estatísticas por UID. O JNI original exige essa abertura e lê 24 bytes de metadados. A ausência de medição continua visível como indisponibilidade. A troca de mapas de estatísticas continua pendente e o perfil não concede rede IP.
 
@@ -56,7 +66,7 @@ Na sessão `bc14464d`, o SystemServer concluiu `StartServices` em 54.054 ms. A t
 | Etapa | Evidência atual | O que falta demonstrar |
 | --- | --- | --- |
 | Inicialização do framework | Fases 480 a 600, migração do usuário, retorno de StartServices | Estabilidade das threads e regressões da sessão |
-| Processo do aplicativo | Pedido real ao Zygote | Supervisor atender ao contrato, aplicar identidade e iniciar ART e ActivityThread do app |
+| Processo do aplicativo | Processo separado e attach da HOME do Android | Autorizar, criar e verificar o processo da Activity Probe |
 | Admissão e entrega | Callback de instalação, identidade persistida e certificado reconhecido | PackageManager e ActivityManager resolverem a Activity, autorizarem e entregarem o Intent |
 | Ciclo de vida | Registro no Android de referência | Comparar Application, Context, callbacks, finish e destruição no Mac |
 | Encerramento | Provas parciais do domínio Binder | Sessão final com término normal, falha parcial, timeout e revogação |

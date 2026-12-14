@@ -387,7 +387,7 @@ impl Descriptors {
         }
     }
 
-    pub(super) fn connect_property_endpoint(
+    pub(super) fn connect_stream_endpoint(
         &mut self,
         number: i32,
         token: &Arc<UnconnectedUnix>,
@@ -628,20 +628,28 @@ impl Descriptors {
         if flags & !O_LARGEFILE != O_RDWR | O_CLOEXEC {
             return Err(super::Pending("openat de ashmem fora do perfil"));
         }
-        let Some(number) = self.next_fd() else {
-            return Ok(-EMFILE);
-        };
+        Ok(self
+            .publish_region(super::ashmem::Region::new(), O_RDWR)
+            .map(i64::from)
+            .unwrap_or(-EMFILE))
+    }
+    pub(super) fn publish_region(
+        &mut self,
+        region: super::ashmem::Region,
+        access: u32,
+    ) -> Option<i32> {
+        let number = self.next_fd()?;
         self.opened.insert(
             number,
             Descriptor {
-                content: Content::SharedMemory(Arc::new(super::ashmem::Region::new())),
+                content: Content::SharedMemory(Arc::new(region)),
                 name: self.shared_memory.clone().unwrap_or_default(),
                 offset: 0,
                 cloexec: true,
-                status_flags: O_RDWR | O_LARGEFILE,
+                status_flags: access | O_LARGEFILE,
             },
         );
-        Ok(i64::from(number))
+        Some(number)
     }
 
     /// The region of an open descriptor, if it has one.

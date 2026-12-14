@@ -55,6 +55,7 @@ pub(crate) struct Parcel {
     pub offsets: Vec<u64>,
     pub(super) references: Vec<BufferReference>,
     pub file: Option<Arc<File>>,
+    pub(crate) font_size: Option<u64>,
 }
 
 pub(super) struct Object {
@@ -173,6 +174,7 @@ impl Parcel {
             offsets,
             references: Vec::new(),
             file: None,
+            font_size: None,
         }
     }
 
@@ -805,6 +807,22 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
     parcel.clear = flags & CLEAR_BUF != 0;
     parcel.file = match header[1] {
         0 => None,
+        2 => {
+            let mut length = [0; 8];
+            stream.read_exact(&mut length)?;
+            let length = u64::from_le_bytes(length);
+            let memory = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+            if !(1..=1 << 30).contains(&length)
+                || !crate::platforms::memory::file::readonly_shm(
+                    &memory,
+                    length.next_multiple_of(16384),
+                )?
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            parcel.font_size = Some(length);
+            Some(Arc::new(memory))
+        }
         1 => Some(Arc::new(
             unix_rights::receive_marked_file(stream.as_fd())
                 .map_err(|_| io::ErrorKind::InvalidData)?,
@@ -818,11 +836,21 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
     if parcel.bytes.len() > MAX_PARCEL || parcel.offsets.len() > MAX_OFFSETS {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    stream.write_all(&[parcel.offsets.len() as u8, u8::from(parcel.file.is_some())])?;
+    let kind = match (parcel.file.is_some(), parcel.font_size) {
+        (false, None) => 0,
+        (true, None) => 1,
+        (true, Some(_)) => 2,
+        (false, Some(_)) => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    stream.write_all(&[parcel.offsets.len() as u8, kind])?;
     for offset in &parcel.offsets {
         stream.write_all(&offset.to_le_bytes())?;
     }
-    write_payload(stream, &parcel.bytes)
+    write_payload(&mut stream, &parcel.bytes)?;
+    if let Some(size) = parcel.font_size {
+        stream.write_all(&size.to_le_bytes())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

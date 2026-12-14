@@ -376,13 +376,20 @@ public final class FrameworkProbe {
             } catch (InvocationTargetException error) {
                 throw new AssertionError("R8 divergence probe failed", error.getCause());
             }
-        } else if (args.length == 4 && args[0].equals("activity-thread")) {
+        } else if ((args.length == 4 || args.length == 5) && args[0].equals("activity-thread")) {
             System.load(args[1]);
             System.load(args[2]);
             System.load(args[3]);
+            String[] start = new String[0];
+            if (args.length == 5) {
+                if (android.os.Process.myUid() != 1000 || !args[4].matches("seq=[1-9][0-9]*")) {
+                    throw new SecurityException("unexpected system application launch");
+                }
+                start = new String[]{args[4]};
+            }
             System.out.println("framework: entering upstream ActivityThread.main");
             resolve("android.app.ActivityThread").getMethod("main", String[].class)
-                    .invoke(null, (Object) new String[0]);
+                    .invoke(null, (Object) start);
             throw new AssertionError("ActivityThread.main returned");
         } else if (args.length != 0) {
             throw new IllegalArgumentException("unknown framework probe case");

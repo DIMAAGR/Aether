@@ -164,7 +164,7 @@ fn add_svc(
         inventory.extend((pc as u32).to_le_bytes());
         inventory.extend(word.to_le_bytes());
         let slot = tail + code.stubs.len();
-        let mut gate = stub(MRS, slot, pc + 4)?;
+        let mut gate = stub(MRS, slot, code.text_base + pc + 4)?;
         gate[12..16].copy_from_slice(&NOP.to_le_bytes());
         let bridge = match thread_sites {
             #[cfg(feature = "localized-clock-diagnostics")]
@@ -197,7 +197,7 @@ fn add_svc(
             _ => aether_linux_svc_bridge,
         };
         gate[32..40].copy_from_slice(&(bridge as *const () as usize).to_le_bytes());
-        code.file[pc..pc + 4].copy_from_slice(&branch(pc, slot)?.to_le_bytes());
+        code.file[pc..pc + 4].copy_from_slice(&branch(code.text_base + pc, slot)?.to_le_bytes());
         code.stubs.extend(gate);
     }
     if expected.is_some_and(|hash| hash != sha256_hex(&inventory)) {

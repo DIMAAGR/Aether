@@ -59,7 +59,7 @@ pub(crate) unsafe fn map(
 }
 
 /// Zeroed memory that several mappings can share. It has no name left.
-pub(crate) fn shared_memory(length: u64) -> io::Result<File> {
+pub(crate) fn shared_memory(length: u64, reader: bool) -> io::Result<(File, Option<File>)> {
     let length = libc::off_t::try_from(length).map_err(|_| io::ErrorKind::InvalidInput)?;
     let mut nonce = [0; 8];
     crate::platforms::process::entropy(&mut nonce)?;
@@ -72,15 +72,54 @@ pub(crate) fn shared_memory(length: u64) -> io::Result<File> {
     }
     // SAFETY: a successful shm_open has transferred ownership of this descriptor.
     let file = unsafe { File::from_raw_fd(fd) };
+    // dup would retain O_RDWR. Acquire a distinct O_RDONLY description
+    // before unlink, but truncate only after removing the private name.
+    let view = reader.then(|| {
+        // SAFETY: same process-private, NUL-terminated name as above.
+        let fd = unsafe { libc::shm_open(name.as_ptr().cast(), libc::O_RDONLY, 0) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the new open description is owned by this call.
+        Ok(unsafe { File::from_raw_fd(fd) })
+    });
     // SAFETY: the same buffer contains the name given to shm_open.
     if unsafe { libc::shm_unlink(name.as_ptr().cast()) } < 0 {
         return Err(io::Error::last_os_error());
+    }
+    let view = view.transpose()?;
+    if let Some(view) = &view
+        && view.metadata()?.len() != 0
+    {
+        return Err(io::ErrorKind::InvalidData.into());
     }
     // SAFETY: the newly created descriptor remains owned by file.
     if unsafe { libc::ftruncate(fd, length) } < 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(file)
+    if let Some(view) = &view
+        && !readonly_shm(view, length as u64)?
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok((file, view))
+}
+
+pub(crate) fn readonly_shm(file: &File, length: u64) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    // Darwin shm_open objects have no vnode type or link. Check the actual
+    // status flags as well as the size, independently of the wire tag.
+    let meta = file.metadata()?;
+    // SAFETY: F_GETFL only inspects this live descriptor.
+    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(length > 0
+        && meta.len() == length
+        && meta.mode() & u32::from(libc::S_IFMT) == 0
+        && meta.nlink() == 0
+        && flags & libc::O_ACCMODE == libc::O_RDONLY)
 }
 
 /// A private empty object for views whose unpopulated pages must fault with SIGBUS.

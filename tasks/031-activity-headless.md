@@ -109,3 +109,7 @@ A composição de pacotes da AET-030 já reproduz no Mac o APK de recursos da pl
 ## Lançamento explícito pelo Binder
 
 O [cliente shell](../tests/fixtures/framework-probe/InstallActivityProbe.java) conferiu assinatura e ActivityInfo no Android 15, recusou um certificado incorreto e executou o mesmo Intent de am start. Os dois caminhos produziram todos os eventos da AET-027 em `run-20261214-035230.CvSha5pW`. No Mac, o retorno de instalação chegou na sessão c661f4b3. A reabertura reconheceu o certificado e o UID 10009. O usuário ainda estava bloqueado e o componente não declara directBootAware. Nenhum callback da Activity no Mac foi contabilizado. [Diagnóstico e reprodução](../docs/engineering/primeira-activity.md).
+
+### Processo da plataforma antes do desbloqueio
+
+O PID 64881 da sessão 7b39ad75 recebeu a chamada unidirecional de bindApplication. O processo era android:ui, UID 1000, e falhou ao reconstruir SharedMemory. O UID 10009 pertence à instalação persistida da Activity Probe e não participou desse attach. O [relato por sessão](../docs/engineering/primeira-activity.md) mantém separados o processo da plataforma e o aplicativo.

@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const INSTALL_CLIENT_SHA: &str = "f10c45d8de2bd58ef4806495b117854ba24c178025612aa56093f6c71c0d282e";
+const INSTALL_CLIENT_SHA: &str = "f6836684e76215d2d6ffd2ac998efbf82c287dacf672d760a16c512397a9b2d3";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -188,6 +188,7 @@ fn binder_fixture_principal(
 ) -> Result<aether::linux::BinderFixturePrincipal, Box<dyn std::error::Error>> {
     match value {
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
+        "android-ui" => Ok(aether::linux::BinderFixturePrincipal::SystemUi),
         "servicemanager" => Ok(aether::linux::BinderFixturePrincipal::ServiceManager),
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         "artd" => Ok(aether::linux::BinderFixturePrincipal::Artd),
@@ -583,8 +584,13 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             _ => (None, rest),
         };
         let (system_user_home, rest) = match rest {
-            [flag, rest @ ..] if flag == "--system-user-home" => (true, rest),
-            _ => (false, rest),
+            [flag, fd, rest @ ..] if flag == "--system-user-home" => {
+                if !descriptors.insert(fd.parse::<i32>()?) {
+                    return Err("duplicate Activity launch channel".into());
+                }
+                (Some(inherited_policy_stream(fd)?), rest)
+            }
+            _ => (None, rest),
         };
         let (properties, rest) = match rest {
             [flag, directory, property_peers, store, rest @ ..] if flag == "--properties" => {
@@ -832,7 +838,7 @@ fn publish_framework_dex(
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
     let probe = artifacts.join("framework-probe/classes.dex");
     if sha256(&fs::read(&probe)?)
-        != "7cd17eaa64a1ecf53f474aaa3d41a7499dd875bad8a6f250a532d97055a2cc7e"
+        != "c7bcd48e143dba97d44eacdb878650359bc70e3e7fc4c1d554cfa263da4c4ac0"
     {
         return Err("Framework Probe fora da prova fixada".into());
     }
@@ -1187,6 +1193,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     };
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
+    let ui_start = std::env::var("AETHER_TEST_SYSTEM_UI_SEQUENCE")
+        .ok()
+        .map(|s| s.parse::<i64>())
+        .transpose()?
+        .map(|seq| format!("seq={seq}"));
+    if ui_start.is_some()
+        && (installer
+            || !activity_thread_probe
+            || std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD").is_none())
+    {
+        return Err("expected supervised ActivityThread".into());
+    }
     let process_name_probe =
         matches!(args, [case, _, mode] if case == "framework" && mode == "process-name");
     let server_classes_probe =
@@ -1619,12 +1637,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
             }
             [_, _, _] if installer => {}
-            [_, _, _] if activity_thread_probe => art_argv.extend([
-                "activity-thread",
-                FRAMEWORK_BINDER,
-                FRAMEWORK_ASSET_MANAGER,
-                FRAMEWORK_QUEUE,
-            ]),
+            [_, _, _] if activity_thread_probe => {
+                art_argv.extend([
+                    "activity-thread",
+                    FRAMEWORK_BINDER,
+                    FRAMEWORK_ASSET_MANAGER,
+                    FRAMEWORK_QUEUE,
+                ]);
+                if let Some(seq) = &ui_start {
+                    art_argv.push(seq);
+                }
+            }
             [_, _, _] if asset_manager_probe => {
                 art_argv.extend([
                     "asset-manager",
@@ -1774,6 +1797,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     inherited_policy_stream(&fd)?,
                     if server_bootstrap_probe {
                         aether::linux::BinderFixturePrincipal::SystemServer
+                    } else if ui_start.is_some() {
+                        aether::linux::BinderFixturePrincipal::SystemUi
                     } else {
                         aether::linux::BinderFixturePrincipal::Shell
                     },
@@ -2277,37 +2302,38 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             aether::linux::publish_file_relro(guest, relro)?;
                         }
                     }
-                    if server_bootstrap_probe
-                        && std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD").is_some()
-                    {
-                        let stats_fs = bionic_resources::filesystem(
-                            &snapshot,
-                            "/apex/com.android.os.statsd/lib64/libstatssocket.so",
-                        )?;
-                        for row in include_str!("activity-system-server-native.lock").lines() {
-                            let columns: Vec<_> = row.split_ascii_whitespace().collect();
-                            let [digest, guest, start, end] = columns.as_slice() else {
-                                return Err("manifesto nativo do SystemServer inválido".into());
-                            };
-                            let name = guest
-                                .strip_prefix("/apex/com.android.os.statsd/lib64/")
-                                .ok_or("biblioteca fora do namespace StatsD")?;
-                            let host = staged.join(name);
-                            if sha256(&fs::read(&host)?) != *digest {
-                                return Err(format!(
-                                    "biblioteca StatsD fora da referência: {name}"
-                                )
-                                .into());
-                            }
-                            let relro =
-                                u64::from_str_radix(start, 16)?..u64::from_str_radix(end, 16)?;
-                            aether::linux::publish_readonly_file(
-                                guest.as_bytes(),
-                                fs::File::open(host)?,
-                            )?;
-                            aether::linux::publish_filesystem(guest.as_bytes(), stats_fs)?;
-                            aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+                }
+                // AppSpecializationHooks reports compatibility changes via the same StatsLog JNI.
+                if ui_start.is_some()
+                    || (server_bootstrap_probe
+                        && std::env::var_os("AETHER_TEST_SESSION_PROPERTY_CLIENT_FD").is_some())
+                {
+                    let staged = std::path::Path::new(&args[1]);
+                    let stats_fs = bionic_resources::filesystem(
+                        &snapshot,
+                        "/apex/com.android.os.statsd/lib64/libstatssocket.so",
+                    )?;
+                    for row in include_str!("activity-system-server-native.lock").lines() {
+                        let columns: Vec<_> = row.split_ascii_whitespace().collect();
+                        let [digest, guest, start, end] = columns.as_slice() else {
+                            return Err("manifesto nativo do SystemServer inválido".into());
+                        };
+                        let name = guest
+                            .strip_prefix("/apex/com.android.os.statsd/lib64/")
+                            .ok_or("biblioteca fora do namespace StatsD")?;
+                        let host = staged.join(name);
+                        if sha256(&fs::read(&host)?) != *digest {
+                            return Err(
+                                format!("biblioteca StatsD fora da referência: {name}").into()
+                            );
                         }
+                        let relro = u64::from_str_radix(start, 16)?..u64::from_str_radix(end, 16)?;
+                        aether::linux::publish_readonly_file(
+                            guest.as_bytes(),
+                            fs::File::open(host)?,
+                        )?;
+                        aether::linux::publish_filesystem(guest.as_bytes(), stats_fs)?;
+                        aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
                     }
                 }
                 if queue_probe || dispatch_probe || activity_thread_probe || server_bootstrap_probe
@@ -2330,25 +2356,29 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::admit_binder_bootstrap_fixture();
                     }
                     let staged = std::path::Path::new(&args[1]);
-                    let (binder_image, binder_digest) =
-                        if installer || (server_art_service && aosp_profile.is_some()) {
-                            // The installer receives its asynchronous result on this pool.
-                            // SystemServer with the Binder thread pool Zygote starts.
-                            (
-                                "libaether_system_server_binder_pool.so",
-                                "08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15",
-                            )
-                        } else if server_art_service {
-                            (
-                                "libaether_system_server_binder.so",
-                                "4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02",
-                            )
-                        } else {
-                            (
-                                "libaether_framework_binder.so",
-                                "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
-                            )
-                        };
+                    let (binder_image, binder_digest) = if ui_start.is_some() {
+                        (
+                            "libaether_activity_binder_pool.so",
+                            "8a1637717ef8110b007610665490fcbdb43149422a43008fae6614d2e046a344",
+                        )
+                    } else if installer || (server_art_service && aosp_profile.is_some()) {
+                        // The installer receives its asynchronous result on this pool.
+                        // SystemServer with the Binder thread pool Zygote starts.
+                        (
+                            "libaether_system_server_binder_pool.so",
+                            "08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15",
+                        )
+                    } else if server_art_service {
+                        (
+                            "libaether_system_server_binder.so",
+                            "4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02",
+                        )
+                    } else {
+                        (
+                            "libaether_framework_binder.so",
+                            "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
+                        )
+                    };
                     for (guest, host, digest) in [
                         (
                             FRAMEWORK_BINDER,

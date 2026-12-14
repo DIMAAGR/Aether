@@ -33,10 +33,13 @@ pub(crate) const VERSION: u32 = 8; // binder_uintptr_t de 64 bits.
 #[derive(Default)]
 struct Looper {
     entered: bool,
+    registered: bool,
+    waiting: bool,
     exited: bool,
 }
 
 pub(crate) enum LooperCommand {
+    Register,
     Enter,
     Exit,
 }
@@ -158,6 +161,7 @@ pub(crate) enum Submission {
 pub(crate) struct OpenFile {
     hardware: bool,
     max_threads: u32,
+    spawn_pending: bool,
     oneway_spam_detection: bool,
     loopers: BTreeMap<i64, Looper>,
     receiver: Option<Receiver>,
@@ -185,9 +189,46 @@ impl OpenFile {
     pub(crate) fn looper_command(&mut self, tid: i64, command: LooperCommand) {
         let looper = self.loopers.entry(tid).or_default();
         match command {
-            LooperCommand::Enter => looper.entered = true,
+            LooperCommand::Register => {
+                if self.spawn_pending && !looper.entered && !looper.registered && !looper.exited {
+                    self.spawn_pending = false;
+                    looper.registered = true;
+                }
+            }
+            LooperCommand::Enter if !looper.registered => looper.entered = true,
+            LooperCommand::Enter => (),
             LooperCommand::Exit => looper.exited = true,
         }
+    }
+
+    pub(crate) fn waiting(&mut self, tid: i64, waiting: bool) {
+        if let Some(looper) = self.loopers.get_mut(&tid) {
+            looper.waiting = waiting;
+        }
+    }
+
+    // The initial BC_ENTER_LOOPER thread is not charged against max_threads.
+    // One BR_SPAWN_LOOPER remains outstanding until BC_REGISTER_LOOPER.
+    pub(crate) fn request_looper(&mut self, tid: i64) -> bool {
+        if self.spawn_pending
+            || !self
+                .loopers
+                .get(&tid)
+                .is_some_and(|l| (l.entered || l.registered) && !l.exited)
+            || self
+                .loopers
+                .values()
+                .any(|l| l.waiting && !l.exited && (l.entered || l.registered))
+            || self.loopers.values().filter(|l| l.registered).count() >= self.max_threads as usize
+        {
+            return false;
+        }
+        self.spawn_pending = true;
+        true
+    }
+
+    pub(crate) fn cancel_spawn(&mut self) {
+        self.spawn_pending = false;
     }
 
     pub(crate) fn thread_exit(&mut self, tid: i64) {
@@ -225,6 +266,36 @@ impl OpenFile {
 #[cfg(test)]
 mod arena_tests {
     use super::*;
+
+    #[test]
+    fn binder_pool_requests_one_thread_only_when_no_idle_looper_remains() {
+        use LooperCommand::*;
+        let mut file = OpenFile::default();
+        file.looper_command(7, Enter);
+        assert!(!file.request_looper(7));
+        file.set_max_threads(1);
+        file.looper_command(8, Register);
+        assert!(!file.request_looper(8));
+        assert!(file.request_looper(7));
+        file.cancel_spawn();
+        assert!(file.request_looper(7));
+        assert!(!file.request_looper(7));
+        file.looper_command(7, Register);
+        assert!(!file.request_looper(7));
+        file.looper_command(9, Register);
+        assert!(!file.request_looper(9));
+        file.set_max_threads(2);
+        file.waiting(9, true);
+        assert!(!file.request_looper(7));
+        file.waiting(9, false);
+        assert!(file.request_looper(7));
+        file.looper_command(10, Register);
+        assert!(!file.request_looper(7));
+        file.thread_exit(9);
+        file.looper_command(10, Exit);
+        assert!(!file.request_looper(10));
+        assert!(file.request_looper(7));
+    }
     use crate::subsystems::linux::PAGE_SIZE;
 
     #[test]

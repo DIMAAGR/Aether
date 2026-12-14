@@ -54,6 +54,7 @@ const CONNECT_DISPLAY_VSYNC: u8 = 27;
 const DISPLAY_REFRESH_HZ: u8 = 28;
 const NODE_COUNTS: u8 = 29;
 const NETWORK_CONTROL: u8 = 30;
+const CONNECT_ZYGOTE: u8 = 31;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -165,6 +166,10 @@ impl RemoteContext {
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             _ => Err(io::ErrorKind::InvalidData.into()),
         })
+    }
+
+    pub(super) fn connect_zygote(&self) -> io::Result<UnixStream> {
+        self.receive_stream(CONNECT_ZYGOTE)
     }
 
     pub(super) fn connect_lmkd(&self) -> io::Result<UnixStream> {
@@ -548,6 +553,7 @@ pub(crate) fn supervise(
     property_participants: Vec<(UnixStream, FixturePrincipal)>,
     mut display: Option<(usize, crate::android::display::PrivateDisplay)>,
     mut artd: Option<UnixStream>,
+    activity_launch: Option<UnixStream>,
 ) -> io::Result<()> {
     if let Some((index, _)) = &display {
         if !participants
@@ -568,7 +574,8 @@ pub(crate) fn supervise(
         }
         None => (None, None),
     };
-    let authority = Authority::new(policy, readiness)?;
+    let mut authority = Authority::new(policy, readiness)?;
+    authority.activity_launch = activity_launch;
     if let Some((index, _)) = &display {
         authority.authorize_display(participants[*index].1)?;
     }
@@ -759,6 +766,7 @@ fn serve_endpoint(
     let mut asynchronous_caller = None;
     let mut lease: Option<Lease> = None;
     let mut lmkd = false;
+    let mut zygote = None;
     let mut opcode = [0];
     let result = (|| -> io::Result<()> {
         // Only disconnects on replies to this worker end its session normally.
@@ -889,8 +897,18 @@ fn serve_endpoint(
                     }
                     2
                 }
-                CONNECT_LMKD | SERVE_LMKD => {
-                    let granted = if opcode[0] == CONNECT_LMKD {
+                CONNECT_ZYGOTE | CONNECT_LMKD | SERVE_LMKD => {
+                    let granted = if opcode[0] == CONNECT_ZYGOTE {
+                        if let Some(control) = &authority.activity_launch
+                            && authenticated
+                            && authority.authorize_zygote(endpoint)?
+                        {
+                            crate::android::zygote::Connection::open(&mut zygote, control)
+                                .map(OwnedFd::from)
+                        } else {
+                            Err(io::ErrorKind::PermissionDenied.into())
+                        }
+                    } else if opcode[0] == CONNECT_LMKD {
                         authority.connect_lmkd(endpoint)
                     } else {
                         authority.serve_lmkd(identity)

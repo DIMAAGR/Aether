@@ -100,6 +100,46 @@ def stage_artd_mounts(snapshot, published_code=False):
         stream.write(f"file /proc/mounts {hashlib.sha256(payload).hexdigest()} 0 0\n")
 
 
+def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts):
+    # A single process grant. Neither paths nor executable arguments are
+    # supplied by the guest. Closing the session reaps even a blocked VM.
+    with ExitStack() as running:
+        used = False
+        while True:
+            frame = control.recv(32, socket.MSG_WAITALL)
+            if not frame:
+                return
+            if len(frame) != 32:
+                raise RuntimeError("truncated UI activation")
+            seq, *inodes = struct.unpack("<4Q", frame)
+            packages = ("android", "com.android.providers.settings", "com.android.location.fused")
+            dirs = [user / "data/data" / package for package in packages]
+            facts = [directory.lstat() for directory in dirs]
+            if (used or not 0 < seq < 2**63 or inodes != [item.st_ino for item in facts]
+                    or not all(stat.S_ISDIR(item.st_mode) for item in facts)
+                    or any(subprocess.check_output(["xattr", "-ps", "aether.android.inode", d]).strip()
+                           != b"1000 1000 700 u:object_r:system_app_data_file:s0" for d in dirs)):
+                control.sendall(struct.pack("<i", -1))
+                continue
+            used = True
+            snapshot = logs / "ui-session"
+            ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+            areas = stage_readiness_areas(snapshot, artifacts)
+            for area in (ready, serial):
+                (areas / area.name).write_bytes(area.read_bytes())
+            fd = peer.fileno()
+            env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
+                       AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
+                       AETHER_TEST_BOOT_ID=str((logs / "boot-id").resolve()),
+                       AETHER_TEST_SYSTEM_UI_SEQUENCE=str(seq))
+            command = [driver, "linux-launch", "dex-high-heap", "--no-trace",
+                       "framework", str(framework), "activity-thread"]
+            child = running.enter_context(process(command, [fd], logs, "android-ui", env))
+            peer.close()
+            print(f"android:ui seq={seq} pid={child.pid}", flush=True)
+            control.sendall(struct.pack("<i", child.pid))
+
+
 def supervise_artd(control, driver, framework, logs, env, exits):
     def reap(worker, number):
         status = worker.wait()
@@ -137,7 +177,7 @@ def supervise_artd(control, driver, framework, logs, env, exits):
 
 
 def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
-           display_owner=None, display_control=None, artd_control=None, system_user_home=False):
+           display_owner=None, display_control=None, artd_control=None, system_user_home=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -160,7 +200,8 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     if system_user_home:
         for perm in ("read", "open", "getattr", "map"):
             LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
-        args.append("--system-user-home")
+        args.extend(("--system-user-home", str(system_user_home.fileno())))
+        extra.append(system_user_home.fileno())
     if properties:
         root, property_peers, store = properties
         grants = ",".join(f"{peer.fileno()}:{role}" for peer, role in property_peers)
@@ -1883,7 +1924,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, *GATEKEEPER_ROLES)
         if keystore:
             roles = (*roles, "keystore")
+        ui_control = None
         if install_activity:
+            if len(install_activity) == 3:
+                ui_control, ui_requests = [stack.enter_context(end) for end in socket.socketpair()]
+                roles = (*roles, "android-ui")
             roles = (*roles, "shell")
         if netd:
             roles = (*roles, *NETD_ROLES)
@@ -1925,7 +1970,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control, artd_control=artd_control,
-                system_user_home=bool(install_activity and len(install_activity) == 3),
+                system_user_home=ui_control,
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
         if artd:
             artd_control.close()
@@ -2096,6 +2141,20 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
         if install_activity:
             install_peer = managed_peers.pop()
+            if ui_control is not None:
+                ui_control.close()
+                ui_peer = managed_peers.pop()
+                ui_pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+                ui_task = ui_pool.submit(supervise_ui, ui_requests, driver, framework.resolve(), logs,
+                                         ui_peer, user_store.resolve(), ready_area, serial_area, artifacts)
+                def stop_ui():
+                    try:
+                        ui_requests.shutdown(socket.SHUT_RDWR)
+                    except OSError as error:
+                        if error.errno != errno.ENOTCONN:
+                            raise
+                    ui_task.result(timeout=6)
+                stack.callback(stop_ui)
         if keystore:
             keystore_peer = managed_peers.pop()
         if gatekeeper:

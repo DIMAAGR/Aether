@@ -1,5 +1,5 @@
 //! Admite janelas RX auditadas e instala seus stubs próximos ao destino.
-use super::{MRS, MSR, Plan, Strategy, add_svc, encode, sha256_hex};
+use super::{MRS, MSR, Plan, Strategy, add_svc, sha256_hex};
 use crate::platforms::memory::{Protection, Reservation, anonymous, page_size};
 use std::{fs::File, io, os::unix::fs::FileExt};
 
@@ -93,14 +93,29 @@ pub(crate) unsafe fn publish_fixed_code(
             .checked_add(len)
             .ok_or_else(|| io::Error::other("destino RX inválido"))?;
         let mut aux = Reservation::with_hint(capacity, hint)?;
-        let tail = aux
-            .base()
-            .checked_sub(address)
-            .filter(|delta| *delta >= len)
-            .ok_or_else(|| io::Error::other("stubs precisam de endereço acima da janela RX"))?;
-        let mut code = encode(
+        // Darwin can skip a large occupied region above the image. A second
+        // non-fixed hint searches the negative half of the AArch64 B range.
+        // Both candidates are private reservations. Never displace a mapping.
+        const REACH: usize = 1 << 27;
+        if aux.base() < hint || aux.base().saturating_sub(address).saturating_add(capacity) > REACH
+        {
+            let before = hint.saturating_sub(REACH - page);
+            if let Ok(lower) = Reservation::with_hint(capacity, before)
+                && lower.base() >= before
+                && lower
+                    .base()
+                    .checked_add(capacity)
+                    .is_some_and(|end| end <= address)
+            {
+                aux = lower;
+            }
+        }
+        let origin = address.min(aux.base());
+        let tail = aux.base() - origin;
+        let mut code = super::adaptation::encode_at(
             &payload,
             text.clone(),
+            address - origin,
             tail,
             None,
             &Plan::resolve(Strategy::PRODUCTION)?,

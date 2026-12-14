@@ -64,12 +64,27 @@ int main(int argc, char **argv) {
     CHECK(read(stream[0], part, 2) == 2 && memcmp(part, "ck", 2) == 0);
     void *status;
     CHECK(pthread_join(responder, &status) == 0 && status == NULL);
+    // android_net_LocalSocketImpl delegates to libbase ReceiveFileDescriptorVector.
+    // Input TRUNC/CTRUNC flags must not discard the tail of a byte stream.
+    struct iovec piece = {part, 2};
+    char ancillary[CMSG_SPACE(64 * sizeof(int))];
+    struct msghdr incoming_stream = {.msg_iov = &piece, .msg_iovlen = 1,
+        .msg_control = ancillary, .msg_controllen = sizeof(ancillary)};
+    const int local_flags = MSG_CMSG_CLOEXEC | MSG_NOSIGNAL | MSG_TRUNC | MSG_CTRUNC;
+    CHECK(recvmsg(stream[0], &incoming_stream, local_flags | MSG_DONTWAIT) == -1 && errno == EAGAIN);
+    CHECK(pthread_create(&responder, NULL, reply, &stream[1]) == 0);
+    CHECK(recvmsg(stream[0], &incoming_stream, local_flags) == 2 && memcmp(part, "ba", 2) == 0);
+    CHECK(incoming_stream.msg_controllen == 0 && !(incoming_stream.msg_flags & (MSG_TRUNC | MSG_CTRUNC)));
+    CHECK(read(stream[0], part, 2) == 2 && memcmp(part, "ck", 2) == 0);
+    CHECK(pthread_join(responder, &status) == 0 && status == NULL);
     CHECK(write(stream[0], "abc", 3) == 3);
     CHECK(recv(stream[1], part, 3, MSG_PEEK) == 3 && memcmp(part,"abc",3) == 0);
     CHECK(read(stream[1], part, 3) == 3 && memcmp(part,"abc",3) == 0);
     CHECK(fcntl(stream[0], F_SETFL, O_NONBLOCK) == 0);
     CHECK(read(stream[0], part, 1) == -1 && errno == EAGAIN);
+    CHECK(recvmsg(stream[0], &incoming_stream, local_flags) == -1 && errno == EAGAIN);
     CHECK(close(stream[1]) == 0 && read(stream[0], part, 1) == 0);
+    CHECK(recvmsg(stream[0], &incoming_stream, local_flags) == 0);
     CHECK(close(stream[0]) == 0);
     puts("socketpair: anonymous stream blocking partial reads reverse peek nonblock eof");
     int pair[2] = {-1, -1};

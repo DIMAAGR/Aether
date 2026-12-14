@@ -65,6 +65,7 @@ pub(super) struct Authority {
     context: Mutex<Context>,
     readiness: Option<Mutex<Readiness>>,
     pub(super) members: Members,
+    pub(super) activity_launch: Option<UnixStream>,
     pub(super) network: crate::android::netd::control::Control,
     // Where the lmkd of the session receives its clients.
     lmkd: Mutex<Option<UnixStream>>,
@@ -81,6 +82,7 @@ impl Authority {
             }),
             readiness: readiness.map(Mutex::new),
             members: Members::default(),
+            activity_launch: None,
             network: Default::default(),
             lmkd: Mutex::new(None),
         })
@@ -243,6 +245,13 @@ impl Domain {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
         remote.suspend_blocker(acquire, name)
+    }
+
+    pub(crate) fn connect_zygote(&self) -> std::io::Result<UnixStream> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.connect_zygote()
     }
 
     /// Connect to the lmkd of the session, as `/dev/socket/lmkd` does.
@@ -541,6 +550,16 @@ impl Authority {
         self.lmkd.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 
+    pub(super) fn authorize_zygote(&self, client: &Endpoint) -> std::io::Result<bool> {
+        Ok(self.activity_launch.is_some()
+            && matches!(client.principal, FixturePrincipal::SystemServer)
+            && self
+                .policy
+                .lock()
+                .map_err(|_| std::io::ErrorKind::Other)?
+                .reach_zygote()?)
+    }
+
     pub(super) fn connect_lmkd(&self, client: &Endpoint) -> std::io::Result<OwnedFd> {
         use std::io::ErrorKind;
         if !self
@@ -674,6 +693,18 @@ impl Authority {
             )
         };
         let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
+        if parcel.font_size.is_some() {
+            let mut input = super::wire::Reader::new(&parcel.bytes);
+            if !matches!(endpoint.principal, FixturePrincipal::SystemServer)
+                || !matches!(target.principal, FixturePrincipal::SystemUi)
+                || code != 5
+                || flags & super::parcel::ONE_WAY == 0
+                || input.interface("android.app.IApplicationThread").is_err()
+                || input.string().as_deref().ok() != Some("android:ui")
+            {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+        }
         // HostService erases these requests before returning the slot. Never
         // deliver a key through a guest arena, a file, or an unmarked parcel.
         if matches!(target.principal, super::FixturePrincipal::Vold)
@@ -754,6 +785,9 @@ impl Authority {
         mut parcel: Parcel,
         allows_files: bool,
     ) -> std::io::Result<()> {
+        if parcel.font_size.is_some() {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
         if status_reply
             && (parcel.bytes.len() != 4 || !parcel.offsets.is_empty() || parcel.file.is_some())
         {

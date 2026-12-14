@@ -289,3 +289,43 @@ fn stub_area_ends_aligned_for_appended_literals() {
     assert_eq!(adapted.stubs.len(), 64);
     assert_eq!(&adapted.stubs[60..], &NOP.to_le_bytes());
 }
+
+#[test]
+fn branches_to_lower_private_reservation_preserve_tls() {
+    isolated(
+        module_path!(),
+        "branches_to_lower_private_reservation_preserve_tls",
+        || {
+            let text = function(
+                aether_tls_check as *const () as usize,
+                &raw const aether_tls_check_end as usize,
+            );
+            let page = page_size();
+            let plan = Plan::resolve(Strategy::PRODUCTION).unwrap();
+            let adapted = adaptation::encode_at(text, 0..text.len(), page, 0, None, &plan).unwrap();
+            assert!(adapted.stubs.len() <= page);
+            let mut image = Reservation::new(2 * page).unwrap();
+            image
+                .load(0..page, 0, &adapted.stubs, Protection::ReadExecute)
+                .unwrap();
+            image
+                .load(page..2 * page, page, &adapted.file, Protection::ReadExecute)
+                .unwrap();
+            in_session(|| {
+                // SAFETY: live RX mapping of check.S with its original C ABI.
+                // Its private TLV code is on the preceding page.
+                let result = unsafe {
+                    std::mem::transmute::<usize, unsafe extern "C" fn() -> usize>(
+                        image.base() + page,
+                    )()
+                };
+                assert_eq!(result, 114);
+                assert_eq!(get_cell(), 41);
+            });
+            assert!(
+                adaptation::encode_at(text, 0..text.len(), (1 << 27) + page, 0, None, &plan)
+                    .is_err()
+            );
+        },
+    );
+}

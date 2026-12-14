@@ -182,3 +182,7 @@ O manifesto distingue a inspeção estática, os testes da referência, a execu�
 **AET-030, publicação.** Em [00f1f2c3](../../tasks/evidencias/030-binder-system-server.tsv), o SystemServer resolveu os prefixos relativos no convidado, mudou o caminho, aplicou os rótulos originais e validou o código no APK. O diretório DE do UID 10009 existe. A verificação ART falhou e o callback do instalador expirou.
 
 **AET-030 e AET-031, instalação e resolução.** O [callback de instalação](../../tasks/evidencias/030-binder-system-server.tsv) identificou o pacote da fixture no M3. Na reabertura o PackageManager confirmou assinatura e UID 10009. O usuário bloqueado impede a resolução comum. No AVD 35 o cliente Binder recebeu autorização e o [ciclo completo](../engineering/primeira-activity.md) coincidiu com o lançamento via am. Falta demonstrar o mesmo ciclo no Mac.
+
+### AET-030 · Processo da HOME e fontes
+
+No macOS ARM64 com ART 0004, o ZygoteProcess de Android 15 r1 solicitou android:ui ao supervisor privado. O PID real entrou no ActivityThread, fez attach e recebeu o Parcel com fontMap. A transferência usa uma abertura Darwin somente leitura e restringe reenvio. Cobertura limitada à HOME do usuário de sistema. Permanecem em prova o desbloqueio e os callbacks da Activity Probe. [Resultados](../../tasks/evidencias/030-binder-system-server.tsv) · [ADR 046](../decisions/decisoes.md#adr-046--solicitação-de-processo-pelo-zygoteprocess-da-sessão)

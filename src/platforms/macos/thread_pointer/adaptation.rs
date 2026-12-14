@@ -2,6 +2,7 @@ use super::{MRS, MSR, NOP, Plan, Site, aether_tls_slot_bridge, branch, sha256_he
 use std::{io, ops::Range};
 
 pub(crate) struct Adapted {
+    pub(super) text_base: usize,
     pub file: Vec<u8>,
     pub stubs: Vec<u8>,
     pub sites: usize,
@@ -48,8 +49,24 @@ pub(super) fn encode(
     expected_sites: Option<&str>,
     plan: &Plan,
 ) -> io::Result<Adapted> {
+    encode_at(file, text, 0, tail, expected_sites, plan)
+}
+
+// Offsets in the audited inventory remain relative to the file. Only branch
+// encoding uses the common origin of the text and auxiliary reservations.
+pub(super) fn encode_at(
+    file: &[u8],
+    text: Range<usize>,
+    text_base: usize,
+    tail: usize,
+    expected_sites: Option<&str>,
+    plan: &Plan,
+) -> io::Result<Adapted> {
     if text.end > file.len()
-        || text.end > tail
+        || text_base.checked_add(text.end).is_none()
+        || text_base % 8 != 0
+        || (text_base == 0 && text.end > tail)
+        || (text_base != 0 && tail != 0)
         || text.start % 4 != 0
         || text.end % 4 != 0
         || tail % 8 != 0
@@ -81,15 +98,15 @@ pub(super) fn encode(
         let location = tail
             .checked_add(stubs.len())
             .ok_or_else(|| io::Error::other("offset TLS inválido"))?;
-        let word = match plan.site(op, pc, location, pool)? {
+        let word = match plan.site(op, text_base + pc, location, pool)? {
             Site::Rewrite(word) => word,
             Site::Stub(code) => {
                 stubs.extend(code);
-                branch(pc, location)?
+                branch(text_base + pc, location)?
             }
             Site::Code(code) => {
                 stubs.extend(code.bytes());
-                branch(pc, location)?
+                branch(text_base + pc, location)?
             }
         };
         output[pc..pc + 4].copy_from_slice(&word.to_le_bytes());
@@ -103,6 +120,7 @@ pub(super) fn encode(
         return Err(io::Error::other("sítios TLS divergem do inventário LLVM"));
     }
     Ok(Adapted {
+        text_base,
         file: output,
         sites,
         stubs,

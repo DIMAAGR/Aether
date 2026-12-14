@@ -204,6 +204,7 @@ pub fn supervise_binder_context_fixture(
         Vec::new(),
         None,
         None,
+        None,
     )
 }
 
@@ -224,6 +225,7 @@ pub fn supervise_private_display(
         None,
         Vec::new(),
         Some((owner, display)),
+        None,
         None,
     )
 }
@@ -254,6 +256,7 @@ pub unsafe fn supervise_binder_readiness_fixture(
         Vec::new(),
         None,
         None,
+        None,
     )
 }
 
@@ -279,7 +282,7 @@ pub unsafe fn supervise_session_properties_fixture(
             policy,
             participants,
             readiness,
-            (areas, private_userdata, false),
+            (areas, private_userdata, None),
             property_participants,
             None,
             None,
@@ -299,7 +302,11 @@ pub unsafe fn supervise_session_with_display(
         Option<[std::os::fd::OwnedFd; 2]>,
     )>,
     readiness: (std::os::unix::net::UnixStream, std::fs::File, std::fs::File),
-    storage: (std::path::PathBuf, Option<std::path::PathBuf>, bool),
+    storage: (
+        std::path::PathBuf,
+        Option<std::path::PathBuf>,
+        Option<std::os::unix::net::UnixStream>,
+    ),
     property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
     display: Option<(usize, crate::android::display::PrivateDisplay)>,
     artd: Option<std::os::unix::net::UnixStream>,
@@ -312,7 +319,7 @@ pub unsafe fn supervise_session_with_display(
     let properties = unsafe { Readiness::new(context, serial)? }.with_session(
         areas,
         private_userdata,
-        system_user_home,
+        system_user_home.is_some(),
     )?;
     crate::subsystems::android::binder::supervise(
         policy,
@@ -321,6 +328,7 @@ pub unsafe fn supervise_session_with_display(
         property_participants,
         display,
         artd,
+        system_user_home,
     )
 }
 

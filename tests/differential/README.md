@@ -919,3 +919,9 @@ Use `reopen` apenas para um ambiente já provisionado com keystore. O ambiente a
 Confira `managed.stderr`, `installer.stdout` e `installer.stderr` no diretório indicado. A criação de sessão precede a gravação e o commit. O cliente exige a confirmação assíncrona do PackageInstaller com o pacote esperado. O ciclo da Activity no AVD é verificado separadamente por `events.expected`. Ainda falta executar esse ciclo no Aether.
 
 Na instalação do Activity Probe o usuário ainda está bloqueado. Confira o pedido de criação DE, ambos os perfis, os rótulos e a ausência do estágio sob /data/app. Na reabertura exija CE e DE, a reconciliação adicional e o mesmo APK publicado. O campo após profileableFromShell em packages.list é longVersionCode (1). O SDK alvo 35 vem de CreateArgs, independente do valor usado pelo SELinuxMMAC.
+
+### Processo da HOME no M05
+
+O perfil de lançamento em sessão reaberta usa o mesmo APK e o cliente Binder da prova de instalação. Para gerar a biblioteca do filho com os insumos da prova de framework e do ART 0004, execute `sh tests/fixtures/framework-probe/build-queue.sh binder-activity target/differential/aet-030-alarm-upstream/assets-clock`. O resultado em `target/differential/framework-probe/libaether_activity_binder_pool.so` inclui o registro original de SharedMemory. O teste em m03 verifica o digest antes da execução. As bibliotecas de SystemServer e do instalador mantêm seus próprios digests.
+
+Acompanhe `authority.stderr`, `managed.stderr` e `android-ui.{stdout,stderr}` no diretório da sessão. Correlacione o PID do pedido do ActivityManager com o processo que recebeu bindApplication. O attach da HOME não atende ao oráculo da Activity Probe. Consulte o [relato da prova](../../docs/engineering/primeira-activity.md).

@@ -36,6 +36,8 @@ const BR_INCREFS: u32 = 0x8010_7207;
 const BR_ACQUIRE: u32 = 0x8010_7208;
 const BR_RELEASE: u32 = 0x8010_7209;
 const BR_DECREFS: u32 = 0x8010_720a;
+const BC_REGISTER_LOOPER: u32 = 0x630b;
+const BR_SPAWN_LOOPER: u32 = 0x720d;
 const BC_ENTER_LOOPER: u32 = 0x630c;
 const BC_TRANSACTION: u32 = 0x4040_6300;
 const BC_REPLY: u32 = 0x4040_6301;
@@ -301,7 +303,7 @@ fn write_read(
             break;
         };
         let payload = match command {
-            BC_ENTER_LOOPER | BC_EXIT_LOOPER => {
+            BC_ENTER_LOOPER | BC_REGISTER_LOOPER | BC_EXIT_LOOPER => {
                 if command == BC_ENTER_LOOPER
                     && let Some(domain) = domain
                     && domain.transport_looper_entered().is_err()
@@ -311,6 +313,8 @@ fn write_read(
                 }
                 let operation = if command == BC_ENTER_LOOPER {
                     LooperCommand::Enter
+                } else if command == BC_REGISTER_LOOPER {
+                    LooperCommand::Register
                 } else {
                     LooperCommand::Exit
                 };
@@ -525,12 +529,21 @@ fn submit_parcel(
     match parcel.file_offset() {
         Ok(Some(index)) => {
             let fd = i32::from_le_bytes(parcel.bytes[index + 8..index + 12].try_into().unwrap());
-            parcel.file = FILES
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .binder_file(fd);
-            if parcel.file.is_none() {
-                return Ok(Err(-EACCES));
+            let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(Some(region)) = files.shared_memory(fd) {
+                let Some((size, view)) = region
+                    .font_map()
+                    .filter(|_| !reply && domain.is_system_server())
+                else {
+                    return Ok(Err(-EACCES));
+                };
+                parcel.font_size = Some(size);
+                parcel.file = Some(view);
+            } else {
+                parcel.file = files.binder_file(fd);
+                if parcel.file.is_none() {
+                    return Ok(Err(-EACCES));
+                }
             }
         }
         Ok(None) => {}
@@ -591,6 +604,16 @@ impl Drop for ReservedSlot<'_> {
         if let Some(receiver) = self.0.lock().unwrap_or_else(|e| e.into_inner()).receiver() {
             receiver.unreserve(self.1);
         }
+    }
+}
+
+struct WaitingLooper<'a>(&'a Mutex<OpenFile>, i64);
+impl Drop for WaitingLooper<'_> {
+    fn drop(&mut self) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .waiting(self.1, false);
     }
 }
 
@@ -658,6 +681,11 @@ fn receive_parcel(
             _ => return Ok(Err(-EIO)),
         }
     } else {
+        binder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .waiting(tid, true);
+        let waiting = WaitingLooper(binder, tid);
         let (reservation, delivery) = loop {
             let slot = {
                 let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
@@ -687,6 +715,7 @@ fn receive_parcel(
                 Err(_) => return Ok(Err(-EIO)),
             }
         };
+        drop(waiting);
         let slot = reservation.1;
         match delivery {
             Delivery::Node {
@@ -724,13 +753,21 @@ fn receive_parcel(
                         .ok_or(Pending("descritor Binder fora do parcel"))?;
                     let native = std::sync::Arc::try_unwrap(file)
                         .map_err(|_| Pending("descritor Binder sem posse exclusiva"))?;
-                    let fd = FILES
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .publish_transferred(vec![native], true)
-                        .and_then(|fds| fds.first().copied())
-                        .ok_or(Pending("limite de descritores Binder"));
-                    let fd = fd?;
+                    let fd = if let Some(size) = parcel.parcel.font_size {
+                        let region = super::ashmem::Region::received_fonts(size, native)
+                            .ok_or(Pending("invalid Binder font region"))?;
+                        FILES
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .publish_region(region, 0)
+                    } else {
+                        FILES
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .publish_transferred(vec![native], true)
+                            .and_then(|fds| fds.first().copied())
+                    }
+                    .ok_or(Pending("limite de descritores Binder"))?;
                     field.copy_from_slice(&fd.to_le_bytes());
                     buffer.fd = Some(fd);
                 }
@@ -796,7 +833,25 @@ fn receive_parcel(
             }
         }
     }
+    // On work for a pool thread, Linux replaces the leading BR_NOOP.
+    // Let libbinder create its own next thread before dispatching the call.
+    let spawn = prefix != 0
+        && (output[4..].starts_with(&BR_TRANSACTION.to_le_bytes())
+            || output[4..].starts_with(&BR_TRANSACTION_SEC_CTX.to_le_bytes()))
+        && binder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .request_looper(tid);
+    if spawn {
+        output[..4].copy_from_slice(&BR_SPAWN_LOOPER.to_le_bytes());
+    }
     let written = write_bytes(address as usize, &output);
+    if spawn && !matches!(written, Ok(true)) {
+        binder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel_spawn();
+    }
     if !matches!(written, Ok(true))
         && let Some(buffer) = published.take()
     {

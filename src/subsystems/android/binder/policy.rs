@@ -13,6 +13,7 @@ pub enum FixturePrincipal {
     Shell,
     ServiceManager,
     SystemServer,
+    SystemUi,
     Artd,
     Apexd,
     Installd,
@@ -30,6 +31,7 @@ impl FixturePrincipal {
     pub(super) fn context(self) -> &'static str {
         match self {
             Self::Shell => "u:r:shell:s0",
+            Self::SystemUi => "u:r:system_app:s0",
             Self::ServiceManager => "u:r:servicemanager:s0",
             Self::SystemServer => "u:r:system_server:s0",
             Self::Artd => "u:r:artd:s0",
@@ -49,7 +51,7 @@ impl FixturePrincipal {
     pub(super) fn uid(self) -> u32 {
         match self {
             Self::Shell => 2000,
-            Self::ServiceManager | Self::SystemServer | Self::Health => 1000,
+            Self::ServiceManager | Self::SystemServer | Self::SystemUi | Self::Health => 1000,
             Self::Apexd | Self::Installd | Self::Vold | Self::Netd => 0,
             Self::Artd => 1082,
             Self::Lmkd => 1069,
@@ -63,6 +65,7 @@ impl FixturePrincipal {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Shell => "shell",
+            Self::SystemUi => "android:ui",
             Self::ServiceManager => "servicemanager",
             Self::SystemServer => "system_server",
             Self::Artd => "artd",
@@ -225,6 +228,15 @@ impl Policy {
             recipient.context(),
             opener.context()
         ))
+    }
+
+    pub(super) fn reach_zygote(&mut self) -> std::io::Result<bool> {
+        let caller = FixturePrincipal::SystemServer.context();
+        Ok(self.query(&format!(
+            "{caller} u:object_r:zygote_socket:s0 sock_file write"
+        ))? && self.query(&format!(
+            "{caller} u:r:zygote:s0 unix_stream_socket connectto"
+        ))?)
     }
 
     /// Whether the caller may connect to the lmkd socket.

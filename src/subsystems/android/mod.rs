@@ -20,3 +20,4 @@ pub(crate) mod suspend_blocker;
 pub use binder::host_service::artd::observe_artd;
 
 pub mod vold;
+pub(crate) mod zygote;

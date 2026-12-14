@@ -10,7 +10,7 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
-case "$mode" in alarm|queue|assets|binder|binder-system-server|binder-thread-pool|asset-manager|process|system-server|system-server-cpuset) ;; *) exit 2 ;; esac
+case "$mode" in alarm|queue|assets|binder|binder-system-server|binder-thread-pool|binder-activity|asset-manager|process|system-server|system-server-cpuset) ;; *) exit 2 ;; esac
 
 fetch() {
     repository=$1
@@ -137,7 +137,7 @@ if [ "$mode" = assets ] || [ "$mode" = asset-manager ]; then
             -DAETHER_FRAMEWORK_ASSET_MANAGER -I"$headers/frameworks-native/libs/binder/include" \
             "$binder_library" "$tracing_library"
     fi
-elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = binder-thread-pool ]; then
+elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = binder-thread-pool ] || [ "$mode" = binder-activity ]; then
     fetch frameworks/base core/jni/android_util_Binder.cpp android_util_Binder.cpp 1687a2559380f18ba0bb0f53b6ffe0ffe8bdc758d5129d460e48794406c93b4c
     fetch frameworks/base core/jni/android_util_Binder.h android_util_Binder.h 6c4e6a63e7ca429cd2c26a075efdebb662f17d018b076263b71903ef09d32c2f
     fetch frameworks/base core/jni/android_os_Parcel.cpp android_os_Parcel.cpp bd3c01b26e83f119b99175c90d53dec44677e84d6f1bf1ed927b7c24fe3d3716
@@ -157,7 +157,12 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
     if [ ! -s "$archive" ]; then
         curl -fsSL "https://android.googlesource.com/platform/system/libhwbinder/+archive/android-15.0.0_r1/include/hwbinder.tar.gz" -o "$archive"
     fi
-    test "$(shasum -a 256 "$archive" | cut -d ' ' -f 1)" = ffc4863773d63f09df53963da9f7f88c2e0920b695e8c68372d1f16e55770af4
+    # Gitiles r1, tree 10dc626946879f7084d0eb836bfd2399d73f7268 (ten verified blobs).
+    case "$(shasum -a 256 "$archive" | cut -d ' ' -f 1)" in
+        ffc4863773d63f09df53963da9f7f88c2e0920b695e8c68372d1f16e55770af4|\
+        529531bb9c9b9bc87971c2431fa5673ff89baeca3986c93e9499fd6725e9c70f) ;;
+        *) echo 'unexpected hwbinder archive' >&2; exit 1 ;;
+    esac
     mkdir -p "$base/hwbinder"
     tar -xzf "$archive" -C "$base/hwbinder"
     native_repo="$headers/frameworks-native"
@@ -165,17 +170,20 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
     test -z "$(git -C "$native_repo" status --porcelain --untracked-files=no)"
     git -C "$native_repo" archive --format=tar HEAD libs/binderthreadstate/include > "$base/binderthreadstate.tar"
     tar -xf "$base/binderthreadstate.tar" -C "$base"
+    # Keep generated sources private, including when the staged inputs are immutable.
+    generated="$base/generated"
+    mkdir "$generated"
     sed '/^#include <android_runtime\/AndroidRuntime.h>/d' \
-        "$upstream/core_jni_helpers.h" > "$work/core_jni_helpers.h"
-    cp "$upstream/android_os_SystemProperties.cpp" "$work/android_os_SystemProperties.cpp"
+        "$upstream/core_jni_helpers.h" > "$generated/core_jni_helpers.h"
+    cp "$upstream/android_os_SystemProperties.cpp" "$generated/android_os_SystemProperties.cpp"
     sed 's|^#include "core_jni_helpers.h"|#include <string>\n#include "core_jni_helpers.h"|' \
-        "$upstream/android_util_EventLog.cpp" > "$work/android_util_EventLog.cpp"
-    cp "$upstream/eventlog_helper.h" "$work/eventlog_helper.h"
+        "$upstream/android_util_EventLog.cpp" > "$generated/android_util_EventLog.cpp"
+    cp "$upstream/eventlog_helper.h" "$generated/eventlog_helper.h"
     for source_file in android_util_Binder android_os_Parcel android_os_SystemClock android_util_Log; do
         sed -e '/^#include <android_runtime\/AndroidRuntime.h>/d' \
             -e 's|^#include "core_jni_helpers.h"|#include <type_traits>\n#include "register_binder.h"\n#include "jni_wrappers.h"\n#include <nativehelper/JNIPlatformHelp.h>|' \
             -e 's/AndroidRuntime::getJNIEnv()/android::binderFrameworkEnv()/g' \
-            "$upstream/$source_file.cpp" > "$work/$source_file.cpp"
+            "$upstream/$source_file.cpp" > "$generated/$source_file.cpp"
     done
     binder_libs=${2:?path to the staged framework libraries}
     test "$(shasum -a 256 "$binder_libs/libhidlbase.so" | cut -d ' ' -f 1)" = 3749b3a70dd373017203027a7b84fd61001dc9a19cc3e14682d139720ee29802
@@ -186,11 +194,11 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
     done
     library=libaether_framework_binder.so
     register_binder=tests/fixtures/framework-probe/register_binder.cpp
-    if [ "$mode" = binder-thread-pool ]; then
+    if [ "$mode" = binder-thread-pool ] || [ "$mode" = binder-activity ]; then
         register_binder=tests/fixtures/framework-probe/register_thread_pool.cpp
     fi
-    set -- "$work/android_util_Binder.cpp" "$work/android_os_Parcel.cpp" "$work/android_os_SystemClock.cpp" \
-        "$work/android_util_Log.cpp" "$work/android_util_EventLog.cpp" "$work/android_os_SystemProperties.cpp" \
+    set -- "$generated/android_util_Binder.cpp" "$generated/android_os_Parcel.cpp" "$generated/android_os_SystemClock.cpp" \
+        "$generated/android_util_Log.cpp" "$generated/android_util_EventLog.cpp" "$generated/android_os_SystemProperties.cpp" \
         "$register_binder" \
         -I"$base" -I"$base/libs/binderthreadstate/include" \
         -I"$native_repo/libs/binder/include" -I"$upstream/include_platform" -I"$upstream/header_only_include" \
@@ -199,11 +207,21 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
     if [ "$mode" != binder ]; then
         fetch frameworks/base core/jni/android_os_ServiceManager.cpp android_os_ServiceManager.cpp 81051e20fa6d0328045ec161d9e35af4f7f2b063970396105a20d6657d5ed825
         sed -e 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"|' \
-            "$upstream/android_os_ServiceManager.cpp" > "$work/android_os_ServiceManager.cpp"
-        set -- "$@" -DAETHER_SYSTEM_SERVER_SERVICE_MANAGER "$work/android_os_ServiceManager.cpp"
+            "$upstream/android_os_ServiceManager.cpp" > "$generated/android_os_ServiceManager.cpp"
+        set -- "$@" -DAETHER_SYSTEM_SERVER_SERVICE_MANAGER "$generated/android_os_ServiceManager.cpp"
         library_output=libaether_system_server_binder.so
-        if [ "$mode" = binder-thread-pool ]; then
+        if [ "$mode" = binder-thread-pool ] || [ "$mode" = binder-activity ]; then
             library_output=libaether_system_server_binder_pool.so
+            if [ "$mode" = binder-activity ]; then
+                library_output=libaether_activity_binder_pool.so
+                fetch frameworks/base core/jni/android_os_SharedMemory.cpp android_os_SharedMemory.cpp fca35e6800b1bf9c49b7d0ff16355822e5b7e812675c4cbdd3649c09d1de03a6
+                test "$(shasum -a 256 "$headers/system-core/libcutils/include/cutils/ashmem.h" | cut -d ' ' -f 1)" = 1617b960e398e20fc9a66ae482034cb67894a3b22563cf305dd020c4eb6a8b22
+                sed 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"|' "$upstream/android_os_SharedMemory.cpp" > "$generated/android_os_SharedMemory.cpp"
+                macros=target/differential/art/high-heap/aosp/libnativehelper/include_platform_header_only
+                test "$(shasum -a 256 "$macros/nativehelper/jni_macros.h" | cut -d ' ' -f 1)" = c4058d232a61f785651efe5e03c0ef3e685d937312670d7f01144ad2064646d6
+                test "$(shasum -a 256 "$macros/nativehelper/detail/signature_checker.h" | cut -d ' ' -f 1)" = 2fd3c44d74445cea62b68fe10ab53a03f03af3f1bccd4a0b85fcc1505a318b01
+                set -- "$@" -I"$macros" -DAETHER_ACTIVITY "$generated/android_os_SharedMemory.cpp"
+            fi
             fetch frameworks/base core/jni/AndroidRuntime.cpp AndroidRuntime.cpp 8afdfcaf65fe556219a5a4e05468ea7b8329961b9afc0ecbbc6e0deda3a88ade
             # The functions AndroidRuntime gives libutils, with our own JavaVM.
             sed -n \
@@ -213,8 +231,8 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
                 -e '/^\/\*static\*\/ int AndroidRuntime::javaThreadShell(/,/^}/p' \
                 -e '/^\/\*static\*\/ int AndroidRuntime::javaCreateThreadEtc(/,/^}/p' \
                 "$upstream/AndroidRuntime.cpp" |
-                sed -e 's/AndroidRuntime:://g' -e 's|^/\*static\*/ int|static int|' > "$work/runtime_threads.inc"
-            set -- "$@" -I"$work"
+                sed -e 's/AndroidRuntime:://g' -e 's|^/\*static\*/ int|static int|' > "$generated/runtime_threads.inc"
+            set -- "$@" -I"$generated"
         fi
     fi
 elif [ "$mode" = alarm ]; then

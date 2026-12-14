@@ -74,7 +74,7 @@ pub(super) fn patch(
             action[1],
             action[2],
             0xa8c17bf0,
-            branch(at + 28, pc + 4)?,
+            branch(at + 28, code.text_base + pc + 4)?,
             NOP,
             NOP,
         ];
@@ -82,7 +82,7 @@ pub(super) fn patch(
             .extend(words.into_iter().flat_map(u32::to_le_bytes));
         code.stubs
             .extend((aether_x18_bridge as *const () as usize).to_le_bytes());
-        code.file[pc..pc + 4].copy_from_slice(&branch(pc, at)?.to_le_bytes());
+        code.file[pc..pc + 4].copy_from_slice(&branch(code.text_base + pc, at)?.to_le_bytes());
     }
     Ok(())
 }
@@ -109,6 +109,7 @@ mod tests {
         .flat_map(u32::to_le_bytes)
         .collect();
         let mut code = Adapted {
+            text_base: 0,
             file: original.clone(),
             sites: 0,
             stubs: Vec::new(),

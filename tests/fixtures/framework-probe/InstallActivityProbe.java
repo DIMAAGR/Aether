@@ -113,8 +113,20 @@ public final class InstallActivityProbe {
             throw new SecurityException("SystemUserHome unavailable state=" + state + " resolved=" + (info != null));
         }
         System.out.println("PackageManager resolved " + home.flattenToShortString() + " process=" + info.processName);
-        start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                .setComponent(home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .setComponent(home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+        Method wait = Class.forName("android.app.IActivityTaskManager").getMethod(
+                "startActivityAndWait", Class.forName("android.app.IApplicationThread"),
+                String.class, String.class, Intent.class, String.class, IBinder.class, String.class,
+                int.class, int.class, Class.forName("android.app.ProfilerInfo"), Bundle.class, int.class);
+        Object result = wait.invoke(atm, null, "com.android.shell", null, intent, null,
+                null, null, 0, 0, null, null, 0);
+        if (result.getClass().getField("result").getInt(result) != 0
+                || result.getClass().getField("timeout").getBoolean(result)
+                || !home.equals(result.getClass().getField("who").get(result))) {
+            throw new IllegalStateException("HOME launch did not complete: " + result);
+        }
         System.out.println("ActivityManager accepted SystemUserHome");
     }
 

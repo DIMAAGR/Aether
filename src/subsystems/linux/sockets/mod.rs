@@ -34,6 +34,8 @@ const ENOENT: i64 = 2;
 const EPROTOTYPE: i64 = 91;
 const ECONNREFUSED: i64 = 111;
 const MSG_PEEK: u64 = 2;
+const MSG_CTRUNC: u64 = 8;
+const MSG_TRUNC: u64 = 0x20;
 const MSG_DONTWAIT: u64 = 0x40;
 const MSG_NOSIGNAL: u64 = 0x4000;
 const MSG_WAITALL: u64 = 0x100;
@@ -102,7 +104,12 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
         Ok(stream) => stream,
         Err(errno) => return Ok(errno),
     };
-    if receiving && flags & !(MSG_PEEK | MSG_DONTWAIT | MSG_NOSIGNAL | MSG_CMSG_CLOEXEC) != 0
+    // libbase passes both truncation flags on input. A Unix byte stream
+    // has no packet length to return. Compute output flags independently.
+    if receiving
+        && flags
+            & !(MSG_PEEK | MSG_DONTWAIT | MSG_NOSIGNAL | MSG_CMSG_CLOEXEC | MSG_TRUNC | MSG_CTRUNC)
+            != 0
         || !receiving
             && (flags & MSG_NOSIGNAL == 0
                 || flags & !(MSG_NOSIGNAL | MSG_DONTWAIT | MSG_CMSG_CLOEXEC) != 0)
@@ -208,13 +215,32 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
         return Ok(-EFAULT);
     }
     let slots = capacity.saturating_sub(rights::HEADER) / 4;
-    let received = match stream
-        .connected
-        .receive(&mut payload, flags & MSG_PEEK != 0, slots > 0)
-    {
-        Ok(received) => received,
-        Err(error) => return transport_error(error),
+    drop(space);
+    let waits = {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if !files
+            .unix_stream(fd as i32)
+            .is_some_and(|s| Arc::ptr_eq(&s, &stream))
+        {
+            return Ok(-EBADF);
+        }
+        files.fcntl(fd as i32, 3)? & SOCK_NONBLOCK as i64 == 0
     };
+    let received = loop {
+        match stream
+            .connected
+            .receive(&mut payload, flags & MSG_PEEK != 0, slots > 0)
+        {
+            Ok(received) => break received,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                if let Err(e) = wait(&stream, waits, flags, false) {
+                    return transport_error(e);
+                }
+            }
+            Err(error) => return transport_error(error),
+        }
+    };
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut offset = 0;
     for (address, capacity) in ranges {
         let len = capacity.min(received.count - offset);
@@ -603,7 +629,7 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
         return Err(Pending("endpoint Unix fora do namespace projetado"));
     };
     let expected = match name {
-        b"property_service" => SOCK_STREAM,
+        b"property_service" | b"zygote" => SOCK_STREAM,
         b"lmkd" => packets::SOCK_SEQPACKET,
         _ => return Ok(-ENOENT),
     };
@@ -636,9 +662,28 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
             .unwrap_or_else(|e| e.into_inner())
             .connect_packets(number, &token, connection);
     }
+    if name == b"zygote" {
+        let Some(domain) = files.binder_domain() else {
+            return Ok(-ENOENT);
+        };
+        drop(files);
+        let connection = match domain
+            .connect_zygote()
+            .and_then(crate::platforms::unix_stream::Connected::new)
+            .and_then(|s| Endpoint::new(s, Vec::new()))
+        {
+            Ok(stream) => stream,
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(-EACCES),
+            Err(_) => return Ok(-ECONNREFUSED),
+        };
+        return FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .connect_stream_endpoint(number, &token, Some(connection));
+    }
     let Some(client) = files.property_client() else {
         let mut files = files;
-        return files.connect_property_endpoint(number, &token, None);
+        return files.connect_stream_endpoint(number, &token, None);
     };
     drop(files);
     // The grant uses the private compositor channel. No guest address reaches Darwin.
@@ -654,7 +699,7 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
     FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .connect_property_endpoint(number, &token, Some(connection))
+        .connect_stream_endpoint(number, &token, Some(connection))
 }
 
 pub(super) fn shutdown(args: [u64; 6]) -> Result<i64, Pending> {

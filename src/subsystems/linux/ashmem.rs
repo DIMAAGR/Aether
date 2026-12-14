@@ -73,6 +73,7 @@ struct State {
     /// The protections a new mapping may ask for.
     allowed: u64,
     memory: Option<Arc<File>>,
+    reader: Option<Arc<File>>,
 }
 
 pub(super) struct View {
@@ -90,6 +91,7 @@ impl Region {
             size: 0,
             allowed: PROT_ALL,
             memory: None,
+            reader: None,
         }))
     }
 
@@ -112,7 +114,11 @@ impl Region {
                 if state.size > MAX_SIZE {
                     return Err(-ENOMEM);
                 }
-                let memory = Arc::new(file::shared_memory(pages(state.size)).map_err(|_| -ENOMEM)?);
+                let (memory, reader) =
+                    file::shared_memory(pages(state.size), state.name == b"fontMap")
+                        .map_err(|_| -ENOMEM)?;
+                state.reader = reader.map(Arc::new);
+                let memory = Arc::new(memory);
                 state.memory = Some(Arc::clone(&memory));
                 memory
             }
@@ -123,6 +129,27 @@ impl Region {
             name,
             may_write: state.allowed & PROT_WRITE != 0,
         })
+    }
+
+    pub(super) fn font_map(&self) -> Option<(u64, Arc<File>)> {
+        let state = self.state();
+        if state.allowed != 1 || state.name != b"fontMap" {
+            return None;
+        }
+        Some((state.size, state.reader.clone()?))
+    }
+
+    pub(super) fn received_fonts(size: u64, memory: File) -> Option<Self> {
+        if size == 0 || size > MAX_SIZE || !file::readonly_shm(&memory, pages(size)).ok()? {
+            return None;
+        }
+        Some(Self(Mutex::new(State {
+            name: b"fontMap".to_vec(),
+            size,
+            allowed: 1,
+            memory: Some(Arc::new(memory)),
+            reader: None,
+        })))
     }
 
     fn set_name(&self, name: &[u8]) -> i64 {
@@ -260,6 +287,38 @@ mod tests {
         assert_eq!(region.set_name(b"test"), 0);
         assert_eq!(region.set_size(size), 0);
         region
+    }
+
+    #[test]
+    fn font_map_transfer_requires_an_existing_read_only_view() {
+        use crate::platforms::unix_rights;
+        use std::os::{fd::AsFd, unix::net::UnixStream};
+        let source = region(PAGE + 1);
+        assert_eq!(source.set_name(b"fontMap"), 0);
+        assert!(source.font_map().is_none());
+        let writer = source.view(PAGE, 3).unwrap();
+        assert!(source.font_map().is_none());
+        assert_eq!(source.set_allowed(1), 0);
+        let (size, reader) = source.font_map().unwrap();
+        assert_eq!(size, PAGE + 1);
+        assert!(Region::received_fonts(size, writer.memory.try_clone().unwrap()).is_none());
+        assert!(Region::received_fonts(PAGE, reader.try_clone().unwrap()).is_none());
+        let (a, b) = UnixStream::pair().unwrap();
+        unix_rights::send_marked_file(a.as_fd(), &reader).unwrap();
+        drop((source, reader, writer));
+        let copy = Region::received_fonts(
+            size,
+            unix_rights::receive_marked_descriptor(b.as_fd()).unwrap(),
+        )
+        .unwrap();
+        assert!(copy.font_map().is_none());
+        assert!(!copy.view(PAGE * 2, 1).unwrap().may_write);
+        assert_eq!(copy.view(PAGE, 3).err(), Some(-EPERM));
+        assert_eq!(copy.set_allowed(3), -EINVAL);
+        let unrelated = region(PAGE);
+        unrelated.view(PAGE, 3).unwrap();
+        unrelated.set_allowed(1);
+        assert!(unrelated.font_map().is_none());
     }
 
     #[test]
