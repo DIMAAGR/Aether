@@ -1098,3 +1098,9 @@ Em 3a8aaf27, o parser original passou pela leitura do estado e a chamada seguint
 ### Leitura da geração do SettingsProvider e entrada em onCreate
 
 O [ADR 049](../docs/decisions/decisoes.md#adr-049--leitura-da-geração-de-configurações-pela-home) documenta a transferência da visão somente leitura do MemoryIntArray. A sessão 20afdba0 chegou a SystemUserHomeActivity.onCreate. Houve ANR antes da entrada e o WaitResult acusou timeout. Na inflação de system_user_home, ProgressBar solicitou VirtualRefBasePtr.nIncStrong para o VectorDrawable. O registro original do runtime fornece o par nIncStrong e nDecStrong.
+
+### Retomada e criação da raiz da janela
+
+Em 8f14ae68 o diagnóstico após WaitResult registrou handleResumeActivity e a entrada em WindowManagerGlobal.addView. A criação do primeiro Transaction em ViewRootImpl exigiu SurfaceControl. O bootstrap de android:ui passou a registrar as classes de superfície, sessão, eventos de display e entrada pelo runtime original. A MessageQueue desse cliente usa o mesmo ELF que os receptores pois eles leem os IDs de campos JNI privados da biblioteca. A prova isolada de fila mantém seu componente próprio. Em 290555db o pedido seguinte foi createConnection pela SurfaceSession, negado antes de existir esse escopo para a HOME.
+
+A HOME chegou a handleResumeActivity em 8f14ae68. Em 1df275a8, com a conexão da SurfaceSession restrita ao PID, houve timeout e falha de nativeSetInputWindowInfo no servidor. A M00 passou. A execução do aplicativo de UID 10009 continua pendente.

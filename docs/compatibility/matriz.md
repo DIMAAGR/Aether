@@ -202,3 +202,5 @@ O próprio PID numérico usa stat e status do procfs privado. A linha Uid acompa
 ### AET-030 · Entrada em onCreate da HOME
 
 O PID 23018 passou pela leitura do SettingsProvider em 20afdba0. A HOME original entrou em onCreate e falhou ao carregar um desenho vetorial no layout. A Activity Probe continua sem prova de execução no Mac. [Relatório](../engineering/primeira-activity.md)
+
+A HOME chegou a handleResumeActivity em 8f14ae68. Em 1df275a8, com a conexão da SurfaceSession restrita ao PID, houve timeout e falha de nativeSetInputWindowInfo no servidor. A M00 passou. A execução do aplicativo de UID 10009 continua pendente.

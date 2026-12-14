@@ -250,8 +250,8 @@ impl SurfaceFlinger<'_> {
     }
 
     fn event_call(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
-        // The HOME has its own authenticated endpoint. It can subscribe to
-        // timing events but cannot create a composer client or alter layers.
+        // The HOME receives timing events on a separate capability from
+        // its SurfaceSession connection.
         let root = call.node == ROOT;
         // Binder masks the sender PID on oneway calls. Only the owner of
         // the strong capability in the admitted system_app endpoint may
@@ -312,7 +312,14 @@ impl SurfaceFlinger<'_> {
     }
 
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
-        if call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0" {
+        let home = call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0";
+        let server = call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0";
+        if !server && !home {
+            return Err(EX_SECURITY);
+        }
+        // SurfaceSession acquires its own client on first reference.
+        // Possessing this node does not authorize any layer operation.
+        if home && !home_client_call(call, &self.connections) {
             let result = self.event_call(call);
             if let Err(error) = &result {
                 eprintln!(
@@ -323,9 +330,6 @@ impl SurfaceFlinger<'_> {
                 );
             }
             return result;
-        }
-        if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
-            return Err(EX_SECURITY);
         }
         let descriptor = match call.node {
             ROOT => COMPOSER,
@@ -390,6 +394,9 @@ impl SurfaceFlinger<'_> {
                 }
             }
             (ROOT, CREATE_CONNECTION) => {
+                if !request.is_empty() || !call.objects.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
                 if self.display.configuration().is_none()
                     || call.pid == 0
                     || self.connections.len() >= MAX_CONNECTIONS
@@ -542,6 +549,12 @@ impl SurfaceFlinger<'_> {
     }
 }
 
+fn home_client_call(call: &Call<'_>, owners: &BTreeMap<u64, u32>) -> bool {
+    call.pid != 0
+        && ((call.node == ROOT && call.code == CREATE_CONNECTION)
+            || (matches!(call.code, PING | INTERFACE) && owners.get(&call.node) == Some(&call.pid)))
+}
+
 fn read_boost(request: &mut Reader<'_>, objects: &[u64]) -> Result<i32, i32> {
     let boost = request.i32().map_err(|_| EX_BAD_PARCELABLE)?;
     if !objects.is_empty() || !request.is_empty() {
@@ -614,6 +627,36 @@ fn encode_update(display: Option<DisplayConfiguration>, id: i64, timestamp: i64)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_session_cannot_modify_the_scene_or_inspect_a_peer() {
+        let mut owners = BTreeMap::from([(9, 42)]);
+        let mut call = Call {
+            node: ROOT,
+            pid: 42,
+            code: CREATE_CONNECTION,
+            uid: 1000,
+            security_context: b"u:r:system_app:s0\0",
+            parcel: &[],
+            objects: &[],
+        };
+        assert!(home_client_call(&call, &owners));
+        call.pid = 0;
+        assert!(!home_client_call(&call, &owners));
+        call.pid = 42;
+        call.code = SET_GLOBAL_SHADOW_SETTINGS;
+        assert!(!home_client_call(&call, &owners));
+        call.node = 9;
+        call.code = CREATE_SURFACE;
+        assert!(!home_client_call(&call, &owners));
+        call.code = INTERFACE;
+        assert!(home_client_call(&call, &owners));
+        call.pid = 43;
+        assert!(!home_client_call(&call, &owners));
+        owners.remove(&9);
+        call.pid = 42;
+        assert!(!home_client_call(&call, &owners));
+    }
 
     #[test]
     fn composer_boost_requires_one_scalar_and_no_binder_objects() {

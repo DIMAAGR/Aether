@@ -376,13 +376,14 @@ public final class FrameworkProbe {
             } catch (InvocationTargetException error) {
                 throw new AssertionError("R8 divergence probe failed", error.getCause());
             }
-        } else if ((args.length == 4 || args.length == 5) && args[0].equals("activity-thread")) {
+        } else if (args.length == 4 && (args[0].equals("activity-thread") || args[0].equals("system-ui"))) {
             System.load(args[1]);
             System.load(args[2]);
-            System.load(args[3]);
             String[] start = new String[0];
-            if (args.length == 5) {
-                if (android.os.Process.myUid() != 1000 || !args[4].matches("seq=[1-9][0-9]*")) {
+            if (args[0].equals("activity-thread")) {
+                System.load(args[3]);
+            } else {
+                if (android.os.Process.myUid() != 1000 || !args[3].matches("seq=[1-9][0-9]*")) {
                     throw new SecurityException("unexpected system application launch");
                 }
                 // Only the persistent platform package's android:ui worker.
@@ -393,7 +394,7 @@ public final class FrameworkProbe {
                     throw new IllegalStateException("headless system renderer policy missing");
                 }
                 System.out.println("framework: android:ui software drawing policy");
-                start = new String[]{args[4]};
+                start = new String[]{args[3]};
             }
             System.out.println("framework: entering upstream ActivityThread.main");
             resolve("android.app.ActivityThread").getMethod("main", String[].class)

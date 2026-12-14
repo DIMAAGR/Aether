@@ -838,7 +838,7 @@ fn publish_framework_dex(
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
     let probe = artifacts.join("framework-probe/classes.dex");
     if sha256(&fs::read(&probe)?)
-        != "40894fb2d8e04c70890b9c7de3a324e452de33952fed1f46f26667d56c3470cf"
+        != "a7e52456a1477186bd487a750acee436c155e22c551171f93d88476d1ca31c81"
     {
         return Err("Framework Probe fora da prova fixada".into());
     }
@@ -1720,14 +1720,20 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             }
             [_, _, _] if installer => {}
             [_, _, _] if activity_thread_probe => {
-                art_argv.extend([
-                    "activity-thread",
-                    FRAMEWORK_BINDER,
-                    FRAMEWORK_ASSET_MANAGER,
-                    FRAMEWORK_QUEUE,
-                ]);
                 if let Some(seq) = &ui_start {
-                    art_argv.push(seq);
+                    art_argv.extend([
+                        "system-ui",
+                        FRAMEWORK_BINDER,
+                        FRAMEWORK_ASSET_MANAGER,
+                        seq.as_str(),
+                    ]);
+                } else {
+                    art_argv.extend([
+                        "activity-thread",
+                        FRAMEWORK_BINDER,
+                        FRAMEWORK_ASSET_MANAGER,
+                        FRAMEWORK_QUEUE,
+                    ]);
                 }
             }
             [_, _, _] if asset_manager_probe => {
@@ -2418,7 +2424,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
                     }
                 }
-                if queue_probe || dispatch_probe || activity_thread_probe || server_bootstrap_probe
+                if queue_probe
+                    || dispatch_probe
+                    || (activity_thread_probe && ui_start.is_none())
+                    || server_bootstrap_probe
                 {
                     let library = artifacts.join("framework-probe/libaether_framework_queue.so");
                     if sha256(&fs::read(&library)?)
@@ -2445,7 +2454,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         publish_system_fonts()?;
                         (
                             "libaether_activity_binder_pool.so",
-                            "f02ee82b2600e366c702672ccc5ae543055aa45566d836640de1f16ba4263cd5",
+                            "9a398920992c62c368ddc8983c3e358c810b12ffb3a362364ad1965fa1b0fd59",
                         )
                     } else if installer || (server_art_service && aosp_profile.is_some()) {
                         // The installer receives its asynchronous result on this pool.

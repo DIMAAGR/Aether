@@ -6,7 +6,7 @@ O M05 termina quando o mesmo APK Activity Probe da referência Android executar 
 
 ## Estado atual
 
-**O Mac entrou em onCreate da HOME do Android. Ainda falta executar a Activity Probe.** A HOME roda com UID 1000 e registrou a entrada no método antes de tentar carregar o layout. O lançamento expirou. O APK de teste instalado tem UID 10009 e precisa de outro processo.
+**A HOME do Android chegou a handleResumeActivity no Mac. Ainda falta executar a Activity Probe.** A HOME roda com UID 1000 e registrou a entrada no método antes de tentar carregar o layout. O lançamento expirou. O APK de teste instalado tem UID 10009 e precisa de outro processo.
 
 Na sessão `c661f4b3`, o instalador recebeu o callback de sucesso do PackageInstaller para `dev.aether.activityprobe`. O cliente de teste não terminou no prazo de 60 segundos, por isso a sessão como um todo reprovou. Na reabertura `6aaa9855`, o PackageManager manteve o UID 10009 e reconheceu o certificado. O installd confirmou os diretórios de armazenamento CE e DE do pacote.
 
@@ -67,6 +67,12 @@ Em `9f71419c` a resposta recusada continha 4.096 bytes de memória compartilhada
 Na sessão `20afdba0`, o PID 23018 registrou `SystemUserHome: onCreate` às 06h03min51s. O [código original](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/core/java/com/android/internal/app/SystemUserHomeActivity.java) imprime essa mensagem depois de chamar super.onCreate e antes de carregar o layout. O ProgressBar da linha 36 pediu uma referência forte para o desenho vetorial. Faltou o registro JNI de VirtualRefBasePtr. O ActivityManager registrou ANR e devolveu timeout=true e totalTime=-1. A sessão reprovou.
 
 Para chegar a esse ponto, o Aether passou a reconhecer a abertura somente para leitura da visão de estatísticas por UID. O JNI original exige essa abertura e lê 24 bytes de metadados. A ausência de medição continua visível como indisponibilidade. A troca de mapas de estatísticas continua pendente e o perfil não concede rede IP.
+
+### Retomada da HOME e compositor
+
+Em `8f14ae68`, depois do registro de VirtualRefBasePtr, a pilha do cliente mostrou ActivityThread.handleResumeActivity na montagem da janela. Em `290555db`, o ViewRootImpl chegou à criação de uma SurfaceSession. O compositor recusou a conexão. O cliente da HOME agora pode pedir a própria conexão, vinculada ao PID, sem receber a autoridade do SystemServer sobre as camadas.
+
+Em `1df275a8` a recusa anterior não reapareceu, mas o log não comprova a aquisição. A thread android.anim do servidor falhou porque faltou o JNI de nativeSetInputWindowInfo. A espera pela HOME expirou com totalTime=-1. O PID 32124 permaneceu vivo durante os 12 segundos de observação após a falha. O prazo de aprovação original continua valendo. A M00 passou com 313 testes Rust e 76 casos Android, dos quais 65 equivalentes, dez diferenças conhecidas e uma divergência esperada.
 
 ### O que conta como execução
 

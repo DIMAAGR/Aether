@@ -30,6 +30,14 @@ namespace android {
 int register_android_util_MemoryIntArray(JNIEnv*);
 int register_com_android_internal_util_VirtualRefBasePtr(JNIEnv*);
 int register_android_os_SharedMemory(JNIEnv*);
+int register_android_view_DisplayEventReceiver(JNIEnv*);
+int register_android_view_Surface(JNIEnv*);
+int register_android_view_SurfaceControl(JNIEnv*);
+int register_android_view_SurfaceSession(JNIEnv*);
+int register_android_os_MessageQueue(JNIEnv*);
+int register_android_view_InputChannel(JNIEnv*);
+int register_android_view_InputEventReceiver(JNIEnv*);
+int register_android_view_WindowManagerGlobal(JNIEnv*);
 int register_android_app_ActivityThread(JNIEnv*);
 int register_android_os_GraphicsEnvironment(JNIEnv*);
 }
@@ -54,6 +62,16 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
         android::register_android_os_GraphicsEnvironment,
         register_android_hardware_OverlayProperties,
         android::register_android_app_ActivityThread,
+        // ViewRootImpl: transaction, surface, display callbacks and input.
+        // The receiver and the queue must share libandroid_runtime's field IDs.
+        android::register_android_view_DisplayEventReceiver,
+        android::register_android_view_Surface,
+        android::register_android_view_SurfaceControl,
+        android::register_android_view_SurfaceSession,
+        android::register_android_os_MessageQueue,
+        android::register_android_view_InputChannel,
+        android::register_android_view_InputEventReceiver,
+        android::register_android_view_WindowManagerGlobal,
     };
     for (auto method : methods) {
         if (method(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
