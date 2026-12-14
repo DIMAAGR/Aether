@@ -203,14 +203,14 @@ Para montar quando a projeção estiver ausente ou verificar uma projeção exis
 ```sh
 tools=tests/fixtures/aosp-profile/apex-tools
 work=target/m05-netd/apex-tools
-projection=target/store/apex/266ad55aad65cee344b0bee1f738389b671573122ae6b4249e16b11ebb27787e
+projection=target/store/apex/863dc66e3054683623daf7abdcd0666657bf32564271ffa794bc2381dbc0192f
 if [ ! -d "$projection" ]; then
     python3 -I "$tools/tethering.py" "$work" "$RESOLVED_XML" "$ASSETS" "$CLASS_PATHS"
 fi
 python3 -I "$tools/check_tethering.py" "$work" "$RESOLVED_XML" "$projection"
 ```
 
-O módulo 352090000 inclui o APK r1 assinado, três JARs de boot e o service-connectivity.jar standalone do diagnóstico, os dois protobufs do classpath, sete bibliotecas do fechamento da referência, o JNI seletivo e o manifesto. O APK Google fica fora da montagem. O contêiner usa o AndroidManifest e a política de rótulos r1. A receita substitui o versionamento provisório do manifesto pelo valor da sessão. O inventário de permissões inclui somente os caminhos publicados. Os arquivos de carga têm dono e grupo 1000, modo 0644. Diretórios aninhados têm dono 0, grupo 2000 e modo 0755, exceto lost+found. Rótulos das bibliotecas e suas permissões são verificados separadamente.
+O módulo 352090000 inclui o APK r1 assinado, três JARs de boot e o service-connectivity.jar standalone do diagnóstico, os dois protobufs do classpath, oito bibliotecas do fechamento da referência, o JNI seletivo e o manifesto. O APK Google fica fora da montagem. O contêiner usa o AndroidManifest e a política de rótulos r1. A receita substitui o versionamento provisório do manifesto pelo valor da sessão. O inventário de permissões inclui somente os caminhos publicados. Os arquivos de carga têm dono e grupo 1000, modo 0644. Diretórios aninhados têm dono 0, grupo 2000 e modo 0755, exceto lost+found. Rótulos das bibliotecas e suas permissões são verificados separadamente.
 
 A montagem é uma fixture local, sem equivalência binária com o Soong e sem autorização de distribuição. O NOTICE identifica a composição de diagnóstico. Continuam de fora TetheringNext, Cronet, executáveis de rede, clatd, netbpfload, ot-daemon, objetos BPF, scripts init, configuração de compatibilidade e bibliotecas fora do fechamento. Nenhuma concessão IP, NAT, Thread, compartilhamento de conexão, serviço de resolução de nomes ou suporte à rede celular é inferido desses recursos. O controle de rede e a presença Binder do resolvedor continuam no netd compartilhado.
 
@@ -235,3 +235,7 @@ python3 -I tests/fixtures/aosp-profile/fused_location.py --jdk "$JDK21" --framew
 ```
 
 O CAS reutiliza o APK sem assinatura pelo SHA-256 revisto. A assinatura v3 é da identidade de plataforma local porque o manifesto exige android.uid.system. A projeção em system/priv-app mantém os serviços não exportados. O APK não substitui um provedor GPS ou de rede e a fixture não faz solicitações ao Core Location.
+
+### JNI cliente de NetworkUtils na HOME
+
+A projeção 863dc66e… acrescenta ao inventário 266ad55a… apenas `lib64/libframework-connectivity-jni.so` da referência Android 15 ARM64. O identificador anterior permanece no CAS. O cliente recebe os JNI originais de NetworkUtils e TrafficStats, a configuração de namespaces verificada e os JARs autorizados da sessão. O servidor usa seu próprio subconjunto das bibliotecas do mesmo módulo. A consulta de rede por processo não cria um vínculo de rede, não fornece IP e não altera o proxy do macOS. [Provas](../../../tasks/evidencias/030-binder-system-server.tsv)

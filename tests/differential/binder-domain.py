@@ -173,6 +173,11 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
             project_icu_directory(snapshot)
             project_ui_boot_jars(session, snapshot, role_env)
+            if "AETHER_TEST_TETHERING_APEX" in role_env:
+                # Only the client JNI. The worker checks the digest and RELRO.
+                for name in ("libframework-connectivity-jni.so", "libframework-connectivity-tiramisu-jni.so"):
+                    jni = Path("apex/com.android.tethering/lib64") / name
+                    ARTIFACTS["clone"](session / jni, snapshot / jni, allow_copy=False)
             areas = stage_readiness_areas(snapshot, artifacts)
             for area in (ready, serial):
                 (areas / area.name).write_bytes(area.read_bytes())
@@ -588,8 +593,8 @@ ART_APEX = ("com.android.art", "352090000", "/system/apex/com.android.art.apex")
 ROLE_APEX = ("com.android.permission", "com.android.extservices", "com.android.adservices")
 TETHERING = "com.android.tethering"
 # Bind extracted metadata (including labels and statfs) to the verified M05 projection.
-TETHERING_RECORD = "17748d695c7a20705f1294f232d9508a08337f336393a5c556c43a91ec0655d3"
-TETHERING_ENTRIES = "6204b2f39411151706491271db065c62ec8142ae33c32bc05d62ad089b562ee5"
+TETHERING_RECORD = "0b834bb60f1fb81547c5bad01ac6e0376b077adc187adb2be8e38bf380b1e892"
+TETHERING_ENTRIES = "9aed7bd835316735ee38842c6bf4aa385f77322f0234e5a734fcd902c3cfad86"
 ROLE_APEX_LABEL = "u:object_r:system_file:s0"
 
 
@@ -691,7 +696,7 @@ def stage_role_apex(logs, snapshot, projections):
         ARTIFACTS["clone"](directory / "tree", target)
         for line in (directory / "entries.tsv").read_text().splitlines():
             kind, path, mode, uid, gid, label, digest = line.split("\t")
-            # Only SystemServer admits these eight libraries, by digest and RELRO
+            # Each worker admits only its own libraries, by digest and RELRO
             # in publish_connectivity_native, with the mount from the projection.
             if module == TETHERING and kind == "file" and path.startswith("/lib64/"):
                 if (label, mode, uid, gid) != ("u:object_r:system_lib_file:s0", "0644", "1000", "1000"):

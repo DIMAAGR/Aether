@@ -46,6 +46,8 @@ Em `27c568c9`, a configuração de Canvas passou. O Java procurou dados de idiom
 
 Na sessão `ac90bd2e`, o processo leu a configuração das fontes e avançou até `SystemServiceRegistry`. O perfil reduzido da HOME não fornecia todas as classes Java que esse registro inicializa. A exceção não identificou uma classe individual. O processo passou a usar a mesma ordem de JARs de inicialização do SystemServer, sem receber os JARs de implementação dos serviços. Sete arquivos pertencem a APEX já verificados na sessão. Três deles diferem dos artefatos de referência locais. A [prova de composição](../../tests/differential/README.md#processo-da-home-no-m05) verifica o conteúdo e a identidade desses arquivos.
 
+O registro das classes passou em `bf62a1ab`. A consulta do proxy pediu a biblioteca de NetworkUtils. A nova projeção assinada do APEX de tethering conserva as entradas anteriores e acrescenta esse JNI. Em `55788901`, a execução avançou até TrafficStats. Na sessão `c9d4c17f`, a HOME carregou ambos os JNI originais. O Choreographer nativo do HWUI não conseguiu abrir uma conexão de eventos com o compositor e o processo morreu. A resposta de sucesso recebida pela shell coincidiu com a remoção da Activity. Não houve confirmação de onCreate. A consulta seguinte da Activity Probe continuou sem resolução para o usuário bloqueado.
+
 Para chegar a esse ponto, o Aether passou a reconhecer a abertura somente para leitura da visão de estatísticas por UID. O JNI original exige essa abertura e lê 24 bytes de metadados. A ausência de medição continua visível como indisponibilidade. A troca de mapas de estatísticas continua pendente e o perfil não concede rede IP.
 
 ### O que conta como execução

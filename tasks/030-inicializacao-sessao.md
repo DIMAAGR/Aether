@@ -1078,3 +1078,7 @@ O framework usa Canvas durante bindApplication para ajustar a compatibilidade ao
 Na sessão 27c568c9, a execução chegou a Typeface e parou na procura de langInfo.res. ICU4J precisa enumerar o diretório do arquivo de dados. Na sessão 67793bf0, a mesma projeção restrita do servidor permitiu alcançar a solicitação das métricas do display. O arquivo fonts.xml também é necessário para a inicialização de Typeface antes de usar o mapa compartilhado. O perfil usa a mesma função de publicação das fontes a partir do CAS. [Resultados por sessão](evidencias/030-binder-system-server.tsv)
 
 O registro de serviços Java também é inicializado no cliente. O processo da HOME usa o boot classpath de framework do servidor e sete JARs dos APEX da sessão, sem services.jar. Em bf62a1ab, o Android avançou até a consulta do proxy padrão em ActivityThread.java:7395. A dependência seguinte foi libframework-connectivity-jni.so.
+
+### Consulta do proxy pelo cliente da sessão
+
+O [APEX de tethering](../tests/fixtures/aosp-profile/README.md#jni-cliente-de-networkutils-na-home) inclui o JNI de NetworkUtils. A sessão 55788901 carregou a biblioteca pelo namespace do APEX e alcançou TrafficStats em ActivityThread.java:7423, depois de configurar o ambiente gráfico e instalar o provedor de segurança de rede. O processo da HOME precisa do registro de TrafficStats contido no mesmo módulo. Nenhuma dessas classes autoriza IP ou confirma medição de tráfego.

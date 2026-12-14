@@ -64,5 +64,5 @@ python3 tests/differential/binder-domain.py \
     --connectivity-service \
     --network-stats \
     --dnsresolver \
-    --tethering-apex target/store/apex/266ad55aad65cee344b0bee1f738389b671573122ae6b4249e16b11ebb27787e \
+    --tethering-apex target/store/apex/863dc66e3054683623daf7abdcd0666657bf32564271ffa794bc2381dbc0192f \
     "$@"

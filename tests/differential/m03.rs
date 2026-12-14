@@ -41,7 +41,7 @@ const ROLE_APEX: [(&str, &str); 3] = [
 ];
 const TETHERING_APEX: (&str, &str) = (
     "com.android.tethering",
-    "230af87c781f57c27aaa45c01c3279fee5b8a4b23cb23f234d98e268f4779c9d",
+    "53bfaea14eaa45f8ec1f938d0ae8f543517abf6a44371269fd6ab572686329c1",
 );
 
 fn role_apexes() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -953,6 +953,7 @@ fn publish_connectivity_native(
     artifacts: &std::path::Path,
     staged: &std::path::Path,
     snapshot: &std::path::Path,
+    client: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = staged.join("apex.libraries.config.txt");
     if sha256(&fs::read(&config)?)
@@ -965,13 +966,18 @@ fn publish_connectivity_native(
         fs::File::open(config)?,
     )?;
     let projected = projected_role_path(SERVER_CONNECTIVITY_JAR);
-    let mount = if projected {
+    let mount = if projected && client {
+        bionic_resources::filesystem(
+            snapshot,
+            "/apex/com.android.tethering/javalib/framework-connectivity.jar",
+        )?
+    } else if projected {
         bionic_resources::filesystem(snapshot, "/apex/com.android.tethering/lib64")?
     } else {
         bionic_resources::decode_filesystem(include_str!("activity-connectivity-fs.txt").trim())?
     };
     let stats = std::env::var_os("AETHER_TEST_NETWORK_STATS").is_some();
-    if projected && !stats {
+    if projected && !client && !stats {
         return Err("tethering requires the NetworkStats profile".into());
     }
     for entry in include_str!("activity-connectivity-native.lock").lines() {
@@ -981,12 +987,23 @@ fn publish_connectivity_native(
         let name = guest
             .strip_prefix("/apex/com.android.tethering/lib64/")
             .ok_or("namespace de conectividade inválido")?;
+        if client {
+            if !matches!(
+                name,
+                "libframework-connectivity-jni.so" | "libframework-connectivity-tiramisu-jni.so"
+            ) {
+                continue;
+            }
+        } else if name == "libframework-connectivity-jni.so" {
+            continue;
+        }
         let digest = if stats && name == "libservice-connectivity.so" {
             "38c499e8097439be324573d624fbf18f7b35bb683257e551b0b7bf2509a2c47b"
         } else {
             digest
         };
-        if !stats
+        if !client
+            && !stats
             && matches!(
                 name,
                 "libandroid_net_connectivity_com_android_net_module_util_jni.so"
@@ -1006,6 +1023,7 @@ fn publish_connectivity_native(
                 "libservice-connectivity.so" if stats => artifacts.join("network-stats").join(name),
                 "libandroid_net_connectivity_com_android_net_module_util_jni.so"
                 | "libframework-connectivity-tiramisu-jni.so"
+                | "libframework-connectivity-jni.so"
                 | "libnetdutils.so"
                 | "libnetworkstats.so"
                 | "libservice-connectivity.so" => staged.join(name),
@@ -2169,7 +2187,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )?;
                     }
                     if standalone {
-                        publish_connectivity_native(&artifacts, staged, &snapshot)?;
+                        publish_connectivity_native(&artifacts, staged, &snapshot, false)?;
                         let library = artifacts.join("framework-probe/libaether_classloader.so");
                         if sha256(&fs::read(&library)?)
                             != "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f"
@@ -2422,6 +2440,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let staged = std::path::Path::new(&args[1]);
                     let (binder_image, binder_digest) = if ui_start.is_some() {
                         publish_activity_hwui(staged, &snapshot)?;
+                        publish_connectivity_native(&artifacts, staged, &snapshot, true)?;
                         // Typeface preloads files by path before consuming the shared map.
                         publish_system_fonts()?;
                         (
