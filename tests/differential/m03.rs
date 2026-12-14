@@ -887,6 +887,68 @@ fn publish_system_fonts() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn publish_activity_hwui(
+    staged: &std::path::Path,
+    snapshot: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Seek};
+    use std::os::unix::fs::OpenOptionsExt;
+    let profile = std::path::PathBuf::from(
+        std::env::var_os("AETHER_TEST_WINDOW_MANAGER_PROFILE").ok_or("perfil HWUI ausente")?,
+    );
+    let system = bionic_resources::filesystem(snapshot, "/system/lib64/libbase.so")?;
+    let i18n = bionic_resources::filesystem(snapshot, "/apex/com.android.i18n/lib64/libicu.so")?;
+    // Only the DT_NEEDED closure, never the server JNI or the whole profile.
+    let catalog = include_str!("../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv");
+    for guest in include_str!("activity-hwui.lock").lines() {
+        let mut matches = catalog
+            .lines()
+            .filter(|line| line.split_ascii_whitespace().last() == Some(guest));
+        let digest = matches
+            .next()
+            .and_then(|line| line.split_ascii_whitespace().next())
+            .ok_or("HWUI sem hash")?;
+        if matches.next().is_some() {
+            return Err("HWUI com hash ambíguo".into());
+        }
+        let (file, mount) = if guest == "/apex/com.android.i18n/lib64/libandroidicu.so" {
+            (staged.join("libandroidicu.so"), i18n)
+        } else {
+            let name = guest
+                .strip_prefix("/system/lib64/")
+                .ok_or("biblioteca HWUI fora do sistema")?;
+            let path = if include_str!("window-manager-files.lock")
+                .lines()
+                .any(|row| {
+                    row.starts_with("file ") && row.split_ascii_whitespace().nth(1) == Some(guest)
+                }) {
+                profile.join("system/lib64").join(name)
+            } else {
+                staged.join(name)
+            };
+            (path, system)
+        };
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(file)?;
+        if !file.metadata()?.is_file() {
+            return Err("tipo inválido para HWUI".into());
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        if sha256(&bytes) != digest {
+            return Err(format!("HWUI divergente: {guest}").into());
+        }
+        file.rewind()?;
+        let relro = process::art_file_relro(digest).ok_or("RELRO de HWUI ausente")?;
+        aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
+        aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
+        aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+    }
+    Ok(())
+}
+
 fn publish_connectivity_native(
     artifacts: &std::path::Path,
     staged: &std::path::Path,
@@ -1544,7 +1606,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         server_classpath.push_str(SERVER_PERMISSION_JAR);
     }
     let boot_class_path = if class == "FrameworkProbe" {
-        framework_bcp = if system_server_launcher {
+        // SystemServiceRegistry eagerly resolves the same framework wrappers
+        // in the child. This is the boot class path, without services.jar.
+        framework_bcp = if system_server_launcher || ui_start.is_some() {
             format!("-Xbootclasspath:{}", server_bcp())
         } else if activity_thread_probe || server_bootstrap_probe {
             let class_path = ACTIVITY_MAINLINE
@@ -2062,7 +2126,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
                 if activity_thread_probe || server_bootstrap_probe {
                     let staged = std::path::Path::new(&args[1]);
-                    let manifest = if system_server_launcher {
+                    let manifest = if system_server_launcher || ui_start.is_some() {
                         SYSTEM_SERVER_CLASSPATH
                     } else {
                         ACTIVITY_MAINLINE
@@ -2357,9 +2421,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                     let staged = std::path::Path::new(&args[1]);
                     let (binder_image, binder_digest) = if ui_start.is_some() {
+                        publish_activity_hwui(staged, &snapshot)?;
+                        // Typeface preloads files by path before consuming the shared map.
+                        publish_system_fonts()?;
                         (
                             "libaether_activity_binder_pool.so",
-                            "8a1637717ef8110b007610665490fcbdb43149422a43008fae6614d2e046a344",
+                            "b0a4405bce7e0de80ebbc3ec528e7e4dc68695ee3f5dc77e48edfc574c800fcb",
                         )
                     } else if installer || (server_art_service && aosp_profile.is_some()) {
                         // The installer receives its asynchronous result on this pool.
@@ -2594,25 +2661,31 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             ),
                         ]);
                     }
-                    if original_incfs || server_incremental {
-                        components.extend([
-                            (
-                                "/system/lib64/libincfs.so",
-                                staged.join("libincfs.so"),
-                                "4d38aad1fc3a99015467b639a3eabf8e2d9c705f6fd59583b4b6ab38c0163d19",
-                            ),
-                            (
-                                "/system/lib64/libcrypto.so",
-                                staged.join(if server_incremental { "hosted-libcrypto.so" } else { "libcrypto.so" }),
-                                if server_incremental { "ae1759307daad92c033b8301842c882485f984e2dcbc0db86f9036d1b24cd3d8" }
-                                else { "de86aed1ec8808fc67e250b73d9f4d2e0a8c1ac574a105d6da741f40137c5a36" },
-                            ),
-                        ]);
+                    if original_incfs || server_incremental || ui_start.is_some() {
+                        components.push((
+                            "/system/lib64/libincfs.so",
+                            staged.join("libincfs.so"),
+                            "4d38aad1fc3a99015467b639a3eabf8e2d9c705f6fd59583b4b6ab38c0163d19",
+                        ));
                     } else {
                         components.push((
                             "/system/lib64/libincfs.so",
                             native.join("libaether_incfs_file_profile.so"),
                             "5a166c1eea5ad6b1d0b5d1a9a8f8132b15dcaae5c5df09ee77eacb3d4e076be4",
+                        ));
+                    }
+                    if server_incremental || ui_start.is_some() {
+                        // Same checked FIPS module as Conscrypt and the SystemServer.
+                        components.push((
+                            "/system/lib64/libcrypto.so",
+                            staged.join("hosted-libcrypto.so"),
+                            "ae1759307daad92c033b8301842c882485f984e2dcbc0db86f9036d1b24cd3d8",
+                        ));
+                    } else if original_incfs {
+                        components.push((
+                            "/system/lib64/libcrypto.so",
+                            staged.join("libcrypto.so"),
+                            "de86aed1ec8808fc67e250b73d9f4d2e0a8c1ac574a105d6da741f40137c5a36",
                         ));
                     }
                     if system_server_jni

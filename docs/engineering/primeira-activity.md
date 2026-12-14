@@ -8,6 +8,14 @@ O M05 termina quando o mesmo APK Activity Probe da referência Android executar 
 
 **O Android confirmou a instalação no Mac. Ainda falta executar a Activity.** Na sessão `c661f4b3`, o instalador recebeu o callback de sucesso do PackageInstaller para `dev.aether.activityprobe`. O cliente de teste não terminou no prazo de 60 segundos, por isso a sessão como um todo reprovou. Na reabertura `6aaa9855`, o PackageManager manteve o UID 10009 e reconheceu o certificado. O installd confirmou os diretórios de armazenamento CE e DE do pacote.
 
+| Prova | O que já foi observado | O que ainda falta no Mac |
+| --- | --- | --- |
+| AET-030 · Sessão | O SystemServer terminou StartServices. O pacote persistiu e o processo da HOME recebeu bindApplication. | Verificar confiança, escopo e recursos do display padrão. Exercitar autorização e recusa pelo PackageManagerInternal. Provar limpeza da sessão final em saída normal, falha parcial e timeout. |
+| AET-031 · Activity | O APK assinado completou os sete eventos no Android de referência. | Desbloquear o usuário 0 pelo caminho do framework e lançar o pacote com a própria identidade. Conferir recurso, Intent e callbacks até a destruição. |
+| M06 · Interface gráfica | O compositor mantém camadas lógicas do sistema. | Apresentar a imagem do aplicativo, verificar interação e demonstrar isolamento e encerramento independente. |
+
+### Instalação e reabertura
+
 Na instalação limpa `7a83647d`, o cliente terminou com código 0 após a confirmação da sessão 1090124574. A suíte detectou um erro posterior na limpeza do diretório temporário. O AOSP aceita a ausência do estágio já movido para o destino final.
 
 Em `80f04623`, a limpeza passou. A verificação de dados confirmou os 13 pacotes e o hash do APK. O teste ainda esperava que o instalador criasse os dados protegidos pela credencial (CE) junto com os protegidos pelo dispositivo (DE). O usuário bloqueado recebeu apenas DE na instalação. Na reabertura há CE e DE. Reaplicar os critérios específicos de cada fase aos dois registros confirmou UID, rótulos e persistência. As sessões completas continuam registradas como falhas.
@@ -31,6 +39,12 @@ Em `7b39ad75`, o processo recebeu o mapa, mas faltava registrar o JNI de SharedM
 Em `2d3fe898`, o processo 66506 entrou em `ActivityThread.handleBindApplication`. A thread principal parou na inicialização de StatsLog, chamada pelo código de compatibilidade do Android. A biblioteca original já existia no ambiente do SystemServer. A sessão também registrou um aviso ao tentar ler o DEX bruto de diagnóstico como ZIP e falhas ao ajustar a prioridade do novo processo. Esses sinais ficam separados da exceção que encerrou a thread principal.
 
 Na execução seguinte, `71b7bba1`, StatsLog carregou a biblioteca do APEX com.android.os.statsd. O framework tentou ajustar a versão de compatibilidade de Canvas, antes de criar a Application. Faltava o registro gráfico do HWUI nesse processo. A operação configura o comportamento do framework para o SDK do pacote. Ela não demonstra apresentação de frames.
+
+O primeiro carregamento de HWUI (`38bbf05f`) abortou na verificação de integridade da BoringSSL da imagem. O mesmo módulo hospedado com verificação ativa usado pelo SystemServer permitiu carregar a biblioteca na sessão `558386b5`. O registro das classes exigiu ainda `libandroid.so` para localizar a função de acesso a HardwareBuffer. O [inventário reproduzível](../../tests/differential/README.md#processo-da-home-no-m05) reúne 195 caminhos adicionais, reutilizados diretamente do perfil do WindowManager e do framework. A presença da função não implica alocação de pixels.
+
+Em `27c568c9`, a configuração de Canvas passou. O Java procurou dados de idioma ao iniciar Typeface. O arquivo original já estava presente, mas o diretório que o ICU enumera ainda não estava publicado. Em `67793bf0`, a projeção desse diretório permitiu chegar à consulta das métricas do display. Faltavam a configuração das fontes em XML e o registro JNI para ler as propriedades de sobreposição do display.
+
+Na sessão `ac90bd2e`, o processo leu a configuração das fontes e avançou até `SystemServiceRegistry`. O perfil reduzido da HOME não fornecia todas as classes Java que esse registro inicializa. A exceção não identificou uma classe individual. O processo passou a usar a mesma ordem de JARs de inicialização do SystemServer, sem receber os JARs de implementação dos serviços. Sete arquivos pertencem a APEX já verificados na sessão. Três deles diferem dos artefatos de referência locais. A [prova de composição](../../tests/differential/README.md#processo-da-home-no-m05) verifica o conteúdo e a identidade desses arquivos.
 
 Para chegar a esse ponto, o Aether passou a reconhecer a abertura somente para leitura da visão de estatísticas por UID. O JNI original exige essa abertura e lê 24 bytes de metadados. A ausência de medição continua visível como indisponibilidade. A troca de mapas de estatísticas continua pendente e o perfil não concede rede IP.
 

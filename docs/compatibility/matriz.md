@@ -186,3 +186,7 @@ O manifesto distingue a inspeção estática, os testes da referência, a execu�
 ### AET-030 · Processo da HOME e fontes
 
 No macOS ARM64 com ART 0004, o ZygoteProcess de Android 15 r1 solicitou android:ui ao supervisor privado. O PID real entrou no ActivityThread, fez attach e recebeu o Parcel com fontMap. A transferência usa uma abertura Darwin somente leitura e restringe reenvio. Cobertura limitada à HOME do usuário de sistema. Permanecem em prova o desbloqueio e os callbacks da Activity Probe. [Resultados](../../tasks/evidencias/030-binder-system-server.tsv) · [ADR 046](../decisions/decisoes.md#adr-046--solicitação-de-processo-pelo-zygoteprocess-da-sessão)
+
+### AET-030 · HWUI antes da Application
+
+A HOME do sistema executou a configuração original da versão de compatibilidade de Canvas e chegou a ResourcesManager.applyConfigurationToResources no M3. O inventário inclui a abertura dinâmica de libandroid.so. O controle com a BoringSSL da imagem abortou e o módulo hospedado da AET-031 permitiu avançar com verificação ativa. Nenhum callback do APK ou frame apresentado é inferido desse registro. [Prova e limites](../../tasks/030-inicializacao-sessao.md#recursos-no-processo-da-home)

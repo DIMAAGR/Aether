@@ -100,7 +100,54 @@ def stage_artd_mounts(snapshot, published_code=False):
         stream.write(f"file /proc/mounts {hashlib.sha256(payload).hexdigest()} 0 0\n")
 
 
-def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts):
+def project_icu_directory(snapshot):
+    # ICU4J enumerates the directory before opening the pinned ICU data.
+    directory = "/apex/com.android.i18n/etc/icu"
+    data = snapshot / directory[1:] / "icudt75l.dat"
+    if data.is_symlink() or not data.is_file():
+        raise RuntimeError("missing ICU data in process snapshot")
+    with (snapshot / "manifest.txt").open("a") as manifest:
+        manifest.write(f"dir {directory} 0 2000\n")
+
+
+def project_ui_boot_jars(session, snapshot, role_env):
+    """Reuse only BOOTCLASSPATH files from the already verified module projections."""
+    if "AETHER_TEST_ROLE_APEX" not in role_env:
+        if role_env:
+            raise RuntimeError("module selector without verified APEX set")
+        return
+    modules = (*ROLE_APEX, TETHERING) if "AETHER_TEST_TETHERING_APEX" in role_env else ROLE_APEX
+    classpath = ROOT / "tests/differential/activity-system-server-classpath.lock"
+    prefixes = tuple(f"/apex/{module}/javalib/" for module in modules)
+    paths = {guest for _, guest in map(str.split, classpath.read_text().splitlines())
+             if guest.startswith(prefixes)}
+    rows = []
+    seen = set()
+    for line in (session / "manifest.txt").read_text().splitlines():
+        kind, guest, *fields = line.split()
+        if guest not in paths:
+            continue
+        if kind not in ("file", "fs") or (kind, guest) in seen:
+            raise RuntimeError(f"invalid projected classpath entry {guest}")
+        seen.add((kind, guest))
+        if kind == "file":
+            source = session / guest[1:]
+            if (source.is_symlink() or not source.is_file()
+                    or fields[1:] != ["1000", "1000", "0644"]
+                    or hashlib.sha256(source.read_bytes()).hexdigest() != fields[0]):
+                raise RuntimeError(f"unverified projected boot JAR {guest}")
+        rows.append(line)
+    if seen != {(kind, guest) for guest in paths for kind in ("file", "fs")}:
+        raise RuntimeError("incomplete module boot classpath")
+    for guest in sorted(paths):
+        ARTIFACTS["clone"](session / guest[1:], snapshot / guest[1:], allow_copy=False)
+    with (snapshot / "manifest.txt").open("a") as manifest:
+        for row in rows:
+            manifest.write(row + "\n")
+
+
+def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
+                 session, role_env):
     # A single process grant. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
@@ -124,6 +171,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             used = True
             snapshot = logs / "ui-session"
             ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+            project_icu_directory(snapshot)
+            project_ui_boot_jars(session, snapshot, role_env)
             areas = stage_readiness_areas(snapshot, artifacts)
             for area in (ready, serial):
                 (areas / area.name).write_bytes(area.read_bytes())
@@ -131,7 +180,9 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
                        AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
                        AETHER_TEST_BOOT_ID=str((logs / "boot-id").resolve()),
+                       AETHER_TEST_WINDOW_MANAGER_PROFILE=str(profile.resolve()),
                        AETHER_TEST_SYSTEM_UI_SEQUENCE=str(seq))
+            env.update(role_env)
             command = [driver, "linux-launch", "dex-high-heap", "--no-trace",
                        "framework", str(framework), "activity-thread"]
             child = running.enter_context(process(command, [fd], logs, "android-ui", env))
@@ -1862,11 +1913,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             rule = rules_dir / "aether.xml"
             with open(rule, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
                 stream.write((ROOT / "tests/fixtures/system-server/intent-firewall.xml").read_bytes())
-            # ICU4J enumerates the directory before opening the pinned ICU data.
-            directory = "/apex/com.android.i18n/etc/icu"
-            assert (snapshot / directory[1:] / "icudt75l.dat").is_file()
+            project_icu_directory(snapshot)
             with (snapshot / "manifest.txt").open("a") as manifest:
-                manifest.write(f"dir {directory} 0 2000\n")
                 if apex_archive:
                     capture = (ROOT / "tests/fixtures/system-server/data-system-statfs.android15").read_bytes()
                     if hashlib.sha256(capture).hexdigest() != "8dd55617b758b245571d849c99754c0174e8cae3c26c72db279df436ffbe55dc":
@@ -2146,7 +2194,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 ui_peer = managed_peers.pop()
                 ui_pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
                 ui_task = ui_pool.submit(supervise_ui, ui_requests, driver, framework.resolve(), logs,
-                                         ui_peer, user_store.resolve(), ready_area, serial_area, artifacts)
+                                         ui_peer, user_store.resolve(), ready_area, serial_area, artifacts,
+                                         window_manager_profile, snapshot,
+                                         {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
+                                                              "AETHER_TEST_TETHERING_APEX") if k in env})
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)

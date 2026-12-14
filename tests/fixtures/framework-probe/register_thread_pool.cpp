@@ -20,7 +20,17 @@ JavaVM* getJavaVM() {
 }
 
 #ifdef AETHER_ACTIVITY
-namespace android { int register_android_os_SharedMemory(JNIEnv*); }
+// Same hosted AndroidRuntime binding as the server. ART already owns the VM.
+extern "C" JavaVM* AndroidRuntimeGetJavaVM();
+extern JavaVM* runtimeVm asm("_ZN7android14AndroidRuntime7mJavaVME");
+extern JNIEnv* runtimeEnv() asm("_ZN7android14AndroidRuntime9getJNIEnvEv");
+extern "C" int register_android_graphics_classes(JNIEnv*);
+extern int register_android_hardware_OverlayProperties(JNIEnv*);
+namespace android {
+int register_android_os_SharedMemory(JNIEnv*);
+int register_android_app_ActivityThread(JNIEnv*);
+int register_android_os_GraphicsEnvironment(JNIEnv*);
+}
 #endif
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     jint version = registerBinder(vm, reserved);
@@ -28,7 +38,22 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
         return version;
     }
 #ifdef AETHER_ACTIVITY
-    if (android::register_android_os_SharedMemory(android::binderFrameworkEnv()) != 0) return JNI_ERR;
+    JNIEnv* env = android::binderFrameworkEnv();
+    JavaVM* previous = AndroidRuntimeGetJavaVM();
+    if (previous && previous != vm) return JNI_ERR;
+    if (!previous) runtimeVm = vm;
+    if (AndroidRuntimeGetJavaVM() != vm || runtimeEnv() != env) return JNI_ERR;
+    // Original bindings used by ActivityThread.handleBindApplication.
+    int (*const methods[])(JNIEnv*) = {
+        android::register_android_os_SharedMemory,
+        register_android_graphics_classes,
+        android::register_android_os_GraphicsEnvironment,
+        register_android_hardware_OverlayProperties,
+        android::register_android_app_ActivityThread,
+    };
+    for (auto method : methods) {
+        if (method(env) != 0 || env->ExceptionCheck()) return JNI_ERR;
+    }
 #endif
     // What AndroidRuntime::startReg and AppRuntime::onZygoteInit do before
     // SystemServer.main runs.

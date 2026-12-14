@@ -214,13 +214,9 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
             library_output=libaether_system_server_binder_pool.so
             if [ "$mode" = binder-activity ]; then
                 library_output=libaether_activity_binder_pool.so
-                fetch frameworks/base core/jni/android_os_SharedMemory.cpp android_os_SharedMemory.cpp fca35e6800b1bf9c49b7d0ff16355822e5b7e812675c4cbdd3649c09d1de03a6
-                test "$(shasum -a 256 "$headers/system-core/libcutils/include/cutils/ashmem.h" | cut -d ' ' -f 1)" = 1617b960e398e20fc9a66ae482034cb67894a3b22563cf305dd020c4eb6a8b22
-                sed 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"|' "$upstream/android_os_SharedMemory.cpp" > "$generated/android_os_SharedMemory.cpp"
-                macros=target/differential/art/high-heap/aosp/libnativehelper/include_platform_header_only
-                test "$(shasum -a 256 "$macros/nativehelper/jni_macros.h" | cut -d ' ' -f 1)" = c4058d232a61f785651efe5e03c0ef3e685d937312670d7f01144ad2064646d6
-                test "$(shasum -a 256 "$macros/nativehelper/detail/signature_checker.h" | cut -d ' ' -f 1)" = 2fd3c44d74445cea62b68fe10ab53a03f03af3f1bccd4a0b85fcc1505a318b01
-                set -- "$@" -I"$macros" -DAETHER_ACTIVITY "$generated/android_os_SharedMemory.cpp"
+                test "$(shasum -a 256 "$binder_libs/libhwui.so" | cut -d ' ' -f 1)" = e166a4efe521d3a1f3d351ad8c5a2b6496bb97695924cfb65f1aca40959fbe96
+                test "$(shasum -a 256 "$binder_libs/libandroid_runtime.so" | cut -d ' ' -f 1)" = 92d438da7bf79d8a4c4bdf2088e6edd8a42db44cf50cc77afbfb752028f82afe
+                set -- "$@" -DAETHER_ACTIVITY "$binder_libs/libandroid_runtime.so" "$binder_libs/libhwui.so"
             fi
             fetch frameworks/base core/jni/AndroidRuntime.cpp AndroidRuntime.cpp 8afdfcaf65fe556219a5a4e05468ea7b8329961b9afc0ecbbc6e0deda3a88ade
             # The functions AndroidRuntime gives libutils, with our own JavaVM.

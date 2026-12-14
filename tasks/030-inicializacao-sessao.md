@@ -1070,3 +1070,11 @@ Em [80f04623 e b687d0a9](evidencias/030-binder-system-server.tsv), a instalaçã
 ### Processo da HOME e retorno pelo Binder
 
 O [ADR 046](../docs/decisions/decisoes.md#adr-046--solicitação-de-processo-pelo-zygoteprocess-da-sessão) delimita a criação de android:ui. O ProcessList solicitou um processo ao supervisor e recebeu o PID real. A libbinder precisou de BR_SPAWN_LOOPER para atender attachApplication enquanto a shell aguardava o lançamento. O envio de fontMap exigiu uma segunda abertura nativa somente leitura. A [sequência](evidencias/030-binder-system-server.tsv) separa o timeout inicial, a recusa de transferência e a entrada no destinatário. Ainda falta observar o desbloqueio e o encerramento integral da sessão com o APK.
+
+### Recursos no processo da HOME
+
+O framework usa Canvas durante bindApplication para ajustar a compatibilidade ao SDK do pacote. O registro de HWUI abre libandroid.so dinamicamente. O [perfil reproduzível](../tests/differential/README.md#processo-da-home-no-m05) usa essas duas raízes, o módulo BoringSSL com verificação ativa e os mesmos arquivos verificados já usados pelo WindowManager. A função AHardwareBuffer_fromHardwareBuffer continua sendo a implementação da plataforma.
+
+Na sessão 27c568c9, a execução chegou a Typeface e parou na procura de langInfo.res. ICU4J precisa enumerar o diretório do arquivo de dados. Na sessão 67793bf0, a mesma projeção restrita do servidor permitiu alcançar a solicitação das métricas do display. O arquivo fonts.xml também é necessário para a inicialização de Typeface antes de usar o mapa compartilhado. O perfil usa a mesma função de publicação das fontes a partir do CAS. [Resultados por sessão](evidencias/030-binder-system-server.tsv)
+
+O registro de serviços Java também é inicializado no cliente. O processo da HOME usa o boot classpath de framework do servidor e sete JARs dos APEX da sessão, sem services.jar. Em bf62a1ab, o Android avançou até a consulta do proxy padrão em ActivityThread.java:7395. A dependência seguinte foi libframework-connectivity-jni.so.

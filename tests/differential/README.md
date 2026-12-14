@@ -925,3 +925,19 @@ Na instalação do Activity Probe o usuário ainda está bloqueado. Confira o pe
 O perfil de lançamento em sessão reaberta usa o mesmo APK e o cliente Binder da prova de instalação. Para gerar a biblioteca do filho com os insumos da prova de framework e do ART 0004, execute `sh tests/fixtures/framework-probe/build-queue.sh binder-activity target/differential/aet-030-alarm-upstream/assets-clock`. O resultado em `target/differential/framework-probe/libaether_activity_binder_pool.so` inclui o registro original de SharedMemory. O teste em m03 verifica o digest antes da execução. As bibliotecas de SystemServer e do instalador mantêm seus próprios digests.
 
 Acompanhe `authority.stderr`, `managed.stderr` e `android-ui.{stdout,stderr}` no diretório da sessão. Correlacione o PID do pedido do ActivityManager com o processo que recebeu bindApplication. O attach da HOME não atende ao oráculo da Activity Probe. Consulte o [relato da prova](../../docs/engineering/primeira-activity.md).
+
+O perfil binder-activity também chama o registro original de classes do HWUI quando carrega o Binder. Para reproduzir o inventário de dependências da HOME, na raiz do projeto, execute em uma shell com pipefail habilitado
+
+```sh
+. tests/fixtures/ndk.sh
+python3 tests/fixtures/framework-probe/hwui.py "$ndk_bin/llvm-readelf" \
+  target/m05-window-manager/layer-profile \
+  target/differential/aet-030-alarm-upstream/assets-clock |
+  diff -u tests/differential/activity-hwui.lock -
+```
+
+A lista restringe a publicação aos caminhos alcançáveis por DT_NEEDED, além da base já publicada. As bibliotecas continuam nos diretórios de origem. O catálogo de imagens fornece os hashes, a faixa RX e os limites de RELRO. O registro de Canvas configura a versão de compatibilidade antes da criação da Application. A prova de imagem e interação pertence ao M06.
+
+A lista final contém 195 caminhos. A segunda raiz é libandroid.so, aberta dinamicamente pelo HWUI para AHardwareBuffer_fromHardwareBuffer. O vínculo de sistema de libcrypto.so usa a mesma [BoringSSL hospedada com verificação de integridade](#conscrypt-e-integridade-do-boringssl) do SystemServer. A execução 38bbf05f preserva o abort do controle com a biblioteca da imagem. O inventário não substitui a execução dos autotestes.
+
+Para verificar a projeção com os dados de uma execução do perfil com quatro APEX de funções, use `python3 tests/differential/activity-home.py DIRETORIO_DA_EXECUCAO`. A prova usa clones APFS em uma pasta privada temporária e não escreve no snapshot original. Compara os sete JARs de framework, seus proprietários, modos e registros de montagem. Exige recusa de entrada ausente e duplicada, permissão adulterada e conteúdo alterado. Para ICU verifica a ausência, o link simbólico e a projeção com arquivo regular. Este teste de composição independe da aprovação do lançamento.
