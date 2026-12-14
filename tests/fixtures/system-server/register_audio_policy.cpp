@@ -9,6 +9,13 @@
 #include <vector>
 #include "sysmeminfo.h"
 #include "process-memory.inc"
+#include <sys/auxv.h>
+#include <sys/prctl.h>
+#include <asm/hwcap.h>
+
+namespace {
+#include "zygote-memory.inc"
+}
 
 // Android 15 r1 stats_pull_atom_callback.h and atoms.proto:1303-1304.
 // libstatspull owns the registration queue and statsd lifetime. No graphics
@@ -104,6 +111,15 @@ bool register_audio_capabilities(JNIEnv* env) {
         {"getTotalMemory", "()J", reinterpret_cast<void*>(totalMemory)},
     };
     if (jniRegisterNativeMethods(env, "android/os/Process", memory, NELEM(memory)) != 0 ||
+        env->ExceptionCheck()) return false;
+
+    const JNINativeMethod tagging[] = {
+        {"nativeSupportsMemoryTagging", "()Z",
+         reinterpret_cast<void*>(com_android_internal_os_Zygote_nativeSupportsMemoryTagging)},
+        {"nativeSupportsTaggedPointers", "()Z",
+         reinterpret_cast<void*>(com_android_internal_os_Zygote_nativeSupportsTaggedPointers)},
+    };
+    if (jniRegisterNativeMethods(env, "com/android/internal/os/Zygote", tagging, NELEM(tagging)) != 0 ||
         env->ExceptionCheck()) return false;
 
     using Register = int (*)(JNIEnv*);

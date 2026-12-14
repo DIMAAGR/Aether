@@ -1166,7 +1166,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "6bf6cd1e7e3c4d598c9e6b0d83aa910da852593434605ff7cdb8e73cf70752e5",
+                "a900ead45fc48b571c69b1224b38f6f6555cac0c95d9efcaa4fc54728e643298",
                 0xe4000..0xf4000,
             )),
             Ok("audio-client") => Some((
@@ -2496,6 +2496,27 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             native.join("libaether_incfs_file_profile.so"),
                             "5a166c1eea5ad6b1d0b5d1a9a8f8132b15dcaae5c5df09ee77eacb3d4e076be4",
                         ));
+                    }
+                    if system_server_jni
+                        .as_ref()
+                        .is_some_and(|(name, _, _)| *name == "libandroid_servers-audio-policy.so")
+                    {
+                        const VINTF_JNI: &str =
+                            "4b6e0c52043a922b82e45f99fdc4307cec61061b66a85aa6b600df5a080bd6aa";
+                        components.extend([
+                            (
+                                "/system/lib64/libvintf.so",
+                                artifacts.join("aet-029/uapi/service-manager/libvintf.so"),
+                                "d212fa25df59ac0bdae57d720f52d7195765bcb343a27d19fbe42cf2b9151abd",
+                            ),
+                            (
+                                "/system/lib64/libvintf_jni.so",
+                                root.join("target/store/sha256")
+                                    .join(&VINTF_JNI[..2])
+                                    .join(VINTF_JNI),
+                                VINTF_JNI,
+                            ),
+                        ]);
                     }
                     for (guest, host, digest) in components {
                         if sha256(&fs::read(&host)?) != digest {

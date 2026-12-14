@@ -62,6 +62,12 @@ Com o Mac carregando, o PowerManager enviou uma notificação de interação ao 
 
 Em `d08c498a`, a fase retornou e o SystemServer iniciou o usuário 0. O [diferencial](../../tests/differential/README.md#localização-na-fase-600) confirmou os mesmos sete eventos até a entrada em StartNetworkStack. A thread principal alcançou LockSettingsThirdPartyAppsStarted. A thread do ActivityManager encontrou uma biblioteca ausente na verificação VINTF. Outra thread parou nas consultas de memória que antecedem a criação de um processo. As verificações de áudio ainda reprovam o diagnóstico completo.
 
+### Onde o lançamento ainda para
+
+Em `b6594c6d`, o primeiro pedido de novo processo observado foi do PermissionController. A preparação de memória avançou e a conexão ao Zygote falhou. O supervisor ainda precisa atender ao pedido com identidade própria para o aplicativo. O Activity Probe não chegou a ser lançado.
+
+O verificador VINTF original carregou e informou a ausência das matrizes de compatibilidade. A thread do ActivityManager parou na leitura das informações de escalonamento. Na thread principal, o Android tentou proteger o estado do usuário 0 sem senha de tela e encontrou o Keystore2 indisponível.
+
 ## Como verificar o resultado
 
 1. Admitir o APK assinado e resolver a Activity do manifesto pelo PackageManager.

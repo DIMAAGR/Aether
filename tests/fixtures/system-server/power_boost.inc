@@ -1,7 +1,7 @@
 // Included inside the power_init_input.cpp anonymous namespace.
 // Android 15 r1 libgui, static android::SurfaceComposerClient::notifyPowerBoost(int).
 // The method takes a scalar by value and returns status_t, with no ownership transfer.
-extern int32_t notifyPowerBoost(int32_t) asm("_ZN7android21SurfaceComposerClient16notifyPowerBoostEi");
+extern "C" int32_t notifyPowerBoost(int32_t) asm("_ZN7android21SurfaceComposerClient16notifyPowerBoostEi");
 
 void nativeSetPowerBoost(JNIEnv* env, jclass, jint boost, jint durationMs) {
     {

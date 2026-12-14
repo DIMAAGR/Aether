@@ -993,6 +993,12 @@ O WallpaperObserver pede a máscara 0x688 para o diretório de estado do usuári
 
 Em d08c498a, a thread principal retornou da fase 600 e chegou a LockSettingsThirdPartyAppsStarted. O [diferencial](../tests/differential/README.md#localização-na-fase-600) conferiu sete eventos. O diagnóstico completo saiu com código 1 no oráculo de áudio. Permanecem as falhas de UEventObserver, StorageManagerService, android.perm e ActivityManager, entre outras. [Registros](evidencias/030-binder-system-server.tsv)
 
+#### Criação de processo e verificação VINTF
+
+Em b6594c6d, ProcessList executou as consultas r1 de Zygote.decideTaggingLevel. O perfil usa o vetor auxiliar do convidado e PR_GET_TAGGED_ADDR_CTRL. Não registra fork nem post-fork. A primeira tentativa comprovada foi do PermissionController. O socket de Zygote não existe e a conexão falhou com ENOENT. Cabe ao supervisor autenticar e lançar o processo, sem confundir o pedido com um processo criado.
+
+Build.isBuildConsistent carregou o JNI da imagem e reutilizou libvintf da AET-029. O verificador retornou -19 pela ausência das matrizes. A thread do ActivityManager falhou depois na leitura de schedstat em BroadcastQueueModernImpl. Na thread principal, LockSettingsService.initializeSyntheticPassword falhou em KeyStore2.getSecurityLevel. O marcador final do intervalo de LockSettings aparece mesmo com a exceção. A sessão permanece incompleta.
+
 #### Regressão de escalonamento e watchdog
 
 Em 135728.ayPYhik3 a política de thread observou 4 → 4 em vez da queda esperada. only_long_work_is_bitten recebeu a expiração durante o trabalho curto de 20 ms com limite de 100 ms no teste. O limite de produção é 2 s. A repetição 140706.w1RtbhIm na bateria e a nova 180114.JlswOgwl com alimentação externa passaram, ambas com prioridade inicial observada 31. A medição de alimentação e prioridade foi feita no início, sem instrumentar as threads dos testes. As observações não isolam causa. Permanecem os limites e as asserções originais. A [M00](evidencias/030-binder-system-server.tsv) com alimentação externa passou com 270/270 locais, 65 equivalências, dez diferenças conhecidas e uma divergência prevista.

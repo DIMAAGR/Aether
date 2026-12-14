@@ -96,9 +96,21 @@ def main():
                 if hashlib.sha256(process).hexdigest() != "0b97cdd22d8c38cd3f707b122235a3c645d72254d76cb4867ef89b957e0ce9c5":
                     raise ValueError("unexpected android_util_Process.cpp")
                 source = Path("tests/fixtures/system-server/register_audio_policy.cpp")
+                # Only ProcessList's two capability queries. Registering the entire
+                # Zygote would also expose fork, specialization and socket controls.
+                def excerpt(digest, first, last):
+                    path = ARTIFACTS["Store"]().object_path(digest)
+                    data = path.read_bytes()
+                    if hashlib.sha256(data).hexdigest() != digest:
+                        raise ValueError("unexpected Zygote capability input")
+                    return b"".join(data.splitlines(keepends=True)[first - 1:last])
+
+                (stage / source.with_name("zygote-memory.inc")).write_bytes(
+                    excerpt("2a39db03481d559d1ef8629ce713b142252ab61dc12fa3cb32bfeaec29549d29", 40, 47)
+                    + excerpt("9ba3ef6aa4db5c6796fceb1f4ea97e282636c77c35e790edadb5928c165223ba", 2970, 2985))
                 power = stage / next(arg for arg in arguments if arg.endswith("/power_init_input.cpp"))
                 boost = (ROOT / source.with_name("power_boost.inc")).read_bytes()
-                if hashlib.sha256(boost).hexdigest() != "48c5d1e61bb5293526a521f15206f88419da5a422e467ce078e7c0b6b11ca8f5":
+                if hashlib.sha256(boost).hexdigest() != "cde9d788325b035d7f929d080e1e5588bc8adcf10d8cddcf32cb3ebd13f44153":
                     raise ValueError("unexpected power boost adapter")
                 text = power.read_text()
                 mode = '        {"nativeSetPowerMode",'

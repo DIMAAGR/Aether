@@ -809,6 +809,7 @@ A receita `python3 tests/fixtures/system-server/audio_strategies.py "$inputs"` i
 O perfil ampliado usa o registro original de AudioSystem em libandroid_runtime. Passe o diretório de bibliotecas do perfil verificado para conferir os digests do runtime, de libaudioclient e de audioflinger-aidl-cpp. A receita reaproveita o arquivo de insumos do CAS. O perfil anterior com apenas os callbacks continua disponível com `--audio-client`.
 
 ```sh
+# Antes de religar, preparar os objetos de ProcessList e VINTF descritos ao final.
 python3 tests/differential/link-window-manager.py "$profile/libandroid_servers-audio-policy.so" --audio-policy "$profile/system/lib64"
 ```
 
@@ -863,3 +864,18 @@ python3 tests/differential/location-phase.py "$LOGCAT" "$LOGS"
 ```
 
 O fim do trecho medido por TimingsTraceAndSlog também aparece em exceções. Exija a continuação no TimeZoneDetector e em StartNetworkStack. Essa prova não substitui as verificações de áudio, rede e armazenamento nem mede a disponibilidade de localização.
+
+### Consultas de memória de ProcessList e verificação VINTF
+
+O perfil exige três objetos adicionais no CAS. Use os fontes do tag android-15.0.0_r1 em `AOSP` e o AVD verificado. O JNI usa os corpos de nativeSupportsMemoryTagging, nativeSupportsTaggedPointers e mte_supported. Auxv e prctl pertencem ao convidado. Nenhum registrador de fork ou socket do Zygote é ativado.
+
+```sh
+python3 -I tests/support/artifacts.py put "$AOSP/bionic/libc/platform/bionic/mte.h" --expect 2a39db03481d559d1ef8629ce713b142252ab61dc12fa3cb32bfeaec29549d29
+python3 -I tests/support/artifacts.py put "$AOSP/frameworks/base/core/jni/com_android_internal_os_Zygote.cpp" --expect 9ba3ef6aa4db5c6796fceb1f4ea97e282636c77c35e790edadb5928c165223ba
+tests/differential/reference.sh check
+serial=$(tests/differential/reference.sh serial)
+adb -s "$serial" pull /system/lib64/libvintf_jni.so "$REFERENCE/"
+python3 -I tests/support/artifacts.py put "$REFERENCE/libvintf_jni.so" --expect 4b6e0c52043a922b82e45f99fdc4307cec61061b66a85aa6b600df5a080bd6aa
+```
+
+Reutilize a libvintf.so da extração da AET-029. O Build.isBuildConsistent consulta a compatibilidade dos manifestos e matrizes da composição exposta ao SystemServer. A resolução do JNI por si só não demonstra compatibilidade.
