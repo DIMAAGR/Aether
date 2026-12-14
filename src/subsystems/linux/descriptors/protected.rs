@@ -270,6 +270,7 @@ impl Descriptors {
             return Ok(-9);
         };
         let content = match &original.content {
+            Content::UnixPackets(socket) => Content::UnixPackets(socket.clone()),
             Content::SharedMemory(region) => Content::SharedMemory(region.clone()),
             Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
             Content::File(resource)
@@ -494,6 +495,31 @@ mod tests {
         os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
         sync::Arc,
     };
+
+    #[test]
+    fn bit_tube_dup_keeps_the_socket_until_last_close() {
+        use crate::platforms::packet_stream::PacketStream;
+        let mut table = Descriptors::new();
+        let [rx, tx] = table
+            .publish_packet_pair(PacketStream::pair().unwrap(), 0o2004000)
+            .unwrap();
+        let weak = Arc::downgrade(&table.unix_packets(rx).unwrap().0);
+        let copy = table.dup_record(rx, 0, false).unwrap() as i32;
+        assert_eq!(table.fcntl(rx, 1), Ok(1));
+        assert_eq!(table.fcntl(copy, 1), Ok(0));
+        assert!(table.binder_file(copy).is_none());
+        assert_eq!(table.set_status_flags(copy, 0), Ok(0));
+        assert_eq!(table.fcntl(rx, 3), Ok(2));
+        assert_eq!(table.fcntl(tx, 3), Ok(0o4002));
+        assert_eq!(table.close(rx), 0);
+        assert_eq!(table.dup_record(rx, 0, false), Ok(-9));
+        assert!(Arc::ptr_eq(
+            &weak.upgrade().unwrap(),
+            &table.unix_packets(copy).unwrap().0
+        ));
+        assert_eq!(table.close(copy), 0);
+        assert!(weak.upgrade().is_none());
+    }
 
     #[test]
     fn binder_dup_preserves_open_description_without_granting_reexport() {

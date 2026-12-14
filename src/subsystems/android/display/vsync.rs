@@ -3,6 +3,7 @@
 use super::DisplayLifetime;
 use crate::platforms::{
     fd_events::ReadQueue,
+    packet_stream::PacketStream,
     process::{Clock, clock_time},
     unix_stream::Connected,
 };
@@ -54,11 +55,82 @@ impl Drop for Connection {
     }
 }
 
+// BitTube gives the consumer a dup of the sender for local events. Shut
+// down the shared write side when the service loses its grant or the node.
+pub(super) struct BitTubeSender(PacketStream);
+
+impl Drop for BitTubeSender {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Write);
+    }
+}
+
+// Android 15 r1 DisplayEventReceiver::Event, ARM64. Logical display 0,
+// one predicted timeline, no claim about an actual presentation.
+fn event(timestamp: u64, index: u64, next: u64) -> [u8; 216] {
+    let mut bytes = [0; 216];
+    bytes[..4].copy_from_slice(b"nysv"); // fourcc('v','s','y','n') in little endian
+    bytes[16..24].copy_from_slice(&timestamp.to_le_bytes());
+    bytes[24..28].copy_from_slice(&(index as u32).to_le_bytes());
+    bytes[32..40].copy_from_slice(&(next - timestamp).to_le_bytes());
+    bytes[44..48].copy_from_slice(&1u32.to_le_bytes());
+    bytes[48..56].copy_from_slice(&index.to_le_bytes());
+    bytes[56..64].copy_from_slice(&next.to_le_bytes());
+    bytes[64..72].copy_from_slice(&next.to_le_bytes());
+    bytes
+}
+
+pub(super) struct Events {
+    control: Connected,
+    pair: Option<[File; 2]>,
+}
+
+impl Events {
+    pub(super) fn new(view: &super::DisplayView) -> io::Result<Self> {
+        use std::os::fd::OwnedFd;
+        let config = view.configuration().ok_or(ErrorKind::NotConnected)?;
+        let revoked = view
+            .disconnection
+            .upgrade()
+            .ok_or(ErrorKind::NotConnected)?
+            .try_clone()?;
+        let count = view
+            .vsync_connections
+            .upgrade()
+            .ok_or(ErrorKind::NotConnected)?;
+        let (rx, tx) = UnixStream::pair()?;
+        let sender = PacketStream::new(tx.try_clone()?)?;
+        let control = connect(
+            revoked,
+            view.lifetime.clone(),
+            config.refresh_hz,
+            &count,
+            Some(BitTubeSender(sender)),
+        )?;
+        Ok(Self {
+            control: Connected::new(control)?,
+            pair: Some([rx, tx].map(|s| File::from(OwnedFd::from(s)))),
+        })
+    }
+
+    pub(super) fn steal(&mut self) -> Option<[File; 2]> {
+        self.pair.take()
+    }
+
+    pub(super) fn request(&self) -> io::Result<()> {
+        match self.control.send(&[REQUEST_NEXT])? {
+            1 => Ok(()),
+            _ => Err(ErrorKind::BrokenPipe.into()),
+        }
+    }
+}
+
 pub(super) fn connect(
     revoked: File,
     lifetime: Weak<DisplayLifetime>,
     hz: u32,
     connections: &Arc<AtomicUsize>,
+    tube: Option<BitTubeSender>,
 ) -> io::Result<UnixStream> {
     // Keep the MSRV until AtomicUsize::try_update is available there.
     #[allow(deprecated)]
@@ -76,7 +148,14 @@ pub(super) fn connect(
         .name("android-display-vsync".into())
         .spawn(move || {
             let _connection = connection;
-            let _ = serve(host, revoked, lifetime, queue, Cadence { hz: hz.into() });
+            let _ = serve(
+                host,
+                revoked,
+                lifetime,
+                queue,
+                Cadence { hz: hz.into() },
+                tube,
+            );
         })?;
     Ok(guest)
 }
@@ -87,6 +166,7 @@ fn serve(
     lifetime: Weak<DisplayLifetime>,
     queue: ReadQueue,
     cadence: Cadence,
+    tube: Option<BitTubeSender>,
 ) -> io::Result<()> {
     // Keep the registered descriptor alive until after the wait loop.
     let _revoked = revoked;
@@ -145,7 +225,9 @@ fn serve(
                 }
                 // Serialize the nonblocking send with revocation. The queue
                 // may have timed out just before the disconnect arrived.
-                if host.send(&record)? != record.len() {
+                if let Some(sender) = &tube {
+                    sender.0.try_send_record(&event(timestamp, current, next))?;
+                } else if host.send(&record)? != record.len() {
                     return Err(ErrorKind::BrokenPipe.into());
                 }
                 pending = None;
@@ -194,6 +276,35 @@ mod tests {
         stream
             .set_read_timeout(Some(Duration::from_secs(1)))
             .unwrap();
+    }
+
+    #[test]
+    fn native_tube_is_single_use_one_shot_and_revocable_even_with_a_sender_dup() {
+        use std::os::fd::OwnedFd;
+        let display = fixture();
+        let mut events = Events::new(&display.view()).unwrap();
+        let [rx, _tx] = events.steal().unwrap();
+        assert!(events.steal().is_none());
+        let mut rx = UnixStream::from(OwnedFd::from(rx));
+        quiet(&mut rx);
+        let mut last = 0;
+        for _ in 0..2 {
+            events.request().unwrap();
+            let mut packet = [0; 220];
+            rx.read_exact(&mut packet).unwrap();
+            assert_eq!(&packet[..4], &216u32.to_le_bytes());
+            assert_eq!(&packet[4..8], b"nysv");
+            let word = |i: usize| u64::from_le_bytes(packet[i + 4..i + 12].try_into().unwrap());
+            assert!(word(16) > last && word(16) <= monotonic_ns().unwrap());
+            last = word(16);
+            assert_eq!(word(40), 1 << 32);
+            assert_eq!(word(64), last + word(32));
+            assert_eq!(word(56), word(64));
+            quiet(&mut rx);
+        }
+        display.revocation().revoke();
+        assert_eq!(rx.read(&mut [0]).unwrap(), 0);
+        assert!(Events::new(&display.view()).is_err());
     }
 
     #[test]

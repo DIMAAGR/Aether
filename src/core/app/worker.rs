@@ -218,7 +218,7 @@ unsafe fn probe_impl(
             | "c2be3425687e3fd26bec08e01399c867c73c70017e12290ce207419075e5d0ec" // SurfaceFlinger Binder contract
             | "73dd9f53533c1e716910d5724280d0770d2f5deb6da4389798a054b130d95ba6" // SurfaceFlinger and logical VSync
             | "a288e9f6536f98a7017c6c6a45bcb3337eed4adb2e30c4df5ff8d2a222e32e13" // Packet pair probe
-            | "a85ed1907d059a0e36916bad0666a3f71012b1e51690ec31514108f774c17795" // Stream and packet pair probe
+            | "e1ec181016f7e56b7e96dc5ae4e192c8adb2f7bfb6e0e84e3b775e9865b5cb38" // Stream and packet pair probe
             | "bc04f701e7ab89a246851da09d13ac70724a3887daf40bdfdc5d75b434147bf2" // lmkd Probe
             | "45bd0b3ae3932cf6c8427cb07cb4afc33606278c39bfb3c9497d47e56a0a3fe1" // Binder provider
             | "9151e94fa0c5f4f38b9e72b867909102c8d94778de966e8738f360ad1f619d0d" // APEX inventory provider

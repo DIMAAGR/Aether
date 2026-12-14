@@ -48,6 +48,8 @@ Na sessão `ac90bd2e`, o processo leu a configuração das fontes e avançou at�
 
 O registro das classes passou em `bf62a1ab`. A consulta do proxy pediu a biblioteca de NetworkUtils. A nova projeção assinada do APEX de tethering conserva as entradas anteriores e acrescenta esse JNI. Em `55788901`, a execução avançou até TrafficStats. Na sessão `c9d4c17f`, a HOME carregou ambos os JNI originais. O Choreographer nativo do HWUI não conseguiu abrir uma conexão de eventos com o compositor e o processo morreu. A resposta de sucesso recebida pela shell coincidiu com a remoção da Activity. Não houve confirmação de onCreate. A consulta seguinte da Activity Probe continuou sem resolução para o usuário bloqueado.
 
+Em `d3407586`, o compositor entregou o canal ao processo da HOME. A biblioteca original tentou duplicar os descritores antes de devolver a mensagem Binder. Após implementar essa operação sobre o mesmo socket, a sessão `17d6ea71` passou pela criação do Choreographer e parou na procura de um driver OpenGL ES pelo pré-carregamento do HWUI. O [ADR 047](../decisions/decisoes.md#adr-047--eventos-nativos-do-display-para-a-home-da-sessão) descreve como o canal usa o relógio do display e encerra a entrega ao perder a concessão. Os testes isolados verificaram o pulso sob demanda. Ainda falta observar a Activity consumindo o evento.
+
 Para chegar a esse ponto, o Aether passou a reconhecer a abertura somente para leitura da visão de estatísticas por UID. O JNI original exige essa abertura e lê 24 bytes de metadados. A ausência de medição continua visível como indisponibilidade. A troca de mapas de estatísticas continua pendente e o perfil não concede rede IP.
 
 ### O que conta como execução

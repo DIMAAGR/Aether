@@ -1082,3 +1082,7 @@ O registro de serviços Java também é inicializado no cliente. O processo da H
 ### Consulta do proxy pelo cliente da sessão
 
 O [APEX de tethering](../tests/fixtures/aosp-profile/README.md#jni-cliente-de-networkutils-na-home) inclui o JNI de NetworkUtils. A sessão 55788901 carregou a biblioteca pelo namespace do APEX e alcançou TrafficStats em ActivityThread.java:7423, depois de configurar o ambiente gráfico e instalar o provedor de segurança de rede. O processo da HOME precisa do registro de TrafficStats contido no mesmo módulo. Nenhuma dessas classes autoriza IP ou confirma medição de tráfego.
+
+### Eventos nativos da HOME
+
+O [ADR 047](../docs/decisions/decisoes.md#adr-047--eventos-nativos-do-display-para-a-home-da-sessão) mantém um relógio do display e acrescenta o transporte nativo de eventos. O processo 97356 chegou a dup(45) ao ler a resposta Binder. Com a descrição aberta compartilhada, o processo 97954 passou pela criação do Choreographer. O preload de EGL abortou sem driver. A sessão não confirmou onCreate nem resolução comum da Activity Probe.

@@ -95,6 +95,14 @@ int main(int argc, char **argv) {
     CHECK(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) == 0);
     CHECK(fcntl(pair[0], F_GETFD) == FD_CLOEXEC && fcntl(pair[1], F_GETFD) == FD_CLOEXEC);
     CHECK(fcntl(pair[0], F_GETFL) == O_RDWR);
+    int alias = dup(pair[0]);
+    CHECK(alias >= 0 && fcntl(alias, F_GETFD) == 0);
+    CHECK(fcntl(alias, F_SETFL, O_NONBLOCK) == 0);
+    CHECK(fcntl(pair[0], F_GETFL) == (O_RDWR | O_NONBLOCK));
+    CHECK(fcntl(pair[1], F_GETFL) == O_RDWR && fcntl(pair[0], F_GETFD) == FD_CLOEXEC);
+    CHECK(fcntl(pair[0], F_SETFL, 0) == 0 && fcntl(alias, F_GETFL) == O_RDWR);
+    CHECK(close(pair[0]) == 0);
+    pair[0] = alias;
     int size = 32768;
     CHECK(setsockopt(pair[1], SOL_SOCKET, SO_SNDBUF, &size, sizeof(size)) == 0);
     CHECK(setsockopt(pair[1], SOL_SOCKET, SO_RCVBUF, &size, sizeof(size)) == 0);

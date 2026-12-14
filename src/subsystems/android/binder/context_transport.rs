@@ -266,15 +266,14 @@ impl RemoteContext {
         frame.extend_from_slice(&code.to_le_bytes());
         frame.extend_from_slice(&flags.to_le_bytes());
         parcel::write_parcel(&mut frame, parcel)?;
-        let result =
-            self.exchange_with_file(&frame, parcel.file.as_deref(), |_, code| match code {
-                0 => Ok(()),
-                2 => Err(io::ErrorKind::PermissionDenied.into()),
-                5 => Err(io::ErrorKind::InvalidInput.into()),
-                6 => Err(io::ErrorKind::NotConnected.into()),
-                7 => Err(io::ErrorKind::WouldBlock.into()),
-                _ => Err(io::ErrorKind::Other.into()),
-            });
+        let result = self.exchange_with_file(&frame, Some(parcel), |_, code| match code {
+            0 => Ok(()),
+            2 => Err(io::ErrorKind::PermissionDenied.into()),
+            5 => Err(io::ErrorKind::InvalidInput.into()),
+            6 => Err(io::ErrorKind::NotConnected.into()),
+            7 => Err(io::ErrorKind::WouldBlock.into()),
+            _ => Err(io::ErrorKind::Other.into()),
+        });
         if flags & parcel::CLEAR_BUF != 0 {
             parcel::wipe(&mut frame);
         }
@@ -453,7 +452,7 @@ impl RemoteContext {
     fn exchange_with_file<T>(
         &self,
         request: &[u8],
-        file: Option<&File>,
+        parcel: Option<&Parcel>,
         read_response: impl FnOnce(&mut UnixStream, u8) -> io::Result<T>,
     ) -> io::Result<T> {
         let mut channel = self.channel.lock().map_err(|_| io::ErrorKind::Other)?;
@@ -461,9 +460,7 @@ impl RemoteContext {
         if let Err(error) = channel
             .write_all(request)
             .and_then(|()| {
-                file.map_or(Ok(()), |file| {
-                    unix_rights::send_marked_file(channel.as_fd(), file)
-                })
+                parcel.map_or(Ok(()), |parcel| send_parcel_files(channel.as_fd(), parcel))
             })
             .and_then(|()| channel.read_exact(&mut result))
         {
@@ -1320,6 +1317,18 @@ fn send_death(channel: &mut UnixStream, status: u8, cookie: u64) -> io::Result<(
     channel.write_all(&frame)
 }
 
+fn send_parcel_files(fd: std::os::fd::BorrowedFd<'_>, parcel: &Parcel) -> io::Result<()> {
+    if let Some(file) = &parcel.file {
+        unix_rights::send_marked_file(fd, file)?;
+    }
+    if let Some(pair) = &parcel.tube {
+        for file in pair {
+            unix_rights::send_marked_file(fd, file)?;
+        }
+    }
+    Ok(())
+}
+
 fn send_received(channel: &mut UnixStream, parcel: &ReceivedParcel) -> io::Result<()> {
     let mut header = [0; 33];
     header[0] = if parcel.reply { 9 } else { 8 };
@@ -1331,9 +1340,7 @@ fn send_received(channel: &mut UnixStream, parcel: &ReceivedParcel) -> io::Resul
     header[29..33].copy_from_slice(&parcel.flags.to_le_bytes());
     channel.write_all(&header)?;
     parcel::write_parcel(&mut *channel, &parcel.parcel)?;
-    if let Some(file) = &parcel.parcel.file {
-        unix_rights::send_marked_file(channel.as_fd(), file)?;
-    }
+    send_parcel_files(channel.as_fd(), &parcel.parcel)?;
     parcel::write_payload(channel, &parcel.security_context)
 }
 

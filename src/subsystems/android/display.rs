@@ -47,7 +47,7 @@ impl DisplayConfiguration {
 pub struct PrivateDisplay {
     identity: [u8; 16],
     configuration: DisplayConfiguration,
-    disconnection: File,
+    disconnection: Arc<File>,
     // Closing the only writer on grant revocation wakes every duplicate reader.
     lifetime: Arc<DisplayLifetime>,
     vsync_connections: Arc<AtomicUsize>,
@@ -62,7 +62,7 @@ impl PrivateDisplay {
         Self {
             identity,
             configuration,
-            disconnection: reader.into(),
+            disconnection: Arc::new(reader.into()),
             lifetime: Arc::new(Mutex::new(Some(writer))),
             vsync_connections: Arc::new(AtomicUsize::new(0)),
         }
@@ -77,6 +77,8 @@ impl PrivateDisplay {
     pub(crate) fn view(&self) -> DisplayView {
         DisplayView {
             configuration: self.configuration,
+            disconnection: Arc::downgrade(&self.disconnection),
+            vsync_connections: Arc::downgrade(&self.vsync_connections),
             lifetime: Arc::downgrade(&self.lifetime),
         }
     }
@@ -101,6 +103,7 @@ impl PrivateDisplay {
             Arc::downgrade(&self.lifetime),
             self.configuration.refresh_hz,
             &self.vsync_connections,
+            None,
         )
     }
 
@@ -143,6 +146,8 @@ impl DisplayRevocation {
 /// Read-only access to the display the host already owns. The service cannot
 /// keep the grant alive, change its configuration or recreate a revoked display.
 pub(crate) struct DisplayView {
+    disconnection: Weak<File>,
+    vsync_connections: Weak<AtomicUsize>,
     configuration: DisplayConfiguration,
     lifetime: Weak<DisplayLifetime>,
 }

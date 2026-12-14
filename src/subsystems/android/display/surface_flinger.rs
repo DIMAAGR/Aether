@@ -18,6 +18,10 @@ const PUBLISHER: &str = "android.gui.IWindowInfosPublisher";
 const LISTENER: &str = "android.gui.IWindowInfosListener";
 const TUNNEL_LISTENER: &str = "android.gui.ITunnelModeEnabledListener";
 
+const CREATE_EVENTS: u32 = 2;
+const EVENTS: &str = "android.gui.IDisplayEventConnection";
+const STEAL_CHANNEL: u32 = 1;
+const REQUEST_VSYNC: u32 = 3;
 const CREATE_CONNECTION: u32 = 3;
 const CREATE_SURFACE: u32 = 1;
 const SET_TRANSACTION_STATE: u32 = 8;
@@ -54,6 +58,7 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         binder: &binder,
         display,
         connections: BTreeMap::new(),
+        events: BTreeMap::new(),
         listeners: BTreeMap::new(),
         tunnel_listeners: BTreeMap::new(),
         global_shadow: None,
@@ -75,6 +80,7 @@ struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
     connections: BTreeMap<u64, u32>,
+    events: BTreeMap<u64, (u32, super::vsync::Events)>,
     listeners: BTreeMap<u32, Listener>,
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
@@ -145,6 +151,7 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn released(&mut self, node: u64) {
+        self.events.remove(&node);
         self.connections.remove(&node);
         if let Some(id) = scene::LayerId::from_binder(node) {
             self.scene.release(id);
@@ -242,7 +249,81 @@ impl SurfaceFlinger<'_> {
             })
     }
 
+    fn event_call(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
+        // The HOME has its own authenticated endpoint. It can subscribe to
+        // timing events but cannot create a composer client or alter layers.
+        let root = call.node == ROOT;
+        // Binder masks the sender PID on oneway calls. Only the owner of
+        // the strong capability in the admitted system_app endpoint may
+        // request a pulse. Creation and descriptor transfer stay synchronous.
+        let pulse = !root && call.code == REQUEST_VSYNC;
+        if self.display.configuration().is_none()
+            || (call.pid == 0) != pulse
+            || (!root
+                && !self
+                    .events
+                    .get(&call.node)
+                    .is_some_and(|(pid, _)| pulse || *pid == call.pid))
+        {
+            return Err(EX_SECURITY);
+        }
+        let descriptor = if root { COMPOSER } else { EVENTS };
+        let mut reply = Writer::default();
+        let mut offsets = Vec::new();
+        if call.code == INTERFACE {
+            reply.string(descriptor);
+        } else if call.code != PING {
+            let mut request = Reader::with_objects(call.parcel, call.objects);
+            request.interface(descriptor).map_err(|_| EX_SECURITY)?;
+            reply.i32(0);
+            if root {
+                if call.code != CREATE_EVENTS {
+                    return Err(EX_SECURITY);
+                }
+                if request.i32().ok() != Some(0)
+                    || request.i32().ok() != Some(0)
+                    || request.nullable_local_binder().ok() != Some(None)
+                    || !request.is_empty()
+                    || !call.objects.is_empty()
+                {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                let events =
+                    super::vsync::Events::new(&self.display).map_err(|_| EX_ILLEGAL_STATE)?;
+                let node = self.next_connection;
+                self.next_connection = node.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
+                self.events.insert(node, (call.pid, events));
+                push_binder(&mut reply, &mut offsets, node);
+            } else {
+                if !request.is_empty() || !call.objects.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                let (_, events) = self.events.get_mut(&call.node).ok_or(EX_SECURITY)?;
+                match call.code {
+                    STEAL_CHANNEL => {
+                        return events.steal().map(Parcel::bit_tube).ok_or(EX_ILLEGAL_STATE);
+                    }
+                    REQUEST_VSYNC => events.request().map_err(|_| EX_ILLEGAL_STATE)?,
+                    _ => return Err(EX_UNSUPPORTED_OPERATION),
+                }
+            }
+        }
+        Ok(Parcel::new(reply.bytes, offsets))
+    }
+
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
+        if call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0" {
+            let result = self.event_call(call);
+            if let Err(error) = &result {
+                eprintln!(
+                    "surfaceflinger: system_app node={} code={} bytes={} rejected {error}",
+                    call.node,
+                    call.code,
+                    call.parcel.len()
+                );
+            }
+            return result;
+        }
         if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
             return Err(EX_SECURITY);
         }

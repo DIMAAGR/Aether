@@ -190,3 +190,7 @@ No macOS ARM64 com ART 0004, o ZygoteProcess de Android 15 r1 solicitou android:
 ### AET-030 · HWUI antes da Application
 
 A HOME do sistema executou a configuração original da versão de compatibilidade de Canvas e chegou a ResourcesManager.applyConfigurationToResources no M3. O inventário inclui a abertura dinâmica de libandroid.so. O controle com a BoringSSL da imagem abortou e o módulo hospedado da AET-031 permitiu avançar com verificação ativa. Nenhum callback do APK ou frame apresentado é inferido desse registro. [Prova e limites](../../tasks/030-inicializacao-sessao.md#recursos-no-processo-da-home)
+
+### AET-030 · Canal de eventos do compositor
+
+O Choreographer nativo da HOME recebeu os dois descritores da BitTube e ultrapassou a inicialização em 17d6ea71. A entrega de pulsos pelo canal foi exercitada em teste unitário. A sessão falhou no pré-carregamento de EGL. Não há prova de apresentação nem de consumo de VSync pela Activity. [Evidências](../../tasks/evidencias/030-binder-system-server.tsv)

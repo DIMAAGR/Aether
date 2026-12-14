@@ -111,6 +111,22 @@ impl PacketStream {
     }
 
     pub(crate) fn send_files(&self, packet: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<usize> {
+        self.send_record(packet, files, self.local)
+    }
+
+    /// A producer holding a revocable display grant must never wait for
+    /// space after a partial write. Fail closed instead of splitting records
+    /// with another holder of the sender descriptor.
+    pub(crate) fn try_send_record(&self, packet: &[u8]) -> io::Result<usize> {
+        self.send_record(packet, &[], true)
+    }
+
+    fn send_record(
+        &self,
+        packet: &[u8],
+        files: &[BorrowedFd<'_>],
+        atomic: bool,
+    ) -> io::Result<usize> {
         if packet.len() > MAX_PACKET {
             return Err(io::Error::from_raw_os_error(libc::EMSGSIZE));
         }
@@ -126,7 +142,7 @@ impl PacketStream {
         if sent == 0 {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        if self.local && sent != frame.len() {
+        if atomic && sent != frame.len() {
             // Never wait in a nonblocking guest send or expose an incomplete
             // record if the host violated the configured send low-water mark.
             let _ = self.stream.shutdown(std::net::Shutdown::Both);

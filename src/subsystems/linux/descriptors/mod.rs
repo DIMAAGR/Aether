@@ -1238,11 +1238,19 @@ impl Descriptors {
             entry.status_flags = flags as u32 & super::inotify::NONBLOCK;
             return Ok(0);
         }
-        if matches!(
-            entry.content,
-            Content::UnixPackets(..) | Content::UnconnectedUnix(..)
-        ) && flags & !(3 | 0o4000) == 0
+        if let Content::UnixPackets(socket) = &entry.content
+            && flags & !(3 | 0o4000) == 0
         {
+            // dup shares the open description, but not FD_CLOEXEC.
+            let socket = Arc::clone(socket);
+            for alias in self.opened.values_mut() {
+                if matches!(&alias.content,Content::UnixPackets(s) if Arc::ptr_eq(s,&socket)) {
+                    alias.status_flags = (flags as u32 & 0o4000) | 2;
+                }
+            }
+            return Ok(0);
+        }
+        if matches!(entry.content, Content::UnconnectedUnix(..)) && flags & !(3 | 0o4000) == 0 {
             entry.status_flags = (flags as u32 & 0o4000) | 2;
             return Ok(0);
         }

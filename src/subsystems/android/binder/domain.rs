@@ -693,6 +693,9 @@ impl Authority {
             )
         };
         let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
+        if parcel.tube.is_some() {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         if parcel.font_size.is_some() {
             let mut input = super::wire::Reader::new(&parcel.bytes);
             if !matches!(endpoint.principal, FixturePrincipal::SystemServer)
@@ -785,7 +788,13 @@ impl Authority {
         mut parcel: Parcel,
         allows_files: bool,
     ) -> std::io::Result<()> {
-        if parcel.font_size.is_some() {
+        if parcel.font_size.is_some()
+            || (parcel.tube.is_some()
+                && (status_reply
+                    || !allows_files
+                    || !matches!(endpoint.principal, FixturePrincipal::SurfaceFlinger)
+                    || !matches!(caller.endpoint.principal, FixturePrincipal::SystemUi)))
+        {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
         if status_reply

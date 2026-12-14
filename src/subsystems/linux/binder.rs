@@ -572,7 +572,7 @@ fn submit_parcel(
 #[derive(Clone, Copy)]
 struct PublishedBuffer {
     slot: u32,
-    fd: Option<i32>,
+    fds: [Option<i32>; 2],
 }
 
 enum Published {
@@ -738,8 +738,31 @@ fn receive_parcel(
                 output.extend_from_slice(&cookie.to_le_bytes());
             }
             Delivery::Parcel(mut parcel) => {
-                let mut buffer = PublishedBuffer { slot, fd: None };
-                if let Some(file) = parcel.parcel.file.take() {
+                let mut buffer = PublishedBuffer {
+                    slot,
+                    fds: [None; 2],
+                };
+                if let Some([receive, send]) = parcel.parcel.tube.take() {
+                    parcel
+                        .parcel
+                        .check_tube()
+                        .map_err(|_| Pending("invalid BitTube reply"))?;
+                    let packet = |file: std::fs::File| {
+                        let fd = std::os::fd::OwnedFd::from(file);
+                        crate::platforms::packet_stream::PacketStream::new(fd.into())
+                            .map_err(|_| Pending("invalid BitTube socket"))
+                    };
+                    let pair = [packet(receive)?, packet(send)?];
+                    let fds = FILES
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .publish_packet_pair(pair, 0o2004000)
+                        .ok_or(Pending("limite de descritores BitTube"))?;
+                    for (index, fd) in [16, 40].into_iter().zip(fds) {
+                        parcel.parcel.bytes[index..index + 4].copy_from_slice(&fd.to_le_bytes());
+                    }
+                    buffer.fds = fds.map(Some);
+                } else if let Some(file) = parcel.parcel.file.take() {
                     let index = parcel
                         .parcel
                         .file_offset()
@@ -769,7 +792,7 @@ fn receive_parcel(
                     }
                     .ok_or(Pending("limite de descritores Binder"))?;
                     field.copy_from_slice(&fd.to_le_bytes());
-                    buffer.fd = Some(fd);
+                    buffer.fds[0] = Some(fd);
                 }
                 let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
                 let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
@@ -884,7 +907,7 @@ fn close_failed_delivery(
     domain: Option<&Domain>,
     buffer: PublishedBuffer,
 ) {
-    if let Some(fd) = buffer.fd {
+    for fd in buffer.fds.into_iter().flatten() {
         FILES.lock().unwrap_or_else(|e| e.into_inner()).close(fd);
     }
     let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());

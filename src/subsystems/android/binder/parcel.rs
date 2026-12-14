@@ -56,6 +56,8 @@ pub(crate) struct Parcel {
     pub(super) references: Vec<BufferReference>,
     pub file: Option<Arc<File>>,
     pub(crate) font_size: Option<u64>,
+    // Only the typed SurfaceFlinger stealReceiveChannel reply may hold a BitTube.
+    pub(crate) tube: Option<[File; 2]>,
 }
 
 pub(super) struct Object {
@@ -175,7 +177,35 @@ impl Parcel {
             references: Vec::new(),
             file: None,
             font_size: None,
+            tube: None,
         }
+    }
+
+    pub(crate) fn bit_tube(pair: [File; 2]) -> Self {
+        // binder::Status::ok(), non-null Parcelable, then two binder_fd_object.
+        let mut bytes = vec![0; 8 + 2 * OBJECT_SIZE];
+        bytes[4] = 1;
+        for object in bytes[8..].chunks_exact_mut(OBJECT_SIZE) {
+            object[..4].copy_from_slice(&TYPE_FD.to_le_bytes());
+        }
+        let mut parcel = Self::new(bytes, vec![8, 32]);
+        parcel.tube = Some(pair);
+        parcel
+    }
+
+    pub(crate) fn check_tube(&self) -> io::Result<()> {
+        if self.offsets != [8, 32]
+            || self.bytes.len() != 56
+            || self.bytes[..8] != [0, 0, 0, 0, 1, 0, 0, 0]
+            || self.bytes[8..]
+                .chunks_exact(OBJECT_SIZE)
+                .any(|o| o[..4] != TYPE_FD.to_le_bytes() || o[4..].iter().any(|&v| v != 0))
+            || self.file.is_some()
+            || self.font_size.is_some()
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(())
     }
 
     pub(super) fn pin_target(&mut self, object: &Arc<Object>) -> io::Result<()> {
@@ -218,6 +248,14 @@ impl Parcel {
         mut authorize: impl FnMut(bool) -> io::Result<bool>,
     ) -> io::Result<()> {
         use io::ErrorKind;
+        if self.tube.is_some() {
+            self.check_tube()?;
+            return if authorize(true)? {
+                Ok(())
+            } else {
+                Err(ErrorKind::PermissionDenied.into())
+            };
+        }
         let file = self.file_offset()?;
         if file.is_some() != self.file.is_some() {
             return Err(ErrorKind::PermissionDenied.into());
@@ -806,6 +844,19 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
     let mut parcel = Parcel::new(read_payload(stream)?, offsets);
     parcel.clear = flags & CLEAR_BUF != 0;
     parcel.file = match header[1] {
+        3 => {
+            use std::os::unix::fs::FileTypeExt;
+            parcel.check_tube()?;
+            let socket = || -> io::Result<File> {
+                let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+                if !file.metadata()?.file_type().is_socket() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                Ok(file)
+            };
+            parcel.tube = Some([socket()?, socket()?]);
+            None
+        }
         0 => None,
         2 => {
             let mut length = [0; 8];
@@ -836,11 +887,16 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
     if parcel.bytes.len() > MAX_PARCEL || parcel.offsets.len() > MAX_OFFSETS {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let kind = match (parcel.file.is_some(), parcel.font_size) {
-        (false, None) => 0,
-        (true, None) => 1,
-        (true, Some(_)) => 2,
-        (false, Some(_)) => return Err(io::ErrorKind::InvalidInput.into()),
+    let kind = if parcel.tube.is_some() {
+        parcel.check_tube()?;
+        3
+    } else {
+        match (parcel.file.is_some(), parcel.font_size) {
+            (false, None) => 0,
+            (true, None) => 1,
+            (true, Some(_)) => 2,
+            (false, Some(_)) => return Err(io::ErrorKind::InvalidInput.into()),
+        }
     };
     stream.write_all(&[parcel.offsets.len() as u8, kind])?;
     for offset in &parcel.offsets {
@@ -856,6 +912,28 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tube_requires_two_exact_socket_objects() {
+        use std::os::fd::OwnedFd;
+        let (a, b) = UnixStream::pair().unwrap();
+        let mut msg = Parcel::bit_tube([a, b].map(|s| File::from(OwnedFd::from(s))));
+        let (sender, receiver) = UnixStream::pair().unwrap();
+        write_parcel(&sender, &msg).unwrap();
+        for file in msg.tube.as_ref().unwrap() {
+            unix_rights::send_marked_file(sender.as_fd(), file).unwrap();
+        }
+        let received = read_parcel(&receiver, 0).unwrap();
+        assert!(received.tube.is_some());
+        assert!(received.file_offset().is_err());
+        for i in [0, 4, 8, 16, 32, 40, 55] {
+            msg.bytes[i] ^= 1;
+            assert!(msg.check_tube().is_err());
+            msg.bytes[i] ^= 1;
+        }
+        msg.offsets.reverse();
+        assert!(msg.check_tube().is_err());
+    }
 
     #[test]
     fn two_page_transport_checks_both_limits_before_writing() {
