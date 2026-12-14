@@ -1,0 +1,11 @@
+# AET-128 — Custódia de LockSettings no M05
+
+**Estado** — Em andamento · [ADR 043](../docs/decisions/decisoes.md#adr-043--custódia-do-protetor-de-locksettings-por-ambiente) · [Evidências](evidencias/030-binder-system-server.tsv)
+
+O [SyntheticPasswordCrypto](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/locksettings/SyntheticPasswordCrypto.java) importa uma chave para decifrar o protetor do usuário. Mesmo com SID zero o Android requer a chave na próxima abertura. A primeira tentativa pede proteção contra rollback. A segunda é responsabilidade do código upstream. O [serviço r1](https://android.googlesource.com/platform/system/security/+/android-15.0.0_r1/keystore2/src/service.rs) e a [política r1](https://android.googlesource.com/platform/system/sepolicy/+/android-15.0.0_r1/private/keystore2_key_contexts) são referências Apache 2.0.
+
+- [x] Inspecionar o ELF da imagem fixada. Das 53 dependências transitivas, 35 estavam ausentes ou diferentes na projeção de b6594c6d. O inventário não cobre todos os perfis.
+- [x] Observar no AVD a importação AES-256-GCM com finalidade exclusiva de decifrar, origem importada, nível SOFTWARE, recusa de cifrar e exclusão. A prova usa o domínio do shell. A política de LockSettings ainda exige prova própria.
+- [x] Avaliar [Keychain](https://developer.apple.com/forums/thread/114456) e [Secure Enclave](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave) no M3. A inclusão do marcador retornou -34018. Com [CryptoKit](https://developer.apple.com/documentation/cryptokit), outro processo abriu o registro e decifrou duas vezes. Outro proprietário, vínculo divergente, truncamento e duas mutações foram recusados. Copiar a representação opaca no mesmo Mac exige proteção adicional por isolamento do armazenamento.
+- [ ] Validar autorização do Binder e de locksettings_key, erros de política, metadados reais, substituição atômica, uso e remoção. Proibir troca de geração, vazamento do material e referências após revogação.
+- [ ] Demonstrar o caminho completo no SystemServer, interrupção durante gravação, reabertura e isolamento de dois ambientes descartáveis. Repetir M00 e comparar com a referência.

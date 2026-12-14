@@ -90,3 +90,5 @@ R05 e R14 · O Android de referência demonstrou a exigência de autorização p
 
 
 R05 e R06 · O primeiro JNI pendente após o AlarmManager é o do InputManager. A leitura do EventHub r1 identificou a exigência de observação do diretório pai de dispositivos quando a lista de entrada é vazia. O `/dev` privado foi validado no perfil headless. As fixtures verificaram `CAP_BLOCK_SUSPEND` e a asserção de `EPOLLWAKEUP` nas origens internas. A composição do JNI e a inicialização do EventHub original continuam pendentes. [AET-030](../../tasks/030-inicializacao-sessao.md#systemclocktime-e-chegada-ao-inputmanager)
+
+R26 · Perda da custódia pode impedir a reabertura do usuário. Validar substituição atômica, isolamento da representação opaca e indisponibilidade após migração de dispositivo antes de persistir protetores. [AET-128](../../tasks/128-keystore-locksettings.md)

@@ -170,3 +170,5 @@ ENV · O `doctor` classifica estrutura ZIP/manifesto, cabeçalho DEX e layout AR
 | Activity e pacote | UNIMPLEMENTED | O bootstrap publicou activity_task. Publicação de activity, resolução autorizada no Package Manager da sessão e lançamento sob a identidade do APK continuam sem prova. |
 
 O manifesto distingue a inspeção estática, os testes da referência, a execução hospedada e os controles diferenciais. [Resultados do bootstrap](../../tasks/evidencias/030-binder-system-server.tsv) · [Dependências da janela do APK](../../tasks/028-inventario-framework.md#janela-de-lançamento-e-encerramento)
+
+**Custódia AES de LockSettings.** Android API 35 confirmou importação em software e restrição de finalidade para a chave da fixture. No M3, CryptoKit recuperou a chave protegida entre dois processos locais. Comparação do mesmo cliente Binder pendente na [AET-128](../../tasks/128-keystore-locksettings.md).

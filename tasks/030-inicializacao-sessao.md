@@ -1034,3 +1034,7 @@ Depois da aprovação do ADR 026, os insumos removidos com `target/differential/
 - a projeção SELinux, as políticas e a projeção de propriedades, capturadas no AVD conferido.
 
 O avaliador de política, o Service Manager com política e o Looper, os domínios compartilhados, a consulta entre workers, a transferência entre três workers, o RPC e o socket Unix passaram. Com o dex `bfc41261…`, os dez modos anteriores do Framework Probe passaram no Android e no Aether com as linhas esperadas. A toolchain Java dos dex do framework ficou fixada no JDK 25. [Evidências](evidencias/030-binder-system-server.tsv)
+
+### Consultas de processo e custódia de LockSettings
+
+Em b6594c6d, ActivityManager perdeu a thread em Process.readProcFile. O perfil 40d5b195 registra readProcFile, getPids e getPidsForCommands da libandroid_runtime fixada, conforme android_util_Process.cpp r1, sem publicar processos do host ou inventar dados em /proc. Em 5b29d2ed não se repetiu essa exceção. Os sete eventos até StartNetworkStack coincidiram com a referência. A criação do PermissionController ainda falhou na conexão ao Zygote. A thread procStart encontrou freezeCgroupUid ao tratar a falha. O ensaio terminou com erro na principal antes de UpdateWatchdogTimeout por falta do Keystore2. A [AET-128](128-keystore-locksettings.md) registra a investigação da custódia e seus limites. A comparação da Activity permanece aberta.

@@ -66,7 +66,13 @@ Em `d08c498a`, a fase retornou e o SystemServer iniciou o usuário 0. O [diferen
 
 Em `b6594c6d`, o primeiro pedido de novo processo observado foi do PermissionController. A preparação de memória avançou e a conexão ao Zygote falhou. O supervisor ainda precisa atender ao pedido com identidade própria para o aplicativo. O Activity Probe não chegou a ser lançado.
 
-O verificador VINTF original carregou e informou a ausência das matrizes de compatibilidade. A thread do ActivityManager parou na leitura das informações de escalonamento. Na thread principal, o Android tentou proteger o estado do usuário 0 sem senha de tela e encontrou o Keystore2 indisponível.
+O verificador VINTF original carregou e informou a ausência das matrizes de compatibilidade. Em `5b29d2ed`, o registro das leituras de processo do Android eliminou a exceção observada em `readProcFile`. O tratamento da falha de criação do processo ainda parou em `freezeCgroupUid`. Na thread principal, o Android tentou proteger o estado do usuário 0 sem senha de tela e encontrou o Keystore2 indisponível.
+
+### Por que o usuário sem senha precisa de uma chave
+
+O Android cria um segredo para proteger o estado do usuário mesmo sem bloqueio de tela. Se o Mac aceitar a importação e perder a chave no encerramento, a próxima sessão poderá perder acesso ao estado anterior.
+
+No AVD, uma chave de teste importada permitiu decifrar, recusou cifrar e foi removida. No M3, um processo protegeu uma chave AES com uma chave P-256 do Secure Enclave. Um segundo processo recuperou o acesso ao conteúdo. A troca do proprietário ou do conteúdo invalidou a operação. A [AET-128](../../tasks/128-keystore-locksettings.md) ainda precisa comprovar o uso pelo próprio LockSettings, a persistência e o isolamento entre ambientes.
 
 ## Como verificar o resultado
 

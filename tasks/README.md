@@ -92,6 +92,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Condicional | [AET-032](032-superficie-2d-macos.md) |
 | AET-119 | [Avaliar a substituição seletiva de componentes internos por implementações nativas](119-substituicao-seletiva-componentes.md) | Condicional. Posterior ao M06. | [AET-032](032-superficie-2d-macos.md), [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-069](069-fixture-visual-probe.md) |
 | AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
+| AET-128 | [Custódia de LockSettings](128-keystore-locksettings.md) | Em andamento | [AET-029](029-binder-transacao.md) |
 | AET-127 | [Registro INetd do ambiente em Rust](127-netd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |
 | AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos após o M06](125-qgk-servicos-sob-demanda.md) | Planejada | [AET-032](032-superficie-2d-macos.md), [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-069](069-fixture-visual-probe.md) |
 | AET-120 | [Compilar a receita AOSP numa VM spot do Google Cloud](120-build-aosp-vm-spot.md) | Condicional. Depois do build atual no Colab e de projeto GCP autorizado. | [AET-030](030-inicializacao-sessao.md) |

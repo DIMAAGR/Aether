@@ -58,3 +58,5 @@ Os cortes G2 e G3 têm registro de build, hashes, avisos empacotados, fontes e p
 Em cada prova, acrescentar ao grafo o consumidor, o fornecedor, a condição de uso e a evidência. Marcar arestas como confirmadas em fonte, observadas em execução ou hipóteses a verificar. Dependências encontradas apenas em configurações alternativas ficam descritas como condicionais.
 
 G2 · Linker → TLS da thread → primeira syscall Linux getpid. As duas primeiras arestas foram observadas no M3. A continuação depende da semântica Linux. [AET-014](../../tasks/014-tls-e-registros.md)
+
+LockSettingsService → SyntheticPasswordCrypto → AndroidKeyStoreSpi → IKeystoreService. A chamada foi observada no SystemServer após a fase 600. A integração de custódia no Mac permanece em [AET-128](../../tasks/128-keystore-locksettings.md).

@@ -879,3 +879,7 @@ python3 -I tests/support/artifacts.py put "$REFERENCE/libvintf_jni.so" --expect 
 ```
 
 Reutilize a libvintf.so da extração da AET-029. O Build.isBuildConsistent consulta a compatibilidade dos manifestos e matrizes da composição exposta ao SystemServer. A resolução do JNI por si só não demonstra compatibilidade.
+
+## Custódia de LockSettings
+
+Com o AVD fixado ativo, executar `sh tests/differential/keystore-import.sh`. A prova usa um alias descartável do shell e verifica a finalidade e a remoção. Para o inventário executar `python3 tests/differential/vold-closure.py DIRETORIO_DA_SESSAO keystore2` com libandroidicu.so da referência no CAS (digest no script). No Mac com Secure Enclave executar `sh tests/differential/keystore-wrapping.sh` para criar e reabrir o envelope em processos distintos e verificar rejeições. A prova separada de Keychain compila com `cc tests/fixtures/system-server/keystore_custody.c -framework Security -framework CoreFoundation -o target/keystore-custody`. O executável só tenta incluir um marcador aleatório e removê-lo. A falha de autorização é preservada como falha. Estes ensaios independentes ainda não são o diferencial Binder da [AET-128](../../tasks/128-keystore-locksettings.md).
