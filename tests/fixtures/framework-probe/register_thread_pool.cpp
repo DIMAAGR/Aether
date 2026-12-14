@@ -26,6 +26,7 @@ extern JavaVM* runtimeVm asm("_ZN7android14AndroidRuntime7mJavaVME");
 extern JNIEnv* runtimeEnv() asm("_ZN7android14AndroidRuntime9getJNIEnvEv");
 extern "C" int register_android_graphics_classes(JNIEnv*);
 extern int register_android_hardware_OverlayProperties(JNIEnv*);
+extern void android_os_Process_setCallingThreadPriority(JNIEnv*, jobject, jint);
 namespace android {
 int register_android_util_MemoryIntArray(JNIEnv*);
 int register_com_android_internal_util_VirtualRefBasePtr(JNIEnv*);
@@ -34,6 +35,7 @@ int register_android_view_DisplayEventReceiver(JNIEnv*);
 int register_android_view_Surface(JNIEnv*);
 int register_android_view_SurfaceControl(JNIEnv*);
 int register_android_view_SurfaceSession(JNIEnv*);
+int register_android_graphics_BLASTBufferQueue(JNIEnv*);
 int register_android_os_MessageQueue(JNIEnv*);
 int register_android_view_InputChannel(JNIEnv*);
 int register_android_view_InputEventReceiver(JNIEnv*);
@@ -53,6 +55,12 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     if (previous && previous != vm) return JNI_ERR;
     if (!previous) runtimeVm = vm;
     if (AndroidRuntimeGetJavaVM() != vm || runtimeEnv() != env) return JNI_ERR;
+    // HandlerThread.run in SurfaceSyncGroup adjusts only the calling thread.
+    const JNINativeMethod priority = {"setThreadPriority", "(I)V",
+            reinterpret_cast<void*>(android_os_Process_setCallingThreadPriority)};
+    jclass process = env->FindClass("android/os/Process");
+    if (!process || env->RegisterNatives(process, &priority, 1) != JNI_OK) return JNI_ERR;
+    env->DeleteLocalRef(process);
     // Original bindings used by ActivityThread.handleBindApplication.
     int (*const methods[])(JNIEnv*) = {
         android::register_android_os_SharedMemory,
@@ -68,6 +76,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
         android::register_android_view_Surface,
         android::register_android_view_SurfaceControl,
         android::register_android_view_SurfaceSession,
+        android::register_android_graphics_BLASTBufferQueue,
         android::register_android_os_MessageQueue,
         android::register_android_view_InputChannel,
         android::register_android_view_InputEventReceiver,

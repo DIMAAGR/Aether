@@ -80,6 +80,29 @@ fn event(timestamp: u64, index: u64, next: u64) -> [u8; 216] {
     bytes
 }
 
+// Same logical timeline as the BitTube event, sampled synchronously.
+// ParcelableVsyncEventData has a presence marker but no AIDL size prefix.
+pub(super) fn latest(
+    view: &super::DisplayView,
+    reply: &mut crate::subsystems::android::binder::wire::Writer,
+) -> io::Result<()> {
+    let config = view.configuration().ok_or(ErrorKind::NotConnected)?;
+    let cadence = Cadence {
+        hz: config.refresh_hz as u64,
+    };
+    let index = cadence.phase(monotonic_ns()?);
+    let next = cadence.deadline(index + 1);
+    reply
+        .i32(1)
+        .i64((next - cadence.deadline(index)) as i64)
+        .i32(0)
+        .i32(1)
+        .i64(index as i64)
+        .i64(next as i64)
+        .i64(next as i64);
+    Ok(())
+}
+
 pub(super) struct Events {
     control: Connected,
     pair: Option<[File; 2]>,
@@ -305,6 +328,43 @@ mod tests {
         display.revocation().revoke();
         assert_eq!(rx.read(&mut [0]).unwrap(), 0);
         assert!(Events::new(&display.view()).is_err());
+    }
+
+    #[test]
+    fn latest_data_shares_the_tube_phase_without_scheduling_a_pulse() {
+        use crate::subsystems::android::binder::wire::{Reader, Writer};
+        use std::os::fd::OwnedFd;
+        let display = fixture();
+        let view = display.view();
+        let mut events = Events::new(&view).unwrap();
+        let [rx, _tx] = events.steal().unwrap();
+        let mut rx = UnixStream::from(OwnedFd::from(rx));
+        let cadence = Cadence { hz: 60 };
+        let mut previous = 0;
+        for _ in 0..8 {
+            let mut w = Writer::default();
+            let start = monotonic_ns().unwrap();
+            latest(&view, &mut w).unwrap();
+            let end = monotonic_ns().unwrap();
+            let mut r = Reader::new(&w.bytes);
+            assert_eq!(r.i32().unwrap(), 1);
+            let interval = r.i64().unwrap() as u64;
+            assert_eq!(r.i32().unwrap(), 0);
+            assert_eq!(r.i32().unwrap(), 1);
+            let id = r.i64().unwrap() as u64;
+            let deadline = r.i64().unwrap() as u64;
+            assert!(id >= previous && (cadence.phase(start)..=cadence.phase(end)).contains(&id));
+            assert_eq!(deadline, cadence.deadline(id + 1));
+            assert_eq!(deadline - interval, cadence.deadline(id));
+            assert_eq!(r.i64().unwrap() as u64, deadline);
+            assert!(r.is_empty());
+            previous = id;
+        }
+        quiet(&mut rx);
+        display.revocation().revoke();
+        let mut w = Writer::default();
+        assert!(latest(&view, &mut w).is_err());
+        assert!(w.bytes.is_empty());
     }
 
     #[test]

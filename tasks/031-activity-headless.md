@@ -117,3 +117,5 @@ O PID 64881 da sessão 7b39ad75 recebeu a chamada unidirecional de bindApplicati
 Em 20afdba0 a HOME da plataforma entrou em onCreate e falhou dentro de setContentView. O processo do sistema (PID 23018, UID 1000) é distinto do processo exigido aqui. A prova continua aberta para o UID 10009. O [relatório](../docs/engineering/primeira-activity.md) distingue os dois.
 
 A HOME chegou a handleResumeActivity em 8f14ae68. Em 1df275a8, com a conexão da SurfaceSession restrita ao PID, houve timeout e falha de nativeSetInputWindowInfo no servidor. A M00 passou. A execução do aplicativo de UID 10009 continua pendente.
+
+Na execução 15f031f1 o usuário 0 permaneceu bloqueado. A Activity declarada exige desbloqueio. A morte da HOME produziu timeout=false e totalTime=-1. Nenhum callback da Activity Probe foi demonstrado no Mac.

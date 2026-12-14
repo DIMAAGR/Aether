@@ -2428,10 +2428,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             and (logs / "installer.stdout").is_file()
                             and "HOME WaitResult result=0 timeout=true " in (logs / "installer.stdout").read_text()):
                         try:
-                            status = launched.result().wait(timeout=12)
+                            status = launched.result().wait(timeout=40)
                             print(f"HOME after failed WaitResult: exit={status}", flush=True)
                         except subprocess.TimeoutExpired:
-                            print("HOME still active 12s after failed WaitResult", flush=True)
+                            print("HOME still active 40s after failed WaitResult", flush=True)
                     if install_activity and reopen_users and secure.is_file():
                         current = secure.read_bytes()
                         if current != previous:

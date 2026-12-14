@@ -356,7 +356,22 @@ impl Domain {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
-        remote.receive_parcel(tid, slot, nodes_only)
+        remote.receive_parcel(tid, slot, nodes_only, false)
+    }
+
+    pub(crate) fn receive_or_wait(&self, tid: i64, slot: u32) -> std::io::Result<Option<Delivery>> {
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        remote.receive_parcel(
+            tid,
+            slot,
+            false,
+            matches!(
+                self.principal,
+                FixturePrincipal::SystemServer | FixturePrincipal::SystemUi
+            ),
+        )
     }
 
     pub(crate) fn install_context(&self, node: ContextNode) -> Result<Lease, ContextError> {
@@ -693,9 +708,16 @@ impl Authority {
             )
         };
         let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
-        if parcel.tube.is_some() {
+        if parcel.tube.is_some() || parcel.input_channel {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        source.window_add = window_add(
+            endpoint.principal,
+            target.principal,
+            flags,
+            code,
+            &parcel.bytes,
+        );
         source.settings_read = matches!(endpoint.principal, FixturePrincipal::SystemUi)
             && matches!(target.principal, FixturePrincipal::SystemServer)
             && flags & super::parcel::ONE_WAY == 0
@@ -796,6 +818,16 @@ impl Authority {
         mut parcel: Parcel,
         allows_files: bool,
     ) -> std::io::Result<()> {
+        if parcel.input_channel
+            && (status_reply
+                || !allows_files
+                || !caller.window_add
+                || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
+                || !matches!(caller.endpoint.principal, FixturePrincipal::SystemUi)
+                || !parcel.window_channel().unwrap_or(false))
+        {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
         if matches!(parcel.region, Some(super::SharedRegion::Fonts(_)))
             || (parcel.region.is_some()
                 && (status_reply
@@ -847,6 +879,44 @@ impl Authority {
 // IContentProvider.call writes AttributionSourceState as a sized Parcelable
 // before the authority and method. Android still validates the attribution
 // and enforces access to the requested setting inside the original provider.
+fn window_add(
+    sender: FixturePrincipal,
+    receiver: FixturePrincipal,
+    flags: u32,
+    code: u32,
+    bytes: &[u8],
+) -> bool {
+    matches!(sender, FixturePrincipal::SystemUi)
+        && matches!(receiver, FixturePrincipal::SystemServer)
+        && flags & super::parcel::ONE_WAY == 0
+        && code == 2
+        && super::wire::Reader::new(bytes)
+            .interface("android.view.IWindowSession")
+            .is_ok()
+}
+
+#[test]
+fn window_channel_reply_scope_is_specific_to_the_synchronous_session_call() {
+    use FixturePrincipal::{SurfaceFlinger, SystemServer, SystemUi};
+    let mut w = super::wire::Writer::default();
+    w.interface("android.view.IWindowSession");
+    let b = &w.bytes;
+    assert!(window_add(SystemUi, SystemServer, 0, 2, b));
+    assert!(!window_add(
+        SystemUi,
+        SystemServer,
+        super::parcel::ONE_WAY,
+        2,
+        b
+    ));
+    assert!(!window_add(SystemUi, SystemServer, 0, 3, b));
+    assert!(!window_add(SystemUi, SurfaceFlinger, 0, 2, b));
+    assert!(!window_add(SystemServer, SystemUi, 0, 2, b));
+    for end in 0..b.len() {
+        assert!(!window_add(SystemUi, SystemServer, 0, 2, &b[..end]));
+    }
+}
+
 fn settings_read(bytes: &[u8]) -> std::io::Result<bool> {
     let mut input = super::wire::Reader::new(bytes);
     input.interface("android.content.IContentProvider")?;

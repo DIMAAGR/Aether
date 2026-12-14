@@ -6,7 +6,7 @@ O M05 termina quando o mesmo APK Activity Probe da referência Android executar 
 
 ## Estado atual
 
-**A HOME do Android chegou a handleResumeActivity no Mac. Ainda falta executar a Activity Probe.** A HOME roda com UID 1000 e registrou a entrada no método antes de tentar carregar o layout. O lançamento expirou. O APK de teste instalado tem UID 10009 e precisa de outro processo.
+**A HOME criou a camada da janela no Mac e abortou antes do primeiro desenho.** O processo do sistema (UID 1000) morreu ao procurar um mapper de buffers gráficos. O usuário 0 permaneceu bloqueado e a Activity Probe (UID 10009) ainda não executou no Mac.
 
 Na sessão `c661f4b3`, o instalador recebeu o callback de sucesso do PackageInstaller para `dev.aether.activityprobe`. O cliente de teste não terminou no prazo de 60 segundos, por isso a sessão como um todo reprovou. Na reabertura `6aaa9855`, o PackageManager manteve o UID 10009 e reconheceu o certificado. O installd confirmou os diretórios de armazenamento CE e DE do pacote.
 
@@ -79,6 +79,32 @@ Em `1df275a8` a recusa anterior não reapareceu, mas o log não comprova a aquis
 O registro original de SurfaceControl expôs uma dependência anterior à criação da janela. Na sessão `5633fbab` o WindowManager incluiu o display numa transação. O compositor a recusou, a thread de animação morreu e o lançamento foi cancelado quando o servidor tentou mudar a prioridade dessa thread. O [ADR 050](../decisions/decisoes.md#adr-050--identidade-binder-do-display-na-transação-do-windowmanager) descreve como o compositor fornece o token da própria sessão ao cliente original da libgui.
 
 A sessão `69f97896` aplicou a projeção integral do display 1080 × 2400, sem rotação, com pilha 0 e entrada habilitada. O servidor criou a camada 48 de proteção de entrada, filha do ActivityRecord 47. O compositor recusou a transação `0x40000002` que combina ordem Z e informações de entrada. O PID 42093 entrou em onCreate. A espera pela HOME expirou novamente. Ainda falta demonstrar o lançamento da Activity Probe.
+
+### Primeira janela de entrada confirmada
+
+Em `4b46e05d` o WindowManager aplicou o estado da camada 48 e criou a camada 49 da janela da HOME. A resposta Binder seguinte falhou com EACCES. O SystemServer abortou após o erro e o cliente recebeu DeadSystemException. A consulta de escalonamento 121 aparece durante o aborto.
+
+Em `d6814842` o listener 1 confirmou a atualização 2 para a camada 48 do PID 51429. A configuração 5 significa NO_INPUT_CHANNEL e NOT_FOCUSABLE. A janela protege o que está abaixo da Activity sem abrir um canal próprio. O canal da janela interativa segue por uma transferência independente.
+
+### Do canal de entrada ao primeiro desenho
+
+Em `5dc2ff21` o ViewRootImpl recebeu o canal por Binder. A próxima falha foi no Choreographer, ao consultar a previsão do VSync. Em `8789e704` a consulta usou a fase do relógio do display. Essa previsão não comprova apresentação de imagem.
+
+A amostra de threads mostrou leitores Binder ociosos disputando o transporte com a thread principal. Agora os leitores convidados esperam fora da seção crítica. A chegada de trabalho ou a revogação fecha a ponta de escrita de um pipe Darwin e acorda quem esperava.
+
+| Sessão | StartServices | Criação do processo até onCreate |
+| --- | ---: | ---: |
+| 8789e704 | 93.068 ms | cerca de 18 s |
+| 45264a0a | 14.371 ms | 1.498 ms |
+| 15f031f1 | 15.158 ms | 1.702 ms |
+
+São observações de sessões individuais. O tempo inclui esperas por outros serviços e ainda requer medição controlada.
+
+Em `15f031f1` o compositor criou a camada BLAST 50, filha de 49, inicialmente oculta e sem pixels. O GraphicBufferMapper abortou no PID 54245. O retorno da shell com `timeout=false` e `totalTime=-1` coincidiu com a morte da HOME. A resolução do APK instalado falhou porque o usuário continuava bloqueado e a Activity requer desbloqueio. O teste reprovou.
+
+O próximo passo é prover o mapeamento real dos buffers necessários ao desenho por CPU e verificar a conclusão do boot pelo próprio framework.
+
+No AVD, a FallbackHome observada pelo dumpsys SurfaceFlinger tinha região de toque de 2400 × 1080 e os mesmos dois bits. Na cena hospedada, os ancestrais da HOME ainda não tinham recorte finito na transação inicial. A região herdou os limites provisórios do [LayerSnapshotBuilder](https://android.googlesource.com/platform/frameworks/native/+/android-15.0.0_r1/services/surfaceflinger/FrontEnd/LayerSnapshotBuilder.cpp), de (−10800, −24000) a (10800, 24000). As Activities e os momentos da captura são diferentes. Ainda falta comparar a geometria após o layout e provar despacho real de entrada.
 
 ### O que conta como execução
 

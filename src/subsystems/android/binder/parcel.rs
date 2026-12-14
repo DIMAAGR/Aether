@@ -62,6 +62,7 @@ pub(crate) struct Parcel {
     pub(super) references: Vec<BufferReference>,
     pub file: Option<Arc<File>>,
     pub(crate) region: Option<SharedRegion>,
+    pub(crate) input_channel: bool,
     // Only the typed SurfaceFlinger stealReceiveChannel reply may hold a BitTube.
     pub(crate) tube: Option<[File; 2]>,
 }
@@ -183,6 +184,7 @@ impl Parcel {
             references: Vec::new(),
             file: None,
             region: None,
+            input_channel: false,
             tube: None,
         }
     }
@@ -219,6 +221,41 @@ impl Parcel {
             _hold: object.hold(STRONG, None)?,
         });
         Ok(())
+    }
+
+    // IWindowSession.addToDisplayAsUser: no exception, add result, typed
+    // InputChannel, initialization marker, then the inline InputChannelCore.
+    // Validate before object translation. A name alone conveys no authority.
+    pub(crate) fn window_channel(&self) -> io::Result<bool> {
+        let mut r = super::wire::Reader::new(&self.bytes);
+        if r.i32()? != 0 || r.i32()? < 0 || r.i32()? != 1 || r.i32()? != 1 {
+            return Ok(false);
+        }
+        let size = usize::try_from(r.i32()?).map_err(|_| io::ErrorKind::InvalidData)?;
+        let mut core = super::wire::Reader::new(
+            r.take(size.checked_sub(4).ok_or(io::ErrorKind::InvalidData)?)?,
+        );
+        let name = core.string()?;
+        if !name.ends_with(" (client)") || core.i32()? != 1 || core.i32()? != 0 {
+            return Ok(false);
+        }
+        let fd_at = self.file_offset()?.ok_or(io::ErrorKind::InvalidData)?;
+        if core.i32()? as u32 != TYPE_FD {
+            return Ok(false);
+        }
+        core.take(20)?;
+        let token = core.i32()? as u32;
+        core.i32()?;
+        let node = core.i64()?;
+        core.i64()?;
+        core.i32()?;
+        Ok(core.is_empty()
+            && token == TYPE_BINDER
+            && node != 0
+            && fd_at + 52 == 16 + size
+            && self
+                .offsets
+                .starts_with(&[fd_at as u64, (fd_at + 24) as u64]))
     }
 
     pub(crate) fn file_offset(&self) -> io::Result<Option<usize>> {
@@ -344,6 +381,7 @@ pub(super) struct Caller {
     pub tid: i64,
     pub transaction: Weak<()>,
     pub settings_read: bool,
+    pub window_add: bool,
 }
 
 pub(super) struct Incoming {
@@ -380,6 +418,9 @@ impl Message {
 }
 
 struct Inbox {
+    // One read end shared by the current cohort. Dropping the sole writer
+    // signals EOF to every reader, even if it has not started waiting yet.
+    wake: Option<(Arc<File>, OwnedFd)>,
     alive: bool,
     messages: VecDeque<Message>,
 }
@@ -404,6 +445,7 @@ impl Endpoint {
             pid,
             principal,
             inbox: Mutex::new(Inbox {
+                wake: None,
                 alive: true,
                 messages: VecDeque::new(),
             }),
@@ -712,28 +754,50 @@ impl Endpoint {
             write_marker(write.as_fd())?;
         }
         inbox.messages.push_back(message);
+        inbox.wake = None;
         self.changed.notify_one();
         Ok(())
     }
 
-    pub fn take(
+    pub(super) fn wake_readers(&self) {
+        self.inbox.lock().unwrap_or_else(|e| e.into_inner()).wake = None;
+    }
+
+    #[cfg(test)]
+    fn take(&self, wait: bool, eligible: impl Fn(&Message) -> bool) -> io::Result<Option<Message>> {
+        self.receive(wait, None, eligible)
+    }
+
+    pub(super) fn receive(
         &self,
         wait: bool,
+        external: Option<&mut Option<Arc<File>>>,
         eligible: impl Fn(&Message) -> bool,
     ) -> io::Result<Option<Message>> {
-        let inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
-        let (mut inbox, _) = self
-            .changed
-            .wait_timeout_while(
-                inbox,
-                if wait {
-                    Duration::from_millis(5)
-                } else {
-                    Duration::ZERO
-                },
-                |state| state.alive && !state.messages.iter().any(&eligible),
-            )
-            .unwrap_or_else(|e| e.into_inner());
+        let mut inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        if wait {
+            if let Some(reader) = external {
+                if !inbox.alive {
+                    return Err(io::ErrorKind::NotConnected.into());
+                }
+                if !inbox.messages.iter().any(&eligible) {
+                    if inbox.wake.is_none() {
+                        let [read, write] =
+                            crate::platforms::fd_events::pipe(false).map_err(io::Error::from)?;
+                        inbox.wake = Some((Arc::new(read.into()), write));
+                    }
+                    *reader = inbox.wake.as_ref().map(|(fd, _)| fd.clone());
+                    return Ok(None);
+                }
+            } else {
+                (inbox, _) = self
+                    .changed
+                    .wait_timeout_while(inbox, Duration::from_millis(5), |state| {
+                        state.alive && !state.messages.iter().any(&eligible)
+                    })
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+        }
         let message = inbox
             .messages
             .iter()
@@ -751,6 +815,7 @@ impl Endpoint {
     pub fn drain(&self, closing: bool) -> VecDeque<Message> {
         let mut inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
         let was_empty = inbox.messages.is_empty();
+        inbox.wake = None;
         let mut drained = std::mem::take(&mut inbox.messages);
         if closing {
             inbox.alive = false;
@@ -803,6 +868,7 @@ pub(crate) struct ReceivedParcel {
 }
 
 pub(crate) enum Delivery {
+    Wait(File),
     Node {
         binder: u64,
         cookie: u64,
@@ -851,6 +917,15 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
     let mut parcel = Parcel::new(read_payload(stream)?, offsets);
     parcel.clear = flags & CLEAR_BUF != 0;
     parcel.file = match header[1] {
+        5 => {
+            use std::os::unix::fs::FileTypeExt;
+            let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+            if !file.metadata()?.file_type().is_socket() || parcel.file_offset()?.is_none() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            parcel.input_channel = true;
+            Some(Arc::new(file))
+        }
         3 => {
             use std::os::unix::fs::FileTypeExt;
             parcel.check_tube()?;
@@ -904,7 +979,12 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
     if parcel.bytes.len() > MAX_PARCEL || parcel.offsets.len() > MAX_OFFSETS {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let kind = if parcel.tube.is_some() {
+    let kind = if parcel.input_channel {
+        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        5
+    } else if parcel.tube.is_some() {
         parcel.check_tube()?;
         3
     } else {
@@ -932,6 +1012,84 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_work_and_close_signal_all_idle_readers_without_losing_the_message() {
+        let endpoint = Endpoint::new(7, FixturePrincipal::SystemServer, None);
+        let wait = || {
+            let mut reader = None;
+            assert!(
+                endpoint
+                    .receive(true, Some(&mut reader), |_| false)
+                    .unwrap()
+                    .is_none()
+            );
+            reader.unwrap()
+        };
+        let first = wait();
+        let second = wait();
+        assert!(Arc::ptr_eq(&first, &second));
+        endpoint.post(Message::Death(3)).unwrap();
+        // Wakeup precedes read. EOF must remain observable on both copies.
+        for signal in [first, second] {
+            assert_eq!(signal.as_ref().read(&mut [0]).unwrap(), 0);
+        }
+        let third = wait();
+        assert!(matches!(
+            endpoint.take(false, |_| true).unwrap(),
+            Some(Message::Death(3))
+        ));
+        endpoint.wake_readers();
+        assert_eq!(third.as_ref().read(&mut [0]).unwrap(), 0);
+        let fourth = wait();
+        endpoint.drain(true);
+        assert_eq!(fourth.as_ref().read(&mut [0]).unwrap(), 0);
+        assert!(endpoint.receive(true, Some(&mut None), |_| true).is_err());
+    }
+
+    #[test]
+    fn input_channel_requires_client_fd_and_connection_token() {
+        use super::super::wire::Writer;
+        use crate::platforms::packet_stream::PacketStream;
+        let mut w = Writer::default();
+        w.i32(0).i32(3).i32(1).parcelable(|core| {
+            core.string("window (client)").i32(1).i32(0);
+            core.i32(TYPE_FD as i32).i32(0).i64(7).i64(1);
+            core.i32(TYPE_BINDER as i32).i32(0).i64(11).i64(9).i32(12);
+        });
+        let at = w.bytes.len() - 52;
+        let offsets = vec![at as u64, (at + 24) as u64];
+        for n in 0..w.bytes.len() {
+            let truncated = Parcel::new(w.bytes[..n].to_vec(), offsets.clone());
+            assert!(!truncated.window_channel().unwrap_or(false));
+        }
+        let mut msg = Parcel::new(w.bytes, offsets);
+        assert!(msg.window_channel().unwrap());
+        for offset in [0, 8, 12, 16, at - 4, at, at + 24] {
+            msg.bytes[offset] ^= 1;
+            assert!(!msg.window_channel().unwrap_or(false));
+            msg.bytes[offset] ^= 1;
+        }
+        msg.offsets.pop();
+        assert!(!msg.window_channel().unwrap());
+        msg.offsets.push((at + 24) as u64);
+        let [server, client] = PacketStream::pair().unwrap();
+        msg.file = Some(Arc::new(client.export_channel().unwrap()));
+        msg.input_channel = true;
+        let (sender, receiver) = UnixStream::pair().unwrap();
+        write_parcel(&sender, &msg).unwrap();
+        unix_rights::send_marked_file(sender.as_fd(), msg.file.as_ref().unwrap()).unwrap();
+        let received = read_parcel(&receiver, 0).unwrap();
+        assert!(received.input_channel && received.window_channel().unwrap());
+        drop(msg);
+        drop(client);
+        assert_eq!(
+            server.receive(&mut [0; 8], false).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(received);
+        assert!(server.receive(&mut [0; 8], false).unwrap().is_none());
+    }
 
     #[test]
     fn tube_requires_two_exact_socket_objects() {

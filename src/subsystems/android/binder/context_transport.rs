@@ -31,6 +31,7 @@ const MAX_ACCESS_SIZE: usize = 768;
 const CALL: u8 = 5;
 const REPLY: u8 = 6;
 const RECEIVE: u8 = 7;
+const WAIT_FOR_WORK: u8 = 15; // reply to RECEIVE only
 const FREE_BUFFER: u8 = 8;
 const CHANGE_REFERENCE: u8 = 9;
 const DEATH_WATCH: u8 = 10;
@@ -55,6 +56,7 @@ const DISPLAY_REFRESH_HZ: u8 = 28;
 const NODE_COUNTS: u8 = 29;
 const NETWORK_CONTROL: u8 = 30;
 const CONNECT_ZYGOTE: u8 = 31;
+const RECEIVE_OR_WAIT: u8 = 32;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -297,13 +299,25 @@ impl RemoteContext {
         tid: i64,
         slot: u32,
         nodes_only: bool,
+        waitable: bool,
     ) -> io::Result<Option<Delivery>> {
-        let mut frame = vec![if nodes_only { NODE_WORK } else { RECEIVE }];
+        let mut frame = vec![if nodes_only {
+            NODE_WORK
+        } else if waitable {
+            RECEIVE_OR_WAIT
+        } else {
+            RECEIVE
+        }];
         frame.extend_from_slice(&tid.to_le_bytes());
         frame.extend_from_slice(&slot.to_le_bytes());
         self.exchange(&frame, |channel, kind| {
             if kind == 7 {
                 return Ok(None);
+            }
+            if waitable && kind == WAIT_FOR_WORK {
+                return Ok(Some(Delivery::Wait(
+                    unix_rights::receive_marked_descriptor(channel.as_fd())?,
+                )));
             }
             if kind == NODE_WORK {
                 let mut bytes = [0; 18];
@@ -788,7 +802,7 @@ fn serve_endpoint(
             // The worker obtains this TID from its attached Linux thread.
             let tid = if matches!(
                 opcode[0],
-                COMPUTE_ACCESS | CALL | REPLY | RECEIVE | NODE_WORK | THREAD_EXIT
+                COMPUTE_ACCESS | CALL | REPLY | RECEIVE | RECEIVE_OR_WAIT | NODE_WORK | THREAD_EXIT
             ) {
                 let mut bytes = [0; 8];
                 channel.read_exact(&mut bytes)?;
@@ -1079,6 +1093,7 @@ fn serve_endpoint(
                                         tid,
                                         transaction: Arc::downgrade(&transaction),
                                         settings_read: false,
+                                        window_add: false,
                                     },
                                     handle,
                                     code,
@@ -1113,14 +1128,16 @@ fn serve_endpoint(
                     };
                     outcome.map_or_else(policy_error, |()| 0)
                 }
-                RECEIVE | NODE_WORK => {
+                RECEIVE | RECEIVE_OR_WAIT | NODE_WORK => {
                     let nodes_only = opcode[0] == NODE_WORK;
                     let slot = read_slot(&mut channel)?;
                     if !nodes_only && received_slots.contains_key(&slot) {
                         return Err(io::ErrorKind::InvalidData.into());
                     }
                     let transactions = stacks.entry(tid).or_default();
-                    match endpoint.take(!nodes_only, |message| {
+                    let mut wake = None;
+                    let external = (opcode[0] == RECEIVE_OR_WAIT).then_some(&mut wake);
+                    match endpoint.receive(!nodes_only, external, |message| {
                         if let Message::NodeWork(_, target) = message {
                             return target.is_none_or(|target| target == tid);
                         }
@@ -1219,7 +1236,17 @@ fn serve_endpoint(
                             transactions.pop();
                             10
                         }
-                        None => 7,
+                        None => {
+                            if let Some(reader) = wake {
+                                if !reply(channel.write_all(&[WAIT_FOR_WORK]).and_then(|()| {
+                                    unix_rights::send_marked_file(channel.as_fd(), &reader)
+                                }))? {
+                                    break;
+                                }
+                                continue;
+                            }
+                            7
+                        }
                     }
                 }
                 FREE_BUFFER => {
@@ -1230,6 +1257,7 @@ fn serve_endpoint(
                     drop(references);
                     if asynchronous_caller.is_some_and(|(owner, _, _)| owner == slot) {
                         asynchronous_caller = None;
+                        endpoint.wake_readers();
                     }
                     0
                 }

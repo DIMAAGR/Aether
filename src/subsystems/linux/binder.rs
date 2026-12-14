@@ -548,6 +548,24 @@ fn submit_parcel(
                 };
                 parcel.region = Some(kind);
                 parcel.file = Some(view);
+            } else if let Some((packet, blocking)) = files.unix_packets(fd) {
+                if !reply
+                    || !domain.is_system_server()
+                    || blocking
+                    || !parcel.window_channel().unwrap_or(false)
+                {
+                    eprintln!(
+                        "binder: refused packet reply={reply} local={} blocking={blocking} fd_at={index} bytes={data_size} objects={:?}",
+                        packet.local(),
+                        parcel.offsets
+                    );
+                    return Ok(Err(-EACCES));
+                }
+                let Ok(channel) = packet.export_channel() else {
+                    return Ok(Err(-EACCES));
+                };
+                parcel.input_channel = true;
+                parcel.file = Some(std::sync::Arc::new(channel));
             } else {
                 parcel.file = files.binder_file(fd);
                 if parcel.file.is_none() {
@@ -718,7 +736,20 @@ fn receive_parcel(
                 continue;
             };
             let reservation = ReservedSlot(binder, slot);
-            match domain.receive_parcel(tid, slot, false) {
+            match domain.receive_or_wait(tid, slot) {
+                Ok(Some(Delivery::Wait(mut signal))) => {
+                    use std::io::{ErrorKind, Read};
+                    // Keep neither an arena reservation nor the RPC mutex
+                    // while an idle Binder thread sleeps.
+                    drop(reservation);
+                    loop {
+                        match signal.read(&mut [0]) {
+                            Ok(0) => break,
+                            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                            _ => return Ok(Err(-EIO)),
+                        }
+                    }
+                }
                 Ok(Some(delivery)) => break (reservation, delivery),
                 Ok(None) => {}
                 Err(_) => return Ok(Err(-EIO)),
@@ -727,6 +758,7 @@ fn receive_parcel(
         drop(waiting);
         let slot = reservation.1;
         match delivery {
+            Delivery::Wait(_) => unreachable!("handled before publication"),
             Delivery::Node {
                 binder,
                 cookie,
@@ -785,7 +817,15 @@ fn receive_parcel(
                         .ok_or(Pending("descritor Binder fora do parcel"))?;
                     let native = std::sync::Arc::try_unwrap(file)
                         .map_err(|_| Pending("descritor Binder sem posse exclusiva"))?;
-                    let fd = if let Some(kind) = parcel.parcel.region {
+                    let fd = if parcel.parcel.input_channel {
+                        let fd: std::os::fd::OwnedFd = native.into();
+                        let channel = crate::platforms::packet_stream::PacketStream::new(fd.into())
+                            .map_err(|_| Pending("invalid input channel socket"))?;
+                        FILES
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .publish_input_channel(channel)
+                    } else if let Some(kind) = parcel.parcel.region {
                         let region = match kind {
                             SharedRegion::Fonts(size) => {
                                 super::ashmem::Region::received_fonts(size, native)

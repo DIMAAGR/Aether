@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 pub(super) const HIDDEN: u32 = 4;
 const OPAQUE: u32 = 0x400;
 pub(super) const NO_COLOR_FILL: u32 = 0x4000;
+const BUFFER_STATE: u32 = 0x40000;
 const CONTAINER: u32 = 0x80000;
 const EFFECT: u32 = 0x20000;
 const TYPE_MASK: u32 = 0xf0000;
@@ -37,16 +38,37 @@ pub(super) enum Error {
     Capacity,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct InputSink {
+    pub(super) name: String,
+    pub(super) pid: u32,
+    pub(super) config: i32,
+    pub(super) scale: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct InputWindow {
+    pub(super) layer: LayerId,
+    pub(super) sink: InputSink,
+    pub(super) can_occlude: bool,
+    pub(super) hidden: bool,
+    pub(super) alpha: f32,
+    pub(super) region: [i32; 4],
+}
+
 #[derive(Clone)]
 pub(super) struct Placement {
+    sink: Option<InputSink>,
     pub(super) parent: Option<LayerId>,
     pub(super) relative_to: Option<LayerId>,
     pub(super) position: [f32; 2],
     pub(super) matrix: [f32; 4],
     pub(super) crop: [i32; 4],
+    pub(super) corner_radius: f32,
     pub(super) z: i32,
     pub(super) layer_stack: u32,
     pub(super) alpha: f32,
+    pub(super) can_occlude: bool,
     pub(super) hidden: bool,
     pub(super) attached_to_display: bool,
 }
@@ -69,18 +91,22 @@ pub(super) struct Creation {
 
 #[derive(Default)]
 pub(super) struct Update {
+    pub(super) sink: Option<InputSink>,
     pub(super) parent: Option<Option<LayerId>>,
     pub(super) z: Option<(i32, Option<LayerId>)>,
     pub(super) position: Option<[f32; 2]>,
     pub(super) matrix: Option<[f32; 4]>,
     pub(super) crop: Option<[i32; 4]>,
+    pub(super) corner_radius: Option<f32>,
     pub(super) alpha: Option<f32>,
+    pub(super) can_occlude: Option<bool>,
     pub(super) hidden: Option<bool>,
     pub(super) layer_stack: Option<u32>,
 }
 
 #[derive(Default)]
 pub(super) struct Scene {
+    pub(super) windows: std::sync::Arc<Vec<InputWindow>>,
     next: i32,
     layers: BTreeMap<LayerId, Layer>,
 }
@@ -90,6 +116,7 @@ impl Scene {
         if !self.layers.is_empty() {
             eprintln!("surfaceflinger: revoked {} scene layers", self.layers.len());
             self.layers.clear();
+            self.windows = Default::default();
         }
     }
 
@@ -112,12 +139,19 @@ impl Scene {
             parent,
             metadata,
         } = create;
-        if (flags & TYPE_MASK != CONTAINER
+        // SurfaceFlinger creates a buffer-state layer before the producer
+        // connects. No pixel storage exists until a buffer is submitted.
+        if (!matches!(flags & TYPE_MASK, CONTAINER | BUFFER_STATE)
             && (flags & TYPE_MASK != EFFECT || flags & NO_COLOR_FILL == 0))
             || flags & !(TYPE_MASK | HIDDEN | OPAQUE | NO_COLOR_FILL) != 0
         {
             return Err(Error::Unsupported);
         }
+        let flags = if flags & TYPE_MASK == BUFFER_STATE {
+            flags | NO_COLOR_FILL
+        } else {
+            flags
+        };
         if self.layers.len() >= MAX_LAYERS {
             return Err(Error::Capacity);
         }
@@ -135,12 +169,15 @@ impl Scene {
                 flags,
                 handle_alive: true,
                 placement: Placement {
+                    sink: None,
                     parent,
                     relative_to: None,
                     position: [0.; 2],
                     matrix: [1., 0., 0., 1.],
                     crop: [0, 0, -1, -1],
+                    corner_radius: 0.,
                     alpha: 1.,
+                    can_occlude: false,
                     hidden: flags & HIDDEN != 0,
                     z: 0,
                     layer_stack: u32::MAX,
@@ -165,6 +202,20 @@ impl Scene {
             layer.handle_alive = false;
         }
         self.collect_detached();
+        if !self.windows.is_empty() {
+            let layers = &self.layers;
+            std::sync::Arc::make_mut(&mut self.windows).retain(|w| {
+                let mut current = w.layer;
+                while let Some(layer) = layers.get(&current) {
+                    if let Some(parent) = layer.placement.parent {
+                        current = parent;
+                    } else {
+                        return layer.placement.attached_to_display;
+                    }
+                }
+                false
+            });
+        }
     }
 
     fn hidden_by_policy(&self, mut id: LayerId) -> bool {
@@ -206,10 +257,90 @@ impl Scene {
         }
     }
 
+    // LayerSnapshotBuilder visits reachable input layers in reverse Z.
+    // Derive the complete result against the proposed placements before
+    // publishing anything, including changes to an ancestor of a sink.
+    fn input_windows(
+        &self,
+        changes: &BTreeMap<LayerId, Placement>,
+        display: super::DisplayConfiguration,
+    ) -> Result<Vec<InputWindow>, Error> {
+        let at = |id: LayerId| changes.get(&id).unwrap_or(&self.layers[&id].placement);
+        let mut ordered = Vec::new();
+        for (&id, layer) in &self.layers {
+            let p = at(id);
+            let Some(sink) = &p.sink else { continue };
+            if sink.pid != layer.owner {
+                return Err(Error::Owner);
+            }
+            if p.z != i32::MIN || p.crop != [0, 0, -1, -1] || layer.flags & TYPE_MASK != CONTAINER {
+                return Err(Error::Unsupported);
+            }
+            let mut path = Vec::new();
+            let mut can_occlude = false;
+            let mut hidden = false;
+            let mut alpha = 1.;
+            let x = display.width as i32 * 10;
+            let y = display.height as i32 * 10;
+            let mut region = [-x, -y, x, y];
+            let mut cursor = id;
+            loop {
+                let placement = at(cursor);
+                if placement.position != [0., 0.]
+                    || placement.matrix != [1., 0., 0., 1.]
+                    || placement.relative_to.is_some()
+                {
+                    return Err(Error::Unsupported);
+                }
+                path.push((placement.z, cursor));
+                can_occlude |= placement.can_occlude;
+                hidden |= placement.hidden;
+                alpha *= placement.alpha;
+                let [l, t, r, b] = placement.crop;
+                if r > l && b > t {
+                    region = [
+                        region[0].max(l),
+                        region[1].max(t),
+                        region[2].min(r),
+                        region[3].min(b),
+                    ];
+                }
+                if let Some(parent) = placement.parent {
+                    cursor = parent;
+                } else {
+                    if placement.attached_to_display && placement.layer_stack == 0 {
+                        if region[0] >= region[2] || region[1] >= region[3] {
+                            region = [0; 4];
+                        }
+                        if ordered.len() >= 32 {
+                            return Err(Error::Capacity);
+                        }
+                        path.reverse();
+                        ordered.push((
+                            path,
+                            InputWindow {
+                                layer: id,
+                                sink: sink.clone(),
+                                can_occlude,
+                                hidden,
+                                alpha,
+                                region,
+                            },
+                        ));
+                    }
+                    break;
+                }
+            }
+        }
+        ordered.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        Ok(ordered.into_iter().map(|(_, window)| window).collect())
+    }
+
     pub(super) fn apply(
         &mut self,
         owner: u32,
         changes: Vec<(LayerId, Update)>,
+        display: super::DisplayConfiguration,
     ) -> Result<(), Error> {
         // A rejected transaction leaves all placements, including unchanged
         // layers on the dependency paths, intact.
@@ -219,6 +350,9 @@ impl Scene {
             let next = placements
                 .entry(id)
                 .or_insert_with(|| current.placement.clone());
+            if let Some(sink) = update.sink {
+                next.sink = Some(sink);
+            }
             if let Some(parent) = update.parent {
                 if let Some(parent) = parent {
                     self.owned(owner, parent)?;
@@ -239,11 +373,20 @@ impl Scene {
             if let Some(matrix) = update.matrix {
                 next.matrix = matrix;
             }
+            if let Some(radius) = update.corner_radius {
+                if !radius.is_finite() || radius < 0. {
+                    return Err(Error::Invalid);
+                }
+                next.corner_radius = radius;
+            }
             if let Some(crop) = update.crop {
                 next.crop = crop;
             }
             if let Some(alpha) = update.alpha {
                 next.alpha = alpha;
+            }
+            if let Some(value) = update.can_occlude {
+                next.can_occlude = value;
             }
             if let Some(hidden) = update.hidden {
                 next.hidden = hidden;
@@ -278,6 +421,11 @@ impl Scene {
                     return Err(Error::Invalid);
                 }
             }
+        }
+        let windows = self.input_windows(&placements, display)?;
+        if windows != *self.windows {
+            eprintln!("surfaceflinger: input windows={}", windows.len());
+            self.windows = std::sync::Arc::new(windows);
         }
         for (&id, placement) in &placements {
             self.layers.get_mut(&id).expect("validated layer").placement = placement.clone();
@@ -322,6 +470,7 @@ mod tests {
         let mut scene = Scene::default();
         let parent = create(&mut scene, 1, None);
         let child = create(&mut scene, 1, Some(parent));
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
         let move_child = || Update {
             position: Some([12., 21.]),
             hidden: Some(false),
@@ -331,7 +480,7 @@ mod tests {
             ..Update::default()
         };
         assert_eq!(
-            scene.apply(2, vec![(child, move_child())]),
+            scene.apply(2, vec![(child, move_child())], display),
             Err(Error::Owner)
         );
         assert_eq!(
@@ -346,13 +495,16 @@ mod tests {
                             ..Update::default()
                         }
                     )
-                ]
+                ],
+                display
             ),
             Err(Error::Invalid)
         );
         assert_eq!(scene.layers[&child].placement.position, [0.; 2]);
         assert!(scene.layers[&child].placement.hidden);
-        scene.apply(1, vec![(child, move_child())]).unwrap();
+        scene
+            .apply(1, vec![(child, move_child())], display)
+            .unwrap();
         let child_layer = &scene.layers[&child];
         assert_eq!(child_layer.flags, CONTAINER | HIDDEN);
         assert_eq!(child_layer.metadata[&7], [3]);
@@ -363,6 +515,75 @@ mod tests {
         assert_eq!(child_layer.placement.crop, [0, 0, 100, 90]);
         assert!(!child_layer.placement.hidden);
         assert!(scene.hidden_by_policy(child));
+    }
+
+    #[test]
+    fn input_sink_tracks_ancestry_and_revocation_atomically() {
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut scene = Scene::default();
+        let root = create(&mut scene, 7, None);
+        let child = create(&mut scene, 7, Some(root));
+        let install = |pid| Update {
+            sink: Some(InputSink {
+                name: "input sink".into(),
+                pid,
+                config: 5,
+                scale: 0.,
+            }),
+            z: Some((i32::MIN, None)),
+            hidden: Some(false),
+            ..Default::default()
+        };
+        let parent = || Update {
+            layer_stack: Some(0),
+            crop: Some([1, 2, 100, 80]),
+            alpha: Some(0.5),
+            ..Default::default()
+        };
+        assert_eq!(
+            scene.apply(7, vec![(root, parent()), (child, install(8))], display),
+            Err(Error::Owner)
+        );
+        assert!(scene.windows.is_empty());
+        assert_eq!(scene.layers[&root].placement.alpha, 1.);
+        scene
+            .apply(7, vec![(root, parent()), (child, install(7))], display)
+            .unwrap();
+        let before = scene.windows.clone();
+        assert_eq!(before.len(), 1);
+        assert!(before[0].hidden);
+        assert_eq!(before[0].region, [1, 2, 100, 80]);
+        assert_eq!(before[0].alpha, 0.5);
+        let moved = Update {
+            position: Some([2., 1.]),
+            ..Default::default()
+        };
+        assert_eq!(
+            scene.apply(7, vec![(root, moved)], display),
+            Err(Error::Unsupported)
+        );
+        assert_eq!(before, scene.windows);
+        scene
+            .apply(
+                7,
+                vec![(
+                    root,
+                    Update {
+                        hidden: Some(false),
+                        ..Default::default()
+                    },
+                )],
+                display,
+            )
+            .unwrap();
+        assert!(!scene.windows[0].hidden);
+        assert!(before[0].hidden);
+        scene.release(child);
+        assert_eq!(scene.windows.len(), 1);
+        scene.release(root);
+        assert!(scene.windows.is_empty());
+        scene.revoke();
+        assert!(scene.layers.is_empty());
     }
 
     #[test]

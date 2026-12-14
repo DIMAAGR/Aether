@@ -22,6 +22,7 @@ const CREATE_EVENTS: u32 = 2;
 const EVENTS: &str = "android.gui.IDisplayEventConnection";
 const STEAL_CHANNEL: u32 = 1;
 const REQUEST_VSYNC: u32 = 3;
+const LATEST_VSYNC: u32 = 4;
 const CREATE_CONNECTION: u32 = 3;
 const GET_PHYSICAL_DISPLAY_IDS: u32 = 6;
 const GET_PHYSICAL_DISPLAY_TOKEN: u32 = 7;
@@ -72,11 +73,13 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
     })
 }
 
+type WindowList = std::sync::Arc<Vec<scene::InputWindow>>;
+
 struct Listener {
     id: i64,
     pid: u32,
     offered: Option<i64>,
-    sent: Option<Option<DisplayConfiguration>>,
+    sent: Option<(Option<DisplayConfiguration>, WindowList)>,
 }
 
 struct SurfaceFlinger<'a> {
@@ -184,7 +187,11 @@ impl Service for SurfaceFlinger<'_> {
         }
         let mut dead = Vec::new();
         for (&handle, entry) in &mut self.listeners {
-            if entry.offered.is_some() || entry.sent == Some(snapshot) {
+            if entry.offered.is_some()
+                || entry.sent.as_ref().is_some_and(|(config, windows)| {
+                    *config == snapshot && *windows == self.scene.windows
+                })
+            {
                 continue;
             }
             let Ok((seconds, nanos)) = clock_time(Clock::Monotonic) else {
@@ -198,12 +205,12 @@ impl Service for SurfaceFlinger<'_> {
             match self.binder.notify(
                 handle,
                 WINDOW_INFOS_CHANGED,
-                encode_update(snapshot, id, timestamp),
+                encode_update(snapshot, &self.scene.windows, id, timestamp),
             ) {
                 Ok(()) => {
                     self.update_id = next;
                     entry.offered = Some(id);
-                    entry.sent = Some(snapshot);
+                    entry.sent = Some((snapshot, self.scene.windows.clone()));
                 }
                 Err(error)
                     if matches!(
@@ -227,6 +234,14 @@ impl Service for SurfaceFlinger<'_> {
 impl SurfaceFlinger<'_> {
     fn apply_transaction(&mut self, call: &Call<'_>) -> Result<(), i32> {
         if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+            if call.security_context == b"u:r:system_app:s0\0" {
+                eprintln!(
+                    "surfaceflinger: denied app transaction pid={} bytes={} objects={}",
+                    call.pid,
+                    call.parcel.len(),
+                    call.objects.len()
+                );
+            }
             return Err(-1);
         }
         let display = self.display.configuration().ok_or(-19)?;
@@ -239,7 +254,7 @@ impl SurfaceFlinger<'_> {
                 _ => -22,
             })?;
         self.scene
-            .apply(call.pid, layers)
+            .apply(call.pid, layers, display)
             .map_err(|error| match error {
                 scene::Error::Owner => -1,
                 scene::Error::Missing => -2,
@@ -303,6 +318,8 @@ impl SurfaceFlinger<'_> {
                     STEAL_CHANNEL => {
                         return events.steal().map(Parcel::bit_tube).ok_or(EX_ILLEGAL_STATE);
                     }
+                    LATEST_VSYNC => super::vsync::latest(&self.display, &mut reply)
+                        .map_err(|_| EX_ILLEGAL_STATE)?,
                     REQUEST_VSYNC => events.request().map_err(|_| EX_ILLEGAL_STATE)?,
                     _ => return Err(EX_UNSUPPORTED_OPERATION),
                 }
@@ -436,10 +453,11 @@ impl SurfaceFlinger<'_> {
                 }
                 let create = read_creation(&mut request).map_err(|_| EX_BAD_PARCELABLE)?;
                 let parent = create.parent.map(scene::LayerId::sequence);
-                let id = self
-                    .scene
-                    .create(call.pid, create)
-                    .map_err(scene_exception)?;
+                let requested = create.flags;
+                let id = self.scene.create(call.pid,create).map_err(|err|{
+                    eprintln!("surfaceflinger: rejected creation flags={requested:#x} parent={parent:?} reason={err:?}");
+                    scene_exception(err)
+                })?;
                 let name = self.scene.name(call.pid, id).map_err(scene_exception)?;
                 let (flags, metadata) = self
                     .scene
@@ -511,6 +529,18 @@ impl SurfaceFlinger<'_> {
                     .find(|listener| listener.id == id)
                 {
                     if listener.offered == Some(update) {
+                        if let Some((_, windows)) = &listener.sent {
+                            for window in windows.iter() {
+                                eprintln!(
+                                    "surfaceflinger: acknowledged update={update} listener={id} layer={} owner={} config={} hidden={} region={:?}",
+                                    window.layer.sequence(),
+                                    window.sink.pid,
+                                    window.sink.config,
+                                    window.hidden,
+                                    window.region
+                                );
+                            }
+                        }
                         listener.offered = None;
                     }
                 }
@@ -626,11 +656,20 @@ fn read_creation(request: &mut Reader<'_>) -> io::Result<scene::Creation> {
     })
 }
 
-fn encode_update(display: Option<DisplayConfiguration>, id: i64, timestamp: i64) -> Vec<u8> {
+fn encode_update(
+    display: Option<DisplayConfiguration>,
+    windows: &[scene::InputWindow],
+    id: i64,
+    timestamp: i64,
+) -> Vec<u8> {
     let mut payload = Writer::default();
     payload.interface(LISTENER).i32(1);
     // Container and no-fill layers have no input window unless one is supplied.
-    payload.i32(0).i32(i32::from(display.is_some()));
+    payload.i32(windows.len() as i32);
+    for window in windows {
+        scene_wire::write_window(&mut payload, window);
+    }
+    payload.i32(i32::from(display.is_some()));
     if let Some(display) = display {
         payload
             .i32(0)

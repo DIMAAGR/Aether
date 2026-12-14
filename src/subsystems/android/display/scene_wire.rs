@@ -1,7 +1,7 @@
 //! Bufferless subset of the Android 15 r1 native ISurfaceComposer transaction.
 //! The AOSP client writes every layer-state field, even if its bit is clear.
-use super::scene::{LayerId, Update};
-use crate::subsystems::android::binder::wire::Reader;
+use super::scene::{InputSink, InputWindow, LayerId, Update};
+use crate::subsystems::android::binder::wire::{Reader, Writer};
 use std::io::{self, ErrorKind};
 
 const POSITION: u64 = 0x1;
@@ -13,8 +13,26 @@ const STACK: u64 = 0x80;
 const RELATIVE_Z: u64 = 0x4000;
 const REPARENT: u64 = 0x8000;
 const CROP: u64 = 0x100000;
-const CHANGES: u64 = POSITION | Z | ALPHA | MATRIX | FLAGS | STACK | RELATIVE_Z | REPARENT | CROP;
+const CORNER_RADIUS: u64 = 0x80000000;
+const INPUT: u64 = 0x40000000;
+const INPUT_CONSUMER: i32 = 2022;
+const SINK_CONFIG: i32 = 1 | 4; // NO_INPUT_CHANNEL | NOT_FOCUSABLE
+const NOT_VISIBLE: i32 = 2;
+const NOT_TOUCHABLE: i32 = 8;
+const CHANGES: u64 = POSITION
+    | Z
+    | ALPHA
+    | MATRIX
+    | FLAGS
+    | STACK
+    | RELATIVE_Z
+    | REPARENT
+    | CROP
+    | INPUT
+    | CORNER_RADIUS;
 const LAYER_HIDDEN: u32 = 1;
+const SECURE: u32 = 0x80;
+const CAN_OCCLUDE: u32 = 0x1000;
 
 fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
@@ -68,6 +86,117 @@ fn related(r: &mut Reader<'_>) -> io::Result<Option<LayerId>> {
     Ok(Some(id))
 }
 
+// ActivityRecordInputSink is a window without a dispatch endpoint. Only
+// admit its no-channel profile. Nullable Binder fields must really be null.
+fn no_binder(r: &mut Reader<'_>) -> io::Result<()> {
+    if r.nullable_local_binder()?.is_some() {
+        return Err(unsupported());
+    }
+    Ok(())
+}
+
+fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
+    if r.i32()? != 1 {
+        return Err(unsupported());
+    }
+    no_binder(r)?;
+    let timeout = r.i64()?;
+    r.i32()?; // id assigned by the compositor
+    let name = r.string()?;
+    let flags = r.i32()?;
+    let kind = r.i32()?;
+    r.take(24)?; // frame and content size derived from the scene
+    let inset = r.i32()?;
+    let scale = float(r)?;
+    r.take(28)?; // alpha and transform are recomputed by SurfaceFlinger
+    let occlusion = r.i32()?;
+    let pid = r.i32()? as u32;
+    let uid = r.i32()?;
+    let package = r.string()?;
+    let config = r.i32()?;
+    let display = r.i32()?;
+    if name.is_empty()
+        || name.len() > 512
+        || flags != 0
+        || kind != INPUT_CONSUMER
+        || timeout != 0
+        || inset != 0
+        || !scale.is_finite()
+        || scale < 0.0
+        || occlusion != 0
+        || uid != 1000
+        || pid == 0
+        || package != "<null>"
+        || display != 0
+        || config & !NOT_TOUCHABLE != SINK_CONFIG
+    {
+        eprintln!(
+            "surfaceflinger: unsupported sink type={kind} flags={flags} config={config} pid={pid} uid={uid} display={display} occlusion={occlusion} scale={scale}"
+        );
+        return Err(unsupported());
+    }
+    // InputApplicationInfo is an inline size-prefixed AIDL value.
+    let mut app = Reader::new(blob_with_size(r)?);
+    no_binder(&mut app)?;
+    if !app.string()?.is_empty() || app.i64()? != 0 || !app.is_empty() {
+        return Err(unsupported());
+    }
+    let region = blob(r)?;
+    if region.len() != 20 || region[0] != 1 || region[1..].iter().any(|&b| b != 0) || r.i32()? != 1
+    {
+        return Err(unsupported());
+    }
+    for _ in 0..3 {
+        no_binder(r)?;
+    }
+    empty(r)?;
+    Ok(InputSink {
+        name,
+        pid,
+        config,
+        scale,
+    })
+}
+
+fn null_binder(w: &mut Writer) {
+    w.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+}
+
+pub(super) fn write_window(w: &mut Writer, window: &InputWindow) {
+    let sink = &window.sink;
+    w.i32(1);
+    null_binder(w);
+    w.i64(0)
+        .i32(window.layer.sequence())
+        .string(&sink.name)
+        .i32(0)
+        .i32(INPUT_CONSUMER);
+    // Unbuffered and uncropped: empty frame, invalid buffer size. Only
+    // the touch region uses the inherited bounds (LayerSnapshotBuilder).
+    w.i64(0).i64(0).i32(-1).i32(-1).i32(0);
+    for value in [sink.scale, window.alpha, 1., 0., 0., 0., 1., 0.] {
+        w.i32(value.to_bits() as i32);
+    }
+    w.i32(0)
+        .i32(sink.pid as i32)
+        .i32(1000)
+        .string("<null>")
+        .i32(sink.config | if window.hidden { NOT_VISIBLE } else { 0 })
+        .i32(0);
+    w.i32(48);
+    null_binder(w);
+    w.string("").i64(0);
+    w.i32(20).i32(1);
+    for edge in window.region {
+        w.i32(edge);
+    }
+    w.i32(1);
+    for _ in 0..3 {
+        null_binder(w);
+    }
+    w.i32(i32::from(window.can_occlude));
+}
+
 fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
     let id = surface(r)?;
     if r.i32()? != id.sequence() {
@@ -83,7 +212,15 @@ fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
     let stack = r.i32()? as u32;
     let flags = r.i32()? as u32;
     let mask = r.i32()? as u32;
-    if what & FLAGS != 0 && mask & !LAYER_HIDDEN != 0 {
+    // No secure layer can be created in this profile. Clearing SECURE
+    // preserves that invariant. Reject enabling it without a protected path.
+    if what & FLAGS != 0
+        && (mask & !(LAYER_HIDDEN | CAN_OCCLUDE | SECURE) != 0 || flags & mask & SECURE != 0)
+    {
+        eprintln!(
+            "surfaceflinger: unsupported flags={flags:#x} mask={mask:#x} layer={}",
+            id.sequence()
+        );
         return Err(unsupported());
     }
     let matrix = [float(r)?, float(r)?, float(r)?, float(r)?];
@@ -92,14 +229,21 @@ fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
     let parent = related(r)?;
     r.take(12)?; // RGB, unused when eColorChanged is unset
     let alpha = float(r)?;
-    empty(r)?; // WindowInfo has no name or window token
+    let sink = if what & INPUT != 0 {
+        Some(input_sink(r)?)
+    } else {
+        empty(r)?;
+        None
+    };
     blob(r)?; // transparent region
     r.take(12)?; // buffer transform, inverse, dataspace
     blob(r)?; // HDR metadata
     blob(r)?; // damage region
     r.i32()?; // producer API
     empty(r)?; // sideband presence
-    r.take(72)?; // color matrix, corner radius, blur radius
+    r.take(64)?; // color matrix
+    let corner_radius = float(r)?;
+    r.i32()?; // blur radius
     if r.i32()? != 1 {
         return Err(invalid());
     }
@@ -120,12 +264,16 @@ fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
     Ok((
         id,
         Update {
+            sink,
             parent: (what & REPARENT != 0).then_some(parent),
             z: (what & (Z | RELATIVE_Z) != 0).then_some((z, relative)),
             position: (what & POSITION != 0).then_some(position),
             matrix: (what & MATRIX != 0).then_some(matrix),
+            corner_radius: (what & CORNER_RADIUS != 0).then_some(corner_radius),
             crop: (what & CROP != 0).then_some(crop),
             alpha: (what & ALPHA != 0).then_some(alpha),
+            can_occlude: (what & FLAGS != 0 && mask & CAN_OCCLUDE != 0)
+                .then_some(flags & CAN_OCCLUDE != 0),
             hidden: (what & FLAGS != 0 && mask & LAYER_HIDDEN != 0)
                 .then_some(flags & LAYER_HIDDEN != 0),
             layer_stack: (what & STACK != 0).then_some(stack),
@@ -228,6 +376,33 @@ mod tests {
         binder::wire::Writer,
         display::{DisplayConfiguration, surface_flinger::DISPLAY_TOKEN},
     };
+
+    #[test]
+    fn no_channel_window_requires_empty_endpoints_and_complete_payload() {
+        let mut w = Writer::default();
+        let window = InputWindow {
+            layer: LayerId::from_binder((1 << 32) + 48).unwrap(),
+            sink: InputSink {
+                name: "activity".into(),
+                pid: 17,
+                config: SINK_CONFIG | NOT_TOUCHABLE,
+                scale: 0.,
+            },
+            can_occlude: false,
+            hidden: false,
+            alpha: 1.,
+            region: [0; 4],
+        };
+        write_window(&mut w, &window);
+        let mut r = Reader::new(&w.bytes);
+        assert_eq!(input_sink(&mut r).unwrap(), window.sink);
+        assert!(r.is_empty());
+        for end in 0..w.bytes.len() {
+            assert!(input_sink(&mut Reader::new(&w.bytes[..end])).is_err());
+        }
+        w.bytes[12] = 1;
+        assert!(input_sink(&mut Reader::new(&w.bytes)).is_err());
+    }
 
     fn projection(token: u64) -> Vec<u8> {
         let mut w = Writer::default();

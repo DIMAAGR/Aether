@@ -11,8 +11,8 @@ use std::{
         unix::net::UnixStream,
     },
     sync::{
-        Mutex,
-        atomic::{AtomicI32, Ordering::Relaxed},
+        Arc, Mutex,
+        atomic::{AtomicI32, AtomicU8, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
@@ -31,6 +31,12 @@ pub(crate) struct Packet {
     pub(crate) size: usize,
 }
 
+// The first rights transfer permanently excludes exporting either end.
+// Conversely, an exported pair must never become an SCM_RIGHTS side channel.
+const PRIVATE: u8 = 0;
+const WITH_RIGHTS: u8 = 1;
+const EXPORTED: u8 = 2;
+
 pub(crate) struct PacketStream {
     stream: Connected,
     // A packet goes out, and comes in, whole.
@@ -38,7 +44,7 @@ pub(crate) struct PacketStream {
     receiving: Mutex<()>,
     send_buffer: AtomicI32,
     receive_buffer: AtomicI32,
-    local: bool,
+    pair: Option<Arc<AtomicU8>>,
 }
 
 impl PacketStream {
@@ -49,18 +55,19 @@ impl PacketStream {
             receiving: Mutex::new(()),
             send_buffer: AtomicI32::new(212_992),
             receive_buffer: AtomicI32::new(212_992),
-            local: false,
+            pair: None,
         })
     }
 
     pub(crate) fn pair() -> io::Result<[Self; 2]> {
         let (left, right) = UnixStream::pair()?;
         let mut pair = [Self::new(left)?, Self::new(right)?];
+        let state = Arc::new(AtomicU8::new(PRIVATE));
         for socket in &mut pair {
             socket
                 .stream
                 .set_send_low_water((HEADER + MAX_PACKET) as i32)?;
-            socket.local = true;
+            socket.pair = Some(state.clone());
         }
         Ok(pair)
     }
@@ -68,7 +75,19 @@ impl PacketStream {
     /// The peer belongs to the same guest descriptor table, with no
     /// independently admitted process on the other end.
     pub(crate) fn local(&self) -> bool {
-        self.local
+        self.pair
+            .as_ref()
+            .is_some_and(|state| state.load(Relaxed) != EXPORTED)
+    }
+
+    pub(crate) fn export_channel(&self) -> io::Result<File> {
+        let state = self.pair.as_ref().ok_or(io::ErrorKind::PermissionDenied)?;
+        let fd = self.as_fd().try_clone_to_owned()?;
+        // Only this atomic state is shared, with no dependent data to publish.
+        state
+            .compare_exchange(PRIVATE, EXPORTED, Relaxed, Relaxed)
+            .map_err(|_| io::ErrorKind::PermissionDenied)?;
+        Ok(fd.into())
     }
 
     pub(crate) fn shutdown(&self, direction: std::net::Shutdown) -> io::Result<()> {
@@ -111,7 +130,7 @@ impl PacketStream {
     }
 
     pub(crate) fn send_files(&self, packet: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<usize> {
-        self.send_record(packet, files, self.local)
+        self.send_record(packet, files, self.pair.is_some())
     }
 
     /// A producer holding a revocable display grant must never wait for
@@ -130,8 +149,11 @@ impl PacketStream {
         if packet.len() > MAX_PACKET {
             return Err(io::Error::from_raw_os_error(libc::EMSGSIZE));
         }
-        if !files.is_empty() && !self.local {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        if !files.is_empty() {
+            let state = self.pair.as_ref().ok_or(io::ErrorKind::PermissionDenied)?;
+            if state.compare_exchange(PRIVATE, WITH_RIGHTS, Relaxed, Relaxed) == Err(EXPORTED) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
         }
         let mut frame = Vec::with_capacity(HEADER + packet.len());
         frame.extend_from_slice(&(packet.len() as u32).to_le_bytes());
@@ -209,7 +231,7 @@ impl PacketStream {
         let (files, truncated) = if !peek {
             let taken =
                 self.stream
-                    .receive(&mut frame[..HEADER + size], false, rights && self.local)?;
+                    .receive(&mut frame[..HEADER + size], false, rights && self.local())?;
             if taken.count != HEADER + size {
                 return Err(io::ErrorKind::InvalidData.into());
             }
@@ -243,6 +265,34 @@ mod tests {
 
     fn packet(count: usize, size: usize) -> Option<Packet> {
         Some(Packet { count, size })
+    }
+
+    #[test]
+    fn channel_export_excludes_file_rights_on_both_ends() {
+        use std::os::fd::OwnedFd;
+        let [server, client] = PacketStream::pair().unwrap();
+        let exported = client.export_channel().unwrap();
+        assert!(!server.local() && !client.local());
+        assert!(server.export_channel().is_err());
+        assert!(client.export_channel().is_err());
+        let file = File::open("/dev/null").unwrap();
+        assert!(server.send_files(b"x", &[file.as_fd()]).is_err());
+        drop(client);
+        let endpoint = PacketStream::new(OwnedFd::from(exported).into()).unwrap();
+        let mut data = [0; 4];
+        server.send(b"test").unwrap();
+        assert_eq!(endpoint.receive(&mut data, false).unwrap(), packet(4, 4));
+        assert_eq!(&data, b"test");
+        endpoint.send(b"ack").unwrap();
+        assert_eq!(server.receive(&mut data, false).unwrap(), packet(3, 3));
+        assert_eq!(&data[..3], b"ack");
+        drop(endpoint);
+        assert!(server.receive(&mut data, false).unwrap().is_none());
+
+        let [a, b] = PacketStream::pair().unwrap();
+        a.send_files(b"x", &[file.as_fd()]).unwrap();
+        assert!(b.export_channel().is_err());
+        assert!(a.export_channel().is_err());
     }
 
     #[test]

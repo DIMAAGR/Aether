@@ -358,20 +358,7 @@ impl Descriptors {
     }
 
     fn publish_socket_pair(&mut self, pair: [Content; 2], flags: u32) -> Option<[i32; 2]> {
-        let mut publish = |socket| {
-            let fd = self.next_fd()?;
-            self.opened.insert(
-                fd,
-                Descriptor {
-                    content: socket,
-                    name: format!("socket:[{fd}]").into_bytes(),
-                    offset: 0,
-                    cloexec: flags & O_CLOEXEC != 0,
-                    status_flags: (flags & 0o4000) | 2,
-                },
-            );
-            Some(fd)
-        };
+        let mut publish = |socket| self.publish_socket(socket, flags);
         let [left, right] = pair;
         let first = publish(left)?;
         if let Some(second) = publish(right) {
@@ -380,6 +367,25 @@ impl Descriptors {
             self.close(first);
             None
         }
+    }
+
+    pub(super) fn publish_input_channel(&mut self, channel: PacketStream) -> Option<i32> {
+        self.publish_socket(Content::UnixPackets(Arc::new(channel)), O_CLOEXEC | 0o4000)
+    }
+
+    fn publish_socket(&mut self, socket: Content, flags: u32) -> Option<i32> {
+        let fd = self.next_fd()?;
+        self.opened.insert(
+            fd,
+            Descriptor {
+                content: socket,
+                name: format!("socket:[{fd}]").into_bytes(),
+                offset: 0,
+                cloexec: flags & O_CLOEXEC != 0,
+                status_flags: (flags & 0o4000) | 2,
+            },
+        );
+        Some(fd)
     }
 
     /// A packet socket, and whether its calls wait.
