@@ -1,5 +1,6 @@
 //! Contratos e artefatos do Android: pacotes APK e seus componentes.
 
+pub mod audio;
 pub(crate) mod binder;
 pub mod display;
 pub mod health;

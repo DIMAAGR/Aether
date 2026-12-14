@@ -503,6 +503,7 @@ def check_connectivity_resources(transcript):
     print("ConnectivityService consumed the registered AOSP resources and handled unavailable IPv6")
 
 
+AUDIO_FLINGER_WAIT = "AudioSystem: getService: waiting for media.audio_flinger"
 AUDIO_POLICY_WAIT = "AudioSystem: getService: waiting for media.audio_policy"
 
 
@@ -700,6 +701,63 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
     worker = stack.enter_context(process(args, [fd], logs, name, env))
     endpoint.close()
     return worker
+
+
+AUDIO_ROLES = ("audioserver", "shell", "shell", "system_server")
+
+
+def start_audio_policy(driver, logs, stack, peers, parameters):
+    owner, intruder, observer, revoked = peers
+
+    def launch(channel, name, *args):
+        fd = channel.fileno()
+        child = stack.enter_context(process([driver, "audioserver", str(fd), *args], [fd], logs, name))
+        channel.close()
+        return child
+
+    check_status(launch(intruder, "audio-intruder"), 1, "audio policy registration by shell")
+    if "permission denied" not in (logs / "audio-intruder.stderr").read_text():
+        raise RuntimeError("expected denial of audio policy registration")
+    service = launch(owner, "audio", *(["--parameters"] if parameters else []))
+    await_line(service, logs / "audio.stdout", "audio: registered")
+    check_status(launch(observer, "audio-active", "shell"), 0, "strategy lookup by shell")
+    if ("audio: flinger visible" in (logs / "audio-active.stderr").read_text()) != parameters:
+        raise RuntimeError("unexpected flinger publication")
+    if not (logs / "audio-active.stdout").read_bytes():
+        raise RuntimeError("missing audio strategy reply")
+
+    def shutdown(pid):
+        await_line(service, logs / "audio.stderr", "remaining=0")
+        history = (logs / "audio.stderr").read_text()
+        clients = re.findall(rf"audio: client uid=1000 pid={pid} handle=(\d+) node=(\d+)", history)
+        released = re.findall(r"audio: released handle=(\d+) remaining=", history)
+        if ([node for _, node in clients] != (["1", "2"] if parameters else ["1"])
+                or sorted(released) != sorted(handle for handle, _ in clients)
+                or "audio: rejected" in history or not re.search(
+                    r"audio: ports=false\naudio: volumes=false\naudio: strategies=11 uid=1000\n",
+                    history.replace("audio: strategies=11 uid=2000\n", ""))):
+            raise RuntimeError(f"incomplete audio policy lifetime: {history}")
+        if parameters:
+            if re.findall(r"audio: (\S+) NO_INIT", history) != [
+                    "BT_SCO=off", "A2dpSuspended=false", "LeAudioSuspended=false"]:
+                raise RuntimeError(f"unexpected Bluetooth startup: {history}")
+            ranges = re.findall(r"audio: group=(\d+) maximum=(true|false) index=(-?\d+)", history)
+            expected = [(str(group), maximum, "-1")
+                        for group in (3, 1, 13, 5, 6, 4, 8, 2, 7, 11, 12, 14)
+                        for maximum in ("true", "false")]
+            if ranges != expected or "audio: voice route has no admitted output" not in history:
+                raise RuntimeError(f"unexpected initial volume ranges or routing: {history}")
+            with (logs / "managed.stderr").open(errors="replace") as managed:
+                if sum("Command failed for android_media_AudioSystem_setParameters: -19" in line
+                       for line in managed) != 3:
+                    raise RuntimeError("expected three NO_INIT errors in AudioSystem JNI")
+        service.terminate()
+        check_status(service, -15, "audio policy shutdown")
+        check_status(launch(revoked, "audio-revoked", "system_server"), 0, "audio revocation")
+        if (logs / "audio-revoked.stdout").read_bytes() or (logs / "audio-revoked.stderr").read_bytes():
+            raise RuntimeError("audio policy survived shutdown")
+
+    return shutdown
 
 
 NETD_ROLES = ("netd", "shell", "shell", "system_server", "system_server")
@@ -1440,7 +1498,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
@@ -1568,6 +1626,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "apexd") if framework else (*roles, *APEX_ROLES)
         if package_storage:
             roles = (*roles, *HEALTH_ROLES, "lmkd", "lmkd")
+        if audio_policy:
+            roles = (*roles, *AUDIO_ROLES)
         if netd:
             roles = (*roles, *NETD_ROLES)
         if vold:
@@ -1771,6 +1831,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if netd:
             network_service, observe_netd = start_netd(
                 driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
+        if audio_policy:
+            audio_peers = [managed_peers.pop() for _ in AUDIO_ROLES][::-1]
         lmkd = None
         if package_storage:
             lmkd_peers = [managed_peers.pop() for _ in lmkd_channels]
@@ -1841,6 +1903,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if native_system_server:
                 # Labelling packages.list takes the SELinux JNI on top of the profile.
                 env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
+                    "audio-policy" if audio_policy else
                     "audio-client" if audio_client else
                     "window-manager" if window_manager_profile else
                     "package-clock" if system_clock_service else
@@ -1902,6 +1965,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     probe_lines = stderr.read_text()
                     if started not in probe_lines or probe_lines.index(started) > probe_lines.index(attached):
                         raise RuntimeError("WindowManager never completed its start before display attachment")
+                    if audio_policy:
+                        await_line(probe, stderr, AUDIO_POLICY_WAIT, 180)
+                        check_audio_policy_wait(stderr.read_text(), probe.pid)
+                        shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters)
                     failure_marker = window_manager_boundary
                 elif system_clock_service:
                     failure_marker = ("No implementation found for long com.android.server.input."
@@ -1926,7 +1993,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 stage_marker = bool(window_manager_profile and failure_marker.startswith("D SystemServerTiming: "))
                 await_line(probe, logs / "managed.stderr", failure_marker,
                            180 if system_providers else 90, suffix=stage_marker)
-                if audio_client and failure_marker == AUDIO_POLICY_WAIT:
+                if audio_policy and failure_marker == AUDIO_FLINGER_WAIT:
+                    history = (logs / "managed.stderr").read_text()
+                    policy_wait = history.index(AUDIO_POLICY_WAIT, history.index("D SystemServerTiming: StartAudioService"))
+                    section = history[policy_wait:]
+                    if (not re.search(rf"\s{probe.pid}\s+{probe.pid} D {re.escape(AUDIO_FLINGER_WAIT)}$", section, re.M)
+                            or "UnsatisfiedLinkError" in section or "Failure starting system services" in section):
+                        raise RuntimeError("expected AudioFlinger lookup after the strategy query")
+                elif audio_client and failure_marker == AUDIO_POLICY_WAIT:
                     check_audio_policy_wait((logs / "managed.stderr").read_text(), probe.pid)
                 elif not window_manager_profile or not failure_marker.startswith(
                     ("linux: syscall pendente ", "D SystemServerTiming: ")
@@ -2290,6 +2364,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError("the battery HAL outlived its process")
                 print("battery HAL: refused to another role, hidden from installd, told BatteryService "
                       "about the battery and withdrawn after its death")
+            if audio_policy:
+                shutdown_audio(probe.pid)
             if netd:
                 await_line(network_service, logs / "netd.stderr", "died, remaining 0")
                 history = (logs / "netd.stderr").read_text()
@@ -2397,6 +2473,8 @@ def main():
     parser.add_argument("--connectivity-service", action="store_true")
     parser.add_argument("--vold", action="store_true")
     parser.add_argument("--persistent-data", action="store_true")
+    parser.add_argument("--audio-parameters", action="store_true")
+    parser.add_argument("--audio-policy", action="store_true")
     parser.add_argument("--audio-client", action="store_true", help="use the verified routing and volume JNI")
     parser.add_argument("--window-manager-profile", type=Path, metavar="VERIFIED_PROFILE")
     parser.add_argument("--window-manager-boundary", metavar="BOOT_LOG_MARKER")
@@ -2466,6 +2544,10 @@ def main():
         parser.error("--artd-verify requires --artd and --persistent-data")
     if args.artd and not (args.window_manager_profile and args.property_service and args.apex_archive):
         parser.error("--artd requires the WindowManager session, property service and ART archive")
+    if args.audio_parameters and (not args.audio_policy or args.window_manager_boundary == AUDIO_FLINGER_WAIT):
+        parser.error("--audio-parameters requires --audio-policy and a later boundary")
+    if args.audio_policy and (not args.audio_client or args.window_manager_boundary == AUDIO_POLICY_WAIT):
+        parser.error("--audio-policy requires --audio-client and a boundary after policy lookup")
     if args.audio_client and not args.tethering_apex:
         parser.error("--audio-client requires --tethering-apex")
     if args.window_manager_profile and not (args.system_server_bootstrap and args.system_clock_service):
@@ -2645,7 +2727,7 @@ def main():
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
-                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client,
+                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters,
                            window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:

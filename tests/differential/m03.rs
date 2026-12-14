@@ -151,12 +151,38 @@ fn binder_fixture_principal(
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
         "artd" => Ok(aether::linux::BinderFixturePrincipal::Artd),
         "apexd" => Ok(aether::linux::BinderFixturePrincipal::Apexd),
+        "audioserver" => Ok(aether::linux::BinderFixturePrincipal::AudioServer),
         "netd" => Ok(aether::linux::BinderFixturePrincipal::Netd),
         "vold" => Ok(aether::linux::BinderFixturePrincipal::Vold),
         "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
         "hal_health_default" => Ok(aether::linux::BinderFixturePrincipal::Health),
         _ => Err("identidade Binder não admitida".into()),
+    }
+}
+
+pub(super) fn audioserver(args: &[String]) -> ExitCode {
+    use aether::android::audio;
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        match args {
+            [fd] => audio::serve(inherited_policy_stream(fd)?, false)?,
+            [fd, flag] if flag == "--parameters" => {
+                audio::serve(inherited_policy_stream(fd)?, true)?
+            }
+            [fd, role] => audio::observe(
+                inherited_policy_stream(fd)?,
+                binder_fixture_principal(role)?,
+            )?,
+            _ => return Err("invalid audioserver session".into()),
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("audioserver: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -1023,6 +1049,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 "3195cc0b9baabf7f9b752b4f146b252f592d20ec6e45248fa06c7988e709990f",
                 0x6c000..0x74000,
             )),
+            Ok("audio-policy") => Some((
+                "libandroid_servers-audio-policy.so",
+                "774fa0fd97fdafc0512e50b7c10f6db60fea3bd1ef02d124e5475c729214d528",
+                0xe4000..0xf4000,
+            )),
             Ok("audio-client") => Some((
                 "libandroid_servers-audio-client.so",
                 "64c69b8a2df520ee78456ff2be191e368d78ec19b93091ef30e8b7169c9e4333",
@@ -1134,6 +1165,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             *name,
             "libandroid_servers-package-window-manager-surface-session.so"
                 | "libandroid_servers-audio-client.so"
+                | "libandroid_servers-audio-policy.so"
         )
     });
     let window_manager_profile = if server_window_manager {
@@ -1151,6 +1183,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 | "libandroid_servers-package-clock.so"
                 | "libandroid_servers-package-window-manager-surface-session.so"
                 | "libandroid_servers-audio-client.so"
+                | "libandroid_servers-audio-policy.so"
         )
     });
     let server_hint = server_vibrator

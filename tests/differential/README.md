@@ -801,3 +801,30 @@ python3 tests/differential/link-window-manager.py "$profile/libandroid_servers-a
 Adicione `--audio-client` a binder-domain.py com `--tethering-apex` e use `--window-manager-boundary 'AudioSystem: getService: waiting for media.audio_policy'`. A fronteira exige a espera do cliente original na thread principal depois de AudioService$Lifecycle. O supervisor encerra o processo após observar a consulta e verifica a revogação. Esse diagnóstico deixa de ser o alvo quando houver uma autoridade de política. Sem `--audio-client`, a ausência de native_register_routing_callback continua reproduzível.
 
 Com o AVD da suíte ativo, execute `sh tests/differential/audio-policy.sh`. O processo shell usa as classes do framework do Android e compara os digests das duas bibliotecas com os da composição local. Registra callbacks de rota e faixa de volume, lê as estratégias e repete a consulta para verificar o cache Java. Os listeners Java são retirados no encerramento da prova. Não há geração de eventos, reprodução ou captura. A consulta bloqueada no Aether é uma divergência observada.
+
+### Estratégias do audioserver
+
+A receita `python3 tests/fixtures/system-server/audio_strategies.py "$inputs"` imprime o conteúdo de `src/subsystems/android/audio/strategies.rs`. Os cinco arquivos do Android 15 r1 são EngineDefaultConfig.h e EngineConfig.h em frameworks/av/services/audiopolicy/engine/{common/src,config/include}, audio_policy_volumes.xml em frameworks/av/services/audiopolicy/config e audio-hal-enums.h e audio.h em system/media/audio/include/system. O gerador verifica os hashes antes de converter os atributos. Não usa dados do AVD como fonte.
+
+Mantenha os insumos do cliente acima. Acrescente em `$inputs` os arquivos r1 `frameworks/av/media/libaudiofoundation/include/media/AudioDeviceTypeAddr.h` e `frameworks/base/core/jni/{android_media_AudioAttributes.h,android_media_AudioDeviceAttributes.h,android_media_AudioErrors.h}` pelos nomes de base. Preserve o perfil anterior. O link confere os insumos e o digest de audio-policy-jni.lock. Os corpos JNI de setParameters, getDevicesForAttributes e dos limites de volume são extraídos do mesmo android_media_AudioSystem.cpp.
+
+```sh
+python3 tests/differential/link-window-manager.py "$profile/libandroid_servers-audio-policy.so" --audio-policy "$inputs"
+```
+
+Em binder-domain.py, `--audio-client --audio-policy` ativa a política depois da espera no processo principal. O marcador `--window-manager-boundary 'AudioSystem: getService: waiting for media.audio_flinger'` exige a segunda espera e o registro e a morte do cliente da primeira interface. Sem `--audio-policy` permanece o controle anterior. A opção `--audio-parameters` exige o segundo nó no mesmo processo e verifica a retirada dos dois clientes e dos dois serviços. Para esta última opção, use `--window-manager-boundary 'No implementation found for android.os.IBinder android.media.AudioSystem.nativeGetSoundDose'`. A prova exige três erros NO_INIT através do JNI, nenhuma saída de voz concedida e os 24 limites das doze consultas do construtor antes de initStreamVolume. A política do ambiente não dá acesso ao microfone.
+
+Execute `python3 tests/differential/audio-strategies.py "$logs"` com o AVD verificado. O comando compara o Parcel do método 80 com a resposta obtida pelo observador shell no ambiente. Também aceita `--recording ARQUIVO` com a saída bruta de `adb shell service call media.audio_policy 80`. O digest fixado impede substituir a referência por uma resposta diferente. A equivalência cobre a enumeração do perfil padrão e não os métodos de hardware.
+
+Para comparar a fase do serviço e a rota de voz, execute no mesmo AVD após o boot. A consulta 26 inclui o booleano forVolume. O AVD desta prova já tinha índices 1 a 5 e uma saída. Compare com a fase anterior a initStreamVolume no ambiente sem concessões de dispositivos. A comparação não autoriza projetar a saída do AVD no Mac.
+
+```sh
+tests/differential/reference.sh check
+serial=$(tests/differential/reference.sh serial)
+adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+for code in 23 24 26; do
+    set -- i32 1 i32 24 i32 0 i32 2 i32 -1 i32 2048 i32 0
+    if [ "$code" = 26 ]; then set -- "$@" i32 0; fi
+    "$adb" -s "$serial" shell service call media.audio_policy "$code" "$@"
+done
+```

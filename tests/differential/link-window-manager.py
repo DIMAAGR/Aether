@@ -14,8 +14,8 @@ ROOT = HERE.parents[1]
 ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 
 
-def audio_client(stage, inputs, arguments):
-    """Use r1 source slices only for the two registrations made by AudioSystemAdapter."""
+def audio_client(stage, inputs, arguments, *, parameters=False):
+    """Build only the r1 JNI entry points used by the selected audio profile."""
     def verified(file, expected):
         data = (inputs / file).read_bytes()
         if hashlib.sha256(data).hexdigest() != expected:
@@ -36,6 +36,23 @@ def audio_client(stage, inputs, arguments):
     declarations = (lines(header, 87, 88) + "class AudioSystem { public:\n"
                     + lines(header, 176, 177) + "};\n")
     callbacks = lines(jni, 621, 648) + lines(jni, 2056, 2065)
+    if parameters:
+        arguments.append("-DAETHER_AUDIO_PARAMETERS")
+        devices = verified("AudioDeviceTypeAddr.h",
+                           "9dff67c44bed5d8412eb0fe947e11268ce41b6d100b11e23025a544009fb8bcd").decode()
+        attrs = verified("android_media_AudioAttributes.h",
+                         "a3dc21bb90e02775255525c86a04d8327aa79e6816ba9c14da3e362b6cfe4c79").decode()
+        conversion = verified("android_media_AudioDeviceAttributes.h",
+                              "f049bc895f6a6a39349b10ae87e68c706002b5a7b5a0cdaeb23fc14575aea9dd").decode()
+        errors = verified("android_media_AudioErrors.h",
+                          "1ed0ee27aed6e036586734d566128c6d1887601c2f48aedb60f6094422932fbe").decode()
+        # AudioAttributes remain opaque and are allocated and converted by libandroid_runtime.
+        declarations = (lines(devices, 32, 72) + lines(attrs, 27, 72) + lines(conversion, 29, 30)
+                        + lines(errors, 27, 36) + declarations.removesuffix("};\n")
+                        + lines(header, 161, 161) + lines(header, 398, 400)
+                        + lines(header, 403, 405) + "};\n")
+        callbacks += lines(jni, 266, 270) + lines(jni, 380, 399) + lines(jni, 498, 510)
+        callbacks += lines(jni, 802, 838) + lines(jni, 2986, 3026)
     folder = Path("tests/fixtures/system-server")
     (stage / folder / "audio-client.inc").write_text(
         declarations + callbacks.replace("AndroidRuntime::getJNIEnv()", "binderFrameworkEnv()"))
@@ -48,10 +65,14 @@ def audio_client(stage, inputs, arguments):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--audio-client", type=Path, help="r1 audio sources and verified client library")
+    audio = parser.add_mutually_exclusive_group()
+    audio.add_argument("--audio-policy", type=Path, help="same inputs with r1 setParameters")
+    audio.add_argument("--audio-client", type=Path, help="r1 audio sources and verified client library")
     args = parser.parse_args()
     recipe = json.loads((HERE / "window-manager-link.json").read_text())
     lock = "audio-client-jni.lock" if args.audio_client else "window-manager-jni.lock"
+    if args.audio_policy:
+        lock = "audio-policy-jni.lock"
     expected, image = (HERE / lock).read_text().split()
     output = args.output.absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -65,10 +86,11 @@ def main():
                 if not member.isfile() or path.is_absolute() or ".." in path.parts:
                     raise ValueError(f"entrada de compilação inválida: {member.name}")
                 bundle.extract(member, stage, filter="data")
-        if args.audio_client:
+        if args.audio_client or args.audio_policy:
             arguments = recipe["arguments"]
             arguments[arguments.index("-o") + 1] = image
-            audio_client(stage, args.audio_client, arguments)
+            audio_client(stage, args.audio_client or args.audio_policy, arguments,
+                         parameters=bool(args.audio_policy))
         clang = subprocess.check_output(
             ["/bin/sh", "-ec", '. tests/fixtures/ndk.sh; printf "%s" "$ndk_bin/clang++"'],
             cwd=ROOT, text=True,
