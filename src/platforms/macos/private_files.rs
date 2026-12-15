@@ -26,6 +26,11 @@ pub(crate) fn read_object(dir: &File, name: &[u8], limit: usize) -> io::Result<(
     Ok((bytes, metadata.ino()))
 }
 
+#[cfg(all(test, feature = "keystore"))]
+thread_local! {
+    pub(crate) static INTERRUPT_BEFORE_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 // Install fully written bytes by rename relative to a private, pinned directory.
 // A crash before rename leaves an unreferenced staging name.
 pub(crate) fn publish(dir: &File, name: &[u8], bytes: &[u8], replace: bool) -> io::Result<u64> {
@@ -37,6 +42,10 @@ pub(crate) fn publish(dir: &File, name: &[u8], bytes: &[u8], replace: bool) -> i
     let result = (|| {
         file.write_all(bytes)?;
         file.sync_all()?;
+        #[cfg(all(test, feature = "keystore"))]
+        if INTERRUPT_BEFORE_RENAME.get() {
+            std::process::exit(42);
+        }
         let ino = file.metadata()?.ino();
         rename(dir, &stage, dir, name, replace)?;
         dir.sync_all()?;

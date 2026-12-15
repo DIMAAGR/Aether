@@ -144,6 +144,66 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_import_preserves_previous_generation() -> io::Result<()> {
+        use super::super::{BACKEND, Call, Store};
+        use crate::platforms::{private_files, process};
+        use std::{env, fs, os::unix::fs::DirBuilderExt, process::Command};
+        const CHILD: &str = "AETHER_TEST_IMPORT_INTERRUPTION";
+        let alias = "synthetic_password_abc";
+        let bytes = request(alias, LOCKSETTINGS, &POLICY);
+        let import = |store: &mut Store| {
+            store
+                .dispatch(&Call {
+                    node: BACKEND,
+                    pid: 42,
+                    uid: 1000,
+                    security_context: b"u:r:system_server:s0\0",
+                    code: 3,
+                    parcel: &bytes,
+                    objects: &[],
+                })
+                .unwrap();
+        };
+        let owner = [7; 16];
+        if let Some(path) = env::var_os(CHILD) {
+            let mut store = Store::open(fs::File::open(path)?, owner, false)?;
+            private_files::INTERRUPT_BEFORE_RENAME.set(true);
+            import(&mut store);
+            panic!("unexpected publication");
+        }
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let path =
+            env::temp_dir().join(format!("aether-import-{:032x}", u128::from_ne_bytes(nonce)));
+        fs::DirBuilder::new().mode(0o700).create(&path)?;
+        let open = |create| Store::open(fs::File::open(&path)?, owner, create);
+        let mut store = open(true)?;
+        import(&mut store);
+        let previous = store.read(alias)?;
+        drop(store);
+        let status = Command::new(env::current_exe()?)
+            .arg("interrupted_import_preserves_previous_generation")
+            .env(CHILD, &path)
+            .status()?;
+        assert_eq!(status.code(), Some(42));
+        let stages = || {
+            fs::read_dir(&path)
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry.file_name().as_encoded_bytes().starts_with(b"stage-"))
+                .count()
+        };
+        assert_eq!(stages(), 1);
+        let mut store = open(false)?;
+        assert_eq!(stages(), 0);
+        assert_eq!(store.read(alias)?, previous);
+        import(&mut store);
+        assert_ne!(store.read(alias)?.0, previous.0);
+        drop(store);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn only_the_uncredentialed_protector_can_be_imported() {
         let alias = "synthetic_password_ffffffffffffffff";
         let bytes = request(alias, LOCKSETTINGS, &POLICY);

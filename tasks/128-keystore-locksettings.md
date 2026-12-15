@@ -27,3 +27,9 @@ O [ADR 055](../docs/decisions/decisoes.md) restringe o uso ao SystemServer do am
 Em 7c94a870 o cliente original recebeu sucesso na consulta, criação, update e finish. O Android avançou até onBeforeUnlockUser. A interface separada IKeystoreAuthorization continuou indisponível e o provedor registrou aviso. A prova exclui credenciais, uso geral do Keystore e chaves de aplicativos dependentes de desbloqueio.
 
 [Produto sem papel de parede](evidencias/130-wallpaper.md) · A declaração do serviço sem provedor mantinha o WMS à espera de desenho. Remover essa dependência no produto headless preservou os sete eventos nas aberturas observadas. A elegibilidade do APK ainda depende da transição legítima do usuário. Nenhuma inferência de acesso CE a partir do display.
+
+## Interrupção da substituição em 15 dez.
+
+O [teste do despacho de importação](../src/subsystems/android/keystore/import.rs) publica um protetor de teste. Um processo filho reabre o ambiente e despacha outra importação no nó de segurança. A compilação de teste interrompe o processo com código 42 após sync_all e antes de rename. A nova abertura encontrou um estágio, descartou-o, recuperou o identificador e data anteriores e aceitou uma substituição com outro identificador. Em 201855.YoASGggs passaram 316 testes com keystore, incluindo a interrupção. Clippy passou em 201907.2jLf3dGn.
+
+O teste entra em Store::dispatch com um parcel de teste. A [reabertura pelo SystemServer](evidencias/030-sessao-protegida.md) usou outro ensaio. Faltam a interrupção durante uma transação do cliente Android vivo e a revogação concorrente no transporte entre ambientes.
