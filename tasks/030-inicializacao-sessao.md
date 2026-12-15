@@ -5,6 +5,8 @@
 
 **[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** O boot ainda expira no WMS. Em 7aa850ca, rastrear a recusa da cópia UTF do JNI que encerrou android.io antes da carga de JobStore. Preservar a checagem do domínio e dos dois buffers. AET-128 e áudio continuam independentes.
 
+- [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Separar autorização do ambiente e estabilidade do volume da fase 1000. Provar DE antes de CE, reset posterior seguro, recusa de usuário sem autorização e retirada por geração sem fabricar eventos.
+
 ## Controle orientado ao APK em 15 dez.
 
 O [diferencial do pedido](evidencias/030-qgk.md) preservou os [sete eventos reais](evidencias/031-2ca288d7.log). O controle [sem HOME](evidencias/030-services-8e3d2174.log) permaneceu bloqueado na fase 600. A [espera de boot](evidencias/030-services-2ca288d7.log) persiste com três consultas de desbloqueio. Conferimos a supervisão [normal](evidencias/030-activation-2ca288d7.jsonl), [interrompida](evidencias/030-activation-3f34423f.jsonl), [expirada](evidencias/030-activation-767017ee.jsonl) e [sem abertura](evidencias/030-activation-8e3d2174.jsonl). Manter em andamento pelas lacunas de serviço e display. O M05 exige corrigir ou delimitar essas divergências com diferencial. A reorganização estrutural fica na AET-125.

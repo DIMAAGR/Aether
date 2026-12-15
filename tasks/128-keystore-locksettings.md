@@ -10,6 +10,8 @@ O [SyntheticPasswordCrypto](https://android.googlesource.com/platform/frameworks
 - [ ] Validar autorização do Binder e de locksettings_key, erros de política, metadados reais, substituição atômica, uso e remoção. Proibir troca de geração, vazamento do material e referências após revogação.
 - [ ] Demonstrar o caminho completo no SystemServer, interrupção durante gravação, reabertura e isolamento de dois ambientes descartáveis. Repetir M00 e comparar com a referência.
 
+- [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Separar abertura do protetor, autorização por chave e credencial do host. Provar falhas fechadas de autenticação, revogação concorrente e troca de proprietário. Não gerar SID ou HardwareAuthToken por equivalência presumida.
+
 ## Integração de 14 de dezembro
 
 O perfil opcional `keystore` usa o mesmo supervisor e o mesmo domínio Binder dos demais participantes. A identidade keystore (UID 1017) publica o nome padrão com o fragmento VINTF v4 do AOSP e a interface de manutenção em outro nó. O avaliador da política da imagem verifica rebind, get_info, delete e change_user. O serviço valida PID, UID, SID, token e conteúdo. O transporte exige TF_CLEAR_BUF nos pedidos de importação e inicialização. O perfil recusa a primeira tentativa com -67 e deixa o cliente original decidir pela segunda. A operação geral permanece fora do perfil. O recorte de reabertura abaixo se limita ao ambiente de teste sem credencial.

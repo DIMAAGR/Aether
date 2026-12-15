@@ -240,3 +240,5 @@ Em [984059d1](../../tasks/evidencias/031-984059d1.log), o mesmo APK produziu os 
 ### Foco da janela no controle M05
 
 No macOS 27.0 ARM64, [756be9db](../../tasks/evidencias/119-focus-756be9db.log) confirmou a janela antes do envio do foco ao InputFlinger. O [APK](../../tasks/evidencias/031-756be9db.log) preservou os sete eventos. Em [a11bbfee](../../tasks/evidencias/030-activation-a11bbfee.jsonl) o controle sem HOME não ativou a interface. A prova continua usando WMS upstream. Entrega efetiva de entrada e autoridade independente seguem abertas.
+
+[Identidade por ambiente](../research/identidade-ambiente.md) · Reanálise de 49 sessões no Mac. 23 ciclos com transições legítimas do perfil sem credencial e 21 controles bloqueados. Cinco falhas preservadas. Sem prova de CE independente, FBE, token de autenticação ou autorização de chaves de apps.

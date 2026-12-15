@@ -469,3 +469,5 @@ Em af9129ad o caminho StorageManagerService → MediaCodecList → libmedia_jni 
 A [AET-119](home-window-manager.md) detalha os ciclos locais ATMS ↔ WMS, WMS ↔ DisplayManager e WMS ↔ InputManager, o retorno de foco e a publicação de cena no SurfaceFlinger. A fronteira entre serviços Binder não corresponde a uma divisão direta de processos. A HOME própria ainda depende de instalação, autorização e concessão de processo independentes.
 
 [Campanha hospedada de 15 dez.](../../tasks/evidencias/119-ab.md) · Sessão → AMS/ATMS → HOME explícita → desenho → WMS → boot → desbloqueio → autorização → Probe. O ramo sem desenho ficou bloqueado. JobStore depende de android.io antes da HOME. Foco em Rust só cobre o pedido local. M05 → AET-119 validada → M06.
+
+[Identidade por ambiente](../research/identidade-ambiente.md) · Controle M05 · WMS → AMS → UserController → LockSettings → StorageManager → preparação CE e reconciliação → estado de usuário. Alvo · identidade por ambiente e custódia → concessão por recurso e pacote. Manter as barreiras reais de volumes e autenticação até prova diferencial.

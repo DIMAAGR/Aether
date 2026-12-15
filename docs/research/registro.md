@@ -114,3 +114,5 @@ R05 e R06 · A [HOME transitória](../../tasks/evidencias/119-home.md) destruiu 
 R05 e R06 · Um pedido de foco pendente pode sobreviver à troca de janela ou à liberação de uma referência Binder. [WindowFocus](../../src/subsystems/android/display/window_focus.rs) cancela o pedido quando o alvo deixa de ser único ou diverge em camada, PID ou token. O [controle](../../tasks/evidencias/119-focus-756be9db.log) cobre envio sob WMS upstream. Exigir também perda de geração, ACK tardio, expiração e morte no candidato pré-M06.
 
 [Campanha hospedada de 15 dez.](../../tasks/evidencias/119-ab.md) · R05 e R06 · Persistem recusas de cena, timeout de boot e dependência de gráfico. O término de android.io por rejeição de buffer UTF pode reter JobStore na fase 480. Acompanhar separadamente em AET-030. Não promover a janela experimental nem antecipar o M06.
+
+[Identidade por ambiente](../research/identidade-ambiente.md) · R05 e R06 · Confundir usuário desbloqueado com autorização de chaves ou compartilhar UID entre ambientes pode expor dados. Exigir negativas de DE/CE, troca de geração, descritores remanescentes e autenticação incompleta na AET-030 e 128.

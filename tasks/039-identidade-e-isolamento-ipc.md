@@ -3,6 +3,8 @@
 **Estado** — Planejada.  
 **Dependências** — [AET-029](029-binder-transacao.md), [AET-038](038-isolamento-arquivos-e-rede.md), [AET-119](119-substituicao-seletiva-componentes.md).
 
+- [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Repetir appId em dois ambientes do mesmo usuário do host e recusar cruzamento de autorização, chaves, descritores e callbacks após reativação.
+
 ## Entrega
 
 Exercitar identidade convidada e credenciais do transporte com duas sessões distintas.
