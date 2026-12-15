@@ -16,6 +16,23 @@ Na sessão `c661f4b3`, o instalador recebeu o callback de sucesso do PackageInst
 | AET-031 · Activity | O APK assinado completou os sete eventos no Android de referência. | Desbloquear o usuário 0 pelo caminho do framework e lançar o pacote com a própria identidade. Conferir recurso, Intent e callbacks até a destruição. |
 | M06 · Interface gráfica | O compositor mantém camadas lógicas do sistema. | Apresentar a imagem do aplicativo, verificar interação e demonstrar isolamento e encerramento independente. |
 
+### Medições antes da primeira execução
+
+A [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md#caminho-crítico-de-abertura-do-apk) conserva a otimização estrutural para depois do M06. **Ainda não há tempo de abertura do APK no Mac.** Os cerca de 15 s medidos anteriormente representam apenas StartServices e não definem um limite aceitável.
+
+Em `dc4734bd`, com o M3 ligado à alimentação, StartServices levou 36.717 ms, incluindo 12.197 ms em StartAudioService. Em `391de0a8`, com [coleta opcional](../../tests/differential/README.md#observação-de-abertura-no-m05), foram 32.071 ms e 11.705 ms. Ambas reprovaram no mapper. A diferença entre as duas sessões não permite atribuir efeito à coleta.
+
+| Observação na sessão 391de0a8 | Valor |
+| --- | ---: |
+| Criação do processo gerenciado até o supervisor observar o fim de StartServices | 39.934 ms |
+| CPU desse processo no intervalo | 37.659 ms |
+| Footprint físico desse processo no fim do intervalo | 141.086.128 bytes |
+| Wakeups de pacote e de interrupção no intervalo | 24 e 1.948 |
+| Autorização da HOME até a criação do processo pelo supervisor | 54 ms |
+| Preparo do cliente de lançamento até o fim da espera com falha | 20.506 ms |
+
+Os valores cobrem só os participantes identificados. Os tempos da CPU e de parede se sobrepõem. A coleta não mede o pico entre amostras nem o custo total da sessão. Para a comparação futura, separar provisionamento, instalação, partida a frio, reativação e abertura com ambiente já ativo. Preservar as falhas em uma série separada.
+
 ### Instalação e reabertura
 
 Na instalação limpa `7a83647d`, o cliente terminou com código 0 após a confirmação da sessão 1090124574. A suíte detectou um erro posterior na limpeza do diretório temporário. O AOSP aceita a ausência do estágio já movido para o destino final.

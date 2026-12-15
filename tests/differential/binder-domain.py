@@ -30,6 +30,38 @@ ROOT = LOCAL["ROOT"]
 ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 
 
+def activation_event(logs, event, child=None):
+    """Host observations only. Never infer a guest callback from process creation."""
+    if os.environ.get("AETHER_TEST_ACTIVATION_TRACE") != "1":
+        return
+    import ctypes
+    entry = dict(event=event, monotonic_ns=time.monotonic_ns())
+    if child is not None:
+        entry["pid"] = child.pid
+        # Darwin sys/resource.h, RUSAGE_INFO_V0. Record the raw Mach counters
+        # and timebase. Only sample direct, unreaped children at transitions.
+        host = ctypes.CDLL(None, use_errno=True)
+        scale = (ctypes.c_uint32 * 2)()
+        usage = (ctypes.c_uint64 * 12)()
+        if child.poll() is not None:
+            entry["unavailable"] = "exited"
+        elif host.mach_timebase_info(ctypes.byref(scale)):
+            entry["unavailable"] = "timebase"
+        elif host.proc_pid_rusage(child.pid, 0, ctypes.byref(usage)):
+            entry["errno"] = ctypes.get_errno()
+        elif child.poll() is not None:
+            entry["unavailable"] = "exited during sample"
+        else:
+            entry["timebase"] = list(scale)
+            entry.update(zip(("user_ticks", "system_ticks", "idle_wakeups", "interrupt_wakeups",
+                              "pageins", "wired_bytes", "resident_bytes", "footprint_bytes",
+                              "start_ticks"), usage[2:11], strict=True))
+    entry["sample_end_ns"] = time.monotonic_ns()
+    # The supervisor and the UI launch thread share the log. One append per event.
+    with (logs / "activation.jsonl").open("ab", buffering=0) as stream:
+        stream.write((json.dumps(entry) + "\n").encode())
+
+
 @contextmanager
 def process(command, descriptors, logs, name, env=None):
     with (logs / f"{name}.stdout").open("wb") as out, (logs / f"{name}.stderr").open("wb") as err:
@@ -183,6 +215,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 control.sendall(struct.pack("<i", -1))
                 continue
             used = True
+            activation_event(logs, "home.authorized")
             snapshot = logs / "ui-session"
             ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
             project_icu_directory(snapshot)
@@ -207,6 +240,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                        "framework", str(framework), "activity-thread"]
             child = running.enter_context(process(command, [fd], logs, "android-ui", env))
             peer.close()
+            activation_event(logs, "home.spawn", child)
             launched.set_result(child)
             print(f"android:ui seq={seq} pid={child.pid}", flush=True)
             control.sendall(struct.pack("<i", child.pid))
@@ -1814,6 +1848,7 @@ def verify_activity(directory, digest):
 
 def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial):
     # No writable system data, property service or privileged credentials.
+    activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
     snapshot = logs / "installer-session"
     ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
     areas = stage_readiness_areas(snapshot, artifacts)
@@ -1828,7 +1863,11 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
             str(framework.resolve()), "launch-activity" if launch else "install-activity"]
     with process(args, [fd], logs, "installer", env) as client:
         peer.close()
-        client.wait(timeout=60)
+        activation_event(logs, "shell.spawn", client)
+        try:
+            client.wait(timeout=60)
+        finally:
+            activation_event(logs, "shell.wait.end", client)
         check_status(client, 0, "installer")
         marker = ("ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
                   "PackageInstaller committed dev.aether.activityprobe")
@@ -2324,7 +2363,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if process_cpuset:
                 env["AETHER_TEST_PROCESS_CPUSET"] = "1"
             revoke_at = time.monotonic() + 7
+            activation_event(logs, "managed.prepare")
             probe = stack.enter_context(process(args, inherited, logs, "managed", env))
+            activation_event(logs, "managed.spawn", probe)
             peer.close()
             if property_service:
                 property_client.close()
@@ -2415,8 +2456,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 or "Failed to open alarm driver" in transcript
                                 or 'Exception in thread "main"' in transcript):
                             raise RuntimeError("session alarm delivery unavailable")
-                        install_probe(driver, logs, framework, artifacts, install_peer, install_activity,
-                                      ready_area, serial_area)
+                        activation_event(logs, "managed.services.observed", probe)
+                        try:
+                            install_probe(driver, logs, framework, artifacts, install_peer,
+                                          install_activity, ready_area, serial_area)
+                        finally:
+                            activation_event(logs, "managed.after.shell", probe)
                         if probe.poll() is not None or 'Exception in thread "main"' in (logs / "managed.stderr").read_text():
                             raise RuntimeError("SystemServer did not survive installation")
                 except (RuntimeError, subprocess.TimeoutExpired):

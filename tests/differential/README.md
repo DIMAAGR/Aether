@@ -957,3 +957,9 @@ Com a referência ligada, `sh tests/differential/graphics-buffer.sh` compila a s
 A comparação de `getMaxAcquiredBufferCount` integra `surface-layers.py`. As duas execuções usam o mesmo ELF. A prova compara a resposta do compositor com a referência e mantém as verificações de hierarquia e revogação.
 
 No M3, `sh tests/differential/graphics-buffer-macos.sh` compara IOSurface local com memória compartilhada consumida em outro processo. O teste exige que o mapeamento compartilhado gravável seja recusado ao leitor e que os dois caminhos devolvam os extremos do padrão RGBA na leitura da textura Metal. O teste usa o mesmo padrão da sonda de Android. Não executa libui, HAL ou Binder.
+
+### Observação de abertura no M05
+
+Use `AETHER_TEST_ACTIVATION_TRACE=1` na invocação normal de `session-companions.sh`. O supervisor grava `activation.jsonl` no diretório da execução. Cada linha contém o instante monotônico do host e o fim da amostra. Quando o filho ainda está vivo, os contadores Darwin RUSAGE_INFO_V0 incluem tempos de CPU em ticks Mach, pageins, wakeups de pacote e de interrupção, memória residente e footprint físico em bytes. Para obter nanossegundos, multiplique a diferença dos ticks por `timebase[0] / timebase[1]` para o mesmo PID e start_ticks. Conserve as duas classes de wakeups separadas.
+
+`managed.services.observed` marca a leitura do log pelo supervisor. O intervalo desde `managed.spawn` inclui o preparo do ART e o atraso de observação. `launch.prepare` marca o preparo do cliente de teste em um ambiente que já iniciou os serviços. `home.authorized` pertence à HOME da plataforma. Nenhum desses eventos substitui a execução de Application ou Activity. A coleta é opcional e não sonda periodicamente os processos. O log não contém picos entre amostras, custo agregado do ambiente ou tempos de filhos já encerrados.
