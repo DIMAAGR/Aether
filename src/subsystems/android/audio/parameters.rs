@@ -17,7 +17,7 @@ const NO_INIT: i32 = -19;
 
 // AudioFlingerServerAdapter uses Status::fromStatusT. Errors are sent as
 // TF_STATUS_CODE, not as a normal AIDL reply with an exception header.
-pub(super) fn without_hal(call: &Call<'_>) -> i32 {
+pub(super) fn without_hal(call: &Call<'_>, screen: &mut u32) -> i32 {
     if !system_server(call) {
         return PERMISSION_DENIED;
     }
@@ -45,16 +45,22 @@ pub(super) fn without_hal(call: &Call<'_>) -> i32 {
     if !input.is_empty() {
         return BAD_VALUE;
     }
-    if io != 0
-        || !matches!(
-            parameters.as_str(),
-            "BT_SCO=off" | "A2dpSuspended=false" | "LeAudioSuspended=false"
-        )
-    {
+    if io != 0 {
         return INVALID_OPERATION;
     }
-    // AUDIO_IO_HANDLE_NONE iterates every opened device. The initial NO_INIT
-    // survives when there are none. These keys have no local side effects.
+    match parameters.as_str() {
+        "BT_SCO=off" | "A2dpSuspended=false" | "LeAudioSuspended=false" => {}
+        "screen_state=on" | "screen_state=off" => {
+            // AudioFlinger r1, setParameters. The service serializes calls
+            // through &mut Policy. Bit 0 is off, bits 1..31 count transitions.
+            let off = u32::from(parameters == "screen_state=off");
+            if *screen & 1 != off {
+                *screen = (*screen & !1).wrapping_add(2) | off;
+            }
+        }
+        _ => return INVALID_OPERATION,
+    }
+    // Global parameters update local state even when no HAL can accept them.
     eprintln!("audio: {parameters} NO_INIT");
     NO_INIT
 }
@@ -143,6 +149,38 @@ mod tests {
         }
     }
     #[test]
+    fn screen_state_is_local_even_when_no_device_accepts_the_change() {
+        let mut screen = 0;
+        for (io, key, expected, state) in [
+            (0, "screen_state=on", NO_INIT, 0),
+            (0, "screen_state=off", NO_INIT, 3),
+            (0, "screen_state=off", NO_INIT, 3),
+            (1, "screen_state=on", INVALID_OPERATION, 3),
+            (0, "screen_state=on;x=y", INVALID_OPERATION, 3),
+            (0, "screen_state=on", NO_INIT, 4),
+        ] {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(io).string(key);
+            let mut call = Call {
+                node: NODE,
+                pid: 1,
+                uid: 1000,
+                security_context: b"u:r:system_server:s0\0",
+                code: SET_PARAMETERS,
+                parcel: &w.bytes,
+                objects: &[],
+            };
+            let before = screen;
+            call.uid = 2000;
+            assert_eq!(without_hal(&call, &mut screen), PERMISSION_DENIED);
+            assert_eq!(screen, before);
+            call.uid = 1000;
+            assert_eq!(without_hal(&call, &mut screen), expected);
+            assert_eq!(screen, state);
+        }
+    }
+
+    #[test]
     fn no_device_accepts_parameters_and_only_the_server_may_try() {
         for (io, key, expected) in [
             (0, "BT_SCO=off", NO_INIT),
@@ -160,11 +198,11 @@ mod tests {
                 parcel: &w.bytes,
                 objects: &[],
             };
-            assert_eq!(without_hal(&call), expected);
+            assert_eq!(without_hal(&call, &mut 0), expected);
             call.objects = &[0];
-            assert_eq!(without_hal(&call), BAD_VALUE);
+            assert_eq!(without_hal(&call, &mut 0), BAD_VALUE);
             call.security_context = b"u:r:shell:s0\0";
-            assert_eq!(without_hal(&call), PERMISSION_DENIED);
+            assert_eq!(without_hal(&call, &mut 0), PERMISSION_DENIED);
         }
     }
 }

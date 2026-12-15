@@ -839,3 +839,5 @@ If you find this project interesting, consider giving it a ⭐.
 [GitHub](https://github.com/DIMAAGR/Aether) · [Roadmap](docs/roadmap/roadmap.md) · [Issues](https://github.com/DIMAAGR/Aether/issues)
 
 </div>
+
+[Hosted headless timelines and sampled stacks](tasks/evidencias/130-headless.html) cover both HOME variants. [Audio accounting](tasks/130-consolidacao-qgk.md#tela-e-política-de-áudio-sem-hal) keeps logical screen state separate from device availability.

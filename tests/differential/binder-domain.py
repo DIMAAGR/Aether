@@ -1202,9 +1202,13 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
                     history.replace("audio: strategies=11 uid=2000\n", ""))):
             raise RuntimeError(f"incomplete audio policy lifetime: {history}")
         if parameters:
-            if re.findall(r"audio: (\S+) NO_INIT", history) != [
+            keys = re.findall(r"^audio: (\S+) NO_INIT$", history, re.M)
+            screen_keys = [key for key in keys if key.startswith("screen_state=")]
+            if [key for key in keys if key not in screen_keys] != [
                     "BT_SCO=off", "A2dpSuspended=false", "LeAudioSuspended=false"]:
                 raise RuntimeError(f"unexpected Bluetooth startup: {history}")
+            if launching_activity and screen_keys != ["screen_state=on"] * 2:
+                raise RuntimeError(f"unexpected display audio parameters: {screen_keys}")
             callbacks = re.findall(rf"audio: dose pid={pid} handle=(\d+) node=(\d+)", history)
             if len(callbacks) != 1:
                 raise RuntimeError(f"unexpected SoundDose ownership: {history}")
@@ -1214,9 +1218,10 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
                     or re.findall(r"audio: dose enabled=(\w+)", history) != ["false"]):
                 raise RuntimeError(f"unexpected SoundDose lifecycle: {history}")
             with (logs / "managed.stderr").open(errors="replace") as managed:
-                if sum("Command failed for android_media_AudioSystem_setParameters: -19" in line
-                       for line in managed) != 3:
-                    raise RuntimeError("expected three NO_INIT errors in AudioSystem JNI")
+                marker = "AudioSystem-JNI: Command failed for android_media_AudioSystem_setParameters: "
+                statuses = [line.split(marker, 1)[1].strip() for line in managed if marker in line]
+                if statuses != ["-19"] * len(keys):
+                    raise RuntimeError("expected one NO_INIT per global audio parameter")
         rejected = [line for line in history.splitlines() if "audio: rejected" in line]
         if parameters and launching_activity:
             check_no_output(history, (logs / "managed.stderr").read_text(errors="replace"))

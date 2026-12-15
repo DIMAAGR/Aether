@@ -428,6 +428,7 @@ struct Policy<'a> {
     active_assistants: Vec<i32>,
     accessibility_uids: Vec<i32>,
     system_usages: Vec<i32>,
+    screen_state: u32,
     memory_error: bool,
     memory: Option<parameters::Memory>,
 }
@@ -853,7 +854,7 @@ impl Service for Policy<'_> {
                 }
             }
         } else if self.reply_flags(call.node, call.code) == STATUS_CODE {
-            reply.i32(parameters::without_hal(call));
+            reply.i32(parameters::without_hal(call, &mut self.screen_state));
         } else {
             match call.code {
                 0x5f50_4e47 => {}
@@ -961,6 +962,7 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
         active_assistants: Vec::new(),
         accessibility_uids: Vec::new(),
         system_usages: Vec::new(),
+        screen_state: 0,
         memory_error: false,
         memory: None,
     };
