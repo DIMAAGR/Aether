@@ -1,7 +1,9 @@
 # AET-039 — Validar identidade e isolamento entre duas sessões
 
-**Estado** — Planejada.  
-**Dependências** — [AET-029](029-binder-transacao.md), [AET-038](038-isolamento-arquivos-e-rede.md), [AET-119](119-substituicao-seletiva-componentes.md).
+**Estado** — Em andamento.
+**Dependências** — [AET-029](029-binder-transacao.md) e [AET-038](038-isolamento-arquivos-e-rede.md) para a etapa headless. [AET-119](119-substituicao-seletiva-componentes.md) e AET-033 para os controles gráficos.
+
+## Isolamento headless
 
 - [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Repetir appId em dois ambientes do mesmo usuário do host e recusar cruzamento de autorização, chaves, descritores e callbacks após reativação.
 
@@ -9,7 +11,9 @@
 
 Exercitar identidade convidada e credenciais do transporte com duas sessões distintas.
 
-## Critérios de conclusão
+- [ ] No mesmo ambiente, dois consumidores compartilham apenas capacidades autorizadas. Cancelar ou encerrar um preserva o outro. Reativar exige nova admissão.
+
+## Isolamento gráfico
 
 - [ ] Provar isolamento da autoridade nativa da AET-119 com tentativas cruzadas de foco, alteração de camada e reutilização de token após revogação.
 - [ ] Confirmar que a identidade usada para autorizar a operação vem da sessão verificada.
@@ -21,3 +25,5 @@ Exercitar identidade convidada e credenciais do transporte com duas sessões dis
 ## Evidência parcial da consolidação
 
 A sessão do [compositor](130-consolidacao-qgk.md#compositor--espera-por-revogação) retirou duas camadas enquanto outra concluiu a liberação normal. O [teste de VSync](../src/subsystems/android/display/vsync.rs) exercita dois consumidores, saída independente e outra sessão ativa. As [três tentativas em cópias do volume](evidencias/130-wallpaper.md) não constituem dois ambientes provisionados. Para a prova integral ainda faltam duas autoridades de armazenamento independentes, repetição do mesmo appId e os testes cruzados de tokens, dados e IPC.
+
+[Prova concorrente pela CLI](evidencias/030-cli.md#veredito-após-encerramento) · Reprovados três pares por exceção de prioridade. Os dois volumes com appId 10009 e prioridade herdada normal passaram juntos com sobreposição de 522 ms. Faltam as negativas cruzadas no transporte real e a prova de consumidores distintos dentro de um único ambiente.

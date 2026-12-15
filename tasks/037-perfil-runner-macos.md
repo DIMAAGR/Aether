@@ -46,3 +46,5 @@ A [AET-092](092-publicacao-codigo-hardened-runtime.md) atribuiu a negação à e
 ## Regressão
 
 `tests/verify.sh --android` passou com a baseline M00, 131/131 testes convencionais, 72/72 classificações diferenciais esperadas e 11/11 verificações de segurança. Os 72 casos conservaram os hashes estáveis, os resultados, as proteções e a liberação do [registro diferencial do M03](../tests/differential/resultados/m03-native-android15-16k.json). As provas de TLS e relógio de CPU também passaram. A assinatura e o sandbox são controles do macOS, verificados pelo roteiro local da tarefa.
+
+[Controle experimental de arquivos e rede](038-isolamento-arquivos-e-rede.md#controle-nativo-de-15-dez-2026) · A negativa observada no bundle ad hoc é específica ao perfil testado. A validação dos workers hospedados continua nas AET-038 e 039.
