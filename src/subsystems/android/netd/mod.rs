@@ -18,6 +18,7 @@ const NAME: &str = "netd";
 const DESCRIPTOR: &str = "android.net.INetd";
 const BANDWIDTH_SET_GLOBAL_ALERT: u32 = 49;
 const EX_SERVICE_SPECIFIC: i32 = -8;
+const FIREWALL_SET_TYPE: u32 = 76;
 const REGISTER_UNSOLICITED_EVENT_LISTENER: u32 = 90;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
@@ -142,8 +143,29 @@ fn listener(call: &Call<'_>) -> Result<u32, i32> {
     Ok(handle)
 }
 
+// r1 FirewallController starts in DENYLIST mode with no interface
+// rules. Reasserting that mode takes the unchanged-state branch. Reject
+// any transition, and stop relying on this invariant if IP is admitted.
+fn confirm_initial_firewall(call: &Call<'_>) -> Result<(), i32> {
+    authorize(call)?;
+    let mut r = Reader::new(call.parcel);
+    r.interface(DESCRIPTOR).map_err(|_| EX_SECURITY)?;
+    let mode = r.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+    if !r.is_empty() || !call.objects.is_empty() || !matches!(mode, 0 | 1) {
+        return Err(EX_BAD_PARCELABLE);
+    }
+    if mode != 1 || crate::subsystems::linux::ip_available() {
+        return Err(EX_UNSUPPORTED_OPERATION);
+    }
+    eprintln!("netd: initial denylist unchanged, no IP grants");
+    Ok(())
+}
+
 impl Reporter<'_> {
     fn update(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        if call.code == FIREWALL_SET_TYPE {
+            return confirm_initial_firewall(call);
+        }
         if matches!(call.code, permissions::SET | permissions::CLEAR) {
             return self.permissions.update(call);
         }
@@ -223,6 +245,31 @@ impl Service for Reporter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn firewall_only_confirms_existing_policy_for_system_server() {
+        let check = |mode, uid, extra| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(mode);
+            if extra {
+                w.i32(1);
+            }
+            confirm_initial_firewall(&Call {
+                node: 1,
+                pid: 4,
+                uid,
+                security_context: b"u:r:system_server:s0\0",
+                code: 76,
+                parcel: &w.bytes,
+                objects: &[],
+            })
+        };
+        assert_eq!(check(1, 1000, false), Ok(()));
+        assert_eq!(check(0, 1000, false), Err(EX_UNSUPPORTED_OPERATION));
+        assert_eq!(check(1, 2000, false), Err(EX_SECURITY));
+        assert_eq!(check(2, 1000, false), Err(EX_BAD_PARCELABLE));
+        assert_eq!(check(1, 1000, true), Err(EX_BAD_PARCELABLE));
+    }
 
     #[test]
     fn global_alert_requires_authority_and_reports_unavailable_ip_accounting() {

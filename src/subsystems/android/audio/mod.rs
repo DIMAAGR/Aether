@@ -27,6 +27,7 @@ const GET_MONO: u32 = 67;
 const CALL_SCREEN_QUERY: u32 = 85;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
@@ -79,12 +80,13 @@ enum Request {
     ActiveAssistants(Vec<i32>),
     ForceUse(usize, Option<i32>),
     InitVolume(i32, i32, i32),
-    DefaultIndex(i32, i32),
+    StreamIndex(i32, i32, Output),
     Rtt(bool),
     Mono(bool),
     GetMono,
     GetMicMute,
     CommunicationOutputs,
+    VolumeOutputs(i32),
     Index { group: i32, maximum: bool },
 }
 
@@ -92,6 +94,30 @@ enum Request {
 // No general strategy fallback for unrelated or future capture requests.
 const SET_STREAM_INDEX: u32 = 19;
 const OUT_DEFAULT: i32 = 129;
+// Android 15 r1 AidlConversionCppNdk.cpp getAudioDevicePairs. A
+// description is a policy key, never an attached device or a route.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Output(i32, String);
+
+impl Output {
+    fn parse(kind: i32, connection: String) -> Result<Self, i32> {
+        match (kind, connection.as_str()) {
+            (OUT_DEFAULT | 133..=135 | 139..=142 | 144, "")
+            | (130 | 133 | 137 | 145, "usb")
+            | (131 | 143, "virtual")
+            | (132 | 133 | 137, "bt-sco")
+            | (133, "hdmi" | "hdmi-arc" | "hdmi-earc" | "spdif" | "ip-v4")
+            | (133 | 136 | 137 | 145, "analog")
+            | (133 | 136 | 140, "bt-a2dp")
+            | (137 | 140 | 146, "bt-le")
+            | (138, "wireless") => Ok(Self(kind, connection)),
+            // DEVICE_NONE converts successfully but fails the output-device
+            // check in setVolumeCurveIndex. BAD_VALUE maps to IllegalArgument.
+            (0, "") => Err(EX_ILLEGAL_ARGUMENT),
+            _ => Err(EX_UNSUPPORTED_OPERATION),
+        }
+    }
+}
 const INIT_STREAM_VOLUME: u32 = 18;
 const MAX_VOLUME: u32 = 23;
 const MIN_VOLUME: u32 = 24;
@@ -118,16 +144,29 @@ fn query(reader: &mut Reader<'_>, code: u32) -> Result<Request, i32> {
     if source != -1 {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
+    // AudioService::checkVolumeRangeInitialization builds legacy
+    // attributes. These strategies specify usage with wildcard content.
+    // Only match the four explicit content overrides in that check.
+    let content = match (code, content, usage) {
+        (MAX_VOLUME | MIN_VOLUME, 4, 4 | 6) | (MAX_VOLUME | MIN_VOLUME, 1, 2 | 11)
+            if flags == 0 && tag.is_empty() =>
+        {
+            0
+        }
+        _ => content,
+    };
     let attr = STRATEGIES
         .iter()
         .flat_map(|s| s.attributes)
         .find(|a| (a.content, a.usage, a.flags, a.tag) == (content, usage, flags, tag.as_str()))
         .ok_or(EX_UNSUPPORTED_OPERATION)?;
     if code == DEVICES {
-        if reader.i32().map_err(|_| EX_BAD_PARCELABLE)? != 0 || attr.stream != 0 {
-            return Err(EX_UNSUPPORTED_OPERATION);
-        }
-        return Ok(Request::CommunicationOutputs);
+        return match reader.i32().map_err(|_| EX_BAD_PARCELABLE)? {
+            0 if attr.stream == 0 => Ok(Request::CommunicationOutputs),
+            0 => Err(EX_UNSUPPORTED_OPERATION),
+            1 => Ok(Request::VolumeOutputs(attr.group)),
+            _ => Err(EX_BAD_PARCELABLE),
+        };
     }
     Ok(Request::Index {
         group: attr.group,
@@ -179,16 +218,19 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
         SET_STREAM_INDEX => {
             let stream = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
             let (device, connection) = reader
-                .parcelable(|r| Ok((r.i32()?, r.string()?)))
+                .parcelable(|r| {
+                    let fields = (r.i32()?, r.string()?);
+                    if !r.is_empty() {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    Ok(fields)
+                })
                 .map_err(|_| EX_BAD_PARCELABLE)?;
             let index = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
             if !(0..12).contains(&stream) {
                 return Err(EX_BAD_PARCELABLE);
             }
-            if device != OUT_DEFAULT || !connection.is_empty() {
-                return Err(EX_UNSUPPORTED_OPERATION);
-            }
-            Request::DefaultIndex(stream, index)
+            Request::StreamIndex(stream, index, Output::parse(device, connection)?)
         }
         INIT_STREAM_VOLUME => {
             let stream = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
@@ -281,7 +323,7 @@ struct Policy<'a> {
     dose: dose::Dose,
     force_use: [i32; 8],
     ranges: Vec<(i32, i32, i32)>,
-    default_indices: BTreeMap<i32, i32>,
+    indices: BTreeMap<(i32, Output), i32>,
     mono: bool,
     rtt: bool,
     active_assistants: Vec<i32>,
@@ -383,6 +425,12 @@ impl Policy<'_> {
                 self.clients.get_mut(&key).ok_or(EX_ILLEGAL_STATE)?.volumes = enabled;
                 eprintln!("audio: volumes={enabled}");
             }
+            Request::VolumeOutputs(group) => {
+                // No policy mixes, active clients or output devices. The
+                // SPEAKER_SAFE alias leaves the empty device set unchanged.
+                out.i32(0);
+                eprintln!("audio: volume group={group} has no admitted output");
+            }
             Request::CommunicationOutputs => {
                 // This host endpoint is constituted without any device grants.
                 // No preferred client, policy mix or default can name an output.
@@ -390,7 +438,7 @@ impl Policy<'_> {
                 out.i32(0);
                 eprintln!("audio: voice route has no admitted output");
             }
-            Request::DefaultIndex(stream, index) => {
+            Request::StreamIndex(stream, index, output) => {
                 let group = stream_group(stream)?;
                 let &(_, low, high) = self
                     .ranges
@@ -398,12 +446,13 @@ impl Policy<'_> {
                     .find(|v| v.0 == group)
                     .ok_or(EX_ILLEGAL_STATE)?;
                 if index > high || (index < low && !(index == 0 && matches!(stream, 0 | 6))) {
-                    return Err(EX_BAD_PARCELABLE);
+                    return Err(EX_ILLEGAL_ARGUMENT);
                 }
-                // VolumeCurve::addCurrentVolumeIndex for OUT_DEFAULT. Stored
-                // policy only, with no selected output or active client.
-                self.default_indices.insert(group, index);
-                eprintln!("audio: default group={group} index={index}");
+                // VolumeCurves::addCurrentVolumeIndex replaces only this pair.
+                if output.0 == OUT_DEFAULT {
+                    eprintln!("audio: default group={group} index={index}");
+                }
+                self.indices.insert((group, output), index);
             }
             Request::InitVolume(stream, low, high) => {
                 let group = init_volume(&mut self.ranges, stream, low, high)?;
@@ -520,7 +569,12 @@ impl Service for Policy<'_> {
                             "audio: rejected node={} code={} exception={code}",
                             call.node, call.code
                         );
-                        reply.i32(code).string(descriptor).i32(0);
+                        let message = if code == EX_ILLEGAL_ARGUMENT {
+                            ""
+                        } else {
+                            descriptor
+                        };
+                        reply.i32(code).string(message).i32(0);
                     }
                 },
             }
@@ -592,9 +646,9 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
         dose: dose::Dose::default(),
         force_use: [0; 8],
         ranges: strategies::INITIAL_RANGES.to_vec(),
-        default_indices: strategies::INITIAL_RANGES
+        indices: strategies::INITIAL_RANGES
             .iter()
-            .map(|v| (v.0, 0))
+            .map(|v| ((v.0, Output(OUT_DEFAULT, String::new())), 0))
             .collect(),
         mono: false,
         rtt: false,
@@ -650,6 +704,39 @@ mod tests {
     }
 
     #[test]
+    fn stream_index_requires_a_valid_output_description() {
+        let parse = |kind, connection: &str, extra| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(3);
+            w.parcelable(|p| {
+                p.i32(kind).string(connection);
+                if extra {
+                    p.i32(1);
+                }
+            });
+            w.i32(5);
+            request(&call(SET_STREAM_INDEX, &w))
+        };
+        for (k, c) in [
+            (129, ""),
+            (140, ""),
+            (140, "bt-le"),
+            (137, "usb"),
+            (133, "hdmi-arc"),
+        ] {
+            assert_eq!(
+                parse(k, c, false),
+                Ok(Request::StreamIndex(3, 5, Output(k, c.into())))
+            );
+        }
+        for (k, c) in [(1, ""), (140, "usb"), (129, "bt-le"), (147, ""), (137, "")] {
+            assert_eq!(parse(k, c, false), Err(EX_UNSUPPORTED_OPERATION));
+        }
+        assert_eq!(parse(0, "", false), Err(EX_ILLEGAL_ARGUMENT));
+        assert_eq!(parse(140, "", true), Err(EX_BAD_PARCELABLE));
+    }
+
+    #[test]
     fn volume_bounds_are_per_group_and_environment() {
         let mut ranges = strategies::INITIAL_RANGES.to_vec();
         let mut seen = std::collections::BTreeSet::new();
@@ -677,6 +764,25 @@ mod tests {
         other.uid = 2000;
         other.security_context = b"u:r:shell:s0\0";
         assert_eq!(request(&other), Err(EX_SECURITY));
+    }
+
+    #[test]
+    fn playback_range_check_uses_legacy_stream_content() {
+        for (content, usage, group) in [(4, 4, 2), (4, 6, 11), (0, 1, 7), (1, 2, 14), (1, 11, 1)] {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).parcelable(|a| {
+                a.i32(content).i32(usage).i32(-1).i32(2048).i32(0);
+            });
+            for code in [MAX_VOLUME, MIN_VOLUME] {
+                assert_eq!(
+                    request(&call(code, &w)),
+                    Ok(Request::Index {
+                        group,
+                        maximum: code == MAX_VOLUME
+                    })
+                );
+            }
+        }
     }
 
     #[test]
@@ -737,6 +843,18 @@ mod tests {
         );
         assert_eq!(
             request(&call(DEVICES, attributes(-1, 2).i32(1))),
+            Ok(Request::VolumeOutputs(14))
+        );
+        assert_eq!(
+            request(&call(DEVICES, attributes(-1, 1).i32(1))),
+            Ok(Request::VolumeOutputs(7))
+        );
+        assert_eq!(
+            request(&call(DEVICES, attributes(-1, 2).i32(2))),
+            Err(EX_BAD_PARCELABLE)
+        );
+        assert_eq!(
+            request(&call(DEVICES, attributes(1, 2).i32(1))),
             Err(EX_UNSUPPORTED_OPERATION)
         );
         assert_eq!(
