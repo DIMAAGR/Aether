@@ -12,6 +12,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// A hangup revokes a display but is a fault on a notification stream.
+#[derive(Clone, Copy)]
+pub(crate) enum HostEvent<'a> {
+    Readable(std::os::fd::BorrowedFd<'a>),
+    Disconnect(std::os::fd::BorrowedFd<'a>),
+}
+
 const SERVICE_MANAGER: u32 = 0;
 const CHECK_SERVICE: u32 = 2;
 const ADD_SERVICE: u32 = 3;
@@ -94,8 +101,10 @@ pub(crate) trait Service {
     fn died(&mut self, _cookie: u64) {}
     /// Only services which must also inspect an independent host source
     /// need the bounded receive until that source joins the same wait.
-    const POLL_HOST: bool = false;
-    fn event_source(&mut self) -> io::Result<Option<std::os::fd::BorrowedFd<'_>>> {
+    fn retry_pending(&self) -> bool {
+        false
+    }
+    fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
         Ok(None)
     }
     fn idle(&mut self) {}
@@ -204,7 +213,7 @@ impl HostClient {
         &self,
         slot: u32,
         poll_host: bool,
-        host: Option<std::os::fd::BorrowedFd<'_>>,
+        host: Option<HostEvent<'_>>,
     ) -> io::Result<Option<Delivery>> {
         let message = if poll_host {
             self.domain.receive_parcel(self.tid, slot, false)?
@@ -387,7 +396,10 @@ impl HostService {
         };
         while service.active() {
             service.idle();
-            let call = match self.0.next(SLOT, S::POLL_HOST, service.event_source()?) {
+            let call = match self
+                .0
+                .next(SLOT, service.retry_pending(), service.event_source()?)
+            {
                 Ok(Some(Delivery::Parcel(call))) if !call.reply => call,
                 Ok(Some(Delivery::Death(cookie))) => {
                     service.died(cookie);

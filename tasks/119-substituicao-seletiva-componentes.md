@@ -36,3 +36,5 @@ A apresentação real, clique, redimensionamento e múltiplas janelas serão pro
 - [ ] Publicar evidências, desvios e riscos na matriz, grafo, README e quadro antes de liberar AET-032, 033, 039 e a execução hospedada da 069. O material de referência já preparado continua utilizável.
 
 [Histórico da investigação](evidencias/119-home.md) · [Execuções](evidencias/119-home.tsv) · [Reprodução](../tests/differential/README.md#aet-119--home-transitória) · [Roadmap](../docs/roadmap/roadmap.md#substituição-seletiva-de-componentes-internos)
+
+[Espera do compositor e revogação](130-consolidacao-qgk.md#compositor--espera-por-revogação). O leitor da concessão acorda o compositor sem uma thread ou um registro global adicional. A prova de retirada da cena não transfere os contratos internos do WMS nem encerra o isolamento por geração. Preservar ADR 066, WMS como controle e reversão.

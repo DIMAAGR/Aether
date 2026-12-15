@@ -318,3 +318,9 @@ A [série hospedada](../../tasks/evidencias/119-ab.md) conserva a composição d
 Nos [controles hospedados](../../tasks/evidencias/130-controls.tsv), a fase 1000 ocorreu até com o usuário bloqueado. Await deve observar a condição exigida pelo consumidor. Consultar a fase não concede identidade, armazenamento ou autorização para executar o APK.
 
 Em áudio, Inspect de portas e patches lê a topologia sem abrir hardware. A consulta checkService dispensa esperar pela publicação, mas o transporte Binder pode bloquear. Portanto ela sozinha não satisfaz Try com garantia de retorno imediato. O cliente mantém a referência a AudioManager por RAII depois do systemReady autenticado. Essa posse termina com o cliente e não justifica Retain ocioso. A retirada da assinatura de um consumidor de bateria preserva os demais até a última liberação. [Testes e custos por dono](../../tasks/130-consolidacao-qgk.md).
+
+### Espera e revogação do display
+
+O compositor aguarda o Binder e o fechamento do canal da concessão na mesma chamada nativa. A referência ao leitor mantém somente o descritor de leitura. O escritor continua exclusivo do dono. O fechamento é um evento de revogação para o display e uma falha para o fluxo de notificações de energia. O contrato do consumidor determina a diferença.
+
+Depois de acordar, consultar a configuração sob a trava do dono antes de publicar. Ao perder a concessão, retirar a observação do EOF persistente e limpar quadros, cena, canais e foco. Durante uma falha de notificação ou entre revogação e saída do endpoint ainda há espera limitada. O acesso Binder continua sujeito à política. O [ensaio do compositor](../../tasks/130-consolidacao-qgk.md#compositor--espera-por-revogação) cobre esse recorte da AET-119. Permanecem a autoridade do WMS e a transferência pendente do isolamento por geração.

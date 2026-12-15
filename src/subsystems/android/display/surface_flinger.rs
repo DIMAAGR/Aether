@@ -5,11 +5,11 @@ use crate::{
     platforms::process::{Clock, clock_time},
     subsystems::android::binder::{
         Domain, FixturePrincipal, Parcel, STATUS_CODE,
-        host_service::{Call, HeldHandle, HostService, Service, Stability, push_binder},
+        host_service::{Call, HeldHandle, HostEvent, HostService, Service, Stability, push_binder},
         wire::{Reader, Writer},
     },
 };
-use std::{collections::BTreeMap, io, os::unix::net::UnixStream};
+use std::{collections::BTreeMap, io, os::fd::AsFd, os::unix::net::UnixStream};
 
 const NAME: &str = "SurfaceFlingerAIDL";
 const COMPOSER: &str = "android.gui.ISurfaceComposer";
@@ -70,6 +70,8 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
     eprintln!("surfaceflinger: registered private session compositor");
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
+        disconnect: display.disconnection.upgrade(),
+        retry_update: false,
         display,
         connections: BTreeMap::new(),
         events: BTreeMap::new(),
@@ -99,6 +101,9 @@ struct Listener {
 struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
+    // Only the reader. This cannot keep a grant or its writer alive.
+    disconnect: Option<std::sync::Arc<std::fs::File>>,
+    retry_update: bool,
     connections: BTreeMap<u64, u32>,
     events: BTreeMap<u64, (u32, u32, super::vsync::Events)>,
     listeners: BTreeMap<u32, Listener>,
@@ -278,11 +283,24 @@ impl Service for SurfaceFlinger<'_> {
         self.display.alive()
     }
 
-    const POLL_HOST: bool = true;
+    fn retry_pending(&self) -> bool {
+        // After revocation the pipe stays at EOF. Until the endpoint leaves,
+        // keep checking its lifetime and servicing the remaining Binder calls.
+        self.disconnect.is_none() || self.retry_update
+    }
+
+    fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
+        Ok(self
+            .disconnect
+            .as_ref()
+            .map(|fd| HostEvent::Disconnect(fd.as_fd())))
+    }
 
     fn idle(&mut self) {
+        self.retry_update = false;
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
+            self.disconnect = None;
             while let Some(&id) = self.pending.keys().next() {
                 self.retire(id, false);
             }
@@ -303,11 +321,13 @@ impl Service for SurfaceFlinger<'_> {
                 continue;
             }
             let Ok((seconds, nanos)) = clock_time(Clock::Monotonic) else {
+                self.retry_update = true;
                 return;
             };
             let timestamp = seconds * 1_000_000_000 + nanos;
             let id = self.update_id;
             let Some(next) = id.checked_add(1) else {
+                self.retry_update = true;
                 return;
             };
             match self.binder.notify_parcel(
@@ -330,7 +350,7 @@ impl Service for SurfaceFlinger<'_> {
                 {
                     dead.push(handle)
                 }
-                Err(_) => {}
+                Err(_) => self.retry_update = true,
             }
         }
         for handle in dead {

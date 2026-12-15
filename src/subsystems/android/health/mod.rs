@@ -8,7 +8,7 @@ mod info;
 
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
-    host_service::{Call, HostClient, HostService, Service, Stability},
+    host_service::{Call, HostClient, HostEvent, HostService, Service, Stability},
     wire::{Reader, Writer},
 };
 use crate::platforms::{
@@ -16,7 +16,7 @@ use crate::platforms::{
     power_source::{PowerSource, watch_power},
 };
 use info::write_info;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::AsFd;
 use std::{io, os::unix::net::UnixStream};
 
 const DESCRIPTOR: &str = "android.hardware.health.IHealth";
@@ -133,7 +133,7 @@ impl<P: Peers> Service for Health<'_, P> {
         }
     }
 
-    fn event_source(&mut self) -> io::Result<Option<BorrowedFd<'_>>> {
+    fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
         let Some(changes) = &self.changes else {
             return Ok(None);
         };
@@ -148,7 +148,10 @@ impl<P: Peers> Service for Health<'_, P> {
                 Err(e) => return Err(e),
             }
         }
-        Ok(self.changes.as_ref().map(AsFd::as_fd))
+        Ok(self
+            .changes
+            .as_ref()
+            .map(|source| HostEvent::Readable(source.as_fd())))
     }
 }
 
@@ -442,10 +445,14 @@ mod tests {
         assert!(health.changes.is_none() && health.callbacks.is_empty());
         peers.full.set(false);
         assert_eq!(call(&mut health, 1, Some(7)), [0]);
-        let fd = health.event_source().unwrap().unwrap().as_raw_fd();
+        let reader: fn(HostEvent<'_>) -> i32 = |event| match event {
+            HostEvent::Readable(fd) => fd.as_raw_fd(),
+            HostEvent::Disconnect(_) => panic!("expected a notification"),
+        };
+        let fd = reader(health.event_source().unwrap().unwrap());
         assert_eq!(call(&mut health, 1, Some(8)), [0]);
         assert_eq!(call(&mut health, 2, Some(7)), [0]);
-        assert_eq!(health.event_source().unwrap().unwrap().as_raw_fd(), fd);
+        assert_eq!(reader(health.event_source().unwrap().unwrap()), fd);
         health.died(8);
         assert!(health.changes.is_none() && health.known.is_none());
         health.read = || Err(io::ErrorKind::Other.into());

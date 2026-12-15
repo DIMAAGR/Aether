@@ -2,6 +2,7 @@
 
 use super::{
     context_transport::RemoteContext,
+    host_service::HostEvent,
     members::{Member, Members},
     parcel::{Caller, Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
@@ -21,13 +22,14 @@ use std::{
     time::Duration,
 };
 
-fn host_ready(
-    signal: std::os::fd::BorrowedFd<'_>,
-    host: std::os::fd::BorrowedFd<'_>,
-) -> std::io::Result<bool> {
+fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::io::Result<bool> {
     use crate::platforms::fd_events::{Interest, poll};
     use std::io::ErrorKind;
-    let interests = [signal, host].map(|fd| Interest {
+    let (fd, disconnect) = match host {
+        HostEvent::Readable(fd) => (fd, false),
+        HostEvent::Disconnect(fd) => (fd, true),
+    };
+    let interests = [signal, fd].map(|fd| Interest {
         fd,
         read: true,
         write: false,
@@ -37,10 +39,10 @@ fn host_ready(
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             result => result?,
         };
-        if ready.iter().any(|r| r.error || r.invalid) || ready[1].hangup {
+        if ready.iter().any(|r| r.error || r.invalid) || (ready[1].hangup && !disconnect) {
             return Err(ErrorKind::InvalidData.into());
         }
-        return Ok(ready[1].read);
+        return Ok(ready[1].read || ready[1].hangup);
     }
 }
 
@@ -49,7 +51,7 @@ fn native_event_and_broker_close_remain_observable_together() {
     use crate::platforms::fd_events::{pipe, read_marker, write_marker};
     let [signal, broker] = pipe(false).map_err(std::io::Error::from).unwrap();
     let [host, writer] = pipe(true).map_err(std::io::Error::from).unwrap();
-    let ready = || host_ready(signal.as_fd(), host.as_fd());
+    let ready = || host_ready(signal.as_fd(), HostEvent::Readable(host.as_fd()));
     write_marker(writer.as_fd()).unwrap();
     assert!(ready().unwrap());
     drop(broker);
@@ -58,6 +60,7 @@ fn native_event_and_broker_close_remain_observable_together() {
     assert!(!ready().unwrap());
     drop(writer);
     assert!(ready().is_err());
+    assert!(host_ready(signal.as_fd(), HostEvent::Disconnect(host.as_fd())).unwrap());
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -405,7 +408,7 @@ impl Domain {
         &self,
         tid: i64,
         slot: u32,
-        host: Option<std::os::fd::BorrowedFd<'_>>,
+        host: Option<HostEvent<'_>>,
     ) -> std::io::Result<Option<Delivery>> {
         use std::io::{ErrorKind, Read};
         let ContextOwner::Remote(remote) = &self.owner else {

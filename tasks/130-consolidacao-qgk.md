@@ -142,3 +142,22 @@ Em domain.rs, duas tentativas de posse do contexto disputam a mesma trava com a 
 Em parcel.rs, 1.024 cancelamentos consecutivos deixam um par de descritores no inbox vivo, com uma referência local ao leitor. O mesmo par atende à próxima espera. Acordar leitores ou fechar a fila retira o par. A contagem é estrutural e não inclui duplicatas enviadas a outros processos. O broker não pode inferir o último leitor remoto pela contagem local de Arc. Exigir uma RPC por desistência para liberar esse par mudaria o protocolo. Manter o limite por fila e medir o total em sessões grandes antes de introduzir esse custo.
 
 302 testes com keystore em 125330.yaU5bmqK, Clippy em 125342.JVtsY7lM e M00 em 125347.sEoRLpbN passaram.
+
+## Compositor · espera por revogação
+
+SurfaceFlinger era o serviço nativo que ainda exigia receber a cada 5 ms para observar a vida do display. A configuração é imutável sob a concessão. O dono já fecha o único escritor ao retirar o display. Reutilizar o leitor na espera por Binder com poll de Darwin. A entrega de Binder continua na fila se a retirada ocorrer simultaneamente. Observar HUP só como evento do display. Em Health o mesmo sinal continua sendo erro. Preservar a espera limitada em falha de atualização e no intervalo entre revogação e morte do dono. A espera de 10 ms pela escuta inicial do Service Manager em context_transport.rs é outra dependência e continua aberta.
+
+[Quatro sessões](evidencias/130-compositor.tsv) e [processos observados](evidencias/130-compositor-workers.tsv) com o volume de reabertura da campanha, traço e mesmo APK. Extração em 125857.B9nanCNT com home_results.py e environment_identity.py. Cada linha contém um único par histórico e novo. CPU e wakeups de interrupção abrangem todo o processo authority entre início e before_stop. Não isolar o ganho como tempo exclusivo da thread do compositor. O supervisor da CLI foi alterado entre revisões e a composição hospedada usa o harness.
+
+| HOME | CPU de authority em ms | Wakeups de interrupção | Chamadas Unix | session.prepare até application em ms |
+|---|---:|---:|---:|---:|
+| Aether com janela | 1487,62 → 918,65 | 19534 → 13171 | 287113 → 242049 | 53629,08 → 51128,92 |
+| Original | 1762,54 → 1216,24 | 22718 → 16728 | 310887 → 265341 | 61106,03 → 61413,37 |
+
+Em 313b1d9c e 1138273b passaram o ciclo de sete eventos, retirada do serviço, controles de identidade da sessão e oráculo de áudio. O processo do SystemServer terminou por SIGTERM supervisionado. Permanecem dez transações gráficas recusadas por sessão, alocador, timeout de 30 s e mais 9,63 s na original. A janela mínima ainda usa processo próprio. Sem conclusão estatística sobre latência ou substituição do WMS.
+
+A primeira compilação 125547.cMsSpFA6 reprovou o empréstimo mutável no teste de Health. Corrigida a duração do empréstimo no teste. Passaram 302 testes com keystore em 125604.kKqgpx5U e Clippy em 125617.5KvcB4Qh.
+
+Em 125919.M03aM3QK a fixture surface-layers.py confirmou, com o AVD API 35 e o Aether, criação, geometria e liberação de pai e filho. Em paralelo, outra sessão hospedada retirou as duas camadas por revogação do display. A shell não obteve conexão. A prova não inclui apresentação de pixels.
+
+A baseline M00 passou em 130030.Sgh44htY.
