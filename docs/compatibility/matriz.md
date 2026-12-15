@@ -248,3 +248,7 @@ No macOS 27.0 ARM64, [756be9db](../../tasks/evidencias/119-focus-756be9db.log) c
 ### M05 · estado lógico da tela no áudio
 
 [Prova hospedada e limites](../../tasks/130-consolidacao-qgk.md#tela-e-política-de-áudio-sem-hal). Android 15 r1, SystemServer autorizado, parâmetros globais de tela on/off sem HAL. Transição local testada em Rust, duas repetições on observadas pelo Binder com NO_INIT no JNI. Reprodução, captura e diferencial físico continuam em aberto.
+
+### M05 · reposição do usuário no IVold
+
+[Transação 8](../../tasks/126-vold-rust.md#reposição-após-reset-durante-desbloqueio) observada na sessão hospedada. O perfil sem volume emulado distingue requisição válida sem suporte, entrada malformada e chamador sem direito. A reposição efetiva continua bloqueada.

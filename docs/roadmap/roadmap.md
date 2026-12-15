@@ -103,3 +103,5 @@ Expandir a compatibilidade com um APK de referência por vez. Avaliar integraç�
 [Campanha hospedada de 15 dez.](../../tasks/evidencias/119-ab.md) · O ensaio com janela mínima pertence à coleta do M05. A autoridade com gerações e revogação ordenada permanece na AET-119 antes do M06, com controle e reversão WMS. AET-043, 125 e 044 antecipam medições e otimizações do recorte existente.
 
 [Identidade por ambiente](../research/identidade-ambiente.md) · No M05, AET-030, 031 e 128 separam identidade do ambiente, elegibilidade por pacote e armazenamento da prontidão gráfica. Preservar a referência e verificar revogação antes de transferir autoridade. AET-119 continua após M05 e antes de M06.
+
+[AET-130 · dependências concorrentes](../../tasks/130-consolidacao-qgk.md#política-de-áudio-e-reposição-de-armazenamento) · AET-030 e 031 precisam cobrir reset antes e durante desbloqueio. Reabrir o recorte de IVold da AET-126 com a AET-128 antes de declarar a sessão independente de HOME. Conservar a referência WMS e a sequência M05 → AET-119 → M06.

@@ -17,6 +17,8 @@ class Inventory(unittest.TestCase):
         (self.data / "misc").mkdir(parents=True)
         self.snapshot = self.root / "session"
         (self.snapshot / "proc").mkdir(parents=True)
+        self.areas = self.snapshot / "dev/__properties__"
+        self.areas.mkdir(parents=True)
         self.mounts = self.snapshot / "proc/mounts"
         self.manifest = self.snapshot / "manifest.txt"
         self.project(b"system /system ext4 ro 0 0\n")
@@ -32,6 +34,16 @@ class Inventory(unittest.TestCase):
         with self.manifest.open("a") as stream:
             stream.write("dir /dev/block\n")
         self.assertEqual(inventory(self.snapshot, self.data)[0], "unknown")
+
+    def test_encryption_declaration_or_indirection_is_refused(self):
+        area = self.areas / "default"
+        area.write_bytes(b"ro.crypto.type\0file\0")
+        with self.assertRaisesRegex(RuntimeError, "encryption property"):
+            inventory(self.snapshot, self.data)
+        area.unlink()
+        area.symlink_to(self.mounts)
+        with self.assertRaisesRegex(RuntimeError, "property area"):
+            inventory(self.snapshot, self.data)
 
     def test_unverified_keys_or_mounts_are_refused(self):
         (self.data / "misc/vold").symlink_to("missing")

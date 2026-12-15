@@ -58,3 +58,7 @@ O critério de independência exige observar uma execução autorizada e sua neg
 Na raiz do checkout com os logs originais locais, executar `python3 tests/differential/environment_identity.py`. Comparar stdout com o TSV. Os quatro controles offline usam `python3 -B tests/differential/environment_identity_test.py`. A saída não contém segredos, registros de usuário ou conteúdo dos bancos. O código zero confirma consistência das observações, sem alterar o veredito integral da sessão. Evidências locais run-20261215-114522.wh9jYiru e run-20261215-114606.Ti2bxgCM. Código consultado do AOSP sob Apache 2.0, somente leitura, sem importar biblioteca, ABI nova ou código de dispositivo.
 
 Baseline M00 verificada com tests/verify.sh em run-20261215-114606.AXSt1HJo, saída 0.
+
+### Concorrência entre reset e desbloqueio
+
+[Ordem medida](../../tasks/evidencias/130-storage.tsv) · [limite do IVold](../../tasks/126-vold-rust.md#reposição-após-reset-durante-desbloqueio). A fase 1000 permite avançar enquanto o handler de armazenamento aguarda codecs. Um resultado positivo do AMS não substitui a confirmação do dono dos recursos. O contrato de restauração precisa cobrir as duas ordens sem atrasar artificialmente o progresso do usuário. A consulta de mídia não é autorização de armazenamento.

@@ -13,6 +13,7 @@ const SET_LISTENER: u32 = 1;
 const MONITOR: u32 = 3;
 const RESET: u32 = 4;
 const USER_ADDED: u32 = 6;
+const USER_STARTED: u32 = 8;
 const KEYGUARD_CHANGED: u32 = 12;
 const FSTRIM: u32 = 28;
 const SET_CE_STORAGE_PROTECTION: u32 = 44;
@@ -131,6 +132,12 @@ fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
         let len = usize::try_from(input.i32().map_err(|_| BAD_PARCEL)?).map_err(|_| BAD_PARCEL)?;
         input.take(len).map_err(|_| BAD_PARCEL)?;
     }
+    // StorageManagerService can replay onUserStarted during reset. A valid
+    // request requires emulated volume creation and listener notifications.
+    // DirectoryBoot has neither. Distinguish that from a malformed parcel.
+    if call.code == USER_STARTED {
+        input.i32().map_err(|_| BAD_PARCEL)?;
+    }
     let flags = if call.code == USER_ADDED {
         let user = input.i32().map_err(|_| BAD_PARCEL)?;
         let serial = input.i32().map_err(|_| BAD_PARCEL)?;
@@ -156,6 +163,9 @@ fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
     };
     if !input.is_empty() || call.objects.len() != usize::from(handle.is_some()) {
         return Err(BAD_PARCEL);
+    }
+    if call.code == USER_STARTED {
+        return Err(UNSUPPORTED);
     }
     Ok((flags, handle))
 }
@@ -403,6 +413,11 @@ mod tests {
         assert_eq!(parse(RESET, &[0], 1000), Err(BAD_PARCEL));
         assert_eq!(parse(RESET, &[], 2000), Err(SECURITY));
         assert_eq!(parse(USER_ADDED, &[0, 0, -1], 1000), Ok((0, None)));
+        assert_eq!(parse(USER_STARTED, &[0], 1000), Err(UNSUPPORTED));
+        assert_eq!(parse(USER_STARTED, &[1], 1000), Err(UNSUPPORTED));
+        assert_eq!(parse(USER_STARTED, &[], 1000), Err(BAD_PARCEL));
+        assert_eq!(parse(USER_STARTED, &[0, 0], 1000), Err(BAD_PARCEL));
+        assert_eq!(parse(USER_STARTED, &[0], 2000), Err(SECURITY));
         for invalid in [[1, 0, -1], [0, 1, -1], [0, 0, 1]] {
             assert_eq!(parse(USER_ADDED, &invalid, 1000), Err(UNSUPPORTED));
         }
