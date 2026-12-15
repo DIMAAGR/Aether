@@ -1,0 +1,8 @@
+run	evidence	case	home	exit	supervision	secure_unchanged	client_ms	reported_wait_ms	clock_gap	phase1000	unlocked	allocator	app_authorized	callbacks	readiness_withdrawn
+d19fcd5d	run-20261215-123416.Ko6NLkJa	normal	window	0	passed	1	38431.24	31058.86	0	1	1	1	1	7	1
+82b86c3a	run-20261215-123520.SCHuYruD	normal	original	0	passed	1	45660.35	39989.19	0	1	1	1	1	7	1
+5c62571f	run-20261215-123628.mxSLvzBi	partial	original	0	passed	1	46224.68	40024.3	0	1	1	1	1	0	1
+a79c19f5	run-20261215-123734.bsdzcDC1	timeout	original	1	not_reached	1	49948.35	157233.83	1	1	0	1	0	0	0
+1871e4f0	run-20261215-124129.pR2uNGEV	locked	original	0	passed	1	47017.85	45004.85	0	0	0	0	0	0	1
+57d4ff29	run-20261215-124234.oApGkaS2	transient	transient	0	passed	1	51217.5	45003.58	0	0	0	0	0	0	1
+858a4bcf	run-20261215-124640.6g2VBWKg	timeout	original	0	passed	1	45459.45	40370.75	0	1	1	1	1	0	1

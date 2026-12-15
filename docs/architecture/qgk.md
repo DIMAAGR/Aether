@@ -312,3 +312,9 @@ A [série hospedada](../../tasks/evidencias/119-ab.md) conserva a composição d
 ## Identidade e autorização por ambiente
 
 [ADR 067](../decisions/decisoes.md#adr-067--identidade-do-ambiente-e-projeção-android) · [Grafo e provas](../research/identidade-ambiente.md). Gate In autentica solicitante, ambiente, geração e operação. A preparação verifica a classe de dados e a política aplicável. Couple restringe a concessão ao consumidor e à instalação. Execute mantém as verificações Android e a autoridade da chave. Gate Out retira a concessão e impede novas operações após revogação. O contexto durável não inclui permissões transitórias. Uma sessão Binder pronta, uma janela desenhada ou um registro de login salvo não conferem acesso CE.
+
+### Prontidão por consumidor no M05
+
+Nos [controles hospedados](../../tasks/evidencias/130-controls.tsv), a fase 1000 ocorreu até com o usuário bloqueado. Await deve observar a condição exigida pelo consumidor. Consultar a fase não concede identidade, armazenamento ou autorização para executar o APK.
+
+Em áudio, Inspect de portas e patches lê a topologia sem abrir hardware. A consulta checkService dispensa esperar pela publicação, mas o transporte Binder pode bloquear. Portanto ela sozinha não satisfaz Try com garantia de retorno imediato. O cliente mantém a referência a AudioManager por RAII depois do systemReady autenticado. Essa posse termina com o cliente e não justifica Retain ocioso. A retirada da assinatura de um consumidor de bateria preserva os demais até a última liberação. [Testes e custos por dono](../../tasks/130-consolidacao-qgk.md).
