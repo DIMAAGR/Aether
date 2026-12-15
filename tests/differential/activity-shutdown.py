@@ -19,6 +19,11 @@ def check(trace, case, app_only=False, home="original"):
             raise ValueError(f"expected one {event}")
         return samples[names.index(event)]
 
+    if home == "direct":
+        if not app_only or any(n.startswith(("home.", "allocator.")) for n in names):
+            raise ValueError("unexpected HOME or allocator in direct mode")
+    elif "direct.request" in names:
+        raise ValueError("direct request in HOME mode")
     if app_only != ("session.app_only" in names):
         raise ValueError("requested profile differs from recorded profile")
     if case == "transient":
@@ -62,10 +67,15 @@ def check(trace, case, app_only=False, home="original"):
             raise ValueError("application PID changed")
         if app_only:
             transitions.append(once("user.login.committed"))
-            sequence = ["launch.prepare", "shell.spawn", "home.authorized"]
-            if home != "transient":
-                sequence.extend(["worker.graphics-allocator.started", "allocator.ready"])
-            transitions[:0] = map(once, sequence + ["home.spawn", "zygote.boot_completed", "activity.authorized"])
+            sequence = ["launch.prepare", "shell.spawn"]
+            if home == "direct":
+                sequence.append("direct.request")
+            else:
+                sequence.append("home.authorized")
+                if home != "transient":
+                    sequence.extend(["worker.graphics-allocator.started", "allocator.ready"])
+                sequence.append("home.spawn")
+            transitions[:0] = map(once, sequence + ["zygote.boot_completed", "activity.authorized"])
     transitions.extend(map(once, ("session.stop.requested", "session.ui.released",
                                   "session.readiness.withdrawn")))
     if app_only:
@@ -84,7 +94,9 @@ def check(trace, case, app_only=False, home="original"):
     ui = {"activity-probe", "android-ui", "graphics-allocator"}
     if case == "locked":
         stopped -= ui
-    if home != "original":
+    if home == "direct":
+        stopped -= {"android-ui", "graphics-allocator"}
+    elif home != "original":
         stopped.remove("android-ui")
         stopped.add("home-probe")
     if home == "transient":
@@ -96,7 +108,7 @@ def check(trace, case, app_only=False, home="original"):
         "properties-second", "installd-hidden", "installd-active", "vold-hidden", "vold-supports",
         "vold-monitor", "netd-hidden", "netd-active", "health-hidden", "health-active",
         "audio-active", "gatekeeper-shell", "gatekeeper-active"}
-    if home != "original":
+    if home in ("window", "transient"):
         required.add("home-angle")
     if case not in ("locked", "transient"):
         required.add("angle-display")
@@ -116,6 +128,6 @@ if __name__ == "__main__":
     parser.add_argument("case", choices=["normal", "partial", "timeout", "locked", "transient"])
     parser.add_argument("trace", type=Path)
     parser.add_argument("--app-only", action="store_true")
-    parser.add_argument("--home", choices=["original", "transient", "window"], default="original")
+    parser.add_argument("--home", choices=["original", "transient", "window", "direct"], default="original")
     args = parser.parse_args()
     check(args.trace, args.case, args.app_only, args.home)

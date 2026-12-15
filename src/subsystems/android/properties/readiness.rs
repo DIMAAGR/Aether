@@ -40,9 +40,9 @@ impl Readiness {
     ) -> io::Result<Self> {
         if system_user_home {
             session.system_user_home(&self.property.publisher)?;
-            if no_metrics {
-                session.disable_media_metrics(&self.property.publisher)?;
-            }
+        }
+        if no_metrics {
+            session.disable_media_metrics(&self.property.publisher)?;
         }
         if let Some(directory) = private_userdata {
             session.load_persistent(&self.property.publisher, directory)?;

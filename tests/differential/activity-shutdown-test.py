@@ -28,6 +28,38 @@ class ShutdownTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(trace("8e3d2174"), "normal", True)
 
+    def test_direct_rejects_home_and_missing_request(self):
+        evidence = HERE.parents[1] / "tasks/evidencias/130-lab/direct-activation.jsonl"
+        check(evidence, "normal", True, "direct")
+        rows = [json.loads(line) for line in evidence.read_text().splitlines()]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "trace"
+            for name in ("home.spawn", "allocator.ready", "worker.home-probe.started",
+                         "session.stop.requested", "activity.authorized", "zygote.boot_completed"):
+                changed = [r for r in rows if r["event"] != name]
+                if len(changed) == len(rows):
+                    changed.append(dict(rows[-1], event=name))
+                path.write_text("".join(json.dumps(r)+"\n" for r in changed))
+                with self.assertRaises((KeyError, ValueError)):
+                    check(path, "normal", True, "direct")
+            path.write_text("".join(json.dumps(r)+"\n" for r in rows if r["event"] != "direct.request"))
+            with self.assertRaises(ValueError):
+                check(path, "normal", True, "direct")
+
+    def test_direct_storage_requires_order_and_listener_death(self):
+        check_order = domain["direct_storage_order"]
+        phase = "SystemServiceManager: Starting phase 1000"
+        reset = "StorageManagerService: Reset vold"
+        unlock = "ActivityManager: Started unlocking user 0"
+        history = ("vold: reset user inventory, no volumes\nvold: added user 0 serial=0\n"
+                   "vold: prepareUserStorage internal CE user 0, layout verified\nvold: listener died")
+        self.assertTrue(check_order(phase + reset + unlock, history))
+        for invalid in (phase + unlock + reset, phase + reset + reset + unlock,
+                        phase + reset + unlock + "UNLOCK_USER lost from vold reset"):
+            self.assertFalse(check_order(invalid, history))
+        self.assertFalse(check_order(phase + reset + unlock, history.splitlines()[0]))
+        self.assertFalse(check_order(phase + reset + unlock, history + "vold: rejected"))
+
     def test_incomplete_or_reordered(self):
         rows = [json.loads(line) for line in trace("2ca288d7").read_text().splitlines()]
         by_name = {row["event"]: row for row in rows}

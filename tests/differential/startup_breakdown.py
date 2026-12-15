@@ -11,8 +11,9 @@ from application_profile import sample
 
 def timeline(row, marks):
     # Reconstruct the prefix from the recorded interval (microsecond resolution).
+    request = ("direct.request",) if row["mode"] == "aether-reopen-direct" else ("home.authorized", "home.spawn")
     events = ("session.prepare", "managed.spawn", "launch.prepare", "shell.spawn",
-              "home.authorized", "home.spawn", "zygote.boot_completed",
+              *request, "zygote.boot_completed",
               "activity.authorized", "activity.spawn", "activity.application.observed",
               "activity.create.observed", "activity.resume.observed",
               "activity.destroy.observed", "session.stop.requested", "session.readiness.withdrawn")

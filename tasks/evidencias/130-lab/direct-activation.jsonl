@@ -1,0 +1,160 @@
+{"event": "session.prepare", "monotonic_ns": 444382379208916}
+{"event": "worker.authority.started", "monotonic_ns": 444382994745916, "pid": 97314}
+{"event": "property.incomplete.sent", "monotonic_ns": 444383474158541}
+{"event": "worker.reader.started", "monotonic_ns": 444383477577666, "pid": 97315}
+{"event": "worker.manager.started", "monotonic_ns": 444383803225166, "pid": 97316}
+{"event": "worker.properties-observe.started", "monotonic_ns": 444384073494708, "pid": 97317}
+{"event": "worker.properties-first.started", "monotonic_ns": 444384285678458, "pid": 97318}
+{"event": "worker.properties-second.started", "monotonic_ns": 444384525043000, "pid": 97319}
+{"event": "worker.installd-intruder.started", "monotonic_ns": 444384769918583, "pid": 97320}
+{"event": "worker.installd.started", "monotonic_ns": 444384811917125, "pid": 97321}
+{"event": "worker.installd-hidden.started", "monotonic_ns": 444384844693750, "pid": 97322}
+{"event": "worker.installd-active.started", "monotonic_ns": 444384855955916, "pid": 97323}
+{"event": "worker.vold-intruder.started", "monotonic_ns": 444384872702708, "pid": 97324}
+{"event": "worker.vold.started", "monotonic_ns": 444384883838416, "pid": 97325}
+{"event": "worker.vold-hidden.started", "monotonic_ns": 444384916603833, "pid": 97326}
+{"event": "worker.vold-supports.started", "monotonic_ns": 444384928490625, "pid": 97327}
+{"event": "worker.vold-monitor.started", "monotonic_ns": 444384940113458, "pid": 97328}
+{"event": "worker.netd-intruder.started", "monotonic_ns": 444384951481916, "pid": 97329}
+{"event": "worker.netd.started", "monotonic_ns": 444384963173083, "pid": 97330}
+{"event": "worker.netd-hidden.started", "monotonic_ns": 444384993895833, "pid": 97331}
+{"event": "worker.netd-active.started", "monotonic_ns": 444385005444375, "pid": 97332}
+{"event": "worker.lmkd.started", "monotonic_ns": 444385016975291, "pid": 97333}
+{"event": "worker.health-intruder.started", "monotonic_ns": 444385049797416, "pid": 97334}
+{"event": "worker.health.started", "monotonic_ns": 444385061048875, "pid": 97335}
+{"event": "worker.health-hidden.started", "monotonic_ns": 444385093346125, "pid": 97336}
+{"event": "worker.provider.started", "monotonic_ns": 444385104610833, "pid": 97337}
+{"event": "property.incomplete.verified", "monotonic_ns": 444385475141458}
+{"event": "managed.prepare", "monotonic_ns": 444385491036250}
+{"event": "worker.managed.started", "monotonic_ns": 444385493791750, "pid": 97338}
+{"event": "managed.spawn", "monotonic_ns": 444385494237375, "pid": 97338}
+{"event": "audio.prepare", "monotonic_ns": 444391516095166}
+{"event": "worker.audio-intruder.started", "monotonic_ns": 444391520687166, "pid": 97349}
+{"event": "worker.audio.started", "monotonic_ns": 444391532719791, "pid": 97350}
+{"event": "audio.registered", "monotonic_ns": 444391561709583}
+{"event": "worker.audio-active.started", "monotonic_ns": 444391564244583, "pid": 97351}
+{"event": "worker.gatekeeper.started", "monotonic_ns": 444391576010916, "pid": 97352}
+{"event": "worker.gatekeeper-shell.started", "monotonic_ns": 444391608090000, "pid": 97353}
+{"event": "worker.gatekeeper-active.started", "monotonic_ns": 444391645910250, "pid": 97354}
+{"event": "worker.keystore.started", "monotonic_ns": 444391661951000, "pid": 97355}
+{"event": "authority.before_launch", "monotonic_ns": 444394213208333, "pid": 97314}
+{"event": "managed.services.observed", "monotonic_ns": 444394213585208, "pid": 97338}
+{"event": "launch.prepare", "monotonic_ns": 444394213911208}
+{"event": "worker.installer.started", "monotonic_ns": 444394224158541, "pid": 97366}
+{"event": "shell.spawn", "monotonic_ns": 444394224733666, "pid": 97366}
+{"event": "direct.request", "monotonic_ns": 444395423944541}
+{"event": "zygote.boot_completed", "monotonic_ns": 444398946716708}
+{"event": "activity.authorized", "monotonic_ns": 444399725956041}
+{"event": "worker.angle-display.started", "monotonic_ns": 444399760008958, "pid": 97397}
+{"event": "worker.activity-probe.started", "monotonic_ns": 444399762368333, "pid": 97398}
+{"event": "activity.spawn", "monotonic_ns": 444399762745625, "pid": 97398}
+{"event": "shell.wait.end", "monotonic_ns": 444399773791708, "pid": 97366, "returncode": 0}
+{"event": "worker.installer.before_cleanup", "monotonic_ns": 444399774136166, "pid": 97366, "returncode": 0}
+{"event": "worker.installer.already_exited.reaped", "monotonic_ns": 444399774236458, "pid": 97366, "returncode": 0}
+{"event": "managed.after.shell", "monotonic_ns": 444399774394333, "pid": 97338}
+{"event": "activity.application.observed", "monotonic_ns": 444402329750583, "pid": 97398}
+{"event": "activity.create.observed", "monotonic_ns": 444402446468666, "pid": 97398}
+{"event": "activity.start.observed", "monotonic_ns": 444402507111625, "pid": 97398}
+{"event": "activity.resume.observed", "monotonic_ns": 444402507507541, "pid": 97398}
+{"event": "activity.pause.observed", "monotonic_ns": 444402624930666, "pid": 97398}
+{"event": "activity.stop.observed", "monotonic_ns": 444407621819541, "pid": 97398}
+{"event": "activity.destroy.observed", "monotonic_ns": 444407622777708, "pid": 97398}
+{"event": "worker.health-active.started", "monotonic_ns": 444407659301958, "pid": 97778}
+{"event": "user.login.committed", "monotonic_ns": 444407699702708}
+{"event": "manager.before_stop", "monotonic_ns": 444407699864000, "pid": 97316}
+{"event": "health.before_stop", "monotonic_ns": 444407700310458, "pid": 97335}
+{"event": "lmkd.before_stop", "monotonic_ns": 444407700598500, "pid": 97333}
+{"event": "netd.before_stop", "monotonic_ns": 444407701355791, "pid": 97330}
+{"event": "authority.before_stop", "monotonic_ns": 444407701504916, "pid": 97314}
+{"event": "session.stop.requested", "monotonic_ns": 444407701720458, "pid": 97338}
+{"event": "worker.activity-probe.before_cleanup", "monotonic_ns": 444407740503791, "pid": 97398, "returncode": -15}
+{"event": "worker.activity-probe.already_exited.reaped", "monotonic_ns": 444407740757000, "pid": 97398, "returncode": -15}
+{"event": "worker.angle-display.before_cleanup", "monotonic_ns": 444407740957750, "pid": 97397, "returncode": 0}
+{"event": "worker.angle-display.already_exited.reaped", "monotonic_ns": 444407741094833, "pid": 97397, "returncode": 0}
+{"event": "session.ui.released", "monotonic_ns": 444407741577750}
+{"event": "session.app_only", "monotonic_ns": 444408499062375}
+{"event": "worker.health-revoked.started", "monotonic_ns": 444408505233416, "pid": 97919}
+{"event": "worker.gatekeeper-revoked.started", "monotonic_ns": 444408520051875, "pid": 97921}
+{"event": "worker.audio-revoked.started", "monotonic_ns": 444408554997625, "pid": 97924}
+{"event": "worker.netd-revoked.started", "monotonic_ns": 444408571050208, "pid": 97926}
+{"event": "worker.vold-revoked.started", "monotonic_ns": 444408591285125, "pid": 97928}
+{"event": "worker.installd-revoked.started", "monotonic_ns": 444408604989541, "pid": 97929}
+{"event": "worker.installd-revoked.before_cleanup", "monotonic_ns": 444408624777541, "pid": 97929, "returncode": 0}
+{"event": "worker.installd-revoked.already_exited.reaped", "monotonic_ns": 444408624931166, "pid": 97929, "returncode": 0}
+{"event": "worker.vold-revoked.before_cleanup", "monotonic_ns": 444408625070791, "pid": 97928, "returncode": 0}
+{"event": "worker.vold-revoked.already_exited.reaped", "monotonic_ns": 444408625161166, "pid": 97928, "returncode": 0}
+{"event": "worker.netd-revoked.before_cleanup", "monotonic_ns": 444408625302500, "pid": 97926, "returncode": 0}
+{"event": "worker.netd-revoked.already_exited.reaped", "monotonic_ns": 444408625388000, "pid": 97926, "returncode": 0}
+{"event": "worker.audio-revoked.before_cleanup", "monotonic_ns": 444408625510541, "pid": 97924, "returncode": 0}
+{"event": "worker.audio-revoked.already_exited.reaped", "monotonic_ns": 444408625584458, "pid": 97924, "returncode": 0}
+{"event": "worker.gatekeeper-revoked.before_cleanup", "monotonic_ns": 444408625679750, "pid": 97921, "returncode": 0}
+{"event": "worker.gatekeeper-revoked.already_exited.reaped", "monotonic_ns": 444408625746416, "pid": 97921, "returncode": 0}
+{"event": "worker.health-revoked.before_cleanup", "monotonic_ns": 444408625854416, "pid": 97919, "returncode": 0}
+{"event": "worker.health-revoked.already_exited.reaped", "monotonic_ns": 444408625950708, "pid": 97919, "returncode": 0}
+{"event": "worker.health-active.before_cleanup", "monotonic_ns": 444408626041375, "pid": 97778, "returncode": 0}
+{"event": "worker.health-active.already_exited.reaped", "monotonic_ns": 444408626102333, "pid": 97778, "returncode": 0}
+{"event": "worker.keystore.before_cleanup", "monotonic_ns": 444408626209083, "pid": 97355, "returncode": -15}
+{"event": "worker.keystore.already_exited.reaped", "monotonic_ns": 444408626268333, "pid": 97355, "returncode": -15}
+{"event": "worker.gatekeeper-active.before_cleanup", "monotonic_ns": 444408626366458, "pid": 97354, "returncode": 0}
+{"event": "worker.gatekeeper-active.already_exited.reaped", "monotonic_ns": 444408626426666, "pid": 97354, "returncode": 0}
+{"event": "worker.gatekeeper-shell.before_cleanup", "monotonic_ns": 444408626516000, "pid": 97353, "returncode": 0}
+{"event": "worker.gatekeeper-shell.already_exited.reaped", "monotonic_ns": 444408626602250, "pid": 97353, "returncode": 0}
+{"event": "worker.gatekeeper.before_cleanup", "monotonic_ns": 444408626695791, "pid": 97352, "returncode": -15}
+{"event": "worker.gatekeeper.already_exited.reaped", "monotonic_ns": 444408626765458, "pid": 97352, "returncode": -15}
+{"event": "worker.audio-active.before_cleanup", "monotonic_ns": 444408626857708, "pid": 97351, "returncode": 0}
+{"event": "worker.audio-active.already_exited.reaped", "monotonic_ns": 444408626920458, "pid": 97351, "returncode": 0}
+{"event": "worker.audio.before_cleanup", "monotonic_ns": 444408627008125, "pid": 97350, "returncode": -15}
+{"event": "worker.audio.already_exited.reaped", "monotonic_ns": 444408627069291, "pid": 97350, "returncode": -15}
+{"event": "worker.audio-intruder.before_cleanup", "monotonic_ns": 444408627169875, "pid": 97349, "returncode": 1}
+{"event": "worker.audio-intruder.already_exited.reaped", "monotonic_ns": 444408627229708, "pid": 97349, "returncode": 1}
+{"event": "worker.managed.before_cleanup", "monotonic_ns": 444408627312875, "pid": 97338, "returncode": -15}
+{"event": "worker.managed.already_exited.reaped", "monotonic_ns": 444408627372916, "pid": 97338, "returncode": -15}
+{"event": "worker.provider.before_cleanup", "monotonic_ns": 444408627509166, "pid": 97337, "returncode": -15}
+{"event": "worker.provider.already_exited.reaped", "monotonic_ns": 444408627566958, "pid": 97337, "returncode": -15}
+{"event": "worker.health-hidden.before_cleanup", "monotonic_ns": 444408627656541, "pid": 97336, "returncode": 0}
+{"event": "worker.health-hidden.already_exited.reaped", "monotonic_ns": 444408627723750, "pid": 97336, "returncode": 0}
+{"event": "worker.health.before_cleanup", "monotonic_ns": 444408627810458, "pid": 97335, "returncode": -15}
+{"event": "worker.health.already_exited.reaped", "monotonic_ns": 444408627885333, "pid": 97335, "returncode": -15}
+{"event": "worker.health-intruder.before_cleanup", "monotonic_ns": 444408627971208, "pid": 97334, "returncode": 1}
+{"event": "worker.health-intruder.already_exited.reaped", "monotonic_ns": 444408628033625, "pid": 97334, "returncode": 1}
+{"event": "worker.lmkd.before_cleanup", "monotonic_ns": 444408628113833, "pid": 97333, "returncode": -15}
+{"event": "worker.lmkd.already_exited.reaped", "monotonic_ns": 444408628173791, "pid": 97333, "returncode": -15}
+{"event": "worker.netd-active.before_cleanup", "monotonic_ns": 444408628290500, "pid": 97332, "returncode": 0}
+{"event": "worker.netd-active.already_exited.reaped", "monotonic_ns": 444408628357583, "pid": 97332, "returncode": 0}
+{"event": "worker.netd-hidden.before_cleanup", "monotonic_ns": 444408628449333, "pid": 97331, "returncode": 0}
+{"event": "worker.netd-hidden.already_exited.reaped", "monotonic_ns": 444408628511125, "pid": 97331, "returncode": 0}
+{"event": "worker.netd.before_cleanup", "monotonic_ns": 444408628598125, "pid": 97330, "returncode": -15}
+{"event": "worker.netd.already_exited.reaped", "monotonic_ns": 444408628661583, "pid": 97330, "returncode": -15}
+{"event": "worker.netd-intruder.before_cleanup", "monotonic_ns": 444408628757208, "pid": 97329, "returncode": 1}
+{"event": "worker.netd-intruder.already_exited.reaped", "monotonic_ns": 444408628826166, "pid": 97329, "returncode": 1}
+{"event": "worker.vold-monitor.before_cleanup", "monotonic_ns": 444408628904166, "pid": 97328, "returncode": 0}
+{"event": "worker.vold-monitor.already_exited.reaped", "monotonic_ns": 444408628969875, "pid": 97328, "returncode": 0}
+{"event": "worker.vold-supports.before_cleanup", "monotonic_ns": 444408629049416, "pid": 97327, "returncode": 0}
+{"event": "worker.vold-supports.already_exited.reaped", "monotonic_ns": 444408629109875, "pid": 97327, "returncode": 0}
+{"event": "worker.vold-hidden.before_cleanup", "monotonic_ns": 444408629201750, "pid": 97326, "returncode": 0}
+{"event": "worker.vold-hidden.already_exited.reaped", "monotonic_ns": 444408629264625, "pid": 97326, "returncode": 0}
+{"event": "worker.vold.before_cleanup", "monotonic_ns": 444408629357250, "pid": 97325, "returncode": -15}
+{"event": "worker.vold.already_exited.reaped", "monotonic_ns": 444408629422416, "pid": 97325, "returncode": -15}
+{"event": "worker.vold-intruder.before_cleanup", "monotonic_ns": 444408629526708, "pid": 97324, "returncode": 1}
+{"event": "worker.vold-intruder.already_exited.reaped", "monotonic_ns": 444408629589791, "pid": 97324, "returncode": 1}
+{"event": "worker.installd-active.before_cleanup", "monotonic_ns": 444408629669541, "pid": 97323, "returncode": 0}
+{"event": "worker.installd-active.already_exited.reaped", "monotonic_ns": 444408629746291, "pid": 97323, "returncode": 0}
+{"event": "worker.installd-hidden.before_cleanup", "monotonic_ns": 444408629841250, "pid": 97322, "returncode": 0}
+{"event": "worker.installd-hidden.already_exited.reaped", "monotonic_ns": 444408629911000, "pid": 97322, "returncode": 0}
+{"event": "worker.installd.before_cleanup", "monotonic_ns": 444408629998708, "pid": 97321, "returncode": -15}
+{"event": "worker.installd.already_exited.reaped", "monotonic_ns": 444408630063250, "pid": 97321, "returncode": -15}
+{"event": "worker.installd-intruder.before_cleanup", "monotonic_ns": 444408630153958, "pid": 97320, "returncode": 1}
+{"event": "worker.installd-intruder.already_exited.reaped", "monotonic_ns": 444408630215416, "pid": 97320, "returncode": 1}
+{"event": "worker.properties-second.before_cleanup", "monotonic_ns": 444408630318208, "pid": 97319, "returncode": 0}
+{"event": "worker.properties-second.already_exited.reaped", "monotonic_ns": 444408630380083, "pid": 97319, "returncode": 0}
+{"event": "worker.properties-first.before_cleanup", "monotonic_ns": 444408630467875, "pid": 97318, "returncode": 0}
+{"event": "worker.properties-first.already_exited.reaped", "monotonic_ns": 444408630529791, "pid": 97318, "returncode": 0}
+{"event": "worker.properties-observe.before_cleanup", "monotonic_ns": 444408630623208, "pid": 97317, "returncode": 0}
+{"event": "worker.properties-observe.already_exited.reaped", "monotonic_ns": 444408630686958, "pid": 97317, "returncode": 0}
+{"event": "worker.manager.before_cleanup", "monotonic_ns": 444408630912208, "pid": 97316, "returncode": -15}
+{"event": "worker.manager.already_exited.reaped", "monotonic_ns": 444408630986333, "pid": 97316, "returncode": -15}
+{"event": "worker.reader.before_cleanup", "monotonic_ns": 444408631133416, "pid": 97315, "returncode": 0}
+{"event": "worker.reader.already_exited.reaped", "monotonic_ns": 444408631195416, "pid": 97315, "returncode": 0}
+{"event": "worker.authority.before_cleanup", "monotonic_ns": 444408631368833, "pid": 97314, "returncode": 0}
+{"event": "worker.authority.already_exited.reaped", "monotonic_ns": 444408631512250, "pid": 97314, "returncode": 0}
+{"event": "session.readiness.withdrawn", "monotonic_ns": 444408631724458}

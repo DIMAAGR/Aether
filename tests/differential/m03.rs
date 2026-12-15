@@ -147,6 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
+const DIRECT_CLIENT_SHA: &str = "e08305142f4c8fc0bbe7ba14764d92ea149cfa9c55c29ea2880ff41402ee9600";
 const HOME_INSTALL_CLIENT_SHA: &str =
     "cf18b2acc9d590e389bb7e42311d383bd8107f413bead9b5ed7d47d9d7143d79";
 const INSTALL_CLIENT_SHA: &str = "8457d4547257f8e6cdd052d788414644b13edabb646677e9c6bc2810ddcdedb1";
@@ -616,16 +617,26 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             }
             _ => (None, rest),
         };
-        let (system_user_home, no_metrics, rest) = match rest {
+        let (activity_launch, no_metrics, rest) = match rest {
             [flag, fd, rest @ ..]
-                if flag == "--system-user-home" || flag == "--system-user-home-no-metrics" =>
+                if matches!(
+                    flag.as_str(),
+                    "--system-user-home"
+                        | "--system-user-home-no-metrics"
+                        | "--direct-activity"
+                        | "--direct-activity-no-metrics"
+                ) =>
             {
                 if !descriptors.insert(fd.parse::<i32>()?) {
                     return Err("duplicate Activity launch channel".into());
                 }
                 (
-                    Some(inherited_policy_stream(fd)?),
-                    flag == "--system-user-home-no-metrics",
+                    Some(if flag.starts_with("--direct-activity") {
+                        aether::linux::ActivityLaunch::Direct(inherited_policy_stream(fd)?)
+                    } else {
+                        aether::linux::ActivityLaunch::SystemHome(inherited_policy_stream(fd)?)
+                    }),
+                    flag.ends_with("-no-metrics"),
                     rest,
                 )
             }
@@ -707,7 +718,7 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                             policy,
                             admitted,
                             (endpoint, context, serial),
-                            (root, userdata, system_user_home, no_metrics),
+                            (root, userdata, activity_launch, no_metrics),
                             peers,
                             display,
                             artd,
@@ -1807,6 +1818,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ART_ENTRY
     };
     let install_fd;
+    let direct_server = server_bootstrap_probe
+        && std::env::var_os("AETHER_TEST_DIRECT_SERVER").as_deref()
+            == Some(std::ffi::OsStr::new("1"));
     let mut art_argv = vec![
         art_entry,
         "-Xint",
@@ -1820,6 +1834,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         if installer { INSTALL_CLIENT } else { dex },
         if installer {
             "InstallActivityProbe"
+        } else if direct_server {
+            "HeadlessServer"
         } else {
             class
         },
@@ -2269,7 +2285,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 publish_framework_jar(std::path::Path::new(&args[1]), system_fs)?;
                 // The shell has its own pinned InstallActivityProbe entry in both
                 // class paths. It never loads FrameworkProbe.
-                if !installer {
+                if direct_server {
+                    let probe = verified_classpath_file(
+                        &artifacts.join("framework-probe/direct/classes.dex"),
+                        "d10f5e940ed36ddade6b75cfbdea9b1f3292e9ca6d6fea8a1768b68a075a9c6f",
+                    )?;
+                    aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
+                } else if !installer {
                     publish_framework_probe(&artifacts)?;
                 }
                 if standalone || probe_app {
@@ -3045,6 +3067,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let mode = match std::env::var("AETHER_TEST_LAUNCH_MODE").as_deref() {
                             Ok("install-home") if !launch_activity => "install-home",
                             Ok("transient") if launch_activity => "transient",
+                            Ok("direct") if launch_activity => "direct",
                             Ok("window") if launch_activity => "window",
                             Ok("event") if launch_activity => "event",
                             Ok("no-home") if launch_activity => "no-home",
@@ -3054,16 +3077,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let guest = INSTALL_CLIENT.as_bytes();
                         aether::linux::publish_readonly_file(
                             guest,
-                            match input("classes.dex", HOME_INSTALL_CLIENT_SHA) {
-                                Err(_) if mode == "event" || mode == "no-home" => {
-                                    input("classes.dex", INSTALL_CLIENT_SHA)
+                            if mode == "direct" {
+                                input("classes.dex", DIRECT_CLIENT_SHA)
+                            } else {
+                                match input("classes.dex", HOME_INSTALL_CLIENT_SHA)
+                                    .or_else(|_| input("classes.dex", DIRECT_CLIENT_SHA))
+                                {
+                                    Err(_) if mode == "event" || mode == "no-home" => {
+                                        input("classes.dex", INSTALL_CLIENT_SHA)
+                                    }
+                                    Err(_) if mode == "hosted" => {
+                                        input("classes.dex", INSTALL_CLIENT_SHA).or_else(|_| {
+                                            input("classes.dex", LEGACY_INSTALL_CLIENT_SHA)
+                                        })
+                                    }
+                                    result => result,
                                 }
-                                Err(_) if mode == "hosted" => {
-                                    input("classes.dex", INSTALL_CLIENT_SHA).or_else(|_| {
-                                        input("classes.dex", LEGACY_INSTALL_CLIENT_SHA)
-                                    })
-                                }
-                                result => result,
                             }?,
                         )?;
                         aether::linux::publish_filesystem(guest, data_fs)?;

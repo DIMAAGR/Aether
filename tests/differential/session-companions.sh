@@ -15,7 +15,7 @@ case $# in
            case $6 in
                launch) ;;
                install-home) operation=--install-activity; launch_mode=install-home ;;
-               transient|window) maintenance= ; launch_mode=$6 ;;
+               transient|window|direct) maintenance= ; launch_mode=$6 ;;
                launch-app) maintenance= ; launch_mode=event ;;
                observe-locked) maintenance= ; launch_mode=no-home ;;
                *) exit 2 ;;

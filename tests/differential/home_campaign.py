@@ -25,19 +25,22 @@ def plan():
             yield mode, block % 2, block not in (2, 3, 6, 7)
 
 
-def launch(mode, optimized, counters, profile=False):
-    if shutil.disk_usage(ROOT).free < 2 * 1024**3:
+def launch(mode, optimized, counters, profile=False, *, installed=None):
+    if installed is not None and mode != "direct":
+        raise ValueError("single APK volume requires direct launch")
+    volume, client = installed or (ROOT / "volume", ROOT / "client")
+    if shutil.disk_usage(volume).free < 2 * 1024**3:
         raise RuntimeError("insufficient disk space")
-    secure = ROOT / "volume/data/system/users/0/settings_secure.xml"
+    secure = volume / "data/system/users/0/settings_secure.xml"
     before = hashlib.sha256(secure.read_bytes()).hexdigest()
     mask = os.umask(0o077)
     os.umask(mask)
     cmd = [str(EVIDENCE), "/bin/sh", "-c", 'umask "$1"; shift; exec "$@"',
-           "aether", format(mask, "o"), "env", "AETHER_TEST_HOME_PROFILE=1",
+           "aether", format(mask, "o"), "env", f"AETHER_TEST_HOME_PROFILE={int(installed is None)}",
            "AETHER_TEST_MEDIA_JNI=1", f"AETHER_TEST_NO_MEDIA_METRICS={optimized}",
            f"AETHER_TEST_ACTIVATION_TRACE={int(counters)}", "sh",
-           "tests/differential/session-companions.sh", str(ROOT / "volume"),
-           "D SystemServerTiming: UpdateWatchdogTimeout", "reopen", str(ROOT / "client"), APK, mode]
+           "tests/differential/session-companions.sh", str(volume),
+           "D SystemServerTiming: UpdateWatchdogTimeout", "reopen", str(client), APK, mode]
     start = time.monotonic_ns()
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     first = proc.stdout.readline()

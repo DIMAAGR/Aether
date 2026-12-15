@@ -230,7 +230,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             if frame == bytes(32):
                 used = True
                 completed = True
-                if peer.fileno() >= 0:
+                if peer is not None and peer.fileno() >= 0:
                     peer.close()
                 # AMS calls onBootComplete only after this acknowledgement.
                 if not boot_notice.done():
@@ -245,7 +245,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             seq, *inodes = struct.unpack("<4Q", frame)
             app = inodes[1:] == [0, 0]
             own = inodes[1:] == [0, 1]
-            if not app and own != (mode in ("transient", "window")):
+            if not app and (mode == "direct" or own != (mode in ("transient", "window"))):
                 control.sendall(struct.pack("<i", -1))
                 continue
             if app or own:
@@ -255,7 +255,9 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 uid = 10010 if own else 10009
                 identity = f"{uid} {uid} 700 u:object_r:app_data_file:s0:c{uid-10000},c256,c512,c768".encode()
                 if ((own and (used or completed or launched.done()))
-                        or (app and (not completed or not launched.done() or launched.result().poll() is not None))
+                        or (app and not completed)
+                        or (app and mode != "direct" and
+                            (not launched.done() or launched.result().poll() is not None))
                         or app_started.done() or not 0 < seq < 2**63
                         or not stat.S_ISDIR(directory.lstat().st_mode) or directory.resolve() != directory
                         or device.resolve() != device or not stat.S_ISDIR(device.lstat().st_mode)
@@ -400,7 +402,7 @@ def supervise_artd(control, driver, framework, logs, env, exits):
 
 
 def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
-           display_owner=None, display_control=None, artd_control=None, system_user_home=None):
+           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -420,7 +422,7 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     if artd_control is not None:
         args.extend(("--artd-control", str(artd_control.fileno())))
         extra.append(artd_control.fileno())
-    if system_user_home:
+    if activity_channel:
         status = "u:r:system_server:s0 u:object_r:init_service_status_private_prop:s0 file"
         LOCAL["expect"](policy, f"{status} write", 0)
         for perm in ("read", "open", "getattr", "map"):
@@ -428,9 +430,10 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
             LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
             for domain in ("system_server", "system_app"):
                 LOCAL["expect"](policy, f"u:r:{domain}:s0 u:object_r:config_prop:s0 file {perm}", 1)
-        no_metrics = HOME_PROFILE and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
-        args.extend(("--system-user-home-no-metrics" if no_metrics else "--system-user-home", str(system_user_home.fileno())))
-        extra.append(system_user_home.fileno())
+        no_metrics = (direct or HOME_PROFILE) and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
+        flag = "--direct-activity" if direct else "--system-user-home"
+        args.extend((flag + ("-no-metrics" if no_metrics else ""), str(activity_channel.fileno())))
+        extra.append(activity_channel.fileno())
     if properties:
         root, property_peers, store = properties
         grants = ",".join(f"{peer.fileno()}:{role}" for peer, role in property_peers)
@@ -2220,7 +2223,26 @@ def require_activity(logs, server, started):
     raise RuntimeError("missing Activity Probe process or callbacks")
 
 
-def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice):
+def direct_storage_order(server, history):
+    # Evidence only. Neither a log message nor the supervisor grants CE access.
+    def ordered(text, markers):
+        if any(text.count(marker) != 1 for marker in markers):
+            return False
+        offsets = [text.index(marker) for marker in markers]
+        return offsets == sorted(offsets)
+
+    return ("UNLOCK_USER lost from vold reset" not in server
+            and "vold: rejected" not in history
+            and ordered(server, ("SystemServiceManager: Starting phase 1000",
+                                 "StorageManagerService: Reset vold",
+                                 "ActivityManager: Started unlocking user 0"))
+            and ordered(history, ("vold: reset user inventory, no volumes",
+                                  "vold: added user 0 serial=0",
+                                  "vold: prepareUserStorage internal CE user 0, layout verified",
+                                  "vold: listener died")))
+
+
+def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice, server):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
     snapshot = logs / "installer-session"
@@ -2234,12 +2256,14 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
                AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
                AETHER_TEST_LAUNCH_MODE=mode,
                AETHER_TEST_ACTIVITY_INPUT=str(Path(inputs[0]).resolve()), AETHER_TEST_ACTIVITY_HASH=HOME_HASH if mode == "install-home" else inputs[-1])
+    if mode == "direct":
+        env["AETHER_TEST_ACTIVITY_INPUT"] = str(ROOT / "target/differential/framework-probe/direct/client")
     args = [driver, "linux-launch", "dex-high-heap", "--no-trace", "framework",
             str(framework.resolve()), "launch-activity" if launch else "install-activity"]
     with process(args, [fd], logs, "installer", env) as client:
         peer.close()
         activation_event(logs, "shell.spawn", client)
-        if mode in ("event", "window"):
+        if mode in ("event", "window", "direct"):
             def signal_boot(_):
                 try:
                     client.stdin.write(b"\x01")
@@ -2248,6 +2272,12 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
                     # Exited or closed. The checked shell status remains authoritative.
                     return
             boot_notice.add_done_callback(signal_boot)
+        if mode == "direct":
+            await_line(client, logs / "installer.stdout", "direct: signed component waiting for user", suffix=True)
+            activation_event(logs, "direct.request")
+            server.stdin.write(b"\x01")
+            server.stdin.flush()
+            await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
         try:
             client.wait(timeout=60)
         finally:
@@ -2412,6 +2442,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     launching_activity = bool(install_activity and len(install_activity) == 3)
     control_case = os.environ.get("AETHER_TEST_ACTIVITY_SHUTDOWN")
     transient_locked = False
+    direct = launch_mode == "direct"
     observe_locked = launch_mode == "no-home"
     if observe_locked and control_case:
         raise ValueError("no-home cannot be combined with an application shutdown control")
@@ -2450,8 +2481,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if install_activity:
             if len(install_activity) == 3:
                 ui_control, ui_requests = [stack.enter_context(end) for end in socket.socketpair()]
-                roles = (*roles, "hal_graphics_allocator_default",
-                         "home-probe" if launch_mode in ("transient", "window") else "android-ui", "activity-probe")
+                if not direct:
+                    roles = (*roles, "hal_graphics_allocator_default",
+                             "home-probe" if launch_mode in ("transient", "window") else "android-ui")
+                roles = (*roles, "activity-probe")
             roles = (*roles, "shell")
         if netd:
             roles = (*roles, *NETD_ROLES)
@@ -2493,7 +2526,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control, artd_control=artd_control,
-                system_user_home=ui_control,
+                activity_channel=ui_control, direct=direct,
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
         if artd:
             artd_control.close()
@@ -2680,8 +2713,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if ui_control is not None:
                 ui_control.close()
                 app_peer = managed_peers.pop()
-                ui_peer = managed_peers.pop()
-                allocator_peer = managed_peers.pop()
+                ui_peer = None if direct else managed_peers.pop()
+                allocator_peer = None if direct else managed_peers.pop()
                 allocator = Future()
                 launched = Future()
                 app_started = Future()
@@ -2792,6 +2825,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if process_cpuset:
                 env["AETHER_TEST_PROCESS_CPUSET"] = "1"
             revoke_at = time.monotonic() + 7
+            if direct:
+                env["AETHER_TEST_DIRECT_SERVER"] = "1"
             activation_event(logs, "managed.prepare")
             probe = stack.enter_context(process(args, inherited, logs, "managed", env))
             activation_event(logs, "managed.spawn", probe)
@@ -2906,7 +2941,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         activation_event(logs, "managed.services.observed", probe)
                         try:
                             install_probe(driver, logs, framework, artifacts, install_peer,
-                                          install_activity, ready_area, serial_area, launch_mode, boot_notice)
+                                          install_activity, ready_area, serial_area, launch_mode, boot_notice, probe)
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
                         if len(install_activity) == 3:
@@ -3027,12 +3062,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     elif not observe_locked:
                         await_user_commit(user_store, boot_notice.result(timeout=1), logs)
                         # Darwin discards proc_pid_rusage counters once a child exits.
-                        activation_event(logs, "home.before_stop", launched.result())
-                        if launch_mode != "transient":
+                        if direct:
+                            if launched.done() or allocator.done():
+                                raise RuntimeError("unexpected direct UI activation")
+                        else:
+                            activation_event(logs, "home.before_stop", launched.result())
+                        if launch_mode not in ("transient", "direct"):
                             activation_event(logs, "allocator.before_stop", allocator.result())
                         elif allocator.done():
                             raise RuntimeError("unexpected transient HOME allocator")
-                    if HOME_PROFILE:
+                    if HOME_PROFILE or direct:
                         for role, worker in (("manager", manager), ("health", health), ("lmkd", lmkd),
                                              ("netd", network_service)):
                             activation_event(logs, role + ".before_stop", worker)
@@ -3040,12 +3079,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")
-                    children = () if observe_locked else ((launched.result(), "HOME"),) if transient_locked else ((app_started.result(), "cached Activity Probe"),
-                                        (launched.result(), "HOME"))
+                    children = []
+                    if not (observe_locked or transient_locked):
+                        children.append((app_started.result(), "cached Activity Probe"))
+                    if not (observe_locked or direct):
+                        children.append((launched.result(), "HOME"))
                     if launch_mode == "transient":
                         allocator_peer.close()
-                    elif not observe_locked:
-                        children += ((allocator.result(), "allocator"),)
+                    elif not (observe_locked or direct):
+                        children.append((allocator.result(), "allocator"))
                     for child, role in children:
                         if control_case != "partial" or child is not app_started.result():
                             child.terminate()
@@ -3413,6 +3455,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if ("vold: rejected" in history or 'Exception in thread "StorageManagerService"' in system
                         or "vold: unlocked CE policies 0" not in history):
                     contract_errors.append(RuntimeError("IVold failed during SystemServer bootstrap"))
+                if direct and not direct_storage_order(system, history):
+                    contract_errors.append(RuntimeError("unverified direct storage reset or CE preparation"))
                 if "Running fstrim idle maintenance" in system:
                     required = ("vold: needsCheckpoint false", "vold: fstrim finished without block targets")
                     if any(event not in history for event in required):
@@ -3516,7 +3560,7 @@ def main():
     parser.add_argument("--module-metadata", action="store_true")
     parser.add_argument("--companions", action="store_true")
     activity = parser.add_mutually_exclusive_group()
-    parser.add_argument("--launch-mode", choices=("hosted", "event", "no-home", "install-home", "transient", "window"), default="hosted")
+    parser.add_argument("--launch-mode", choices=("hosted", "event", "direct", "no-home", "install-home", "transient", "window"), default="hosted")
     activity.add_argument("--launch-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
     activity.add_argument("--install-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
     parser.add_argument("--keystore", choices=("create", "reopen"))

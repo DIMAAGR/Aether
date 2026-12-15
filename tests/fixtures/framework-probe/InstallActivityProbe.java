@@ -30,7 +30,7 @@ public final class InstallActivityProbe {
     public static void main(String[] args) {
         try {
             String mode = args.length == 3 ? args[2] : "android";
-            if (mode.equals("hosted") || mode.equals("event") || mode.equals("no-home")
+            if (mode.equals("direct") || mode.equals("hosted") || mode.equals("event") || mode.equals("no-home")
                     || mode.equals("install-home") || mode.equals("transient") || mode.equals("window")) {
                 // AndroidRuntime registers these before main on Android.
                 System.load("/system/lib64/libaether_framework_binder.so");
@@ -86,11 +86,15 @@ public final class InstallActivityProbe {
             if (Boolean.FALSE.equals(unlocked) && info == null && declared != null
                     && !declared.directBootAware) {
                 boolean observeOnly = mode.equals("no-home");
-                if (!observeOnly) requestSystemHome(pm, manager, mode);
+                if (mode.equals("direct")) {
+                    System.out.println("direct: signed component waiting for user");
+                } else if (!observeOnly) {
+                    requestSystemHome(pm, manager, mode);
+                }
                 long start = System.nanoTime();
                 // Zygote reports boot before UserController finishes unlocking.
                 // A wakeup is never authority to read CE or launch the app.
-                if ((mode.equals("event") || mode.equals("window")) && System.in.read() != 1) {
+                if ((mode.equals("direct") || mode.equals("event") || mode.equals("window")) && System.in.read() != 1) {
                     throw new IllegalStateException("boot notification missing");
                 }
                 int queries = 0;
@@ -126,6 +130,7 @@ public final class InstallActivityProbe {
                     + " directBootAware=" + (declared != null && declared.directBootAware));
             }
         }
+        if (mode.equals("direct") && info != null && info.directBootAware) throw new IllegalStateException("unexpected Direct Boot component");
         if (mode.equals("no-home")) throw new IllegalStateException("user already ready");
         System.out.println("PackageManager resolved " + component.flattenToShortString()
                 + " uid=" + info.applicationInfo.uid);

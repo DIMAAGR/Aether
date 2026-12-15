@@ -290,6 +290,13 @@ pub unsafe fn supervise_session_properties_fixture(
     }
 }
 
+/// The launch channel and product HOME policy are independent.
+#[doc(hidden)]
+pub enum ActivityLaunch {
+    Direct(std::os::unix::net::UnixStream),
+    SystemHome(std::os::unix::net::UnixStream),
+}
+
 /// # Safety
 /// The caller owns the private fixed-size property areas for the entire session.
 /// The optional display is moved exclusively to the compositor-selected participant.
@@ -305,7 +312,7 @@ pub unsafe fn supervise_session_with_display(
     storage: (
         std::path::PathBuf,
         Option<std::path::PathBuf>,
-        Option<std::os::unix::net::UnixStream>,
+        Option<ActivityLaunch>,
         bool,
     ),
     property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
@@ -313,14 +320,18 @@ pub unsafe fn supervise_session_with_display(
     artd: Option<std::os::unix::net::UnixStream>,
 ) -> std::io::Result<()> {
     use crate::subsystems::android::properties::{Readiness, SessionAreas};
-    let (areas, private_userdata, system_user_home, no_metrics) = storage;
+    let (areas, private_userdata, launch, no_metrics) = storage;
+    let needs_home = matches!(launch, Some(ActivityLaunch::SystemHome(_)));
+    let control = launch.map(|launch| match launch {
+        ActivityLaunch::Direct(channel) | ActivityLaunch::SystemHome(channel) => channel,
+    });
     let areas = SessionAreas::open(areas)?;
     let (endpoint, context, serial) = readiness;
     // SAFETY: the supervisor owns the fixed-size mappings.
     let properties = unsafe { Readiness::new(context, serial)? }.with_session(
         areas,
         private_userdata,
-        system_user_home.is_some(),
+        needs_home,
         no_metrics,
     )?;
     crate::subsystems::android::binder::supervise(
@@ -330,7 +341,7 @@ pub unsafe fn supervise_session_with_display(
         property_participants,
         display,
         artd,
-        system_user_home,
+        control,
     )
 }
 

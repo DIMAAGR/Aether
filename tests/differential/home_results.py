@@ -26,7 +26,7 @@ def results(row, workers):
     times["command"] = row["start"]
     blocked = mode == "observe-locked" or "control.transient.observed" in marks
     case = ("locked" if mode == "observe-locked" else "transient") if blocked else "normal"
-    home = mode if mode in ("window", "transient") else "original"
+    home = mode if mode in ("window", "transient", "direct") else "original"
     data["gate"] = "failed"
     data["events"] = 0
     def read(file):
@@ -47,7 +47,14 @@ def results(row, workers):
                 raise ValueError("unverified HOME identity or lifecycle")
             if home == "transient" and callbacks[3:] != ["pause", "stop", "destroy finishing=true"]:
                 raise ValueError("NoDisplay did not finish")
-        if not blocked and not re.search(r"HOME WaitResult result=0 timeout=false .*totalTime=[1-9]\d*", shell):
+        if home == "direct":
+            if ("direct: signed component waiting for user" not in shell or "HOME" in shell
+                    or "headless: storage handler ready with vold" not in read("managed.stdout")
+                    or "UNLOCK_USER lost from vold reset" in server
+                    or "headless: main idle, phase 600, no resumed activity" not in read("managed.stdout")
+                    or "BOOT TIMEOUT" in server):
+                raise ValueError("missing or invalid direct idle")
+        elif not blocked and not re.search(r"HOME WaitResult result=0 timeout=false .*totalTime=[1-9]\d*", shell):
             raise ValueError("no positive draw time")
         if blocked:
             if events.exists() or "user locked and component unavailable" not in shell:

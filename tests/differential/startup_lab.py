@@ -166,13 +166,13 @@ def record(out, row):
     print(row, flush=True)
 
 
-def hosted(out, pairs):
+def hosted(out, pairs, installed=None):
     os.environ.update(AETHER_TEST_NO_WALLPAPER="1", AETHER_TEST_PREPARE_AUDIO="1")
     failed = False
     for pair in range(pairs):
-        modes = ("window", "launch-app")
+        modes = ("direct",) if installed else ("window", "launch-app")
         for mode in modes[::-1] if pair % 2 else modes:
-            run_info = launch(mode, 1, True)
+            run_info = launch(mode, 1, True, installed=installed)
             directory = Path(run_info["directory"])
             evidence = EVIDENCE.parents[1] / "logs" / run_info["evidence"]
             with (evidence / "stderr.log").open(errors="replace") as log:
@@ -230,6 +230,7 @@ if __name__ == "__main__":
     p.add_argument("output", type=Path)
     p.add_argument("--pairs", type=int, default=3)
     action = p.add_mutually_exclusive_group()
+    action.add_argument("--direct", type=Path, nargs=2, metavar=("VOLUME", "CLIENT"))
     action.add_argument("--avd", action="store_true")
     action.add_argument("--summarize", type=Path, nargs="+")
     args = p.parse_args()
@@ -239,7 +240,11 @@ if __name__ == "__main__":
             p.error("missing samples or APK mismatch")
         write(args.output, list(summary(rows)))
     else:
-        if args.pairs < 1 or hashlib.sha256(CLIENT.read_bytes()).hexdigest() != APK:
+        client = args.direct[1] / "activity-probe.apk" if args.direct else CLIENT
+        if args.pairs < 1 or hashlib.sha256(client.read_bytes()).hexdigest() != APK:
             p.error("requires the pinned client and a positive pair count")
         with args.output.open("x") as out:
-            (emulator if args.avd else hosted)(out, args.pairs)
+            if args.avd:
+                emulator(out, args.pairs)
+            else:
+                hosted(out, args.pairs, args.direct)
