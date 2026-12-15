@@ -1,5 +1,7 @@
 # AET-126 — IVold do ambiente em Rust
 
+[Sessão protegida](evidencias/030-sessao-protegida.md) · O perfil protegido consome uma confirmação local de preparação por geração. Um segundo reset revoga a concessão antes de recusar a mutação. A reabertura foi provada em nova geração. Reposição de volumes iniciados segue pendente.
+
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · No perfil direto, validar ordem de reset, inclusão do usuário, CE e morte do listener. A série com HOME ainda exige restauração quando IVold recebe onUserStarted após desbloqueio. Manter essa falha de integração aberta na AET-030.
 
 **Estado** — Concluída para o recorte de diretório do M05 em 12 dez. 2026. [ADR 032](../docs/decisions/decisoes.md#adr-032--ivold-seletivo-para-o-diretório-privado-do-ambiente) · [AET-030](030-inicializacao-sessao.md#ivold-e-serviços-de-rede) · [Evidência](evidencias/030-binder-system-server.tsv)

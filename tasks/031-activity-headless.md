@@ -1,5 +1,7 @@
 # AET-031 — Conferir o ciclo de vida da Activity sem janela
 
+[Sessão protegida](evidencias/030-sessao-protegida.md) · Critérios próprios verificados. O mesmo APK passou na série de dez aberturas com revogação. A fixture Direct Boot recebeu apenas DE e o controle bloqueado manteve o Probe indisponível. Fechamento integrado depende da AET-030.
+
 [Reabertura direta](evidencias/130-lab/README.md#comparação-final-sem-home) · Vinte ciclos com sete eventos, ACK passivo, ON_COMPLETE e retirada supervisionada após o registro JNI de SyncFence. Ainda falta a rota pública e repetir a instalação integrada.
 
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · Sete callbacks no perfil sem HOME com UID 10009 e validação de componente após desbloqueio. A sessão 8080c8cc foi reprovada mesmo com os sete eventos. Repetir instalação e validar a rota pública.
@@ -12,7 +14,7 @@
 
 **[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** O Probe produziu os sete eventos com supervisão em 8/10 controles originais e 9/10 janelas mínimas. Manter as quatro falhas da série e os controles bloqueados. A sessão global ainda falha.
 
-- [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Manter a mesma assinatura e os sete eventos. Comparar consulta normal de componente e execução efetiva. Exigir negativa antes de CE para o Probe e positiva separada de Direct Boot em fixture própria.
+- [x] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Manter a mesma assinatura e os sete eventos. Comparar consulta normal de componente e execução efetiva. Exigir negativa antes de CE para o Probe e positiva separada de Direct Boot em fixture própria.
 
 ## Consolidação de serviços antes do M06
 
@@ -33,8 +35,8 @@ Na thread principal, o SystemServer hospedado iniciou o usuário 0 e concluiu a 
 ## Critérios de conclusão
 
 - [x] Comparar callbacks relevantes e retorno da fixture com o Android de referência.
-- [ ] Registrar divergências de framework, recursos ou serviços e identificar sua origem.
-- [ ] Usar o APK e os eventos da AET-027 para comparar contexto, recursos, entrega de Intent, callbacks, finish e encerramento. A prova headless deve exercitar os contratos de sessão e registrar a resposta das dependências visuais e de serviço requeridas pelo framework. [Host Native First](../docs/compatibility/host-native-first.md)
+- [x] Registrar divergências de framework, recursos ou serviços e identificar sua origem.
+- [x] Usar o APK e os eventos da AET-027 para comparar contexto, recursos, entrega de Intent, callbacks, finish e encerramento. A prova headless deve exercitar os contratos de sessão e registrar a resposta das dependências visuais e de serviço requeridas pelo framework. [Host Native First](../docs/compatibility/host-native-first.md)
 
 Subcritérios de comparação
 

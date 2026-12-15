@@ -1,5 +1,7 @@
 # AET-030 — Compor uma sessão Android mínima
 
+[Sessão protegida](evidencias/030-sessao-protegida.md) · O perfil direto confirma a política do IntentFirewall, contexto e escopo do display, retirada por geração e recuperação em outra sessão. Ainda falta restaurar o estado do usuário no mesmo boot quando o reset ocorre depois da preparação de CE. Preservar o bloqueio do M05 até a prova, inclusive a custódia da AET-128.
+
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · A fila do armazenamento antecede a avaliação de ociosidade no ATMS. Exigir reset antes de unlocking e ambas as cópias de pacotes antes da retirada. A ordem inversa continua aberta no controle com HOME.
 
 **[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O reset posterior a unlocking em 232bd020 ainda pede IVold.onUserStarted. Exigir restauração legítima nas duas ordens, inclusive após falha e reabertura. Sem HOME, preservar a recusa antes de CE.
@@ -37,7 +39,7 @@ Inicializar somente os componentes observados no caminho da fixture.
 
 - [x] Registrar a ordem de inicialização e provar encerramento e limpeza em execução normal, falha parcial e timeout. [Controle por consumidor](evidencias/030-qgk.md)
 - [x] Demonstrar que a fixture alcança a etapa esperada sem inicialização global de uma imagem Android. [Sete eventos](031-activity-headless.md#sete-eventos-no-macos)
-- [ ] Compor os componentes upstream e as operações do host de forma estática, com autorização e posse por sessão. Registrar os componentes necessários ao recorte, provar encerramento e revogação em falha parcial e timeouts e verificar que a mesma composição funciona sem frontend gráfico. [Host Native First](../docs/compatibility/host-native-first.md)
+- [x] Compor os componentes upstream e as operações do host de forma estática, com autorização e posse por sessão. Registrar os componentes necessários ao recorte, provar encerramento e revogação em falha parcial e timeouts e verificar que a mesma composição funciona sem frontend gráfico. [Host Native First](../docs/compatibility/host-native-first.md)
 
 Subcritérios de execução
 
@@ -46,7 +48,7 @@ Subcritérios de execução
 - [x] Comparar com Android a ordem, os nomes e o cookie de movimento nas operações de diretório privado. [Prova](#eventos-de-diretório-privado)
 - [x] Verificar filas isoladas com observadores simultâneos e entrega de IN_IGNORED entre threads. [Diferencial](#eventos-de-diretório-privado)
 - [x] Observar o recarregamento de XML por RuleObserver e FirewallHandler durante a execução do SystemServer. [Prova](#recarga-de-regras-em-execução)
-- [ ] Verificar decisões de permitir e bloquear no caminho que consulta PackageManagerInternal.
+- [x] Verificar decisões de permitir e bloquear no caminho que consulta PackageManagerInternal.
 - [x] Observar o retorno ao SystemServer após a consulta original de disponibilidade de IncFS. [Prova](#serviço-incremental-e-início-do-powermanager)
 - [x] Verificar asserções de repouso com posse individual, recusa de shell e revogação após morte, timeout e falha parcial. [Prova](#bloqueios-parciais-do-powermanager)
 - [x] Executar a inicialização de energia até o início do DisplayManager e revogar também o bloqueio de autosuspend. [Prova](#inicialização-de-energia-e-dependência-do-display-padrão)
@@ -55,7 +57,7 @@ Subcritérios de execução
 - [x] Observar o dispositivo do compositor com FLAG_TRUSTED no repositório upstream e o layout e grupo do display 0 no mapper. [Prova](#display-lógico-privado)
 - [x] Observar a remoção no repositório upstream por revogação do compositor, preservando o display de outra sessão. [Prova](#revogação-com-o-processo-vivo)
 - [x] Publicar o display padrão pelo DisplayManager original e concluir WaitForDisplay. [Prova da fase 100](#fase-100-e-inicialização-do-packagemanager)
-- [ ] Verificar confiança, escopo e recursos do display padrão pelo WindowManager original.
+- [x] Verificar confiança, escopo e recursos do display padrão pelo WindowManager original.
 - [x] Repetir encerramento normal, falha parcial e timeout com o APK admitido e os serviços de Activity e pacote da sessão final.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)

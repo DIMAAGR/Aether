@@ -1,0 +1,14 @@
+mode	metric	attempts	failed	n	median	mad	p90	p95
+aether-reopen-direct-local	application_create_observed_ms	10	0	10	146.594	30.099	175.835	445.537
+aether-reopen-direct-local	cpu_ms	10	0	10	13995.59	2362.475	15791.08	16925.05
+aether-reopen-direct-local	create_resume_observed_ms	10	0	10	42.188	14.367	118.238	126.951
+aether-reopen-direct-local	footprint_bytes	10	0	10	336945984.0	16335040.0	369140232	370926304
+aether-reopen-direct-local	idle_wakeups	10	0	10	5.5	5.5	21	22
+aether-reopen-direct-local	interrupt_wakeups	10	0	10	7076.5	802.5	8000	8327
+aether-reopen-direct-local	request_application_ms	10	0	10	16753.355	3178.822	19943.25	20945.754
+aether-reopen-direct-local	request_destroy_ms	10	0	10	17087.501	3005.466	20285.577	21769.721
+aether-reopen-direct-local	request_spawn_ms	10	0	10	14630.555	3310.498	17591.13	18290.976
+aether-reopen-direct-local	spawn_application_observed_ms	10	0	10	2265.571	335.041	2654.778	3582.415
+aether-reopen-direct-local	threads	10	0	10	185.0	0.5	185	186
+aether-reopen-direct-local	withdrawal_ms	10	0	10	563.986	28.66	592.545	1182.779
+aether-reopen-direct-local	workers	10	0	10	42.0	0.0	42	42

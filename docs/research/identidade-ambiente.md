@@ -62,3 +62,7 @@ Baseline M00 verificada com tests/verify.sh em run-20261215-114606.AXSt1HJo, sa�
 ### Concorrência entre reset e desbloqueio
 
 [Ordem medida](../../tasks/evidencias/130-storage.tsv) · [limite do IVold](../../tasks/126-vold-rust.md#reposição-após-reset-durante-desbloqueio). A fase 1000 permite avançar enquanto o handler de armazenamento aguarda codecs. Um resultado positivo do AMS não substitui a confirmação do dono dos recursos. O contrato de restauração precisa cobrir as duas ordens sem atrasar artificialmente o progresso do usuário. A consulta de mídia não é autorização de armazenamento.
+
+### Admissão da geração
+
+A [sessão protegida](../../tasks/evidencias/030-sessao-protegida.md) distingue a notificação de boot, a resposta de desbloqueio do ActivityManager, a disponibilidade do layout confirmada pelo IVold e a posse do aplicativo. A confirmação só circula no par de sockets da geração. A perda do listener ou uma tentativa de novo reset fecha o canal. A concessão não transporta material de chave e não substitui a política do Keystore. A restauração de usuários com volumes emulados já iniciados exige VolumeManager, eventos reais de volume e storaged. A simples reabertura em outra geração mantém essa lacuna explícita.

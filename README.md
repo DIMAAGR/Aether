@@ -1,5 +1,7 @@
 <!-- Aether Project -->
 
+[Protected headless session](tasks/evidencias/030-sessao-protegida.md) · All ten supervised launches passed on an initialized volume without HOME. Median time to Application was 16.75 s. A second storage reset revoked the process and failed the session. Reopening succeeded in a new generation. Same-boot restoration and LockSettings custody checks still block M05.
+
 [Roadmap decision](docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha) · The first optimization campaign is closed. M05 session validation and the native window contract still gate M06. The next performance campaign covers Core and graphical apps after M06 and before M07.
 
 The [final direct comparison](tasks/evidencias/130-lab/README.md#comparação-final-sem-home) passed 20 supervised launches on a provisioned volume without HOME. Local codec discovery reduced median time to Application from 16.88 to 14.23 seconds. M05 remains open.

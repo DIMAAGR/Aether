@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[FWK, SVC, SEC e ENV · sessão protegida](../../tasks/evidencias/030-sessao-protegida.md) · Android 15 ARM64 no Mac. O perfil direto confirma admissão CE, resolução de Intent, display e ciclo de vida. Segundo reset encerra a geração. Restauração no mesmo boot permanece sem suporte.
+
 [Perfil direto após SyncFence](../../tasks/evidencias/130-lab/README.md#comparação-final-sem-home) · 20 sessões com ACK de janela passiva e conclusão sem apresentação no volume provisionado. O ensaio requer mais descritores do que o perfil padrão do LaunchServices oferece.
 
 [Perfil direto do M05](../../tasks/evidencias/130-lab/README.md#perfil-direto) · Android 15 ARM64 hospedado, volume provisionado, Activity Probe assinado e sete eventos sem HOME. Sem garantia para APKs de terceiros, janela visível ou reativação no mesmo servidor.

@@ -1,5 +1,7 @@
 # AET-128 — Custódia de LockSettings no M05
 
+[Sessão protegida](evidencias/030-sessao-protegida.md) · Retirar temporários privados após validar o inventário com o ambiente sob lock. Verificados escrita interrompida antes da publicação, reabertura pelo SystemServer e transplante recusado no teste com dois proprietários. Faltam interrupção do import Binder, falhas de autenticação e revogação concorrente com troca de proprietário.
+
 **Estado** — Em andamento · [ADR 043](../docs/decisions/decisoes.md#adr-043--custódia-do-protetor-de-locksettings-por-ambiente) · [Evidências](evidencias/030-binder-system-server.tsv)
 
 O [SyntheticPasswordCrypto](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/locksettings/SyntheticPasswordCrypto.java) importa uma chave para decifrar o protetor do usuário. Mesmo com SID zero o Android requer a chave na próxima abertura. A primeira tentativa pede proteção contra rollback. A segunda é responsabilidade do código upstream. O [serviço r1](https://android.googlesource.com/platform/system/security/+/android-15.0.0_r1/keystore2/src/service.rs) e a [política r1](https://android.googlesource.com/platform/system/sepolicy/+/android-15.0.0_r1/private/keystore2_key_contexts) são referências Apache 2.0.

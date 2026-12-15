@@ -1,5 +1,7 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+[Sessão protegida](evidencias/030-sessao-protegida.md) · [Baseline da campanha 1](evidencias/130-lab/m05-guarded.tsv) com dez processos novos no volume inicializado sem HOME. Repetir antes da entrada no M06 se mudar a composição. Usar também aplicações com interface na segunda campanha.
+
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · Separar volume provisionado sem HOME dos volumes com HOME. Medir comando até Application, custos de retirada e mediana de sessões válidas por revisão. A espera remota de 5 s só se sobrepõe parcialmente ao caminho crítico.
 
 **[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O laboratório separa boot observado, instalação, processo novo, PID reaproveitado e retirada de prontidão. Completar a cobertura de recursos no AVD, consumo após o último consumidor e abertura com capacidades já concedidas no Aether. Para APK instalado perseguir menos de 5 s, 2 s, 1 s e 500 ms a frio e 100 ms a quente, sem interromper a busca de trabalho dispensável.

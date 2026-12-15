@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Sessão protegida](evidencias/030-sessao-protegida.md) · Dez aberturas com autorização de armazenamento por geração. Critérios próprios da AET-031 demonstrados. Restam restauração tardia e custódia na integração da AET-030 com a AET-128. M06 bloqueado.
+
 [Abertura sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) · 20/20 sessões no volume provisionado. Mediana local de 14,23 s. M05 aberto e M06 bloqueado.
 
 [Abertura direta sem HOME](evidencias/130-lab/README.md#perfil-direto) verificada no diferencial da AET-130. Permanecem abertas a sessão pública, a retirada do WMS e a prova com dois aplicativos.

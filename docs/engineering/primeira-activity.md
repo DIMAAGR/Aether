@@ -1,5 +1,7 @@
 # Caminho até a primeira Activity do Aether
 
+[Resultado da sessão protegida](../../tasks/evidencias/030-sessao-protegida.md) · Dez sessões diretas aprovadas. O controle de reset tardio retira o processo mesmo após os sete eventos. A reabertura usa uma nova geração.
+
 Atualização de 15 de dezembro de 2026 · [AET-030](../../tasks/030-inicializacao-sessao.md) · [AET-031](../../tasks/031-activity-headless.md)
 
 O M05 termina quando o mesmo APK Activity Probe da referência Android executar no macOS, sem janela, da admissão ao encerramento. A prova precisa identificar quem abriu o APK, qual processo recebeu o Intent, quais recursos vieram do pacote e em que ordem o framework chamou o código do aplicativo.
