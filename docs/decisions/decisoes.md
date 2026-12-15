@@ -972,3 +972,17 @@ A dependência de WMS e do boot global continua aberta sob os ADRs 066 e 068. A 
 3. Após M06 e antes de M07, concluir a [AET-130](../../tasks/130-consolidacao-qgk.md) com Core, M05 e M06 juntos. AET-043 mede, AET-116 coordena, AET-125 orienta a aquisição e AET-044 avalia retenção. Comparar com a série preservada e com aplicações gráficas. Incluir falhas e custo de repouso.
 
 Reabrir imediatamente o trabalho que afetar correção, segurança ou contratos. Reverter a variante responsável se o diferencial regredir. Metas de tempo orientam experimentos e não autorizam atalhos de prontidão.
+
+## ADR 070 — Limites das provas do M05 e do M06
+
+**Decisão do mantenedor em 15 dez. 2026.** A abertura pela CLI deve ser verificável com um perfil de desenvolvimento restrito à fixture assinada. O Core escolhe a composição, mantém a referência do ambiente e decide a admissão da geração. Reutilizar o backend diferencial durante a migração. Preservar controles negativos e separar instalação, inicialização do usuário e abertura. Só aprovar a integração após os controles funcionais de armazenamento, custódia e isolamento. O ADR 069 mantém a otimização profunda após o M06.
+
+A [preparação Java da AET-069](../../tasks/069-fixture-visual-probe.md#preparação) pode avançar independentemente. Sua validação hospedada consome AET-032 e 033. Exigir toda a 069 antes de 032 faria a prova depender de si. Validar o recorte da AET-119 após M05 conforme ADR 066. Cada operação transferida tem um único decisor Rust. AppKit entrega eventos e apresenta a saída original. Medir separadamente aceitação de transação, conclusão do frame e apresentação.
+
+Promover EGL/GLES ou Vulkan somente diante de uso real. Se buffers cruzarem processos, exigir AET-036 antes da aprovação do caminho. Testar isolamento entre ambientes e entre consumidores do mesmo ambiente. Encerrar um consumidor retira sua concessão. Só a última saída autoriza a liberação comum. Falha no diferencial exige reversão em nova sessão sem reproduzir efeitos.
+
+## ADR 071 — Áudio físico do host e política Android por consumidor
+
+Em 15 dez. 2026, a [revisão da AET-056](../../tasks/056-audio-dispositivos.md) mantém os ADRs 037 e 064 no plano lógico. O recorte Rust traduz o protocolo Android, controla autorização e conserva estado observável. Delegar dispositivos e processamento físico às APIs públicas do hospedeiro. Uma segunda HAL física, um mixer geral e uma réplica dos dispositivos Android duplicariam o trabalho do host. Remover o endpoint agora bloquearia o AudioService upstream. Reavaliar sua ativação com o diferencial da AET-125.
+
+Consultar política, simular atenuação de curva ou alterar um índice lógico jamais concede reprodução, foco, gravação ou acesso ao dispositivo. Cada aquisição tem consumidor, identidade e geração comprovados. Uma revogação cancela callbacks e impede novas operações antes da drenagem e liberação. Falha de autorização ou formato retorna erro compatível. Não trocar a saída padrão nem escrever no volume global do host. Reverter ao perfil sem dispositivos em nova sessão caso o backend falhe no diferencial. O M05 exige somente o controle lógico utilizado pelo framework. A integração física depende de fixture e autorização próprias.

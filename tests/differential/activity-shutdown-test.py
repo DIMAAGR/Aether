@@ -18,6 +18,16 @@ def trace(run):
 
 
 class ShutdownTest(unittest.TestCase):
+    def test_uncaught_timer_failure_invalidates_complete_lifecycle(self):
+        events = (HERE.parent / "fixtures/activity-probe/events.expected").read_text().splitlines()
+        output = "".join(f"12-15 12:00 42 42 I AetherActivityProbe: {event}\n" for event in events)
+        verify = domain["verify_activity_exit"]
+        verify(output, 42)
+        for error in ('Exception in thread "SurfaceSyncGroupTimer" java.lang.SecurityException',
+                      "E AndroidRuntime: FATAL EXCEPTION: main", output):
+            with self.assertRaises(RuntimeError):
+                verify(output + error, 42)
+
     def test_profiles(self):
         check(trace("54c71b8c"), "normal")
         check(trace("2ca288d7"), "normal", True)

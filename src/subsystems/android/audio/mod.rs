@@ -9,7 +9,7 @@ use super::binder::{
     host_service::{Call, HeldHandle, HostClient, HostService, Service, Stability, push_binder},
     wire::{Reader, Writer},
 };
-use std::{collections::BTreeMap, io, os::unix::net::UnixStream};
+use std::{borrow::Cow, collections::BTreeMap, io, os::unix::net::UnixStream};
 use strategies::STRATEGIES;
 
 const NAME: &str = "media.audio_policy";
@@ -419,7 +419,7 @@ struct Policy<'a> {
     failed: bool,
     dose: dose::Dose,
     force_use: [i32; 8],
-    ranges: Vec<(i32, i32, i32)>,
+    ranges: Cow<'static, [(i32, i32, i32)]>,
     indices: BTreeMap<(i32, Output), i32>,
     mono: bool,
     rtt: bool,
@@ -431,6 +431,16 @@ struct Policy<'a> {
     screen_state: u32,
     memory_error: bool,
     memory: Option<parameters::Memory>,
+}
+
+// Each known group starts at zero for OUT_DEFAULT. Represent this implicit
+// default by absence. An explicit zero on another route overrides fallback.
+fn set_index(indices: &mut BTreeMap<(i32, Output), i32>, group: i32, output: Output, index: i32) {
+    if output.0 == OUT_DEFAULT && index == 0 {
+        indices.remove(&(group, output));
+    } else {
+        indices.insert((group, output), index);
+    }
 }
 
 fn stream_group(stream: i32) -> Result<i32, i32> {
@@ -616,10 +626,10 @@ impl Policy<'_> {
                 if output.0 == OUT_DEFAULT {
                     eprintln!("audio: default group={group} index={index}");
                 }
-                self.indices.insert((group, output), index);
+                set_index(&mut self.indices, group, output, index);
             }
             Request::InitVolume(stream, low, high) => {
-                let group = init_volume(&mut self.ranges, stream, low, high)?;
+                let group = init_volume(self.ranges.to_mut(), stream, low, high)?;
                 eprintln!("audio: init stream={stream} group={group} min={low} max={high}");
             }
             Request::Index { group, maximum } => {
@@ -952,11 +962,8 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
         failed: false,
         dose: dose::Dose::default(),
         force_use: [0; 8],
-        ranges: strategies::INITIAL_RANGES.to_vec(),
-        indices: strategies::INITIAL_RANGES
-            .iter()
-            .map(|v| ((v.0, Output(OUT_DEFAULT, String::new())), 0))
-            .collect(),
+        ranges: Cow::Borrowed(strategies::INITIAL_RANGES),
+        indices: BTreeMap::new(),
         mono: false,
         rtt: false,
         active_assistants: Vec::new(),
@@ -1011,6 +1018,24 @@ mod tests {
             parcel: &writer.bytes,
             objects: &[],
         }
+    }
+
+    #[test]
+    fn logical_volume_allocates_only_overrides_in_its_session() {
+        let mut indices = BTreeMap::new();
+        let default = || Output(OUT_DEFAULT, String::new());
+        let speaker = || Output(140, String::new());
+        for &(group, _, _) in strategies::INITIAL_RANGES {
+            set_index(&mut indices, group, default(), 0);
+        }
+        assert!(indices.is_empty());
+        let group = stream_group(3).unwrap();
+        set_index(&mut indices, group, default(), 5);
+        set_index(&mut indices, group, speaker(), 0);
+        assert_eq!(indices[&(group, default())], 5);
+        set_index(&mut indices, group, default(), 0);
+        assert_eq!(indices.len(), 1);
+        assert_eq!(indices[&(group, speaker())], 0);
     }
 
     #[test]

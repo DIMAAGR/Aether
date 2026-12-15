@@ -1237,7 +1237,7 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
         raise RuntimeError("expected denial of audio policy registration")
     service = launch(owner, "audio", *(["--parameters"] if parameters else []))
     await_line(service, logs / "audio.stdout", "audio: registered")
-    activation_event(logs, "audio.registered")
+    activation_event(logs, "audio.registered", service)
     check_status(launch(observer, "audio-active", "shell"), 0, "strategy lookup by shell")
     if ("audio: flinger visible" in (logs / "audio-active.stderr").read_text()) != parameters:
         raise RuntimeError("unexpected flinger publication")
@@ -1296,6 +1296,7 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
             # A failed contract still fails the test after independent
             # revocation checks, including a fresh service lookup.
             errors.append(error)
+        activation_event(logs, "audio.before_shutdown", service)
         service.terminate()
         check_status(service, -15, "audio policy shutdown")
         check_status(launch(revoked, "audio-revoked", "system_server"), 0, "audio revocation")
@@ -2225,6 +2226,15 @@ def activity_events(transcript, pid):
     # Only the supervised app process can contribute to the oracle.
     return re.findall(rf"^\S+ +\S+ +{pid} +\d+ I AetherActivityProbe *: (.*)$",
                       transcript, re.MULTILINE)
+
+
+def verify_activity_exit(transcript, pid):
+    # A HandlerThread may die independently before or after onDestroy.
+    if re.search(r'^Exception in thread "|FATAL EXCEPTION:', transcript, re.MULTILINE):
+        raise RuntimeError("uncaught exception in Activity Probe")
+    expected = (ROOT / "tests/fixtures/activity-probe/events.expected").read_text().splitlines()
+    if activity_events(transcript, pid) != expected:
+        raise RuntimeError("final Activity Probe events diverged from Android")
 
 
 def activity_shutdown_control(logs, server, started, control):
@@ -3231,6 +3241,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if control_case != "partial" or child is not app_started.result():
                             child.terminate()
                         check_status(child, -15, role)
+                        if role == "cached Activity Probe" and not control_case and not late_reset:
+                            try:
+                                verify_activity_exit((logs / "activity-probe.stderr").read_text(
+                                    errors="replace"), child.pid)
+                            except RuntimeError as error:
+                                contract_errors.append(error)
                     stop_ui()
                     if setup:
                         app_peer.close()

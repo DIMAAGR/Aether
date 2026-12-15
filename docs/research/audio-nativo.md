@@ -1,0 +1,50 @@
+# Áudio do Aether · fronteira do host
+
+Revisão de 15 dez. 2026 pelo [ADR 071](../decisions/decisoes.md#adr-071--áudio-físico-do-host-e-política-android-por-consumidor). O [M05](../../tasks/evidencias/030-cli.md) cobre controle sem HAL. A [AET-056](../../tasks/056-audio-dispositivos.md) concentra o futuro ensaio físico. As decisões abaixo preservam o contrato Android 15 r1 observado e não estendem a compatibilidade a outros perfis.
+
+## Da chamada ao recurso
+
+| Fronteira | Contrato Android | Autoridade do Aether e duração | O que pode esperar |
+| --- | --- | --- | --- |
+| AudioService, AudioHandler e AudioSystemAdapter | Construção de streams, grupos, aliases, curvas, acessibilidade, assistentes, force use, RTT, mono e modo de toque. Audio Focus continua no framework. | Isolar listas por ambiente. Um UID listado não recebe permissão de I/O. | Avaliar instalação tardia do serviço Java separadamente. Verificar consumidores em boot, notificações, telecom e acessibilidade antes de suprimir inicialização. |
+| [JNI AudioSystem](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/core/jni/android_media_AudioSystem.cpp) e [libaudioclient](https://android.googlesource.com/platform/frameworks/av/+/android-15.0.0_r1/media/libaudioclient/AudioSystem.cpp#1328) | Conversão legacy para AIDL, nomes originais, cache de proxy, callbacks de morte e tradução de status. Serviço ausente, argumento inválido e ausência de HAL têm resultados diferentes. | A identidade chega pelo domínio Binder. Conservar token, objetos, UID, PID, SID e política efetivamente exigidos em cada nó. | Medir JNI, Binder e logs separadamente. Não eliminar setters com efeitos ou callbacks. Não repetir comandos na troca de geração. |
+| [IAudioPolicyService](../../src/subsystems/android/audio/mod.rs) | Estratégias, atributos, grupos, volumes por saída, atenuação, drivers de volume absoluto, portas, patches, comunicação e consultas de rota. | Dados gerados [estáticos](../../src/subsystems/android/audio/strategies.rs). Intervalos compartilhados até mutação. Zero inicial implícito só na saída padrão de grupo conhecido. Zero explícito em outra saída sobrevive. | Não enumerar Core Audio ao consultar política. Não projetar dispositivos físicos a partir de chaves de volume. |
+| [IAudioFlinger](../../src/subsystems/android/audio/parameters.rs) | Registro, setLowRamDevice, setParameters, screen_state, consulta de mute e vínculo com AudioManager. | Limite de heap lógico, sem reserva de áudio. Sem HAL primária, getMicMute retorna false como no upstream. NO_INIT em parâmetros globais permanece obrigatório. | Para novos contratos, adaptar criação de track e record, relógio, latência, underrun, drenagem e invalidação de buffers. Manter API convidada mesmo quando o backend usar AudioUnit. |
+| [ISoundDose](../../src/subsystems/android/audio/dose.rs) e notificações | Callback, geração de nó e estado de CSD desativado. | Dono por PID e handle, retirada na morte. Inscrições em portas e grupos têm vida por cliente. Revogar antes de soltar referências. | Não alegar medição de dose por manter estado. Instalar listener de host apenas com assinatura autorizada. |
+| [Composição](../../tests/differential/binder-domain.py) | O processo Rust audioserver publica a política e, no perfil completo, o endpoint Flinger. O shell pode consultar estratégias e não pode registrar o serviço. | Um domínio e uma identidade por ambiente. Validar perda de clientes, morte do callback, retirada de AudioManager, SIGTERM e nova consulta negativa. Os processos de controle da prova não pertencem à reprodução. | AET-125 compara publicação antecipada e por demanda. Preservar os registros exigidos pelo diferencial. Remover formatação transacional fora da coleta só após medir e preservar diagnósticos de falha. |
+
+O servidor não implementa a HAL física. O [caminho observado](../../tasks/056-audio-dispositivos.md#origem-das-solicitações-do-m05) inclui duas famílias de setters, com 27 entradas distintas. O serviço distingue EX_ILLEGAL_ARGUMENT para DEVICE_NONE, erro de segurança para identidade inválida, parcel malformado e operação sem suporte. A divergência entre contagens esperadas e observadas reprova a sessão. Uma contagem de recusas não mede quantos arquivos foram decodificados.
+
+## Alternativas e evidência externa
+
+Inspeção de código em 202916.gzvNzfRF. Nenhum código externo incorporado. Conferir a licença do artefato selecionado, dependências transitivas, avisos e termos do SDK antes da distribuição.
+
+| Referência inspecionada | Aproveitamento | Licença do escopo visto |
+| --- | --- | --- |
+| [Wine, coreaudio.c](https://github.com/wine-mirror/wine/blob/ebef8a7e271b403529f7f757c1e3e9e699165ff9/dlls/winecoreaudio.drv/coreaudio.c) | Traduz formatos e estado convidado para AudioUnit e AudioConverter. A partida contínua da unidade por custo de start conflita com o objetivo de repouso do Aether. | LGPL-2.1-or-later no arquivo |
+| [Waydroid, audio_hw.c](https://github.com/waydroid/android_hardware_waydroid/blob/a575cfcc12ab79a122844218f2c6df5bd208cca0/audio/audio_hw.c) | Abre PCM ALSA pulse para entrada e saída. Aproveitar o desenho das fronteiras de fluxo. Não introduzir ALSA nem PulseAudio no Mac. | Apache-2.0 no arquivo, sem inferência para o repositório inteiro |
+| [Anbox, audio_hw.cpp](https://github.com/anbox/anbox/blob/ddf4c57ebbe3a2e46099087570898ab5c1e1f279/android/audio/audio_hw.cpp) | Transporte por socket local. Comparar cópias, backpressure e retirada por desconexão antes de escolher IPC. | Apache-2.0 no módulo, projeto GPL-3.0 |
+| [CPAL macOS](https://github.com/RustAudio/cpal/blob/55607e502dbfcf6f80aaef114836fb83b5850978/src/host/coreaudio/macos.rs) | Portabilidade de streams. Verificar seleção de formato, callbacks, eventos de rota e se a configuração pretendida preserva o dispositivo do host. | Apache-2.0 |
+| [coreaudio-rs](https://github.com/RustAudio/coreaudio-rs/tree/ee36eb956be29fff058239b2c2e132d712219b34/src/audio_unit) | Controle de unidades e escopos no backend Darwin. Auditar posse de callbacks e parada concorrente. | Apache-2.0 |
+| [objc2 AVFAudio](https://github.com/madsmtm/objc2/tree/7ae07cf7fd238026137ace8e62f94a43cab4870a/framework-crates/objc2-avf-audio) | Bindings para AVAudioEngine e nós Apple. Auditar retenção, blocos, afinidade e disponibilidade. | [Zlib ou Apache-2.0 ou MIT](https://github.com/madsmtm/objc2/blob/7ae07cf7fd238026137ace8e62f94a43cab4870a/Cargo.toml) |
+
+## Ensaio de seleção da AET-056
+
+Comparar PCM direto via [AudioUnit](https://developer.apple.com/documentation/audiotoolbox/audio-unit-v2-c-api) com coreaudio-rs, CPAL e um grafo [AVAudioEngine](https://developer.apple.com/documentation/avfaudio/avaudioengine) via objc2. Usar [AVAudioMixerNode](https://developer.apple.com/documentation/avfaudio/avaudiomixernode) para múltiplas entradas compatíveis. Evitar uma segunda conversão [AudioConverter](https://developer.apple.com/documentation/audiotoolbox/audioconverterref) se o nó já satisfizer taxa e canais. Cada formato, efeito e buffer é adquirido após negociação. Nenhum mutex do domínio Binder, alocação, log ou chamada JNI dentro do callback de renderização.
+
+Manter o worker isolado como controle. Comparar ativação tardia no mesmo domínio e, somente com equivalência comprovada, composição dentro de um worker já isolado. Fundir com SystemServer confunde credenciais e domínio de falha. Compartilhar o dispositivo pela API do host preserva ambientes independentes. Compartilhar uma unidade do próprio Aether exigiria provar isolamento de buffers, permissões e callbacks. Sem autorização de captura, não abrir entrada nem por conveniência de duplex.
+
+Usar o laboratório existente com fixture própria, mesmo PCM, rota, taxa e quantum. Intercalar controle sem áudio, consulta, foco, um e dois fluxos, conversão, cancelamento pendente, interrupção e último fechamento. Registrar p50 e p95 da solicitação até primeiro callback e até apresentação confirmada, CPU, footprint, wakeups, threads, processos, cópias por quantum, underruns e recursos após Free. Separar teste offline de apresentação efetiva. Reprovar alteração global, divergência Android e perda de isolamento antes de classificar desempenho e manutenção. Sem vencedor medido entre os candidatos físicos.
+
+## Custo observado no M05
+
+Em 15 dez., no M3 com Darwin 27, 16 KiB, Rust 1.100.1, perfil direto sem HOME com o mesmo Activity Probe. As amostras anteriores já encontravam o processo morto na limpeza. O laboratório agora também lê o filho no registro e imediatamente antes do SIGTERM. Conferir PID, start_ticks e timebase antes de subtrair contadores. Conversão de ticks de CPU pela razão 125/3 para nanossegundos. Extração 203313.vuxyer95.
+
+| Execução e perfil | Lançamento do worker até registro | Intervalo observado | CPU do worker | Footprint final em bytes | Threads no fim | Wakeups idle / interrupção | Trocas de contexto | stderr em bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 203218.iKCB9ep7, 0e11f0ad, 35 recusas | 27,22 ms | 9.034,87 ms | 33,07 ms | 2.015.640 | 1 | 0 / 0 | 1.574 | 10.606 |
+| 203238.8KOUCm4M, 3e623d64, 47 recusas | 27,41 ms | 8.681,37 ms | 45,79 ms | 2.048.408 | 1 | 0 / 0 | 2.333 | 11.691 |
+
+Um processo de política por ambiente e nenhum fluxo PCM nesse perfil. As 270 e 295 linhas de diagnóstico não contam transações. Cada linha pode cobrir parte de uma chamada. Os intervalos incluem espera concorrente. Não somar ao tempo de abertura nem atribuir o custo do Java ou do Binder remoto ao worker. Duas observações com volumes distintos não isolam o ganho de nenhum patch. O código retirou as 15 entradas iniciais e só copia a tabela na primeira mutação. O ensaio não mede ganho de latência atribuível à alteração. As alternativas físicas ainda não têm medições no Aether.
+
+Em 203200.DYupuiCW a CLI sem a feature keystore recusou activity após um build de outro perfil. Recompilado o perfil correto. As duas execuções acima passaram. M00 203256.klFQVrPV, 380 de 380 verificações. MARCOS 203318.pPgpWIY0.

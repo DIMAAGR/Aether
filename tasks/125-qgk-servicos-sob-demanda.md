@@ -255,3 +255,7 @@ A [shell](evidencias/030-services-54c71b8c.log) fez 41 consultas em 40.507 ms at
 [Prova de exclusividade e cancelamento](130-consolidacao-qgk.md#binder--substituição-do-contexto-e-cancelamento). O contexto do domínio exige nova autorização após retirada. Cancelar a demanda pelo próximo item deixa um par de descritores compartilhado até evento ou encerramento.
 
 [Produto sem papel de parede](evidencias/130-wallpaper.md) · A declaração do serviço sem provedor mantinha o WMS à espera de desenho. Remover essa dependência no produto headless preservou os sete eventos nas aberturas observadas. A elegibilidade do APK ainda depende da transição legítima do usuário. Nenhuma inferência de acesso CE a partir do display.
+
+## Áudio após M06 e antes de M07
+
+- [ ] Comparar o [perfil da AET-056](056-audio-dispositivos.md) com ativação no primeiro consumidor de cada contrato. Separar registro, primeiro despacho, configuração por stream e aplicação por dispositivo. Medir o custo do worker e testar a remoção de configurações globais sem consumidor. Manter o controle de 35 e 47 negativas por perfil, autorização, consultas, falhas e reativação. Justificar qualquer mudança de sequência pelo diferencial Android. O backend físico continua condicional.
