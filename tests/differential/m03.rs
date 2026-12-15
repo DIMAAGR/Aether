@@ -922,9 +922,8 @@ fn verified_classpath_file(path: &std::path::Path, digest: &str) -> std::io::Res
     Ok(file)
 }
 
-fn publish_framework_dex(
+fn publish_framework_jar(
     staged: &std::path::Path,
-    artifacts: &std::path::Path,
     system_fs: [u8; 120],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let jar = staged.join("framework.jar");
@@ -935,6 +934,10 @@ fn publish_framework_dex(
 
     aether::linux::publish_readonly_file(FRAMEWORK_JAR.as_bytes(), jar)?;
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
+    Ok(())
+}
+
+fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     let probe = artifacts.join("framework-probe/classes.dex");
     let probe = verified_classpath_file(
         &probe,
@@ -2263,7 +2266,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             if class == "FrameworkProbe" {
                 let system_fs =
                     bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
-                publish_framework_dex(std::path::Path::new(&args[1]), &artifacts, system_fs)?;
+                publish_framework_jar(std::path::Path::new(&args[1]), system_fs)?;
+                // The shell has its own pinned InstallActivityProbe entry in both
+                // class paths. It never loads FrameworkProbe.
+                if !installer {
+                    publish_framework_probe(&artifacts)?;
+                }
                 if standalone || probe_app {
                     let library = artifacts.join("framework-probe/libaether_classloader.so");
                     if sha256(&fs::read(&library)?)
@@ -2393,14 +2401,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
                 if installer || server_classes_probe || server_bootstrap_probe {
                     let staged = std::path::Path::new(&args[1]);
-                    let services = staged.join("services.jar");
-                    let services = verified_classpath_file(
-                        &services,
-                        "3ba7e6040ba7db37e4c2be01c398326b053ce7dd3e99eca6ed535e422c611eda",
-                    )?;
-                    let guest = SERVER_JAR.as_bytes();
-                    aether::linux::publish_readonly_file(guest, services)?;
-                    aether::linux::publish_filesystem(guest, system_fs)?;
+                    // Only install() loads PackageManagerShellCommand's receiver.
+                    // Reopening an installed app uses the framework Binder APIs.
+                    if !launch_activity {
+                        let services = staged.join("services.jar");
+                        let services = verified_classpath_file(
+                            &services,
+                            "3ba7e6040ba7db37e4c2be01c398326b053ce7dd3e99eca6ed535e422c611eda",
+                        )?;
+                        let guest = SERVER_JAR.as_bytes();
+                        aether::linux::publish_readonly_file(guest, services)?;
+                        aether::linux::publish_filesystem(guest, system_fs)?;
+                    }
                     if server_art_service {
                         let service_art = staged.join("service-art.jar");
                         let service_art = verified_classpath_file(
@@ -3613,7 +3625,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 0,
             )?;
             aether::linux::publish_filesystem(b"/system", system_fs)?;
-            publish_framework_dex(staged, &artifacts, system_fs)?;
+            publish_framework_jar(staged, system_fs)?;
+            publish_framework_probe(&artifacts)?;
             publish_conscrypt_jar(staged, system_fs)?;
             publish_mainline(staged, SYSTEM_SERVER_CLASSPATH)?;
             let bcp = server_bcp();
