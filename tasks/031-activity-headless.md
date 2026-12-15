@@ -181,3 +181,7 @@ As execuções [4f524f48](evidencias/031-4f524f48.log) e [54c71b8c](evidencias/0
 Os [controles de sessão](evidencias/130-controls.tsv) incluem interrupção parcial, prazo e duas negativas por bloqueio. Uma tentativa de prazo falhou antes do ponto de injeção e a repetição passou. [Análise](130-consolidacao-qgk.md#controles-após-o-diferencial-de-áudio).
 
 [Produto sem papel de parede](evidencias/130-wallpaper.md) · A declaração do serviço sem provedor mantinha o WMS à espera de desenho. Remover essa dependência no produto headless preservou os sete eventos nas aberturas observadas. A elegibilidade do APK ainda depende da transição legítima do usuário. Nenhuma inferência de acesso CE a partir do display.
+
+## Ciclo e falhas de sessão na AET-130
+
+As [quatro execuções após a mudança do classpath](evidencias/130-policy-classpath.tsv) entregaram sete eventos. A tentativa b573a2f1 falhou ao restaurar o usuário no IVold e continua fora das aprovações. AET-031 depende da saída de AET-030 e do controle sem HOME. [Intervalos até Application](130-consolidacao-qgk.md#do-processo-a-application).

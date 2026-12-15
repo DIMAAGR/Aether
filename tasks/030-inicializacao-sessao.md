@@ -1184,3 +1184,7 @@ A repetição da parada na composição com JNI de mídia confirmou o [ciclo com
 Os [controles de sessão](evidencias/130-controls.tsv) incluem interrupção parcial, prazo e duas negativas por bloqueio. Uma tentativa de prazo falhou antes do ponto de injeção e a repetição passou. [Análise](130-consolidacao-qgk.md#controles-após-o-diferencial-de-áudio).
 
 [Produto sem papel de parede](evidencias/130-wallpaper.md) · A declaração do serviço sem provedor mantinha o WMS à espera de desenho. Remover essa dependência no produto headless preservou os sete eventos nas aberturas observadas. A elegibilidade do APK ainda depende da transição legítima do usuário. Nenhuma inferência de acesso CE a partir do display.
+
+## Reabertura e restauração do usuário
+
+A [série headless](evidencias/130-wallpaper.md) elimina a espera de 30 s do WMS no produto sem papel de parede. A [ordem dos eventos de armazenamento](evidencias/130-classpath-storage.tsv) revela outra condição de saída. Quando RUNNING_UNLOCKING precede o reset, o sistema pode solicitar a transação 8. A sessão reprova nessa ordem mesmo após destroy. Exigir atendimento real ou retirada comprovada da dependência de volume emulado no perfil, preservando CE e notificações. A [AET-126](126-vold-rust.md#reposição-após-reset-durante-desbloqueio) documenta o limite do backend. AET-030 permanece aberta.

@@ -335,3 +335,7 @@ No [supervisor](../../tasks/130-consolidacao-qgk.md#core--aquisição-agrupada-d
 ### Preparação concorrente da política de áudio
 
 No [experimento do M05](../../tasks/130-consolidacao-qgk.md#política-de-áudio-e-reposição-de-armazenamento), a demanda do perfil do SystemServer existe antes da primeira consulta Binder. A integração do display fornece um ponto de preparação concorrente nesse ensaio. A publicação no manager, a aquisição autorizada pelo consumidor e o início de reprodução continuam fatos distintos. O serviço mantém sua posse local e as chamadas seguem pelos proxies originais. A retirada libera callbacks, encerra o serviço e verifica a revogação. A dependência física de áudio permanece dormente. Transferir o gatilho para a composição em core/app requer expressar a demanda do perfil sem interpretar mensagens de log.
+
+### Prazo do resultado e retirada pelo consumidor
+
+Na [prova de propriedades](../../tasks/130-consolidacao-qgk.md#espera-concorrente-pelo-resultado-de-propriedades), o leitor verifica a resposta e EOF no orçamento da aquisição. Uma continuação guarda o resultado concluído até a consulta do consumidor. O consumidor pode chegar depois do prazo sem prolongar a operação. O canal já foi liberado nesse ponto. Essa distinção cabe no Future local e no escopo dos descritores.

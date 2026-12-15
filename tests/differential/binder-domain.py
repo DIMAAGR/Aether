@@ -1831,6 +1831,22 @@ def binder_files(driver, logs, allow_reply):
     print(f"binder files: native descriptor grant and policy checked; recipient opted in={allow_reply}")
 
 
+def verify_property_timeout(stalled, client, limit, logs):
+    # Bound receipt of both fields, independent of when the owner joins.
+    with stalled, client, stalled.makefile("rb") as response:
+        for size, expected in ((4, struct.pack("<I", 0x0008)), (1, b"")):
+            remaining = limit - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("property negative control")
+            stalled.settimeout(remaining)
+            if response.read(size) != expected:
+                raise RuntimeError("invalid incomplete property response")
+            if time.monotonic() > limit:
+                raise TimeoutError("property negative control")
+    activation_event(logs, "property.incomplete.verified")
+    print("property wire: incomplete request timed out while other participants progressed")
+
+
 def check_property_wire(launch, logs, stack):
     observer = stack.enter_context(launch("observe"))
     await_line(observer, logs / "properties-observe.stdout", "waiting for creation")
@@ -2591,6 +2607,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         notify.close()
         manager_address.close()
         await_line(client, logs / "reader.stdout", "readiness published=true and manager answered")
+        if launching_activity:
+            ui_pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
         if property_service:
             def launch_property(stage):
                 if stage == "observe":
@@ -2608,24 +2626,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     channel.close()
                 return worker
             check_property_wire(launch_property, logs, stack)
-            def verify_timeout():
-                # A later join must never extend the original receive budget.
-                with stalled.makefile("rb") as response:
-                    for size, expected in ((4, struct.pack("<I", 0x0008)), (1, b"")):
-                        remaining = limit - time.monotonic()
-                        if remaining <= 0:
-                            raise TimeoutError("property negative control")
-                        stalled.settimeout(remaining)
-                        if response.read(size) != expected:
-                            raise RuntimeError("invalid incomplete property response")
-                stalled.close()
-                stalled_client.close()
-                activation_event(logs, "property.incomplete.verified")
-                print("property wire: incomplete request timed out while other participants progressed")
-
             limit = time.monotonic() + 3
-            if not launching_activity:
-                verify_timeout()
+            if launching_activity:
+                # No UI request can arrive before the managed worker starts.
+                # Reuse its single worker while the owner prepares dependencies.
+                timeout_check = ui_pool.submit(verify_property_timeout, stalled, stalled_client, limit, logs)
+            else:
+                verify_property_timeout(stalled, stalled_client, limit, logs)
         apex_provider = None
         installd = None
         volume = None
@@ -2676,7 +2683,6 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 ui_peer = managed_peers.pop()
                 allocator_peer = managed_peers.pop()
                 allocator = Future()
-                ui_pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
                 launched = Future()
                 app_started = Future()
                 ui_task = ui_pool.submit(supervise_ui, ui_requests, driver, framework.resolve(), logs,
@@ -2791,7 +2797,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             activation_event(logs, "managed.spawn", probe)
             peer.close()
             if property_service and launching_activity:
-                verify_timeout()
+                timeout_check.result()
             if property_service:
                 property_client.close()
             if installd_death:
