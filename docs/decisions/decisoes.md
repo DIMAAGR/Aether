@@ -948,3 +948,9 @@ O dono da configuração é o produto. A política do WMS continua avaliando as 
 ### Preparação de áudio e restauração de usuário no M05
 
 Sob os ADRs 063 e 068, experimentar a [preparação concorrente da política lógica](../../tasks/130-consolidacao-qgk.md#política-de-áudio-e-reposição-de-armazenamento) no perfil com demanda comprovada. Esperar a primeira consulta ausente força um ciclo de espera do AudioSystem. Manter publicação tardia como controle. Rever antes de integrar ao Core, medindo o custo da posse antecipada e a saída parcial. A restauração de volumes continua fora do perfil de diretório. Registrar a recusa mesmo que o APK termine. Não atrasar o desbloqueio para ocultar a corrida.
+
+### Posse da cena de entrada e custo do cliente no M05
+
+Aplicar os ADRs 066 e 068 por consumidor. A [autoridade local](../../src/subsystems/android/display/window_authority.rs) possui a cena de entrada, o foco e as referências de canal do display. Uma troca validada conserva referências iguais. Uma publicação substituída invalida confirmações antigas mesmo ao voltar ao conteúdo anterior. Isso evita repetir aquisições Binder sem criar outro serviço ou delegar a decisão de autorização ao cliente. A política de tarefas e o posicionamento seguem no ATMS e WMS de controle. Exigir identidade por geração de sessão, janela e display e diferencial com reversão antes de transferir essas decisões.
+
+Separar o classpath do cliente de abertura do de instalação. Só publicar os artefatos com consumidor identificado, preservando as verificações dos arquivos usados. Rever se a resolução de classes mudar. A [campanha](../../tasks/evidencias/130-lab/README.md) distingue a reabertura exercitada da instalação ainda pendente de repetição hospedada. A alternativa de antecipar a disponibilidade do usuário para dispensar a HOME viola os requisitos do ADR 067. A independência depende de prontidão comprovada por recurso.

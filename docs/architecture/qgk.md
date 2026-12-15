@@ -339,3 +339,11 @@ No [experimento do M05](../../tasks/130-consolidacao-qgk.md#política-de-áudio-
 ### Prazo do resultado e retirada pelo consumidor
 
 Na [prova de propriedades](../../tasks/130-consolidacao-qgk.md#espera-concorrente-pelo-resultado-de-propriedades), o leitor verifica a resposta e EOF no orçamento da aquisição. Uma continuação guarda o resultado concluído até a consulta do consumidor. O consumidor pode chegar depois do prazo sem prolongar a operação. O canal já foi liberado nesse ponto. Essa distinção cabe no Future local e no escopo dos descritores.
+
+### Publicação de janelas e aquisição seletiva no M05
+
+[WindowAuthority](../../src/subsystems/android/display/window_authority.rs) pertence à composição de um display privado. A sessão autentica o produtor no transporte. A autoridade prepara a troca de canais por camada e retém apenas as trincas diferentes da posse anterior. Uma camada sem canal não mantém uma entrada vazia. A validação de proprietário e ancestralidade ocorre mesmo quando a trinca coincide. Em falha as novas referências caem por RAII. Após aceitação, reconciliar foco antes de devolver canais substituídos. A retirada do display invalida foco e cena antes de largar as referências.
+
+Cada publicação lógica para entrada conserva uma Arc da lista entregue. A confirmação vale para a configuração e a mesma geração da lista. Se a cena muda A → B → A, a confirmação antiga não vale para a lista reconstruída. Reaplicar o mesmo conteúdo sem alteração intermediária ou retirar camada não relacionada preserva a geração. Uma nova referência não é necessária por despacho. O compositor ainda possui buffers, callbacks e transporte. ATMS e WMS continuam responsáveis por tarefas e política de posicionamento. A geração da lista não substitui geração de sessão nem autentica o emissor.
+
+No cliente shell, a mesma distinção entre definição e aquisição retira FrameworkProbe quando o ponto de entrada é InstallActivityProbe. O receptor de instalação usa services.jar apenas em install. A reabertura usa a API Binder do framework e não publica esse JAR no cliente. A autoridade do SystemServer conserva seu próprio classpath.

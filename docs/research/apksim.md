@@ -1,0 +1,15 @@
+# apksim e a composição do M05
+
+Investigação de 15 de dezembro de 2026 para [AET-130](../../tasks/130-consolidacao-qgk.md). A [reportagem de Android Authority](https://www.androidauthority.com/apksim-run-android-apps-on-mac-without-emulator-3746024/) atribui a demonstração a Dylan Roussel. O [relato técnico de tajchert](https://gist.github.com/tajchert/ccc05e87d94c3ab19b3e986afd504d0a) descreve uma distribuição experimental do Android CLI 1.1.17205650. São fontes secundárias. Não foi localizada uma especificação pública estável do apksim. Estes detalhes podem mudar.
+
+| Fronteira | Comportamento relatado | Aplicação no Aether |
+|---|---|---|
+| Entrada e isolamento | A CLI inicia um motor ART compilado para o host. Um processo de aplicação usa uma árvore de framework Android 17. | Medir o custo da criação do processo e do ART separadamente. Conservar a fronteira de identidade do processo e os artefatos verificados no Aether. |
+| Classes | Os JARs vêm do framework e de APEX da distribuição. O bootstrap substitui serviços do sistema dentro do processo. | Resolver o classpath por consumidor. Retirar artefatos de instalação do lançamento. Não presumir que a resolução de uma classe garante o serviço. |
+| Serviços e execução | Um registro local atende buscas, com implementações parciais e respostas padrão. Um gerenciador de tarefas próprio participa da abertura. | Experimento de arquitetura sem SystemServer global. Um valor padrão não comprova autorização, isolamento, persistência, identidade Binder ou entrega de callbacks. |
+| Bibliotecas e janela | O carregador descrito usa ELF ARM64 do APK e adapta bibliotecas do sistema ao host. Há relato de ANGLE sobre Metal e janela independente. | Manter o carregador, W^X, cena e canais próprios. Selecionar apresentação física somente quando houver superfície que a exija. |
+| Ciclo | Há exemplos de abertura, automação e execução via ADB. Não se conhece a ordem interna de attach, bind, morte e recolhimento para o nosso APK. | Exigir os sete eventos, reabertura no mesmo PID separada e encerramento independente. Testes de UI não provam equivalência. |
+
+O Mac deste ensaio não tinha o executável android no PATH nem o pacote em ~/.android/cli. Os cmdline-tools do SDK e o Emulator instalados são produtos diferentes. Nenhum componente do pacote foi instalado, redistribuído ou incorporado. Sem medição local de apksim. As cifras publicadas por terceiros não entram na estatística do laboratório.
+
+Em host com pacote já autorizado, registrar versão e ajuda da interface pública disponível. A primeira prova deve usar o modo ADB documentado pelo autor do ensaio e executar o mesmo Intent explícito do [laboratório](../../tests/differential/startup_lab.py) em um serial exclusivo. O Probe não declara Activity LAUNCHER. Abrir diretamente um APK pela CLI não reproduz ação, URI e extra do ensaio. Se o dispositivo não emitir am_proc_start, marcar esse intervalo indisponível. Manter os oráculos de ciclo, identidade e saída separados. Comparar a classe de serviço atendida e a fronteira de medição antes de interpretar qualquer diferença.
