@@ -77,6 +77,20 @@ class ShutdownTest(unittest.TestCase):
             by_name["home.authorized"]["monotonic_ns"] = by_name["home.spawn"]["monotonic_ns"] + 1
             reject(rows)
 
+    def test_interrupted_package_commit(self):
+        ready = domain["package_commit_complete"]
+        records = {p + suffix: ("new", 1, mode)
+                   for p, mode in domain["PACKAGE_RECORDS"].items()
+                   for suffix in ("", ".reservecopy")}
+        self.assertTrue(ready(records))
+        for path in domain["PACKAGE_RECORDS"]:
+            backup = path.removesuffix(".xml") + "-backup.xml"
+            self.assertFalse(ready(records | {backup: ("old", 2, 0o660)}))
+            self.assertFalse(ready(records | {path: ("old", 2, 0o660)}))
+            self.assertFalse(ready(records | {path: ("new", 1, 0o600)}))
+            for missing in (path, path + ".reservecopy"):
+                self.assertFalse(ready({p: v for p, v in records.items() if p != missing}))
+
     @unittest.skipUnless(sys.platform == "darwin", "requires Darwin kqueue")
     def test_commit_after_registration(self):
         wait = domain["await_user_commit"]

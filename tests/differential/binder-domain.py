@@ -1491,7 +1491,18 @@ def sealed_inventory(user_store):
     return committed
 
 
-def await_user_commit(user_store, previous, logs, timeout=5):
+def package_commit_complete(records):
+    # ResilientAtomicFile can publish a backup before either new copy is
+    # durable. Require the same sealed object and mode for both copies.
+    for path, mode in PACKAGE_RECORDS.items():
+        current = records.get(path)
+        if (not current or current[2] != mode or current != records.get(path + ".reservecopy")
+                or path.removesuffix(".xml") + "-backup.xml" in records):
+            return False
+    return True
+
+
+def await_user_commit(user_store, previous, logs, timeout=5, *, packages=False):
     # UserManagerService.onUserLoggedIn schedules a deferred write. Observe
     # the directory, because each commit atomically replaces anchor/head.
     # Register before reading to cover publication during observer setup.
@@ -1508,12 +1519,13 @@ def await_user_commit(user_store, previous, logs, timeout=5):
             records = sealed_inventory(user_store)
             current = records.get(USER_ZERO)
             if (current and current != previous and USER_ZERO + ".backup" not in records
-                    and current == records.get(USER_ZERO + ".reservecopy")):
+                    and current == records.get(USER_ZERO + ".reservecopy")
+                    and (not packages or package_commit_complete(records))):
                 activation_event(logs, "user.login.committed")
                 return
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not queue.control(None, 1, remaining):
-                raise RuntimeError("missing committed login record and reserve")
+                raise RuntimeError("incomplete protected records at shutdown")
 
 
 def check_sealed_records(snapshot, user_store, records):
@@ -3060,7 +3072,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         activation_event(logs, "home.before_stop", launched.result())
                         app_peer.close()
                     elif not observe_locked:
-                        await_user_commit(user_store, boot_notice.result(timeout=1), logs)
+                        await_user_commit(user_store, boot_notice.result(timeout=1), logs,
+                                          packages=package_storage)
                         # Darwin discards proc_pid_rusage counters once a child exits.
                         if direct:
                             if launched.done() or allocator.done():
