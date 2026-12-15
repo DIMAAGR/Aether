@@ -8,6 +8,10 @@
 
 - [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Manter a mesma assinatura e os sete eventos. Comparar consulta normal de componente e execução efetiva. Exigir negativa antes de CE para o Probe e positiva separada de Direct Boot em fixture própria.
 
+## Consolidação de serviços antes do M06
+
+No [controle de áudio e topologia](130-consolidacao-qgk.md#checkpoint-4--inspect-e-política-de-áudio) o APK preservou os sete eventos em quatro sessões admitidas. A última ainda reprovou por 27 chamadas. A recusa de ELF anterior à inicialização também consta na série. Manter a tarefa aberta.
+
 ## Controle orientado ao APK em 15 dez.
 
 O [diferencial do pedido](evidencias/030-qgk.md) preservou os [sete eventos reais](evidencias/031-2ca288d7.log). O controle [sem HOME](evidencias/030-services-8e3d2174.log) permaneceu bloqueado na fase 600. A [espera de boot](evidencias/030-services-2ca288d7.log) persiste com três consultas de desbloqueio. Conferimos a supervisão [normal](evidencias/030-activation-2ca288d7.jsonl), [interrompida](evidencias/030-activation-3f34423f.jsonl), [expirada](evidencias/030-activation-767017ee.jsonl) e [sem abertura](evidencias/030-activation-8e3d2174.jsonl). Manter em andamento pelas lacunas de serviço e display. O M05 exige corrigir ou delimitar essas divergências com diferencial. A reorganização estrutural fica na AET-125.

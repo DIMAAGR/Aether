@@ -1078,6 +1078,21 @@ def start_gatekeeper(driver, logs, stack, peers, volume):
 AUDIO_ROLES = ("audioserver", "shell", "shell", "system_server")
 
 
+def check_audio_topology(history, server):
+    """The profile has no audio HAL. A policy key must never appear as a port."""
+    queries = [line for line in history.splitlines() if line.startswith("audio: topology ")]
+    pair = [f"audio: topology code={code} generation=1 count=0" for code in (44, 49)]
+    if not queries or queries != pair * (len(queries) // 2):
+        raise RuntimeError(f"incomplete empty audio topology: {queries}")
+    if any(marker in server for marker in ("AudioSystem::listAudioPorts error",
+                                            "AudioSystem::listAudioPatches error",
+                                            "updateAudioPortCache: listAudio")):
+        raise RuntimeError("framework rejected the audio topology")
+    if ("audio: system usages=1" not in history.splitlines()
+            or "audio: accessibility uids=0" not in history.splitlines()):
+        raise RuntimeError("missing system audio policy configuration")
+
+
 def check_audio_ranges(history, launching_activity):
     ranges = re.findall(r"audio: group=(\d+) maximum=(true|false) index=(-?\d+)", history)
     expected = [(str(group), maximum, "-1")
@@ -1119,6 +1134,8 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
         history = (logs / "audio.stderr").read_text()
         if parameters:
             check_audio_ranges(history, launching_activity)
+            if launching_activity:
+                check_audio_topology(history, (logs / "managed.stderr").read_text(errors="replace"))
         clients = re.findall(rf"audio: client uid=1000 pid={pid} handle=(\d+) node=(\d+)", history)
         released = re.findall(r"audio: released handle=(\d+) remaining=", history)
         if ([node for _, node in clients] != (["1", "2"] if parameters else ["1"])

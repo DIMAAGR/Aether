@@ -64,3 +64,25 @@ O [HAL de bateria](124-hal-bateria-rust.md) fazia cerca de 16 mil chamadas Unix 
 
 A primeira tentativa aac6f6b0 só observou application, create, start e resume. Não houve arquivo de ciclo validado nem amostra final comparável. A coluna observed_callbacks distingue o prefixo das linhas validadas em events. O timeout da transição acionou TaskSnapshotController e ScreenCapture.getNativeListenerFinalizer sem JNI antes de application. Esse caminho não ocorreu nos controles. Não atribuir causalidade ao HAL. Manter o prazo e investigar o registro original. A tentativa de compilação 120630.sCgyG6PZ falhou por sintaxe e nome ausente no teste. Corrigida em 120649.QqCv5cpn. Extração 121048.fsOU8Evw falhou pela ausência do fim de ciclo, preservado como ausente em 121102.LPlVnBAk. Testes com duas fontes prontas, falha de aquisição, saída individual e morte final em 120838.zSy8PTzQ (292 aprovados). Clippy 120858.MNlyPxp8.
 Baseline M00 aprovada em 121049.f4vhcyp2.
+
+## Checkpoint 4 · Inspect e política de áudio
+
+No [domínio Binder de áudio](../src/subsystems/android/audio/mod.rs) cada sessão já possuía a política e um único consumidor da fila. Usar a mesma serialização. O SystemServer autenticado substitui listas de usos de sistema e UIDs de acessibilidade somente após validar todo o Parcel. Manter assistentes, acessibilidade e usos separados. Descartar com a sessão. Não há nova autorização de rota, gravação ou captura. O perfil limita as listas a 1.024 entradas e recusa excedentes. O upstream pode truncar. Não alegar paridade nesse limite.
+
+A segunda mudança é Inspect. A consulta de contagem de portas e conexões aceita apenas a forma sem filtro e sem capacidade de saída usada no JNI r1. A topologia do domínio é imutável porque não há HAL conectado, mixes ativos, criação de patch ou operação de hotplug. Não confundir índices de volume com dispositivos. As duas respostas usam a geração inicial comum de AudioPolicyManager. Ao introduzir uma mutação, substituir a constante por geração do inventário real e testar a corrida entre consultas. Não há nova thread, registro, sessão de reprodução nem vetor de portas. O resultado contém status, geração, Int com zero e vetor vazio.
+
+**Referência de código.** Android 15 r1, IAudioPolicyService.aidl, AudioPolicyInterfaceImpl.cpp (isSystemUsage, setSupportedSystemUsages, setA11yServicesUids, listAudioPorts), AudioPolicyManager.cpp (listAudioPorts, listAudioPatches, mAudioPortGeneration) e android_media_AudioSystem.cpp (consulta de contagem). O teste hospedado usa os clientes originais. Não houve nova captura das respostas de um HAL de referência.
+
+[Resultados](evidencias/130-audio.tsv) e [processos](evidencias/130-audio-workers.tsv) com os mesmos controles de identidade, contador e ciclo do checkpoint 2. A primeira extração 121835.lKxSckyZ exigia marca de aplicativo na rejeição do ELF. Corrigida em 121840.k5usYHDw e repetida em 121937.xjBP3TUg. Ausência de serviço aparece como traço nas contagens de rejeição. Para reproduzir, usar session-companions.sh no perfil window do checkpoint 2. Contar mensagens audio: rejected por código e os pares de consultas no audio.stderr. Revalidar o traço com home_results.py e environment_identity.py. As colunas gate e exit são independentes.
+
+| Ensaio | Mudança acumulada | Rejeições | Sessão até application |
+|---|---|---:|---:|
+| 2f206493 | Inventário desatualizado, execução recusada | sem serviço | ausente |
+| 7b4ab2c2 | JNI do WMS admitido | 34 | 53.485,08 ms |
+| 8dbe055f | Listas de política | 31 | 52.166,15 ms |
+| 2012cc40 | Consulta de topologia | 27 | 52.100,85 ms |
+| 83624c26 | Mesma implementação e verificação adicional do cliente | 27 | 51.436,75 ms |
+
+As quatro rejeições de listAudioPorts deram lugar a uma consulta de portas e uma de patches. Duas transações a menos nesse trecho. O cliente deixou de registrar erro de atualização. Nenhum ganho de tempo atribuído isoladamente a Inspect. As quatro execuções admitidas tiveram sete eventos, cinco negativas, seis verificações de revogação e 45 filhos recolhidos sem SIGKILL. Todas falharam no critério global. Restam 4 chamadas de código 17, 12 de 19, 9 de 68, uma de 82 e uma de 54 no segundo nó. Preservar as negativas e investigar individualmente. Persistem as lacunas de Keystore, composição e espera do WMS.
+
+Verificação conjunta dos checkpoints de JNI e áudio. 294 testes com keystore em 121658.tjEB1eHm, Clippy em 121941.t70Z64Sc e M00 em 121949.mbhDqLcO aprovados.

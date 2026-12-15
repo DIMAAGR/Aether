@@ -20,7 +20,11 @@ const VOLUME_CALLBACKS: u32 = 53;
 const STRATEGY_LIST: u32 = 80;
 const SET_FORCE_USE: u32 = 6;
 const GET_FORCE_USE: u32 = 7;
+const LIST_AUDIO_PORTS: u32 = 44;
+const LIST_AUDIO_PATCHES: u32 = 49;
+const SET_SYSTEM_USAGES: u32 = 40;
 const SET_ACTIVE_ASSISTANTS: u32 = 74;
+const SET_ACCESSIBILITY_UIDS: u32 = 75;
 const SET_RTT: u32 = 84;
 const SET_MONO: u32 = 66;
 const GET_MONO: u32 = 67;
@@ -74,10 +78,13 @@ fn write_strategies(out: &mut Writer) {
 enum Request {
     Register(u32),
     Ports(bool),
+    InspectTopology,
     Volumes(bool),
     Strategies,
     CallScreenSupported,
     ActiveAssistants(Vec<i32>),
+    AccessibilityUids(Vec<i32>),
+    SystemUsages(Vec<i32>),
     ForceUse(usize, Option<i32>),
     InitVolume(i32, i32, i32),
     StreamIndex(i32, i32, Output),
@@ -215,6 +222,27 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
             }
             Request::Register(handle)
         }
+        LIST_AUDIO_PORTS | LIST_AUDIO_PATCHES => {
+            // AudioSystem JNI asks for counts first, with no role/type filter.
+            if code == LIST_AUDIO_PORTS {
+                let role = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+                let kind = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+                if (role, kind) != (0, 0) {
+                    return Err(EX_UNSUPPORTED_OPERATION);
+                }
+            }
+            let count = reader
+                .parcelable(|r| r.i32())
+                .map_err(|_| EX_BAD_PARCELABLE)?;
+            let capacity = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            if count < 0 || capacity < 0 {
+                return Err(EX_BAD_PARCELABLE);
+            }
+            if (count, capacity) != (0, 0) {
+                return Err(EX_UNSUPPORTED_OPERATION);
+            }
+            Request::InspectTopology
+        }
         SET_STREAM_INDEX => {
             let stream = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
             let (device, connection) = reader
@@ -269,20 +297,29 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
             };
             Request::ForceUse(usage as usize, config)
         }
-        SET_ACTIVE_ASSISTANTS => {
+        SET_ACTIVE_ASSISTANTS | SET_ACCESSIBILITY_UIDS | SET_SYSTEM_USAGES => {
             let n = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
             if !(0..=1024).contains(&n) {
                 return Err(EX_BAD_PARCELABLE);
             }
-            let mut uids = Vec::with_capacity(n as usize);
+            let mut values = Vec::with_capacity(n as usize);
             for _ in 0..n {
-                let uid = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
-                if uid < 0 {
+                let value = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+                if code == SET_SYSTEM_USAGES {
+                    // AudioAttributes.isSystemUsage in Android 15 r1.
+                    if !matches!(value, 17 | 1000..=1003) {
+                        return Err(EX_ILLEGAL_ARGUMENT);
+                    }
+                } else if value < 0 {
                     return Err(EX_BAD_PARCELABLE);
                 }
-                uids.push(uid);
+                values.push(value);
             }
-            Request::ActiveAssistants(uids)
+            match code {
+                SET_SYSTEM_USAGES => Request::SystemUsages(values),
+                SET_ACCESSIBILITY_UIDS => Request::AccessibilityUids(values),
+                _ => Request::ActiveAssistants(values),
+            }
         }
         GET_MONO => Request::GetMono,
         PORT_CALLBACKS | VOLUME_CALLBACKS | SET_RTT | SET_MONO => {
@@ -326,7 +363,11 @@ struct Policy<'a> {
     indices: BTreeMap<(i32, Output), i32>,
     mono: bool,
     rtt: bool,
+    // Session policy only. No stream, capture permission or identity is
+    // acquired by appearing in any of these independent lists.
     active_assistants: Vec<i32>,
+    accessibility_uids: Vec<i32>,
+    system_usages: Vec<i32>,
     memory_error: bool,
     memory: Option<parameters::Memory>,
 }
@@ -476,9 +517,32 @@ impl Policy<'_> {
                     out.i32(self.force_use[usage]);
                 }
             }
+            Request::InspectTopology => {
+                // AudioPolicyManager starts at generation 1. This domain has
+                // no attached HAL, active mixes or patches and cannot connect
+                // devices. Volume policy keys are not ports. Both inventories
+                // share the generation until a topology change is supported.
+                out.i32(1)
+                    .parcelable(|count| {
+                        count.i32(0);
+                    })
+                    .i32(0);
+                eprintln!("audio: topology code={} generation=1 count=0", call.code);
+            }
             Request::ActiveAssistants(uids) => {
                 self.active_assistants = uids;
                 eprintln!("audio: active assistants={}", self.active_assistants.len());
+            }
+            Request::AccessibilityUids(uids) => {
+                self.accessibility_uids = uids;
+                eprintln!(
+                    "audio: accessibility uids={}",
+                    self.accessibility_uids.len()
+                );
+            }
+            Request::SystemUsages(usages) => {
+                self.system_usages = usages;
+                eprintln!("audio: system usages={}", self.system_usages.len());
             }
             Request::Rtt(enabled) => {
                 self.rtt = enabled;
@@ -653,6 +717,8 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
         mono: false,
         rtt: false,
         active_assistants: Vec::new(),
+        accessibility_uids: Vec::new(),
+        system_usages: Vec::new(),
         memory_error: false,
         memory: None,
     };
@@ -860,6 +926,62 @@ mod tests {
         assert_eq!(
             request(&call(MAX_VOLUME, &attributes(-1, 9876))),
             Err(EX_UNSUPPORTED_OPERATION)
+        );
+    }
+
+    #[test]
+    fn topology_inspection_only_admits_the_authenticated_count_query() {
+        for code in [LIST_AUDIO_PORTS, LIST_AUDIO_PATCHES] {
+            let mut list = Writer::default();
+            list.interface(DESCRIPTOR);
+            if code == LIST_AUDIO_PORTS {
+                list.i32(0).i32(0);
+            }
+            list.parcelable(|v| {
+                v.i32(0);
+            });
+            assert_eq!(request(&call(code, &list)), Err(EX_BAD_PARCELABLE));
+            list.i32(0);
+            assert_eq!(request(&call(code, &list)), Ok(Request::InspectTopology));
+            let mut shell = call(code, &list);
+            shell.uid = 2000;
+            assert_eq!(request(&shell), Err(EX_SECURITY));
+            assert_eq!(request(&call(code, list.i32(0))), Err(EX_BAD_PARCELABLE));
+        }
+    }
+
+    #[test]
+    fn system_usage_and_accessibility_are_distinct_privileged_replacements() {
+        let mut list = Writer::default();
+        list.interface(DESCRIPTOR).i32(2).i32(17).i32(1003);
+        assert_eq!(
+            request(&call(SET_SYSTEM_USAGES, &list)),
+            Ok(Request::SystemUsages(vec![17, 1003]))
+        );
+        assert_eq!(
+            request(&call(SET_ACCESSIBILITY_UIDS, &list)),
+            Ok(Request::AccessibilityUids(vec![17, 1003]))
+        );
+        for code in [SET_SYSTEM_USAGES, SET_ACCESSIBILITY_UIDS] {
+            let mut forged = call(code, &list);
+            forged.security_context = b"u:r:shell:s0\0";
+            assert_eq!(request(&forged), Err(EX_SECURITY));
+            let mut empty = Writer::default();
+            empty.interface(DESCRIPTOR).i32(0);
+            assert!(request(&call(code, &empty)).is_ok());
+            assert_eq!(request(&call(code, empty.i32(17))), Err(EX_BAD_PARCELABLE));
+        }
+        let mut invalid = Writer::default();
+        invalid.interface(DESCRIPTOR).i32(2).i32(1000).i32(1);
+        assert_eq!(
+            request(&call(SET_SYSTEM_USAGES, &invalid)),
+            Err(EX_ILLEGAL_ARGUMENT)
+        );
+        let mut invalid = Writer::default();
+        invalid.interface(DESCRIPTOR).i32(1).i32(-1);
+        assert_eq!(
+            request(&call(SET_ACCESSIBILITY_UIDS, &invalid)),
+            Err(EX_BAD_PARCELABLE)
         );
     }
 
