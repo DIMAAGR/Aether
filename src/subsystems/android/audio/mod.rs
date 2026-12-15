@@ -20,6 +20,7 @@ const VOLUME_CALLBACKS: u32 = 53;
 const STRATEGY_LIST: u32 = 80;
 const SET_FORCE_USE: u32 = 6;
 const GET_FORCE_USE: u32 = 7;
+const GET_STREAM_DB: u32 = 68;
 const LIST_AUDIO_PORTS: u32 = 44;
 const LIST_AUDIO_PATCHES: u32 = 49;
 const SET_SYSTEM_USAGES: u32 = 40;
@@ -79,6 +80,7 @@ enum Request {
     Register(u32),
     Ports(bool),
     InspectTopology,
+    StreamDb(i32, i32, Output),
     Volumes(bool),
     Strategies,
     CallScreenSupported,
@@ -243,8 +245,13 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
             }
             Request::InspectTopology
         }
-        SET_STREAM_INDEX => {
+        GET_STREAM_DB | SET_STREAM_INDEX => {
             let stream = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            let index = if code == GET_STREAM_DB {
+                Some(reader.i32().map_err(|_| EX_BAD_PARCELABLE)?)
+            } else {
+                None
+            };
             let (device, connection) = reader
                 .parcelable(|r| {
                     let fields = (r.i32()?, r.string()?);
@@ -254,11 +261,19 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
                     Ok(fields)
                 })
                 .map_err(|_| EX_BAD_PARCELABLE)?;
-            let index = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
             if !(0..12).contains(&stream) {
                 return Err(EX_BAD_PARCELABLE);
             }
-            Request::StreamIndex(stream, index, Output::parse(device, connection)?)
+            let value = match index {
+                Some(value) => value,
+                None => reader.i32().map_err(|_| EX_BAD_PARCELABLE)?,
+            };
+            let output = Output::parse(device, connection)?;
+            if code == GET_STREAM_DB {
+                Request::StreamDb(stream, value, output)
+            } else {
+                Request::StreamIndex(stream, value, output)
+            }
         }
         INIT_STREAM_VOLUME => {
             let stream = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
@@ -402,6 +417,45 @@ fn init_volume(
     Ok(group)
 }
 
+// Android 15 r1 VolumeCurve::volIndexToDb, audio_policy_volumes.xml and
+// default_volume_tables.xml (Apache-2.0). No active streams or absolute
+// volume drivers in this domain. This calculation never opens a route.
+fn stream_db(stream: i32, index: i32, device: &Output, low: i32, high: i32) -> Result<f32, i32> {
+    let points: [(i64, f32); 4] = match stream {
+        // Headset, speaker, earpiece and external media share these points.
+        3 if device.0 != 138 => [(1, -58.0), (20, -40.0), (60, -17.0), (100, 0.0)],
+        4 if matches!(device.0, 140 | 142) && device.1.is_empty() => {
+            [(0, -29.7), (33, -20.1), (66, -10.2), (100, 0.0)]
+        }
+        _ => return Err(EX_UNSUPPORTED_OPERATION),
+    };
+    if low < 0 || high < 0 {
+        return Ok(f32::NAN);
+    }
+    if high < low {
+        return Err(EX_ILLEGAL_STATE);
+    }
+    const MIN_DB: f32 = -758.0;
+    if index == 0 && low > 0 {
+        return Ok(MIN_DB);
+    }
+    let value = index.clamp(low, high);
+    let step = if low == high {
+        i64::from(low)
+    } else {
+        (1 + points[3].0 - points[0].0) * i64::from(value - low) / i64::from(high - low)
+    };
+    if step < points[0].0 {
+        return Ok(MIN_DB);
+    }
+    for ((a, x), (b, y)) in points.into_iter().zip(points.into_iter().skip(1)) {
+        if step < b {
+            return Ok(x + (step - a) as f32 * ((y - x) / (b - a) as f32));
+        }
+    }
+    Ok(points[3].1)
+}
+
 impl Policy<'_> {
     fn child(&mut self, call: &Call<'_>, offsets: &mut Vec<u64>) -> Result<Writer, i32> {
         if !self.flinger {
@@ -478,6 +532,21 @@ impl Policy<'_> {
                 // Engine::getDevicesForProductStrategy then returns an empty vector.
                 out.i32(0);
                 eprintln!("audio: voice route has no admitted output");
+            }
+            Request::StreamDb(stream, index, output) => {
+                let group = stream_group(stream)?;
+                let &(_, low, high) = self
+                    .ranges
+                    .iter()
+                    .find(|v| v.0 == group)
+                    .ok_or(EX_ILLEGAL_STATE)?;
+                let db = stream_db(stream, index, &output, low, high);
+                eprintln!(
+                    "audio: attenuation stream={stream} index={index} kind={} supported={}",
+                    output.0,
+                    db.is_ok()
+                );
+                out.i32(db?.to_bits() as i32);
             }
             Request::StreamIndex(stream, index, output) => {
                 let group = stream_group(stream)?;
@@ -926,6 +995,39 @@ mod tests {
         assert_eq!(
             request(&call(MAX_VOLUME, &attributes(-1, 9876))),
             Err(EX_UNSUPPORTED_OPERATION)
+        );
+    }
+
+    #[test]
+    fn attenuation_uses_the_initialized_range_and_does_not_create_an_output() {
+        let speaker = Output(140, String::new());
+        let db = |index| stream_db(3, index, &speaker, 0, 15).unwrap();
+        assert_eq!(db(0), -758.0);
+        assert_eq!(db(3), -40.0);
+        assert_eq!(db(6), -28.5);
+        assert_eq!(db(9), -17.0);
+        assert_eq!(db(i32::MAX), 0.0);
+        assert!(stream_db(3, 1, &speaker, -1, -1).unwrap().is_nan());
+        assert_eq!(stream_db(4, 3, &speaker, 1, 7), Ok(-20.1));
+        assert_eq!(
+            stream_db(4, 1, &Output(142, String::new()), 1, 7),
+            Ok(-29.7)
+        );
+        assert_eq!(
+            stream_db(3, 1, &Output(138, "wireless".into()), 0, 15),
+            Err(EX_UNSUPPORTED_OPERATION)
+        );
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR).i32(3).i32(9).parcelable(|r| {
+            r.i32(140).string("");
+        });
+        assert_eq!(
+            request(&call(GET_STREAM_DB, &w)),
+            Ok(Request::StreamDb(3, 9, speaker))
+        );
+        assert_eq!(
+            request(&call(GET_STREAM_DB, w.i32(0))),
+            Err(EX_BAD_PARCELABLE)
         );
     }
 

@@ -86,3 +86,12 @@ A segunda mudança é Inspect. A consulta de contagem de portas e conexões acei
 As quatro rejeições de listAudioPorts deram lugar a uma consulta de portas e uma de patches. Duas transações a menos nesse trecho. O cliente deixou de registrar erro de atualização. Nenhum ganho de tempo atribuído isoladamente a Inspect. As quatro execuções admitidas tiveram sete eventos, cinco negativas, seis verificações de revogação e 45 filhos recolhidos sem SIGKILL. Todas falharam no critério global. Restam 4 chamadas de código 17, 12 de 19, 9 de 68, uma de 82 e uma de 54 no segundo nó. Preservar as negativas e investigar individualmente. Persistem as lacunas de Keystore, composição e espera do WMS.
 
 Verificação conjunta dos checkpoints de JNI e áudio. 294 testes com keystore em 121658.tjEB1eHm, Clippy em 121941.t70Z64Sc e M00 em 121949.mbhDqLcO aprovados.
+
+### Curvas de volume
+
+Em seguida o cliente consultou a atenuação antes de qualquer reprodução. Reaproveitar os limites registrados por grupo no domínio. Calcular localmente com a curva r1 sem adquirir dispositivo, criar callback ou copiar a política inteira. A consulta recebe stream, índice e descrição nessa ordem. O setter existente recebe a descrição antes do índice. Manter o parser estrito para ambos.
+
+Fontes AOSP android-15.0.0_r1 em frameworks/av, sob Apache-2.0. AudioPolicyInterfaceImpl.cpp, AudioPolicyManager::getStreamVolumeDB, computeVolume, VolumeCurve::volIndexToDb e Volume::getDeviceCategory. Tabelas audio_policy_volumes.xml do gerador e default_volume_tables.xml (700b3e3979801bc09875e948bfae489d4c488e8b17911e8dcc2eebbfd17bb4ec, 121913.8IoJrUju). Volume.h (222545b6253a2c2dcad7d43ea30b12668fdf33318f477898b87b41f8e22bc296, 122039.FAVgsgBc) classifica SPEAKER_SAFE como SPEAKER. Recorte com mídia nas categorias da curva padrão, exceto hearing aid, e alarme no alto-falante local. Sem chamadas ativas ou controle de volume absoluto. Nova rota ou driver exige rever a interação entre curvas.
+
+f996cc23 teve 19 rejeições, uma por não reconhecer SPEAKER_SAFE. Clippy 122311.jR6ZfqUP detectou array_windows posterior ao Rust 1.85. A troca por iteradores zip preserva a versão mínima. 295 testes em 122328.IijnkhAO e Clippy em 122340.beWjcS6I aprovados.
+Na repetição 83d6c768 o cliente aceitou as 12 consultas de atenuação, quatro de mídia e oito de alarme. Restaram 18 rejeições globais. Não há prova de reprodução física nem comparação numérica com uma saída real.
