@@ -42,6 +42,7 @@ fn needs_checkpoint(slot_successful: Option<bool>, marker: Option<&[u8]>) -> boo
 #[doc(hidden)]
 pub struct DirectoryBoot {
     prepared_ce: bool,
+    launch: Option<LaunchStorage>,
     checkpoint: bool,
     block_mounts: usize,
     ce_policies: Vec<i32>,
@@ -52,6 +53,13 @@ impl DirectoryBoot {
     /// layout under the environment lock. No filesystem authority in vold.
     pub fn with_prepared_ce(mut self) -> Self {
         self.prepared_ce = true;
+        self
+    }
+
+    /// A fresh, single-consumer channel per supervised application session.
+    /// This attests only to the local layout, never user authentication.
+    pub fn with_launch_storage(mut self, channel: UnixStream) -> Self {
+        self.launch = Some(LaunchStorage::Pending(channel));
         self
     }
 
@@ -69,10 +77,51 @@ impl DirectoryBoot {
         }
         Ok(Self {
             prepared_ce: false,
+            launch: None,
             checkpoint,
             block_mounts,
             ce_policies,
         })
+    }
+}
+
+// The synchronous Binder receiver serializes all transitions. A second
+// reset cannot reuse a prior admission. EOF revokes the consumer even if
+// the service crashes. No path, identity or secret travels on this channel.
+enum LaunchStorage {
+    Pending(UnixStream),
+    Reset(UnixStream),
+    Prepared(UnixStream),
+    Revoked,
+}
+
+impl LaunchStorage {
+    fn reset(&mut self) -> Result<(), i32> {
+        match std::mem::replace(self, Self::Revoked) {
+            Self::Pending(channel) => {
+                *self = Self::Reset(channel);
+                Ok(())
+            }
+            _ => Err(ILLEGAL_STATE),
+        }
+    }
+
+    fn prepare(&mut self, serial: Option<i32>) -> Result<(), i32> {
+        use std::io::Write;
+        match std::mem::replace(self, Self::Revoked) {
+            Self::Reset(mut channel) if serial == Some(0) => {
+                channel.write_all(&[1]).map_err(|_| ILLEGAL_STATE)?;
+                *self = Self::Prepared(channel);
+                Ok(())
+            }
+            _ => Err(ILLEGAL_STATE),
+        }
+    }
+
+    fn revoke(&mut self) {
+        if let Self::Prepared(channel) = std::mem::replace(self, Self::Revoked) {
+            drop(channel);
+        }
     }
 }
 
@@ -181,6 +230,11 @@ impl Vold<'_> {
                     self.service
                         .watch(handle, u64::from(handle))
                         .map_err(|_| ILLEGAL_STATE)?;
+                    if self.listener.is_some()
+                        && let Some(launch) = &mut self.boot.launch
+                    {
+                        launch.revoke();
+                    }
                     if let Some(old) = self.listener.replace(handle)
                         && self.service.forget(old, u64::from(old), false).is_err()
                     {
@@ -197,6 +251,9 @@ impl Vold<'_> {
             // DirectoryBoot admits no disks, FUSE connections, emulated
             // volumes, started users or shared profiles to tear down.
             RESET if self.listener.is_some() && self.boot.block_mounts == 0 => {
+                if let Some(launch) = &mut self.boot.launch {
+                    launch.reset()?;
+                }
                 self.user_zero_serial = None;
                 eprintln!("vold: reset user inventory, no volumes");
             }
@@ -218,6 +275,9 @@ impl Vold<'_> {
                 eprintln!("vold: setCeStorageProtection user 0, Android FBE absent");
             }
             PREPARE_USER_STORAGE if self.boot.prepared_ce => {
+                if let Some(launch) = &mut self.boot.launch {
+                    launch.prepare(self.user_zero_serial)?;
+                }
                 eprintln!("vold: prepareUserStorage internal CE user 0, layout verified");
             }
             GET_UNLOCKED_USERS => {
@@ -292,6 +352,9 @@ impl Service for Vold<'_> {
             && u64::from(handle) == cookie
         {
             self.listener = None;
+            if let Some(launch) = &mut self.boot.launch {
+                launch.revoke();
+            }
             self.failed = self.service.forget(handle, cookie, true).is_err();
             eprintln!("vold: listener died");
         }
@@ -301,6 +364,39 @@ impl Service for Vold<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_launch_requires_reset_and_replay_and_revokes_on_second_reset() {
+        use std::io::Read;
+        for (reset, serial) in [
+            (false, Some(0)),
+            (true, None),
+            (true, Some(1)),
+            (true, Some(0)),
+        ] {
+            let (tx, mut rx) = UnixStream::pair().unwrap();
+            rx.set_nonblocking(true).unwrap();
+            let mut launch = LaunchStorage::Pending(tx);
+            if reset {
+                launch.reset().unwrap();
+            }
+            let mut msg = [0];
+            assert_eq!(
+                rx.read(&mut msg).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            if reset && serial == Some(0) {
+                launch.prepare(serial).unwrap();
+                rx.read_exact(&mut msg).unwrap();
+                assert_eq!(msg, [1]);
+                assert_eq!(launch.reset(), Err(ILLEGAL_STATE));
+            } else {
+                assert_eq!(launch.prepare(serial), Err(ILLEGAL_STATE));
+            }
+            assert_eq!(rx.read(&mut msg).unwrap(), 0);
+            assert_eq!(launch.prepare(Some(0)), Err(ILLEGAL_STATE));
+        }
+    }
 
     #[test]
     fn checkpoint_uses_boot_state_and_exact_marker_bytes() {

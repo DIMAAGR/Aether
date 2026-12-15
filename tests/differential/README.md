@@ -1205,3 +1205,21 @@ Após a inclusão de SyncFence no perfil de Activity, reconstruir o filho com
 `sh tests/fixtures/framework-probe/build-queue.sh binder-activity target/differential/aet-030-alarm-upstream/assets-clock`.
 O SHA-256 esperado é `b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e`.
 O veredicto direto também exige ausência de falha de entrega da conclusão, morte de android.anim e exceção de layout. [Transações sem buffer](../../tasks/119-substituicao-seletiva-componentes.md#conclusão-sem-buffer).
+
+### Admissão do armazenamento no lançamento protegido
+
+O perfil `direct` exige que o supervisor receba pelo canal privado do IVold a preparação CE do usuário 0 depois de reset e reposição do usuário. Essa confirmação é consumível uma única vez e termina com a geração. O shell verifica o certificado, a inelegibilidade enquanto bloqueado, a resposta do ActivityManager e a resolução normal no PackageManager. A Activity de controle `window` com `AETHER_TEST_WINDOW_BARRIER=1` espera a mesma fila de StorageManagerService antes de abrir, deixando a transição de boot a cargo da própria HOME. Sem essa variável permanece o controle anterior.
+
+Após compilar o DEX direto e o driver release, usar o comando do laboratório acima para o volume provisionado. Para os ensaios individuais, com a mesma instalação descartável e o mesmo cliente da série, executar na raiz do checkout
+
+```sh
+export AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1 AETHER_TEST_NO_WALLPAPER=1
+export AETHER_TEST_PREPARE_AUDIO=1 AETHER_TEST_NO_MEDIA_METRICS=1 AETHER_TEST_LOCAL_CODECS=1
+sh tests/differential/session-companions.sh target/differential/m05-close-b \
+  'D SystemServerTiming: UpdateWatchdogTimeout' reopen target/differential/activity-installer-qgk-030 \
+  6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 direct
+```
+
+Verificar a trilha com `python3 tests/differential/activity-shutdown.py normal "$logs/activation.jsonl" --app-only --home direct`. Para os controles, repetir com `AETHER_TEST_ACTIVITY_SHUTDOWN=partial` ou `timeout` e usar o nome correspondente no verificador. Para observar a negativa sem disparar boot, usar `observe-locked` no lugar de `direct`, sem a variável de interrupção, e verificar com `locked --app-only` e o caminho da trilha.
+
+Em volume descartável `m05-close-*` apenas, repetir o comando direto com `AETHER_TEST_LATE_RESET=1` para pedir resetUser(0) após destroy e a gravação do usuário. Exigir saída não zero da sessão, recusa IVold de código 4 com exceção -5 e retirada antes da parada do SystemServer. O verificador independente `python3 tests/differential/activity-shutdown.py reset "$logs/activation.jsonl" --app-only --home direct` deve passar e o perfil normal deve recusar essa trilha. Reabrir sem a variável, conferir a custódia, nova preparação, os sete eventos e a retirada normal. O controle não testa montagem de armazenamento emulado.

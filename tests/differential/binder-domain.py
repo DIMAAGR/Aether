@@ -212,14 +212,32 @@ def project_ui_config(session, snapshot):
         manifest.write(f"file /{guest} {expected} 0 0\n")
 
 
+def consume_storage(channel):
+    # The Binder call must already have completed before the launch request.
+    # Missing, duplicate and stale grants all fail closed, even on buffered EOF.
+    try:
+        if channel.recv(2, socket.MSG_DONTWAIT) != bytes([1]):
+            return False
+    except BlockingIOError:
+        return False
+    return not select.select([channel], [], [], 0)[0]
+
+
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
-                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode):
+                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage):
     # One process grant per profile. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
         used = False
         completed = False
+        monitoring = False
         while True:
+            if monitoring and storage in select.select([control, storage], [], [])[0]:
+                # Listener death, reset or worker loss retires this generation.
+                # The supervisor still collects status and checks the transcript.
+                activation_event(logs, "storage.revoked")
+                app_started.result().terminate()
+                monitoring = False
             frame = control.recv(32, socket.MSG_WAITALL)
             if not frame:
                 return
@@ -275,6 +293,12 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                     raise RuntimeError("invalid installed Activity Probe")
                 if own:
                     used = True
+                if app and storage is not None:
+                    if not consume_storage(storage):
+                        control.sendall(struct.pack("<i", -1))
+                        continue
+                    activation_event(logs, "storage.admitted")
+                    monitoring = True
                 snapshot = logs / ("ui-session" if own else "app-session")
                 activation_event(logs, "home.authorized" if own else "activity.authorized")
             else:
@@ -355,6 +379,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             command = [driver, "linux-launch", "dex-high-heap", "--no-trace",
                        "framework", str(framework), "activity-thread"]
             name = "activity-probe" if app else "home-probe" if own else "android-ui"
+            if app and monitoring and select.select([storage], [], [], 0)[0]:
+                raise RuntimeError("CE retired while preparing application")
             child = running.enter_context(process(command, handles, logs, name, env))
             if app or own:
                 client.close()
@@ -1091,7 +1117,7 @@ def start_gatekeeper(driver, logs, stack, peers, volume):
 AUDIO_ROLES = ("audioserver", "shell", "shell", "system_server")
 
 
-def check_no_output(history, server):
+def check_no_output(history, server, *, install_only=False):
     """Require the negative DEVICE_NONE differential, including all retries."""
     expected = Counter()
     codes = Counter()
@@ -1102,10 +1128,13 @@ def check_no_output(history, server):
         request, code, stream = match.groups()
         # The AVD exercises each distinct input once. The hosted framework
         # repeats a subset while applying the same no-device configuration.
-        times = {"3": 3, "9": 7, "10": 7, "11": 7}.get(stream, 1) if code == "19" else 1
+        # Installation stops before the extra volume updates on Activity
+        # startup. Both profiles exercise exactly the same 27 AVD inputs.
+        retries = 3 if install_only else 7
+        times = {"3": 3, "9": retries, "10": retries, "11": retries}.get(stream, 1) if code == "19" else 1
         expected["audio: " + request] += times
         codes[code] += times
-    if len(expected) != 27 or codes != {"19": 32, "21": 15}:
+    if len(expected) != 27 or codes != {"19": 20 if install_only else 32, "21": 15}:
         raise RuntimeError("incomplete DEVICE_NONE fixture")
     lines = history.splitlines()
     observed = Counter()
@@ -1126,7 +1155,7 @@ def check_no_output(history, server):
         errors = [line.split(marker, 1)[1] for line in server.splitlines() if marker in line]
         if errors != ["-22"] * codes[code]:
             raise RuntimeError(f"expected BAD_VALUE for every {method}: {errors}")
-    print("audio: verified 47 DEVICE_NONE refusals against 27 distinct Android inputs")
+    print(f"audio: verified {sum(codes.values())} DEVICE_NONE refusals against 27 distinct Android inputs")
 
 
 def check_audio_topology(history, server):
@@ -1153,12 +1182,14 @@ def check_audio_topology(history, server):
         raise RuntimeError("missing system audio policy configuration")
 
 
-def check_audio_ranges(history, launching_activity):
+def check_audio_ranges(history, launching_activity, installing):
     ranges = re.findall(r"audio: group=(\d+) maximum=(true|false) index=(-?\d+)", history)
     expected = [(str(group), maximum, "-1")
                 for group in (3, 1, 13, 5, 6, 4, 8, 2, 7, 11, 12, 14)
                 for maximum in ("true", "false")]
-    if launching_activity:
+    # Installation can finish on either side of the asynchronous range check.
+    # Once observed, require the entire sequence even without a launch.
+    if launching_activity or (installing and len(ranges) > len(expected)):
         # AudioService.checkVolumeRangeInitialization after initStreamVolume.
         # Keep all 24 pre-init reads and require the five pairs in Java order.
         for group, high, low in ((2, 7, 1), (11, 7, 0), (7, 15, 0), (14, 5, 1), (1, 15, 1)):
@@ -1167,7 +1198,7 @@ def check_audio_ranges(history, launching_activity):
         raise RuntimeError(f"unexpected initial volume ranges or routing: {history}")
 
 
-def start_audio_policy(driver, logs, stack, peers, parameters, launching_activity):
+def start_audio_policy(driver, logs, stack, peers, parameters, launching_activity, installing):
     owner, intruder, observer, revoked = peers
 
     def launch(channel, name, *args):
@@ -1194,7 +1225,7 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
             await_line(service, logs / "audio.stderr", "audio: dose released handle=")
         history = (logs / "audio.stderr").read_text()
         if parameters:
-            check_audio_ranges(history, launching_activity)
+            check_audio_ranges(history, launching_activity, installing)
             if launching_activity:
                 check_audio_topology(history, (logs / "managed.stderr").read_text(errors="replace"))
         clients = re.findall(rf"audio: client uid=1000 pid={pid} handle=(\d+) node=(\d+)", history)
@@ -1227,8 +1258,9 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
                 if statuses != ["-19"] * len(keys):
                     raise RuntimeError("expected one NO_INIT per global audio parameter")
         rejected = [line for line in history.splitlines() if "audio: rejected" in line]
-        if parameters and launching_activity:
-            check_no_output(history, (logs / "managed.stderr").read_text(errors="replace"))
+        if parameters and installing:
+            check_no_output(history, (logs / "managed.stderr").read_text(errors="replace"),
+                            install_only=not launching_activity)
         elif rejected:
             raise RuntimeError(f"{len(rejected)} rejected audio calls, see {logs / 'audio.stderr'}")
 
@@ -1345,12 +1377,16 @@ def directory_boot(snapshot, volume, published_code=False):
     return inventory
 
 
-def start_vold(driver, logs, stack, peers, inventory):
+def start_vold(driver, logs, stack, peers, inventory, admission):
     owner, intruder, *observers = peers
 
     def launch(channel, name, args):
         fd = channel.fileno()
-        worker = stack.enter_context(process([driver, "vold", str(fd), *args], [fd], logs, name))
+        inherit = [fd]
+        if name == "vold" and admission is not None:
+            inherit.append(admission.fileno())
+            args = [*args, str(admission.fileno())]
+        worker = stack.enter_context(process([driver, "vold", str(fd), *args], inherit, logs, name))
         channel.close()
         return worker
 
@@ -2235,6 +2271,17 @@ def require_activity(logs, server, started):
     raise RuntimeError("missing Activity Probe process or callbacks")
 
 
+def check_server_evidence(output, direct):
+    required = ["headless: storage handler ready with vold"]
+    if direct:
+        required.extend(["headless: firewall RUN allowed DENIED blocked uid=10009",
+                         "headless: display 0 trusted public access=10009 1080x2400 420dpi resources",
+                         "headless: main idle, phase 600, no resumed activity"])
+    if [line for line in output.splitlines() if line.startswith(
+            ("headless: storage", "headless: firewall", "headless: display", "headless: main"))] != required:
+        raise RuntimeError("unexpected headless server contract sequence")
+
+
 def check_direct_windows(server, graphics):
     # The Activity can finish after losing the animator. Do not mistake
     # callbacks or a transition timeout for a healthy display session.
@@ -2298,7 +2345,7 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
         if mode == "direct":
             await_line(client, logs / "installer.stdout", "direct: signed component waiting for user", suffix=True)
             activation_event(logs, "direct.request")
-            server.stdin.write(b"\x01")
+            server.stdin.write(bytes([3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1]))
             server.stdin.flush()
             await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
         try:
@@ -2466,6 +2513,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     control_case = os.environ.get("AETHER_TEST_ACTIVITY_SHUTDOWN")
     transient_locked = False
     direct = launch_mode == "direct"
+    window_barrier = (launch_mode == "window" and launching_activity
+                      and os.environ.get("AETHER_TEST_WINDOW_BARRIER") == "1")
+    late_reset = os.getenv("AETHER_TEST_LATE_RESET") == "1"
+    if late_reset and (not direct or control_case or not user_store or not user_store.name.startswith("m05-close-")):
+        raise ValueError("late reset requires a disposable direct control")
     observe_locked = launch_mode == "no-home"
     if observe_locked and control_case:
         raise ValueError("no-home cannot be combined with an application shutdown control")
@@ -2718,6 +2770,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if aosp_profile:
             installd, observe_installd = start_installd(
                 driver, logs, stack, [managed_peers.pop() for _ in INSTALLD_ROLES][::-1], volume, reopen_users)
+        storage = admission = None
+        if direct or window_barrier:
+            if not vold:
+                raise RuntimeError("missing IVold for protected launch")
+            storage, admission = [stack.enter_context(end) for end in socket.socketpair()]
         if vold:
             inventory = directory_boot(snapshot, volume, bool(install_activity))
             if install_activity and len(install_activity) == 3:
@@ -2727,7 +2784,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 inventory.append("verified-ce")
             volume_service, observe_vold = start_vold(
                 driver, logs, stack, [managed_peers.pop() for _ in VOLD_ROLES][::-1],
-                inventory)
+                inventory, admission)
+            if admission is not None:
+                admission.close()
         if netd:
             network_service, observe_netd = start_netd(
                 driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
@@ -2746,7 +2805,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                          window_manager_profile, snapshot,
                                          {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
                                                               "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
-                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode)
+                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage)
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)
@@ -2848,7 +2907,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if process_cpuset:
                 env["AETHER_TEST_PROCESS_CPUSET"] = "1"
             revoke_at = time.monotonic() + 7
-            if direct:
+            if direct or window_barrier:
                 env["AETHER_TEST_DIRECT_SERVER"] = "1"
                 if os.environ.get("AETHER_TEST_LOCAL_CODECS") == "1":
                     env["AETHER_TEST_LOCAL_CODECS"] = "1"
@@ -2915,7 +2974,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             await_line(probe, stderr, AUDIO_POLICY_WAIT, 180)
                             check_audio_policy_wait(stderr.read_text(), probe.pid)
                         activation_event(logs, "audio.prepare" if prepare else "audio.delayed")
-                        shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters, launching_activity)
+                        shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters,
+                                                           launching_activity, bool(install_activity))
                     if gatekeeper:
                         shutdown_gatekeeper = start_gatekeeper(driver, logs, stack, gatekeeper_peers, volume)
                     if keystore:
@@ -2964,6 +3024,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if launching_activity:
                             activation_event(logs, "authority.before_launch", broker)
                         activation_event(logs, "managed.services.observed", probe)
+                        if window_barrier:
+                            probe.stdin.write(bytes([2]))
+                            probe.stdin.flush()
+                            await_line(probe, logs / "managed.stdout", "headless: storage handler ready with vold", suffix=True)
+                            activation_event(logs, "storage.handler.ready")
                         try:
                             install_probe(driver, logs, framework, artifacts, install_peer,
                                           install_activity, ready_area, serial_area, launch_mode, boot_notice, probe)
@@ -3102,6 +3167,21 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                              ("netd", network_service)):
                             activation_event(logs, role + ".before_stop", worker)
                     activation_event(logs, "authority.before_stop", broker)
+                    if late_reset:
+                        app = app_started.result()
+                        if app.poll() is not None:
+                            raise RuntimeError("application already gone before reset")
+                        activation_event(logs, "storage.reset.requested")
+                        probe.stdin.write(bytes([4]))
+                        probe.stdin.flush()
+                        # Only the live revocation channel may stop the app here.
+                        check_status(app, -15, "late reset revocation")
+                        if probe.poll() is not None:
+                            raise RuntimeError("server died before revocation")
+                        activation_event(logs, "storage.reset.reaped", app)
+                        contract_errors.append(RuntimeError("late reset control is never a valid session"))
+                    if storage is not None and not late_reset and not control_case and app_started.result().poll() is not None:
+                        contract_errors.append(RuntimeError("cached application lost before session shutdown"))
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")
@@ -3418,8 +3498,19 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if artd_verify:
             before = len(list(logs.glob("artd-*.stdout")))
             print(f"artd launches before maintenance={before}", flush=True)
-            if before != int(not reopen_users):
+            # On a new volume the initial dexopt worker can already have
+            # retired before PackageInstaller requests another one. Drain
+            # these generations before testing concurrent maintenance clients.
+            provisioning = bool(install_activity and not reopen_users)
+            if provisioning:
+                if before not in (1, 2):
+                    raise RuntimeError("unexpected provision activation count")
+                for number in range(1, before + 1):
+                    if exits.get(timeout=15) != (number, 0):
+                        raise RuntimeError("provisioning artd failed to retire")
+            elif before != int(not reopen_users):
                 raise RuntimeError("unexpected boot activation count for unchanged Android profile")
+            shared = before + 1 if provisioning else 1
             clients = []
             for index, channel in enumerate(maintenance[:2]):
                 fd = channel.fileno()
@@ -3429,10 +3520,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             for index, child in enumerate(clients):
                 check_status(child, 0, "artd maintenance")
                 print((logs / f"maintenance-{index}.stdout").read_text().strip())
-            if len(list(logs.glob("artd-*.stdout"))) != 1:
+            if len(list(logs.glob("artd-*.stdout"))) != shared:
                 raise RuntimeError("concurrent requests launched more than one artd")
             # LazyServiceRegistrar polls its actual client holds every five seconds.
-            if exits.get(timeout=15) != (1, 0):
+            if exits.get(timeout=15) != (shared, 0):
                 raise RuntimeError("artd did not exit normally after losing clients")
             channel = maintenance[2]
             fd = channel.fileno()
@@ -3440,9 +3531,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 [driver, "artd-observer", str(fd)], [fd], logs, "maintenance-restart"))
             channel.close()
             check_status(child, 0, "reactivated artd")
-            if len(list(logs.glob("artd-*.stdout"))) != 2:
+            if len(list(logs.glob("artd-*.stdout"))) != shared + 1:
                 raise RuntimeError("missing artd reactivation")
-            if launching_activity and exits.get(timeout=15) != (2, 0):
+            if (launching_activity or provisioning) and exits.get(timeout=15) != (shared + 1, 0):
                 raise RuntimeError("reactivated artd failed to release its final client")
         if installd:
             if lmkd:
@@ -3492,7 +3583,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             "Waiting for service 'media.player'" in system
                             or "MediaCodecList: Allowing only non-surface-encoder OMX codecs" not in system):
                         contract_errors.append(RuntimeError("unexpected M05 codec discovery"))
-                if direct and not direct_storage_order(system, history):
+                if direct or window_barrier:
+                    check_server_evidence((logs / "managed.stdout").read_text(), direct)
+                if (direct or window_barrier) and not direct_storage_order(system, history):
                     contract_errors.append(RuntimeError("unverified direct storage reset or CE preparation"))
                 if "Running fstrim idle maintenance" in system:
                     required = ("vold: needsCheckpoint false", "vold: fstrim finished without block targets")

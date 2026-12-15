@@ -375,6 +375,13 @@ pub(super) fn vold(args: &[String]) -> ExitCode {
                 let boot = match layout {
                     [] => boot,
                     [state] if state == "verified-ce" => boot.with_prepared_ce(),
+                    [state, channel] if state == "verified-ce" => {
+                        if channel.parse::<i32>()? == fd.parse::<i32>()? {
+                            return Err("duplicate storage descriptor".into());
+                        }
+                        boot.with_prepared_ce()
+                            .with_launch_storage(inherited_policy_stream(channel)?)
+                    }
                     _ => return Err("unverified storage layout".into()),
                 };
                 vold::serve(inherited_policy_stream(fd)?, boot)?;
@@ -2288,7 +2295,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 if direct_server {
                     let probe = verified_classpath_file(
                         &artifacts.join("framework-probe/direct/classes.dex"),
-                        "e15d6cc625f03ac57a39d407cc01f06055c885d6b22f3896a53d074ac18e2df1",
+                        "8b96574a4c34df477ca5a5f073dd24356a366be6e41fa0fa61e98504f6f936eb",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {

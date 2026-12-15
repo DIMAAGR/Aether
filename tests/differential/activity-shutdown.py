@@ -24,6 +24,25 @@ def check(trace, case, app_only=False, home="original"):
             raise ValueError("unexpected HOME or allocator in direct mode")
     elif "direct.request" in names:
         raise ValueError("direct request in HOME mode")
+    if case == "reset":
+        if not app_only or home != "direct":
+            raise ValueError("late reset outside protected launch")
+        order = [once(event)["monotonic_ns"] for event in
+                 ("zygote.boot_completed", "storage.admitted", "activity.authorized",
+                  "activity.destroy.observed", "user.login.committed", "storage.reset.requested",
+                  "storage.revoked", "storage.reset.reaped", "session.stop.requested")]
+        retired = once("storage.reset.reaped")
+        if (order != sorted(order) or retired.get("returncode") != -15
+                or retired.get("pid") != once("activity.spawn")["pid"]):
+            raise ValueError("missing storage reset revocation")
+    elif "storage.reset.requested" in names or "storage.reset.reaped" in names:
+        raise ValueError("late reset is not a valid application session")
+    elif "storage.admitted" in names or "storage.revoked" in names:
+        order = [once(event)["monotonic_ns"] for event in
+                 ("zygote.boot_completed", "storage.admitted", "activity.authorized",
+                  "session.stop.requested", "storage.revoked", "session.ui.released")]
+        if order != sorted(order):
+            raise ValueError("protected storage lifetime differs from session")
     if app_only != ("session.app_only" in names):
         raise ValueError("requested profile differs from recorded profile")
     if case == "transient":
@@ -47,7 +66,7 @@ def check(trace, case, app_only=False, home="original"):
         events = [s for s in samples if s["event"].startswith("activity.")
                   and s["event"].endswith(".observed")]
         controls = [name for name in names if name.startswith("control.")]
-        if case == "normal":
+        if case in ("normal", "reset"):
             expected = (HERE.parent / "fixtures/activity-probe/events.expected").read_text().splitlines()
             if controls or [s["event"] for s in events] != [
                     f"activity.{line.split()[0]}.observed" for line in expected]:
@@ -125,7 +144,7 @@ def check(trace, case, app_only=False, home="original"):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["normal", "partial", "timeout", "locked", "transient"])
+    parser.add_argument("case", choices=["normal", "reset", "partial", "timeout", "locked", "transient"])
     parser.add_argument("trace", type=Path)
     parser.add_argument("--app-only", action="store_true")
     parser.add_argument("--home", choices=["original", "transient", "window", "direct"], default="original")

@@ -7,7 +7,14 @@ check = runpy.run_path(str(Path(__file__).with_name("binder-domain.py")))["check
 logs = Path(sys.argv[1])
 audio = (logs / "audio.stderr").read_text()
 server = (logs / "managed.stderr").read_text(errors="replace")
-check(audio, server)
+install_only = sys.argv[2:] == ["--install-only"]
+check(audio, server, install_only=install_only)
+try:
+    check(audio, server, install_only=not install_only)
+except RuntimeError:
+    print("rejected cross-profile trace")
+else:
+    raise AssertionError("cross-profile trace")
 request = "audio: no output code=19 stream=0 index=3"
 reply = "audio: rejected node=1 code=19 exception=-3"
 jni = "AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22"
@@ -24,7 +31,7 @@ for label, a, s in [
     ("wrong JNI", audio, server.replace(jni, jni[:-2]+"38", 1)),
 ]:
     try:
-        check(a, s)
+        check(a, s, install_only=install_only)
     except RuntimeError:
         print("rejected", label)
     else:

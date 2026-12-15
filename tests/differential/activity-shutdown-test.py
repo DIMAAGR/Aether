@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import runpy
+import socket
 import sys
 import tempfile
 import unittest
@@ -45,6 +46,63 @@ class ShutdownTest(unittest.TestCase):
             path.write_text("".join(json.dumps(r)+"\n" for r in rows if r["event"] != "direct.request"))
             with self.assertRaises(ValueError):
                 check(path, "normal", True, "direct")
+
+    def test_late_reset_never_counts_as_normal_even_with_all_callbacks(self):
+        check(trace("386d3104"), "reset", True, "direct")
+        check(trace("37166de3"), "normal", True, "direct")
+        for run, wrong in (("386d3104", "normal"), ("37166de3", "reset")):
+            with self.assertRaises(ValueError):
+                check(trace(run), wrong, True, "direct")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "control"
+            rows = trace("386d3104").read_text().splitlines()
+            for event in ("storage.admitted", "storage.revoked", "storage.reset.reaped"):
+                path.write_text("\n".join(row for row in rows if json.loads(row)["event"] != event))
+                with self.assertRaises(ValueError):
+                    check(path, "reset", True, "direct")
+
+    def test_storage_admission_is_local_single_use_and_live(self):
+        consume = domain["consume_storage"]
+        for payload, revoked in [(b"", False), (bytes([1]), True), (bytes([2]), False),
+                                 (bytes([1, 1]), False), (bytes([1]), False)]:
+            source, sink = socket.socketpair()
+            with source, sink:
+                source.sendall(payload)
+                if revoked:
+                    source.close()
+                self.assertEqual(consume(sink), payload == bytes([1]) and not revoked)
+                self.assertFalse(consume(sink))
+
+    def test_storage_barrier_cannot_drive_home_or_skip_server_checks(self):
+        check_server = domain["check_server_evidence"]
+        lines = ["headless: storage handler ready with vold",
+                 "headless: firewall RUN allowed DENIED blocked uid=10009",
+                 "headless: display 0 trusted public access=10009 1080x2400 420dpi resources",
+                 "headless: main idle, phase 600, no resumed activity"]
+        check_server(lines[0], False)
+        check_server("\n".join(lines), True)
+        with self.assertRaises(RuntimeError):
+            check_server("\n".join(lines), False)
+        for i in range(len(lines)):
+            with self.assertRaises(RuntimeError):
+                check_server("\n".join(lines[:i] + lines[i+1:]), True)
+
+    def test_install_range_check_cannot_accept_partial_or_reordered_reads(self):
+        verify = domain["check_audio_ranges"]
+        initial = ["audio: voice route has no admitted output"]
+        for group in (3, 1, 13, 5, 6, 4, 8, 2, 7, 11, 12, 14):
+            initial.extend(f"audio: group={group} maximum={flag} index=-1" for flag in ("true", "false"))
+        after = []
+        for group, high, low in ((2, 7, 1), (11, 7, 0), (7, 15, 0), (14, 5, 1), (1, 15, 1)):
+            after.extend([f"audio: group={group} maximum=true index={high}",
+                          f"audio: group={group} maximum=false index={low}"])
+        verify("\n".join(initial), False, True)
+        verify("\n".join(initial + after), False, True)
+        with self.assertRaises(RuntimeError):
+            verify("\n".join(initial), True, True)
+        for bad in (after[:-1], after[::-1], after + after):
+            with self.assertRaises(RuntimeError):
+                verify("\n".join(initial + bad), False, True)
 
     def test_direct_storage_requires_order_and_listener_death(self):
         check_order = domain["direct_storage_order"]
