@@ -1,0 +1,8 @@
+12-15 12:13:58.215  1161    21 I ActivityManager: Start proc 1461:dev.aether.activityprobe/u0a9 for next-top-activity {dev.aether.activityprobe/dev.aether.activityprobe.ProbeActivity}
+12-15 09:14:02.252  1461  1461 I AetherActivityProbe: application package=dev.aether.activityprobe resource=activity-probe-v1 sdk=35
+12-15 09:14:02.375  1461  1461 I AetherActivityProbe: create action=dev.aether.activityprobe.RUN data=aether-probe://activity/open value=first context=true
+12-15 09:14:02.426  1461  1461 I AetherActivityProbe: start
+12-15 09:14:02.432  1461  1461 I AetherActivityProbe: resume
+12-15 09:14:02.683  1461  1461 I AetherActivityProbe: pause
+12-15 09:14:02.700  1461  1461 I AetherActivityProbe: stop
+12-15 09:14:02.710  1461  1461 I AetherActivityProbe: destroy finishing=true

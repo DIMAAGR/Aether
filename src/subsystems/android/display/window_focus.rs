@@ -1,0 +1,178 @@
+//! One outstanding Android focus request per private display. The scene owns
+//! the retained channel references. A numeric Binder handle alone is not a
+//! durable identity once its layer is removed.
+use super::scene::{InputSink, InputWindow, LayerId, Update};
+
+#[derive(Debug)]
+pub(super) struct Focus {
+    pub(super) token: u32,
+    pub(super) name: String,
+    pub(super) timestamp: i64,
+}
+
+struct Pending {
+    layer: LayerId,
+    pid: u32,
+    request: Focus,
+}
+
+#[derive(Default)]
+pub(super) struct WindowFocus(Option<Pending>);
+
+fn matches(sink: &InputSink, token: u32) -> bool {
+    sink.channel.as_ref().is_some_and(|c| c.handles[0] == token)
+}
+
+impl WindowFocus {
+    // Construct a candidate without changing the current display. The caller
+    // installs it only after Scene::apply validates ownership and ancestry.
+    pub(super) fn stage(
+        &self,
+        request: Focus,
+        layers: &[(LayerId, Update)],
+        has_listener: bool,
+    ) -> Option<Self> {
+        if !has_listener || self.0.is_some() {
+            return None;
+        }
+        let mut targets = layers.iter().filter_map(|(layer, update)| {
+            let sink = update.sink.as_ref()?;
+            matches(sink, request.token).then_some((*layer, sink.pid))
+        });
+        let (layer, pid) = targets.next()?;
+        if targets.next().is_some() {
+            return None;
+        }
+        Some(Self(Some(Pending {
+            layer,
+            pid,
+            request,
+        })))
+    }
+
+    pub(super) fn release(&mut self, layer: LayerId) {
+        if self.0.as_ref().is_some_and(|p| p.layer == layer) {
+            self.0 = None;
+        }
+    }
+
+    pub(super) fn reconcile(&mut self, windows: &[InputWindow]) {
+        let Some(pending) = &self.0 else { return };
+        let mut targets = windows
+            .iter()
+            .filter(|w| matches(&w.sink, pending.request.token));
+        if !targets
+            .next()
+            .is_some_and(|w| w.layer == pending.layer && w.sink.pid == pending.pid)
+            || targets.next().is_some()
+        {
+            self.0 = None;
+        }
+    }
+
+    // Delivery remains the responsibility of InputFlinger. Consuming a request
+    // here never acknowledges an input event or marks the display as ready.
+    pub(super) fn take_acknowledged(&mut self, acknowledged: bool) -> Option<Focus> {
+        if !acknowledged {
+            return None;
+        }
+        self.0.take().map(|pending| pending.request)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subsystems::android::display::scene::Channel;
+
+    fn id(n: u64) -> LayerId {
+        LayerId::from_binder((1 << 32) + n).unwrap()
+    }
+
+    fn request() -> Focus {
+        Focus {
+            token: 7,
+            name: "window".into(),
+            timestamp: 123,
+        }
+    }
+
+    fn window(layer: LayerId, pid: u32, token: u32) -> InputWindow {
+        InputWindow {
+            layer,
+            sink: InputSink {
+                name: "window".into(),
+                pid,
+                config: 0,
+                scale: 1.,
+                channel: Some(Channel {
+                    handles: [token, 8, 9],
+                    application: "app".into(),
+                    crop: id(3),
+                }),
+            },
+            inverse_scale: 1.,
+            can_occlude: true,
+            hidden: false,
+            alpha: 1.,
+            region: [0, 0, 10, 10],
+        }
+    }
+
+    fn update(n: u64, token: u32) -> (LayerId, Update) {
+        (
+            id(n),
+            Update {
+                sink: Some(window(id(n), 42, token).sink),
+                ..Update::default()
+            },
+        )
+    }
+
+    fn pending() -> WindowFocus {
+        WindowFocus::default()
+            .stage(request(), &[update(1, 7)], true)
+            .unwrap()
+    }
+
+    #[test]
+    fn admission_requires_one_matching_target_and_listener() {
+        let idle = WindowFocus::default();
+        assert!(idle.stage(request(), &[update(1, 7)], false).is_none());
+        assert!(idle.stage(request(), &[update(1, 10)], true).is_none());
+        assert!(
+            idle.stage(request(), &[update(1, 7), update(2, 7)], true)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn an_ack_consumes_only_the_current_request_once() {
+        let mut focus = pending();
+        assert!(focus.stage(request(), &[update(2, 7)], true).is_none());
+        focus.release(id(2));
+        focus.reconcile(&[window(id(1), 42, 7)]);
+        assert!(focus.take_acknowledged(false).is_none());
+        assert_eq!(focus.take_acknowledged(true).unwrap().timestamp, 123);
+        assert!(focus.take_acknowledged(true).is_none());
+    }
+
+    #[test]
+    fn stale_or_ambiguous_targets_cannot_inherit_focus() {
+        for windows in [
+            vec![],
+            vec![window(id(2), 42, 7)],
+            vec![window(id(1), 43, 7)],
+            vec![window(id(1), 42, 10)],
+            vec![window(id(1), 42, 7), window(id(2), 42, 7)],
+        ] {
+            let mut focus = pending();
+            focus.reconcile(&windows);
+            focus.reconcile(&[window(id(1), 42, 7)]);
+            assert!(focus.take_acknowledged(true).is_none());
+        }
+        let mut focus = pending();
+        focus.release(id(1));
+        assert!(focus.take_acknowledged(true).is_none());
+    }
+}

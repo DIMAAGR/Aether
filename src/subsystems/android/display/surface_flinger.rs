@@ -1,4 +1,5 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
+use super::window_focus::WindowFocus;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
 use crate::{
     platforms::process::{Clock, clock_time},
@@ -78,7 +79,7 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         scene: scene::Scene::default(),
         pending: BTreeMap::new(),
         channels: BTreeMap::new(),
-        focus: None,
+        focus: WindowFocus::default(),
         boot: None,
         next_connection: DISPLAY_TOKEN + 1,
         next_listener: 1,
@@ -107,7 +108,7 @@ struct SurfaceFlinger<'a> {
     // Only the first uncached submission per live layer is supported here.
     // Retain the real read right and callback reference until consumption
     // or revocation, without claiming that presentation happened.
-    focus: Option<scene_wire::Focus>,
+    focus: WindowFocus,
     boot: Option<(u32, HeldHandle<'a>)>,
     channels: BTreeMap<scene::LayerId, Vec<HeldHandle<'a>>>,
     pending: BTreeMap<scene::LayerId, (scene_wire::drawing::Frame, std::fs::File)>,
@@ -239,7 +240,9 @@ impl Service for SurfaceFlinger<'_> {
         self.connections.remove(&node);
         if let Some(id) = scene::LayerId::from_binder(node) {
             self.retire(id, false);
+            self.focus.release(id);
             self.scene.release(id);
+            self.focus.reconcile(&self.scene.windows);
             self.channels.remove(&id);
         }
     }
@@ -249,7 +252,7 @@ impl Service for SurfaceFlinger<'_> {
             if let Some((window, _)) = self.boot.take() {
                 let _ = self.binder.forget(window, WINDOW_DEATH, true);
             }
-            self.focus = None;
+            self.focus = WindowFocus::default();
             return;
         }
         if cookie >> 32 == PRODUCER_DEATH >> 32 {
@@ -284,7 +287,7 @@ impl Service for SurfaceFlinger<'_> {
             if let Some((window, _)) = self.boot.take() {
                 let _ = self.binder.forget(window, WINDOW_DEATH, false);
             }
-            self.focus = None;
+            self.focus = WindowFocus::default();
         }
         let mut dead = Vec::new();
         for (&handle, entry) in &mut self.listeners {
@@ -330,21 +333,14 @@ impl Service for SurfaceFlinger<'_> {
             self.remove(handle, false);
         }
         // Do not issue focus before InputDispatcher receives the new window.
-        if let (Some(focus), Some((_, target))) = (&self.focus, &self.boot) {
-            if !self.scene.windows.iter().any(|w| {
-                w.sink
-                    .channel
-                    .as_ref()
-                    .is_some_and(|c| c.handles[0] == focus.token)
-            }) {
-                self.focus = None;
-            } else if self.listeners.values().any(|entry| {
+        if let Some((_, target)) = &self.boot {
+            let acknowledged = self.listeners.values().any(|entry| {
                 entry.offered.is_none()
-                    && entry
-                        .sent
-                        .as_ref()
-                        .is_some_and(|(_, windows)| *windows == self.scene.windows)
-            }) {
+                    && entry.sent.as_ref().is_some_and(|(config, windows)| {
+                        *config == snapshot && *windows == self.scene.windows
+                    })
+            });
+            if let Some(focus) = self.focus.take_acknowledged(acknowledged) {
                 match self
                     .binder
                     .notify_parcel(target.handle(), SET_FOCUSED_WINDOW, focus.parcel())
@@ -352,7 +348,6 @@ impl Service for SurfaceFlinger<'_> {
                     Ok(()) => eprintln!("surfaceflinger: submitted focus to inputflinger"),
                     Err(error) => eprintln!("surfaceflinger: focus submission failed {error}"),
                 }
-                self.focus = None;
             }
         }
     }
@@ -388,24 +383,16 @@ impl SurfaceFlinger<'_> {
                 io::ErrorKind::Unsupported => -38,
                 _ => -22,
             })?;
-        let focus = if let Some(focus) = focus {
-            if self.focus.is_some()
-                || self.listeners.is_empty()
-                || !layers.iter().any(|(_, update)| {
-                    update
-                        .sink
-                        .as_ref()
-                        .and_then(|s| s.channel.as_ref())
-                        .is_some_and(|c| c.handles[0] == focus.token)
-                })
-            {
-                eprintln!("surfaceflinger: unmatched focus request");
-                return Err(-38);
-            }
-            Some(focus)
-        } else {
-            None
-        };
+        let staged_focus = focus
+            .map(|request| {
+                self.focus
+                    .stage(request, &layers, !self.listeners.is_empty())
+                    .ok_or_else(|| {
+                        eprintln!("surfaceflinger: unmatched focus request");
+                        -38
+                    })
+            })
+            .transpose()?;
         // Acquire before the receive slot is freed. A failed parse, reference
         // acquisition or scene change releases only the staged references.
         let mut staged = BTreeMap::new();
@@ -430,9 +417,10 @@ impl SurfaceFlinger<'_> {
                 scene::Error::Capacity => -12,
             })?;
         self.channels.extend(staged);
-        if focus.is_some() {
+        if let Some(focus) = staged_focus {
             self.focus = focus;
         }
+        self.focus.reconcile(&self.scene.windows);
         Ok(())
     }
 

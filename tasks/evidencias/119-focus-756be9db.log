@@ -1,0 +1,11 @@
+surfaceflinger: acknowledged update=2 listener=1 layer=48 owner=1161 config=5 hidden=false region=[-10800, -24000, 10800, 24000]
+surfaceflinger: acknowledged update=3 listener=1 layer=50 owner=1228 config=0 hidden=true region=[0, 0, 0, 0]
+surfaceflinger: acknowledged update=3 listener=1 layer=48 owner=1161 config=5 hidden=false region=[-10800, -24000, 10800, 24000]
+surfaceflinger: acknowledged update=4 listener=1 layer=50 owner=1228 config=0 hidden=false region=[0, 0, 0, 0]
+surfaceflinger: acknowledged update=4 listener=1 layer=48 owner=1161 config=5 hidden=false region=[-10800, -24000, 10800, 24000]
+surfaceflinger: bootFinished linked window and inputflinger
+surfaceflinger: submitted focus to inputflinger
+surfaceflinger: acknowledged update=5 listener=1 layer=50 owner=1228 config=128 hidden=false region=[0, 0, 0, 0]
+surfaceflinger: acknowledged update=5 listener=1 layer=48 owner=1161 config=5 hidden=false region=[-10800, -24000, 10800, 24000]
+HOME WaitResult result=0 timeout=false who=ComponentInfo{android/com.android.internal.app.SystemUserHomeActivity} totalTime=3690
+user 0 unlocked=true queries=5 waitNs=40472837000

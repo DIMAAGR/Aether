@@ -9,3 +9,9 @@ execução	badfa1ae	comparações e supervisão passaram, áudio falhou	run-2026
 controle	297d785d	bloqueio e supervisão passaram, áudio falhou	run-20261215-090046.RF9MyVK2 run-20261215-090202.cSbpzZYD
 regressão	Python	três suítes passaram	run-20261215-090202.6tVWw91v run-20261215-090202.YBZhC6pl run-20261215-090228.QlCJRVZ0
 regressão	M00	tests/verify.sh passou	run-20261215-090202.1CzVfliC
+execução	756be9db	foco enviado e 44 saídas, áudio reprovado	run-20261215-091216.xXeW1cbO run-20261215-091414.LiXgNSNI
+comparação	756be9db	sete eventos e três comparações exatas	run-20261215-091415.d5BkXzkW
+controle	a11bbfee	usuário bloqueado e 40 saídas, áudio reprovado	run-20261215-091403.mER0H3gh run-20261215-091608.049Zr4K0
+regressão	Rust	286 testes e Clippy passaram	run-20261215-091540.UGARR647 run-20261215-091611.XZVQj16H
+quadro	pré-M06	marcos.sh --check passou	run-20261215-091644.iHpHiJux
+regressão	M00	tests/verify.sh passou após extrair WindowFocus	run-20261215-091619.9sCbKMZR

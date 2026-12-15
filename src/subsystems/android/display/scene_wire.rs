@@ -2,6 +2,7 @@
 //! The AOSP client writes every layer-state field, even if its bit is clear.
 pub(super) mod drawing;
 use super::scene::{Channel, InputSink, InputWindow, LayerId, Update};
+use super::window_focus::Focus;
 use crate::subsystems::android::binder::wire::{Reader, Writer};
 use std::io::{self, ErrorKind};
 
@@ -500,13 +501,6 @@ fn display_state(r: &mut Reader<'_>, display: super::DisplayConfiguration) -> io
         "surfaceflinger: verified display state what={what:#x} flags={flags} stack={stack} orientation={orientation}"
     );
     Ok(())
-}
-
-#[derive(Debug)]
-pub(super) struct Focus {
-    pub(super) token: u32,
-    pub(super) name: String,
-    pub(super) timestamp: i64,
 }
 
 impl Focus {
