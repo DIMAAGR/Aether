@@ -359,12 +359,14 @@ fn transform(bytes: &[u8], kind: &str) -> Vec<u8> {
 }
 
 fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::new(), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        })
+    digest_hex(&Sha256::digest(bytes))
+}
+
+fn digest_hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
 }
 
 // O timeout local também cobre transporte ADB desconectado ou bloqueado.

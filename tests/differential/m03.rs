@@ -895,27 +895,52 @@ fn publish_art_service(
     Ok(())
 }
 
+// The staging owner keeps the files immutable during the session. Publish
+// the descriptor that was hashed, even if the directory entry later changes.
+fn verified_classpath_file(path: &std::path::Path, digest: &str) -> std::io::Result<fs::File> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Error, ErrorKind, Read, Seek};
+
+    let mut file = fs::File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut chunk = vec![0; file.metadata()?.len().clamp(1, 256 * 1024) as usize];
+    loop {
+        match file.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => hash.update(&chunk[..n]),
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    if super::digest_hex(&hash.finalize()) != digest {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            format!("classpath fora da referência fixada: {}", path.display()),
+        ));
+    }
+    file.rewind()?;
+    Ok(file)
+}
+
 fn publish_framework_dex(
     staged: &std::path::Path,
     artifacts: &std::path::Path,
     system_fs: [u8; 120],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let jar = staged.join("framework.jar");
-    if sha256(&fs::read(&jar)?)
-        != "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c"
-    {
-        return Err("framework.jar fora da referência fixada".into());
-    }
+    let jar = verified_classpath_file(
+        &jar,
+        "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c",
+    )?;
 
-    aether::linux::publish_readonly_file(FRAMEWORK_JAR.as_bytes(), fs::File::open(jar)?)?;
+    aether::linux::publish_readonly_file(FRAMEWORK_JAR.as_bytes(), jar)?;
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
     let probe = artifacts.join("framework-probe/classes.dex");
-    if sha256(&fs::read(&probe)?)
-        != "883146fa4bd6fc14de3488fd3e6755d1e13e3887b9f2c4e0d53093103e91b269"
-    {
-        return Err("Framework Probe fora da prova fixada".into());
-    }
-    aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), fs::File::open(probe)?)?;
+    let probe = verified_classpath_file(
+        &probe,
+        "883146fa4bd6fc14de3488fd3e6755d1e13e3887b9f2c4e0d53093103e91b269",
+    )?;
+    aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
     Ok(())
 }
 fn publish_system_fonts() -> Result<(), Box<dyn std::error::Error>> {
@@ -1162,13 +1187,12 @@ fn publish_conscrypt_jar(
     system_fs: [u8; 120],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let conscrypt = staged.join("conscrypt.jar");
-    if sha256(&fs::read(&conscrypt)?)
-        != "c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c"
-    {
-        return Err("Conscrypt fora da referência fixada".into());
-    }
+    let conscrypt = verified_classpath_file(
+        &conscrypt,
+        "c498f63443a847805325ff5bdf7f13afb8fc01c089e0c555db5586d471e5d54c",
+    )?;
     let guest = CONSCRYPT_JAR.as_bytes();
-    aether::linux::publish_readonly_file(guest, fs::File::open(conscrypt)?)?;
+    aether::linux::publish_readonly_file(guest, conscrypt)?;
     aether::linux::publish_filesystem(guest, system_fs)?;
     Ok(())
 }
@@ -1186,10 +1210,8 @@ fn publish_mainline(
         }
         let name = guest.rsplit('/').next().ok_or("nome de JAR ausente")?;
         let host = staged.join(name);
-        if sha256(&fs::read(&host)?) != digest {
-            return Err(format!("JAR Mainline fora da referência fixada: {name}").into());
-        }
-        aether::linux::publish_readonly_file(guest.as_bytes(), fs::File::open(host)?)?;
+        let file = verified_classpath_file(&host, digest)?;
+        aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     }
     Ok(())
 }
@@ -2372,36 +2394,30 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 if installer || server_classes_probe || server_bootstrap_probe {
                     let staged = std::path::Path::new(&args[1]);
                     let services = staged.join("services.jar");
-                    if sha256(&fs::read(&services)?)
-                        != "3ba7e6040ba7db37e4c2be01c398326b053ce7dd3e99eca6ed535e422c611eda"
-                    {
-                        return Err("services.jar fora da referência fixada".into());
-                    }
+                    let services = verified_classpath_file(
+                        &services,
+                        "3ba7e6040ba7db37e4c2be01c398326b053ce7dd3e99eca6ed535e422c611eda",
+                    )?;
                     let guest = SERVER_JAR.as_bytes();
-                    aether::linux::publish_readonly_file(guest, fs::File::open(services)?)?;
+                    aether::linux::publish_readonly_file(guest, services)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
                     if server_art_service {
                         let service_art = staged.join("service-art.jar");
-                        if sha256(&fs::read(&service_art)?)
-                            != "c22380b6666d6b1eaea44ab086b107fb827eaa91f578142221f5c8e607d768be"
-                        {
-                            return Err("service-art.jar fora da referência fixada".into());
-                        }
+                        let service_art = verified_classpath_file(
+                            &service_art,
+                            "c22380b6666d6b1eaea44ab086b107fb827eaa91f578142221f5c8e607d768be",
+                        )?;
                         aether::linux::publish_readonly_file(
                             SERVER_ART_JAR.as_bytes(),
-                            fs::File::open(service_art)?,
+                            service_art,
                         )?;
                     }
                     if server_device_config {
                         let path = staged.join("service-configinfrastructure.jar");
-                        if sha256(&fs::read(&path)?) != SERVER_DEVICE_CONFIG_SHA256 {
-                            return Err(
-                                "service-configinfrastructure.jar fora da referência".into()
-                            );
-                        }
+                        let file = verified_classpath_file(&path, SERVER_DEVICE_CONFIG_SHA256)?;
                         aether::linux::publish_readonly_file(
                             SERVER_DEVICE_CONFIG_JAR.as_bytes(),
-                            fs::File::open(path)?,
+                            file,
                         )?;
                     }
                     if standalone {
@@ -3937,4 +3953,26 @@ pub(super) fn publish_property(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[test]
+fn classpath_keeps_verified_descriptor_and_rewinds_across_chunks() {
+    use std::io::{ErrorKind, Read};
+    let root = std::env::temp_dir().join(format!("aether-classpath-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("fixture");
+    let bytes = vec![42; 256 * 1024 + 1];
+    let digest = sha256(&bytes);
+    fs::write(&path, &bytes).unwrap();
+    let mut verified = verified_classpath_file(&path, &digest).unwrap();
+    fs::rename(&path, root.join("original")).unwrap();
+    fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
+    assert_eq!(
+        verified_classpath_file(&path, &digest).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    let mut actual = Vec::new();
+    verified.read_to_end(&mut actual).unwrap();
+    assert_eq!(actual, bytes);
+    fs::remove_dir_all(root).unwrap();
 }

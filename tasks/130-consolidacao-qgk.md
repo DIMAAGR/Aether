@@ -258,3 +258,35 @@ Mediana e desvio absoluto mediano entre sessões com exit 0, gate normal e sem r
 A intervenção retirou o ciclo de consulta de aproximadamente um segundo. A diferença de 1,65 s até Application inclui outros custos variáveis. Os contadores dos nove processos observados foram lidos em fronteiras distintas. As somas não representam pico simultâneo, memória física exclusiva, toda a árvore de processos ou repouso. Sem evidência de economia de CPU ou memória. Os cerca de 1,89 s entre criar o processo do APK e observar Application já excedem sozinhos a meta fria. Investigar ART, page-ins e custo de vinculação antes de escolher retenção. O ambiente ainda não foi medido quente com dois consumidores.
 
 Regressão após os dois recortes em 15 dez. 2026. cargo test --locked --features keystore --lib passou 303 testes em 141330.idOUzMSX. Clippy com todos os alvos e avisos como erro em 141332.nBbRUUGP e baseline M00 tests/verify.sh em 141338.Oih435E8 passaram. Dois controles offline de ordem em 141148.nlQelMEQ e sete verificadores de sessão, identidade, contabilidade e ciclo em 141400–141401 passaram. A referência de sete eventos veio dos artefatos Android fixados. Nenhum novo ensaio em AVD foi contado.
+
+## Verificação do classpath no worker
+
+Em [m03.rs](../tests/differential/m03.rs) o worker lia cada arquivo inteiro para SHA-256, descartava o buffer e reabria o caminho para publicação. Framework, DEX de prova, Conscrypt, Mainline, services, service-art e configuração agora passam um File verificado e reposicionado ao consumidor. A abertura continua por processo e os hashes fixados não mudaram. O arquivo é descartado por RAII no erro. A troca de nome depois da verificação não troca o objeto publicado. A imutabilidade do conteúdo durante a sessão continua sob responsabilidade do dono do staging. Isso não protege contra escrita concorrente no mesmo inode.
+
+[Dez pares intercalados](evidencias/130-classpath.tsv) em 142145.MuzWnHWE. rustc -O, sha2 0.11, framework.jar fixado de 43.302.820 bytes em assets-clock, cache local aquecido com um par fora da amostra. Reproduzir no mesmo processo com Instant, alternando 1→0 nos pares ímpares e 0→1 nos pares pares. Medir de antes de abrir até receber o File. Controle 0 usa sha256 sobre fs::read, valida o digest e faz File::open. Variante 1 chama verified_classpath_file. Conferir o tamanho e largar o descritor fora do relógio. Mediana e MAD de 42,59 ± 0,93 para 36,58 ± 0,11 ms. O buffer de entrada passa de um arquivo completo para até 262.144 bytes. Não extrapolar para economia de RSS ou multiplicar pela quantidade de workers como ganho no caminho crítico.
+
+A tentativa de compilação 142049.gvHV8iSq falhou por LowerHex ausente. Reaproveitada a conversão hexadecimal do comparador. 16 testes passaram em 142114.hUSUe5Zn, incluindo troca de nome, digest incorreto, último byte além de um bloco e leitura desde o início pelo mesmo descritor.
+
+[Campanha ABBA após a mudança](evidencias/130-policy-classpath.tsv) · [Reset e controle manual](evidencias/130-classpath-storage.tsv). O primeiro teste hospedado c3756548 entregou os sete eventos e reprovou com -7. Na série seguinte passaram três de quatro, sete eventos nas quatro. b573a2f1 também reprovou com -7 e o relatório 142321.9diMHCMb retornou 1. Os dois resets falhos ocorreram 163 e 166 ms após RUNNING_UNLOCKING. A chamada bem formada agora foi exercitada no Mac, sem confundir recusa correta com atendimento do contrato. O ciclo mais curto de 18.837 ms está reprovado. Os oito resultados positivos das duas séries anteriores não eliminam essa falha. O agregado anterior de áudio permanece fechado naquelas três séries.
+
+### Do processo a Application
+
+[Contadores e intervalos](evidencias/130-application.tsv) · [Extrator](../tests/differential/application_profile.py) · [Controles](../tests/differential/application_profile_test.py). Nos 10 casos com exit 0 da primeira coleta de áudio e nos três seguintes aprovados, medir desde a criação observada do worker, sem incluir a build. Os limites do log usam somente PID e TID principais do aplicativo, na mesma data e ordem. O supervisor usa seu relógio monotônico e os contadores Mach do mesmo processo e geração. Não subtrair timestamps absolutos entre esses relógios.
+
+| Medianas em ms, exceto contagens | Antes, n=10 | Depois, n=3 |
+|---|---:|---:|
+| Worker até Application observado | 1897 | 1953 |
+| CPU do processo no intervalo | 1841 | 1830 |
+| Entrada no heap até InitDefaultPublicLibraries | 212 | 215 |
+| Dali até a mensagem de carga da ponte Binder | 307 | 311 |
+| Dali até o primeiro transact Java registrado | 282 | 284 |
+| Primeiro transact até Application no log | 592 | 644 |
+| Maior intervalo entre registros transact, incluído na linha acima | 431 | 424 |
+| Chamadas Java registradas antes de Application | 20 | 20 |
+| Page-ins | 8 | 16 |
+| Chamadas Mach | 204614 | 202280 |
+| Chamadas Unix | 27002 | 26395 |
+
+Os pontos de log delimitam trechos, sem identificar a duração exclusiva de uma função. O início do heap não inclui toda a preparação do processo. O contador de CPU soma threads, os page-ins não contam todas as faltas e os bytes de leitura não isolam os JARs. O ganho do microbenchmark não demonstrou redução de ponta a ponta. O processo do APK ainda consome mais de um segundo de CPU. Separar o vínculo de ActivityThread, callbacks, ART e execução entre as transações com spans de entrada e saída e amostras do scheduler antes de atribuir o maior intervalo ao Binder.
+
+Validação local em 142322.H5tAveqs, 142324.D8UQ7oWi e 142326.GI7gYHq0. Passaram os 303 testes com keystore, Clippy com avisos como erros e tests/verify.sh. Extrator em 142340.MMxImBbY, controles em 142300.CrIwloHy e análise de armazenamento em 142342.4THOBZ2r.
