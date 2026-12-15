@@ -14,6 +14,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M03 · Managed Runtime | `████████████████████` 100% | 3 de 3 |
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | **M05 · Android Application Lifecycle** ← atual | `███████████████░░░░░` 75% | 9 de 12 |
+| Pré-M06 · Autoridade de janelas | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 4 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
@@ -82,14 +83,20 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-128](tasks/128-keystore-locksettings.md) · Custódia de LockSettings | Em andamento | — |
 | [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Em andamento | [AET-030](tasks/030-inicializacao-sessao.md) |
 
+## Pré-M06 · Autoridade de janelas · 0%
+
+| Tarefa | Estado | Dependências ainda abertas |
+| --- | --- | --- |
+| [AET-119](tasks/119-substituicao-seletiva-componentes.md) · Estabelecer a autoridade nativa de janelas em Rust | Preparação em andamento. Obrigatória antes do M06. | [AET-030](tasks/030-inicializacao-sessao.md), [AET-031](tasks/031-activity-headless.md), [AET-128](tasks/128-keystore-locksettings.md) |
+
 ## M06 · Graphical Application · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-032](tasks/032-superficie-2d-macos.md) · Apresentar uma superfície 2D em janela no Mac | Planejada | [AET-031](tasks/031-activity-headless.md), [AET-069](tasks/069-fixture-visual-probe.md) |
-| [AET-033](tasks/033-entrada-e-foco.md) · Entregar clique, foco e fechamento à Activity | Planejada | [AET-032](tasks/032-superficie-2d-macos.md) |
-| [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Em investigação | [AET-031](tasks/031-activity-headless.md) |
-| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Planejada | [AET-038](tasks/038-isolamento-arquivos-e-rede.md) |
+| [AET-032](tasks/032-superficie-2d-macos.md) · Apresentar uma superfície 2D em janela no Mac | Planejada | [AET-031](tasks/031-activity-headless.md), [AET-069](tasks/069-fixture-visual-probe.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
+| [AET-033](tasks/033-entrada-e-foco.md) · Entregar clique, foco e fechamento à Activity | Planejada | [AET-032](tasks/032-superficie-2d-macos.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
+| [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Em investigação | [AET-031](tasks/031-activity-headless.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
+| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Planejada | [AET-038](tasks/038-isolamento-arquivos-e-rede.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
 
 ## M07 · Flutter Compatibility · 0%
 

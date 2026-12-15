@@ -254,3 +254,9 @@ Na aquisição, preferir descritores de arquivos imutáveis já verificados para
 Na [prova de sessão](../../tasks/evidencias/030-qgk.md), o supervisor de teste representa um consumidor. Gate In valida ambiente, identidade e concessão antes do uso. Couple associa o alocador à demanda gráfica autorizada. Execute mantém AMS, PackageManager e UserController como autoridades de execução, inclusive se o pedido expirar. Gate Out distingue destruição da Activity, processo em cache, gravações pendentes, fim da sessão e retirada da prontidão. A manutenção tem consumidor próprio.
 
 A posse local e as notificações existentes bastam aqui. Introduzir registro global, política de dormência ou roteador agora exigiria decidir compartilhamento sem observar consumidores concorrentes. AET-125 medirá esses casos. O caminho de produção continua sob composição de core/app, com contratos em subsystems e primitivas do host em platforms.
+
+## Autoridade de janelas do ambiente
+
+O [ADR 066](../decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas) fixa a autoridade em Rust antes do M06. O pedido de foco é a primeira separação local. A sessão autentica o emissor, a cena valida proprietário e ancestrais, e WindowFocus retém uma solicitação por display com camada, PID e token. Uma alteração inválida não substitui a solicitação corrente. A remoção ou troca do alvo cancela a solicitação. O transporte só a consome após ligação legítima com InputFlinger e confirmação da configuração e das janelas. Submeter foco não prova sua entrega.
+
+A implementação atual usa a composição existente e referências mantidas pela cena. Não cria registro global, processo ou thread. AET-119 ainda precisa transferir as decisões de janela hoje tomadas pelo WMS e aplicar o mesmo isolamento à geração completa de sessão, janela e display.

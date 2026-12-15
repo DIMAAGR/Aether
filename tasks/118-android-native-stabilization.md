@@ -4,7 +4,7 @@
 
 **Dependências** — [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md) e [AET-069](069-fixture-visual-probe.md). Execução de APKs de terceiros exige a admissão da [AET-062](062-admissao-apks-terceiros.md).
 
-Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) como entradas da AET-119. Intercalar janela, foco, rotação e duas instâncias com a implementação upstream. Conferir callbacks, proprietário do token e ordem de revogação quando um processo terminar antes do outro.
+Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) validados pela AET-119 como referência. Intercalar janela, foco, rotação e duas instâncias com a implementação upstream. Conferir callbacks, proprietário do token e ordem de revogação quando um processo terminar antes do outro.
 
 ## Entrega
 

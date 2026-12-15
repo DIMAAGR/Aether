@@ -236,3 +236,7 @@ Em [984059d1](../../tasks/evidencias/031-984059d1.log), o mesmo APK produziu os 
 ### HOME transitória de identidade própria
 
 [Android 15, API 35](../../tasks/evidencias/119-home.md) executou a Activity NoDisplay com UID próprio, preservou o launcher padrão e reproduziu os sete eventos do APK antes e depois. O lançamento foi cancelado na telemetria de apresentação. Seleção pelo sistema, boot bloqueado, execução da nova HOME no Aether e paridade de WMS alternativo continuam sem prova. A referência hospedada manteve a HOME original.
+
+### Foco da janela no controle M05
+
+No macOS 27.0 ARM64, [756be9db](../../tasks/evidencias/119-focus-756be9db.log) confirmou a janela antes do envio do foco ao InputFlinger. O [APK](../../tasks/evidencias/031-756be9db.log) preservou os sete eventos. Em [a11bbfee](../../tasks/evidencias/030-activation-a11bbfee.jsonl) o controle sem HOME não ativou a interface. A prova continua usando WMS upstream. Entrega efetiva de entrada e autoridade independente seguem abertas.

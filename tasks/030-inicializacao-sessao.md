@@ -446,7 +446,7 @@ Decisões do mantenedor, em 9 dez. 2026:
 - O perfil definitivo usa ExtServices-sminus. O ExtServices-tplus revisado fica como artefato experimental fora dele.
 - O payload é montado no Mac com as ferramentas r1.
 - installd, GPU e entrada continuam decisões dependentes das provas das respectivas tarefas.
-- A substituição seletiva de componentes internos por implementações nativas fica para depois do M06, na [AET-119](119-substituicao-seletiva-componentes.md).
+- Após o M05, a [AET-119](119-substituicao-seletiva-componentes.md) implementa a autoridade de janelas antes do M06. As demais substituições condicionais ficam na [AET-129](129-substituicoes-apos-m06.md).
 
 Com isso, o perfil passa a ter cinco pacotes de papel. AdServicesApk entra com o certificado próprio `com.android.adservices.api`. ExtServices-sminus e AdServicesApk ainda não têm bytes revisados, e o assinador recusa o perfil até a revisão.
 

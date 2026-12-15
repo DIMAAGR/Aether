@@ -2,7 +2,7 @@
 
 **Estado** — Em investigação. APKs e primeira prova de referência preparados.
 
-**Dependências** — [AET-031](031-activity-headless.md).
+**Dependências** — [AET-031](031-activity-headless.md), [AET-119](119-substituicao-seletiva-componentes.md) para execução hospedada.
 
 ## Entrega
 
@@ -10,6 +10,7 @@ Hello, Counter, Input e Layout são APKs Android próprios, compilados com o SDK
 
 ## Critérios de conclusão
 
+- [ ] Reexecutar o Visual Probe hospedado pela autoridade da AET-119, preservando APKs e oráculos Android já produzidos.
 - [ ] Registrar fonte, build, hash, nível de API e recursos gráficos usados.
 - [ ] No Android de referência, registrar o frame inicial, os valores após cliques e a sequência de encerramento.
 - [ ] Definir os sinais observáveis para comparação no Mac, incluindo contador e conteúdo do frame gerado pelo app Android.

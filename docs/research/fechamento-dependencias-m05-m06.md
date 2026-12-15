@@ -429,7 +429,7 @@ A compilação remota não foi iniciada.
 
 ## Investigação futura
 
-Depois do M06, a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) avalia substituir seletivamente componentes internos Android por serviços e bibliotecas nativos do Aether. O APK do usuário fica original, e as implementações upstream ficam como referência diferencial. O trabalho atual não antecipa nenhuma substituição: ele estabelece a baseline funcional dessa avaliação.
+Após o M05, a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) valida a autoridade nativa de janelas antes do M06. Depois do M06, a [AET-129](../../tasks/129-substituicoes-apos-m06.md) avalia substituir seletivamente componentes internos Android por serviços e bibliotecas nativos do Aether. O APK do usuário fica original, e as implementações upstream ficam como referência diferencial. A sessão do M05 fornece a referência funcional para os dois momentos.
 
 
 ## Dependências observadas após InstallSystemProviders
@@ -464,6 +464,6 @@ Em af9129ad o caminho StorageManagerService → MediaCodecList → libmedia_jni 
 
 ## Grafo observado do pedido no M05
 
-[Controle do APK](../../tasks/evidencias/030-qgk.md) em volume provisionado. Serviços globais → pedido da shell → HOME autorizada → alocador → HOME exibida → conclusão do boot → desbloqueio confirmado por AMS → resolução por PM → processo da Activity → fim da Activity. A gravação diferida do usuário corre em paralelo e converge com o encerramento antes de retirar prontidão. Sem HOME o fluxo parou na fase 600. A manutenção sintética de DEX tem consumidor separado. Ainda falta distinguir quais serviços anteriores ao pedido são indispensáveis. AET-043 mede, AET-125 define posse e AET-044 e AET-119 avaliam candidatos após o M06 e antes do M07.
+[Controle do APK](../../tasks/evidencias/030-qgk.md) em volume provisionado. Serviços globais → pedido da shell → HOME autorizada → alocador → HOME exibida → conclusão do boot → desbloqueio confirmado por AMS → resolução por PM → processo da Activity → fim da Activity. A gravação diferida do usuário corre em paralelo e converge com o encerramento antes de retirar prontidão. Sem HOME o fluxo parou na fase 600. A manutenção sintética de DEX tem consumidor separado. Ainda falta distinguir quais serviços anteriores ao pedido são indispensáveis. AET-043 mede, AET-125 define posse e AET-044 e AET-129 avaliam candidatos após o M06 e antes do M07.
 
 A [AET-119](home-window-manager.md) detalha os ciclos locais ATMS ↔ WMS, WMS ↔ DisplayManager e WMS ↔ InputManager, o retorno de foco e a publicação de cena no SurfaceFlinger. A fronteira entre serviços Binder não corresponde a uma divisão direta de processos. A HOME própria ainda depende de instalação, autorização e concessão de processo independentes.

@@ -489,17 +489,19 @@ Na referência e no Aether, as verificações internas passaram. As duas transcr
 
 ## ADR 028 · lmkd da sessão em Rust e serviços ligados ao kernel Linux
 
+**Atualização de 15 dez. 2026.** O ADR 066 autoriza especificamente a autoridade de janelas no intervalo entre M05 e M06. As demais substituições continuam sujeitas às regras deste ADR e à AET-129.
+
 **Decisão aprovada em 10 dez. 2026.** A sessão oferece o `lmkd` por uma implementação própria e permanente em Rust. A mesma decisão revisa a restrição da [AET-119](../../tasks/119-substituicao-seletiva-componentes.md): um componente fortemente dependente do kernel Linux pode receber implementação nativa antes do fim do M06. [AET-122](../../tasks/122-lmkd-rust.md)
 
 **Motivo.** O `lmkd` original mede a pressão de memória por PSI, memcg, `zoneinfo` e `vmstat`, que o macOS não tem, e encerra quando não consegue ativar os monitores. Rodá-lo exigiria inventar essas medidas. O protocolo com o ActivityManager e a escolha da vítima não dependem do kernel e podem ser portados.
 
-**Regra para novos componentes.** A implementação nativa antes do M06 exige os quatro itens abaixo, registrados na tarefa e em ADR:
+**Regra para novos componentes ligados ao kernel.** Para aplicar esta exceção antes do M06, registrar os quatro itens abaixo na tarefa e em ADR. O recorte de janelas tem fundamento próprio no ADR 066.
 - uma necessidade concreta, demonstrada por um bloqueio na execução;
 - a justificativa arquitetural, com a dependência do kernel apontada no fonte;
 - a preservação do contrato observado pelos clientes, com diferencial;
 - provas de segurança: autorização, isolamento e casos negados.
 
-A regra não autoriza substituir os serviços Android em geral. Um serviço Java do SystemServer, por exemplo, continua fora dela e segue a AET-119.
+A regra não autoriza substituir os serviços Android em geral. Um serviço Java do SystemServer, por exemplo, continua fora dela. O recorte de janelas segue o ADR 066 e os demais candidatos seguem a AET-129.
 
 **Alternativas.**
 - Rodar o binário da imagem com arquivos de `/proc` sintéticos. Rejeitada: o `lmkd` decidiria com medidas falsas.
@@ -548,6 +550,8 @@ A regra não autoriza substituir os serviços Android em geral. Um serviço Java
 **Revisão.** Reavaliar a projeção e a publicação de dispositivos na AET-033, quando a entrega de eventos de janelas do hospedeiro puder ser verificada. [AET-033](../../tasks/033-entrada-e-foco.md)
 
 ## ADR 031 — Ciclo de vida por ambiente e por consumidor
+
+**Atualização de 15 dez. 2026.** O ADR 066 antecipa a posse e revogação das janelas no recorte pré-M06. Compartilhamento, dormência e otimizações gerais permanecem na AET-125.
 
 **Estado** — Direção aprovada em 12 dez. 2026. Implementação e medições na [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md), depois do M06 e antes do M07. Complementa os ADRs 007, 008, 009, 017, 019, 023 e 024.
 
@@ -797,6 +801,8 @@ O perfil de execução 4b46e05d mostrou contenção em RemoteContext.receive_par
 
 ## ADR 054 — Janela da HOME e foco na conclusão do boot
 
+**Atualização de 15 dez. 2026.** O caminho com HOME e WMS original permanece como controle. O ADR 066 preserva as verificações de origem, token, cena e confirmação na rota nativa sem exigir HOME visível.
+
 **Escopo dos ADRs 028 e 038.** Em `3dab7bd2` o WindowAnimator encerrou ao aplicar a entrada da janela. Em `a9ab8766` o Parcel confirmou três referências remotas e um recorte local. Uma janela sem canal perderia a identidade que o InputDispatcher usa. Manter o produtor restrito ao envio de pixels. Aceitar a alteração da cena somente do SystemServer do ambiente e exigir que o UID e o PID do canal correspondam aos metadados da camada BLAST viva. O recorte precisa pertencer à cadeia de ancestrais. Reter as referências autenticadas antes de devolver o Parcel, desfazer a aquisição em falha e liberá-las na retirada da janela ou do display. A janela sem canal continua com vida vinculada à hierarquia.
 
 **Contrato.** Aplicar a escala inversa da janela conforme LayerSnapshotBuilder. Antes de incorporar um buffer e sem recorte válido, a região tocável permanece vazia. Preservar a prioridade de seleção mesmo com um único modo de 60 Hz. Exigir o mesmo token no pedido de foco e na janela. A primeira integração em `cb8aab95` enviou foco antes da conclusão do boot. A revisão de SurfaceFlinger.cpp mostrou que o Android vincula o InputFlinger em bootFinished. Reter o pedido até essa transição e até a confirmação da atualização de janelas pelo cliente do sistema. O perfil já distribui informações lógicas de janela durante a preparação do display. Não injetar eventos de entrada.
@@ -889,18 +895,26 @@ O método getDevicesForAttributes com forVolume usa os atributos das estratégia
 
 ## ADR 065 — Pedido do aplicativo como unidade de execução
 
+**Atualização de 15 dez. 2026.** O ADR 066 define a janela nativa como requisito anterior ao M06 e a rota direta sem HOME como alvo. A AET-125 permanece após M06.
+
 **Decisão técnica de 15 dez. 2026 no escopo dos ADRs 008, 031 e 038.**
 
 A prova M05 acopla a abertura ao bootstrap global e mistura manutenção de DEX com o encerramento. Preservamos como oráculo o APK assinado, o Android de referência, os sete eventos e os controles de identidade e revogação. A HOME é uma dependência observada do caminho hospedado. O contrato público é executar a Activity solicitada.
 
 Antes do M06 podemos separar consumidores no supervisor, abrir recursos na primeira solicitação autorizada, observar transições reais e liberar em ordem inversa com prazo e diferencial. Mantemos a alternativa de controle com manutenção. Rejeitamos simular desbloqueio, sinalizar desenho fictício ou remover serviços por ausência de chamadas numa única captura. Reescrever o SystemServer inteiro ampliaria o risco sem ser necessário para fechar o M05.
 
-Após o M06 e antes do M07, medir em AET-043 e aplicar o ciclo estrutural em AET-125. Rever a dependência da HOME quando uma alternativa tiver o mesmo resultado de resolução, CE, autorização, ciclo e limpeza, inclusive sob falha e com janela no M06. Toda substituição segue os critérios da AET-119 e as exceções já decididas. [Provas e lacunas](../../tasks/evidencias/030-qgk.md)
+Após o M06 e antes do M07, medir em AET-043 e aplicar o ciclo estrutural em AET-125. Rever a dependência da HOME quando uma alternativa tiver o mesmo resultado de resolução, CE, autorização, ciclo e limpeza, inclusive sob falha e com janela no M06. Janelas seguem a AET-119 e as demais substituições seguem a AET-129 e as exceções já decididas. [Provas e lacunas](../../tasks/evidencias/030-qgk.md)
 
 ## ADR 066 — HOME e autoridade de janelas
 
-**Decisão experimental de 15 dez. 2026 sob os ADRs 031, 038, 054 e 065.** Preservar SystemUserHomeActivity e WMS Java como controle do M05. Manter a [Aether Home](../../tasks/evidencias/119-home.md) com identidade própria como fixture isolada. O cliente invisível precisa finalizar durante resume. No Android já desbloqueado seus callbacks ocorreram, mas o rastreamento registrou cancelamento da apresentação e o processo permaneceu em cache. Isso não autoriza trocar a HOME do ambiente nem aceitar resultado de desenho ausente. Manter também o controle sem HOME.
+**Decisão aprovada pelo mantenedor em 15 dez. 2026.** A autoridade de janelas do Aether será nativa, em Rust, com posse por ambiente e ciclo por consumidor. Esta revisão substitui a escolha experimental anterior. WMS Java permanece como controle funcional, diferencial e opção de reversão por sessão. A arquitetura definitiva deve executar o recorte sem depender dele. O APK, as interfaces Android e a identidade dos participantes permanecem originais.
 
-**Alternativas e consequência.** O [mapa de contratos](../research/home-window-manager.md) mostra objetos e lock comuns a WMS e ATMS. Preservar a implementação Java com backends nativos deixa uma referência diferencial. Após M05, instrumentar fronteiras no M06. Entre M06 e M07 avaliar migração progressiva para Rust se os custos justificarem. Um WMS inteiramente nativo exige cobrir também os consumidores locais. A escolha definitiva depende do diferencial de custo e comportamento. O macOS oferece a interface de lançamento. A coordenação de recursos pode residir na infraestrutura atual, sem introduzir um serviço permanente ou assumir a identidade do componente Android.
+**Motivo e alternativas.** O [mapa de contratos](../research/home-window-manager.md) mostra que WMS e ATMS compartilham objetos e lock. Manter WMS Java com backends nativos conserva essa dependência. Substituir toda a plataforma antes do M06 ampliaria o risco além das necessidades da primeira janela. Escolhemos transferir a autoridade por capacidade, com adaptadores temporários e um único escritor para cada decisão. A direção independe de ganho de desempenho. Medições determinam custos e prioridades posteriores.
 
-**Revisão.** Exigir Direct Boot real, elegibilidade e tipo da tarefa, idle, foco quando devido, política de tela, desbloqueio, encerramento sem laço de relançamento, aplicativo original e negativas de segurança no mesmo perfil. Reverter qualquer candidato que dependa de falsificar prontidão, omitir erros ou promover um processo sem autorização. A investigação não condiciona o M05 à reescrita do framework.
+**Ordem vinculante.** Fechar M05 com o caminho de referência e os sete eventos. Imediatamente depois, concluir a revisão das chamadas internas, implementar e validar a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) antes de abrir o M06. O primeiro recorte cobre uma janela lógica no display privado, sua sessão, transações, foco, entrada, composição e revogação. Testá-lo em modo headless sem exigir a apresentação ou interação do M06. AET-032, 033, 039 e a execução hospedada da 069 usam essa base. Depois do M06, AET-043 mede, AET-125 otimiza o ciclo estrutural e AET-129 avalia outras substituições antes do M07.
+
+**Autoridade.** AMS mantém usuário, processo e identidade. ATMS mantém tarefa e ciclo da Activity. Adaptadores traduzem tokens, transições e notificações sem delegar ao WMS original a decisão transferida. Rust valida sessão, proprietário, geração e display, decide vinculação, geometria, visibilidade, ordem e foco lógico e coordena entrada e cena. DMS fornece configuração, IMS entrega e confirma eventos, o compositor aplica camadas e buffers. AppKit cuida da janela física no M06. Não duplicar o gerenciador de janelas do macOS. Nenhuma espera síncrona pelo host enquanto o lock compartilhado estiver retido.
+
+**HOME.** Não haverá HOME ou launcher Android visível. A rota normal alvo inicia o app sem HOME e sem android:ui. Investigar idle, política de tela, desbloqueio e visibilidade antes de eliminar o bootstrap original. Só admitir componente transitório se uma exigência demonstrada do framework impedir a rota direta. Exigir identidade própria, autorização, ciclo legítimo, ausência de janela visível, laço ou residente dedicado e retirada verificável. A [prova NoDisplay](../../tasks/evidencias/119-home.md) ocorreu com usuário já desbloqueado e processo em cache. Não satisfaz esse critério. Proibido fabricar desenho, foco, boot, desbloqueio ou prontidão.
+
+**Aceitação e reversão.** Escolher a implementação na composição da sessão, mantendo concessões, Binder e validações iguais. Comparar com Android e o controle hospedado, inclusive negativas, falha parcial, timeout e morte. Em divergência, revogar a sessão e voltar ao controle em nova execução. Nunca repetir automaticamente um pedido com efeitos ou trocar autoridade em uso. Registrar lacunas como bloqueadoras da capacidade afetada. Rever a fronteira se uma dependência local exigir nova responsabilidade. O escopo exclui paridade integral de WMS, múltiplas telas e políticas de desktop antes do M06.
