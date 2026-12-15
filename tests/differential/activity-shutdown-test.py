@@ -77,6 +77,16 @@ class ShutdownTest(unittest.TestCase):
             by_name["home.authorized"]["monotonic_ns"] = by_name["home.spawn"]["monotonic_ns"] + 1
             reject(rows)
 
+    def test_direct_windows_reject_animator_and_layout_failures(self):
+        check_windows = domain["check_direct_windows"]
+        check_windows("WindowManager: No home screen found", "")
+        with self.assertRaises(RuntimeError):
+            check_windows("", "surfaceflinger: completion delivery failed")
+        for failure in ('Exception in thread "android.anim" java.lang.IllegalStateException',
+                        'E WindowManager: Unhandled exception while laying out windows'):
+            with self.assertRaises(RuntimeError):
+                check_windows(failure, "")
+
     def test_interrupted_package_commit(self):
         ready = domain["package_commit_complete"]
         records = {p + suffix: ("new", 1, mode)

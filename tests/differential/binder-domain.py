@@ -2235,6 +2235,17 @@ def require_activity(logs, server, started):
     raise RuntimeError("missing Activity Probe process or callbacks")
 
 
+def check_direct_windows(server, graphics):
+    # The Activity can finish after losing the animator. Do not mistake
+    # callbacks or a transition timeout for a healthy display session.
+    if "surfaceflinger: completion delivery failed" in graphics:
+        raise RuntimeError("transaction listener unavailable during direct launch")
+    if 'Exception in thread "android.anim"' in server:
+        raise RuntimeError("WindowAnimator thread died during direct launch")
+    if "Unhandled exception while laying out windows" in server:
+        raise RuntimeError("WindowManager layout failed during direct launch")
+
+
 def direct_storage_order(server, history):
     # Evidence only. Neither a log message nor the supervisor grants CE access.
     def ordered(text, markers):
@@ -3513,6 +3524,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     print("binder readiness: Bionic observed false, true after context admission, and false after revocation")
     if launching_activity:
         activation_event(logs, "session.readiness.withdrawn")
+        if direct:
+            try:
+                check_direct_windows((logs / "managed.stderr").read_text(errors="replace"),
+                                     (logs / "authority.stderr").read_text(errors="replace"))
+            except RuntimeError as failure:
+                contract_errors.append(failure)
         if control_case:
             print(f"shutdown control {control_case}: readiness revoked, no lifecycle verdict")
     if contract_errors:
