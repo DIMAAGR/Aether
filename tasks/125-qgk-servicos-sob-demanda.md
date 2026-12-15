@@ -155,3 +155,43 @@ A otimização estrutural continua após o M06 e antes do M07. Preservar desde o
 - [ ] Medir por etapa latência monotônica, CPU, footprint físico, pico de memória, wakeups e I/O de todos os participantes. Registrar resolução, custo de instrumentação, relógio e condições do host. Distinguir tempo de trabalho de espera por Binder, locks, polling, timers, disco ou carregamento de classes e bibliotecas.
 - [ ] Demonstrar quais serviços cada APK exige. Avaliar ativação sob demanda e paralelismo somente entre inicializações independentes. Priorizar primitivas macOS, infraestrutura compartilhada, caches e artefatos persistentes validados. Medir leituras e carregamentos redundantes antes e depois de cada alteração.
 - [ ] Comparar com o mesmo APK, entradas e contratos upstream. Preservar autorização, integridade, isolamento, invalidação, ordem dos callbacks e M00. Medir também a liberação após o último consumidor, inclusive quando o último trabalho legítimo termina depois da janela.
+
+**Prioridade confirmada em 14 dez. 2026.** Minimizar o tempo do pedido até a primeira execução observável do APK, sem meta fixa de 15 s. Para cada serviço iniciado, demonstrar a dependência que o exige ou medir o efeito de omiti-lo quando o contrato permitir. No encerramento do último app, discriminar recursos liberados espontaneamente, retidos por trabalho legítimo e retirados à força. A coleta [por processo](../tests/differential/README.md#observação-de-abertura-no-m05) começou no M05. A [reabertura 840b7276](../docs/engineering/primeira-activity.md#medições-antes-da-primeira-execução) é uma falha de HOME, excluída dos percentis de abertura.
+
+Em [e1e8bfa7](evidencias/030-activation-e1e8bfa7.jsonl), o pedido da shell veio 20.248 ms depois da criação do SystemServer. A partir da criação do cliente, o supervisor observou a criação da HOME em 2.010 ms, a confirmação de boot em 44.606 ms e a criação do processo do APK em 45.673 ms. Durante os 3.665 ms observados desse processo, a diferença de CPU foi 1.493 ms e os contadores de wakeups não avançaram. A última amostra marcou 170.985.584 bytes de footprint e 152.305.664 residentes. Treze dos 37 processos observados receberam pedido de término forçado. A sessão falhou durante o vínculo com o sistema e fica fora dos percentis de primeira execução.
+
+**Espera e repetição em dfaec12d.** StartServices levou 20.227 ms e incluiu 11.316 ms de StartAudioService. O log do servidor registrou 29 tentativas de reinicialização de volume por limites inválidos e 71 avisos de storaged ausente. O serviço de áudio recusou 682 chamadas ao método 19 e 29 ao método 23 da política. A shell observou o desbloqueio em 43 consultas ao longo de 41.949 ms, intervalo que inclui BOOT TIMEOUT. Os registros se sobrepõem. A contribuição causal de cada espera requer nova medição com as dependências funcionais. [Execução](evidencias/030-binder-system-server.tsv)
+
+**Primeira Application observada.** Em [cdf78f74](evidencias/030-activation-cdf78f74.jsonl), o supervisor iniciou o SystemServer 28.714 ms antes da shell. A partir da shell observou a HOME em 6.429 ms, a confirmação de boot em 57.760 ms, o processo do aplicativo em 58.951 ms e a primeira mensagem de Application em 65.944 ms. O registro é uma observação do log com sondagem nominal de 25 ms. Não mede a instrução exata, abertura a frio ponta a ponta ou uma sessão bem-sucedida. A shell, a criação do processo e a leitura do evento foram observadas por threads distintas.
+
+**Primeira medição até resume.** Na [reabertura e55ddd43](evidencias/030-activation-e55ddd43.jsonl), a criação do SystemServer precedeu a shell em 20.989 ms. Depois da criação da shell, o supervisor observou a confirmação de boot em 44.631 ms, a criação do processo do APK em 45.829 ms, Application em 47.991 ms e resume em 48.134 ms. Doze dos 38 processos receberam pedido de término forçado. O PID do APK encerrou por sinal antes da coleta final. Usar os contadores nos eventos intermediários e preservar como indisponível o total desse processo. A amostra reprovou e fica fora dos percentis de sucesso.
+
+O [relatório](../tests/differential/activation-report.py) aceita `--activity` para medir os intervalos entre a criação do processo e as observações de cada callback. Em e55ddd43, o primeiro intervalo levou 2.162,46 ms, com 1.915,90 ms de CPU, 119 pageins, cinco wakeups por interrupção e zero por ociosidade. Na observação de Application havia 177.293.472 bytes de footprint e 259.309.568 residentes. A amostra de resume marcou 179.751.096 e 261.931.008 bytes respectivamente. As medidas de memória são instantâneas. O tempo anterior ao início do processo é compartilhado com o boot e requer instrumentação separada.
+
+**Primeiro ciclo completo, sessão ainda reprovada.** No [traço 4dce97d4](evidencias/030-activation-4dce97d4.jsonl), o SystemServer nasceu 16.087 ms antes da shell. O supervisor observou a HOME em 4.780 ms, o boot em 45.984 ms, o processo do APK em 46.535 ms, a Application em 47.809 ms e destroy em 48.066 ms, todos a partir da criação da shell. O pedido da shell inclui a abertura da HOME e a espera de desbloqueio. O intervalo entre o nascimento do processo do APK e a observação de Application foi de 1.274 ms. A sessão reabriu uma instalação persistente. Os 12 pedidos de término forçado em 45 processos e as recusas dos serviços impedem usar essa amostra como referência de encerramento normal ou como meta de desempenho.
+
+**Encerramento supervisionado.** Em [54775d19](evidencias/030-activation-54775d19.jsonl), da criação da shell até a observação de Application decorreram 49.183 ms. A criação do processo ocorreu aos 47.850 ms. A interface foi liberada 29 ms após o pedido de parada. A retirada de prontidão foi registrada 18.173 ms após o pedido, incluindo manutenção sintética, duas gerações de artd e controles de revogação. Os 49 processos terminaram sem SIGKILL. Na AET-125, medir separadamente o instante em que o último aplicativo fecha, a retirada de cada recurso e o custo da instrumentação. O supervisor atual pede a parada explicitamente. A sessão reprovou e permanece fora dos percentis de sucesso.
+
+**Esperas e repetição em serviços.** Em af9129ad a biblioteca de mídia carregou às 04h50min25,994 no relógio do servidor e a consulta de media.player retornou sem serviço às 04h50min31,088. Os 5.094 ms transcorreram em outra thread. Medir a dependência antes de atribuir a espera ao caminho crítico. Em bb0dbb9e houve 24 recusas de limites de volume. Na [sessão efe5940a](evidencias/030-activation-efe5940a.jsonl) a inicialização passou nas cinco consultas de pares de limites, sem o aviso de repetição. Ainda ocorreu BOOT TIMEOUT. A correção de contrato não mede ganho de latência. [Evidência](evidencias/030-binder-system-server.tsv)
+
+### Linha do tempo do pedido de teste
+
+Na [reabertura 54c71b8c](evidencias/030-activation-54c71b8c.jsonl) a instalação já existia e o ambiente foi iniciado de novo. O relógio monotônico do supervisor usa launch.prepare como origem, quando o cliente de teste começa a ser preparado. A solicitação externa de um usuário ainda não está instrumentada. [Reprodução](../tests/differential/README.md#linha-do-tempo-da-reabertura)
+
+| Observação | Tempo relativo |
+| --- | ---: |
+| Preparação da sessão | −19.847 ms |
+| Criação do SystemServer | −16.142 ms |
+| Preparação do cliente | 0 ms |
+| Criação da shell | 7 ms |
+| Criação da HOME | 1.711 ms |
+| Confirmação do boot | 43.105 ms |
+| Autorização do APK | 44.046 ms |
+| Criação do processo do APK | 44.079 ms |
+| Primeira mensagem de Application | 45.580 ms |
+| Destruição da Activity | 45.871 ms |
+| Pedido de parada | 45.885 ms |
+| Liberação da interface | 45.923 ms |
+| Retirada da prontidão | 56.953 ms |
+
+A [shell](evidencias/030-services-54c71b8c.log) fez 41 consultas em 40.507 ms até observar o desbloqueio. A espera se sobrepõe ao timeout do WindowManager. Do nascimento do processo até a primeira mensagem houve 1.501 ms de relógio, 1.090 ms de CPU, 79 pageins, dois wakeups de interrupção e zero de ociosidade. Na observação havia 219.498.704 bytes de footprint e 295.747.584 residentes. A primeira mensagem é um limite superior para a entrada no código do APK. O teste continua reprovado no áudio. Essas medições preservam o diagnóstico anterior à otimização.
