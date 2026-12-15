@@ -1094,3 +1094,60 @@ python3 tests/differential/home-report-test.py
 ```
 
 [Resultados e limitações](../../tasks/evidencias/119-home.md) · [Fontes e contratos](../../docs/research/home-window-manager.md)
+
+### AET-119 · Série hospedada no Mac
+
+Usar o Mac ARM64 de páginas de 16 KiB já preparado para AET-030, Android 15 r1,
+a extração de media JNI e as duas capturas Android em activity-installer-unlock-030.
+Recompilar FrameworkProbe com tests/fixtures/framework-probe/build.sh.
+A HOME usa uma chave de teste efêmera. Fixar o hash assinado por campanha.
+O cliente confere também a assinatura e o conteúdo contra o APK não assinado fixado.
+
+```sh
+. tests/fixtures/java-toolchain.sh
+root=target/differential/home-ab-119
+out=$root/client
+marker='D SystemServerTiming: UpdateWatchdogTimeout'
+probe=6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826
+test ! -e "$root/volume" && test ! -e "$out" || exit 1
+mkdir -p "$root"
+sh tests/fixtures/home-probe/build.sh "$out"
+cp target/differential/activity-installer-unlock-030/activity-probe.apk "$out/"
+"$javac" --release 11 -cp "$android_jar" -d "$out" tests/fixtures/framework-probe/InstallActivityProbe.java
+"$d8" --min-api 35 --output "$out" "$out/InstallActivityProbe.class"
+export AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1
+sh tests/differential/session-companions.sh "$root/volume" "$marker" provision target/differential/activity-installer-qgk-030 "$probe"
+```
+
+Só prosseguir após conferir o commit real do PackageInstaller para o Probe.
+Registrar separadamente qualquer erro posterior de áudio. Em seguida instalar
+a HOME uma única vez. A instalação usa o mesmo volume e outra identidade.
+
+```sh
+export AETHER_TEST_HOME_PROFILE=1
+export AETHER_TEST_HOME_SHA256=$(shasum -a 256 "$out/home.apk" | cut -d' ' -f1)
+sh tests/differential/session-companions.sh "$root/volume" "$marker" reopen "$out" "$probe" install-home
+```
+
+Conferir o commit de dev.aether.home e reabrir até concluir a primeira
+gravação das preferências de usuário. Preservar os erros. Para exercitar a
+candidata em uma sessão já preparada, executar o primeiro comando abaixo.
+Para voltar ao controle, usar launch-app e AETHER_TEST_NO_MEDIA_METRICS=0
+em nova sessão. Não alternar a autoridade de janelas durante uma sessão.
+
+```sh
+AETHER_TEST_NO_MEDIA_METRICS=1 sh tests/differential/session-companions.sh "$root/volume" "$marker" reopen "$out" "$probe" window
+python3 tests/differential/home_campaign.py "$root/series.jsonl"
+python3 tests/differential/home_campaign.py "$root/profile.jsonl" --profile
+python3 tests/differential/home_results.py "$root/series.jsonl" "$root/results"
+python3 tests/differential/home_results.py "$root/profile.jsonl" "$root/profiles"
+python3 tests/differential/home_profile.py "$root/profile.jsonl" > "$root/timeline.html"
+python3 tests/differential/home_campaign_test.py
+```
+
+O coletor grava cada sessão via evidence-run e exige um arquivo de série novo.
+Seu exit 0 só indica que recolheu as tentativas. O analisador gera três TSV e
+retorna 1 diante de qualquer sessão reprovada. Não encadear a geração da
+timeline ao sucesso do Android. A opção --repeat registra em outro arquivo os
+cinco estratos repetidos em 15 dez. O perfil pesado exige sample e libproc do
+macOS. Não misturar seus tempos com a [série primária](../../tasks/evidencias/119-ab.md).
