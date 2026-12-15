@@ -421,7 +421,10 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
         args.extend(("--artd-control", str(artd_control.fileno())))
         extra.append(artd_control.fileno())
     if system_user_home:
+        status = "u:r:system_server:s0 u:object_r:init_service_status_private_prop:s0 file"
+        LOCAL["expect"](policy, f"{status} write", 0)
         for perm in ("read", "open", "getattr", "map"):
+            LOCAL["expect"](policy, f"{status} {perm}", 1)
             LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
             for domain in ("system_server", "system_app"):
                 LOCAL["expect"](policy, f"u:r:{domain}:s0 u:object_r:config_prop:s0 file {perm}", 1)
@@ -2287,6 +2290,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         system_area.write_bytes(empty_area)
         cache_area.write_bytes(empty_area)
         if install_activity and len(install_activity) == 3:
+            # No bootanimation process in this product. Let Bionic look up
+            # init.svc.bootanim in an empty read-only trie. No state is published.
+            status = "dev/__properties__/u:object_r:init_service_status_private_prop:s0"
+            with (snapshot / status).open("xb") as area:
+                area.write(empty_area)
+            with (snapshot / "manifest.txt").open("a") as manifest:
+                manifest.write(f"file /{status} {hashlib.sha256(empty_area).hexdigest()} 0 0\n")
             # Private, initially empty area. Only the supervisor can write,
             # and the product choice is write-once before service publication.
             for context in ("default_prop", "config_prop", "bootanim_system_prop", "boot_status_prop", "exported3_system_prop"):
@@ -2514,6 +2524,21 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 raise RuntimeError("property authority did not initialize the session")
             time.sleep(0.025)
         initialized = (ready_area.read_bytes(), serial_area.read_bytes())
+        # The negative control uses its own channel. Begin its unchanged
+        # deadline while the manager and authorized property clients start.
+        if property_service and not failure:
+            _, stalled_client = shell_channels.pop()
+            stalled_client.settimeout(3)
+            stalled_client.sendall(b"\x01")
+            marker, ancillary, flags, _ = stalled_client.recvmsg(1, socket.CMSG_SPACE(4))
+            assert marker == b"\x01" and not flags & socket.MSG_CTRUNC and len(ancillary) == 1
+            level, message, data = ancillary[0]
+            assert (level, message, len(data)) == (socket.SOL_SOCKET, socket.SCM_RIGHTS, 4)
+            native = array("i", data)[0]
+            stalled = stack.enter_context(socket.socket(fileno=native))
+            stalled.settimeout(3)
+            stalled.sendall(struct.pack("<I", 0x00020001))
+            activation_event(logs, "property.incomplete.sent")
         args, fds = command(driver, observer, "shell", "readiness")
         reader_env=dict(env)
         if permission_service:
@@ -2561,18 +2586,6 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         manager_address.close()
         await_line(client, logs / "reader.stdout", "readiness published=true and manager answered")
         if property_service:
-            _, stalled_client = shell_channels.pop()
-            stalled_client.settimeout(3)
-            stalled_client.sendall(b"\x01")
-            marker, ancillary, flags, _ = stalled_client.recvmsg(1, socket.CMSG_SPACE(4))
-            assert marker == b"\x01" and not flags & socket.MSG_CTRUNC and len(ancillary) == 1
-            level, message, data = ancillary[0]
-            assert (level, message, len(data)) == (socket.SOL_SOCKET, socket.SCM_RIGHTS, 4)
-            native = array("i", data)[0]
-            stalled = stack.enter_context(socket.socket(fileno=native))
-            stalled.settimeout(3)
-            stalled.sendall(struct.pack("<I", 0x00020001))
-
             def launch_property(stage):
                 if stage == "observe":
                     fd = "-"
@@ -2589,11 +2602,24 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     channel.close()
                 return worker
             check_property_wire(launch_property, logs, stack)
-            with stalled.makefile("rb") as response:
-                assert response.read(4) == struct.pack("<I", 0x0008)
-                assert response.read(1) == b""
-            stalled_client.close()
-            print("property wire: incomplete request timed out while other participants progressed")
+            def verify_timeout():
+                # A later join must never extend the original receive budget.
+                with stalled.makefile("rb") as response:
+                    for size, expected in ((4, struct.pack("<I", 0x0008)), (1, b"")):
+                        remaining = limit - time.monotonic()
+                        if remaining <= 0:
+                            raise TimeoutError("property negative control")
+                        stalled.settimeout(remaining)
+                        if response.read(size) != expected:
+                            raise RuntimeError("invalid incomplete property response")
+                stalled.close()
+                stalled_client.close()
+                activation_event(logs, "property.incomplete.verified")
+                print("property wire: incomplete request timed out while other participants progressed")
+
+            limit = time.monotonic() + 3
+            if not launching_activity:
+                verify_timeout()
         apex_provider = None
         installd = None
         volume = None
@@ -2758,6 +2784,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             probe = stack.enter_context(process(args, inherited, logs, "managed", env))
             activation_event(logs, "managed.spawn", probe)
             peer.close()
+            if property_service and launching_activity:
+                verify_timeout()
             if property_service:
                 property_client.close()
             if installd_death:

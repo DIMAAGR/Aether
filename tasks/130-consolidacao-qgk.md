@@ -199,3 +199,11 @@ As 22 negativas antigas pertenciam aos códigos 17, 40, 44, 68, 75 e 82 do nó 1
 O estado lógico, grupos e curvas não exigem abrir hardware. Neste produto não há porta física, thread de reprodução, fluxo real de gravação ou concessão ao Core Audio. Consultar a política não ativa o microfone. Tratar o backend do host como dependência de uso autorizado de entrada ou saída. As duas negativas de parâmetros ainda precisam ser atribuídas a chaves concretas.
 
 [Diagnóstico de decoração e campanha intercalada](evidencias/130-wallpaper.md). O produto headless retirou a espera de 30 s do WMS. No controle sem HOME continuou faltando a transição do usuário. AET-030 e 031 seguem abertas.
+
+## Preparação concorrente do controle de propriedades
+
+A sessão agora inicia a conexão de prova incompleta após a inicialização das áreas pelo broker. Os clientes autorizados, o manager e os serviços independentes podem avançar enquanto o próprio serviço aplica o prazo original de 2 s. O teste consome o erro 0x0008 e EOF antes de seguir com a prova do servidor, com um orçamento conjunto de 3 s contado a partir do fim dos demais controles de propriedades. O descritor continua no ExitStack para falhas. Nenhum worker adicional. A operação não é um requisito do aplicativo e permanece no harness.
+
+[Intervalos](evidencias/130-properties.tsv) em 134227.94A77ZYA e [controles funcionais](evidencias/130-lookup.tsv) em 134228.13W36UQn. Da preparação até managed.spawn, 4004–4071 ms antes e 2758–2804 ms depois. A resposta foi conferida até 0,35 ms após a criação do servidor. A diferença local de cerca de 1,25 s não é uma promessa de redução equivalente na abertura. A área de status também mudou entre as duas séries.
+
+Em 132620.6bsHcstr a política real permitiu leitura, abertura, atributos e mapeamento e negou escrita em init_service_status_private_prop. O SystemServer recebeu um trie Bionic vazio e imutável para o produto sem processo bootanimation. Não criar init.svc.bootanim nem informar estado stopped. Em 9bdf4ca9, ae51d86f e edf9fcd3 não houve negativa de leitura nem timeout. Em 9e6e2e91 restaurar o serviço de papel de parede trouxe o timeout de volta. Quando o WMS força a tela, pode nem consultar a propriedade, logo a ausência de mensagem de negativa não prova uma leitura. Os quatro ciclos preservaram as verificações funcionais.
