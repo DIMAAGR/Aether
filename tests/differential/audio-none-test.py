@@ -7,10 +7,10 @@ check = runpy.run_path(str(Path(__file__).with_name("binder-domain.py")))["check
 logs = Path(sys.argv[1])
 audio = (logs / "audio.stderr").read_text()
 server = (logs / "managed.stderr").read_text(errors="replace")
-install_only = sys.argv[2:] == ["--install-only"]
-check(audio, server, install_only=install_only)
+defaults_only = sys.argv[2:] in (["--install-only"], ["--defaults-only"])
+check(audio, server, defaults_only=defaults_only)
 try:
-    check(audio, server, install_only=not install_only)
+    check(audio, server, defaults_only=not defaults_only)
 except RuntimeError:
     print("rejected cross-profile trace")
 else:
@@ -31,7 +31,7 @@ for label, a, s in [
     ("wrong JNI", audio, server.replace(jni, jni[:-2]+"38", 1)),
 ]:
     try:
-        check(a, s, install_only=install_only)
+        check(a, s, defaults_only=defaults_only)
     except RuntimeError:
         print("rejected", label)
     else:

@@ -7,7 +7,7 @@ after the independent whole-file oracle has already found a mismatch.
 from io import BytesIO
 
 
-def records(data):
+def records(data, *, secure=True):
     stream = BytesIO(data)
     strings, stack, result = [], [], {}
 
@@ -59,7 +59,7 @@ def records(data):
             stack[-1][1][key] = kind, value
         else:
             raise ValueError("unsupported token")
-    if stack or b"android_id" not in result:
+    if stack or (secure and b"android_id" not in result):
         raise ValueError("incomplete settings")
     return result
 
@@ -80,3 +80,35 @@ def diagnose(before, after):
             import re
             label = name.decode("ascii") if re.fullmatch(rb"[a-z_]{1,80}", name) else "(other)"
             print("settings_secure:", label, "added" if not old else "removed" if not new else "changed", fields)
+
+
+def provision_defaults(before, after):
+    """Only the initial user setup, with no grant to the application.
+
+    UserManager and SettingsProvider allocate record IDs as settings are
+    published. A reopened application must still pass the whole-file oracle.
+    """
+    defaults = {b"default_device_input_method": None, b"default_input_method": b"",
+                b"input_methods_subtype_history": None, b"selected_input_method_subtype": b"-1",
+                b"selected_spell_checker": b"", b"selected_spell_checker_subtype": b"0",
+                b"trust_agents_initialized": b"1", b"zen_settings_updated": b"1"}
+    a, b = records(before), records(after)
+    if not a.keys() <= b.keys() or not defaults.keys() <= b.keys():
+        raise ValueError("missing user settings")
+    for name, fields in b.items():
+        if name not in defaults:
+            if fields != a.get(name):
+                raise ValueError("unexpected change outside initial user defaults")
+            continue
+        value = defaults[name]
+        if fields.get(b"package") != (2, b"android") or not fields[b"id"][1].isdigit():
+            raise ValueError("unexpected default owner or record id")
+        for key in (b"value", b"defaultValue"):
+            if fields.get(key) != (None if value is None else (2, value)):
+                raise ValueError("unexpected initial default")
+        if fields.get(b"defaultSysSet") != (None if value is None else (12, b"")):
+            raise ValueError("unexpected system default flag")
+        if b"preserve_in_restore" in fields and fields[b"preserve_in_restore"] != (12, b""):
+            raise ValueError("unexpected restore flag")
+        if set(fields) - {b"name", b"id", b"package", b"value", b"defaultValue", b"defaultSysSet", b"preserve_in_restore"}:
+            raise ValueError("unexpected default attribute")

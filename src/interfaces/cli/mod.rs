@@ -45,6 +45,24 @@ pub(crate) fn run() -> ExitCode {
             Ok(request) => call::supervise(&request),
             Err(message) => usage_error(&message),
         },
+        #[cfg(feature = "keystore")]
+        Some("activity") => match &args[1..] {
+            [action, environment, apk] if matches!(action.as_str(), "install" | "open") => {
+                match aether::activity::run(
+                    environment,
+                    std::path::Path::new(apk),
+                    action == "install",
+                ) {
+                    Ok(true) => exit::OK,
+                    Ok(false) => exit::CHILD_FAILED,
+                    Err(error) => {
+                        eprintln!("activity: {error}");
+                        exit::REJECTED
+                    }
+                }
+            }
+            _ => usage_error("aether activity <install|open> <ambiente> <activity-probe.apk>"),
+        },
         Some("inspect") => match &args[1..] {
             [apk] => inspect::run(std::path::Path::new(apk)),
             _ => usage_error("informe somente o APK"),
@@ -59,6 +77,10 @@ pub(crate) fn run() -> ExitCode {
         },
         Some("-h" | "--help" | "help") => {
             println!("{USAGE}");
+            #[cfg(feature = "keystore")]
+            println!(
+                "perfil experimental: aether activity <install|open> <ambiente> <activity-probe.apk>"
+            );
             exit::OK
         }
         Some("-V" | "--version") => {

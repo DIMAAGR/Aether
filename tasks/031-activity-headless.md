@@ -1,30 +1,10 @@
 # AET-031 — Conferir o ciclo de vida da Activity sem janela
 
-[Sessão protegida](evidencias/030-sessao-protegida.md) · Critérios próprios verificados. O mesmo APK passou na série de dez aberturas com revogação. A fixture Direct Boot recebeu apenas DE e o controle bloqueado manteve o Probe indisponível. Fechamento integrado depende da AET-030.
-
-[Reabertura direta](evidencias/130-lab/README.md#comparação-final-sem-home) · Vinte ciclos com sete eventos, ACK passivo, ON_COMPLETE e retirada supervisionada após o registro JNI de SyncFence. Ainda falta a rota pública e repetir a instalação integrada.
-
-**[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · Sete callbacks no perfil sem HOME com UID 10009 e validação de componente após desbloqueio. A sessão 8080c8cc foi reprovada mesmo com os sete eventos. Repetir instalação e validar a rota pública.
-
-**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · Seis processos do APK entregaram os sete eventos. O cliente de reabertura dispensou FrameworkProbe e services.jar. Repetir a instalação hospedada. A sessão 232bd020 reprovou no armazenamento e impede o fechamento conjunto.
-
 **Estado** — Em andamento.
 
 **Dependências** — [AET-030](030-inicializacao-sessao.md).
 
-**[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** O Probe produziu os sete eventos com supervisão em 8/10 controles originais e 9/10 janelas mínimas. Manter as quatro falhas da série e os controles bloqueados. A sessão global ainda falha.
-
-- [x] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Manter a mesma assinatura e os sete eventos. Comparar consulta normal de componente e execução efetiva. Exigir negativa antes de CE para o Probe e positiva separada de Direct Boot em fixture própria.
-
-## Consolidação de serviços antes do M06
-
-Em d19fcd5d e 82b86c3a o supervisor saiu com zero nas duas HOME com janela. Os [sete eventos](evidencias/130-window/activity-events.txt) coincidiram com as duas referências Android. A [comparação sem saída de áudio](130-consolidacao-qgk.md#diferencial-sem-saída-de-áudio) agora exige as 47 negativas válidas. A [série](evidencias/130-audio.tsv) preserva os erros anteriores. O timeout do WMS, o escopo do display, a identidade, a custódia e a independência da HOME continuam abertos.
-
-## Controle orientado ao APK em 15 dez.
-
-O [diferencial do pedido](evidencias/030-qgk.md) preservou os [sete eventos reais](evidencias/031-2ca288d7.log). O controle [sem HOME](evidencias/030-services-8e3d2174.log) permaneceu bloqueado na fase 600. A [espera de boot](evidencias/030-services-2ca288d7.log) persiste com três consultas de desbloqueio. Conferimos a supervisão [normal](evidencias/030-activation-2ca288d7.jsonl), [interrompida](evidencias/030-activation-3f34423f.jsonl), [expirada](evidencias/030-activation-767017ee.jsonl) e [sem abertura](evidencias/030-activation-8e3d2174.jsonl). Manter em andamento pelas lacunas de serviço e display. O M05 exige corrigir ou delimitar essas divergências com diferencial. A reorganização estrutural fica na AET-125.
-
-A [investigação da AET-119](evidencias/119-home.md) repetiu os [sete eventos](evidencias/031-badfa1ae.log) com a HOME original e preservou uma falha de foco e attach. A variante NoDisplay só foi exercitada na referência já desbloqueada. O [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas) mantém a composição hospedada.
+Os critérios do APK foram observados. A aprovação integrada exige AET-030. [Sessão protegida](evidencias/030-sessao-protegida.md) · [20 ciclos sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) · [Instalação e abertura pela CLI](evidencias/030-cli.md)
 
 ## Entrega
 
@@ -45,6 +25,33 @@ Subcritérios de comparação
 - [x] Observar attach, bind, Application, Context, entrega do Intent, callbacks, finish e destruição pelo framework no Aether e comparar com a referência.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+<details>
+<summary>Histórico técnico e evidências anteriores à rota pública</summary>
+
+[Sessão protegida](evidencias/030-sessao-protegida.md) · Critérios próprios verificados. O mesmo APK passou na série de dez aberturas com revogação. A fixture Direct Boot recebeu apenas DE e o controle bloqueado manteve o Probe indisponível. Fechamento integrado depende da AET-030.
+
+[Reabertura direta](evidencias/130-lab/README.md#comparação-final-sem-home) · Vinte ciclos com sete eventos, ACK passivo, ON_COMPLETE e retirada supervisionada após o registro JNI de SyncFence. Ainda falta a rota pública e repetir a instalação integrada.
+
+**[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · Sete callbacks no perfil sem HOME com UID 10009 e validação de componente após desbloqueio. A sessão 8080c8cc foi reprovada mesmo com os sete eventos. Repetir instalação e validar a rota pública.
+
+**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · Seis processos do APK entregaram os sete eventos. O cliente de reabertura dispensou FrameworkProbe e services.jar. Repetir a instalação hospedada. A sessão 232bd020 reprovou no armazenamento e impede o fechamento conjunto.
+
+
+
+**[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** O Probe produziu os sete eventos com supervisão em 8/10 controles originais e 9/10 janelas mínimas. Manter as quatro falhas da série e os controles bloqueados. A sessão global ainda falha.
+
+- [x] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Manter a mesma assinatura e os sete eventos. Comparar consulta normal de componente e execução efetiva. Exigir negativa antes de CE para o Probe e positiva separada de Direct Boot em fixture própria.
+
+## Consolidação de serviços antes do M06
+
+Em d19fcd5d e 82b86c3a o supervisor saiu com zero nas duas HOME com janela. Os [sete eventos](evidencias/130-window/activity-events.txt) coincidiram com as duas referências Android. A [comparação sem saída de áudio](130-consolidacao-qgk.md#diferencial-sem-saída-de-áudio) agora exige as 47 negativas válidas. A [série](evidencias/130-audio.tsv) preserva os erros anteriores. O timeout do WMS, o escopo do display, a identidade, a custódia e a independência da HOME continuam abertos.
+
+## Controle orientado ao APK em 15 dez.
+
+O [diferencial do pedido](evidencias/030-qgk.md) preservou os [sete eventos reais](evidencias/031-2ca288d7.log). O controle [sem HOME](evidencias/030-services-8e3d2174.log) permaneceu bloqueado na fase 600. A [espera de boot](evidencias/030-services-2ca288d7.log) persiste com três consultas de desbloqueio. Conferimos a supervisão [normal](evidencias/030-activation-2ca288d7.jsonl), [interrompida](evidencias/030-activation-3f34423f.jsonl), [expirada](evidencias/030-activation-767017ee.jsonl) e [sem abertura](evidencias/030-activation-8e3d2174.jsonl). Manter em andamento pelas lacunas de serviço e display. O M05 exige corrigir ou delimitar essas divergências com diferencial. A reorganização estrutural fica na AET-125.
+
+A [investigação da AET-119](evidencias/119-home.md) repetiu os [sete eventos](evidencias/031-badfa1ae.log) com a HOME original e preservou uma falha de foco e attach. A variante NoDisplay só foi exercitada na referência já desbloqueada. O [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas) mantém a composição hospedada.
 
 ## Preparação do bootstrap do framework
 
@@ -193,3 +200,5 @@ Os [controles de sessão](evidencias/130-controls.tsv) incluem interrupção par
 ## Ciclo e falhas de sessão na AET-130
 
 As [quatro execuções após a mudança do classpath](evidencias/130-policy-classpath.tsv) entregaram sete eventos. A tentativa b573a2f1 falhou ao restaurar o usuário no IVold e continua fora das aprovações. AET-031 depende da saída de AET-030 e do controle sem HOME. [Intervalos até Application](130-consolidacao-qgk.md#do-processo-a-application).
+
+</details>

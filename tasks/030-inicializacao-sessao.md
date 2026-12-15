@@ -1,35 +1,12 @@
 # AET-030 — Compor uma sessão Android mínima
 
-[Sessão protegida](evidencias/030-sessao-protegida.md) · O perfil direto confirma a política do IntentFirewall, contexto e escopo do display, retirada por geração e recuperação em outra sessão. Ainda falta restaurar o estado do usuário no mesmo boot quando o reset ocorre depois da preparação de CE. Preservar o bloqueio do M05 até a prova, inclusive a custódia da AET-128.
-
-**[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · A fila do armazenamento antecede a avaliação de ociosidade no ATMS. Exigir reset antes de unlocking e ambas as cópias de pacotes antes da retirada. A ordem inversa continua aberta no controle com HOME.
-
-**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O reset posterior a unlocking em 232bd020 ainda pede IVold.onUserStarted. Exigir restauração legítima nas duas ordens, inclusive após falha e reabertura. Sem HOME, preservar a recusa antes de CE.
-
 **Estado** — Em andamento.
-**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md), [AET-127](127-netd-rust.md).
 
-**[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** O boot ainda expira no WMS. Em 7aa850ca, rastrear a recusa da cópia UTF do JNI que encerrou android.io antes da carga de JobStore. Preservar a checagem do domínio e dos dois buffers. AET-128 e áudio continuam independentes.
+**Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md), [AET-127](127-netd-rust.md), [AET-128](128-keystore-locksettings.md) e [isolamento headless](039-identidade-e-isolamento-ipc.md#isolamento-headless).
 
 - [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Separar autorização do ambiente e estabilidade do volume da fase 1000. Provar DE antes de CE, reset posterior seguro, recusa de usuário sem autorização e retirada por geração sem fabricar eventos.
 
-## Registro JNI na transição do WMS
-
-Na [execução aac6f6b0](evidencias/130-health.tsv), a transição expirou e AppTransition.handleAppTransitionTimeout iniciou a captura de snapshot. O caminho passou por SnapshotController, TaskSnapshotController, AbsAppSnapshotController e ScreenCapture. A inicialização de ScreenCaptureListener falhou em getNativeListenerFinalizer. Houve quatro callbacks. O erro é verificável, a causa exclusiva da interrupção ainda não.
-
-O perfil audio-policy passa a registrar android_window_ScreenCapture do libandroid_runtime original, como AndroidRuntime.cpp r1 linha 1677, antes de restaurar o escopo do display privado. Nenhuma autorização, tela do host, imagem ou resposta de composição acrescentada. O hash antigo recusou o novo vínculo em 121121.56H5LuET. Segunda compilação reproduziu o novo digest em 121205.DnlfDvZU. A primeira sessão 2f206493 parou antes da HOME com ELF fora do inventário em 121242.Px21M69B. Inspeção 121335.ISKZNiIc confirmou um único import adicional e PT_LOAD RX com offset 0x6dfa0 e tamanho 0x7a730, alinhamento 0x4000. Substituir a entrada específica do inventário e manter os controles W^X. Reverter juntos receita, lock, digest do driver, inventário e artefato reconstruído.
-
-Em 7b4ab2c2 (121335.L01LgY4M) o perfil carregou, o APK completou sete eventos e a sessão reprovou por 34 chamadas de áudio. A repetição não forçou o mesmo timeout. Não declarar captura suportada nem resolução definitiva da corrida.
-
-## Consolidação de serviços antes do M06
-
-Em d19fcd5d e 82b86c3a o supervisor saiu com zero nas duas HOME com janela. Os [sete eventos](evidencias/130-window/activity-events.txt) coincidiram com as duas referências Android. A [comparação sem saída de áudio](130-consolidacao-qgk.md#diferencial-sem-saída-de-áudio) agora exige as 47 negativas válidas. A [série](evidencias/130-audio.tsv) preserva os erros anteriores. O timeout do WMS, o escopo do display, a identidade, a custódia e a independência da HOME continuam abertos.
-
-## Controle orientado ao APK em 15 dez.
-
-O [diferencial do pedido](evidencias/030-qgk.md) preservou os [sete eventos reais](evidencias/031-2ca288d7.log). O controle [sem HOME](evidencias/030-services-8e3d2174.log) permaneceu bloqueado na fase 600. A [espera de boot](evidencias/030-services-2ca288d7.log) persiste com três consultas de desbloqueio. Conferimos a supervisão [normal](evidencias/030-activation-2ca288d7.jsonl), [interrompida](evidencias/030-activation-3f34423f.jsonl), [expirada](evidencias/030-activation-767017ee.jsonl) e [sem abertura](evidencias/030-activation-8e3d2174.jsonl). Manter em andamento pelas lacunas de serviço e display. O M05 exige corrigir ou delimitar essas divergências com diferencial. A reorganização estrutural fica na AET-125.
-
-A [investigação da AET-119](evidencias/119-home.md) repetiu os [sete eventos](evidencias/031-badfa1ae.log) com a HOME original e preservou uma falha de foco e attach. A variante NoDisplay só foi exercitada na referência já desbloqueada. O [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas) mantém a composição hospedada.
+A sessão protegida exige restauração após reset tardio, custódia da AET-128 e isolamento da AET-039.1. [Sessão protegida](evidencias/030-sessao-protegida.md) · [20 ciclos sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) · [Instalação e abertura pela CLI](evidencias/030-cli.md)
 
 ## Entrega
 
@@ -61,6 +38,37 @@ Subcritérios de execução
 - [x] Repetir encerramento normal, falha parcial e timeout com o APK admitido e os serviços de Activity e pacote da sessão final.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+<details>
+<summary>Histórico técnico e evidências anteriores à rota pública</summary>
+
+[Sessão protegida](evidencias/030-sessao-protegida.md) · O perfil direto confirma a política do IntentFirewall, contexto e escopo do display, retirada por geração e recuperação em outra sessão. Ainda falta restaurar o estado do usuário no mesmo boot quando o reset ocorre depois da preparação de CE. Preservar o bloqueio do M05 até a prova, inclusive a custódia da AET-128.
+
+**[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · A fila do armazenamento antecede a avaliação de ociosidade no ATMS. Exigir reset antes de unlocking e ambas as cópias de pacotes antes da retirada. A ordem inversa continua aberta no controle com HOME.
+
+**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O reset posterior a unlocking em 232bd020 ainda pede IVold.onUserStarted. Exigir restauração legítima nas duas ordens, inclusive após falha e reabertura. Sem HOME, preservar a recusa antes de CE.
+
+
+**[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** O boot ainda expira no WMS. Em 7aa850ca, rastrear a recusa da cópia UTF do JNI que encerrou android.io antes da carga de JobStore. Preservar a checagem do domínio e dos dois buffers. AET-128 e áudio continuam independentes.
+
+
+## Registro JNI na transição do WMS
+
+Na [execução aac6f6b0](evidencias/130-health.tsv), a transição expirou e AppTransition.handleAppTransitionTimeout iniciou a captura de snapshot. O caminho passou por SnapshotController, TaskSnapshotController, AbsAppSnapshotController e ScreenCapture. A inicialização de ScreenCaptureListener falhou em getNativeListenerFinalizer. Houve quatro callbacks. O erro é verificável, a causa exclusiva da interrupção ainda não.
+
+O perfil audio-policy passa a registrar android_window_ScreenCapture do libandroid_runtime original, como AndroidRuntime.cpp r1 linha 1677, antes de restaurar o escopo do display privado. Nenhuma autorização, tela do host, imagem ou resposta de composição acrescentada. O hash antigo recusou o novo vínculo em 121121.56H5LuET. Segunda compilação reproduziu o novo digest em 121205.DnlfDvZU. A primeira sessão 2f206493 parou antes da HOME com ELF fora do inventário em 121242.Px21M69B. Inspeção 121335.ISKZNiIc confirmou um único import adicional e PT_LOAD RX com offset 0x6dfa0 e tamanho 0x7a730, alinhamento 0x4000. Substituir a entrada específica do inventário e manter os controles W^X. Reverter juntos receita, lock, digest do driver, inventário e artefato reconstruído.
+
+Em 7b4ab2c2 (121335.L01LgY4M) o perfil carregou, o APK completou sete eventos e a sessão reprovou por 34 chamadas de áudio. A repetição não forçou o mesmo timeout. Não declarar captura suportada nem resolução definitiva da corrida.
+
+## Consolidação de serviços antes do M06
+
+Em d19fcd5d e 82b86c3a o supervisor saiu com zero nas duas HOME com janela. Os [sete eventos](evidencias/130-window/activity-events.txt) coincidiram com as duas referências Android. A [comparação sem saída de áudio](130-consolidacao-qgk.md#diferencial-sem-saída-de-áudio) agora exige as 47 negativas válidas. A [série](evidencias/130-audio.tsv) preserva os erros anteriores. O timeout do WMS, o escopo do display, a identidade, a custódia e a independência da HOME continuam abertos.
+
+## Controle orientado ao APK em 15 dez.
+
+O [diferencial do pedido](evidencias/030-qgk.md) preservou os [sete eventos reais](evidencias/031-2ca288d7.log). O controle [sem HOME](evidencias/030-services-8e3d2174.log) permaneceu bloqueado na fase 600. A [espera de boot](evidencias/030-services-2ca288d7.log) persiste com três consultas de desbloqueio. Conferimos a supervisão [normal](evidencias/030-activation-2ca288d7.jsonl), [interrompida](evidencias/030-activation-3f34423f.jsonl), [expirada](evidencias/030-activation-767017ee.jsonl) e [sem abertura](evidencias/030-activation-8e3d2174.jsonl). Manter em andamento pelas lacunas de serviço e display. O M05 exige corrigir ou delimitar essas divergências com diferencial. A reorganização estrutural fica na AET-125.
+
+A [investigação da AET-119](evidencias/119-home.md) repetiu os [sete eventos](evidencias/031-badfa1ae.log) com a HOME original e preservou uma falha de foco e attach. A variante NoDisplay só foi exercitada na referência já desbloqueada. O [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas) mantém a composição hospedada.
 
 A AET-029 localizou a primeira dependência de bootstrap. O supervisor deve possuir o namespace e o endpoint por sessão. A ordem a validar é disponibilizar as propriedades Android e sua notificação, iniciar e autorizar o gerenciador, publicar prontidão e só então liberar o cliente. A mesma posse deve permitir revogar o endpoint e recolher clientes e serviços após encerramento normal, falha parcial ou timeout. A evidência atual localiza a espera do cliente e ainda não demonstra essa composição. [Diagnóstico da AET-029](029-binder-transacao.md#fronteiras-da-implementação)
 
@@ -1194,3 +1202,5 @@ Os [controles de sessão](evidencias/130-controls.tsv) incluem interrupção par
 ## Reabertura e restauração do usuário
 
 A [série headless](evidencias/130-wallpaper.md) elimina a espera de 30 s do WMS no produto sem papel de parede. A [ordem dos eventos de armazenamento](evidencias/130-classpath-storage.tsv) revela outra condição de saída. Quando RUNNING_UNLOCKING precede o reset, o sistema pode solicitar a transação 8. A sessão reprova nessa ordem mesmo após destroy. Exigir atendimento real ou retirada comprovada da dependência de volume emulado no perfil, preservando CE e notificações. A [AET-126](126-vold-rust.md#reposição-após-reset-durante-desbloqueio) documenta o limite do backend. AET-030 permanece aberta.
+
+</details>

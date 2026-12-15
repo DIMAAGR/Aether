@@ -224,7 +224,7 @@ def consume_storage(channel):
 
 
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
-                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage):
+                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage, core, setup):
     # One process grant per profile. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
@@ -273,7 +273,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 uid = 10010 if own else 10009
                 identity = f"{uid} {uid} 700 u:object_r:app_data_file:s0:c{uid-10000},c256,c512,c768".encode()
                 if ((own and (used or completed or launched.done()))
-                        or (app and not completed)
+                        or (app and (setup or not completed))
                         or (app and mode != "direct" and
                             (not launched.done() or launched.result().poll() is not None))
                         or app_started.done() or not 0 < seq < 2**63
@@ -297,6 +297,16 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                     if not consume_storage(storage):
                         control.sendall(struct.pack("<i", -1))
                         continue
+                    if core:
+                        with core:
+                            record = (user / "identity").read_bytes()
+                            if len(record) != 16:
+                                raise RuntimeError("invalid environment identity")
+                            core.settimeout(5)
+                            core.sendall(record)
+                            if core.recv(1) != bytes([1]):
+                                raise RuntimeError("environment grant denied")
+                            activation_event(logs, "environment.admitted")
                     activation_event(logs, "storage.admitted")
                     monitoring = True
                 snapshot = logs / ("ui-session" if own else "app-session")
@@ -1117,7 +1127,22 @@ def start_gatekeeper(driver, logs, stack, peers, volume):
 AUDIO_ROLES = ("audioserver", "shell", "shell", "system_server")
 
 
-def check_no_output(history, server, *, install_only=False):
+def default_audio_volume(data):
+    """Select a pinned oracle from the pre-boot input, never the observed count."""
+    settings = runpy.run_path(str(HERE / "secure-settings.py"))["records"](data, secure=False)
+    values = {name: (fields.get(b"package"), fields.get(b"value"))
+              for name, fields in settings.items() if name.startswith(b"volume_music")}
+    base = {b"volume_music": ((2, b"android"), (2, b"5"))}
+    if values == base:
+        return True
+    for suffix in (b"ble_broadcast", b"bt_a2dp_hp", b"bt_a2dp", b"usb_headset", b"ble_headset"):
+        base[b"volume_music_" + suffix] = ((2, b"android"), (2, b"3" if suffix == b"usb_headset" else b"2"))
+    if values != base:
+        raise RuntimeError("unknown persisted music volume profile")
+    return False
+
+
+def check_no_output(history, server, *, defaults_only=False):
     """Require the negative DEVICE_NONE differential, including all retries."""
     expected = Counter()
     codes = Counter()
@@ -1128,13 +1153,13 @@ def check_no_output(history, server, *, install_only=False):
         request, code, stream = match.groups()
         # The AVD exercises each distinct input once. The hosted framework
         # repeats a subset while applying the same no-device configuration.
-        # Installation stops before the extra volume updates on Activity
-        # startup. Both profiles exercise exactly the same 27 AVD inputs.
-        retries = 3 if install_only else 7
+        # Both persisted volume profiles exercise the same 27 AVD inputs.
+        # The extra updates precede Activity process creation.
+        retries = 3 if defaults_only else 7
         times = {"3": 3, "9": retries, "10": retries, "11": retries}.get(stream, 1) if code == "19" else 1
         expected["audio: " + request] += times
         codes[code] += times
-    if len(expected) != 27 or codes != {"19": 20 if install_only else 32, "21": 15}:
+    if len(expected) != 27 or codes != {"19": 20 if defaults_only else 32, "21": 15}:
         raise RuntimeError("incomplete DEVICE_NONE fixture")
     lines = history.splitlines()
     observed = Counter()
@@ -1198,7 +1223,7 @@ def check_audio_ranges(history, launching_activity, installing):
         raise RuntimeError(f"unexpected initial volume ranges or routing: {history}")
 
 
-def start_audio_policy(driver, logs, stack, peers, parameters, launching_activity, installing):
+def start_audio_policy(driver, logs, stack, peers, parameters, launching_activity, installing, defaults_only):
     owner, intruder, observer, revoked = peers
 
     def launch(channel, name, *args):
@@ -1260,7 +1285,7 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
         rejected = [line for line in history.splitlines() if "audio: rejected" in line]
         if parameters and installing:
             check_no_output(history, (logs / "managed.stderr").read_text(errors="replace"),
-                            install_only=not launching_activity)
+                            defaults_only=not launching_activity or defaults_only)
         elif rejected:
             raise RuntimeError(f"{len(rejected)} rejected audio calls, see {logs / 'audio.stderr'}")
 
@@ -2312,7 +2337,7 @@ def direct_storage_order(server, history):
                                   "vold: listener died")))
 
 
-def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice, server):
+def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice, server, setup):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
     snapshot = logs / "installer-session"
@@ -2336,7 +2361,7 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
         if mode in ("event", "window", "direct"):
             def signal_boot(_):
                 try:
-                    client.stdin.write(b"\x01")
+                    client.stdin.write(bytes([2 if setup else 1]))
                     client.stdin.flush()
                 except (BrokenPipeError, ValueError):
                     # Exited or closed. The checked shell status remains authoritative.
@@ -2353,7 +2378,8 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
         finally:
             activation_event(logs, "shell.wait.end", client)
         check_status(client, 0, "installer")
-        marker = ("PackageInstaller committed " + HOME if mode == "install-home" else
+        marker = ("direct: provisioned user without application launch" if setup else
+                  "PackageInstaller committed " + HOME if mode == "install-home" else
                   "no-home: user locked and component unavailable" if mode == "no-home" else
                   "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
                   "PackageInstaller committed dev.aether.activityprobe")
@@ -2368,7 +2394,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, launch_mode="hosted", companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, launch_mode="hosted", companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, core=None, setup=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+    audio_defaults = False
     logs = logs.resolve()
     logs.mkdir(parents=True)
     activation_event(logs, "session.prepare")
@@ -2763,6 +2790,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 fused_installed = fused_location and (volume / "user_de/0" / FUSED["PACKAGE"]).is_dir()
                 metadata_installed = module_metadata and (volume / "user_de/0" / MODULE["PACKAGE"]).is_dir()
                 secure = volume / "system/users/0/settings_secure.xml"
+                if launch_mode == "direct" and reopen_users and audio_policy:
+                    audio_defaults = default_audio_volume(secure.with_name("settings_system.xml").read_bytes())
                 if reopen_users and system_providers:
                     previous = secure.read_bytes()
                     if not previous.startswith(b"ABX\x00") or b"android_id" not in previous:
@@ -2805,7 +2834,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                          window_manager_profile, snapshot,
                                          {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
                                                               "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
-                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage)
+                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage, core, setup)
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)
@@ -2975,7 +3004,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             check_audio_policy_wait(stderr.read_text(), probe.pid)
                         activation_event(logs, "audio.prepare" if prepare else "audio.delayed")
                         shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters,
-                                                           launching_activity, bool(install_activity))
+                                                           launching_activity, bool(install_activity), audio_defaults)
                     if gatekeeper:
                         shutdown_gatekeeper = start_gatekeeper(driver, logs, stack, gatekeeper_peers, volume)
                     if keystore:
@@ -3031,7 +3060,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             activation_event(logs, "storage.handler.ready")
                         try:
                             install_probe(driver, logs, framework, artifacts, install_peer,
-                                          install_activity, ready_area, serial_area, launch_mode, boot_notice, probe)
+                                          install_activity, ready_area, serial_area, launch_mode, boot_notice, probe, setup)
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
                         if len(install_activity) == 3:
@@ -3049,6 +3078,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 if any(f.done() for f in (launched, allocator, app_started, boot_notice)):
                                     raise RuntimeError("unexpected activation without a HOME request")
                                 activation_event(logs, "control.locked.observed")
+                            elif setup:
+                                if app_started.done() or not boot_notice.done() or not consume_storage(storage):
+                                    raise RuntimeError("invalid storage admission during setup")
+                                activation_event(logs, "user.setup")
                             elif control_case:
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             else:
@@ -3180,13 +3213,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             raise RuntimeError("server died before revocation")
                         activation_event(logs, "storage.reset.reaped", app)
                         contract_errors.append(RuntimeError("late reset control is never a valid session"))
-                    if storage is not None and not late_reset and not control_case and app_started.result().poll() is not None:
+                    if storage is not None and not setup and not late_reset and not control_case and app_started.result().poll() is not None:
                         contract_errors.append(RuntimeError("cached application lost before session shutdown"))
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")
                     children = []
-                    if not (observe_locked or transient_locked):
+                    if not (observe_locked or transient_locked or setup):
                         children.append((app_started.result(), "cached Activity Probe"))
                     if not (observe_locked or direct):
                         children.append((launched.result(), "HOME"))
@@ -3199,12 +3232,19 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             child.terminate()
                         check_status(child, -15, role)
                     stop_ui()
+                    if setup:
+                        app_peer.close()
+                        if app_started.done() or (logs / "activity-probe.stdout").exists():
+                            raise RuntimeError("application started during setup")
                     if observe_locked:
                         for peer in (ui_peer, allocator_peer, app_peer):
                             peer.close()
                         if any(f.done() for f in (launched, allocator, app_started, boot_notice)):
                             raise RuntimeError("late UI activation in no-home control")
                     activation_event(logs, "session.ui.released")
+                elif install_activity:
+                    probe.terminate()
+                    check_status(probe, -15, "installation SystemServer")
                 else:
                     # Nothing ends the process that failed, as init would.
                     probe.kill()
@@ -3361,9 +3401,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             raise RuntimeError("SettingsProvider did not finish")
                         if volume and reopen_users:
                             current = secure.read_bytes()
-                            if current != previous:
+                            if setup:
+                                if created in transcript:
+                                    raise RuntimeError("provisioning replaced Android identity")
+                                runpy.run_path(str(HERE / "secure-settings.py"))["provision_defaults"](previous, current)
+                            elif created in transcript or current != previous:
                                 runpy.run_path(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
-                            if created in transcript or current != previous:
                                 mismatch = RuntimeError("SettingsProvider replaced the saved secure settings")
                                 if not HOME_PROFILE or created in transcript:
                                     raise mismatch
@@ -3603,7 +3646,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if apex_provider:
             apex_provider.terminate()
             check_status(apex_provider, -15, "APEX provider at session shutdown")
-        if launching_activity:
+        if install_activity:
             manager.terminate()
             check_status(manager, -15, "session Service Manager")
         else:
@@ -3635,6 +3678,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--core-admission", action="store_true")
+    parser.add_argument("--prepare-user", action="store_true")
     parser.add_argument("--logs", required=True, type=Path)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--scheduler", action="store_true")
@@ -3747,6 +3792,15 @@ def main():
                           action="store_const", const="ams-cpuset-jni")
     timeouts.add_argument("--expect-file-observer-stop", action="store_true")
     args = parser.parse_args()
+    if args.prepare_user and (args.core_admission or not args.launch_activity or args.launch_mode != "direct"
+                              or not args.reopen_users or os.getenv("AETHER_TEST_LATE_RESET")):
+        parser.error("setup requires a dedicated direct session")
+    if args.core_admission:
+        if not args.launch_activity or args.launch_mode != "direct":
+            parser.error("Core admission requires a direct launch")
+        args.core_admission = socket.socket(fileno=os.dup(0))
+        with open(os.devnull, "rb") as empty:
+            os.dup2(empty.fileno(), 0)
     if args.reference_properties:
         reference_properties(args.logs)
         return
@@ -3984,7 +4038,7 @@ def main():
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
                            window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, keystore=args.keystore, install_activity=args.install_activity, launch_mode=args.launch_mode, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
-                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
+                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, core=args.core_admission, setup=args.prepare_user, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

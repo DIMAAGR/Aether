@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const DIRECT_CLIENT_SHA: &str = "e08305142f4c8fc0bbe7ba14764d92ea149cfa9c55c29ea2880ff41402ee9600";
+const DIRECT_CLIENT_SHA: &str = "be2494cd46bc58e9ab0480d39dfb71b58a50694ddaf6fb9fd3870e76c7b15045";
 const HOME_INSTALL_CLIENT_SHA: &str =
     "cf18b2acc9d590e389bb7e42311d383bd8107f413bead9b5ed7d47d9d7143d79";
 const INSTALL_CLIENT_SHA: &str = "8457d4547257f8e6cdd052d788414644b13edabb646677e9c6bc2810ddcdedb1";

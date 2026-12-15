@@ -1,0 +1,245 @@
+//! Development checkout only. The public command owns the profile and the
+//! one-shot environment admission. Existing Android workers still run in
+//! the differential backend until their transports move into the runtime.
+use crate::platforms::{private_files, process};
+use crate::shared::algorithms::digest::sha256_hex;
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    os::unix::{fs::MetadataExt, net::UnixStream},
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+const APK: &str = "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826";
+const PROFILE: &str = include_str!("activity.args");
+
+fn valid_name(name: &str) -> bool {
+    (1..=40).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn identity(directory: &File) -> io::Result<[u8; 16]> {
+    private_files::read_object(directory, b"identity", 16)?
+        .0
+        .try_into()
+        .map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+// No authority is inferred from a PID, boot notification or a matching
+// appId. The original directory is pinned across the worker's admission.
+fn admit(
+    channel: &mut UnixStream,
+    root: &Path,
+    directory: &File,
+    expected: &[u8; 16],
+) -> io::Result<()> {
+    let mut observed = [0; 16];
+    channel.read_exact(&mut observed)?;
+    let current = root.symlink_metadata()?;
+    let pinned = directory.metadata()?;
+    if !current.is_dir()
+        || (current.dev(), current.ino()) != (pinned.dev(), pinned.ino())
+        || &observed != expected
+        || identity(directory)? != *expected
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    channel.write_all(&[1])
+}
+
+/// Run only the signed Activity Probe in a named, checkout-local environment.
+/// A failed install leaves evidence and is never silently retried or replaced.
+pub fn run(name: &str, apk: &Path, install: bool) -> io::Result<bool> {
+    if !valid_name(name)
+        || apk.file_name() != Some("activity-probe.apk".as_ref())
+        || !apk.symlink_metadata()?.is_file()
+        || apk.metadata()?.len() > 16 * 1024 * 1024
+        || sha256_hex(&fs::read(apk)?) != APK
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let client = apk.canonicalize()?;
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace = checkout.join("target/differential").canonicalize()?;
+    let store = workspace.join(format!("m05-close-{name}"));
+    if !install {
+        return session(&workspace, &store, &client, Phase::Open);
+    }
+    if !session(&workspace, &store, &client, Phase::Install)? {
+        return Ok(false);
+    }
+    // Android publishes its input and trust defaults only upon first unlock.
+    // Never start the app or repeat PackageInstaller to settle these writes.
+    let directory = File::open(&store)?;
+    let initial = identity(&directory)?;
+    let secure = store.join("data/system/users/0/settings_secure.xml");
+    for _ in 0..3 {
+        let previous = fs::read(&secure)?;
+        if !session(&workspace, &store, &client, Phase::Prepare)? {
+            return Ok(false);
+        }
+        if identity(&File::open(&store)?)? != initial {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if fs::read(&secure)? == previous {
+            return Ok(true);
+        }
+    }
+    Err(io::Error::other(
+        "configuração do usuário ainda não estabilizada",
+    ))
+}
+
+#[derive(PartialEq)]
+enum Phase {
+    Install,
+    Prepare,
+    Open,
+}
+
+fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::Result<bool> {
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut generation = [0; 16];
+    process::entropy(&mut generation)?;
+    let logs = workspace.join(format!("activity-{:032x}", u128::from_ne_bytes(generation)));
+    let mut command = Command::new("python3");
+    command
+        .current_dir(checkout)
+        .arg("tests/differential/binder-domain.py")
+        .args(PROFILE.split_ascii_whitespace())
+        .arg("--logs")
+        .arg(&logs)
+        .arg("--user-store")
+        .arg(store)
+        .args([
+            "--window-manager-boundary",
+            "D SystemServerTiming: UpdateWatchdogTimeout",
+        ])
+        .stdin(Stdio::null());
+    for (key, _) in std::env::vars_os() {
+        if key.as_encoded_bytes().starts_with(b"AETHER_TEST_") {
+            command.env_remove(key);
+        }
+    }
+    for key in [
+        "MEDIA_JNI",
+        "ACTIVATION_TRACE",
+        "NO_WALLPAPER",
+        "PREPARE_AUDIO",
+        "NO_MEDIA_METRICS",
+        "LOCAL_CODECS",
+    ] {
+        command.env(format!("AETHER_TEST_{key}"), "1");
+    }
+    let admission = if phase == Phase::Install {
+        if store.try_exists()? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        command.args([
+            "--launch-mode",
+            "hosted",
+            "--artd-verify",
+            "--keystore",
+            "create",
+            "--install-activity",
+        ]);
+        None
+    } else {
+        if !store.symlink_metadata()?.is_dir() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        command.args([
+            "--launch-mode",
+            "direct",
+            "--reopen-users",
+            "--keystore",
+            "reopen",
+        ]);
+        if phase == Phase::Prepare {
+            command.arg("--prepare-user");
+            None
+        } else {
+            let directory = File::open(store)?;
+            let expected = identity(&directory)?;
+            let (local, remote) = UnixStream::pair()?;
+            local.set_read_timeout(Some(Duration::from_secs(240)))?;
+            let fd: std::os::fd::OwnedFd = remote.into();
+            command.stdin(Stdio::from(fd)).arg("--core-admission");
+            Some((local, directory, expected))
+        }
+    };
+    if phase != Phase::Install {
+        command.arg("--launch-activity");
+    }
+    command
+        .arg(client.parent().ok_or(io::ErrorKind::InvalidInput)?)
+        .arg(APK);
+    println!("evidência {}", logs.display());
+    let mut worker = command.spawn()?;
+    drop(command);
+    let authorized = if let Some((mut channel, dir, id)) = admission {
+        admit(&mut channel, store, &dir, &id)
+    } else {
+        Ok(())
+    };
+    let result = worker.wait()?;
+    authorized?;
+    Ok(result.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn no_environment_aliases() {
+        assert!(valid_name("probe-1"));
+        for bad in ["", ".", "..", "A", "a/b", "/tmp", "x.y", "a b"] {
+            assert!(!valid_name(bad));
+        }
+    }
+
+    #[test]
+    fn admission_binds_both_owner_and_open_directory() -> io::Result<()> {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let base = std::env::temp_dir().join(format!("aether-{:032x}", u128::from_ne_bytes(nonce)));
+        fs::DirBuilder::new().mode(0o700).create(&base)?;
+        let store = base.join("active");
+        fs::DirBuilder::new().mode(0o700).create(&store)?;
+        let dir = File::open(&store)?;
+        let owner = [1; 16];
+        let other = [2; 16];
+        private_files::publish(&dir, b"identity", &owner, false)?;
+        let check = |presented: &[u8; 16], allowed: bool| -> io::Result<()> {
+            let (mut core, mut worker) = UnixStream::pair()?;
+            worker.write_all(presented)?;
+            let result = admit(&mut core, &store, &dir, &owner);
+            drop(core);
+            let mut reply = Vec::new();
+            worker.read_to_end(&mut reply)?;
+            if allowed {
+                result?;
+                assert_eq!(reply, [1]);
+            } else {
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+                assert!(reply.is_empty());
+            }
+            Ok(())
+        };
+        check(&owner, true)?;
+        check(&other, false)?;
+        private_files::publish(&dir, b"identity", &other, true)?;
+        check(&owner, false)?;
+        private_files::publish(&dir, b"identity", &owner, true)?;
+        fs::rename(&store, base.join("old"))?;
+        fs::DirBuilder::new().mode(0o700).create(&store)?;
+        private_files::publish(&File::open(&store)?, b"identity", &owner, false)?;
+        check(&owner, false)?;
+        fs::remove_dir_all(base)
+    }
+}

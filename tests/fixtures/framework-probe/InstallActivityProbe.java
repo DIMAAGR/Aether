@@ -57,6 +57,7 @@ public final class InstallActivityProbe {
         if (android.os.Process.myUid() != 2000 || !certificate.matches("[0-9a-f]{64}")) {
             throw new SecurityException("expected shell and pinned certificate");
         }
+        boolean prepareOnly = false;
         byte[] digest = new byte[32];
         for (int i = 0; i < digest.length; i++) {
             digest[i] = (byte) Integer.parseInt(certificate.substring(2*i, 2*i+2), 16);
@@ -94,8 +95,10 @@ public final class InstallActivityProbe {
                 long start = System.nanoTime();
                 // Zygote reports boot before UserController finishes unlocking.
                 // A wakeup is never authority to read CE or launch the app.
-                if ((mode.equals("direct") || mode.equals("event") || mode.equals("window")) && System.in.read() != 1) {
-                    throw new IllegalStateException("boot notification missing");
+                if (mode.equals("direct") || mode.equals("event") || mode.equals("window")) {
+                    int signal = System.in.read();
+                    prepareOnly = mode.equals("direct") && signal == 2;
+                    if (signal != 1 && !prepareOnly) throw new IllegalStateException("boot notification missing");
                 }
                 int queries = 0;
                 do {
@@ -134,6 +137,10 @@ public final class InstallActivityProbe {
         if (mode.equals("no-home")) throw new IllegalStateException("user already ready");
         System.out.println("PackageManager resolved " + component.flattenToShortString()
                 + " uid=" + info.applicationInfo.uid);
+        if (prepareOnly) {
+            System.out.println("direct: provisioned user without application launch");
+            return;
+        }
         Intent intent = new Intent(PACKAGE + ".RUN", Uri.parse("aether-probe://activity/open"))
                 .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("probe", "first");

@@ -11,6 +11,8 @@ mod platforms;
 mod shared;
 mod subsystems;
 
+#[cfg(feature = "keystore")]
+pub use core::app::activity;
 pub use core::app::{display, doctor, probe, supervisor};
 pub use core::foundation::FailureClass;
 pub use subsystems::android;
