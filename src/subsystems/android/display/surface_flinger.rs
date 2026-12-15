@@ -402,15 +402,26 @@ impl SurfaceFlinger<'_> {
             eprintln!("surfaceflinger: transaction denial stage=interface");
             -1
         })?;
-        let scene_wire::Transaction { layers, focus } =
-            scene_wire::transaction(&mut request, display).map_err(|error| match error.kind() {
-                io::ErrorKind::PermissionDenied => {
-                    eprintln!("surfaceflinger: transaction denial stage=decode");
-                    -1
-                }
-                io::ErrorKind::Unsupported => -38,
-                _ => -22,
-            })?;
+        let scene_wire::Transaction {
+            layers,
+            focus,
+            completion,
+        } = scene_wire::transaction(&mut request, display).map_err(|error| match error.kind() {
+            io::ErrorKind::PermissionDenied => {
+                eprintln!("surfaceflinger: transaction denial stage=decode");
+                -1
+            }
+            io::ErrorKind::Unsupported => -38,
+            _ => -22,
+        })?;
+        if let Some(group) = &completion
+            && group
+                .surfaces
+                .iter()
+                .any(|id| self.pending.contains_key(id))
+        {
+            return Err(-38);
+        }
         self.windows.apply(
             self.binder,
             call.pid,
@@ -418,7 +429,23 @@ impl SurfaceFlinger<'_> {
             layers,
             focus,
             !self.listeners.is_empty(),
-        )
+        )?;
+        // The receive slot owns the listener until answer returns. The scene
+        // is already committed. Losing a listener cannot undo its changes.
+        if let Some(group) = completion {
+            if let Err(error) =
+                self.binder
+                    .notify_parcel(group.listener, 1, unlatched_stats(&group))
+            {
+                eprintln!("surfaceflinger: completion delivery failed {error}");
+            } else {
+                eprintln!(
+                    "surfaceflinger: completed bufferless transaction layers={}",
+                    group.surfaces.len()
+                );
+            }
+        }
+        Ok(())
     }
 
     fn event_call(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
@@ -858,6 +885,49 @@ fn display_query(node: u64, code: u32, pid: u32) -> bool {
 
 // Android 15 r1 android.gui parcelables, matching display_device.cpp.
 // One internal, non-secure display. No HDR, wide gamut or panel timings.
+// Android 15 r1 ITransactionCompletedListener.cpp, Layer::setTransactionCompletedListeners
+// (willPresent=false). These are CallbackHandle defaults for a transaction
+// without a buffer, latch, release or present fence. The pinned libgui
+// serializes both frame numbers (frametimestamps_previousrelease).
+fn unlatched_stats(group: &scene_wire::Completion) -> Parcel {
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface("android.gui.ITransactionComposerListener");
+    w.i32(1) // SafeInterface ListenerStats present
+        .i32(1)
+        .i32(1) // one TransactionStats
+        .i32(1)
+        .i32(1)
+        .i64(group.callback)
+        .i32(0) // one ON_COMPLETE
+        .i64(-1)
+        .i32(0) // no latch or present fence
+        .i32(group.surfaces.len() as i32);
+    for id in &group.surfaces {
+        w.i32(1);
+        push_binder(&mut w, &mut offsets, id.binder());
+        w.i32(0)
+            .i64(-1) // no acquire fence or time
+            .i32(0)
+            .i32(0)
+            .i32(0) // no release fence, transform hint or acquired buffers
+            .i32(1)
+            .i64(0)
+            .i64(0)
+            .i32(0) // frame history, no GPU fence
+            .i64(0)
+            .i64(16_666_667)
+            .i64(16_666_667) // CompositorTiming defaults
+            .i64(0)
+            .i64(0)
+            .i32(0) // refresh, dequeue, jank count
+            .i32(1)
+            .i64(0)
+            .i64(0); // ReleaseCallbackId::INVALID_ID
+    }
+    Parcel::new(w.bytes, offsets)
+}
+
 fn write_display_query(reply: &mut Writer, code: u32, config: DisplayConfiguration) {
     let dpi = config.density_dpi as f32;
     let hz = (config.refresh_hz as f32).to_bits() as i32;

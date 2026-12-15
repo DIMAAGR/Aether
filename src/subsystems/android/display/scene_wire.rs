@@ -26,7 +26,11 @@ const SINK_CONFIG: i32 = 1 | 4; // NO_INPUT_CHANNEL | NOT_FOCUSABLE
 const NOT_VISIBLE: i32 = 2;
 const PAUSE_DISPATCHING: i32 = 1 << 7;
 const NOT_TOUCHABLE: i32 = 8;
-const CHANGES: u64 = POSITION
+const CALLBACKS: u64 = 1 << 29;
+const EXTENDED_BRIGHTNESS: u64 = 1 << 48;
+const CHANGES: u64 = CALLBACKS
+    | EXTENDED_BRIGHTNESS
+    | POSITION
     | Z
     | ALPHA
     | MATRIX
@@ -434,7 +438,47 @@ fn rate_preferences_check_only_selected_fields() {
     }
 }
 
-fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
+pub(super) struct Completion {
+    pub(super) listener: u32,
+    pub(super) callback: i64,
+    pub(super) surfaces: Vec<LayerId>,
+}
+
+// Pinned M05 subset: one ON_COMPLETE registration may cover several layers.
+// Preserve the complete group or reject the transaction before applying it.
+fn read_completion(
+    r: &mut Reader<'_>,
+    id: LayerId,
+    group: &mut Option<Completion>,
+) -> io::Result<()> {
+    if r.i32()? != 1 {
+        return Err(unsupported());
+    }
+    let listener = r.handle()?;
+    if listener == 0 || r.i32()? != 1 || r.i32()? != 1 {
+        return Err(invalid());
+    }
+    let callback = r.i64()?;
+    if callback <= 0 || r.i32()? != 0 {
+        return Err(unsupported());
+    }
+    let entry = group.get_or_insert_with(|| Completion {
+        listener,
+        callback,
+        surfaces: Vec::new(),
+    });
+    if entry.listener != listener
+        || entry.callback != callback
+        || entry.surfaces.len() >= 32
+        || entry.surfaces.contains(&id)
+    {
+        return Err(unsupported());
+    }
+    entry.surfaces.push(id);
+    Ok(())
+}
+
+fn layer(r: &mut Reader<'_>, group: &mut Option<Completion>) -> io::Result<(LayerId, Update)> {
     let id = surface(r)?;
     if r.i32()? != id.sequence() {
         return Err(invalid());
@@ -492,7 +536,11 @@ fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
     if what & COLOR_SPACE_AGNOSTIC != 0 && agnostic != 0 {
         return Err(unsupported());
     }
-    empty(r)?; // per-layer completed/presented callbacks
+    if what & CALLBACKS != 0 {
+        read_completion(r, id, group)?;
+    } else {
+        empty(r)?;
+    }
     r.i32()?; // shadow
     let priority = r.i32()?;
     if what & FRAME_RATE_PRIORITY != 0 {
@@ -513,7 +561,13 @@ fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
     if r.i32()? != 1 || r.nullable_local_binder()?.is_some() {
         return Err(unsupported());
     }
-    r.take(16)?; // listener callback id, HDR ratios, caching hint
+    r.i32()?;
+    let ratios = [float(r)?, float(r)?];
+    r.i32()?;
+    // Only the neutral SDR state on this fixed display.
+    if what & EXTENDED_BRIGHTNESS != 0 && ratios != [1., 1.] {
+        return Err(unsupported());
+    }
     Ok((
         id,
         Update {
@@ -625,6 +679,7 @@ fn focus_request(r: &mut Reader<'_>) -> io::Result<Option<Focus>> {
 }
 
 pub(super) struct Transaction {
+    pub(super) completion: Option<Completion>,
     pub(super) layers: Vec<(LayerId, Update)>,
     pub(super) focus: Option<Focus>,
 }
@@ -650,7 +705,8 @@ pub(super) fn transaction(
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
     }
-    let layers = r.list(layer)?;
+    let mut completion = None;
+    let layers = r.list(|r| layer(r, &mut completion))?;
     match r.i32()? {
         0 => {}
         1 => display_state(r, display)?,
@@ -667,14 +723,21 @@ pub(super) fn transaction(
         return Err(unsupported());
     }
     empty(r)?; // uncache buffer commands
-    r.i32()?; // whether a listener had any registrations for this transaction
+    let listeners = r.i32()?;
+    if !matches!(listeners, 0 | 1) || (completion.is_some() && listeners == 0) {
+        return Err(invalid());
+    }
     empty(r)?; // transaction callbacks
     r.i64()?; // transaction id
     r.list(|reader| reader.i64())?; // merged transaction ids
     if !r.is_empty() {
         return Err(invalid());
     }
-    Ok(Transaction { layers, focus })
+    Ok(Transaction {
+        layers,
+        focus,
+        completion,
+    })
 }
 
 #[cfg(test)]
@@ -684,6 +747,33 @@ mod tests {
         binder::wire::Writer,
         display::{DisplayConfiguration, surface_flinger::DISPLAY_TOKEN},
     };
+
+    #[test]
+    fn completion_requires_translated_listener_and_one_consistent_group() {
+        let mut completion = None;
+        let mut add = |node, listener, callback, kind, translated| {
+            let mut w = Writer::default();
+            let mut offsets = Vec::new();
+            w.i32(1).handle(&mut offsets, listener);
+            w.i32(1).i32(1).i64(callback).i32(kind);
+            if !translated {
+                offsets.clear();
+            }
+            read_completion(
+                &mut Reader::with_objects(&w.bytes, &offsets),
+                LayerId::from_binder((1 << 32) + node).unwrap(),
+                &mut completion,
+            )
+        };
+        assert!(add(1, 4, 9, 0, false).is_err());
+        assert!(add(1, 4, 9, 1, true).is_err());
+        add(1, 4, 9, 0, true).unwrap();
+        assert!(add(1, 4, 9, 0, true).is_err());
+        assert!(add(2, 5, 9, 0, true).is_err());
+        assert!(add(2, 4, 8, 0, true).is_err());
+        add(2, 4, 9, 0, true).unwrap();
+        assert_eq!(completion.unwrap().surfaces.len(), 2);
+    }
 
     #[test]
     fn fixed_cadence_accepts_wakeup_hints_but_not_animation() {
