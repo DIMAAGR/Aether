@@ -8,6 +8,8 @@
 
 Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) validados pela AET-119 como referência. Associar cada janela, canal e buffer a um consumidor e a uma geração. Medir a saída do último consumidor e separar a vida da Activity do tempo que seu processo permanece em cache.
 
+**[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** No perfil sem coletor, media.metrics.enabled=0 retirou duas esperas de cerca de cinco segundos sem simular publicação. Medir separadamente o coletor real quando existir. A otimização estrutural continua após M06 e antes de M07. 15 s não é orçamento final.
+
 ## Sequência de trabalho
 
 O [levantamento pré-M06](evidencias/030-qgk.md) pertence à AET-030 e à AET-031. A referência inclui o controle com manutenção. O ciclo estrutural começa após a linha de base da AET-043. Definir primeiro consumidor, dependências obrigatórias, prontidão, revogação e último consumidor por serviço. Medir inicializações independentes em paralelo, infraestrutura compartilhada e descarte com primitivas nativas do macOS. Encaminhar hipóteses de cache à AET-044 e de outras substituições à AET-129 sem exigir o resultado dessas tarefas para concluir a AET-125.

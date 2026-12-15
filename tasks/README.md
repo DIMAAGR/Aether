@@ -94,7 +94,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
 | AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
 | AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Condicional | [AET-032](032-superficie-2d-macos.md) |
-| AET-119 | [Estabelecer a autoridade nativa de janelas em Rust](119-substituicao-seletiva-componentes.md) | Preparação em andamento. Obrigatória antes do M06. | M05 concluído, [AET-030](030-inicializacao-sessao.md), [AET-031](031-activity-headless.md), [AET-128](128-keystore-locksettings.md) |
+| AET-119 | [Estabelecer a autoridade nativa de janelas em Rust](119-substituicao-seletiva-componentes.md) | [40 sessões hospedadas](evidencias/119-ab.md). Autoridade Rust pendente antes do M06. | M05 concluído, [AET-030](030-inicializacao-sessao.md), [AET-031](031-activity-headless.md), [AET-128](128-keystore-locksettings.md) |
 | AET-129 | [Avaliar outras substituições seletivas](129-substituicoes-apos-m06.md) | Condicional entre M06 e M07 | M06 concluído, [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md), cenários da [AET-118](118-android-native-stabilization.md) |
 | AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-128 | [Custódia de LockSettings](128-keystore-locksettings.md) | Em andamento | [AET-029](029-binder-transacao.md) |

@@ -95,3 +95,5 @@ Satisfazer os critérios do marco com evidência reproduzível, executar testes 
 ## Depois do fluxo pela CLI
 
 Expandir a compatibilidade com um APK de referência por vez. Avaliar integração gráfica acelerada, serviços adicionais e o porte para Windows com os testes existentes como referência. Retomar o launcher Flutter em uma fase posterior, com o fluxo do terminal estabilizado e uma interface de integração definida pelo uso real. O catálogo gráfico de apps instalados usa o mesmo índice e a mesma instalação do M09.
+
+[Campanha hospedada de 15 dez.](../../tasks/evidencias/119-ab.md) · O ensaio com janela mínima pertence à coleta do M05. A autoridade com gerações e revogação ordenada permanece na AET-119 antes do M06, com controle e reversão WMS. AET-043, 125 e 044 aprofundam medições e otimizações entre M06 e M07.

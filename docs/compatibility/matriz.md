@@ -235,7 +235,7 @@ Em [984059d1](../../tasks/evidencias/031-984059d1.log), o mesmo APK produziu os 
 
 ### HOME transitória de identidade própria
 
-[Android 15, API 35](../../tasks/evidencias/119-home.md) executou a Activity NoDisplay com UID próprio, preservou o launcher padrão e reproduziu os sete eventos do APK antes e depois. O lançamento foi cancelado na telemetria de apresentação. Seleção pelo sistema, boot bloqueado, execução da nova HOME no Aether e paridade de WMS alternativo continuam sem prova. A referência hospedada manteve a HOME original.
+[Android 15, API 35](../../tasks/evidencias/119-home.md) executou a Activity NoDisplay com UID próprio, preservou o launcher padrão e reproduziu os sete eventos do APK antes e depois. O lançamento foi cancelado na telemetria de apresentação. No [Aether hospedado](../../tasks/evidencias/119-ab.md), a seleção explícita no usuário bloqueado permitiu observar NoDisplay até destroy sem desbloquear. A variante com janela e UID próprio chegou aos sete eventos e à retirada supervisionada em 9/10. Seleção automática, paridade de WMS alternativo e sessão global ainda não comprovadas.
 
 ### Foco da janela no controle M05
 

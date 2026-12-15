@@ -5,6 +5,8 @@
 
 Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) validados pela AET-119 como referência. Medir separadamente tempo em WMS, espera pelo backend, foco e boot. Registrar fronteiras de amostragem e evitar comparar diretamente PSS Android e footprint macOS.
 
+**[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** Preservar os estratos de coleta, os tempos inclusivos e exclusivos e a distinção entre processos frios e perfil persistente. Completar a correlação de threads ART e Darwin, escalonamento, I/O e alocações.
+
 ## Sequência de trabalho
 
 Antes do M06, a AET-030 e a AET-031 entregam [capturas exploratórias](evidencias/030-qgk.md). A linha de base completa abre o intervalo entre M06 e M07 e precede AET-125.

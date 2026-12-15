@@ -3,6 +3,8 @@
 **Estado** — Condicional.  
 **Dependências** — [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md).
 
+**[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** Avaliar reuso de artefatos e ativação de gráficos depois do M06. A janela mínima ainda requer alocador e home-angle. Medir liberação ao fechar a última janela separadamente da retirada supervisionada.
+
 ## Sequência de trabalho
 
 Após o M06 e antes do M07, usar a linha de base da AET-043 e a posse definida na AET-125. Selecionar um custo comprovado por vez.
