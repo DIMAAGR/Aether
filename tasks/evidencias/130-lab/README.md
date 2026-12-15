@@ -55,4 +55,41 @@ AVD dedicado Aether_API35_16K, sem snapshot. macOS 27.0 26A428, Python 3.11.6 e 
 
 Na série completa, a mediana de am_proc_start até Application foi 385,282 ms e o desvio absoluto mediano foi 182,430 ms. De Activity.onCreate a onResume foram 72,377 ms em processo novo e 7,295 ms em PID preservado. O tempo de instalação e a latência variaram fortemente na repetição. Não atribuir a falha a um serviço ou ao coletor sem trace. Não agregar os três protocolos. O retorno de stop mede o comando e não a liberação física da VM. O serial dedicado estava ausente após avd3. A versão seguinte do coletor exige confirmação explícita de stop, verificada offline nos quatro testes de 174104.Gt09AsfF. Ainda não foi repetida no AVD.
 
-Faltam Quick Boot em AVD separado, apksim instalado, custos de CPU, memória e wakeups do emulador, tempos externos de criação do processo Android e Aether com capacidades compartilhadas vivas. A série hospedada não substitui uma campanha de dez pares por configuração nem o perfil hierárquico de CPU e esperas com e sem instrumentação.
+Faltam Quick Boot em AVD separado, custos de CPU, memória e wakeups do emulador, tempos externos de criação do processo Android e Aether com capacidades compartilhadas vivas. A série hospedada não substitui uma campanha de dez pares por configuração nem o perfil hierárquico de CPU e esperas com e sem instrumentação.
+
+## Perfil direto
+
+AET-030, 031, 043, 119, 125, 126 e 130 · 15 dez. · Mesmo Mac, APK e volume privado já provisionado, sem HOME instalada. Processos novos a cada comando, estado persistente em série. O perfil executado pelo diferencial inclui o supervisor e os controles negativos. Comparar com o histórico das HOME apenas como contexto. Os volumes diferem e os números não isolam o efeito da HOME.
+
+**Abertura e retirada.** Em d48304c a shell 2000 consulta a assinatura, confirma que o componente está indisponível antes de CE e solicita uma avaliação de ociosidade. A fila de StorageManagerService já processou H_SYSTEM_READY. Na fase 600, sob a trava de ATMS, o adaptador exige boot em curso, nenhuma Activity retomada e tarefas ociosas. Invoca checkFinishBootingLocked do supervisor upstream. WMS e AMS mantêm o restante da sequência, inclusive a fase 1000. A shell confirma o desbloqueio em AMS, reconsulta a Activity exportada no PMS e envia o Intent explícito. O UID 10009 executa os sete eventos. O supervisor valida o estado dos arquivos e a retirada dos processos. [Sequência](direct-activation.jsonl) · [intervalos](direct-stages-timeline.tsv) · [tempos inclusivos e exclusivos por thread](direct-stages-spans.tsv) · [armazenamento e recursos](direct-stages.tsv).
+
+[Com observador](direct.jsonl) até Application em 20,61 e 20,54 s. [Sem observador Binder](direct-plain.jsonl) em 20,17 s. Três sessões válidas sem android:ui ou worker de alocação gráfica. O reset antecedeu o início do desbloqueio em 157 a 166 ms. A primeira tentativa 6542c725, anterior à barreira de armazenamento, reproduziu os sete eventos e falhou com IVold 8, exceção -7. O controle com janela 48d7d013 também falhou. Não aceitamos onUserStarted sem restaurar o volume e notificar os ouvintes. A ordem direta evita essa recuperação no caso medido. Não garante a ordem de qualquer execução futura. A validação falha se observar repetição, inversão ou rejeição.
+
+**Uso de serviços.** Em cada uma das duas [amostras Binder](direct-first-use.tsv), 183 nomes oferecidos, 23 com despacho observado e 13 pelo Probe. As colunas de primeiro uso são microssegundos desde a oferta, cuja coluna usa a origem da autoridade. O traço indica ausência de observação. Os nomes acessados pelo Probe foram activity, activity_task, window, package, display, input_method, SurfaceFlinger, SurfaceFlingerAIDL, graphicsstats, accessibility, connectivity, network_management e voiceinteraction. A medição não enxerga LocalServices, chamadas no mesmo processo nem todas as referências em cache. Remover os outros 160 nomes só com esse dado seria incorreto.
+
+**Descoberta de codecs.** StorageManagerService.configureTranscoding consulta MediaCodecList no handler que também processa o reset. A fábrica original espera por media.player ausente por cerca de 5,1 s antes de usar a fábrica local. A variante de 68cd6bd resolve somente essa importação da JNI do servidor. Em ambas as variantes as listas regular e completa tinham zero entradas. A variante continua executando a descoberta OMX local. O produto não declara suporte a codecs ou reprodução. Uma mudança do inventário reprova o ensaio.
+
+| Ordem dos arquivos JSONL | Referência, válidas e mediana | Local, válidas e mediana |
+|---|---:|---:|
+| [local1](local1.jsonl), [remote1](remote1.jsonl), [local2](local2.jsonl), [remote2](remote2.jsonl) | 3/3 · 19,43 s | 2/3 · 17,40 s |
+| [local3](local3.jsonl), [remote3](remote3.jsonl), [local4](local4.jsonl) após guarda de persistência | 2/2 · 19,47 s | 3/3 · 17,02 s |
+
+Só o rótulo de modo de local1 e local2 foi corrigido depois da coleta conforme a opção da execução. Em 8080c8cc, 15,92 s e sete callbacks, o encerramento interrompeu uma gravação. packages-backup.xml tinha 90745 bytes, principal e reserva estavam vazios. fe5fbc64 leu o backup. A guarda 8bd0dac espera por principal e reserva selados com objeto e modo idênticos e ausência de backups para pacotes e restrições. A verificação final continua obrigatória. O instantâneo não impede o início de outra gravação concorrente.
+
+Na segunda série a diferença até Application foi 2,45 s. Parte da espera anterior coincidia com outros serviços. A mediana de CPU observada passou de 21,71 a 22,14 s. A redução de latência não demonstrou redução de CPU. Em [uma](coupled.jsonl) e [duas](coupled2.jsonl) execuções adicionais, iniciar o ART da shell durante a preparação do servidor deu 17,73, 17,49 e 15,05 s. Retiramos o experimento por falta de melhora da mediana. O classpath direto voltou aos hashes de 68cd6bd.
+
+**Produto do host em 79213a4.** A configuração do produto dispensa a migração OTA e a atualização de hora de rede. As duas etapas desaparecem do SystemServer e StartTimeDetectorService continua. [Local](hosted.jsonl), [duas referências](host-control.jsonl), [duas locais](host-local.jsonl) e [uma local sem observador](host-plain.jsonl). [Distribuições instrumentadas](host-direct-stats.tsv) · [intervalos](host-direct-timeline.tsv) · [pilhas por thread](host-direct-spans.tsv) · [contratos e contadores](host-direct.tsv).
+
+| Mediana com observador | Fábrica original, 2/2 | Fábrica local, 3/3 |
+|---|---:|---:|
+| Comando até Application, ms | 22607 | 17347 |
+| Desvio absoluto mediano, ms | 1774 | 113 |
+| Comando até destroy, ms | 28197 | 22506 |
+| CPU, ms | 22242 | 21689 |
+| Footprint, bytes | 255976064 | 249635648 |
+| Threads | 182 | 184 |
+| Wakeups de repouso / interrupções | 119,5 / 10977,5 | 72 / 8809 |
+
+O reset precedeu unlocking em 162 a 350 ms nas seis sessões. Em 497644c0, 4,02 s até criar o servidor, mais 9,21 s até preparar a shell, mais 1,88 s até criar o processo do APK e mais 2,23 s até Application. Em 1862a88f, sem observador Binder, a abertura levou 26,09 s, dos quais 14,83 s entre servidor e preparação da shell. Não é possível estimar o custo do observador ou atribuir toda a diferença à fábrica. Os seis resultados passaram nos critérios de sessão da suíte, com 42 workers, sem retry do IVold, android:ui ou alocador separado. Restam recusas gráficas, falhas JNI de áudio e avisos de KeyStoreAuthorization.
+
+A falha de transição em 54550a1e inclui uma rejeição de 0x8, morte de android.anim em SurfaceControl.nativeApplyTransaction, timeout de AppTransition e tentativa posterior de alterar a prioridade da thread já morta. A espera afeta destroy. Não descontar esse tempo da abertura.

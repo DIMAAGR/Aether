@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Abertura direta sem HOME](evidencias/130-lab/README.md#perfil-direto) verificada no diferencial da AET-130. Permanecem abertas a sessão pública, a retirada do WMS e a prova com dois aplicativos.
+
 [AET-130 · Segundo ciclo](evidencias/130-lab/README.md) registra seis ciclos do APK e uma falha na sessão. AET-030 e 031 continuam abertas. A transferência parcial de autoridade da AET-119 não libera o M06.
 
 **M03 e M04 concluídos.** O diferencial de resolução verificou `ClassNotFoundException`, `NoSuchMethodError`, retorno e status no Aether e no Android de 16 KiB. O JNI Probe verificou carga de ELF pelo carregador de classes, referências e callback com a APEX 0004. [M03](023-dex-interpretado.md#diferencial-de-resolução-e-fechamento-do-m03) · [M04](025-jni-minimo.md)

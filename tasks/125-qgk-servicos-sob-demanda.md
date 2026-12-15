@@ -1,5 +1,7 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
+**[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · A oferta e o primeiro despacho Binder distinguem publicação e uso entre processos. O consumidor de armazenamento resolve localmente a fábrica no ensaio sem player. Faltam dependências internas Java, cancelamento de aquisição e reativação compartilhada com dois APKs.
+
 **Prioridade vigente · [ADR 068](../docs/decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06).** Antecipar o trabalho que já pode ser validado no Core e M00–M05. A [AET-130](130-consolidacao-qgk.md) registra a ordem e as evidências. A exigência de marcos posteriores só se aplica às capacidades ainda inexistentes.
 
 

@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[Perfil direto do M05](../../tasks/evidencias/130-lab/README.md#perfil-direto) · Android 15 ARM64 hospedado, volume provisionado, Activity Probe assinado e sete eventos sem HOME. Sem garantia para APKs de terceiros, janela visível ou reativação no mesmo servidor.
+
 [Activity Probe · M05 no macOS ARM64](../../tasks/evidencias/130-lab/README.md) · Mesmo APK no AVD e no volume provisionado. Sete eventos em seis processos hospedados, cinco sessões aceitas pelo ensaio. Restauração por IVold reprovada em uma sessão. Reabertura em processo preservado verificada apenas no Android de referência.
 
 A matriz registra capacidades por revisão do Aether, backend e fixture. Os estados abaixo distinguem artefatos verificados de capacidades executadas. A evidência local cobre o build e a inspeção da primeira fixture. Nenhum nível integral de API é declarado como suportado. [Identidade e versionamento](../foundation/identidade.md) · [Critérios das provas](../roadmap/roadmap.md)

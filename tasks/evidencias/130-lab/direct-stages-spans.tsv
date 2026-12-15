@@ -1,0 +1,72 @@
+run	pid	tid	depth	stage	inclusive_ms	exclusive_ms
+5c56b103	97338	14	0	FinishBooting	151	73
+5c56b103	97338	18	0	InitThreadPoolExec:FontManagerService_create	508	508
+5c56b103	97338	21	0	ssm.UnlockingUser-0	125	32
+5c56b103	97338	21	0	finishUserUnlocked-0	199	198
+5c56b103	97338	21	0	ssm.UnlockedUser-0	104	86
+5c56b103	97338	46	0	InitThreadPoolExec:prepareAppData	311	311
+5c56b103	97338	97338	0	InitBeforeStartServices	959	959
+5c56b103	97338	97338	0	StartServices	5875	1
+5c56b103	97338	97338	1	startBootstrapServices	2682	11
+5c56b103	97338	97338	2	StartActivityManager	348	348
+5c56b103	97338	97338	2	StartPackageManagerService	1973	135
+5c56b103	97338	97338	3	create package manager	1838	1470
+5c56b103	97338	97338	4	read user settings	132	132
+5c56b103	97338	97338	4	write settings	176	176
+5c56b103	97338	97338	1	startOtherServices	3110	44
+5c56b103	97338	97338	2	InstallSystemProviders	203	203
+5c56b103	97338	97338	2	SetWindowManagerService	142	142
+5c56b103	97338	97338	2	StartConnectivityService	158	158
+5c56b103	97338	97338	2	StartNotificationManager	110	110
+5c56b103	97338	97338	2	StartAudioService	101	101
+5c56b103	97338	97338	2	OnBootPhase_500	176	0
+5c56b103	97338	97338	3	StartBootPhaseSystemServicesReady	176	8
+5c56b103	97338	97338	2	MakePackageManagerServiceReady	378	378
+5c56b103	97338	97338	2	PhaseActivityManagerReady	457	4
+5c56b103	97338	97338	3	OnBootPhase_550	123	0
+5c56b103	97338	97338	4	StartActivityManagerReadyPhase	123	14
+5c56b103	97338	97338	3	ActivityManagerStartApps	123	7
+9324a182	98005	14	0	FinishBooting	121	65
+9324a182	98005	18	0	InitThreadPoolExec:FontManagerService_create	494	494
+9324a182	98005	46	0	InitThreadPoolExec:prepareAppData	309	309
+9324a182	98005	98005	0	InitBeforeStartServices	959	959
+9324a182	98005	98005	0	StartServices	5573	3
+9324a182	98005	98005	1	startBootstrapServices	2705	7
+9324a182	98005	98005	2	StartActivityManager	343	343
+9324a182	98005	98005	2	StartPackageManagerService	1993	141
+9324a182	98005	98005	3	create package manager	1852	1482
+9324a182	98005	98005	4	read user settings	135	135
+9324a182	98005	98005	4	write settings	170	170
+9324a182	98005	98005	1	startOtherServices	2791	22
+9324a182	98005	98005	2	InstallSystemProviders	199	199
+9324a182	98005	98005	2	StartConnectivityService	163	163
+9324a182	98005	98005	2	StartNotificationManager	113	113
+9324a182	98005	98005	2	OnBootPhase_500	159	0
+9324a182	98005	98005	3	StartBootPhaseSystemServicesReady	159	9
+9324a182	98005	98005	2	MakePackageManagerServiceReady	325	325
+9324a182	98005	98005	2	PhaseActivityManagerReady	397	3
+9324a182	98005	98005	3	OnBootPhase_550	117	0
+9324a182	98005	98005	4	StartActivityManagerReadyPhase	117	12
+9324a182	98005	98005	3	ActivityManagerStartApps	115	5
+05ac776a	98300	14	0	FinishBooting	120	62
+05ac776a	98300	18	0	InitThreadPoolExec:FontManagerService_create	419	419
+05ac776a	98300	46	0	InitThreadPoolExec:prepareAppData	293	293
+05ac776a	98300	98300	0	InitBeforeStartServices	938	938
+05ac776a	98300	98300	0	StartServices	5427	3
+05ac776a	98300	98300	1	startBootstrapServices	2598	6
+05ac776a	98300	98300	2	StartActivityManager	338	338
+05ac776a	98300	98300	2	StartPackageManagerService	1926	120
+05ac776a	98300	98300	3	create package manager	1806	1451
+05ac776a	98300	98300	4	read user settings	127	127
+05ac776a	98300	98300	4	write settings	173	173
+05ac776a	98300	98300	1	startOtherServices	2752	35
+05ac776a	98300	98300	2	InstallSystemProviders	193	193
+05ac776a	98300	98300	2	StartConnectivityService	163	163
+05ac776a	98300	98300	2	StartNotificationManager	100	100
+05ac776a	98300	98300	2	OnBootPhase_500	158	0
+05ac776a	98300	98300	3	StartBootPhaseSystemServicesReady	158	9
+05ac776a	98300	98300	2	MakePackageManagerServiceReady	325	325
+05ac776a	98300	98300	2	PhaseActivityManagerReady	394	9
+05ac776a	98300	98300	3	OnBootPhase_550	113	0
+05ac776a	98300	98300	4	StartActivityManagerReadyPhase	113	13
+05ac776a	98300	98300	3	ActivityManagerStartApps	114	6

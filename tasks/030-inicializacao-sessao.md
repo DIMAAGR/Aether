@@ -1,5 +1,7 @@
 # AET-030 — Compor uma sessão Android mínima
 
+**[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · A fila do armazenamento antecede a avaliação de ociosidade no ATMS. Exigir reset antes de unlocking e ambas as cópias de pacotes antes da retirada. A ordem inversa continua aberta no controle com HOME.
+
 **[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O reset posterior a unlocking em 232bd020 ainda pede IVold.onUserStarted. Exigir restauração legítima nas duas ordens, inclusive após falha e reabertura. Sem HOME, preservar a recusa antes de CE.
 
 **Estado** — Em andamento.

@@ -1185,3 +1185,18 @@ python3 tests/differential/startup_breakdown.py target/bench/stages target/bench
 ```
 
 A série Android instala e remove somente o Probe próprio. O primeiro lançamento do par força o fechamento do processo anterior. O segundo exige o mesmo PID. A série Aether reabre o volume em processos novos e intercala as duas HOMEs em ABBA. As configurações persistentes precisam manter o hash. Não executar simultaneamente sobre o volume. O relatório de estatística é independente do código de saída da campanha. Conferir ambos e guardar os JSONL inclusive em falha. O extrator detalhado requer os diretórios locais referenciados em cada linha. [Resultados e fronteiras](../../tasks/evidencias/130-lab/README.md).
+
+### AET-130 · Abertura direta no volume provisionado
+
+No Mac ARM64 do laboratório usar o volume privado com o Activity Probe já instalado e o cliente verificado da AET-030. Executar em série. O estado persiste entre chamadas. O nome de saída deve ser novo. Para reconstruir as revisões experimentais usar os commits registrados no [laboratório](../../tasks/evidencias/130-lab/README.md). Os DEX e a variante de JNI são artefatos locais com hashes fixados. O segundo comando requer LIEF 0.17.6 no ambiente Python de preparação. A referência não requer LIEF.
+
+```sh
+sh tests/fixtures/framework-probe/build-direct.sh
+PYTHONPATH=target/bench/stage2/elf-tools python3 tests/fixtures/system-server/local_codecs.py
+cargo test --release --locked --features keystore --test differential --no-run
+caffeinate -i env AETHER_TEST_FIRST_USE=1 AETHER_TEST_LOCAL_CODECS=1 \
+  python3 tests/differential/startup_lab.py target/direct-local.jsonl --pairs 2 \
+  --direct target/differential/aet-030-activity-ce-71cf0281 target/differential/activity-installer-qgk-030
+```
+
+Em modo direto cada repetição executa um comando. Para a referência remota retirar AETHER_TEST_LOCAL_CODECS e mudar o nome de saída. Retirar AETHER_TEST_FIRST_USE para medir sem o observador Binder. Conservar os resultados com falha. Uma sessão sem retirada de prontidão não tem intervalo final para startup_breakdown.py. Comparar os controles originais de HOME no volume próprio. Não misturar tempos com instalação, recompilação ou restauração de outro volume.

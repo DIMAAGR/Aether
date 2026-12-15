@@ -1,5 +1,7 @@
 # AET-119 — Estabelecer a autoridade nativa de janelas em Rust
 
+**[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · WindowAuthority agora possui conexões de SurfaceSession por nó, PID e UID. Continuam pendentes gerações de sessão e janela, posicionamento, transições e prova sem WMS. A abertura direta já dispensa a Activity HOME.
+
 **[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · WindowAuthority possui cena de entrada, foco e canais por instância de display. Testes cobrem identificadores coincidentes em instâncias diferentes, retirada e confirmação obsoleta. Pendem a geração autenticada de sessão, janela e display, a separação da política do WMS, equivalência de ATMS e reversão integrada.
 
 **Estado** — Preparação em andamento. Decisão aprovada no [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas). Validação obrigatória entre M05 e M06.
