@@ -90,6 +90,9 @@ pub(crate) trait Service {
     /// Only services which must also inspect an independent host source
     /// need the bounded receive until that source joins the same wait.
     const POLL_HOST: bool = false;
+    fn event_source(&mut self) -> io::Result<Option<std::os::fd::BorrowedFd<'_>>> {
+        Ok(None)
+    }
     fn idle(&mut self) {}
 }
 
@@ -130,7 +133,7 @@ impl HostClient {
         self.domain
             .submit_parcel(self.tid, false, handle, code, ACCEPT_FDS, parcel)?;
         loop {
-            match self.next(slot, false)? {
+            match self.next(slot, false, None)? {
                 Some(Delivery::Parcel(reply)) if reply.reply => return Ok(reply.parcel),
                 Some(Delivery::DeadReply) => return Err(ErrorKind::NotConnected.into()),
                 Some(Delivery::Node { .. }) | None => {}
@@ -192,11 +195,16 @@ impl HostClient {
     }
 
     /// The next delivery other than a transfer of references to the node.
-    fn next(&self, slot: u32, poll_host: bool) -> io::Result<Option<Delivery>> {
+    fn next(
+        &self,
+        slot: u32,
+        poll_host: bool,
+        host: Option<std::os::fd::BorrowedFd<'_>>,
+    ) -> io::Result<Option<Delivery>> {
         let message = if poll_host {
             self.domain.receive_parcel(self.tid, slot, false)?
         } else {
-            self.domain.receive_native(self.tid, slot)?
+            self.domain.receive_native(self.tid, slot, host)?
         };
         match message {
             Some(Delivery::Node {
@@ -374,7 +382,7 @@ impl HostService {
         };
         while service.active() {
             service.idle();
-            let call = match self.0.next(SLOT, S::POLL_HOST) {
+            let call = match self.0.next(SLOT, S::POLL_HOST, service.event_source()?) {
                 Ok(Some(Delivery::Parcel(call))) if !call.reply => call,
                 Ok(Some(Delivery::Death(cookie))) => {
                     service.died(cookie);

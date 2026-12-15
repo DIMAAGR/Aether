@@ -5,7 +5,7 @@ use super::{
     errno::{EBADF, EFAULT, EINVAL},
 };
 use crate::platforms::{
-    fd_events::{ClockChanges, ReadQueue},
+    fd_events::{Notification, ReadQueue},
     memory::copy,
     process::{Clock, clock_time},
 };
@@ -33,7 +33,7 @@ pub(super) struct Timer {
 
 #[derive(Default)]
 struct State {
-    changes: Option<ClockChanges>,
+    changes: Option<Notification>,
     deadline: i64,
     interval: i64,
 }
@@ -183,7 +183,7 @@ impl Timer {
         }
         let changes = if flags == 3 && state.changes.is_none() {
             Some(
-                ClockChanges::watch(&self.queue)
+                Notification::watch_clock(&self.queue)
                     .map_err(|_| Pending("clock notification unavailable"))?,
             )
         } else {

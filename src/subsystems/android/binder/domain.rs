@@ -21,6 +21,45 @@ use std::{
     time::Duration,
 };
 
+fn host_ready(
+    signal: std::os::fd::BorrowedFd<'_>,
+    host: std::os::fd::BorrowedFd<'_>,
+) -> std::io::Result<bool> {
+    use crate::platforms::fd_events::{Interest, poll};
+    use std::io::ErrorKind;
+    let interests = [signal, host].map(|fd| Interest {
+        fd,
+        read: true,
+        write: false,
+    });
+    loop {
+        let ready = match poll(&interests, None) {
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if ready.iter().any(|r| r.error || r.invalid) || ready[1].hangup {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        return Ok(ready[1].read);
+    }
+}
+
+#[test]
+fn native_event_and_broker_close_remain_observable_together() {
+    use crate::platforms::fd_events::{pipe, read_marker, write_marker};
+    let [signal, broker] = pipe(false).map_err(std::io::Error::from).unwrap();
+    let [host, writer] = pipe(true).map_err(std::io::Error::from).unwrap();
+    let ready = || host_ready(signal.as_fd(), host.as_fd());
+    write_marker(writer.as_fd()).unwrap();
+    assert!(ready().unwrap());
+    drop(broker);
+    assert!(ready().unwrap());
+    read_marker(host.as_fd()).unwrap();
+    assert!(!ready().unwrap());
+    drop(writer);
+    assert!(ready().is_err());
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ContextNode {
     pub binder: u64,
@@ -362,7 +401,12 @@ impl Domain {
     /// Native services with no independent event source sleep until the
     /// broker closes the notification pipe. Never hold the RPC lock across
     /// this wait. A wakeup grants nothing: retry eligibility at the broker.
-    pub(super) fn receive_native(&self, tid: i64, slot: u32) -> std::io::Result<Option<Delivery>> {
+    pub(super) fn receive_native(
+        &self,
+        tid: i64,
+        slot: u32,
+        host: Option<std::os::fd::BorrowedFd<'_>>,
+    ) -> std::io::Result<Option<Delivery>> {
         use std::io::{ErrorKind, Read};
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(ErrorKind::NotConnected.into());
@@ -372,6 +416,13 @@ impl Domain {
             let Some(Delivery::Wait(mut signal)) = message else {
                 return Ok(message);
             };
+            if let Some(fd) = host
+                && host_ready(signal.as_fd(), fd)?
+            {
+                // The service consumes the event before the next receive.
+                // A simultaneous Binder wakeup leaves the work in the inbox.
+                return Ok(None);
+            }
             loop {
                 match signal.read(&mut [0]) {
                     Ok(0) => break,

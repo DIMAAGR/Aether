@@ -23,12 +23,6 @@ unsafe extern "C" {
     fn IOObjectRelease(object: u32) -> i32;
 }
 
-unsafe extern "C" {
-    fn notify_register_check(name: *const c_char, token: *mut i32) -> u32;
-    fn notify_check(token: i32, changed: *mut i32) -> u32;
-    fn notify_cancel(token: i32) -> u32;
-}
-
 /// Power as the host sees it now. Absent values are the ones it does not report.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PowerSource {
@@ -137,41 +131,8 @@ fn percent(now: i32, full: i32) -> Option<i32> {
     i32::try_from(percent).ok().map(|value| value.clamp(0, 100))
 }
 
-/// Tells when the host last announced a change.
-pub(crate) struct PowerChanges(i32);
-
-impl PowerChanges {
-    pub(crate) fn watch() -> io::Result<Self> {
-        let mut token = 0;
-        // SAFETY: the name is terminated and the output is writable.
-        match unsafe { notify_register_check(CHANGED.as_ptr(), &mut token) } {
-            0 => {
-                let changes = Self(token);
-                changes.take()?; // The first check always reports a change.
-                Ok(changes)
-            }
-            code => Err(io::Error::other(format!(
-                "notify_register_check returned {code}"
-            ))),
-        }
-    }
-
-    /// Whether anything changed since the last time. It reads shared memory.
-    pub(crate) fn take(&self) -> io::Result<bool> {
-        let mut changed = 0;
-        // SAFETY: this owns the token and the output is writable.
-        match unsafe { notify_check(self.0, &mut changed) } {
-            0 => Ok(changed != 0),
-            code => Err(io::Error::other(format!("notify_check returned {code}"))),
-        }
-    }
-}
-
-impl Drop for PowerChanges {
-    fn drop(&mut self) {
-        // SAFETY: this owns the token and gives it up once.
-        unsafe { notify_cancel(self.0) };
-    }
+pub(crate) fn watch_power() -> io::Result<super::fd_events::Notification> {
+    super::fd_events::Notification::subscribe(CHANGED)
 }
 
 #[cfg(test)]
@@ -210,21 +171,30 @@ mod tests {
             fn notify_post(name: *const c_char) -> u32;
         }
         // The real name would wake every program that watches the battery.
-        let mut token = 0;
+        use super::super::fd_events::{Interest, Notification, poll};
+        use std::os::fd::AsFd;
         let name = c"dev.aether.test.power-changes";
-        // SAFETY: the name is terminated and the output is writable.
-        let code = unsafe { notify_register_check(name.as_ptr(), &mut token) };
-        assert_eq!(code, 0);
-        let changes = PowerChanges(token);
-        assert!(changes.take().unwrap());
-        assert!(!changes.take().unwrap());
+        let changes = Notification::subscribe(name).unwrap();
+        assert_eq!(
+            changes.consume().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
         // SAFETY: the name is terminated.
         assert_eq!(unsafe { notify_post(name.as_ptr()) }, 0);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !changes.take().unwrap() {
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
-        }
-        assert!(!changes.take().unwrap());
+        let ready = poll(
+            &[Interest {
+                fd: changes.as_fd(),
+                read: true,
+                write: false,
+            }],
+            Some(std::time::Duration::from_secs(5)),
+        )
+        .unwrap();
+        assert!(ready[0].read);
+        changes.consume().unwrap();
+        assert_eq!(
+            changes.consume().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
     }
 }

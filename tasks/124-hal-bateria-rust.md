@@ -22,6 +22,8 @@ Com o [`lmkd`](122-lmkd-rust.md#resultado) e o [grupo de outras threads](030-ini
 
 ## Desenho
 
+Em 15 dez., a [AET-130](130-consolidacao-qgk.md#checkpoint-3--observador-de-energia-sob-demanda) passou a observar as mudanças via descritor de libnotify compartilhado só entre assinantes vivos. A consulta de estado continua disponível antes da primeira assinatura.
+
 - **Processo próprio.** Papel Android `hal_health_default` (UID 1000, `u:r:hal_health_default:s0`), dado pelo compositor. O Service Manager original decide o registro.
 - **Fonte.** As chaves públicas de `IOPM.h` no IOKit. O aviso de mudança vem de `com.apple.system.powersources`.
 - **Sem medida inventada.** O que o macOS não informa fica com o valor inicial do original ou responde "não suportado".

@@ -11,8 +11,12 @@ use super::binder::{
     host_service::{Call, HostClient, HostService, Service, Stability},
     wire::{Reader, Writer},
 };
-use crate::platforms::power_source::{PowerChanges, PowerSource};
+use crate::platforms::{
+    fd_events::Notification,
+    power_source::{PowerSource, watch_power},
+};
 use info::write_info;
+use std::os::fd::{AsFd, BorrowedFd};
 use std::{io, os::unix::net::UnixStream};
 
 const DESCRIPTOR: &str = "android.hardware.health.IHealth";
@@ -59,7 +63,7 @@ impl Peers for HostService {
 struct Health<'a, P> {
     peers: &'a P,
     read: fn() -> io::Result<PowerSource>,
-    changes: Option<PowerChanges>,
+    changes: Option<Notification>,
     // What the callbacks last heard.
     known: Option<PowerSource>,
     callbacks: Vec<u32>,
@@ -68,14 +72,13 @@ struct Health<'a, P> {
 /// Register with the original Service Manager and answer until the session ends.
 #[doc(hidden)]
 pub fn serve(channel: UnixStream) -> io::Result<()> {
-    let changes = PowerChanges::watch()?;
     let domain = Domain::remote(channel, FixturePrincipal::Health)?;
     let service = HostService::register(domain, NAME, Stability::Vintf)?;
     println!("health: registered");
     service.run(&mut Health {
         peers: &service,
         read: PowerSource::read,
-        changes: Some(changes),
+        changes: None,
         known: None,
         callbacks: Vec::new(),
     })
@@ -130,16 +133,22 @@ impl<P: Peers> Service for Health<'_, P> {
         }
     }
 
-    const POLL_HOST: bool = true;
-
-    fn idle(&mut self) {
-        let changed = self
-            .changes
-            .as_ref()
-            .is_some_and(|changes| changes.take().unwrap_or(false));
-        if changed {
-            self.refresh();
+    fn event_source(&mut self) -> io::Result<Option<BorrowedFd<'_>>> {
+        let Some(changes) = &self.changes else {
+            return Ok(None);
+        };
+        loop {
+            match changes.consume() {
+                Ok(()) => {
+                    self.refresh();
+                    break;
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
         }
+        Ok(self.changes.as_ref().map(AsFd::as_fd))
     }
 }
 
@@ -165,14 +174,29 @@ impl<P: Peers> Health<'_, P> {
             // registerCallback
             1 => {
                 let handle = input.handle().map_err(|_| EX_BAD_PARCELABLE)?;
+                // Arm before reading so a concurrent change remains observable.
+                // Until the first callback is held the registration is local:
+                // either failure below cancels it without affecting other peers.
+                let pending = if self.callbacks.is_empty() {
+                    Some(watch_power().map_err(|_| EX_SERVICE_SPECIFIC)?)
+                } else {
+                    None
+                };
+                let source = self.source()?;
                 if !self.callbacks.contains(&handle) {
                     self.peers.watch(handle).map_err(|_| EX_SERVICE_SPECIFIC)?;
                     self.callbacks.push(handle);
+                    if pending.is_some() {
+                        self.changes = pending;
+                    }
                     eprintln!("health: callback {handle} registered");
                 }
-                let source = self.source()?;
-                self.tell(handle, &source);
-                self.known = Some(source);
+                if self.callbacks.len() > 1 && self.known.as_ref() != Some(&source) {
+                    self.publish(source);
+                } else {
+                    self.tell(handle, &source);
+                    self.known = Some(source);
+                }
             }
             // unregisterCallback
             2 => {
@@ -231,7 +255,7 @@ impl<P: Peers> Health<'_, P> {
         for handle in &self.callbacks {
             self.tell(*handle, &source);
         }
-        self.known = Some(source);
+        self.known = (!self.callbacks.is_empty()).then_some(source);
     }
 
     fn tell(&self, handle: u32, source: &PowerSource) {
@@ -246,6 +270,10 @@ impl<P: Peers> Health<'_, P> {
 
     fn release(&mut self, index: usize, died: bool) {
         let handle = self.callbacks.swap_remove(index);
+        if self.callbacks.is_empty() {
+            self.changes = None;
+            self.known = None;
+        }
         let reason = if died { "died" } else { "unregistered" };
         eprintln!("health: callback {handle} {reason}");
         if let Err(error) = self.peers.forget(handle, died) {
@@ -400,6 +428,29 @@ mod tests {
             assert_eq!(call(&mut health, code, None), failed, "{code}");
         }
         assert_eq!(peers.told.get(), 0);
+    }
+
+    #[test]
+    fn observer_is_owned_only_by_live_callbacks() {
+        use std::os::fd::AsRawFd;
+        let peers = Calls::default();
+        let mut health = service(&peers, charging);
+        assert_eq!(call(&mut health, 12, None)[0], 0);
+        assert!(health.event_source().unwrap().is_none());
+        peers.full.set(true);
+        assert_eq!(call(&mut health, 1, Some(7))[0], EX_SERVICE_SPECIFIC);
+        assert!(health.changes.is_none() && health.callbacks.is_empty());
+        peers.full.set(false);
+        assert_eq!(call(&mut health, 1, Some(7)), [0]);
+        let fd = health.event_source().unwrap().unwrap().as_raw_fd();
+        assert_eq!(call(&mut health, 1, Some(8)), [0]);
+        assert_eq!(call(&mut health, 2, Some(7)), [0]);
+        assert_eq!(health.event_source().unwrap().unwrap().as_raw_fd(), fd);
+        health.died(8);
+        assert!(health.changes.is_none() && health.known.is_none());
+        health.read = || Err(io::ErrorKind::Other.into());
+        assert_eq!(call(&mut health, 1, Some(9))[0], EX_SERVICE_SPECIFIC);
+        assert!(health.changes.is_none() && health.callbacks.is_empty());
     }
 
     #[test]

@@ -365,7 +365,7 @@ impl ReadQueue {
 }
 
 // notify.h owns the fd until the last token is cancelled. No NOTIFY_REUSE.
-pub(crate) struct ClockChanges {
+pub(crate) struct Notification {
     fd: libc::c_int,
     token: libc::c_int,
 }
@@ -380,42 +380,43 @@ unsafe extern "C" {
     fn notify_cancel(token: libc::c_int) -> u32;
 }
 
-impl AsFd for ClockChanges {
+impl AsFd for Notification {
     fn as_fd(&self) -> BorrowedFd<'_> {
         // SAFETY: libnotify keeps this private descriptor open through Drop.
         unsafe { BorrowedFd::borrow_raw(self.fd) }
     }
 }
 
-impl Drop for ClockChanges {
+impl Drop for Notification {
     fn drop(&mut self) {
-        // SAFETY: this unique registration was created by watch and is never shared with C.
+        // SAFETY: this unique registration was created by subscribe and is never shared with C.
         unsafe {
             notify_cancel(self.token);
         }
     }
 }
 
-impl ClockChanges {
-    pub(crate) fn watch(queue: &ReadQueue) -> io::Result<Self> {
+impl Notification {
+    pub(crate) fn watch_clock(queue: &ReadQueue) -> io::Result<Self> {
+        let changes = Self::subscribe(c"com.apple.system.clock_set")?;
+        queue.change(changes.as_fd(), Some(1))?;
+        Ok(changes)
+    }
+
+    pub(crate) fn subscribe(name: &std::ffi::CStr) -> io::Result<Self> {
         let mut fd = -1;
         let mut token = -1;
-        // SAFETY: kNotifyClockSet (notify_keys.h) is NUL terminated, the output
-        // slots are exclusive and live for this synchronous registration.
-        if unsafe {
-            notify_register_file_descriptor(
-                c"com.apple.system.clock_set".as_ptr(),
-                &mut fd,
-                0,
-                &mut token,
-            )
-        } != 0
-        {
-            return Err(io::Error::other("clock change registration failed"));
+        // SAFETY: name is terminated and the two output slots are exclusive
+        // throughout registration. libnotify owns fd until notify_cancel.
+        let code =
+            unsafe { notify_register_file_descriptor(name.as_ptr(), &mut fd, 0, &mut token) };
+        if code != 0 {
+            return Err(io::Error::other(format!(
+                "notify registration failed: {code}"
+            )));
         }
         let changes = Self { fd, token };
         set_nonblocking(changes.as_fd(), true)?;
-        queue.change(changes.as_fd(), Some(1))?;
         Ok(changes)
     }
 
