@@ -523,6 +523,25 @@ pub fn grant_data_volume(root: std::fs::File) -> std::io::Result<()> {
         .grant_volume(root)
 }
 
+/// Private, single-consumer link to the session's default display provider.
+#[doc(hidden)]
+pub fn grant_probe_display(stream: std::os::unix::net::UnixStream) -> std::io::Result<()> {
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if files.guest_uid() != 10009 || files.egl_display.is_some() {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    files.egl_display = Some(stream);
+    Ok(())
+}
+
+#[doc(hidden)]
+pub fn publish_probe_cache(dir: std::fs::File, path: &[u8]) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_probe_cache(dir, path)
+}
+
 /// Give the worker the session's shared memory device. `boot` holds the
 /// identifier every process of the session reads.
 #[doc(hidden)]

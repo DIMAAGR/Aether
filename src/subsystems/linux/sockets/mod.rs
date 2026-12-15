@@ -629,7 +629,7 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
         return Err(Pending("endpoint Unix fora do namespace projetado"));
     };
     let expected = match name {
-        b"property_service" | b"zygote" => SOCK_STREAM,
+        b"property_service" | b"zygote" | b"aether_egl" => SOCK_STREAM,
         b"lmkd" => packets::SOCK_SEQPACKET,
         _ => return Ok(-ENOENT),
     };
@@ -661,6 +661,19 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .connect_packets(number, &token, connection);
+    }
+    if name == b"aether_egl" {
+        let mut files = files;
+        let Some(channel) = files.egl_display.take() else {
+            return Ok(-ENOENT);
+        };
+        // The supervisor passes one end of a private socketpair. Plain read/write
+        // use pair_io and carry no descriptor grants.
+        let stream = crate::platforms::unix_stream::Connected::new(channel).map(Endpoint::pair_end);
+        return match stream {
+            Ok(connection) => files.connect_stream_endpoint(number, &token, Some(connection)),
+            Err(_) => Ok(-ECONNREFUSED),
+        };
     }
     if name == b"zygote" {
         let Some(domain) = files.binder_domain() else {

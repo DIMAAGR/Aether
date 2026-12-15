@@ -28,12 +28,16 @@ struct Grant {
 
 impl Endpoint {
     pub(super) fn pair() -> io::Result<[Self; 2]> {
-        Ok(Connected::pair()?.map(|connected| Self {
+        Ok(Connected::pair()?.map(Self::pair_end))
+    }
+
+    pub(super) fn pair_end(connected: Connected) -> Self {
+        Self {
             connected,
             grants: Vec::new(),
             property_service: false,
             paired: true,
-        }))
+        }
     }
 
     pub(in crate::subsystems::linux) fn new(

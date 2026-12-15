@@ -643,6 +643,44 @@ impl FileResource {
 }
 
 impl Descriptors {
+    // Only the pre-existing directories of the signed fixture. No volume,
+    // child lookup, write grant or mount is handed to the app.
+    pub(in crate::subsystems::linux) fn publish_probe_cache(
+        &mut self,
+        dir: File,
+        path: &[u8],
+    ) -> io::Result<()> {
+        let domain = self
+            .binder_domain()
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let id = Identity::of(&dir)?;
+        if domain.uid() != 10009
+            || !dir.metadata()?.is_dir()
+            || id.uid != domain.uid()
+            || id.gid != 20009
+            || id.mode != 0o2771
+            || id.label != "u:object_r:app_data_file:s0:c9,c256,c512,c768"
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        domain.require_initial_access(&id.label, DIRECTORY, SEARCH | GETATTR)?;
+        if !matches!(
+            path,
+            b"/data/user/0/dev.aether.activityprobe/cache"
+                | b"/data/user/0/dev.aether.activityprobe/code_cache"
+                | b"/data/user_de/0/dev.aether.activityprobe/cache"
+                | b"/data/user_de/0/dev.aether.activityprobe/code_cache"
+        ) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.publish(path, dir, Some((id.uid, id.gid)))?;
+        self.exports
+            .get_mut(path)
+            .expect("published cache")
+            .system_mode = Some(0o40000 | id.mode);
+        Ok(())
+    }
+
     /// Admit system_server or restrict the artd endpoint to published code.
     pub(in crate::subsystems::linux) fn grant_volume(&mut self, root: File) -> io::Result<()> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
@@ -872,6 +910,21 @@ impl Descriptors {
         path: &[u8],
         mode: u32,
     ) -> Result<Option<i64>, Pending> {
+        if self.guest_uid() == 10009
+            && self.by_path(path).is_some_and(|resource| {
+                resource.owner == Some((10009, 20009)) && resource.system_mode == Some(0o42771)
+            })
+        {
+            return Ok(Some(-17)); // EEXIST on the pinned cache directory.
+        }
+        // artd is a read-only consumer of published APKs. Reject its
+        // sibling oat directory without probing existence or granting
+        // traversal. The caller handles the normal mkdirat error.
+        if self.volume.as_ref().is_some_and(|v| v.apk_reader)
+            && path.strip_suffix(b"/oat").is_some_and(package_directory)
+        {
+            return Ok(Some(EACCES));
+        }
         Ok(self
             .volume_at(path)?
             .map(|volume| settle(volume.make_directory(path, mode))))

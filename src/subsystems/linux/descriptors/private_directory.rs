@@ -802,6 +802,13 @@ mod module_state_tests {
         for flags in [1, 2, 0o100, 0o1000] {
             assert_eq!(reader.volume_open(apk, flags, 0), Ok(Some(-13)));
         }
+        let oat = format!("/data/{path}/oat");
+        assert_eq!(
+            reader.volume_make_directory(oat.as_bytes(), 0o777),
+            Ok(Some(-13))
+        );
+        assert!(!parent.join("oat").exists());
+        assert_eq!(reader.volume_open(oat.as_bytes(), 0, 0), Ok(None));
         assert_eq!(reader.volume_remove(apk, false), Ok(Some(-13)));
         let fd = reader.volume_open(apk, 0, 0).unwrap().unwrap() as i32;
         assert!(fd >= 0);
