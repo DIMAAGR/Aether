@@ -40,3 +40,18 @@ O broker acordava a cada 5 ms por recepção ociosa. O [cliente nativo](../src/s
 | Sessão até aplicativo em ms | 52.845,25 | 51.846,16 | 54.381,52 |
 
 Amostra exploratória sem ganho demonstrado de latência. Nas três sessões, sete eventos, CE observado, cinco negativas, seis verificações de revogação, 45 filhos recolhidos e zero SIGKILL. Todas reprovadas com 34 chamadas de áudio rejeitadas. Persistem aviso de autorização do Keystore, 10 rejeições gráficas e timeout de 30 s. Não promover a AET-030. Testes de cancelamento de uma espera, entrega e encerramento em parcel.rs. 290 testes com keystore em 120316.4PLEM9pR, Clippy em 120328.f1Be9HEi e M00 em 120338.vk19vr1p aprovados.
+
+## Aplicação por dono
+
+Parte da mesma revisão da [AET-125](125-qgk-servicos-sob-demanda.md). As linhas abaixo delimitam a prova atual e o que falta verificar.
+
+| Nível | Mecanismo observado | Prova ou lacuna |
+|---|---|---|
+| Core | Supervisor possui Child e consulta try_wait antes de aguardar NOTE_EXIT. | Checkpoint 1 mede a espera. Consultar saída imediata não concede uma capacidade. Medir também os leitores de saída. |
+| Ambiente | Domain.install_context serializa posse exclusiva com política e last_uid. A revogação retira prontidão. | Verificar concorrência entre substituição e revogação. Separar disponibilidade do ambiente e boot Android. |
+| Serviço | HostClient pede entrega e dorme sem reter a trava de RPC. | Checkpoint 2 mede espera. Testar contenção e encerramento com clientes simultâneos. |
+| Subgate | O observador de energia serve assinantes de IHealth. | Testar aquisição agrupada de observador, leitura e referência Binder, falha parcial, compartilhamento e liberação final. |
+| Recurso | A fila compartilha o sinal entre esperas elegíveis. NodeHold separa posse e confirmações pendentes. | Teste de cancelamento de uma cópia e fechamento. Medir FDs retidos quando todos desistem sem chegar mensagem. |
+| Consumidor | Callback identificado por handle mantido até retirada ou morte. APK observado até destroy. | Provar revogação e restituição por geração de sessão, janela e display. Destroy isolado não comprova Free. |
+
+Retain, Trim, Suspend, Resume e Reset exigem demonstração de necessidade por dono. Não reter um observador sem assinantes apenas para exercitar a política. Inspect deve observar inclusive ausência de recursos sem provocar ativação. Considerar custo da coleta na comparação com a campanha sem instrumentação. Revisar os demais componentes antes de encerrar esta tabela.

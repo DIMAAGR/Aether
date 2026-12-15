@@ -54,6 +54,8 @@ Aplicar [Gate IN → Await → Couple → Execute → Gate OUT → Free](../docs
 
 ### Auditoria por nível
 
+A auditoria e a implementação seguem juntas na [AET-130](130-consolidacao-qgk.md#aplicação-por-dono). Aplicar as [operações por demanda e por geração](../docs/architecture/qgk.md#operações-por-demanda-e-por-geração) também ao Core e ao consumidor individual. Para cada nível distinguir titular, trabalho em voo e geração. Registrar como a espera termina, quem pode cancelar e qual recurso permanece após saída. Justificar operações dispensáveis conforme o código.
+
 A comparação usa a implementação de cb33789. **Existe** identifica comportamento local inspecionado ou exercitado no limite citado. **Parcial** indica uma garantia mais estreita. **Pendente** registra o que ainda exige implementação ou prova. Nenhuma linha declara suporte a múltiplos APKs simultâneos.
 
 | Escopo | Existe | Parcial | Pendente |
