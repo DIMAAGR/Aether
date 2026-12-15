@@ -278,6 +278,8 @@ impl Service for SurfaceFlinger<'_> {
         self.display.alive()
     }
 
+    const POLL_HOST: bool = true;
+
     fn idle(&mut self) {
         let snapshot = self.display.configuration();
         if snapshot.is_none() {

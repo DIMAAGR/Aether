@@ -1090,6 +1090,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cancelling_one_wait_preserves_the_other_and_close_rejects_reacquisition() {
+        let endpoint = Endpoint::new(7, FixturePrincipal::Health, None);
+        let mut first = None;
+        let mut second = None;
+        for waiter in [&mut first, &mut second] {
+            assert!(
+                endpoint
+                    .receive(true, Some(waiter), |_| true)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        drop(first);
+        assert!(endpoint.take(false, |_| true).unwrap().is_none());
+        endpoint.post(Message::Death(9)).unwrap();
+        assert_eq!(second.unwrap().as_ref().read(&mut [0]).unwrap(), 0);
+        assert!(matches!(
+            endpoint.take(false, |_| true).unwrap(),
+            Some(Message::Death(9))
+        ));
+        assert!(endpoint.take(false, |_| true).unwrap().is_none());
+        endpoint.drain(true);
+        assert!(endpoint.receive(true, Some(&mut None), |_| true).is_err());
+        assert!(endpoint.post(Message::Death(10)).is_err());
+    }
+
+    #[test]
     fn queued_work_and_close_signal_all_idle_readers_without_losing_the_message() {
         let endpoint = Endpoint::new(7, FixturePrincipal::SystemServer, None);
         let wait = || {

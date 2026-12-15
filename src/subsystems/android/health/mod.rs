@@ -130,6 +130,8 @@ impl<P: Peers> Service for Health<'_, P> {
         }
     }
 
+    const POLL_HOST: bool = true;
+
     fn idle(&mut self) {
         let changed = self
             .changes

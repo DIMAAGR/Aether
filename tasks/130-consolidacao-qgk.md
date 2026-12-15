@@ -25,3 +25,18 @@ Em 535ca72 a CLI resolvia a chamada e iniciava o filho diretamente, mas consulta
 | 1 filho sleep 400 ms | 412,379 → 407,019 ms | 1,959 → 0,540 ms | 0,5 → 0 | 66,5 → 0 |
 
 Para reproduzir, compilar o mesmo driver em cada revisão com cargo test --locked --test supervision_bench --no-run, conservar os dois executáveis e alternar AB e BA cinco vezes cada. No controle usar os três arquivos de produção de 535ca72 com o mesmo alvo de Cargo. A ligação rustc avulsa inicial falhou em 115419.VBuu828q. Builds por Cargo 115448.i8w99tUB e 115529.nddvpEJI. Série 115542.owNYOjY5, 289 testes com keystore em 115613.2e7GGa7N e baseline M00 em 115625.tzpGe3IW aprovados. Prefixo local run-20261215-.
+
+## Checkpoint 2 · Espera compartilhada do Binder
+
+[Resultados](evidencias/130-binder.tsv) e [por processo](evidencias/130-binder-workers.tsv). Mesmo Mac, volume, cliente, APK e perfil window da [campanha](evidencias/119-ab.md), contadores ligados e métricas de mídia sem destino desativadas. Controle 69c66e8 e duas repetições com espera por evento. Reusar home_results.results e environment_identity.observe com activation.jsonl, saída original e hashes de settings_secure.xml antes e depois. O tempo session_ms começa em session.prepare e termina em activity.application.observed. Não inclui compilação. CPU somada somente nos intervalos dos processos instrumentados. A extração inicial tentou ler a última amostra incompleta e falhou em 120224.LIctTEV7. Reprocessamento após saída em 120239.7SYm5DjZ.
+
+O broker acordava a cada 5 ms por recepção ociosa. O [cliente nativo](../src/subsystems/android/binder/domain.rs) passa a esperar fora da trava do transporte pelo fechamento do escritor associado à fila. Cada entrega ou encerramento acorda os leitores para nova decisão do broker. Mesmo caminho de autorização e nenhum processo ou thread extra. Health e SurfaceFlinger mantiveram a consulta limitada neste ensaio por possuírem eventos próprios.
+
+| Observação | Controle | Evento 1 | Evento 2 |
+|---|---:|---:|---:|
+| Wakeups de interrupção do broker | 80.172 | 29.225 | 30.142 |
+| CPU do broker em ms | 3.164,58 | 1.531,62 | 1.363,66 |
+| Chamadas Unix de netd | 16.442 | 502 | 501 |
+| Sessão até aplicativo em ms | 52.845,25 | 51.846,16 | 54.381,52 |
+
+Amostra exploratória sem ganho demonstrado de latência. Nas três sessões, sete eventos, CE observado, cinco negativas, seis verificações de revogação, 45 filhos recolhidos e zero SIGKILL. Todas reprovadas com 34 chamadas de áudio rejeitadas. Persistem aviso de autorização do Keystore, 10 rejeições gráficas e timeout de 30 s. Não promover a AET-030. Testes de cancelamento de uma espera, entrega e encerramento em parcel.rs. 290 testes com keystore em 120316.4PLEM9pR, Clippy em 120328.f1Be9HEi e M00 em 120338.vk19vr1p aprovados.

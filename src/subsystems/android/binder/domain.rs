@@ -359,6 +359,30 @@ impl Domain {
         remote.receive_parcel(tid, slot, nodes_only, false)
     }
 
+    /// Native services with no independent event source sleep until the
+    /// broker closes the notification pipe. Never hold the RPC lock across
+    /// this wait. A wakeup grants nothing: retry eligibility at the broker.
+    pub(super) fn receive_native(&self, tid: i64, slot: u32) -> std::io::Result<Option<Delivery>> {
+        use std::io::{ErrorKind, Read};
+        let ContextOwner::Remote(remote) = &self.owner else {
+            return Err(ErrorKind::NotConnected.into());
+        };
+        loop {
+            let message = remote.receive_parcel(tid, slot, false, true)?;
+            let Some(Delivery::Wait(mut signal)) = message else {
+                return Ok(message);
+            };
+            loop {
+                match signal.read(&mut [0]) {
+                    Ok(0) => break,
+                    Ok(_) => return Err(ErrorKind::InvalidData.into()),
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+    }
+
     pub(crate) fn receive_or_wait(&self, tid: i64, slot: u32) -> std::io::Result<Option<Delivery>> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
