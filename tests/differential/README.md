@@ -1159,3 +1159,15 @@ No AVD dedicado verificado por reference.sh, rodar `sh tests/differential/audio-
 No Mac, a sessão de abertura com parâmetros de áudio compara as mesmas entradas e exige também as repetições observadas na política hospedada. Para cada chamada sem saída, o Parcel deve estar completo, o dispositivo deve ser zero com conexão vazia e a resposta seguinte do nó 1 deve ser EX_ILLEGAL_ARGUMENT. Comparar separadamente os totais de BAD_VALUE dos dois métodos no JNI. Outra negativa, ausência, repetição extra, sucesso indevido ou valor diferente reprova o caso. O número de recusas continua em audio_reject. O código de saída incorpora o resultado do diferencial. Nenhuma execução anterior é reclassificada.
 
 Depois da execução, rodar `python3 tests/differential/audio-none-test.py "$session"` com o diretório do ensaio. O teste altera cópias em memória dos registros e exige a rejeição de nove divergências. Manter a comparação dos sete eventos e o verificador independente de saída.
+
+### Registro da política lógica em paralelo ao display
+
+Usar o volume de teste provisionado da campanha HOME no mesmo Mac, o produto headless verificado e a build release pronta. A campanha reabre o volume em série e preserva as gravações. Cada lançamento usa evidence-run. Escolher um ledger novo a cada série.
+
+```sh
+python3 tests/differential/audio_campaign.py target/bench/qgk/audio-run.jsonl
+python3 tests/differential/wallpaper_report.py --audio target/bench/qgk/audio-run.jsonl target/bench/qgk/policy-run
+python3 tests/differential/storage_overlap.py target/bench/qgk/storage-run.tsv target/bench/qgk/audio-run.jsonl
+```
+
+A ordem é controle, concorrente, concorrente, controle. O controle aguarda a consulta ausente. Com AETHER_TEST_PREPARE_AUDIO=1 no perfil de Activity, a primeira consulta deve encontrar os serviços autorizados. Remover a variável restaura o controle. O relatório reprova campanha incompleta, falhas de contrato e lacunas de relógio. Uma recompilação continua na tabela bruta, fora das estatísticas. A análise da thread de armazenamento é independente do veredito funcional.

@@ -217,3 +217,44 @@ A hipótese de rotação/dobra falhou em 4025fdd0. A captura e72759fc também re
 Em 014cce93 e nas quatro reaberturas seguintes, as duas respostas -38 passaram a -19. Permaneceram as 47 recusas de volume e 56 falhas JNI. O verificador exige os dois parâmetros de tela, os três de Bluetooth e os cinco status no percurso do APK. Referência de fonte e prova hospedada, sem diferencial com dispositivo sem HAL. Controles de mutação do volume em 140444.8Fa5qYDA.
 
 Mesmo Mac e volume da série headless, em ordem janela simples, janela instrumentada, original instrumentada e original simples. Quatro ciclos completos, sete eventos cada, sem timeout de 30 s ou mudança do hash de configurações. SystemServer consumiu 10,96 de 16,15 s de CPU observada com janela e 11,43 de 17,41 s com a original. O intervalo de áudio foi de 1094 a 1122 ms. Uma observação por célula não estima overhead. Amostras de pilha podem incluir espera. Não somar processos ou intervalos aninhados como latência exclusiva.
+
+## Política de áudio e reposição de armazenamento
+
+[A/B inicial](evidencias/130-policy-before.tsv) · [Segunda série](evidencias/130-policy-next.tsv) · [Repetição](evidencias/130-policy-repeat.tsv) · [Ordem na thread de armazenamento](evidencias/130-storage.tsv) · [Reprodução](../tests/differential/README.md#registro-da-política-lógica-em-paralelo-ao-display).
+
+O supervisor aguardava explicitamente a falta de media.audio_policy. Na thread principal do SystemServer, [AudioSystem::getService](https://android.googlesource.com/platform/frameworks/av/+/android-15.0.0_r1/media/libaudioclient/AudioSystem.cpp#114) faz checkService e, sem referência, aguarda até um segundo em variável de condição. O registro remoto não chama setLocalService nem setBinder. Não contar esse intervalo como CPU. Iniciar a preparação ao observar StartAudioService falhou em ffb6e7b4. A consulta ocorreu em 34 ms e o supervisor observou o registro 76,64 ms após iniciar os controles. A espera reapareceu e a prova reprovou em 140539.GFCKczsW.
+
+No perfil de Activity que demanda as duas interfaces, iniciar após a conclusão real de StartWindowManagerService ao entrar em SetWindowManagerService. Sobrepor o registro da política e os controles ao trabalho do servidor. O ensaio a55decc7 passou com 98 ms. Nenhuma mudança do timeout, AudioSystem, APK, verificação de registro por terceiro, visibilidade, ordem de liberação dos clientes ou negativa após morte. A janela de posse pode começar mais cedo. registration_ms inclui o controle negativo e a observação pelo supervisor. Sem custo isolado do audioserver. O opt-in continua no harness e a falta inicial continua testável.
+
+Três séries ABBA no mesmo volume da campanha headless, com janela mínima, contadores, media.metrics desligado e sem amostragem de pilha. Cada tabela tem arquivos irmãos -stats, -workers e -spans. first_ms começa no comando. O relatório de cada série mantém as falhas, separa recompilação e verifica os eventos antes de comparar. A série inicial reprovou em 141100.kaMneRer. Em 5bf03ef3 a compilação levou 20,37 s e a linha permanece fora da estatística temporal. A segunda série passou em 141153.mfwECXc4. O replay da campanha wallpaper em 141101.BaQkNJfb preservou os quatro TSV byte a byte, inclusive a reprovação de relógio.
+
+### Corrida com a descoberta de codecs
+
+Na thread de armazenamento, [configureTranscoding](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/StorageManagerService.java#1000) consulta HEVC antes de ler a opção de transcodificação. O JNI chama [MediaCodecList::getInstance](https://android.googlesource.com/platform/frameworks/av/+/android-15.0.0_r1/media/libstagefright/MediaCodecList.cpp#183). Sem media.player, [ServiceManagerShim::getService](https://android.googlesource.com/platform/frameworks/native/+/android-15.0.0_r1/libs/binder/IServiceManager.cpp#301) repete checkService por cerca de 5 s antes da descoberta local OMX e Codec2. Esse tempo se sobrepõe à inicialização de outros serviços. O registro identifica a espera no mesmo PID e TID do reset, sem atribuir toda a espera ao caminho crítico.
+
+Em d4aa94b5 e 36a851fe o reset ocorreu 149 e 470 ms após RUNNING_UNLOCKING. O framework registrou UNLOCK_USER lost from vold reset, enviou IVold.onUserStarted e recebeu -2. Ambas as sessões reprovaram apesar dos sete eventos. A [classificação da recusa](126-vold-rust.md#reposição-após-reset-durante-desbloqueio) mudou depois da primeira série. A lacuna de volume emulado e de storaged permanece. O aviso de KeyStoreAuthorization nas tabelas limita a prova de identidade. Nem autorização completa de chaves nem Direct Boot geral estão demonstrados.
+
+Avaliar descoberta local upstream para produto sem serviço remoto, com inventário e invalidação diferenciais antes de trocar a consulta. Um parâmetro de transcodificação não evita a chamada prévia. Descartados lista fixa de codecs, publicação fictícia de media.player, atraso forçado do desbloqueio e resposta vazia de sucesso ao IVold. Medir o custo da nova rota separadamente e exercitar as duas ordens mesmo se a corrida deixar de ocorrer espontaneamente.
+
+### Impacto observado e limites
+
+Na repetição 141325.2cICnvRX as quatro sessões passaram. No total, dez de doze passaram, cinco em cada variante. As doze entregaram sete eventos, 47 negativas de volume e 56 erros JNI. A primeira consulta aguardou a política em 6/6 controles e 0/6 registros concorrentes. A falha de armazenamento ocorreu uma vez de cada lado. A segunda série e a repetição nunca solicitaram a transação 8, portanto não validam a reposição. O [extrator](../tests/differential/storage_overlap.py) verificou 16 sessões em 141326.MJT2xEAx, incluindo as quatro do perfil com as duas HOMEs.
+
+Mediana e desvio absoluto mediano entre sessões com exit 0, gate normal e sem recompilação ou lacuna de relógio. Mesma ordem de execução e contadores nas três séries. A única mudança de IVold entre as séries afeta uma chamada ausente nas linhas aceitas.
+
+| Medida | Controle n=4 | Concorrente n=5 |
+|---|---:|---:|
+| StartAudioService, ms | 1097 ± 0 | 79 ± 1 |
+| Preparação até registro observado, ms | 42,36 ± 0,32 | 44,89 ± 2,57 |
+| Criação de SystemServer até preparar o cliente, ms | 9358 ± 25 | 8071 ± 42 |
+| Comando até Application, ms | 21224 ± 457 | 19573 ± 381 |
+| Processo do APK até Application, ms | 1891 ± 29 | 1887 ± 20 |
+| CPU observada, ms | 16375 ± 125 | 16438 ± 95 |
+| Wakeups ociosos | 134 ± 8,5 | 131 ± 17 |
+| Wakeups de interrupção | 9374,5 ± 174 | 8956 ± 145 |
+| Soma de footprints, MB decimais | 438 ± 20 | 458 ± 4 |
+| Soma de threads | 198 ± 0 | 198 ± 0 |
+
+A intervenção retirou o ciclo de consulta de aproximadamente um segundo. A diferença de 1,65 s até Application inclui outros custos variáveis. Os contadores dos nove processos observados foram lidos em fronteiras distintas. As somas não representam pico simultâneo, memória física exclusiva, toda a árvore de processos ou repouso. Sem evidência de economia de CPU ou memória. Os cerca de 1,89 s entre criar o processo do APK e observar Application já excedem sozinhos a meta fria. Investigar ART, page-ins e custo de vinculação antes de escolher retenção. O ambiente ainda não foi medido quente com dois consumidores.
+
+Regressão após os dois recortes em 15 dez. 2026. cargo test --locked --features keystore --lib passou 303 testes em 141330.idOUzMSX. Clippy com todos os alvos e avisos como erro em 141332.nBbRUUGP e baseline M00 tests/verify.sh em 141338.Oih435E8 passaram. Dois controles offline de ordem em 141148.nlQelMEQ e sete verificadores de sessão, identidade, contabilidade e ciclo em 141400–141401 passaram. A referência de sete eventos veio dos artefatos Android fixados. Nenhum novo ensaio em AVD foi contado.

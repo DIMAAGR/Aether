@@ -1178,6 +1178,7 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
         raise RuntimeError("expected denial of audio policy registration")
     service = launch(owner, "audio", *(["--parameters"] if parameters else []))
     await_line(service, logs / "audio.stdout", "audio: registered")
+    activation_event(logs, "audio.registered")
     check_status(launch(observer, "audio-active", "shell"), 0, "strategy lookup by shell")
     if ("audio: flinger visible" in (logs / "audio-active.stderr").read_text()) != parameters:
         raise RuntimeError("unexpected flinger publication")
@@ -2840,13 +2841,27 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if started not in probe_lines or probe_lines.index(started) > probe_lines.index(attached):
                         raise RuntimeError("WindowManager never completed its start before display attachment")
                     if audio_policy:
-                        await_line(probe, stderr, AUDIO_POLICY_WAIT, 180)
-                        check_audio_policy_wait(stderr.read_text(), probe.pid)
+                        prepare = (launching_activity and audio_parameters
+                                   and os.environ.get("AETHER_TEST_PREPARE_AUDIO") == "1")
+                        # The activity profile needs logical policy. Overlap its
+                        # registration with display attachment and other services.
+                        if not prepare:
+                            await_line(probe, stderr, AUDIO_POLICY_WAIT, 180)
+                            check_audio_policy_wait(stderr.read_text(), probe.pid)
+                        activation_event(logs, "audio.prepare" if prepare else "audio.delayed")
                         shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters, launching_activity)
                     if gatekeeper:
                         shutdown_gatekeeper = start_gatekeeper(driver, logs, stack, gatekeeper_peers, volume)
                     if keystore:
                         shutdown_keystore = start_keystore(driver, logs, stack, keystore_peer, user_store, keystore)
+                    if audio_policy and prepare:
+                        await_line(probe, stderr, "StartAudioService took to complete", 180)
+                        transcript = stderr.read_text()
+                        start = transcript.index("D SystemServerTiming: StartAudioService\n")
+                        end = transcript.index("StartAudioService took to complete", start)
+                        if (AUDIO_POLICY_WAIT in transcript or AUDIO_FLINGER_WAIT in transcript
+                                or "Starting com.android.server.audio.AudioService$Lifecycle\n" not in transcript[start:end]):
+                            raise RuntimeError("AudioService did not acquire its dependencies on first lookup")
                     failure_marker = window_manager_boundary
                 elif system_clock_service:
                     failure_marker = ("No implementation found for long com.android.server.input."

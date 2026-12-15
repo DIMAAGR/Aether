@@ -10,10 +10,15 @@ from home_results import results, summary, write
 from wallpaper_campaign import plan
 
 
-def report(ledger, prefix, repeat=None):
+def report(ledger, prefix, repeat=None, *, audio=False):
     workers, rows, costs = [], [], []
     entries = [json.loads(line) for line in ledger.read_text().splitlines()]
-    expected = list(plan())
+    variant = "early" if audio else "disabled"
+    if audio:
+        from audio_campaign import ORDER
+        expected = [("window", flag) for flag in ORDER]
+    else:
+        expected = list(plan())
     if repeat is not None:
         if not 1 <= repeat <= len(expected):
             raise ValueError("unknown attempt")
@@ -41,6 +46,22 @@ def report(ledger, prefix, repeat=None):
         except ValueError as error:
             print(error)
             result["gate"] = "failed"
+        if audio:
+            with (evidence / "stderr.log").open(errors="replace") as log:
+                result["rebuilt"] = int(any("Compiling aether v" in line for line in log))
+            early = run["early"]
+            marks = [json.loads(line) for line in
+                     (Path(run["directory"]) / "activation.jsonl").read_text().splitlines()]
+            events = [m for m in marks if m["event"] in ("audio.prepare", "audio.delayed", "audio.registered")]
+            waits = server.count("AudioSystem: getService: waiting for media.audio_policy")
+            result.update(early=early, policy_waits=waits)
+            if ([m["event"] for m in events] != ["audio.prepare" if early else "audio.delayed", "audio.registered"]
+                    or bool(waits) == bool(early) or not disabled or not run["optimized"]
+                    or not run["counters"] or result["gate"] != "normal"
+                    or result["events"] != 7 or result.get("shell_unlocked") != 1):
+                result["gate"] = "failed"
+            else:
+                result["registration_ms"] = round((events[1]["monotonic_ns"] - events[0]["monotonic_ns"]) / 1e6, 2)
         rows.append(result)
         for pid, tid, start, end, name, depth, own in spans(server):
             if end - start >= 50:
@@ -51,15 +72,15 @@ def report(ledger, prefix, repeat=None):
             write(Path(f"{prefix}{suffix}.tsv"), records)
     stats = []
     for flag in (0, 1):
-        valid = [r for r in rows if r["disabled"] == flag and r["product_verified"]
-                 and r["secure"] and not r["exit"]]
-        stats.extend(dict(disabled=flag, **r) for r in summary(valid))
+        valid = [r for r in rows if r[variant] == flag and r["product_verified"]
+                 and r["secure"] and not r["exit"] and not r.get("rebuilt")]
+        stats.extend({variant: flag, **r} for r in summary(valid))
     if stats:
         write(Path(f"{prefix}-stats.tsv"), stats)
     for r in rows:
-        print(r["run"], r["mode"], r["disabled"], r["exit"], r["gate"],
+        print(r["run"], r["mode"], r[variant], r["exit"], r["gate"],
               r["timeout30"], r.get("first_ms"), r.get("session_ms"))
-    if [(r["mode"], r["disabled"]) for r in entries] != expected:
+    if [(r["mode"], r[variant]) for r in entries] != expected:
         raise SystemExit("incomplete or reordered campaign")
     if any(r["exit"] or r["gate"] == "failed" or not r["secure"] or not r["product_verified"]
            or r["clock_gap"] or (r["disabled"] and r["timeout30"]) for r in rows):
@@ -71,5 +92,6 @@ if __name__ == "__main__":
     parser.add_argument("ledger", type=Path)
     parser.add_argument("prefix")
     parser.add_argument("--repeat", type=int)
+    parser.add_argument("--audio", action="store_true")
     args = parser.parse_args()
-    report(args.ledger, args.prefix, args.repeat)
+    report(args.ledger, args.prefix, args.repeat, audio=args.audio)
