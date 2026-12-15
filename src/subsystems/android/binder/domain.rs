@@ -2,6 +2,7 @@
 
 use super::{
     context_transport::RemoteContext,
+    first_use::FirstUse,
     host_service::HostEvent,
     members::{Member, Members},
     parcel::{Caller, Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
@@ -103,6 +104,7 @@ impl Drop for RemoteLease {
 
 /// Autoridade compartilhada do domínio experimental, fora dos workers.
 pub(super) struct Authority {
+    first_use: Option<Box<FirstUse>>,
     policy: Mutex<Policy>,
     context: Mutex<Context>,
     readiness: Option<Mutex<Readiness>>,
@@ -116,6 +118,7 @@ pub(super) struct Authority {
 impl Authority {
     pub(super) fn new(channel: UnixStream, readiness: Option<Readiness>) -> std::io::Result<Self> {
         Ok(Self {
+            first_use: FirstUse::enabled(),
             policy: Mutex::new(Policy::new(channel)?),
             context: Mutex::new(Context {
                 last_uid: None,
@@ -916,6 +919,13 @@ impl Authority {
         if !policy.binder_call(endpoint.principal, target.principal)? {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        let observation = self.first_use.as_ref().map(|trace| {
+            (
+                trace,
+                (endpoint.pid, endpoint.principal),
+                FirstUse::offer(target.principal, code, &parcel),
+            )
+        });
         parcel.transfer(endpoint, source.tid, &target, |file| {
             if file {
                 if node.flags & FLAT_BINDER_FLAG_ACCEPTS_FDS == 0 {
@@ -938,6 +948,11 @@ impl Authority {
                 })
                 .map(|caller| caller.transaction.clone()),
         }));
+        if result.is_ok()
+            && let Some((trace, sender, offer)) = observation
+        {
+            trace.dispatched(sender, target.pid, node.binder, code, offer);
+        }
         result.map(|()| target)
     }
 
