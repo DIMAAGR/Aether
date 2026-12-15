@@ -1,5 +1,7 @@
 # AET-030 — Compor uma sessão Android mínima
 
+**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O reset posterior a unlocking em 232bd020 ainda pede IVold.onUserStarted. Exigir restauração legítima nas duas ordens, inclusive após falha e reabertura. Sem HOME, preservar a recusa antes de CE.
+
 **Estado** — Em andamento.
 **Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md), [AET-127](127-netd-rust.md).
 

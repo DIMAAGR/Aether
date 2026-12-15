@@ -1,5 +1,7 @@
 # AET-130 — Consolidação operacional do Core ao M05
 
+**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O maior trecho consecutivo na janela mínima está entre criação do servidor e preparação do cliente, 8,422 s. Priorizar a restauração de armazenamento antes de promover a variante. A fila de custos, os experimentos e os limites de cada medida estão no laboratório. A decisão do ADR 066 continua em implementação. Investigar o [apksim](../docs/research/apksim.md) somente pelas interfaces disponíveis. A auditoria integral e a execução independente da HOME permanecem abertas.
+
 **Estado** — Em andamento. Bloqueia o M06 conforme [ADR 068](../docs/decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06). Manter a organização física. Usar checkpoints por responsabilidade e preservar tentativas reprovadas.
 
 ## Ordem e saída

@@ -1,5 +1,7 @@
 <!-- Aether Project -->
 
+The [M05 startup lab](tasks/evidencias/130-lab/README.md) compares the same signed APK on Android and Aether. All six hosted launches produced seven callbacks. One session failed storage restoration. The Rust display authority now owns input scene, focus and channel lifetime. Window placement still depends on WMS.
+
 **M06 is on hold.** The Core supervisor now monitors child exit and both output streams on one native queue. [Ten paired trials](tasks/evidencias/130-pipes.tsv) measured lower parent CPU usage. [QGK consolidation](tasks/130-consolidacao-qgk.md) covers the existing Core through M05, including application startup, service ownership and regression evidence. Functional milestone percentages do not measure this review.
 
 

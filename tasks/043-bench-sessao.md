@@ -1,5 +1,7 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O laboratório separa boot observado, instalação, processo novo, PID reaproveitado e retirada de prontidão. Completar a cobertura de recursos no AVD, consumo após o último consumidor e abertura com capacidades já concedidas no Aether. Para APK instalado perseguir menos de 5 s, 2 s, 1 s e 500 ms a frio e 100 ms a quente, sem interromper a busca de trabalho dispensável.
+
 **Prioridade vigente · [ADR 068](../docs/decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06).** Antecipar o trabalho que já pode ser validado no Core e M00–M05. A [AET-130](130-consolidacao-qgk.md) registra a ordem e as evidências. A exigência de marcos posteriores só se aplica às capacidades ainda inexistentes.
 
 

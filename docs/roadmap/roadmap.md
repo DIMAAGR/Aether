@@ -1,5 +1,7 @@
 # Roadmap técnico
 
+[Consolidação pré-M06](../../tasks/evidencias/130-lab/README.md) · Reproduzir as duas ordens entre desbloqueio e restauração, verificar chaves e persistência e retirar a HOME do caminho necessário. Só avançar após AET-030, 031, 128, 130 e validação do recorte da AET-119. AET-125 mantém a otimização profunda entre M06 e M07.
+
 O primeiro alvo é macOS ARM64 pela CLI, em modo headless. O recorte de admissão é ELF Android ARM64 compatível com páginas de 16 KiB, contrato documentado no AOSP a partir do Android 15. Antes das provas, fixar as ferramentas, os artefatos e o ambiente externo usado para comparação. [Contrato de páginas de 16 KiB](../research/viabilidade.md#android-15-arm64-com-páginas-de-16-kib)
 
 O [quadro de tarefas](../../tasks/README.md) detalha as entregas, os critérios de conclusão e as dependências de cada prova.

@@ -1,5 +1,7 @@
 # AET-119 — Estabelecer a autoridade nativa de janelas em Rust
 
+**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · WindowAuthority possui cena de entrada, foco e canais por instância de display. Testes cobrem identificadores coincidentes em instâncias diferentes, retirada e confirmação obsoleta. Pendem a geração autenticada de sessão, janela e display, a separação da política do WMS, equivalência de ATMS e reversão integrada.
+
 **Estado** — Preparação em andamento. Decisão aprovada no [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas). Validação obrigatória entre M05 e M06.
 
 **Dependências** — M05 concluído, incluindo [AET-030](030-inicializacao-sessao.md), [AET-031](031-activity-headless.md) e [AET-128](128-keystore-locksettings.md). Preservar as provas executáveis enquanto o M05 termina. A revisão e a implementação integrada são a primeira entrega após seu fechamento.

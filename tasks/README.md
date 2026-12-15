@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[AET-130 · Segundo ciclo](evidencias/130-lab/README.md) registra seis ciclos do APK e uma falha na sessão. AET-030 e 031 continuam abertas. A transferência parcial de autoridade da AET-119 não libera o M06.
+
 **M03 e M04 concluídos.** O diferencial de resolução verificou `ClassNotFoundException`, `NoSuchMethodError`, retorno e status no Aether e no Android de 16 KiB. O JNI Probe verificou carga de ELF pelo carregador de classes, referências e callback com a APEX 0004. [M03](023-dex-interpretado.md#diferencial-de-resolução-e-fechamento-do-m03) · [M04](025-jni-minimo.md)
 
 A prioridade é o ciclo de vida headless do M05, seguido das provas gráficas e de isolamento no M06 e da estabilização nativa na AET-118 antes do M07. A AET-026 fica condicional ao recorte que exigir JIT. [Prioridade atual](../docs/roadmap/roadmap.md#prioridade-atual)

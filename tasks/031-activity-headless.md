@@ -1,5 +1,7 @@
 # AET-031 — Conferir o ciclo de vida da Activity sem janela
 
+**[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · Seis processos do APK entregaram os sete eventos. O cliente de reabertura dispensou FrameworkProbe e services.jar. Repetir a instalação hospedada. A sessão 232bd020 reprovou no armazenamento e impede o fechamento conjunto.
+
 **Estado** — Em andamento.
 
 **Dependências** — [AET-030](030-inicializacao-sessao.md).
