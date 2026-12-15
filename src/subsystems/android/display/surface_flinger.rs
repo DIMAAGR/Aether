@@ -50,7 +50,6 @@ const ROOT: u64 = 1;
 const UPDATE_PUBLISHER: u64 = 2;
 const LEGACY_ROOT: u64 = 3;
 pub(super) const DISPLAY_TOKEN: u64 = LEGACY_ROOT + 1;
-const MAX_CONNECTIONS: usize = 32;
 const MAX_LISTENERS: usize = 32;
 const PRODUCER_DEATH: u64 = 2 << 32;
 const TUNNEL_DEATH: u64 = 1 << 32;
@@ -73,7 +72,6 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         disconnect: display.disconnection.upgrade(),
         retry_update: false,
         display,
-        connections: BTreeMap::new(),
         events: BTreeMap::new(),
         listeners: BTreeMap::new(),
         tunnel_listeners: BTreeMap::new(),
@@ -112,7 +110,6 @@ struct SurfaceFlinger<'a> {
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
     retry_update: bool,
-    connections: BTreeMap<u64, u32>,
     events: BTreeMap<u64, (u32, u32, super::vsync::Events)>,
     listeners: BTreeMap<u32, Listener>,
     tunnel_listeners: BTreeMap<u32, u32>,
@@ -178,7 +175,7 @@ impl Service for SurfaceFlinger<'_> {
         let mut r = Reader::with_objects(call.parcel, call.objects);
         r.interface(LEGACY)?;
         let (id, mask) = scene_wire::drawing_target(&mut r)?;
-        let permitted = self.windows.scene.producer(id, call.uid, producer);
+        let permitted = self.windows.scene().producer(id, call.uid, producer);
         eprintln!(
             "surfaceflinger: drawing layer={} changes={mask:#x} producer={producer} bytes={size} permitted={permitted}",
             id.sequence()
@@ -250,7 +247,7 @@ impl Service for SurfaceFlinger<'_> {
 
     fn released(&mut self, node: u64) {
         self.events.remove(&node);
-        self.connections.remove(&node);
+        self.windows.disconnect(node);
         if let Some(id) = scene::LayerId::from_binder(node) {
             self.retire(id, false);
             self.windows.release(id);
@@ -314,7 +311,7 @@ impl Service for SurfaceFlinger<'_> {
         }
         let mut dead = Vec::new();
         for (&handle, entry) in &mut self.listeners {
-            if entry.offered.is_some() || entry.current(snapshot, &self.windows.scene.windows) {
+            if entry.offered.is_some() || entry.current(snapshot, &self.windows.scene().windows) {
                 continue;
             }
             let Ok((seconds, nanos)) = clock_time(Clock::Monotonic) else {
@@ -330,12 +327,12 @@ impl Service for SurfaceFlinger<'_> {
             match self.binder.notify_parcel(
                 handle,
                 WINDOW_INFOS_CHANGED,
-                encode_update(snapshot, &self.windows.scene.windows, id, timestamp),
+                encode_update(snapshot, &self.windows.scene().windows, id, timestamp),
             ) {
                 Ok(()) => {
                     self.update_id = next;
                     entry.offered = Some(id);
-                    entry.sent = Some((snapshot, self.windows.scene.windows.clone()));
+                    entry.sent = Some((snapshot, self.windows.scene().windows.clone()));
                 }
                 Err(error)
                     if matches!(
@@ -356,7 +353,7 @@ impl Service for SurfaceFlinger<'_> {
         // Do not issue focus before InputDispatcher receives the new window.
         if let Some((_, target)) = &self.boot {
             let acknowledged = self.listeners.values().any(|entry| {
-                entry.offered.is_none() && entry.current(snapshot, &self.windows.scene.windows)
+                entry.offered.is_none() && entry.current(snapshot, &self.windows.scene().windows)
             });
             if let Some(focus) = self.windows.take_acknowledged(acknowledged) {
                 match self
@@ -506,7 +503,7 @@ impl SurfaceFlinger<'_> {
         // preference before HWUI creates its Skia context. No display token.
         if probe
             && !display_query(call.node, call.code, call.pid)
-            && !surface_client_call(call, &self.connections)
+            && !surface_client_call(call, &self.windows)
         {
             let result = self.event_call(call);
             if let Err(error) = &result {
@@ -519,7 +516,7 @@ impl SurfaceFlinger<'_> {
         }
         // SurfaceSession acquires its own client on first reference.
         // Possessing this node does not authorize any layer operation.
-        if home && !surface_client_call(call, &self.connections) {
+        if home && !surface_client_call(call, &self.windows) {
             let result = self.event_call(call);
             if let Err(error) = &result {
                 eprintln!(
@@ -536,13 +533,13 @@ impl SurfaceFlinger<'_> {
             LEGACY_ROOT => LEGACY,
             UPDATE_PUBLISHER => PUBLISHER,
             node if self.display.configuration().is_some()
-                && self.connections.get(&node) == Some(&call.pid) =>
+                && self.windows.owns(node, call.pid, call.uid) =>
             {
                 CONNECTION
             }
             node if self.display.configuration().is_some()
                 && scene::LayerId::from_binder(node)
-                    .is_some_and(|id| self.windows.scene.name(call.pid, id).is_ok()) =>
+                    .is_some_and(|id| self.windows.scene().name(call.pid, id).is_ok()) =>
             {
                 "android.Layer.LayerHandle"
             }
@@ -672,36 +669,35 @@ impl SurfaceFlinger<'_> {
                 if !request.is_empty() || !call.objects.is_empty() {
                     return Err(EX_BAD_PARCELABLE);
                 }
+                let connection = self.next_connection;
+                let next = connection.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
                 if self.display.configuration().is_none()
-                    || call.pid == 0
-                    || self.connections.len() >= MAX_CONNECTIONS
+                    || !self.windows.connect(connection, call.pid, call.uid)
                 {
                     return Err(EX_ILLEGAL_STATE);
                 }
-                let connection = self.next_connection;
-                self.next_connection = connection.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
-                self.connections.insert(connection, call.pid);
+                self.next_connection = next;
                 push_binder(&mut reply, &mut offsets, connection);
             }
-            (node, CREATE_SURFACE) if self.connections.get(&node) == Some(&call.pid) => {
+            (node, CREATE_SURFACE) if self.windows.owns(node, call.pid, call.uid) => {
                 if self.display.configuration().is_none() {
                     return Err(EX_ILLEGAL_STATE);
                 }
                 let create = read_creation(&mut request).map_err(|_| EX_BAD_PARCELABLE)?;
                 let parent = create.parent.map(scene::LayerId::sequence);
                 let requested = create.flags;
-                let id = self.windows.scene.create(call.pid,create).map_err(|err|{
+                let id = self.windows.create(node, call.pid, call.uid, create).map_err(|err|{
                     eprintln!("surfaceflinger: rejected creation flags={requested:#x} parent={parent:?} reason={err:?}");
                     scene_exception(err)
                 })?;
                 let name = self
                     .windows
-                    .scene
+                    .scene()
                     .name(call.pid, id)
                     .map_err(scene_exception)?;
                 let (flags, metadata) = self
                     .windows
-                    .scene
+                    .scene()
                     .layer_metadata(call.pid, id)
                     .map_err(scene_exception)?;
                 eprintln!(
@@ -978,11 +974,12 @@ fn probe_display_queries_exclude_display_token_and_mutations() {
     }
 }
 
-fn surface_client_call(call: &Call<'_>, owners: &BTreeMap<u64, u32>) -> bool {
+fn surface_client_call(call: &Call<'_>, windows: &WindowAuthority<'_>) -> bool {
     call.pid != 0
         && ((call.node == ROOT
             && matches!(call.code, CREATE_CONNECTION | GET_MAX_ACQUIRED_BUFFER_COUNT))
-            || (matches!(call.code, PING | INTERFACE) && owners.get(&call.node) == Some(&call.pid)))
+            || (matches!(call.code, PING | INTERFACE)
+                && windows.owns(call.node, call.pid, call.uid)))
 }
 
 fn read_boost(request: &mut Reader<'_>, objects: &[u64]) -> Result<i32, i32> {
@@ -1085,7 +1082,8 @@ mod tests {
 
     #[test]
     fn home_session_cannot_modify_the_scene_or_inspect_a_peer() {
-        let mut owners = BTreeMap::from([(9, 42)]);
+        let mut owners = WindowAuthority::default();
+        assert!(owners.connect(9, 42, 1000));
         let mut call = Call {
             node: ROOT,
             pid: 42,
@@ -1110,7 +1108,7 @@ mod tests {
         assert!(surface_client_call(&call, &owners));
         call.pid = 43;
         assert!(!surface_client_call(&call, &owners));
-        owners.remove(&9);
+        owners.disconnect(9);
         call.pid = 42;
         assert!(!surface_client_call(&call, &owners));
     }

@@ -10,11 +10,51 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct WindowAuthority<'a> {
     focus: WindowFocus,
-    pub(super) scene: scene::Scene,
+    scene: scene::Scene,
+    // The transport allocates monotonically increasing nodes for this display.
+    // Neither a recycled pid nor a previous connection authorizes a new node.
+    clients: BTreeMap<u64, (u32, u32)>,
+    last_client: u64,
+    revoked: bool,
     channels: BTreeMap<scene::LayerId, [HeldHandle<'a>; 3]>,
 }
 
 impl<'a> WindowAuthority<'a> {
+    pub(super) fn connect(&mut self, node: u64, pid: u32, uid: u32) -> bool {
+        if self.revoked || pid == 0 || node <= self.last_client || self.clients.len() >= 32 {
+            return false;
+        }
+        self.last_client = node;
+        self.clients.insert(node, (pid, uid));
+        true
+    }
+
+    pub(super) fn owns(&self, node: u64, pid: u32, uid: u32) -> bool {
+        self.clients.get(&node) == Some(&(pid, uid))
+    }
+
+    pub(super) fn disconnect(&mut self, node: u64) {
+        // SurfaceControl references have independent Binder lifetimes.
+        self.clients.remove(&node);
+    }
+
+    pub(super) fn scene(&self) -> &scene::Scene {
+        &self.scene
+    }
+
+    pub(super) fn create(
+        &mut self,
+        node: u64,
+        pid: u32,
+        uid: u32,
+        creation: scene::Creation,
+    ) -> Result<scene::LayerId, scene::Error> {
+        if !self.owns(node, pid, uid) {
+            return Err(scene::Error::Owner);
+        }
+        self.scene.create(pid, creation)
+    }
+
     pub(super) fn release(&mut self, id: scene::LayerId) {
         self.focus.release(id);
         self.scene.release(id);
@@ -27,6 +67,8 @@ impl<'a> WindowAuthority<'a> {
     }
 
     pub(super) fn revoke(&mut self) {
+        self.revoked = true;
+        self.clients.clear();
         self.cancel_focus();
         self.scene.revoke();
         self.channels.clear();
@@ -45,6 +87,9 @@ impl<'a> WindowAuthority<'a> {
         focus: Option<Focus>,
         listening: bool,
     ) -> Result<(), i32> {
+        if self.revoked {
+            return Err(-2);
+        }
         let staged_focus = focus
             .map(|request| {
                 self.focus
@@ -114,6 +159,24 @@ impl<'a> WindowAuthority<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independent_clients_cannot_recycle_a_revoked_connection() {
+        let mut windows = WindowAuthority::default();
+        assert!(!windows.connect(1, 0, 10009));
+        assert!(windows.connect(1, 41, 10009));
+        assert!(windows.connect(2, 42, 10010));
+        assert!(!windows.owns(1, 41, 10010));
+        assert!(!windows.owns(1, 42, 10009));
+        windows.disconnect(1);
+        assert!(!windows.owns(1, 41, 10009));
+        assert!(!windows.connect(1, 41, 10009));
+        assert!(windows.owns(2, 42, 10010));
+        assert!(windows.connect(3, 41, 10009));
+        windows.revoke();
+        assert!(!windows.owns(2, 42, 10010));
+        assert!(!windows.connect(4, 41, 10009));
+    }
 
     #[test]
     fn revocation_is_local_even_with_identical_layer_and_owner_numbers() {
