@@ -54,8 +54,27 @@ impl Store {
             operation: None,
             next_operation: 4,
         };
+        // The supervisor owns the environment lock. An interrupted publish
+        // leaves an uncommitted sibling, never a recovery candidate. Validate
+        // the entire directory before retiring any of those private files.
+        let mut abandoned = Vec::new();
         for (name, _) in files::entries(&store.directory)? {
-            if name == OWNER || name.starts_with(b"stage-") {
+            if let Some(suffix) = name.strip_prefix(b"stage-") {
+                if suffix.len() != 32
+                    || !suffix
+                        .iter()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                let limit = LENGTH
+                    .max(size_of::<crypto::UserRecord>())
+                    .max(16 + crypto::MAX_OWNER);
+                files::read_object(&store.directory, &name, limit)?;
+                abandoned.push(name);
+                continue;
+            }
+            if name == OWNER {
                 continue;
             }
             if name == USER_KEYS {
@@ -65,6 +84,12 @@ impl Store {
             let alias = std::str::from_utf8(&name).map_err(|_| ErrorKind::InvalidData)?;
             super::import::validate_alias(alias)?;
             store.read(alias)?;
+        }
+        if !abandoned.is_empty() {
+            for name in abandoned {
+                files::remove(&store.directory, &name)?;
+            }
+            store.directory.sync_all()?;
         }
         Ok(store)
     }
@@ -251,6 +276,43 @@ mod tests {
         let mut wrong = random;
         wrong[0] ^= 1;
         assert!(open(wrong, false).is_err());
+        // Simulate a partial write and a crash after fsync, before rename.
+        let dir = File::open(&path).unwrap();
+        let stage = b"stage-0123456789abcdef0123456789abcdef";
+        for size in [0, HEADER, bytes.len()] {
+            use std::io::Write;
+            let mut pending = files::open(&dir, stage, false, true, true).unwrap();
+            pending.write_all(&bytes[..size]).unwrap();
+            pending.sync_all().unwrap();
+            drop(pending);
+            assert_eq!(
+                open(random, false).unwrap().read(&req.alias).unwrap(),
+                first
+            );
+            assert_eq!(
+                files::open(&dir, stage, true, false, false)
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::NotFound
+            );
+        }
+        let invalid = path.join("stage-foreign");
+        fs::write(&invalid, []).unwrap();
+        assert!(open(random, false).is_err());
+        fs::remove_file(invalid).unwrap();
+        let second_path = path.with_extension("independent");
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&second_path)
+            .unwrap();
+        let _second_cleanup = Cleanup(second_path.clone());
+        let other = Store::open(File::open(&second_path).unwrap(), wrong, true).unwrap();
+        other.install(&req).unwrap();
+        let foreign = fs::read(second_path.join(&req.alias)).unwrap();
+        fs::write(second_path.join(&req.alias), &bytes).unwrap();
+        assert!(other.read(&req.alias).is_err());
+        fs::write(second_path.join(&req.alias), foreign).unwrap();
+        assert!(other.read(&req.alias).is_ok());
         let mut store = open(random, false).unwrap();
         store.initialize_user(&password, true).unwrap();
         assert_eq!(store.user_record().unwrap(), committed);
