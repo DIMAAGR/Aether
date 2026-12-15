@@ -2,9 +2,13 @@
 
 **Estado** — Planejada. Depois do M06 e antes do M07, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
 
-**Dependências** — [AET-032](032-superficie-2d-macos.md), [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md) e [AET-069](069-fixture-visual-probe.md), isto é, o M06 concluído.
+**Dependências** — M06 concluído e [AET-043](043-bench-sessao.md).
 
 **Origem** — Pedidos do mantenedor em 11 dez. 2026, o segundo com o modelo de subgates, as políticas e as medições: os serviços da sessão devem seguir o ciclo Gate In → Couple → Execute → Gate Out, divididos em submódulos acoplados só quando disponíveis e necessários, para manter ativos apenas os componentes essenciais.
+
+## Sequência de trabalho
+
+O [levantamento pré-M06](evidencias/030-qgk.md) pertence à AET-030 e à AET-031. A referência inclui o controle com manutenção. O ciclo estrutural começa após a linha de base da AET-043. Definir primeiro consumidor, dependências obrigatórias, prontidão, revogação e último consumidor por serviço. Medir inicializações independentes em paralelo, infraestrutura compartilhada e descarte com primitivas nativas do macOS. Encaminhar hipóteses de cache à AET-044 e de substituição à AET-119 sem exigir o resultado dessas tarefas para concluir a AET-125.
 
 ## Situação atual
 

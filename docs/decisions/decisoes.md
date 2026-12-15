@@ -886,3 +886,13 @@ O [VolumeManager](https://android.googlesource.com/platform/system/vold/+/androi
 Na consulta dos limites, reconhecer também os valores de conteúdo usados por [setInternalLegacyStreamType](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/media/java/android/media/AudioAttributes.java) nas cinco verificações de inicialização. Preservar as 24 leituras anteriores e verificar os cinco pares após initStreamVolume. Rever a seleção antes de admitir outras estratégias, rotas ou curvas. [Evidência](../../tasks/evidencias/030-binder-system-server.tsv)
 
 O método getDevicesForAttributes com forVolume usa os atributos das estratégias registradas. Sem política dinâmica, cliente ativo ou dispositivo admitido, o conjunto de saída é vazio. O alias de SPEAKER_SAFE não acrescenta um dispositivo. Manter separada a consulta de comunicação sem forVolume. A seleção de um único dispositivo sobre conjunto vazio devolve DEVICE_NONE. Recusar esse argumento no índice de saída, como exige setVolumeCurveIndex. [binderStatusFromStatusT](https://android.googlesource.com/platform/frameworks/av/+/android-15.0.0_r1/media/audioaidlconversion/include/media/AidlConversionUtil-impl.h) traduz BAD_VALUE em EX_ILLEGAL_ARGUMENT. O oráculo continua registrando cada recusa.
+
+## ADR 065 — Pedido do aplicativo como unidade de execução
+
+**Decisão técnica de 15 dez. 2026 no escopo dos ADRs 008, 031 e 038.**
+
+A prova M05 acopla a abertura ao bootstrap global e mistura manutenção de DEX com o encerramento. Preservamos como oráculo o APK assinado, o Android de referência, os sete eventos e os controles de identidade e revogação. A HOME é uma dependência observada do caminho hospedado. O contrato público é executar a Activity solicitada.
+
+Antes do M06 podemos separar consumidores no supervisor, abrir recursos na primeira solicitação autorizada, observar transições reais e liberar em ordem inversa com prazo e diferencial. Mantemos a alternativa de controle com manutenção. Rejeitamos simular desbloqueio, sinalizar desenho fictício ou remover serviços por ausência de chamadas numa única captura. Reescrever o SystemServer inteiro ampliaria o risco sem ser necessário para fechar o M05.
+
+Após o M06 e antes do M07, medir em AET-043 e aplicar o ciclo estrutural em AET-125. Rever a dependência da HOME quando uma alternativa tiver o mesmo resultado de resolução, CE, autorização, ciclo e limpeza, inclusive sob falha e com janela no M06. Toda substituição segue os critérios da AET-119 e as exceções já decididas. [Provas e lacunas](../../tasks/evidencias/030-qgk.md)

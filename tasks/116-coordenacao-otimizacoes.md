@@ -2,7 +2,11 @@
 
 **Estado** — Condicional. Coordenação adiada durante a retomada funcional de M04 a M06.
 
-**Dependências** — [AET-071](071-reuso-analise-apk.md) e [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art), conforme a hipótese
+**Dependências** — [AET-043](043-bench-sessao.md) e, conforme a hipótese, [AET-071](071-reuso-analise-apk.md) ou [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art).
+
+## Sequência de trabalho
+
+Antes do M06 só se preservam as evidências da execução e as regressões. Após o M06 e antes do M07, cruzar o caminho crítico da AET-043 com a AET-125. Manter AET-095 concluída. Retomar pendências de AET-096 e AET-097 e selecionar AET-071 ou AET-098 a AET-102 somente com custo atribuído ao runner, ART ou análise do APK. A coordenação não bloqueia o M05.
 
 ## Entrega do lote 13
 
@@ -10,7 +14,7 @@ Cada hipótese entra na tarefa existente abaixo. Usar o release do lote estrutur
 
 ## Critérios de conclusão e validação
 
-A e conjuntos da operação. Registrar controle, dispersão, trabalho equivalente, RSS/footprint e critério de parada. Reverter a alteração de desempenho independentemente da organização de arquivos.
+Executar o conjunto A e os conjuntos da operação. Registrar controle, dispersão, trabalho equivalente, RSS/footprint e critério de parada. Reverter a alteração de desempenho independentemente da organização de arquivos.
 
 Executar e registrar os conjuntos aplicáveis do [plano A–F](../docs/research/architecture-migration.md#validações-reproduzíveis) e a [baseline M00](../docs/engineering/baseline-m00.md). O [mapa de responsabilidades](../docs/research/architecture-proposal.md#árvore-proposta-e-destinos) fixa as fronteiras.
 

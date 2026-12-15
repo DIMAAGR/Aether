@@ -1,7 +1,14 @@
 # AET-044 — Avaliar ativação sob demanda e cache
 
 **Estado** — Condicional.  
-**Dependências** — [AET-030](030-inicializacao-sessao.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md).
+**Dependências** — [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md).
+
+## Sequência de trabalho
+
+Após o M06 e antes do M07, usar a linha de base da AET-043 e a posse definida na AET-125. Selecionar um custo comprovado por vez.
+
+- [ ] Comparar controle, primeiro uso e reuso com a mesma carga. Exercitar cache frio, válido, obsoleto e corrompido, cancelamento e falha concorrente.
+- [ ] Verificar dois consumidores, revogação após o último e isolamento entre ambientes. Quantificar memória e wakeups residuais, custo transferido ao primeiro uso e retorno ao controle.
 
 ## Entrega
 

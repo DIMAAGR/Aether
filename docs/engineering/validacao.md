@@ -64,6 +64,8 @@ A [AET-042](../../tasks/042-bench-arm64.md) mediu a meta de ARM64 puro no Apple 
 
 Para comparações no mesmo Mac, usar o mesmo APK, ABI, modo de build, workload e sequência de ações. Incluir processos auxiliares, distinguir cold/warm e condições térmicas, repetir e publicar quantidade de amostras, p50, p95 e falhas. Se outro projeto exigir Linux ou Windows para aquele cenário, registrar teste e configuração como referência separada. [Limites dos benchmarks upstream](../research/ecosystem/matriz.md#como-interpretar-as-medições)
 
+Antes do M06, AET-030 e AET-031 preservam o [ciclo do APK e os controles](../../tasks/evidencias/030-qgk.md) e corrigem acoplamentos com prova diferencial. Entre M06 e M07, AET-043 mede provisionamento, frio, reabertura e saída do último consumidor. AET-125 usa essa referência para estruturar ativação e liberação. AET-044 e AET-119 são experimentos condicionais posteriores. AET-116 retoma a coordenação do runner e ART no mesmo intervalo conforme o custo atribuído pela AET-043.
+
 ## Trilha de desempenho do runner e do ART
 
 As tarefas [AET-095](../../tasks/095-trace-configuravel.md) a [AET-102](../../tasks/102-sincronizacao-e-codec.md) partem das medições da AET-023. Com a mesma `libart` no emulador, o Aether teve as mesmas coletas e o mesmo heap Java. As pausas de GC foram 1,7 a 1,9 vez maiores, e o tempo de processo cerca de quatro vezes maior. [Medições](../../tasks/023-dex-interpretado.md#apex-com-o-0004)

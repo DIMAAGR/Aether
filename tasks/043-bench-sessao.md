@@ -1,7 +1,15 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
 **Estado** — Planejada.  
-**Dependências** — [AET-029](029-binder-transacao.md), [AET-033](033-entrada-e-foco.md).
+**Dependências** — [AET-029](029-binder-transacao.md), [AET-031](031-activity-headless.md), M06 concluído.
+
+## Sequência de trabalho
+
+Antes do M06, a AET-030 e a AET-031 entregam [capturas exploratórias](evidencias/030-qgk.md). A linha de base completa abre o intervalo entre M06 e M07 e precede AET-125.
+
+- [ ] Isolar provisionamento inicial, abertura a frio em volume existente e reabertura com ambiente ativo. Declarar quais caches, processos e artefatos persistiram e separar custo da instrumentação.
+- [ ] Correlacionar pedido, resolução, autorização, spawn, Application, resume, primeiro frame verificável, destroy e saída do último consumidor com relógio monotônico. Marcar tarefas paralelas e caminho crítico sem somar intervalos sobrepostos.
+- [ ] Medir latência, CPU, memória física atribuível, wakeups e I/O por etapa e por processo, inclusive após a saída. Registrar indisponibilidade de contador, tamanho da amostra e condições do host. Os 15 s históricos não são meta de aceitação.
 
 ## Entrega
 
