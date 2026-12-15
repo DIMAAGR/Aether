@@ -18,6 +18,7 @@ const REGISTER: u32 = 51;
 const PORT_CALLBACKS: u32 = 52;
 const VOLUME_CALLBACKS: u32 = 53;
 const STRATEGY_LIST: u32 = 80;
+const VOLUME_GROUP_LIST: u32 = 82;
 const SET_FORCE_USE: u32 = 6;
 const GET_FORCE_USE: u32 = 7;
 const GET_STREAM_DB: u32 = 68;
@@ -51,6 +52,38 @@ struct Attribute {
     tag: &'static str,
 }
 
+fn write_attributes(out: &mut Writer, a: &Attribute) {
+    out.parcelable(|attr| {
+        // VolumeGroup::getSupportedAttributes also marks playback sources invalid.
+        attr.i32(a.content).i32(a.usage).i32(-1).i32(a.flags);
+        attr.i32(i32::from(!a.tag.is_empty()));
+        if !a.tag.is_empty() {
+            attr.string(a.tag);
+        }
+    });
+}
+
+fn write_volume_groups(out: &mut Writer) {
+    // One legacy stream per configured group. Preserve strategy order inside
+    // each group, including repeated usages with different flags or tags.
+    out.i32(strategies::VOLUME_GROUPS.len() as i32);
+    for &(group, name, stream) in strategies::VOLUME_GROUPS {
+        let attributes = STRATEGIES
+            .iter()
+            .flat_map(|s| s.attributes)
+            .filter(|a| a.group == group);
+        out.parcelable(|item| {
+            item.i32(group)
+                .string(name)
+                .i32(attributes.clone().count() as i32);
+            for a in attributes {
+                write_attributes(item, a);
+            }
+            item.i32(1).i32(stream);
+        });
+    }
+}
+
 fn write_strategies(out: &mut Writer) {
     out.i32(STRATEGIES.len() as i32);
     for strategy in STRATEGIES {
@@ -60,14 +93,7 @@ fn write_strategies(out: &mut Writer) {
                 .i32(strategy.attributes.len() as i32);
             for a in strategy.attributes {
                 item.parcelable(|ex| {
-                    ex.parcelable(|attr| {
-                        // AudioAttributes used for playback have AudioSource::SYS_RESERVED_INVALID.
-                        attr.i32(a.content).i32(a.usage).i32(-1).i32(a.flags);
-                        attr.i32(i32::from(!a.tag.is_empty()));
-                        if !a.tag.is_empty() {
-                            attr.string(a.tag);
-                        }
-                    });
+                    write_attributes(ex, a);
                     ex.i32(a.stream).i32(a.group);
                 });
             }
@@ -83,6 +109,7 @@ enum Request {
     StreamDb(i32, i32, Output),
     Volumes(bool),
     Strategies,
+    VolumeGroups,
     CallScreenSupported,
     ActiveAssistants(Vec<i32>),
     AccessibilityUids(Vec<i32>),
@@ -128,10 +155,11 @@ impl Output {
     }
 }
 const INIT_STREAM_VOLUME: u32 = 18;
+const SET_ATTRIBUTE_INDEX: u32 = 21;
 const MAX_VOLUME: u32 = 23;
 const MIN_VOLUME: u32 = 24;
 const DEVICES: u32 = 26;
-fn query(reader: &mut Reader<'_>, code: u32) -> Result<Request, i32> {
+fn playback_stream(reader: &mut Reader<'_>, code: u32) -> Result<&'static Attribute, i32> {
     let (content, usage, source, flags, tag) = reader
         .parcelable(|fields| {
             let data = (fields.i32()?, fields.i32()?, fields.i32()?, fields.i32()?);
@@ -164,11 +192,15 @@ fn query(reader: &mut Reader<'_>, code: u32) -> Result<Request, i32> {
         }
         _ => content,
     };
-    let attr = STRATEGIES
+    STRATEGIES
         .iter()
         .flat_map(|s| s.attributes)
         .find(|a| (a.content, a.usage, a.flags, a.tag) == (content, usage, flags, tag.as_str()))
-        .ok_or(EX_UNSUPPORTED_OPERATION)?;
+        .ok_or(EX_UNSUPPORTED_OPERATION)
+}
+
+fn query(reader: &mut Reader<'_>, code: u32) -> Result<Request, i32> {
+    let attr = playback_stream(reader, code)?;
     if code == DEVICES {
         return match reader.i32().map_err(|_| EX_BAD_PARCELABLE)? {
             0 if attr.stream == 0 => Ok(Request::CommunicationOutputs),
@@ -245,8 +277,12 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
             }
             Request::InspectTopology
         }
-        GET_STREAM_DB | SET_STREAM_INDEX => {
-            let stream = reader.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+        GET_STREAM_DB | SET_STREAM_INDEX | SET_ATTRIBUTE_INDEX => {
+            let stream = if code == SET_ATTRIBUTE_INDEX {
+                playback_stream(&mut reader, code)?.stream
+            } else {
+                reader.i32().map_err(|_| EX_BAD_PARCELABLE)?
+            };
             let index = if code == GET_STREAM_DB {
                 Some(reader.i32().map_err(|_| EX_BAD_PARCELABLE)?)
             } else {
@@ -261,13 +297,19 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
                     Ok(fields)
                 })
                 .map_err(|_| EX_BAD_PARCELABLE)?;
-            if !(0..12).contains(&stream) {
+            if code != SET_ATTRIBUTE_INDEX && !(0..12).contains(&stream) {
                 return Err(EX_BAD_PARCELABLE);
             }
             let value = match index {
                 Some(value) => value,
                 None => reader.i32().map_err(|_| EX_BAD_PARCELABLE)?,
             };
+            if !reader.is_empty() {
+                return Err(EX_BAD_PARCELABLE);
+            }
+            if device == 0 && connection.is_empty() {
+                eprintln!("audio: no output code={code} stream={stream} index={value}");
+            }
             let output = Output::parse(device, connection)?;
             if code == GET_STREAM_DB {
                 Request::StreamDb(stream, value, output)
@@ -351,6 +393,7 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
             }
         }
         STRATEGY_LIST => Request::Strategies,
+        VOLUME_GROUP_LIST => Request::VolumeGroups,
         CALL_SCREEN_QUERY => Request::CallScreenSupported,
         MAX_VOLUME | MIN_VOLUME | DEVICES => query(&mut reader, code)?,
         _ => return Err(EX_UNSUPPORTED_OPERATION),
@@ -556,6 +599,9 @@ impl Policy<'_> {
                     .find(|v| v.0 == group)
                     .ok_or(EX_ILLEGAL_STATE)?;
                 if index > high || (index < low && !(index == 0 && matches!(stream, 0 | 6))) {
+                    eprintln!(
+                        "audio: outside range stream={stream} index={index} min={low} max={high}"
+                    );
                     return Err(EX_ILLEGAL_ARGUMENT);
                 }
                 // VolumeCurves::addCurrentVolumeIndex replaces only this pair.
@@ -639,6 +685,10 @@ impl Policy<'_> {
                     "audio: call screening supported={}",
                     strategies::CALL_SCREEN_SUPPORTED
                 );
+            }
+            Request::VolumeGroups => {
+                write_volume_groups(&mut out);
+                eprintln!("audio: volume groups={}", strategies::VOLUME_GROUPS.len());
             }
             Request::Strategies => {
                 write_strategies(&mut out);
@@ -995,6 +1045,83 @@ mod tests {
         assert_eq!(
             request(&call(MAX_VOLUME, &attributes(-1, 9876))),
             Err(EX_UNSUPPORTED_OPERATION)
+        );
+    }
+
+    #[test]
+    fn attribute_indices_use_the_same_policy_keys_as_stream_indices() {
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR)
+            .parcelable(|a| {
+                a.i32(0).i32(1).i32(-1).i32(2048).i32(0);
+            })
+            .parcelable(|device| {
+                device.i32(OUT_DEFAULT).string("");
+            })
+            .i32(4);
+        assert_eq!(
+            request(&call(SET_ATTRIBUTE_INDEX, &w)),
+            Ok(Request::StreamIndex(
+                3,
+                4,
+                Output(OUT_DEFAULT, String::new())
+            ))
+        );
+        assert_eq!(
+            request(&call(SET_ATTRIBUTE_INDEX, w.i32(1))),
+            Err(EX_BAD_PARCELABLE)
+        );
+    }
+
+    #[test]
+    fn volume_groups_reference_existing_strategies_once_in_group_order() {
+        let mut w = Writer::default();
+        write_volume_groups(&mut w);
+        let mut r = Reader::new(&w.bytes);
+        assert_eq!(r.i32().unwrap(), 15);
+        let mut total = 0;
+        for (&(id, name, stream), &(range, _, _)) in strategies::VOLUME_GROUPS
+            .iter()
+            .zip(strategies::INITIAL_RANGES)
+        {
+            assert_eq!(id, range);
+            assert_eq!(stream_group(stream), Ok(id));
+            r.parcelable(|group| {
+                assert_eq!(group.i32()?, id);
+                assert_eq!(group.string()?, name);
+                let n = group.i32()?;
+                assert!(n > 0);
+                total += n;
+                for _ in 0..n {
+                    group.parcelable(|a| {
+                        a.i32()?;
+                        a.i32()?;
+                        assert_eq!(a.i32()?, -1);
+                        a.i32()?;
+                        a.list(|tag| tag.string())?;
+                        assert!(a.is_empty());
+                        Ok(())
+                    })?;
+                }
+                assert_eq!(group.list(|s| s.i32())?, [stream]);
+                assert!(group.is_empty());
+                Ok(())
+            })
+            .unwrap();
+        }
+        assert!(r.is_empty());
+        assert_eq!(
+            total as usize,
+            STRATEGIES.iter().map(|s| s.attributes.len()).sum::<usize>()
+        );
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR);
+        let mut shell = call(VOLUME_GROUP_LIST, &w);
+        shell.uid = 2000;
+        assert_eq!(request(&shell), Err(EX_SECURITY));
+        assert_eq!(
+            request(&call(VOLUME_GROUP_LIST, w.i32(0))),
+            Err(EX_BAD_PARCELABLE)
         );
     }
 

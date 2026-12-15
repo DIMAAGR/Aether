@@ -246,4 +246,23 @@ pub(super) const INITIAL_RANGES: &[(i32, i32, i32)] = &[
     (23, 0, 100),
 ];
 
+// (group, name, stream) in the order returned by EngineBase.
+pub(super) const VOLUME_GROUPS: &[(i32, &str, i32)] = &[
+    (1, "AUDIO_STREAM_ACCESSIBILITY", 10),
+    (2, "AUDIO_STREAM_ALARM", 4),
+    (3, "AUDIO_STREAM_ASSISTANT", 11),
+    (4, "AUDIO_STREAM_BLUETOOTH_SCO", 6),
+    (5, "AUDIO_STREAM_DTMF", 8),
+    (6, "AUDIO_STREAM_ENFORCED_AUDIBLE", 7),
+    (7, "AUDIO_STREAM_MUSIC", 3),
+    (8, "AUDIO_STREAM_NOTIFICATION", 5),
+    (9, "AUDIO_STREAM_PATCH", 13),
+    (10, "AUDIO_STREAM_REROUTING", 12),
+    (11, "AUDIO_STREAM_RING", 2),
+    (12, "AUDIO_STREAM_SYSTEM", 1),
+    (13, "AUDIO_STREAM_TTS", 9),
+    (14, "AUDIO_STREAM_VOICE_CALL", 0),
+    (23, "AUDIO_STREAM_CALL_ASSISTANT", 14),
+];
+
 pub(super) const CALL_SCREEN_SUPPORTED: bool = false;

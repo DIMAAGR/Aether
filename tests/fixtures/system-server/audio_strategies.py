@@ -69,5 +69,12 @@ for stream, group in groups.items():
     low, high = (-1, -1) if int(values[stream]) < public_count else (0, 100)
     text += f"({group}, {low}, {high}),\n"
 text += "];\n"
+# EngineBase::listAudioVolumeGroups walks the ordered volume group map.
+# The phone configuration assigns one legacy stream to each group.
+text += "\n// (group, name, stream) in the order returned by EngineBase.\n"
+text += "pub(super) const VOLUME_GROUPS: &[(i32, &str, i32)] = &[\n"
+for stream, group in sorted(groups.items(), key=lambda item: item[1]):
+    text += f'({group}, "{stream}", {values[stream]}),\n'
+text += "];\n"
 text += f"\npub(super) const CALL_SCREEN_SUPPORTED: bool = {screen};\n"
 subprocess.run(["rustfmt", "--edition", "2024"], input=text, text=True, check=True)
