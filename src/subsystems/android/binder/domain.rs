@@ -191,6 +191,10 @@ impl Domain {
         matches!(self.principal, FixturePrincipal::Artd)
     }
 
+    pub(crate) fn is_activity_probe(&self) -> bool {
+        matches!(self.principal, FixturePrincipal::ActivityProbe)
+    }
+
     pub(crate) fn is_system_server(&self) -> bool {
         matches!(self.principal, FixturePrincipal::SystemServer)
     }

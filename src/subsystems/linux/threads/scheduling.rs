@@ -138,6 +138,13 @@ pub(super) fn inherit(state: Scheduling) -> Result<(), i64> {
         .map_err(|_| -EOPNOTSUPP)
 }
 
+// HandlerThread requests THREAD_PRIORITY_DEFAULT even when inherited.
+// The Activity Probe has no scheduler grants. Accept only an idempotent
+// request against the caller's actual, unchanged default nice value.
+fn unchanged_default(probe: bool, caller: i32, target: i32, requested: i32, current: i32) -> bool {
+    probe && caller == target && requested == 0 && current == 0
+}
+
 pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
     let caller = tid()? as i32;
     let target = if target == 0 { caller } else { target };
@@ -145,11 +152,20 @@ pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
         if target != caller {
             return Err(Pending("prioridade fora da thread admitida"));
         }
-        if new.is_some() {
-            return Ok(-EACCES);
-        }
         let nice =
             process::process_nice().map_err(|_| Pending("prioridade do worker indisponível"))?;
+        if let Some(requested) = new {
+            let probe = FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .binder_domain()
+                .is_some_and(|domain| domain.is_activity_probe());
+            if unchanged_default(probe, caller, target, requested, nice) {
+                eprintln!("scheduler: activity self default already applied tid={caller}");
+                return Ok(0);
+            }
+            return Ok(-EACCES);
+        }
         return Ok(i64::from(20 - nice.clamp(-20, 19)));
     }
     let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
@@ -311,5 +327,20 @@ mod tests {
                 });
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod priority_tests {
+    use super::unchanged_default;
+
+    #[test]
+    fn activity_may_only_reaffirm_its_own_default() {
+        assert!(unchanged_default(true, 11, 11, 0, 0));
+        assert!(!unchanged_default(false, 11, 11, 0, 0));
+        assert!(!unchanged_default(true, 11, 12, 0, 0));
+        assert!(!unchanged_default(true, 11, 11, 0, 1));
+        assert!(!unchanged_default(true, 11, 11, -2, 0));
+        assert!(!unchanged_default(true, 11, 11, 1, 0));
     }
 }
