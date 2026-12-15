@@ -14,6 +14,12 @@ const ERROR_PERMISSION_DENIED: u32 = 0x0018;
 const ERROR_INVALID_CMD: u32 = 0x001b;
 const ERROR_SET_FAILED: u32 = 0x0024;
 
+pub(crate) enum SessionProduct {
+    Framework,
+    SystemHome,
+    Direct,
+}
+
 pub(crate) struct Readiness {
     property: SessionProperty,
     session: Option<Box<super::SessionAreas>>,
@@ -35,11 +41,13 @@ impl Readiness {
         mut self,
         mut session: super::SessionAreas,
         private_userdata: Option<std::path::PathBuf>,
-        system_user_home: bool,
+        product: SessionProduct,
         no_metrics: bool,
     ) -> io::Result<Self> {
-        if system_user_home {
-            session.system_user_home(&self.property.publisher)?;
+        match product {
+            SessionProduct::Framework => {}
+            SessionProduct::SystemHome => session.system_user_home(&self.property.publisher)?,
+            SessionProduct::Direct => session.direct_product(&self.property.publisher)?,
         }
         if no_metrics {
             session.disable_media_metrics(&self.property.publisher)?;

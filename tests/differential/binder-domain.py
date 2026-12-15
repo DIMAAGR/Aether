@@ -3471,6 +3471,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         or "vold: unlocked CE policies 0" not in history):
                     contract_errors.append(RuntimeError("IVold failed during SystemServer bootstrap"))
                 if direct:
+                    if any(stage in system for stage in ("StartOtaDexOptService", "StartNetworkTimeUpdateService")):
+                        contract_errors.append(RuntimeError("unexpected device service on direct launch"))
                     inventory = [line for line in (logs / "managed.stdout").read_text().splitlines()
                                  if line.startswith(("headless: sRegularCodecInfos=", "headless: sAllCodecInfos="))]
                     if inventory != ["headless: sRegularCodecInfos=0", "headless: sAllCodecInfos=0"]:

@@ -319,19 +319,20 @@ pub unsafe fn supervise_session_with_display(
     display: Option<(usize, crate::android::display::PrivateDisplay)>,
     artd: Option<std::os::unix::net::UnixStream>,
 ) -> std::io::Result<()> {
-    use crate::subsystems::android::properties::{Readiness, SessionAreas};
+    use crate::subsystems::android::properties::{Readiness, SessionAreas, SessionProduct};
     let (areas, private_userdata, launch, no_metrics) = storage;
-    let needs_home = matches!(launch, Some(ActivityLaunch::SystemHome(_)));
-    let control = launch.map(|launch| match launch {
-        ActivityLaunch::Direct(channel) | ActivityLaunch::SystemHome(channel) => channel,
-    });
+    let (product, control) = match launch {
+        None => (SessionProduct::Framework, None),
+        Some(ActivityLaunch::Direct(channel)) => (SessionProduct::Direct, Some(channel)),
+        Some(ActivityLaunch::SystemHome(channel)) => (SessionProduct::SystemHome, Some(channel)),
+    };
     let areas = SessionAreas::open(areas)?;
     let (endpoint, context, serial) = readiness;
     // SAFETY: the supervisor owns the fixed-size mappings.
     let properties = unsafe { Readiness::new(context, serial)? }.with_session(
         areas,
         private_userdata,
-        needs_home,
+        product,
         no_metrics,
     )?;
     crate::subsystems::android::binder::supervise(

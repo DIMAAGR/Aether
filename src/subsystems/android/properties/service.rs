@@ -69,6 +69,15 @@ impl SessionAreas {
         )
     }
 
+    // This product has no Android A/B slots to migrate. Clock discipline
+    // belongs to the host. Keep ART verification and Android time detection.
+    pub(super) fn direct_product(&mut self, publisher: &Publisher) -> io::Result<()> {
+        for key in ["config.disable_otadexopt", "config.disable_networktime"] {
+            self.boot_value(publisher, key, "true", "u:object_r:config_prop:s0")?;
+        }
+        Ok(())
+    }
+
     // Only for the hosted product without a media.metrics collector.
     // The upstream client reads this nonpersistent switch before polling Binder.
     pub(super) fn disable_media_metrics(&mut self, publisher: &Publisher) -> io::Result<()> {
