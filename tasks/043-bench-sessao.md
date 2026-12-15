@@ -3,6 +3,8 @@
 **Estado** — Planejada.  
 **Dependências** — [AET-029](029-binder-transacao.md), [AET-031](031-activity-headless.md), M06 concluído.
 
+Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) como entradas da AET-119. Medir separadamente tempo em WMS, espera pelo backend, foco e boot. Registrar fronteiras de amostragem e evitar comparar diretamente PSS Android e footprint macOS.
+
 ## Sequência de trabalho
 
 Antes do M06, a AET-030 e a AET-031 entregam [capturas exploratórias](evidencias/030-qgk.md). A linha de base completa abre o intervalo entre M06 e M07 e precede AET-125.

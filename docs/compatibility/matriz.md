@@ -232,3 +232,7 @@ Em [984059d1](../../tasks/evidencias/031-984059d1.log), o mesmo APK produziu os 
 ### Activity por pedido no M05
 
 [Prova de 15 dez.](../../tasks/evidencias/030-qgk.md) no macOS arm64 com APK próprio e perfil persistente sem credencial. Sete eventos iguais à referência Android 15 em modo headless. Sem HOME, o componente permaneceu indisponível. Supervisão verificada em sucesso da Activity, interrupção, prazo e usuário bloqueado. Sessão integrada reprovada em áudio. Transação de animação incompleta. Sem declaração de suporte geral.
+
+### HOME transitória de identidade própria
+
+[Android 15, API 35](../../tasks/evidencias/119-home.md) executou a Activity NoDisplay com UID próprio, preservou o launcher padrão e reproduziu os sete eventos do APK antes e depois. O lançamento foi cancelado na telemetria de apresentação. Seleção pelo sistema, boot bloqueado, execução da nova HOME no Aether e paridade de WMS alternativo continuam sem prova. A referência hospedada manteve a HOME original.

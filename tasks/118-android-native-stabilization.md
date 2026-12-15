@@ -4,6 +4,8 @@
 
 **Dependências** — [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md) e [AET-069](069-fixture-visual-probe.md). Execução de APKs de terceiros exige a admissão da [AET-062](062-admissao-apks-terceiros.md).
 
+Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) como entradas da AET-119. Intercalar janela, foco, rotação e duas instâncias com a implementação upstream. Conferir callbacks, proprietário do token e ordem de revogação quando um processo terminar antes do outro.
+
 ## Entrega
 
 Executar a etapa Android Native Compatibility & Stabilization entre M06 e M07. Começar com Hello, Counter, duas instâncias Counter, Input e Layout. Selecionar depois apps Java/Kotlin open source por complexidade progressiva. A seleção compara licenças e proveniência e começa por uma Activity simples, depois inclui UI e persistência e, quando o perfil admitir, rede. A execução no Aether depende do recorte de segurança aprovado.

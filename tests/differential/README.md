@@ -1070,3 +1070,27 @@ cmp "$ref/binder-events.txt" "$logs/activity-events.txt"
 ```
 
 Usar a pasta emitida pelo script como `logs`. Substituir `normal` por `locked`, `partial` ou `timeout` nos controles negativos e omitir os três cmp nesses casos. Retirar `--app-only` somente no controle com manutenção. [Resultados](../../tasks/evidencias/030-qgk.md)
+
+### AET-119 · HOME transitória
+
+Usar exclusivamente uma instância descartável do AVD de referência, sem fixtures instaladas e sem outra gravação em curso. A primeira linha roda em terminal separado. Esperar a conclusão natural do boot. A instalação usa assinatura efêmera e mantém o launcher padrão. O APK do aplicativo é o mesmo da prova de sessão.
+
+```sh
+"$HOME/Library/Android/sdk/emulator/emulator" -avd Aether_API35_16K -port 5576 -read-only -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+out=target/differential/home-119
+sh tests/fixtures/home-probe/build.sh "$out"
+python3 tests/differential/home-probe.py emulator-5576 "$out/home.apk" \
+  target/differential/activity-installer-qgk-030/activity-probe.apk "$out/avd"
+python3 tests/differential/home-report.py android "$out/avd/trace.txt"
+adb -s emulator-5576 emu kill
+```
+
+Usar uma pasta nova a cada rodada. A prova depende do atrace sched am wm, da visibilidade dos candidatos no PackageManager e da presença do processo na amostra posterior ao destroy. A saída antes da amostra impede calcular sua memória. Para o Aether, reproduzir os dois perfis [sem manutenção](#separar-abertura-e-manutenção-no-m05) e passar cada JSONL ao relatório. Os comandos abaixo reavaliam as capturas preservadas.
+
+```sh
+python3 tests/differential/home-report.py normal tasks/evidencias/030-activation-badfa1ae.jsonl
+python3 tests/differential/home-report.py locked tasks/evidencias/030-activation-297d785d.jsonl
+python3 tests/differential/home-report-test.py
+```
+
+[Resultados e limitações](../../tasks/evidencias/119-home.md) · [Fontes e contratos](../../docs/research/home-window-manager.md)

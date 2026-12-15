@@ -465,3 +465,5 @@ Em af9129ad o caminho StorageManagerService → MediaCodecList → libmedia_jni 
 ## Grafo observado do pedido no M05
 
 [Controle do APK](../../tasks/evidencias/030-qgk.md) em volume provisionado. Serviços globais → pedido da shell → HOME autorizada → alocador → HOME exibida → conclusão do boot → desbloqueio confirmado por AMS → resolução por PM → processo da Activity → fim da Activity. A gravação diferida do usuário corre em paralelo e converge com o encerramento antes de retirar prontidão. Sem HOME o fluxo parou na fase 600. A manutenção sintética de DEX tem consumidor separado. Ainda falta distinguir quais serviços anteriores ao pedido são indispensáveis. AET-043 mede, AET-125 define posse e AET-044 e AET-119 avaliam candidatos após o M06 e antes do M07.
+
+A [AET-119](home-window-manager.md) detalha os ciclos locais ATMS ↔ WMS, WMS ↔ DisplayManager e WMS ↔ InputManager, o retorno de foco e a publicação de cena no SurfaceFlinger. A fronteira entre serviços Binder não corresponde a uma divisão direta de processos. A HOME própria ainda depende de instalação, autorização e concessão de processo independentes.

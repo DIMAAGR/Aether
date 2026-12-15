@@ -108,3 +108,5 @@ R05 e R06 · O [controle de encerramento](../../tasks/030-inicializacao-sessao.m
 R05 e R06 · [Pedido e bootstrap](../../tasks/evidencias/030-qgk.md). A HOME condicionou a abertura observada e o WindowManager atingiu o timeout de 30 s. Identificar o bloqueio de janela e a transação de animação antes de alterar a composição. Cobrir usuário bloqueado e revogação em cada alternativa.
 
 R26 · O fim da Activity pode anteceder a gravação diferida do usuário. Observar a publicação e a reserva antes de encerrar o processo. Preservar a rejeição de versões inconsistentes e testar recuperação no [controle de sessão](../../tasks/evidencias/030-qgk.md).
+
+R05 e R06 · A [HOME transitória](../../tasks/evidencias/119-home.md) destruiu a Activity antes de apresentar janela. Risco de reinício da HOME em laço, ausência de idle e divergência de foco. O [controle original](../../tasks/evidencias/119-62c870d0.log) registrou ANR de foco e expiração de attach. Reproduzir isoladamente. No WMS, preservar autoridade única, lock de ATMS e revogação dos tokens ao atravessar a fronteira nativa.

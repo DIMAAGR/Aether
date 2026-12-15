@@ -94,7 +94,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
 | AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
 | AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Condicional | [AET-032](032-superficie-2d-macos.md) |
-| AET-119 | [Avaliar a substituição seletiva de componentes internos por implementações nativas](119-substituicao-seletiva-componentes.md) | Condicional. Posterior ao M06. | M06 concluído, [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md) e cenários pertinentes da [AET-118](118-android-native-stabilization.md) |
+| AET-119 | [Avaliar a substituição seletiva de componentes internos por implementações nativas](119-substituicao-seletiva-componentes.md) | [Investigação de HOME e WMS](evidencias/119-home.md) iniciada. Consolidação após M05. | Para substituição, M06 concluído, [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md) e cenários pertinentes da [AET-118](118-android-native-stabilization.md) |
 | AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-128 | [Custódia de LockSettings](128-keystore-locksettings.md) | Em andamento | [AET-029](029-binder-transacao.md) |
 | AET-127 | [Registro INetd do ambiente em Rust](127-netd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |

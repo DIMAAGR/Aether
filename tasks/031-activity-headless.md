@@ -8,6 +8,8 @@
 
 O [diferencial do pedido](evidencias/030-qgk.md) preservou os [sete eventos reais](evidencias/031-2ca288d7.log). O controle [sem HOME](evidencias/030-services-8e3d2174.log) permaneceu bloqueado na fase 600. A [espera de boot](evidencias/030-services-2ca288d7.log) persiste com três consultas de desbloqueio. Conferimos a supervisão [normal](evidencias/030-activation-2ca288d7.jsonl), [interrompida](evidencias/030-activation-3f34423f.jsonl), [expirada](evidencias/030-activation-767017ee.jsonl) e [sem abertura](evidencias/030-activation-8e3d2174.jsonl). Manter em andamento pelas lacunas de serviço e display. O M05 exige corrigir ou delimitar essas divergências com diferencial. A reorganização estrutural fica na AET-125.
 
+A [investigação da AET-119](evidencias/119-home.md) repetiu os [sete eventos](evidencias/031-badfa1ae.log) com a HOME original e preservou uma falha de foco e attach. A variante NoDisplay só foi exercitada na referência já desbloqueada. O [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas) mantém a composição hospedada.
+
 ## Entrega
 
 Provar lançamento e callbacks da Activity antes da integração gráfica.
