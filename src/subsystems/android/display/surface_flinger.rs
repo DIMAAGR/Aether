@@ -396,14 +396,27 @@ impl SurfaceFlinger<'_> {
                     call.objects.len()
                 );
             }
+            eprintln!(
+                "surfaceflinger: transaction denial stage=caller uid={} pid={} bytes={} objects={}",
+                call.uid,
+                call.pid,
+                call.parcel.len(),
+                call.objects.len()
+            );
             return Err(-1);
         }
         let display = self.display.configuration().ok_or(-19)?;
         let mut request = Reader::with_objects(call.parcel, call.objects);
-        request.interface(LEGACY).map_err(|_| -1)?;
+        request.interface(LEGACY).map_err(|_| {
+            eprintln!("surfaceflinger: transaction denial stage=interface");
+            -1
+        })?;
         let scene_wire::Transaction { layers, focus } =
             scene_wire::transaction(&mut request, display).map_err(|error| match error.kind() {
-                io::ErrorKind::PermissionDenied => -1,
+                io::ErrorKind::PermissionDenied => {
+                    eprintln!("surfaceflinger: transaction denial stage=decode");
+                    -1
+                }
                 io::ErrorKind::Unsupported => -38,
                 _ => -22,
             })?;
@@ -434,7 +447,10 @@ impl SurfaceFlinger<'_> {
         self.scene
             .apply(call.pid, layers, display)
             .map_err(|error| match error {
-                scene::Error::Owner => -1,
+                scene::Error::Owner => {
+                    eprintln!("surfaceflinger: transaction denial stage=owner");
+                    -1
+                }
                 scene::Error::Missing => -2,
                 scene::Error::Invalid => -22,
                 scene::Error::Unsupported => -38,

@@ -38,3 +38,5 @@ A apresentação real, clique, redimensionamento e múltiplas janelas serão pro
 [Histórico da investigação](evidencias/119-home.md) · [Execuções](evidencias/119-home.tsv) · [Reprodução](../tests/differential/README.md#aet-119--home-transitória) · [Roadmap](../docs/roadmap/roadmap.md#substituição-seletiva-de-componentes-internos)
 
 [Espera do compositor e revogação](130-consolidacao-qgk.md#compositor--espera-por-revogação). O leitor da concessão acorda o compositor sem uma thread ou um registro global adicional. A prova de retirada da cena não transfere os contratos internos do WMS nem encerra o isolamento por geração. Preservar ADR 066, WMS como controle e reversão.
+
+[Diagnóstico de transações](130-consolidacao-qgk.md#separação-das-dez-recusas-de-cena). As duas HOME apresentaram quatro recusas do chamador HOME, quatro do APK, uma de posse da cena e um InputSink sem canal fora do perfil. Exigir autoridade por geração e produtor, testes de posse divergente, retirada e equivalência do contrato antes de ampliar a aceitação.

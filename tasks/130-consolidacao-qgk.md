@@ -161,3 +161,20 @@ A primeira compilação 125547.cMsSpFA6 reprovou o empréstimo mutável no teste
 Em 125919.M03aM3QK a fixture surface-layers.py confirmou, com o AVD API 35 e o Aether, criação, geometria e liberação de pai e filho. Em paralelo, outra sessão hospedada retirou as duas camadas por revogação do display. A shell não obteve conexão. A prova não inclui apresentação de pixels.
 
 A baseline M00 passou em 130030.Sgh44htY.
+
+### Separação das dez recusas de cena
+
+[Registros filtrados por sessão](evidencias/130-scene-denials.log) extraídos de authority.stderr e dos PIDs em activation.jsonl. [Sessões](evidencias/130-scene.tsv) e [processos](evidencias/130-scene-workers.tsv) em 130357.SZavzXIW e 130358.xct0yjJL. O diagnóstico registra a verificação que falhou antes de devolver o mesmo status, sem copiar o conteúdo do Parcel. As linhas preexistentes denied app transaction da original descrevem as mesmas quatro negativas de caller.
+
+| Motivo | Aether Home 5693194e | Original ff9c895a |
+|---|---|---|
+| Chamador HOME sem identidade de SystemServer | 4 com UID 10010 | 4 com UID 1000 e contexto system_app |
+| Chamador Activity Probe | 4 com UID 10009 | 4 com UID 10009 |
+| Posse em Scene.apply | 1 | 1 |
+| InputSink sem canal, tipo 2, config 157, occlusion 1 | 1, UID 10010 | 1, UID 1000 |
+
+PID zero no transporte assíncrono não indica o dono. A mesma UID do SystemServer não satisfaz o controle de identidade. As oito negativas ocorrem antes da decodificação. Portanto os tamanhos de Parcel não provam quais operações seriam autorizáveis. O erro Owner ainda agrupa camada, produtor, recorte e ancestralidade. Não converter nenhum desses retornos em sucesso. Antes de ampliar o contrato, separar os casos de Owner e comparar com o controle upstream a concessão por produtor e por referência, o escopo da janela sem canal e a retirada durante uso. Preservar a transação integral em falha.
+
+Abertura desde session.prepare em 51.163,31 ms e 60.881,29 ms, sete eventos em cada uma, cinco negativas, seis verificações de revogação, 45 e 44 processos recolhidos sem SIGKILL. Em authority a CPU foi 997,60 e 1218,87 ms com 13307 e 16599 wakeups de interrupção. Essas repetições têm diagnóstico adicional. Não misturá-las com o controle anterior para afirmar significância.
+
+Passaram os 302 testes com keystore em 130348.dAN7Gl1W, Clippy em 130355.tEpz9M18 e M00 em 130400.qJFppskS. Em 130431.0CCti7GZ passaram 20 testes de análise, identidade, eventos, encerramento e campanha. A invocação adicional de audio-none-test.py falhou por omissão do diretório. Repetida sobre tasks/evidencias/130-window em 130439.mxCYXej4 com sucesso.

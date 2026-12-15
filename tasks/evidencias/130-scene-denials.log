@@ -1,0 +1,54 @@
+5693194e
+worker.managed.started 59163
+worker.home-probe.started 59194
+worker.activity-probe.started 59239
+surfaceflinger: transaction denial stage=caller uid=10010 pid=0 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10010 pid=59194 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10010 pid=59194 bytes=200 objects=1
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10010 pid=59194 bytes=248 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=owner
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: unsupported sink type=2 flags=-2139029216 config=157 pid=59194 uid=10010 display=0 occlusion=1 scale=1
+surfaceflinger: unsupported parcel at src/subsystems/android/display/scene_wire.rs:210:20
+surfaceflinger: layer transaction rejected with status -38
+surfaceflinger: transaction denial stage=caller uid=10009 pid=59239 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10009 pid=0 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10009 pid=59239 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10009 pid=59239 bytes=200 objects=1
+surfaceflinger: layer transaction rejected with status -1
+ff9c895a
+worker.managed.started 59418
+worker.android-ui.started 59452
+worker.activity-probe.started 59487
+surfaceflinger: denied app transaction pid=0 bytes=712 objects=2
+surfaceflinger: transaction denial stage=caller uid=1000 pid=0 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: denied app transaction pid=59452 bytes=712 objects=2
+surfaceflinger: transaction denial stage=caller uid=1000 pid=59452 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: denied app transaction pid=59452 bytes=200 objects=1
+surfaceflinger: transaction denial stage=caller uid=1000 pid=59452 bytes=200 objects=1
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: denied app transaction pid=59452 bytes=248 objects=2
+surfaceflinger: transaction denial stage=caller uid=1000 pid=59452 bytes=248 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=owner
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: unsupported sink type=2 flags=25231648 config=157 pid=59452 uid=1000 display=0 occlusion=1 scale=1
+surfaceflinger: unsupported parcel at src/subsystems/android/display/scene_wire.rs:210:20
+surfaceflinger: layer transaction rejected with status -38
+surfaceflinger: transaction denial stage=caller uid=10009 pid=59487 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10009 pid=0 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10009 pid=59487 bytes=712 objects=2
+surfaceflinger: layer transaction rejected with status -1
+surfaceflinger: transaction denial stage=caller uid=10009 pid=59487 bytes=200 objects=1
+surfaceflinger: layer transaction rejected with status -1
