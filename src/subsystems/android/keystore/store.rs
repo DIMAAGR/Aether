@@ -18,6 +18,9 @@ pub(super) struct Store {
     identity: [u8; 16],
     owner: Vec<u8>,
     user: Option<crypto::UserKeys>,
+    pub(super) issued: Option<(u32, i64, String)>,
+    pub(super) operation: Option<super::operation::Operation>,
+    pub(super) next_operation: u64,
 }
 
 impl Store {
@@ -47,6 +50,9 @@ impl Store {
             identity,
             owner,
             user: None,
+            issued: None,
+            operation: None,
+            next_operation: 4,
         };
         for (name, _) in files::entries(&store.directory)? {
             if name == OWNER || name.starts_with(b"stage-") {
@@ -115,6 +121,27 @@ impl Store {
             i64::from_le_bytes(header[..8].try_into().unwrap()),
             i64::from_le_bytes(header[8..].try_into().unwrap()),
         ))
+    }
+
+    pub(super) fn open_message(
+        &self,
+        alias: &str,
+        id: i64,
+        combined: &[u8],
+        out: &mut [u8],
+    ) -> io::Result<()> {
+        let (data, _) = files::read_object(&self.directory, alias.as_bytes(), LENGTH)?;
+        if data.len() != LENGTH || data[..8] != id.to_le_bytes() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let (header, sealed) = data.split_at(HEADER);
+        crypto::open_message(
+            &self.owner,
+            &self.binding(alias, header),
+            sealed.try_into().unwrap(),
+            combined,
+            out,
+        )
     }
 
     pub fn install(&self, request: &Import<'_>) -> io::Result<(i64, i64)> {
@@ -245,6 +272,16 @@ mod tests {
             assert!(store.delete(&req.alias).is_err());
         }
         fs::write(&file, good).unwrap();
+        store.delete(&req.alias).unwrap();
+        let vector = Import {
+            alias: req.alias.clone(),
+            material: &[0; 32],
+            rollback: false,
+        };
+        let (id, _) = store.install(&vector).unwrap();
+        drop(store);
+        let mut store = open(random, false).unwrap();
+        super::super::operation::exercise(&mut store, &req.alias, id);
         store.delete(&req.alias).unwrap();
         assert_eq!(
             open(random, false)

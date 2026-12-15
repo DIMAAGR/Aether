@@ -1,5 +1,6 @@
 //! Private Android 15 Keystore2 endpoint for the LockSettings protector.
 mod import;
+mod operation;
 mod store;
 
 use super::binder::{
@@ -50,6 +51,7 @@ impl Store {
             NODE => SERVICE,
             BACKEND => import::LEVEL,
             MAINTENANCE => MAINTENANCE_TOKEN,
+            node if self.operation.as_ref().is_some_and(|op| op.node == node) => operation::TOKEN,
             _ => return Err(PERMISSION_DENIED),
         };
         if !call.objects.is_empty() {
@@ -103,12 +105,22 @@ impl Store {
                 }
                 level(&mut out, &mut objects);
             }
+            (BACKEND, 1) => {
+                let node = self.begin(call.pid, &mut input)?;
+                out.parcelable(|response| {
+                    push_stable_binder(response, &mut objects, node, Stability::Vintf);
+                    response.i32(0).i32(0).i32(-1);
+                });
+            }
+            (4.., _) => return self.complete(call, input),
             (BACKEND, 3) => {
                 let key = import::decode(call.parcel).map_err(malformed)?;
                 if key.rollback {
                     return Err(-67);
                 }
                 let (id, ms) = self.install(&key).map_err(error)?;
+                self.issued = None;
+                self.operation = None;
                 import::metadata(&mut out, id, ms);
             }
             (NODE, 2 | 5) => {
@@ -119,8 +131,11 @@ impl Store {
                 }
                 if call.code == 5 {
                     self.delete(&alias).map_err(error)?;
+                    self.issued = None;
+                    self.operation = None;
                 } else {
                     let (id, ms) = self.read(&alias).map_err(error)?;
+                    self.issued = Some((call.pid, id, alias));
                     out.parcelable(|response| {
                         level(response, &mut objects);
                         import::metadata(response, id, ms);
@@ -134,6 +149,12 @@ impl Store {
 }
 
 impl Service for Store {
+    fn released(&mut self, node: u64) {
+        if self.operation.as_ref().is_some_and(|op| op.node == node) {
+            self.operation = None;
+        }
+    }
+
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         let result = self.dispatch(call);
         eprintln!(

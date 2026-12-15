@@ -127,3 +127,49 @@ impl Drop for UserKeys {
         unsafe { aether_release_user_keys(self.0.as_ptr()) }
     }
 }
+
+unsafe extern "C" {
+    fn aether_owner_open_message(
+        owner: *const u8,
+        size: usize,
+        binding: *const u8,
+        count: usize,
+        sealed: *const u8,
+        combined: *const u8,
+        length: usize,
+        out: *mut u8,
+        capacity: usize,
+    ) -> isize;
+}
+
+pub(crate) fn open_message(
+    owner: &[u8],
+    binding: &[u8],
+    sealed: &Envelope,
+    combined: &[u8],
+    out: &mut [u8],
+) -> io::Result<()> {
+    if out.is_empty() || combined.len().checked_sub(28) != Some(out.len()) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    // SAFETY: synchronous Swift C ABI (Int has pointer width). All immutable
+    // slices and the 113-byte record remain live, exclusive output cannot
+    // alias them. Swift retains no pointers and writes only after verification.
+    let written = unsafe {
+        aether_owner_open_message(
+            owner.as_ptr(),
+            owner.len(),
+            binding.as_ptr(),
+            binding.len(),
+            sealed.as_ptr(),
+            combined.as_ptr(),
+            combined.len(),
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    };
+    if written != out.len() as isize {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}

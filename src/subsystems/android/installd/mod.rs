@@ -171,6 +171,9 @@ pub fn serve(
     } else {
         layout::prepare(storage)?
     };
+    if layout::prepared_ce(&data)? {
+        println!("installd: internal CE layout verified for user 0");
+    }
     let domain = Domain::remote(channel, FixturePrincipal::Installd)?;
     let service = HostService::register(domain, "installd", Stability::System)?;
     println!("installd: registered");
@@ -257,6 +260,46 @@ fn dispatch(
         // The session mounts no external storage and has no project quotas, so
         // there is nothing to read again and nothing to enable.
         "invalidateMounts" | "setFirstBoot" => {}
+        // InstalldNativeService.cpp:2017. Only DE would call
+        // ensure_config_user_dirs. Revalidate the CE layout under this owner.
+        "createUserData" => {
+            if input.nullable_string().map_err(malformed)?.is_some()
+                || input.i32().map_err(malformed)? != 0
+                || input.i32().map_err(malformed)? != 0
+                || input.i32().map_err(malformed)? != 2
+                || !input.is_empty()
+                || !call.objects.is_empty()
+                || !matches!(layout::prepared_ce(&app_data.data), Ok(true))
+            {
+                return Err(Failure::exception(
+                    EX_BAD_PARCELABLE,
+                    "unsupported user storage",
+                ));
+            }
+            eprintln!("installd: createUserData internal CE user 0");
+        }
+        "destroyCeSnapshotsNotSpecified" => {
+            // r1 InstalldNativeService.cpp:1824. Only an empty rollback
+            // directory and empty retain list are admitted. Never delete.
+            if input.nullable_string().map_err(malformed)?.is_some()
+                || input.i32().map_err(malformed)? != 0
+                || input.i32().map_err(malformed)? != 0
+                || !input.is_empty()
+                || !call.objects.is_empty()
+                || !matches!(layout::prepared_ce(&app_data.data), Ok(true))
+                || !app_data
+                    .data
+                    .walk("misc_ce/0/rollback")
+                    .and_then(|dir| dir.entries())
+                    .is_ok_and(|entries| entries.is_empty())
+            {
+                return Err(Failure::service(
+                    ENOSYS,
+                    "unsupported CE snapshot inventory",
+                ));
+            }
+            eprintln!("installd: empty CE snapshot inventory");
+        }
         "rmPackageDir" => {
             let name = input.string().map_err(malformed)?;
             let path = input.string().map_err(malformed)?;
@@ -417,6 +460,74 @@ mod tests {
             (second.0, second.1, second.2),
             (-1, -1, EX_ILLEGAL_ARGUMENT)
         );
+    }
+
+    #[test]
+    fn rollback_inventory_never_deletes_an_existing_snapshot() {
+        let sandbox = Sandbox::new();
+        let app = app_data(&sandbox);
+        let status = |count| {
+            let parcel = request(|w| {
+                w.i32(-1).i32(0).i32(count);
+            });
+            let bytes = answer(
+                &app,
+                &Call {
+                    node: 1,
+                    pid: 7,
+                    security_context: &[],
+                    code: transaction("destroyCeSnapshotsNotSpecified"),
+                    uid: AID_SYSTEM,
+                    parcel: &parcel,
+                    objects: &[],
+                },
+            );
+            Reader::new(&bytes).i32().unwrap()
+        };
+        assert_eq!(status(0), 0);
+        assert_ne!(status(1), 0);
+        let dir = app.data.walk("misc_ce/0/rollback").unwrap();
+        let snapshot = dir.create("42", &dir.identity().unwrap()).unwrap();
+        assert_ne!(status(0), 0);
+        assert_eq!(
+            dir.open("42").unwrap().inode().unwrap(),
+            snapshot.inode().unwrap()
+        );
+    }
+
+    #[test]
+    fn create_user_data_requires_prepared_internal_ce() {
+        let sandbox = Sandbox::new();
+        let app = app_data(&sandbox);
+        let status = |user, serial, flags, uid| {
+            let parcel = request(|w| {
+                w.i32(-1).i32(user).i32(serial).i32(flags);
+            });
+            let bytes = answer(
+                &app,
+                &Call {
+                    node: 1,
+                    pid: 7,
+                    security_context: &[],
+                    code: transaction("createUserData"),
+                    uid,
+                    parcel: &parcel,
+                    objects: &[],
+                },
+            );
+            Reader::new(&bytes).i32().unwrap()
+        };
+        assert_eq!(status(0, 0, 2, AID_SYSTEM), 0);
+        assert_eq!(status(0, 0, 2, 2000), EX_SECURITY);
+        for (user, serial, flags) in [(1, 0, 2), (0, 1, 2), (0, 0, 3)] {
+            assert_ne!(status(user, serial, flags, AID_SYSTEM), 0);
+        }
+        let dir = app.data.walk("system_ce/0/backup").unwrap();
+        let mut id = dir.identity().unwrap();
+        id.uid = 2000;
+        dir.set_identity(&id).unwrap();
+        assert_ne!(status(0, 0, 2, AID_SYSTEM), 0);
+        assert_eq!(dir.identity().unwrap(), id);
     }
 
     #[test]

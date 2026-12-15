@@ -48,6 +48,44 @@ const DIRECTORIES: [Row; 21] = [
     ("misc_de/0/sdksandbox", SYSTEM, SYSTEM, 0o771, SANDBOX),
 ];
 
+// Android 15 r1 init.rc, FsCrypt.cpp and vold_prepare_subdirs.cpp.
+// One internal user, no adoptable volume, only the projected permission
+// APEX has a misc/apexdata entry. No media writers in this profile.
+#[rustfmt::skip]
+const CE: [Row; 14] = [
+    ("vendor_ce", 0, 0, 0o551, "u:object_r:vendor_userdir_file:s0"),
+    ("vendor_ce/0", 0, 0, 0o771, "u:object_r:vendor_data_file:s0"),
+    ("vendor_ce/0/facedata", SYSTEM, SYSTEM, 0o700, "u:object_r:face_vendor_data_file:s0"),
+    ("media", 1023, 1023, 0o550, "u:object_r:media_userdir_file:s0"),
+    ("media/0", 1023, 1023, 0o2770, "u:object_r:media_rw_data_file:s0"),
+    ("misc_ce/0/vold", 0, 0, 0o700, "u:object_r:vold_data_file:s0"),
+    ("misc_ce/0/storaged", 0, 0, 0o700, "u:object_r:storaged_data_file:s0"),
+    ("misc_ce/0/rollback", 0, 0, 0o700, "u:object_r:rollback_data_file:s0"),
+    ("misc_ce/0/apexrollback", 0, 0, 0o700, "u:object_r:apex_rollback_data_file:s0"),
+    ("misc_ce/0/apexdata", 0, 0, 0o711, "u:object_r:apex_module_data_file:s0"),
+    ("misc_ce/0/apexdata/com.android.permission", 0, SYSTEM, 0o771, "u:object_r:apex_system_server_data_file:s0"),
+    ("misc_ce/0/checkin", SYSTEM, 2001, 0o770, "u:object_r:checkin_data_file:s0:c512,c768"),
+    ("system_ce/0/backup", SYSTEM, SYSTEM, 0o700, "u:object_r:backup_data_file:s0"),
+    ("system_ce/0/backup_stage", SYSTEM, SYSTEM, 0o700, "u:object_r:backup_data_file:s0"),
+];
+
+pub(super) fn prepared_ce(root: &Directory) -> io::Result<bool> {
+    // Old stores remain usable for inspection. Never upgrade them on reopen.
+    match root.walk("vendor_ce") {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        result => result?,
+    };
+    for row in CE.into_iter().chain(DIRECTORIES) {
+        if root.walk(row.0)?.identity()? != identity(row) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    if !root.walk("media/0")?.entries()?.is_empty() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(true)
+}
+
 fn identity((_, uid, gid, mode, label): Row) -> Identity {
     Identity {
         uid,
@@ -92,7 +130,7 @@ pub(super) fn prepare(storage: std::fs::File) -> io::Result<Directory> {
     if !root.entries()?.is_empty() {
         return Err(io::ErrorKind::DirectoryNotEmpty.into());
     }
-    for row in DIRECTORIES.into_iter().chain([APP]) {
+    for row in DIRECTORIES.into_iter().chain([APP]).chain(CE) {
         match row.0.rsplit_once('/') {
             Some((parent, name)) => root.walk(parent)?.create(name, &identity(row))?,
             None => root.create(row.0, &identity(row))?,

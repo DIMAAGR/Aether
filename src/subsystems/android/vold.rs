@@ -11,10 +11,15 @@ use std::{io, os::unix::net::UnixStream};
 const DESCRIPTOR: &str = "android.os.IVold";
 const SET_LISTENER: u32 = 1;
 const MONITOR: u32 = 3;
+const RESET: u32 = 4;
+const USER_ADDED: u32 = 6;
+const KEYGUARD_CHANGED: u32 = 12;
 const FSTRIM: u32 = 28;
 const SET_CE_STORAGE_PROTECTION: u32 = 44;
 const GET_UNLOCKED_USERS: u32 = 45;
+const PREPARE_USER_STORAGE: u32 = 48;
 const NEEDS_CHECKPOINT: u32 = 53;
+const COMMIT_CHANGES: u32 = 57;
 const SUPPORTS_CHECKPOINT: u32 = 62;
 const SUPPORTS_BLOCK_CHECKPOINT: u32 = 63;
 const SECURITY: i32 = -1;
@@ -35,12 +40,20 @@ fn needs_checkpoint(slot_successful: Option<bool>, marker: Option<&[u8]>) -> boo
 /// admission again, never an implicit upgrade to device privileges.
 #[doc(hidden)]
 pub struct DirectoryBoot {
+    prepared_ce: bool,
     checkpoint: bool,
     block_mounts: usize,
     ce_policies: Vec<i32>,
 }
 
 impl DirectoryBoot {
+    /// Supervisor inventory after installd verified the preprovisioned
+    /// layout under the environment lock. No filesystem authority in vold.
+    pub fn with_prepared_ce(mut self) -> Self {
+        self.prepared_ce = true;
+        self
+    }
+
     pub fn admit(
         slot_successful: Option<bool>,
         checkpoint_marker: Option<&[u8]>,
@@ -54,6 +67,7 @@ impl DirectoryBoot {
             return Err(io::ErrorKind::Unsupported.into());
         }
         Ok(Self {
+            prepared_ce: false,
             checkpoint,
             block_mounts,
             ce_policies,
@@ -62,6 +76,8 @@ impl DirectoryBoot {
 }
 
 struct Vold<'a> {
+    user_zero_serial: Option<i32>,
+    secure_keyguard: bool,
     service: &'a HostService,
     boot: DirectoryBoot,
     listener: Option<u32>,
@@ -74,6 +90,8 @@ pub fn serve(channel: UnixStream, boot: DirectoryBoot) -> io::Result<()> {
     let service = HostService::register_with_security_context(domain, "vold", Stability::System)?;
     println!("vold: registered");
     service.run(&mut Vold {
+        user_zero_serial: None,
+        secure_keyguard: true,
         service: &service,
         boot,
         listener: None,
@@ -96,6 +114,13 @@ fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
     }
     let mut input = Reader::with_objects(call.parcel, call.objects);
     input.interface(DESCRIPTOR).map_err(|_| SECURITY)?;
+    if call.code == PREPARE_USER_STORAGE
+        && (input.nullable_string().map_err(|_| BAD_PARCEL)?.is_some()
+            || input.i32().map_err(|_| BAD_PARCEL)? != 0
+            || input.i32().map_err(|_| BAD_PARCEL)? != 2)
+    {
+        return Err(UNSUPPORTED);
+    }
     if call.code == SET_CE_STORAGE_PROTECTION {
         let user = input.i32().map_err(|_| BAD_PARCEL)?;
         if user != 0 {
@@ -106,7 +131,20 @@ fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
         let len = usize::try_from(input.i32().map_err(|_| BAD_PARCEL)?).map_err(|_| BAD_PARCEL)?;
         input.take(len).map_err(|_| BAD_PARCEL)?;
     }
-    let flags = if call.code == FSTRIM {
+    let flags = if call.code == USER_ADDED {
+        let user = input.i32().map_err(|_| BAD_PARCEL)?;
+        let serial = input.i32().map_err(|_| BAD_PARCEL)?;
+        let shared = input.i32().map_err(|_| BAD_PARCEL)?;
+        if (user, serial, shared) != (0, 0, -1) {
+            return Err(UNSUPPORTED);
+        }
+        serial
+    } else if call.code == KEYGUARD_CHANGED {
+        match input.i32().map_err(|_| BAD_PARCEL)? {
+            value @ (0 | 1) => value,
+            _ => return Err(BAD_PARCEL),
+        }
+    } else if call.code == FSTRIM {
         input.i32().map_err(|_| BAD_PARCEL)?
     } else {
         0
@@ -145,6 +183,22 @@ impl Vold<'_> {
             // This call is serialized behind every operation on volume and
             // CE state by the single Binder receive loop (watchdog barrier).
             MONITOR => eprintln!("vold: monitor"),
+            // VolumeManager::reset clears users, preserving CE and keyguard.
+            // DirectoryBoot admits no disks, FUSE connections, emulated
+            // volumes, started users or shared profiles to tear down.
+            RESET if self.listener.is_some() && self.boot.block_mounts == 0 => {
+                self.user_zero_serial = None;
+                eprintln!("vold: reset user inventory, no volumes");
+            }
+            USER_ADDED => {
+                self.user_zero_serial = Some(flags);
+                eprintln!("vold: added user 0 serial={flags}");
+            }
+            KEYGUARD_CHANGED => {
+                // No pending disks can be created by this endpoint.
+                self.secure_keyguard = flags != 0;
+                eprintln!("vold: secure keyguard showing={}", self.secure_keyguard);
+            }
             // Android 15 r1 FsCrypt.cpp:735 returns before reading the
             // secret when IsFbeEnabled() is false. Admission rejects an
             // Android crypto property, fstab, key store or block mounts.
@@ -153,12 +207,22 @@ impl Vold<'_> {
             {
                 eprintln!("vold: setCeStorageProtection user 0, Android FBE absent");
             }
+            PREPARE_USER_STORAGE if self.boot.prepared_ce => {
+                eprintln!("vold: prepareUserStorage internal CE user 0, layout verified");
+            }
             GET_UNLOCKED_USERS => {
                 out.i32(self.boot.ce_policies.len() as i32);
                 for user in &self.boot.ce_policies {
                     out.i32(*user);
                 }
                 eprintln!("vold: unlocked CE policies {}", self.boot.ce_policies.len());
+            }
+            // Checkpoint.cpp cp_commitChanges returns Status::ok before
+            // touching BootControl or metadata when !isCheckpointing.
+            // Admission rejects active checkpoints and this profile has no
+            // operation that can start one. The service loop serializes calls.
+            COMMIT_CHANGES if !self.boot.checkpoint && self.boot.block_mounts == 0 => {
+                eprintln!("vold: commitChanges without active checkpoint");
             }
             NEEDS_CHECKPOINT => {
                 out.i32(i32::from(self.boot.checkpoint));
@@ -251,6 +315,38 @@ mod tests {
     }
 
     #[test]
+    fn preparation_only_accepts_internal_user_zero_ce() {
+        for (volume, user, flags, accepted) in [
+            (-1, 0, 2, true),
+            (-1, 1, 2, false),
+            (-1, 0, 3, false),
+            (-1, 0, 0, false),
+            (0, 0, 2, false),
+        ] {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR);
+            if volume == 0 {
+                w.string("");
+            } else {
+                w.i32(-1);
+            }
+            w.i32(user).i32(flags);
+            let mut call = Call {
+                node: 1,
+                pid: 7,
+                code: PREPARE_USER_STORAGE,
+                uid: 1000,
+                security_context: b"u:r:system_server:s0\0",
+                parcel: &w.bytes,
+                objects: &[],
+            };
+            assert_eq!(request(&call).is_ok(), accepted);
+            call.parcel = &w.bytes[..w.bytes.len() - 1];
+            assert!(request(&call).is_err());
+        }
+    }
+
+    #[test]
     fn ce_request_checks_user_vector_and_ownership_without_copying() {
         let mut writer = Writer::default();
         writer.interface(DESCRIPTOR).i32(0).i32(32);
@@ -286,6 +382,37 @@ mod tests {
     }
 
     #[test]
+    fn volume_inventory_is_limited_to_the_unshared_system_user() {
+        let parse = |code, fields: &[i32], uid| {
+            let mut writer = Writer::default();
+            writer.interface(DESCRIPTOR);
+            for &value in fields {
+                writer.i32(value);
+            }
+            request(&Call {
+                node: 1,
+                pid: 77,
+                code,
+                uid,
+                security_context: b"u:r:system_server:s0\0",
+                parcel: &writer.bytes,
+                objects: &[],
+            })
+        };
+        assert_eq!(parse(RESET, &[], 1000), Ok((0, None)));
+        assert_eq!(parse(RESET, &[0], 1000), Err(BAD_PARCEL));
+        assert_eq!(parse(RESET, &[], 2000), Err(SECURITY));
+        assert_eq!(parse(USER_ADDED, &[0, 0, -1], 1000), Ok((0, None)));
+        for invalid in [[1, 0, -1], [0, 1, -1], [0, 0, 1]] {
+            assert_eq!(parse(USER_ADDED, &invalid, 1000), Err(UNSUPPORTED));
+        }
+        for state in [0, 1] {
+            assert_eq!(parse(KEYGUARD_CHANGED, &[state], 1000), Ok((state, None)));
+        }
+        assert_eq!(parse(KEYGUARD_CHANGED, &[2], 1000), Err(BAD_PARCEL));
+    }
+
+    #[test]
     fn requests_require_the_admitted_server_and_real_binder_offsets() {
         let mut writer = Writer::default();
         writer.interface(DESCRIPTOR);
@@ -313,6 +440,13 @@ mod tests {
         assert_eq!(request(&call), Err(BAD_PARCEL));
         call.parcel = &writer.bytes[..at as usize];
         assert_eq!(request(&call), Ok((0, None)));
+        call.code = COMMIT_CHANGES;
+        assert_eq!(request(&call), Ok((0, None)));
+        call.uid = 2000;
+        assert_eq!(request(&call), Err(SECURITY));
+        call.uid = 1000;
+        call.parcel = &writer.bytes;
+        assert_eq!(request(&call), Err(BAD_PARCEL));
         call.parcel = &[];
         assert_eq!(request(&call), Err(SECURITY));
     }

@@ -86,3 +86,22 @@ public func verifyKey(_ owner: UnsafePointer<UInt8>, _ size: Int,
                               binding: Data(bytes: binding, count: count)) ? 1 : 0
     } catch { return 0 }
 }
+
+// Authenticated, single-part GCM only. No output on a failed tag.
+@_cdecl("aether_owner_open_message")
+public func openMessage(_ owner: UnsafePointer<UInt8>, _ size: Int,
+                        _ binding: UnsafePointer<UInt8>, _ count: Int,
+                        _ sealed: UnsafePointer<UInt8>, _ combined: UnsafePointer<UInt8>,
+                        _ length: Int, _ out: UnsafeMutablePointer<UInt8>, _ capacity: Int) -> Int {
+    guard length > 28, length - 28 == capacity else { return 0 }
+    do {
+        let key = try KeyWrapping(reopening: Data(bytes: owner, count: size))
+        var clear = try key.decrypt(Data(bytes: combined, count: length),
+                                    with: Data(bytes: sealed, count: 113),
+                                    binding: Data(bytes: binding, count: count))
+        defer { clear.resetBytes(in: 0..<clear.count) }
+        guard clear.count == capacity else { return 0 }
+        clear.copyBytes(to: out, count: capacity)
+        return capacity
+    } catch { return 0 }
+}
