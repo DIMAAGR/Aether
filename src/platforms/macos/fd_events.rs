@@ -174,20 +174,24 @@ pub(crate) struct QueueEvent {
     pub error: bool,
 }
 
+pub(super) fn new_queue() -> io::Result<OwnedFd> {
+    // SAFETY: kqueue returns a newly owned descriptor on success.
+    let fd = unsafe { libc::kqueue() };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: kqueue transferred ownership to the caller.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: the descriptor is live and owned here.
+    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(fd)
+}
+
 impl ReadQueue {
     pub(crate) fn new() -> io::Result<Self> {
-        // SAFETY: kqueue returns a newly owned descriptor on success.
-        let fd = unsafe { libc::kqueue() };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: kqueue transferred ownership to the caller.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        // SAFETY: the descriptor is live and owned here.
-        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(fd))
+        new_queue().map(Self)
     }
 
     pub(crate) fn change(&self, fd: BorrowedFd<'_>, token: Option<usize>) -> io::Result<()> {

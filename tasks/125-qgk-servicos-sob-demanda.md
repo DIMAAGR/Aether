@@ -1,8 +1,11 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
-**Estado** — Revisão arquitetural registrada em 15 dez. 2026. Implementação estrutural após M06 e antes de M07, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
+**Prioridade vigente · [ADR 068](../docs/decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06).** Antecipar o trabalho que já pode ser validado no Core e M00–M05. A [AET-130](130-consolidacao-qgk.md) registra a ordem e as evidências. A exigência de marcos posteriores só se aplica às capacidades ainda inexistentes.
 
-**Dependências** — M06 concluído e [AET-043](043-bench-sessao.md).
+
+**Estado** — Revisão arquitetural registrada em 15 dez. 2026. Implementação estrutural antecipada no recorte M00–M05, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
+
+**Dependências** — Medições do recorte atual da [AET-043](043-bench-sessao.md).
 
 **Origem** — Pedidos do mantenedor em 11 dez. 2026, o segundo com o modelo de subgates, as políticas e as medições: os serviços da sessão devem seguir o ciclo Gate In → Couple → Execute → Gate Out, divididos em submódulos acoplados só quando disponíveis e necessários, para manter ativos apenas os componentes essenciais.
 
@@ -197,7 +200,7 @@ Usar eventos de saída, morte Binder, cancelamento, conclusão, pressão e mudan
 
 ### Caminho crítico de abertura do APK
 
-A otimização estrutural continua após o M06 e antes do M07. Preservar desde o M05 os logs brutos, falhas e relógios da [primeira Activity](../docs/engineering/primeira-activity.md). Os cerca de 15 segundos observados em StartServices medem uma fase interna. Não constituem meta, limite de aceitação ou tempo de abertura do APK.
+A otimização estrutural do recorte atual antecede M06. Preservar desde o M05 os logs brutos, falhas e relógios da [primeira Activity](../docs/engineering/primeira-activity.md). Os cerca de 15 segundos observados em StartServices medem uma fase interna. Não constituem meta, limite de aceitação ou tempo de abertura do APK.
 
 - [ ] Separar provisionamento, instalação ou atualização, partida a frio de ambiente provisionado, reativação, reabertura com serviços ativos e retorno ao processo vivo. Registrar estado inicial de caches, artefatos ART, processos e dados persistentes.
 - [ ] Correlacionar o pedido externo com admissão, resolução, criação do processo, attach, bind, primeira execução da Application, onCreate, resume e primeiro frame real no M06. Identificar o caminho crítico por dependências e esperas sem somar tempos sobrepostos. Marcar eventos ausentes e separar falhas das amostras completas.

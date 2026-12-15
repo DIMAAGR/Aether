@@ -45,3 +45,10 @@ name = "differential"
 path = "tests/differential/main.rs"
 harness = false
 test = false
+
+# Medição explícita do supervisor em Darwin, fora da suíte de correção.
+[[test]]
+name = "supervision_bench"
+path = "tests/support/supervision_bench.rs"
+harness = false
+test = false

@@ -1,6 +1,9 @@
 # AET-116 — Coordenar otimizações medidas nas trilhas existentes
 
-**Estado** — Condicional. Coordenação adiada durante a retomada funcional de M04 a M06.
+**Prioridade vigente · [ADR 068](../docs/decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06).** Antecipar o trabalho que já pode ser validado no Core e M00–M05. A [AET-130](130-consolidacao-qgk.md) registra a ordem e as evidências. A exigência de marcos posteriores só se aplica às capacidades ainda inexistentes.
+
+
+**Estado** — Retomada para Core e M00–M05.
 
 **Dependências** — [AET-043](043-bench-sessao.md) e, conforme a hipótese, [AET-071](071-reuso-analise-apk.md) ou [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art).
 

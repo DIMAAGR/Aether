@@ -1,7 +1,105 @@
 //! Interpretação de sinais e status de processos no macOS.
 
+use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
-use std::process::ExitStatus;
+use std::process::{Child, ExitStatus};
+use std::time::{Duration, Instant};
+
+/// One subscription for the caller's unreaped child. The status always comes
+/// from waitpid via Child. No other thread may reap this child.
+pub(crate) fn wait_for_exit(
+    child: &mut Child,
+    timeout: Duration,
+) -> io::Result<Option<ExitStatus>> {
+    let start = Instant::now();
+    if timeout.is_zero() {
+        return child.try_wait();
+    }
+    let queue = super::fd_events::new_queue()?;
+    let change = libc::kevent {
+        ident: child.id() as _,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: std::ptr::null_mut(),
+    };
+    loop {
+        // SAFETY: a live private kqueue and one initialized change, no output
+        // slots. Closing the owned queue removes the subscription on all paths.
+        let registered = unsafe {
+            libc::kevent(
+                queue.as_raw_fd(),
+                &change,
+                1,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
+            )
+        };
+        if registered >= 0 {
+            break;
+        }
+        let error = io::Error::last_os_error();
+        // Darwin may already have removed a short-lived child before EV_ADD.
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+        if start.elapsed() >= timeout {
+            return Ok(None);
+        }
+    }
+    // Close the race with an exit before subscription, including zombies.
+    if let Some(status) = child.try_wait()? {
+        return Ok(Some(status));
+    }
+    loop {
+        let left = timeout.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            return child.try_wait();
+        }
+        let limit = libc::timespec {
+            tv_sec: left.as_secs().min(i32::MAX as u64) as _,
+            tv_nsec: left.subsec_nanos() as _,
+        };
+        let mut event = std::mem::MaybeUninit::<libc::kevent>::uninit();
+        // SAFETY: one writable event, no changes, timeout valid through kevent.
+        let count = unsafe {
+            libc::kevent(
+                queue.as_raw_fd(),
+                std::ptr::null(),
+                0,
+                event.as_mut_ptr(),
+                1,
+                &limit,
+            )
+        };
+        if count < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        if count == 0 {
+            continue;
+        }
+        // SAFETY: kevent returned one complete event in the sole output slot.
+        let event = unsafe { event.assume_init() };
+        if event.flags & libc::EV_ERROR != 0
+            || event.filter != libc::EVFILT_PROC
+            || event.ident != child.id() as _
+            || event.fflags & libc::NOTE_EXIT == 0
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        return child.wait().map(Some);
+    }
+}
 
 pub(crate) fn signal_exit(status: &ExitStatus) -> Option<(i32, bool)> {
     status.signal().map(|signal| (signal, status.core_dumped()))

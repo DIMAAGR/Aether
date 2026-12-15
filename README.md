@@ -1,5 +1,8 @@
 <!-- Aether Project -->
 
+**M06 is on hold.** [QGK consolidation](tasks/130-consolidacao-qgk.md) covers the existing Core through M05, including application startup, service ownership and regression evidence. Functional milestone percentages do not measure this review.
+
+
 <div align="center">
 
 <picture>

@@ -8,18 +8,16 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::core::constants::units::MIB;
-use crate::platforms::process::signal_exit;
+use crate::platforms::process::{signal_exit, wait_for_exit};
 
 pub use crate::core::contracts::supervision::{Outcome, Termination};
 pub use crate::platforms::process::signal_name;
 
 /// Limite de bytes capturados de cada fluxo do filho.
 pub const OUTPUT_LIMIT: u64 = MIB;
-
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 /// Executa `program args` como filho e espera até `timeout`.
 pub fn run(program: &Path, args: &[String], timeout: Duration) -> io::Result<Outcome> {
@@ -56,30 +54,48 @@ fn capture(stream: impl Read + Send + 'static) -> thread::JoinHandle<String> {
 }
 
 fn wait(child: &mut Child, timeout: Duration) -> io::Result<Termination> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(match (status.code(), signal_exit(&status)) {
-                (Some(code), _) => Termination::Exited(code),
-                (None, Some((signal, core_dumped))) => Termination::Signaled {
-                    signal,
-                    core_dumped,
-                },
-                (None, None) => unreachable!("status sem código nem sinal"),
-            });
-        }
-        if Instant::now() >= deadline {
+    let status = match wait_for_exit(child, timeout) {
+        Ok(Some(status)) => status,
+        Ok(None) => {
             child.kill()?;
             child.wait()?;
             return Ok(Termination::TimedOut(timeout));
         }
-        thread::sleep(POLL_INTERVAL);
-    }
+        Err(error) => {
+            // Failure to arm the observer must not orphan the runner.
+            let _ = child.kill();
+            child.wait()?;
+            return Err(error);
+        }
+    };
+    Ok(match (status.code(), signal_exit(&status)) {
+        (Some(code), _) => Termination::Exited(code),
+        (None, Some((signal, core_dumped))) => Termination::Signaled {
+            signal,
+            core_dumped,
+        },
+        (None, None) => unreachable!("status sem código nem sinal"),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observes_short_lived_child_and_preserves_both_streams() {
+        let result = run(
+            Path::new("/bin/sh"),
+            &["-c".into(), "printf out; printf err >&2; exit 23".into()],
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        assert_eq!(result.termination, Termination::Exited(23));
+        assert_eq!(
+            (result.stdout.as_str(), result.stderr.as_str()),
+            ("out", "err")
+        );
+    }
 
     #[test]
     fn timeout_kills_and_reaps_the_child() {

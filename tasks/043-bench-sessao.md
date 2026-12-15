@@ -1,7 +1,10 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
-**Estado** — Planejada.  
-**Dependências** — [AET-029](029-binder-transacao.md), [AET-031](031-activity-headless.md), M06 concluído.
+**Prioridade vigente · [ADR 068](../docs/decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06).** Antecipar o trabalho que já pode ser validado no Core e M00–M05. A [AET-130](130-consolidacao-qgk.md) registra a ordem e as evidências. A exigência de marcos posteriores só se aplica às capacidades ainda inexistentes.
+
+
+**Estado** — Em andamento no recorte atual.
+**Dependências** — [AET-029](029-binder-transacao.md), [AET-031](031-activity-headless.md), M06 apenas para cenários gráficos futuros.
 
 Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) validados pela AET-119 como referência. Medir separadamente tempo em WMS, espera pelo backend, foco e boot. Registrar fronteiras de amostragem e evitar comparar diretamente PSS Android e footprint macOS.
 

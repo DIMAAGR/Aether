@@ -99,7 +99,8 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-128 | [Custódia de LockSettings](128-keystore-locksettings.md) | Em andamento | [AET-029](029-binder-transacao.md) |
 | AET-127 | [Registro INetd do ambiente em Rust](127-netd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |
-| AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos após o M06](125-qgk-servicos-sob-demanda.md) | [Revisão dos cinco escopos](125-qgk-servicos-sob-demanda.md#auditoria-por-nível). Implementação planejada | M06 concluído e [AET-043](043-bench-sessao.md) |
+| AET-130 | [Consolidar Core e M00–M05 conforme QGK](130-consolidacao-qgk.md) | Em andamento, bloqueia M06 | AET-030 e 031, 043, 116, 119, 125 e 128 para saída |
+| AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos antes do M06](125-qgk-servicos-sob-demanda.md) | [Revisão dos cinco escopos](125-qgk-servicos-sob-demanda.md#auditoria-por-nível). Em andamento | Medições atuais de [AET-043](043-bench-sessao.md) |
 | AET-120 | [Compilar a receita AOSP numa VM spot do Google Cloud](120-build-aosp-vm-spot.md) | Condicional. Depois do build atual no Colab e de projeto GCP autorizado. | [AET-030](030-inicializacao-sessao.md) |
 
 ## Segurança, testes e desempenho
@@ -118,7 +119,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
 | AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
-| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-031](031-activity-headless.md), M06 concluído |
+| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento | AET-029, AET-031 para APK, M06 somente para frames futuros |
 | AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md) |
 | AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |
 | AET-090 | [Otimizar o hot path de TLS do convidado](090-otimizacao-tls.md) | Concluída | [AET-014](014-tls-e-registros.md) |
@@ -235,7 +236,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-113 | [Compor o bootstrap do worker no QuickCore](113-composicao-worker.md) | Concluída | [AET-108](108-entrada-processo-offset.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-114 | [Organizar o codec ZIP e o pacote Android](114-estrutura-zip-pacote.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
 | AET-115 | [Avaliar publicação recuperável e reúso do worker](115-publicacao-recuperavel.md) | Condicional | [AET-109](109-ownership-memoria-observacao.md), [AET-111](111-contexto-sinais-vm.md), [AET-113](113-composicao-worker.md) |
-| AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Condicional. Coordenação adiada. | [AET-043](043-bench-sessao.md) e, conforme a hipótese, [AET-071](071-reuso-analise-apk.md) ou [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art) |
+| AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Retomada pelo ADR 068. | [AET-043](043-bench-sessao.md) e, conforme a hipótese, [AET-071](071-reuso-analise-apk.md) ou [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art) |
 
 ## Pendência independente do perfil experimental
 
