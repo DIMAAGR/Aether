@@ -46,6 +46,20 @@ impl<'a> Reader<'a> {
         Ok(i64::from_le_bytes(self.take(8)?.try_into().expect("long")))
     }
 
+    pub(crate) fn position(&self) -> u64 {
+        self.read
+    }
+
+    /// Consume only the broker-listed FD object. No guest fd number is
+    /// ever interpreted as a host descriptor.
+    pub(crate) fn file_object(&mut self) -> io::Result<()> {
+        if !self.objects.contains(&self.read) || self.i32()? as u32 != super::TYPE_FD {
+            return Err(invalid());
+        }
+        self.take(20)?;
+        Ok(())
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }
@@ -115,6 +129,16 @@ impl<'a> Reader<'a> {
         u32::try_from(handle).map_err(|_| invalid())
     }
 
+    pub(crate) fn nullable_handle(&mut self) -> io::Result<Option<u32>> {
+        if self.bytes.starts_with(&TYPE_HANDLE.to_le_bytes()) {
+            self.handle().map(Some)
+        } else if self.nullable_local_binder()?.is_none() {
+            Ok(None)
+        } else {
+            Err(invalid())
+        }
+    }
+
     /// A reference to a node exported by the receiving endpoint. The broker
     /// translates returned handles back to the original binder and cookie.
     pub(crate) fn nullable_local_binder(&mut self) -> io::Result<Option<u64>> {
@@ -157,6 +181,15 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
+    pub(crate) fn handle(&mut self, offsets: &mut Vec<u64>, handle: u32) {
+        offsets.push(self.bytes.len() as u64);
+        self.i32(TYPE_HANDLE as i32)
+            .i32(0)
+            .i64(handle.into())
+            .i64(0)
+            .i32(12);
+    }
+
     pub(crate) fn i32(&mut self, value: i32) -> &mut Self {
         self.bytes.extend_from_slice(&value.to_le_bytes());
         self

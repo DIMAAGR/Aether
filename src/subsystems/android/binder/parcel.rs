@@ -26,7 +26,7 @@ pub(crate) const MAX_OFFSETS: usize = 64;
 const OBJECT_SIZE: usize = 24;
 const TYPE_BINDER: u32 = 0x73622a85;
 const TYPE_HANDLE: u32 = 0x73682a85;
-const TYPE_FD: u32 = 0x66642a85;
+pub(crate) const TYPE_FD: u32 = 0x66642a85;
 pub(super) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
 const MAX_OBJECTS: usize = 1024;
 
@@ -51,8 +51,11 @@ impl Drop for Parcel {
 
 #[derive(Clone, Copy)]
 pub(crate) enum SharedRegion {
+    Graphics(u64),
+    Drawing(u64, u32),
     Fonts(u64),
     Settings([u8; 36]),
+    Profile(u32),
 }
 
 pub(crate) struct Parcel {
@@ -62,6 +65,9 @@ pub(crate) struct Parcel {
     pub(super) references: Vec<BufferReference>,
     pub file: Option<Arc<File>>,
     pub(crate) region: Option<SharedRegion>,
+    // Companion read description retained by the runtime, never installed
+    // into the producer's descriptor table.
+    pub(crate) graphics_reader: Option<File>,
     pub(crate) input_channel: bool,
     // Only the typed SurfaceFlinger stealReceiveChannel reply may hold a BitTube.
     pub(crate) tube: Option<[File; 2]>,
@@ -184,6 +190,7 @@ impl Parcel {
             references: Vec::new(),
             file: None,
             region: None,
+            graphics_reader: None,
             input_channel: false,
             tube: None,
         }
@@ -380,8 +387,10 @@ pub(super) struct Caller {
     pub endpoint: Arc<Endpoint>,
     pub tid: i64,
     pub transaction: Weak<()>,
+    pub profile_request: bool,
     pub settings_read: bool,
     pub window_add: bool,
+    pub allocate_graphics: bool,
 }
 
 pub(super) struct Incoming {
@@ -917,6 +926,52 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
     let mut parcel = Parcel::new(read_payload(stream)?, offsets);
     parcel.clear = flags & CLEAR_BUF != 0;
     parcel.file = match header[1] {
+        9 => {
+            let mut pid = [0; 4];
+            stream.read_exact(&mut pid)?;
+            let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+            if pid == [0; 4]
+                || parcel.file_offset()? != Some(12)
+                || parcel.bytes.len() != 36
+                || parcel.bytes[..12] != [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+                || !crate::platforms::memory::file::writable_shm(&file, 16384)?
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            parcel.region = Some(SharedRegion::Profile(u32::from_le_bytes(pid)));
+            Some(Arc::new(file))
+        }
+        6 | 7 => {
+            let mut size = [0; 8];
+            stream.read_exact(&mut size)?;
+            let size = u64::from_le_bytes(size);
+            // SCM_RIGHTS follows the entire private envelope, including
+            // the authenticated producer field in a drawing.
+            let mut producer = [0; 4];
+            if header[1] == 7 {
+                stream.read_exact(&mut producer)?;
+            }
+            let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+            if !(1..=16 << 20).contains(&size) || parcel.file_offset()?.is_none() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            use crate::platforms::memory::file::{readonly_shm, writable_shm};
+            let length = size.next_multiple_of(16384);
+            if header[1] == 6 {
+                let reader = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+                if !writable_shm(&file, length)? || !readonly_shm(&reader, length)? {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                parcel.graphics_reader = Some(reader);
+                parcel.region = Some(SharedRegion::Graphics(size));
+            } else {
+                if !readonly_shm(&file, length)? {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                parcel.region = Some(SharedRegion::Drawing(size, u32::from_le_bytes(producer)));
+            }
+            Some(Arc::new(file))
+        }
         5 => {
             use std::os::unix::fs::FileTypeExt;
             let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
@@ -937,6 +992,12 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
                 Ok(file)
             };
             parcel.tube = Some([socket()?, socket()?]);
+            None
+        }
+        // Private transport only. A reply has no Linux TF_CLEAR_BUF flag.
+        // This tag confers no authority and cannot carry objects or files.
+        8 if count == 0 => {
+            parcel.clear = true;
             None
         }
         0 => None,
@@ -979,6 +1040,10 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
     if parcel.bytes.len() > MAX_PARCEL || parcel.offsets.len() > MAX_OFFSETS {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    if matches!(parcel.region, Some(SharedRegion::Graphics(_))) != parcel.graphics_reader.is_some()
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let kind = if parcel.input_channel {
         if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -989,9 +1054,13 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
         3
     } else {
         match (parcel.file.is_some(), parcel.region) {
+            (false, None) if parcel.clear && parcel.offsets.is_empty() => 8,
             (false, None) => 0,
             (true, None) => 1,
+            (true, Some(SharedRegion::Graphics(_))) => 6,
+            (true, Some(SharedRegion::Drawing(..))) => 7,
             (true, Some(SharedRegion::Fonts(_))) => 2,
+            (true, Some(SharedRegion::Profile(_))) => 9,
             (true, Some(SharedRegion::Settings(_))) => 4,
             (false, Some(_)) => return Err(io::ErrorKind::InvalidInput.into()),
         }
@@ -1002,7 +1071,14 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
     }
     write_payload(&mut stream, &parcel.bytes)?;
     match parcel.region {
-        Some(SharedRegion::Fonts(size)) => stream.write_all(&size.to_le_bytes())?,
+        Some(SharedRegion::Graphics(size) | SharedRegion::Fonts(size)) => {
+            stream.write_all(&size.to_le_bytes())?
+        }
+        Some(SharedRegion::Drawing(size, producer)) => {
+            stream.write_all(&size.to_le_bytes())?;
+            stream.write_all(&producer.to_le_bytes())?;
+        }
+        Some(SharedRegion::Profile(pid)) => stream.write_all(&pid.to_le_bytes())?,
         Some(SharedRegion::Settings(name)) => stream.write_all(&name)?,
         None => {}
     }
@@ -1045,6 +1121,91 @@ mod tests {
         endpoint.drain(true);
         assert_eq!(fourth.as_ref().read(&mut [0]).unwrap(), 0);
         assert!(endpoint.receive(true, Some(&mut None), |_| true).is_err());
+    }
+
+    #[test]
+    fn graphics_drawing_transports_only_the_read_view_and_producer() {
+        use crate::platforms::memory::file;
+        let (memory, reader) = file::shared_memory(16384, true).unwrap();
+        let reader = reader.unwrap();
+        let transfer = |fd: &File, size| {
+            let mut bytes = vec![0; OBJECT_SIZE];
+            bytes[..4].copy_from_slice(&TYPE_FD.to_le_bytes());
+            let mut msg = Parcel::new(bytes, vec![0]);
+            msg.file = Some(Arc::new(fd.try_clone().unwrap()));
+            msg.region = Some(SharedRegion::Drawing(size, 987));
+            let (sender, receiver) = UnixStream::pair().unwrap();
+            write_parcel(&sender, &msg).unwrap();
+            unix_rights::send_marked_file(sender.as_fd(), fd).unwrap();
+            drop(sender);
+            read_parcel(&receiver, ONE_WAY)
+        };
+        assert!(transfer(&memory, 3536).is_err());
+        assert!(transfer(&reader, 16385).is_err());
+        let delivered = transfer(&reader, 3536).unwrap();
+        drop((reader, memory));
+        assert!(matches!(
+            delivered.region,
+            Some(SharedRegion::Drawing(3536, 987))
+        ));
+        assert!(file::readonly_shm(delivered.file.as_deref().unwrap(), 16384).unwrap());
+        assert!(delivered.graphics_reader.is_none());
+    }
+
+    #[test]
+    fn profile_reply_requires_writable_page_and_successful_parcel_file_descriptor() {
+        use crate::platforms::memory::file;
+        let (memory, reader) = file::shared_memory(16384, true).unwrap();
+        let transfer = |source: &File, pid, exception| {
+            let mut bytes = vec![0; 12 + OBJECT_SIZE];
+            bytes[0] = exception;
+            bytes[4] = 1;
+            bytes[12..16].copy_from_slice(&TYPE_FD.to_le_bytes());
+            let mut msg = Parcel::new(bytes, vec![12]);
+            msg.file = Some(Arc::new(source.try_clone().unwrap()));
+            msg.region = Some(SharedRegion::Profile(pid));
+            let (sender, receiver) = UnixStream::pair().unwrap();
+            write_parcel(&sender, &msg).unwrap();
+            unix_rights::send_marked_file(sender.as_fd(), source).unwrap();
+            read_parcel(&receiver, 0)
+        };
+        assert!(transfer(&memory, 0, 0).is_err());
+        assert!(transfer(&memory, 1, 1).is_err());
+        assert!(transfer(&reader.unwrap(), 1, 0).is_err());
+        assert!(matches!(
+            transfer(&memory, 87, 0).unwrap().region,
+            Some(SharedRegion::Profile(87))
+        ));
+    }
+
+    #[test]
+    fn graphics_region_requires_writable_private_pages_of_the_declared_size() {
+        use crate::platforms::memory::file;
+        let (memory, reader) = file::shared_memory(16384, true).unwrap();
+        let reader = reader.unwrap();
+        let transfer = |memory: File, size| {
+            let mut bytes = vec![0; OBJECT_SIZE];
+            bytes[..4].copy_from_slice(&TYPE_FD.to_le_bytes());
+            let mut msg = Parcel::new(bytes, vec![0]);
+            msg.file = Some(Arc::new(memory));
+            msg.region = Some(SharedRegion::Graphics(size));
+            msg.graphics_reader = Some(reader.try_clone().unwrap());
+            let (sender, receiver) = UnixStream::pair().unwrap();
+            write_parcel(&sender, &msg).unwrap();
+            unix_rights::send_marked_file(sender.as_fd(), msg.file.as_ref().unwrap()).unwrap();
+            unix_rights::send_marked_file(sender.as_fd(), &reader).unwrap();
+            drop(msg);
+            read_parcel(&receiver, 0)
+        };
+        assert!(transfer(reader.try_clone().unwrap(), 3536).is_err());
+        assert!(transfer(memory.try_clone().unwrap(), 16385).is_err());
+        assert!(transfer(memory.try_clone().unwrap(), 0).is_err());
+        let received = transfer(memory, 3536).unwrap();
+        assert!(matches!(
+            received.region,
+            Some(SharedRegion::Graphics(3536))
+        ));
+        assert!(file::writable_shm(received.file.as_deref().unwrap(), 16384).unwrap());
     }
 
     #[test]
@@ -1134,6 +1295,21 @@ mod tests {
             assert!(buf.is_empty());
         }
         assert!(read_payload(&(u16::MAX.to_le_bytes())[..]).is_err());
+    }
+
+    #[test]
+    fn sensitive_reply_survives_both_private_hops_without_guest_flags() {
+        let mut payload = Parcel::new(vec![7; 17], Vec::new());
+        payload.clear = true;
+        for _ in 0..2 {
+            let (mut sender, receiver) = UnixStream::pair().unwrap();
+            write_parcel(&mut sender, &payload).unwrap();
+            payload = read_parcel(&receiver, 0).unwrap();
+            assert!(payload.clear);
+            assert_eq!(payload.bytes, [7; 17]);
+            assert!(payload.file.is_none() && payload.offsets.is_empty());
+        }
+        assert!(!valid_transaction_flags(CLEAR_BUF, true));
     }
 
     #[test]

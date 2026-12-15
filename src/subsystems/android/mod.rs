@@ -4,6 +4,7 @@ pub mod audio;
 pub(crate) mod binder;
 pub mod display;
 pub mod gatekeeper;
+pub mod graphics_allocator;
 pub mod health;
 pub(crate) mod inode;
 pub mod installd;

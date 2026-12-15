@@ -531,19 +531,31 @@ fn submit_parcel(
             let fd = i32::from_le_bytes(parcel.bytes[index + 8..index + 12].try_into().unwrap());
             let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(Some(region)) = files.shared_memory(fd) {
-                if !domain.is_system_server() {
-                    return Ok(Err(-EACCES));
-                }
-                let export = if reply {
+                let export = if !domain.is_system_server() {
+                    if reply {
+                        return Ok(Err(-EACCES));
+                    }
+                    region
+                        .drawing(&parcel.bytes[..index])
+                        .map(|(size, view)| (SharedRegion::Drawing(size, 0), view))
+                } else if reply {
                     region
                         .settings_reader()
                         .map(|(name, view)| (SharedRegion::Settings(name), view))
+                        .or_else(|| {
+                            region
+                                .profile()
+                                .map(|(pid, view)| (SharedRegion::Profile(pid), view))
+                        })
                 } else {
                     region
                         .font_map()
                         .map(|(size, view)| (SharedRegion::Fonts(size), view))
                 };
                 let Some((kind, view)) = export else {
+                    eprintln!(
+                        "binder: denied region transfer code={code} index={index} reply={reply} bytes={data_size}"
+                    );
                     return Ok(Err(-EACCES));
                 };
                 parcel.region = Some(kind);
@@ -569,6 +581,9 @@ fn submit_parcel(
             } else {
                 parcel.file = files.binder_file(fd);
                 if parcel.file.is_none() {
+                    eprintln!(
+                        "binder: refused descriptor code={code} index={index} reply={reply} bytes={data_size} fd={fd}"
+                    );
                     return Ok(Err(-EACCES));
                 }
             }
@@ -587,7 +602,10 @@ fn submit_parcel(
                 // ioctl. Whoever replies to a caller that left never learns it.
                 ErrorKind::NotConnected if reply => Ok(Submission::Complete),
                 ErrorKind::NotConnected => Ok(Submission::TargetDied),
-                ErrorKind::PermissionDenied => Err(-EACCES),
+                ErrorKind::PermissionDenied => {
+                    eprintln!("binder: broker denied handle={handle} code={code} flags={flags:#x} reply={reply} bytes={data_size} offsets={:?}",parcel.offsets);
+                    Err(-EACCES)
+                }
                 ErrorKind::InvalidInput => Err(-EINVAL),
                 ErrorKind::WouldBlock => Err(-11),
                 _ => Err(-EIO),
@@ -810,6 +828,16 @@ fn receive_parcel(
                         .map_err(|_| Pending("tabela de objetos Binder inválida"))?
                         .map(|offset| offset + 8)
                         .ok_or(Pending("descritor Binder sem offset válido"))?;
+                    let issued = if matches!(parcel.parcel.region, Some(SharedRegion::Graphics(_)))
+                    {
+                        let bytes = &parcel.parcel.bytes;
+                        if index != 48 || bytes.len() != 96 || bytes[64..68] != 7i32.to_le_bytes() {
+                            return Err(Pending("invalid graphics NativeHandle"));
+                        }
+                        Some(bytes[68..].try_into().unwrap())
+                    } else {
+                        None
+                    };
                     let field = parcel
                         .parcel
                         .bytes
@@ -827,18 +855,46 @@ fn receive_parcel(
                             .publish_input_channel(channel)
                     } else if let Some(kind) = parcel.parcel.region {
                         let region = match kind {
+                            SharedRegion::Graphics(size) => {
+                                super::ashmem::Region::received_graphics(
+                                    size,
+                                    native,
+                                    parcel
+                                        .parcel
+                                        .graphics_reader
+                                        .take()
+                                        .ok_or(Pending("missing graphics reader"))?,
+                                    issued.ok_or(Pending("missing issued graphics layout"))?,
+                                )
+                            }
+                            SharedRegion::Drawing(..) => {
+                                return Err(Pending("drawing delivered to guest"));
+                            }
                             SharedRegion::Fonts(size) => {
                                 super::ashmem::Region::received_fonts(size, native)
+                            }
+                            SharedRegion::Profile(pid) => {
+                                super::ashmem::Region::received_profile(pid, native)
                             }
                             SharedRegion::Settings(name) => {
                                 super::ashmem::Region::received_settings(name, native)
                             }
                         }
-                        .ok_or(Pending("invalid read-only Binder region"))?;
+                        .ok_or(Pending("invalid Binder region"))?;
                         FILES
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
-                            .publish_region(region, 0)
+                            .publish_region(
+                                region,
+                                if matches!(
+                                    kind,
+                                    SharedRegion::Graphics(_) | SharedRegion::Profile(_)
+                                ) {
+                                    2
+                                } else {
+                                    0
+                                },
+                            )
                     } else {
                         FILES
                             .lock()
@@ -861,7 +917,10 @@ fn receive_parcel(
                     return Ok(Err(-EFAULT));
                 }
                 let payload_len = parcel.parcel.bytes.len();
-                let mut payload = std::mem::take(&mut parcel.parcel.bytes);
+                // Retain the Vec in Parcel so Drop erases sensitive bytes
+                // even if publication fails. A sensitive response carries
+                // neither offsets nor security context requiring a resize.
+                let payload = &mut parcel.parcel.bytes;
                 let offsets_at = payload_len.next_multiple_of(8);
                 let offset_size = (parcel.parcel.offsets.len() * 8) as u64;
                 if offset_size != 0 {
@@ -874,7 +933,7 @@ fn receive_parcel(
                 payload.extend_from_slice(&parcel.security_context);
                 let file_ref = receiver.file.clone();
                 let start = receiver.base;
-                let Ok(base) = receiver.publish(slot, &payload, |at| {
+                let Ok(base) = receiver.publish(slot, payload, |at| {
                     space.binder_receiver_at(at, &file_ref, at - start)
                 }) else {
                     drop(file);

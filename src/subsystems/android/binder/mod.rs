@@ -14,7 +14,7 @@ pub(crate) use context_transport::supervise;
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
 pub(crate) use parcel::{
-    CLEAR_BUF, Delivery, MAX_OFFSETS, MAX_PARCEL, Parcel, STATUS_CODE, SharedRegion,
+    CLEAR_BUF, Delivery, MAX_OFFSETS, MAX_PARCEL, Parcel, STATUS_CODE, SharedRegion, TYPE_FD,
     valid_transaction_flags,
 };
 pub use policy::FixturePrincipal;
@@ -110,7 +110,9 @@ impl Receiver {
             .ok_or(io::ErrorKind::WouldBlock)?;
         let mut buffer = vec![0; count * page];
         buffer[..bytes.len()].copy_from_slice(bytes);
-        self.file.write_all_at(&buffer, (start * page) as u64)?;
+        let result = self.file.write_all_at(&buffer, (start * page) as u64);
+        parcel::wipe(&mut buffer[..bytes.len()]);
+        result?;
         self.active.insert(slot, start..start + count);
         Ok(self.address(start as u32))
     }

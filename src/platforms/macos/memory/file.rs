@@ -106,6 +106,14 @@ pub(crate) fn shared_memory(length: u64, reader: bool) -> io::Result<(File, Opti
 }
 
 pub(crate) fn readonly_shm(file: &File, length: u64) -> io::Result<bool> {
+    check_shm(file, length, libc::O_RDONLY)
+}
+
+pub(crate) fn writable_shm(file: &File, length: u64) -> io::Result<bool> {
+    check_shm(file, length, libc::O_RDWR)
+}
+
+fn check_shm(file: &File, length: u64, access: i32) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     // Darwin shm_open objects have no vnode type or link. Check the actual
     // status flags as well as the size, independently of the wire tag.
@@ -119,7 +127,7 @@ pub(crate) fn readonly_shm(file: &File, length: u64) -> io::Result<bool> {
         && meta.len() == length
         && meta.mode() & u32::from(libc::S_IFMT) == 0
         && meta.nlink() == 0
-        && flags & libc::O_ACCMODE == libc::O_RDONLY)
+        && flags & libc::O_ACCMODE == access)
 }
 
 /// A private empty object for views whose unpopulated pages must fault with SIGBUS.

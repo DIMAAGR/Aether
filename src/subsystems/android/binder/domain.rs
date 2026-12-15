@@ -369,7 +369,9 @@ impl Domain {
             false,
             matches!(
                 self.principal,
-                FixturePrincipal::SystemServer | FixturePrincipal::SystemUi
+                FixturePrincipal::SystemServer
+                    | FixturePrincipal::SystemUi
+                    | FixturePrincipal::ActivityProbe
             ),
         )
     }
@@ -718,25 +720,64 @@ impl Authority {
             code,
             &parcel.bytes,
         );
-        source.settings_read = matches!(endpoint.principal, FixturePrincipal::SystemUi)
+        source.profile_request = matches!(endpoint.principal, FixturePrincipal::ActivityProbe)
             && matches!(target.principal, FixturePrincipal::SystemServer)
+            && flags & super::parcel::ONE_WAY == 0
+            && code == 1
+            && parcel.offsets.len() == 1
+            && parcel.file.is_none()
+            && profile_request(&parcel.bytes).unwrap_or(false);
+        source.settings_read = matches!(
+            endpoint.principal,
+            FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+        ) && matches!(target.principal, FixturePrincipal::SystemServer)
             && flags & super::parcel::ONE_WAY == 0
             && code == 21
             && settings_read(&parcel.bytes).unwrap_or(false);
-        if matches!(parcel.region, Some(super::SharedRegion::Settings(_))) {
+        source.allocate_graphics = matches!(endpoint.principal, FixturePrincipal::SystemUi)
+            && matches!(target.principal, FixturePrincipal::GraphicsAllocator)
+            && code == 2
+            && flags & super::parcel::ONE_WAY == 0
+            && super::wire::Reader::new(&parcel.bytes)
+                .interface(super::super::graphics_allocator::DESCRIPTOR)
+                .is_ok();
+        if matches!(
+            parcel.region,
+            Some(
+                super::SharedRegion::Profile(_)
+                    | super::SharedRegion::Settings(_)
+                    | super::SharedRegion::Graphics(_)
+            )
+        ) {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        if parcel.region.is_some() {
-            let mut input = super::wire::Reader::new(&parcel.bytes);
-            if !matches!(endpoint.principal, FixturePrincipal::SystemServer)
-                || !matches!(target.principal, FixturePrincipal::SystemUi)
-                || code != 5
-                || flags & super::parcel::ONE_WAY == 0
-                || input.interface("android.app.IApplicationThread").is_err()
-                || input.string().as_deref().ok() != Some("android:ui")
+        if let Some(super::SharedRegion::Drawing(size, producer)) = parcel.region {
+            if producer != 0
+                || endpoint.pid == 0
+                || !matches!(endpoint.principal, FixturePrincipal::SystemUi)
+                || !matches!(target.principal, FixturePrincipal::SurfaceFlinger)
+                || node.binder != 3
+                || code != 8
+                || flags != 0x11
+                || super::wire::Reader::new(&parcel.bytes)
+                    .interface("android.ui.ISurfaceComposer")
+                    .is_err()
             {
                 return Err(ErrorKind::PermissionDenied.into());
             }
+            // Android oneway calls expose pid 0. Only the host compositor
+            // receives the authenticated producer identity out of band.
+            parcel.region = Some(super::SharedRegion::Drawing(size, endpoint.pid));
+        } else if parcel.region.is_some()
+            && !font_binding(
+                endpoint.principal,
+                target.principal,
+                code,
+                flags,
+                &parcel.bytes,
+            )
+        {
+            return Err(ErrorKind::PermissionDenied.into());
         }
         // HostService erases these requests before returning the slot. Never
         // deliver a key through a guest arena, a file, or an unmarked parcel.
@@ -749,6 +790,7 @@ impl Authority {
         if matches!(target.principal, super::FixturePrincipal::Keystore) {
             use super::parcel::{CLEAR_BUF, ONE_WAY};
             let access = match (node.binder, code) {
+                (2, 1) | (4.., 1..=4) => Some("use"),
                 (2, 3) => Some("rebind"),
                 (1, 2) => Some("get_info"),
                 (1, 5) => Some("delete"),
@@ -757,7 +799,8 @@ impl Authority {
             if flags & ONE_WAY != 0
                 || parcel.file.is_some()
                 || !parcel.offsets.is_empty()
-                || (matches!((node.binder, code), (2, 3) | (3, 2)) && flags & CLEAR_BUF == 0)
+                || (matches!((node.binder, code), (2, 1 | 3) | (3, 2) | (4.., 1..=4))
+                    && flags & CLEAR_BUF == 0)
                 || (node.binder == 3
                     && code == 2
                     && !policy.change_keystore_user(endpoint.principal)?)
@@ -818,28 +861,55 @@ impl Authority {
         mut parcel: Parcel,
         allows_files: bool,
     ) -> std::io::Result<()> {
+        if let Some(super::SharedRegion::Profile(pid)) = parcel.region
+            && (status_reply
+                || !allows_files
+                || !caller.profile_request
+                || pid != caller.endpoint.pid
+                || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
+                || !matches!(caller.endpoint.principal, FixturePrincipal::ActivityProbe))
+        {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
         if parcel.input_channel
             && (status_reply
                 || !allows_files
                 || !caller.window_add
                 || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
-                || !matches!(caller.endpoint.principal, FixturePrincipal::SystemUi)
+                || !matches!(
+                    caller.endpoint.principal,
+                    FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+                )
                 || !parcel.window_channel().unwrap_or(false))
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
-        if matches!(parcel.region, Some(super::SharedRegion::Fonts(_)))
-            || (parcel.region.is_some()
+        if matches!(
+            parcel.region,
+            Some(super::SharedRegion::Fonts(_) | super::SharedRegion::Drawing(..))
+        ) || (matches!(parcel.region, Some(super::SharedRegion::Graphics(_)))
+            && (status_reply
+                || !allows_files
+                || !caller.allocate_graphics
+                || !matches!(endpoint.principal, FixturePrincipal::GraphicsAllocator)
+                || !matches!(caller.endpoint.principal, FixturePrincipal::SystemUi)))
+            || (matches!(parcel.region, Some(super::SharedRegion::Settings(_)))
                 && (status_reply
                     || !allows_files
                     || !caller.settings_read
                     || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
-                    || !matches!(caller.endpoint.principal, FixturePrincipal::SystemUi)))
+                    || !matches!(
+                        caller.endpoint.principal,
+                        FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+                    )))
             || (parcel.tube.is_some()
                 && (status_reply
                     || !allows_files
                     || !matches!(endpoint.principal, FixturePrincipal::SurfaceFlinger)
-                    || !matches!(caller.endpoint.principal, FixturePrincipal::SystemUi)))
+                    || !matches!(
+                        caller.endpoint.principal,
+                        FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+                    )))
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
@@ -876,6 +946,52 @@ impl Authority {
     }
 }
 
+fn font_binding(
+    sender: FixturePrincipal,
+    recipient: FixturePrincipal,
+    code: u32,
+    flags: u32,
+    bytes: &[u8],
+) -> bool {
+    let mut input = super::wire::Reader::new(bytes);
+    matches!(sender, FixturePrincipal::SystemServer)
+        && matches!(
+            recipient,
+            FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+        )
+        && code == 5
+        && flags & super::parcel::ONE_WAY != 0
+        && input.interface("android.app.IApplicationThread").is_ok()
+        && input.string().as_deref().ok() == Some(recipient.name())
+}
+
+#[test]
+fn font_binding_checks_process_identity_and_direction() {
+    use super::parcel::ONE_WAY;
+    use FixturePrincipal::{ActivityProbe, Shell, SystemServer, SystemUi};
+    for (recipient, other) in [(SystemUi, ActivityProbe), (ActivityProbe, SystemUi)] {
+        let mut parcel = super::wire::Writer::default();
+        parcel
+            .interface("android.app.IApplicationThread")
+            .string(recipient.name());
+        let bytes = &parcel.bytes;
+        assert!(font_binding(SystemServer, recipient, 5, ONE_WAY, bytes));
+        assert!(!font_binding(SystemServer, other, 5, ONE_WAY, bytes));
+        assert!(!font_binding(Shell, recipient, 5, ONE_WAY, bytes));
+        assert!(!font_binding(SystemServer, recipient, 5, 0, bytes));
+        assert!(!font_binding(SystemServer, recipient, 6, ONE_WAY, bytes));
+        for end in 0..bytes.len() {
+            assert!(!font_binding(
+                SystemServer,
+                recipient,
+                5,
+                ONE_WAY,
+                &bytes[..end]
+            ));
+        }
+    }
+}
+
 // IContentProvider.call writes AttributionSourceState as a sized Parcelable
 // before the authority and method. Android still validates the attribution
 // and enforces access to the requested setting inside the original provider.
@@ -886,8 +1002,10 @@ fn window_add(
     code: u32,
     bytes: &[u8],
 ) -> bool {
-    matches!(sender, FixturePrincipal::SystemUi)
-        && matches!(receiver, FixturePrincipal::SystemServer)
+    matches!(
+        sender,
+        FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+    ) && matches!(receiver, FixturePrincipal::SystemServer)
         && flags & super::parcel::ONE_WAY == 0
         && code == 2
         && super::wire::Reader::new(bytes)
@@ -901,6 +1019,13 @@ fn window_channel_reply_scope_is_specific_to_the_synchronous_session_call() {
     let mut w = super::wire::Writer::default();
     w.interface("android.view.IWindowSession");
     let b = &w.bytes;
+    assert!(window_add(
+        FixturePrincipal::ActivityProbe,
+        SystemServer,
+        0,
+        2,
+        b
+    ));
     assert!(window_add(SystemUi, SystemServer, 0, 2, b));
     assert!(!window_add(
         SystemUi,
@@ -914,6 +1039,34 @@ fn window_channel_reply_scope_is_specific_to_the_synchronous_session_call() {
     assert!(!window_add(SystemServer, SystemUi, 0, 2, b));
     for end in 0..b.len() {
         assert!(!window_add(SystemUi, SystemServer, 0, 2, &b[..end]));
+    }
+}
+
+fn profile_request(bytes: &[u8]) -> std::io::Result<bool> {
+    let mut input = super::wire::Reader::new(bytes);
+    input.interface("android.view.IGraphicsStats")?;
+    Ok(input.string()? == "dev.aether.activityprobe")
+}
+
+#[test]
+fn profile_lookup_is_specific_to_service_and_package() {
+    for (service, package, expected) in [
+        (
+            "android.view.IGraphicsStats",
+            "dev.aether.activityprobe",
+            true,
+        ),
+        ("android.view.IGraphicsStats", "android", false),
+        (
+            "android.view.IWindowSession",
+            "dev.aether.activityprobe",
+            false,
+        ),
+    ] {
+        let mut w = super::wire::Writer::default();
+        w.interface(service);
+        w.string(package);
+        assert_eq!(profile_request(&w.bytes).unwrap_or(false), expected);
     }
 }
 

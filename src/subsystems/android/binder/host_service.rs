@@ -69,6 +69,15 @@ pub(crate) enum Stability {
 /// What a service does with what reaches it.
 pub(crate) trait Service {
     fn answer(&mut self, call: &Call<'_>) -> Parcel;
+    fn drawing(
+        &mut self,
+        _call: &Call<'_>,
+        _producer: u32,
+        _size: u64,
+        _reader: &std::fs::File,
+    ) -> io::Result<()> {
+        Err(ErrorKind::PermissionDenied.into())
+    }
     fn reply_flags(&self, _node: u64, _code: u32) -> u32 {
         0
     }
@@ -208,6 +217,20 @@ impl HostClient {
 
 pub(crate) struct HostService(HostClient);
 
+pub(crate) struct HeldHandle<'a>(&'a Domain, u32);
+
+impl HeldHandle<'_> {
+    pub(crate) fn handle(&self) -> u32 {
+        self.1
+    }
+}
+
+impl Drop for HeldHandle<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.change_reference(self.1, RELEASE);
+    }
+}
+
 impl HostService {
     pub(crate) fn register(domain: Domain, name: &str, stability: Stability) -> io::Result<Self> {
         Self::register_with_flags(domain, name, stability, 0)
@@ -267,6 +290,40 @@ impl HostService {
         &self.0.domain
     }
 
+    // The incoming call owns SLOT. Pin a lookup result before releasing
+    // the separate reply slot. ServiceManager still enforces visibility.
+    pub(crate) fn lookup(&self, name: &str) -> io::Result<HeldHandle<'_>> {
+        let mut request = Writer::default();
+        request.interface("android.os.IServiceManager").string(name);
+        let result = self.0.transact_parcel(
+            HELD_SLOT,
+            SERVICE_MANAGER,
+            CHECK_SERVICE,
+            &Parcel::new(request.bytes, Vec::new()),
+        )?;
+        let held = (|| {
+            let mut r = Reader::with_objects(&result.bytes, &result.offsets);
+            if r.i32()? != 0 {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            let handle = r.nullable_handle()?.ok_or(ErrorKind::NotFound)?;
+            if !r.is_empty() {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            self.retain(handle)
+        })();
+        self.domain().free_buffer(HELD_SLOT)?;
+        held
+    }
+
+    pub(crate) fn retain(&self, handle: u32) -> io::Result<HeldHandle<'_>> {
+        if handle == 0 {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        self.domain().change_reference(handle, RETAIN)?;
+        Ok(HeldHandle(self.domain(), handle))
+    }
+
     /// Keep the binder of a call past its end, and learn of its death.
     pub(crate) fn watch(&self, handle: u32, cookie: u64) -> io::Result<()> {
         self.domain().change_reference(handle, RETAIN)?;
@@ -289,7 +346,10 @@ impl HostService {
 
     /// Call a watched binder without waiting for it.
     pub(crate) fn notify(&self, handle: u32, code: u32, parcel: Vec<u8>) -> io::Result<()> {
-        let parcel = Parcel::new(parcel, Vec::new());
+        self.notify_parcel(handle, code, Parcel::new(parcel, Vec::new()))
+    }
+
+    pub(crate) fn notify_parcel(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
         self.domain()
             .submit_parcel(self.0.tid, false, handle, code, ONE_WAY, &parcel)
     }
@@ -328,7 +388,7 @@ impl HostService {
             if call.parcel.clear {
                 eprintln!("binder: TF_CLEAR_BUF method {}", call.code);
             }
-            let reply = service.answer(&Call {
+            let request = Call {
                 node: call.binder,
                 pid: call.pid,
                 security_context: &call.security_context,
@@ -336,7 +396,20 @@ impl HostService {
                 uid: call.uid,
                 parcel: &call.parcel.bytes,
                 objects: &call.parcel.offsets,
-            });
+            };
+            if let Some(super::SharedRegion::Drawing(size, producer)) = call.parcel.region {
+                let reader = call.parcel.file.as_deref().ok_or(ErrorKind::InvalidData)?;
+                if call.flags & ONE_WAY == 0 {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                if let Err(error) = service.drawing(&request, producer, size, reader) {
+                    eprintln!("binder: rejected drawing {error:?}");
+                }
+                drop(call.parcel);
+                self.domain().free_buffer(SLOT)?;
+                continue;
+            }
+            let reply = service.answer(&request);
             // Erase sensitive bytes before returning the slot to the broker.
             drop(call.parcel);
             self.domain().free_buffer(SLOT)?;

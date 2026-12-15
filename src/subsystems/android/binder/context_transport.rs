@@ -276,7 +276,7 @@ impl RemoteContext {
             7 => Err(io::ErrorKind::WouldBlock.into()),
             _ => Err(io::ErrorKind::Other.into()),
         });
-        if flags & parcel::CLEAR_BUF != 0 {
+        if parcel.clear || flags & parcel::CLEAR_BUF != 0 {
             parcel::wipe(&mut frame);
         }
         result
@@ -1092,8 +1092,10 @@ fn serve_endpoint(
                                         endpoint: endpoint.clone(),
                                         tid,
                                         transaction: Arc::downgrade(&transaction),
+                                        profile_request: false,
                                         settings_read: false,
                                         window_add: false,
+                                        allocate_graphics: false,
                                     },
                                     handle,
                                     code,
@@ -1349,6 +1351,9 @@ fn send_death(channel: &mut UnixStream, status: u8, cookie: u64) -> io::Result<(
 fn send_parcel_files(fd: std::os::fd::BorrowedFd<'_>, parcel: &Parcel) -> io::Result<()> {
     if let Some(file) = &parcel.file {
         unix_rights::send_marked_file(fd, file)?;
+    }
+    if let Some(reader) = &parcel.graphics_reader {
+        unix_rights::send_marked_file(fd, reader)?;
     }
     if let Some(pair) = &parcel.tube {
         for file in pair {

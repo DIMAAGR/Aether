@@ -83,6 +83,7 @@ fn settings_array(name: &[u8], size: u64) -> bool {
 pub(super) struct Region(Mutex<State>);
 
 struct State {
+    graphics: Option<[u8; 28]>,
     name: Vec<u8>,
     size: u64,
     /// The protections a new mapping may ask for.
@@ -102,6 +103,7 @@ pub(super) struct View {
 impl Region {
     pub(super) fn new() -> Self {
         Self(Mutex::new(State {
+            graphics: None,
             name: Vec::new(),
             size: 0,
             allowed: PROT_ALL,
@@ -148,6 +150,35 @@ impl Region {
         })
     }
 
+    // android-15.0.0_r1 HWUI ProfileData, LP64. Only the service owns
+    // the original writable mapping. The broker binds the suffix to the caller.
+    pub(super) fn profile(&self) -> Option<(u32, Arc<File>)> {
+        let state = self.state();
+        let suffix = state.name.strip_prefix(b"GFXStats-")?;
+        let pid = std::str::from_utf8(suffix).ok()?.parse::<u32>().ok()?;
+        if pid == 0
+            || suffix != pid.to_string().as_bytes()
+            || state.size != 584
+            || state.allowed & 3 != 3
+        {
+            return None;
+        }
+        Some((pid, state.memory.clone()?))
+    }
+    pub(super) fn received_profile(pid: u32, memory: File) -> Option<Self> {
+        if pid != std::process::id() || !file::writable_shm(&memory, pages(584)).ok()? {
+            return None;
+        }
+        Some(Self(Mutex::new(State {
+            name: format!("GFXStats-{pid}").into_bytes(),
+            size: 584,
+            allowed: 3,
+            memory: Some(Arc::new(memory)),
+            reader: None,
+            graphics: None,
+        })))
+    }
+
     pub(super) fn settings_reader(&self) -> Option<([u8; 36], Arc<File>)> {
         let state = self.state();
         if state.allowed != 1 || !settings_array(&state.name, state.size) {
@@ -174,6 +205,51 @@ impl Region {
         Some((state.size, state.reader.clone()?))
     }
 
+    pub(super) fn received_graphics(
+        size: u64,
+        memory: File,
+        reader: File,
+        words: [u8; 28],
+    ) -> Option<Self> {
+        if !(1..=16 << 20).contains(&size)
+            || !file::writable_shm(&memory, pages(size)).ok()?
+            || !file::readonly_shm(&reader, pages(size)).ok()?
+        {
+            return None;
+        }
+        Some(Self(Mutex::new(State {
+            name: b"graphics".to_vec(),
+            size,
+            allowed: 3,
+            memory: Some(Arc::new(memory)),
+            reader: Some(Arc::new(reader)),
+            graphics: Some(words),
+        })))
+    }
+
+    // Android 15 GraphicBuffer::flatten, prefixed by Parcel's length and
+    // descriptor count. Match the immutable words issued with this region.
+    pub(super) fn drawing(&self, prefix: &[u8]) -> Option<(u64, Arc<File>)> {
+        let state = self.state();
+        let issued = state.graphics?;
+        let blob = prefix.get(prefix.len().checked_sub(88)?..)?;
+        let word = |i: usize| u32::from_le_bytes(blob[i * 4..i * 4 + 4].try_into().unwrap());
+        if word(0) != 80
+            || word(1) != 1
+            || word(2) != u32::from_be_bytes(*b"GB01")
+            || word(7) != 1
+            || word(12) != 1
+            || word(13) != 7
+            || word(14) != 0
+            || blob[60..] != issued
+            || blob[12..28] != issued[..16]
+            || blob[32..36] != issued[16..20]
+        {
+            return None;
+        }
+        Some((state.size, state.reader.clone()?))
+    }
+
     pub(super) fn received_fonts(size: u64, memory: File) -> Option<Self> {
         Self::received(b"fontMap".to_vec(), size, memory)
     }
@@ -183,6 +259,7 @@ impl Region {
             return None;
         }
         Some(Self(Mutex::new(State {
+            graphics: None,
             name,
             size,
             allowed: 1,
@@ -326,6 +403,77 @@ mod tests {
         assert_eq!(region.set_name(b"test"), 0);
         assert_eq!(region.set_size(size), 0);
         region
+    }
+
+    #[test]
+    fn hwui_profile_requires_exact_size_and_recipient() {
+        let pid = std::process::id();
+        for (name, size) in [
+            (format!("GFXStats-0{pid}"), 584),
+            (format!("GFXStats-{pid}"), 585),
+            ("GFXStats-0".into(), 584),
+        ] {
+            let source = region(size);
+            assert_eq!(source.set_name(name.as_bytes()), 0);
+            source.view(PAGE, 3).unwrap();
+            assert!(source.profile().is_none());
+        }
+        let source = region(584);
+        assert_eq!(source.set_name(format!("GFXStats-{pid}").as_bytes()), 0);
+        source.view(PAGE, 3).unwrap();
+        let (owner, file) = source.profile().unwrap();
+        assert_eq!(owner, pid);
+        assert!(Region::received_profile(pid + 1, file.try_clone().unwrap()).is_none());
+        let peer = Region::received_profile(pid, file.try_clone().unwrap()).unwrap();
+        assert!(peer.view(PAGE, 3).is_ok());
+        assert!(peer.set_allowed(7) < 0);
+        assert_eq!(source.set_allowed(1), 0);
+        assert!(source.profile().is_none());
+    }
+
+    #[test]
+    fn graphics_export_checks_issued_layout_and_forbids_writer_forwarding() {
+        let words = [67u32, 13, 68, 1, 0x933, 0x12345678, 0x9abcdef0];
+        let issued: [u8; 28] = words.map(u32::to_le_bytes).concat().try_into().unwrap();
+        let header = [
+            80u32,
+            1,
+            u32::from_be_bytes(*b"GB01"),
+            67,
+            13,
+            68,
+            1,
+            1,
+            0x933,
+            12,
+            23,
+            0,
+            1,
+            7,
+            0,
+        ];
+        let mut bytes = header.map(u32::to_le_bytes).concat();
+        bytes.extend_from_slice(&issued);
+        let (memory, reader) = file::shared_memory(PAGE, true).unwrap();
+        let source = Region::received_graphics(3536, memory, reader.unwrap(), issued).unwrap();
+        assert!(region(3536).drawing(&bytes).is_none());
+        for end in 0..bytes.len() {
+            assert!(source.drawing(&bytes[..end]).is_none());
+        }
+        for i in (0..36).chain(48..88) {
+            bytes[i] ^= 1;
+            assert!(source.drawing(&bytes).is_none());
+            bytes[i] ^= 1;
+        }
+        let (size, reader) = source.drawing(&bytes).unwrap();
+        drop(source);
+        let receiver =
+            Region::received(b"graphics".to_vec(), size, Arc::try_unwrap(reader).unwrap()).unwrap();
+        assert!(receiver.view(PAGE, 1).is_ok());
+        assert!(matches!(receiver.view(PAGE,3),Err(n) if n == -EPERM));
+        assert!(receiver.drawing(&bytes).is_none());
+        assert!(receiver.font_map().is_none());
+        assert!(receiver.settings_reader().is_none());
     }
 
     #[test]

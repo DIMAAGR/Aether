@@ -39,7 +39,15 @@ pub(super) enum Error {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub(super) struct Channel {
+    pub(super) handles: [u32; 3],
+    pub(super) application: String,
+    pub(super) crop: LayerId,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct InputSink {
+    pub(super) channel: Option<Channel>,
     pub(super) name: String,
     pub(super) pid: u32,
     pub(super) config: i32,
@@ -48,6 +56,7 @@ pub(super) struct InputSink {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct InputWindow {
+    pub(super) inverse_scale: f32,
     pub(super) layer: LayerId,
     pub(super) sink: InputSink,
     pub(super) can_occlude: bool,
@@ -58,6 +67,9 @@ pub(super) struct InputWindow {
 
 #[derive(Clone)]
 pub(super) struct Placement {
+    priority: i32,
+    category: (i32, bool),
+    selection_strategy: i32,
     sink: Option<InputSink>,
     pub(super) parent: Option<LayerId>,
     pub(super) relative_to: Option<LayerId>,
@@ -91,6 +103,9 @@ pub(super) struct Creation {
 
 #[derive(Default)]
 pub(super) struct Update {
+    pub(super) priority: Option<i32>,
+    pub(super) category: Option<(i32, bool)>,
+    pub(super) selection_strategy: Option<i32>,
     pub(super) sink: Option<InputSink>,
     pub(super) parent: Option<Option<LayerId>>,
     pub(super) z: Option<(i32, Option<LayerId>)>,
@@ -132,6 +147,18 @@ impl Scene {
         Ok(layer)
     }
 
+    // WindowSurfaceController sets OWNER_UID and OWNER_PID at creation.
+    // Producer rights never include control of the WindowManager hierarchy.
+    pub(super) fn producer(&self, id: LayerId, uid: u32, pid: u32) -> bool {
+        pid != 0
+            && self.layers.get(&id).is_some_and(|layer| {
+                layer.handle_alive
+                    && layer.flags & TYPE_MASK == BUFFER_STATE
+                    && layer.metadata.get(&1).map(Vec::as_slice) == Some(&uid.to_le_bytes())
+                    && layer.metadata.get(&6).map(Vec::as_slice) == Some(&pid.to_le_bytes())
+            })
+    }
+
     pub(super) fn create(&mut self, owner: u32, create: Creation) -> Result<LayerId, Error> {
         let Creation {
             name,
@@ -169,6 +196,9 @@ impl Scene {
                 flags,
                 handle_alive: true,
                 placement: Placement {
+                    priority: -1,
+                    category: (0, false),
+                    selection_strategy: 0,
                     sink: None,
                     parent,
                     relative_to: None,
@@ -200,11 +230,22 @@ impl Scene {
     pub(super) fn release(&mut self, id: LayerId) {
         if let Some(layer) = self.layers.get_mut(&id) {
             layer.handle_alive = false;
+            if layer
+                .placement
+                .sink
+                .as_ref()
+                .is_some_and(|s| s.channel.is_some())
+            {
+                layer.placement.sink = None;
+            }
         }
         self.collect_detached();
         if !self.windows.is_empty() {
             let layers = &self.layers;
             std::sync::Arc::make_mut(&mut self.windows).retain(|w| {
+                if w.layer == id && w.sink.channel.is_some() {
+                    return false;
+                }
                 let mut current = w.layer;
                 while let Some(layer) = layers.get(&current) {
                     if let Some(parent) = layer.placement.parent {
@@ -270,27 +311,45 @@ impl Scene {
         for (&id, layer) in &self.layers {
             let p = at(id);
             let Some(sink) = &p.sink else { continue };
-            if sink.pid != layer.owner {
+            if let Some(channel) = &sink.channel {
+                if !self.producer(id, 1000, sink.pid)
+                    || self.owned(layer.owner, channel.crop).is_err()
+                {
+                    return Err(Error::Owner);
+                }
+                if p.crop != [0, 0, -1, -1] {
+                    return Err(Error::Unsupported);
+                }
+            } else if sink.pid != layer.owner {
                 return Err(Error::Owner);
-            }
-            if p.z != i32::MIN || p.crop != [0, 0, -1, -1] || layer.flags & TYPE_MASK != CONTAINER {
+            } else if p.z != i32::MIN
+                || p.crop != [0, 0, -1, -1]
+                || layer.flags & TYPE_MASK != CONTAINER
+            {
                 return Err(Error::Unsupported);
             }
             let mut path = Vec::new();
             let mut can_occlude = false;
             let mut hidden = false;
             let mut alpha = 1.;
+            let mut inverse_scale = 1.;
             let x = display.width as i32 * 10;
             let y = display.height as i32 * 10;
             let mut region = [-x, -y, x, y];
             let mut cursor = id;
             loop {
                 let placement = at(cursor);
-                if placement.position != [0., 0.]
-                    || placement.matrix != [1., 0., 0., 1.]
-                    || placement.relative_to.is_some()
-                {
+                if placement.position != [0., 0.] || placement.relative_to.is_some() {
                     return Err(Error::Unsupported);
+                }
+                if placement.matrix != [1., 0., 0., 1.] {
+                    if sink.channel.is_none()
+                        || inverse_scale != 1.
+                        || placement.matrix != [0.9, 0., 0., 0.9]
+                    {
+                        return Err(Error::Unsupported);
+                    }
+                    inverse_scale = 1. / placement.matrix[0];
                 }
                 path.push((placement.z, cursor));
                 can_occlude |= placement.can_occlude;
@@ -308,6 +367,18 @@ impl Scene {
                 if let Some(parent) = placement.parent {
                     cursor = parent;
                 } else {
+                    if let Some(channel) = &sink.channel {
+                        if !path
+                            .iter()
+                            .skip(1)
+                            .any(|&(_, ancestor)| ancestor == channel.crop)
+                        {
+                            return Err(Error::Owner);
+                        }
+                        // fillInputFrameInfo clears the touchable region until
+                        // the buffer is latched or a valid layer crop exists.
+                        region = [0; 4];
+                    }
                     if placement.attached_to_display && placement.layer_stack == 0 {
                         if region[0] >= region[2] || region[1] >= region[3] {
                             region = [0; 4];
@@ -319,6 +390,7 @@ impl Scene {
                         ordered.push((
                             path,
                             InputWindow {
+                                inverse_scale,
                                 layer: id,
                                 sink: sink.clone(),
                                 can_occlude,
@@ -350,6 +422,16 @@ impl Scene {
             let next = placements
                 .entry(id)
                 .or_insert_with(|| current.placement.clone());
+            // A single display mode leaves no alternative refresh rate to select.
+            if let Some(priority) = update.priority {
+                next.priority = priority;
+            }
+            if let Some(category) = update.category {
+                next.category = category;
+            }
+            if let Some(strategy) = update.selection_strategy {
+                next.selection_strategy = strategy;
+            }
             if let Some(sink) = update.sink {
                 next.sink = Some(sink);
             }
@@ -466,6 +548,96 @@ mod tests {
     }
 
     #[test]
+    fn graphics_producer_is_bound_to_live_buffer_layer_and_window_identity() {
+        let mut scene = Scene::default();
+        let create = |flags| Creation {
+            flags,
+            parent: None,
+            name: "window".into(),
+            metadata: BTreeMap::from([
+                (1, 1000u32.to_le_bytes().to_vec()),
+                (6, 84u32.to_le_bytes().to_vec()),
+            ]),
+        };
+        let layer = scene.create(9, create(BUFFER_STATE)).unwrap();
+        let container = scene.create(9, create(CONTAINER)).unwrap();
+        assert!(scene.producer(layer, 1000, 84));
+        assert!(!scene.producer(container, 1000, 84));
+        assert!(!scene.producer(layer, 1000, 0));
+        assert!(!scene.producer(layer, 1000, 9));
+        assert!(!scene.producer(layer, 10009, 84));
+        assert_eq!(scene.owned(84, layer).err(), Some(Error::Owner));
+        scene.release(layer);
+        assert!(!scene.producer(layer, 1000, 84));
+        let next = scene.create(9, create(BUFFER_STATE)).unwrap();
+        assert_ne!(next, layer);
+        scene.revoke();
+        assert!(!scene.producer(next, 1000, 84));
+    }
+
+    #[test]
+    fn input_channel_requires_producer_and_ancestor_and_retires_with_the_window() {
+        let mut scene = Scene::default();
+        let root = create(&mut scene, 1, None);
+        let peer = create(&mut scene, 1, None);
+        let layer = scene
+            .create(
+                1,
+                Creation {
+                    name: "test".into(),
+                    flags: BUFFER_STATE | HIDDEN,
+                    parent: Some(root),
+                    metadata: BTreeMap::from([
+                        (1, 1000u32.to_le_bytes().to_vec()),
+                        (6, 84u32.to_le_bytes().to_vec()),
+                    ]),
+                },
+            )
+            .unwrap();
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let update = |pid, crop| {
+            vec![(
+                layer,
+                Update {
+                    sink: Some(InputSink {
+                        name: "home".into(),
+                        pid,
+                        config: 0,
+                        scale: 1.,
+                        channel: Some(Channel {
+                            handles: [1, 2, 3],
+                            application: "app".into(),
+                            crop,
+                        }),
+                    }),
+                    ..Default::default()
+                },
+            )]
+        };
+        assert_eq!(scene.apply(1, update(99, root), display), Err(Error::Owner));
+        assert_eq!(scene.apply(1, update(84, peer), display), Err(Error::Owner));
+        assert!(scene.windows.is_empty());
+        scene
+            .apply(
+                1,
+                vec![(
+                    root,
+                    Update {
+                        layer_stack: Some(0),
+                        ..Default::default()
+                    },
+                )],
+                display,
+            )
+            .unwrap();
+        scene.apply(1, update(84, root), display).unwrap();
+        assert!(scene.windows[0].hidden);
+        assert_eq!(scene.windows[0].region, [0; 4]);
+        scene.release(layer);
+        assert!(scene.windows.is_empty());
+    }
+
+    #[test]
     fn transaction_changes_geometry_atomically_and_validates_hierarchy() {
         let mut scene = Scene::default();
         let parent = create(&mut scene, 1, None);
@@ -525,6 +697,7 @@ mod tests {
         let child = create(&mut scene, 7, Some(root));
         let install = |pid| Update {
             sink: Some(InputSink {
+                channel: None,
                 name: "input sink".into(),
                 pid,
                 config: 5,

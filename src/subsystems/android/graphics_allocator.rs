@@ -1,0 +1,268 @@
+//! Android 15 IAllocator v2, single-buffer shared CPU producer profile.
+//! The supervisor grants one private Binder channel for the HOME session.
+use super::binder::{
+    Domain, FixturePrincipal, Parcel, SharedRegion, TYPE_FD,
+    host_service::{Call, HostService, NODE, Service, Stability},
+    wire::{Reader, Writer},
+};
+use crate::platforms::{memory::file, process::entropy};
+use std::{io, os::unix::net::UnixStream, sync::Arc};
+
+pub(crate) const DESCRIPTOR: &str = "android.hardware.graphics.allocator.IAllocator";
+const NAME: &str = "android.hardware.graphics.allocator.IAllocator/default";
+const HASH: &str = "9499fec09c544e9de5be3c87125721600f8ade66";
+const SECURITY: i32 = -1;
+const BAD_PARCEL: i32 = -2;
+const UNSUPPORTED: i32 = -7;
+const SERVICE_SPECIFIC: i32 = -8;
+const NO_RESOURCES: i32 = 1;
+const UNSUPPORTED_DESCRIPTOR: i32 = 2;
+
+#[doc(hidden)]
+pub fn serve(channel: UnixStream) -> io::Result<()> {
+    let domain = Domain::remote(channel, FixturePrincipal::GraphicsAllocator)?;
+    let binder = HostService::register_with_security_context(domain, NAME, Stability::Vintf)?;
+    eprintln!("allocator: registered IAllocator/default");
+    // Cumulative issuance bound for the diagnostic session. No retained mappings.
+    binder.run(&mut Allocator {
+        remaining: 64 << 20,
+    })
+}
+
+struct Allocator {
+    remaining: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Layout {
+    width: i32,
+    height: i32,
+    stride: i32,
+    format: i32,
+    usage: i32,
+    size: u64,
+}
+
+fn descriptor(r: &mut Reader<'_>) -> io::Result<Option<Layout>> {
+    r.parcelable(|r| {
+        if r.i32()? != 128 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        r.take(128)?;
+        let width = r.i32()?;
+        let height = r.i32()?;
+        let layers = r.i32()?;
+        let format = r.i32()?;
+        let usage = r.i64()?;
+        let reserved = r.i64()?;
+        let options = r.i32()?;
+        if !(1..=16384).contains(&width) || !(1..=16384).contains(&height)
+            || layers != 1 || !matches!(format, 1 | 2)
+            || !matches!(usage, 0x33 | 0x933) || reserved != 0 || options != 0 || !r.is_empty()
+        {
+            eprintln!("allocator: unsupported {width}x{height} layers={layers} format={format} usage={usage:#x} reserved={reserved} options={options}");
+            return Ok(None);
+        }
+        // Four-byte pixels, 16-byte row alignment in the measured M3 profile.
+        let stride = (width + 3) & !3;
+        let size = stride as u64 * height as u64 * 4;
+        Ok((size <= 16 << 20).then_some(Layout { width, height, stride, format, usage: usage as i32, size }))
+    })
+}
+
+impl Allocator {
+    fn allocate(&mut self, layout: Layout) -> io::Result<Parcel> {
+        let pages = layout.size.next_multiple_of(16384);
+        let remaining = self
+            .remaining
+            .checked_sub(pages)
+            .ok_or(io::ErrorKind::OutOfMemory)?;
+        let mut id = [0; 8];
+        entropy(&mut id)?;
+        let id = i64::from_le_bytes(id);
+        if id == 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let (memory, reader) = file::shared_memory(pages, true)?;
+        let mut reply = Writer::default();
+        let mut offsets = Vec::new();
+        reply.i32(0).parcelable(|result| {
+            result.i32(layout.stride).i32(1).parcelable(|handle| {
+                // NativeHandle.fds[0]: non-null ParcelFileDescriptor, no comm fd.
+                handle.i32(1).i32(1).i32(0);
+                offsets.push(handle.bytes.len() as u64);
+                handle.i32(TYPE_FD as i32).i32(0).i64(0).i64(1);
+                handle
+                    .i32(7)
+                    .i32(layout.width)
+                    .i32(layout.height)
+                    .i32(layout.stride)
+                    .i32(layout.format)
+                    .i32(layout.usage)
+                    .i64(id);
+            });
+        });
+        let mut parcel = Parcel::new(reply.bytes, offsets);
+        parcel.file = Some(Arc::new(memory));
+        parcel.graphics_reader = reader;
+        parcel.region = Some(SharedRegion::Graphics(layout.size));
+        self.remaining = remaining;
+        eprintln!("allocator: allocated {layout:?}");
+        Ok(parcel)
+    }
+
+    fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, (i32, i32)> {
+        if call.node != NODE
+            || call.pid == 0
+            || call.uid != 1000
+            || call.security_context != b"u:r:system_app:s0\0"
+        {
+            return Err((SECURITY, 0));
+        }
+        let mut reply = Writer::default();
+        if !call.objects.is_empty() {
+            return Err((BAD_PARCEL, 0));
+        }
+        if call.code == 0x5f50_4e47 && call.parcel.is_empty() {
+            return Ok(Parcel::new(Vec::new(), Vec::new()));
+        }
+        if call.code == 0x5f4e_5446 && call.parcel.is_empty() {
+            reply.string(DESCRIPTOR);
+            return Ok(Parcel::new(reply.bytes, Vec::new()));
+        }
+        let mut input = Reader::new(call.parcel);
+        input.interface(DESCRIPTOR).map_err(|_| (SECURITY, 0))?;
+        reply.i32(0);
+        match call.code {
+            0x00ff_ffff => {
+                reply.i32(2);
+            }
+            0x00ff_fffe => {
+                reply.string(HASH);
+            }
+            4 => {
+                reply.string("aether");
+            }
+            3 => {
+                reply.i32(i32::from(
+                    descriptor(&mut input)
+                        .map_err(|_| (BAD_PARCEL, 0))?
+                        .is_some(),
+                ));
+            }
+            2 => {
+                let layout = descriptor(&mut input).map_err(|_| (BAD_PARCEL, 0))?;
+                let count = input.i32().map_err(|_| (BAD_PARCEL, 0))?;
+                if !input.is_empty() {
+                    return Err((BAD_PARCEL, 0));
+                }
+                let Some(layout) = layout.filter(|_| count == 1) else {
+                    return Err((SERVICE_SPECIFIC, UNSUPPORTED_DESCRIPTOR));
+                };
+                return self
+                    .allocate(layout)
+                    .map_err(|_| (SERVICE_SPECIFIC, NO_RESOURCES));
+            }
+            _ => return Err((UNSUPPORTED, 0)),
+        }
+        if !input.is_empty() {
+            return Err((BAD_PARCEL, 0));
+        }
+        Ok(Parcel::new(reply.bytes, Vec::new()))
+    }
+}
+
+impl Service for Allocator {
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        self.dispatch(call).unwrap_or_else(|(exception, code)| {
+            eprintln!(
+                "allocator: rejected method {} exception {exception} code {code}",
+                call.code
+            );
+            let mut reply = Writer::default();
+            reply.i32(exception).string("").i32(0);
+            if exception == SERVICE_SPECIFIC {
+                reply.i32(code);
+            }
+            Parcel::new(reply.bytes, Vec::new())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(width: i32, usage: i64, count: i32) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR)
+            .parcelable(|info| {
+                info.i32(128);
+                info.bytes.extend_from_slice(&[0; 128]);
+                info.i32(width)
+                    .i32(13)
+                    .i32(1)
+                    .i32(1)
+                    .i64(usage)
+                    .i64(0)
+                    .i32(0);
+            })
+            .i32(count);
+        w.bytes
+    }
+
+    fn call(bytes: &[u8]) -> Call<'_> {
+        Call {
+            node: NODE,
+            pid: 44,
+            uid: 1000,
+            code: 2,
+            parcel: bytes,
+            objects: &[],
+            security_context: b"u:r:system_app:s0\0",
+        }
+    }
+
+    #[test]
+    fn allocator_accepts_one_view_and_charges_actual_pages() {
+        let mut allocator = Allocator { remaining: 16384 };
+        let bytes = request(67, 0x933, 1);
+        let reply = allocator.dispatch(&call(&bytes)).unwrap();
+        assert_eq!(reply.file_offset().unwrap(), Some(40));
+        assert!(matches!(reply.region, Some(SharedRegion::Graphics(3536))));
+        let file = reply.file.as_deref().unwrap();
+        assert!(file::writable_shm(file, 16384).unwrap());
+        assert!(!file::readonly_shm(file, 16384).unwrap());
+        assert_eq!(allocator.remaining, 0);
+        assert_eq!(
+            allocator.dispatch(&call(&bytes)).err(),
+            Some((SERVICE_SPECIFIC, NO_RESOURCES))
+        );
+    }
+
+    #[test]
+    fn rejected_calls_do_not_allocate_or_consume_quota() {
+        let mut allocator = Allocator { remaining: 16384 };
+        let bytes = request(67, 0x933, 1);
+        for cut in 0..bytes.len() {
+            assert!(allocator.dispatch(&call(&bytes[..cut])).is_err());
+        }
+        for invalid in [
+            request(0, 0x933, 1),
+            request(67, 0x4933, 1),
+            request(67, 0x933, 2),
+        ] {
+            assert_eq!(
+                allocator.dispatch(&call(&invalid)).err(),
+                Some((SERVICE_SPECIFIC, UNSUPPORTED_DESCRIPTOR))
+            );
+        }
+        let mut forged = call(&bytes);
+        forged.security_context = b"u:r:system_server:s0\0";
+        assert_eq!(allocator.dispatch(&forged).err(), Some((SECURITY, 0)));
+        forged = call(&bytes);
+        forged.uid = 10009;
+        assert_eq!(allocator.dispatch(&forged).err(), Some((SECURITY, 0)));
+        assert_eq!(allocator.remaining, 16384);
+    }
+}

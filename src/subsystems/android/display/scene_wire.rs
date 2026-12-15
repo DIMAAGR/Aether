@@ -1,6 +1,7 @@
-//! Bufferless subset of the Android 15 r1 native ISurfaceComposer transaction.
+//! Logical scene subset of the Android 15 r1 native ISurfaceComposer transaction.
 //! The AOSP client writes every layer-state field, even if its bit is clear.
-use super::scene::{InputSink, InputWindow, LayerId, Update};
+pub(super) mod drawing;
+use super::scene::{Channel, InputSink, InputWindow, LayerId, Update};
 use crate::subsystems::android::binder::wire::{Reader, Writer};
 use std::io::{self, ErrorKind};
 
@@ -15,9 +16,14 @@ const REPARENT: u64 = 0x8000;
 const CROP: u64 = 0x100000;
 const CORNER_RADIUS: u64 = 0x80000000;
 const INPUT: u64 = 0x40000000;
+const FRAME_RATE_CATEGORY: u64 = 1 << 17;
+const FRAME_RATE_SELECTION: u64 = 1 << 33;
+const FRAME_RATE_PRIORITY: u64 = 1 << 37;
+const COLOR_SPACE_AGNOSTIC: u64 = 1 << 36;
 const INPUT_CONSUMER: i32 = 2022;
 const SINK_CONFIG: i32 = 1 | 4; // NO_INPUT_CHANNEL | NOT_FOCUSABLE
 const NOT_VISIBLE: i32 = 2;
+const PAUSE_DISPATCHING: i32 = 1 << 7;
 const NOT_TOUCHABLE: i32 = 8;
 const CHANGES: u64 = POSITION
     | Z
@@ -29,6 +35,10 @@ const CHANGES: u64 = POSITION
     | REPARENT
     | CROP
     | INPUT
+    | FRAME_RATE_CATEGORY
+    | FRAME_RATE_SELECTION
+    | FRAME_RATE_PRIORITY
+    | COLOR_SPACE_AGNOSTIC
     | CORNER_RADIUS;
 const LAYER_HIDDEN: u32 = 1;
 const SECURE: u32 = 0x80;
@@ -86,8 +96,7 @@ fn related(r: &mut Reader<'_>) -> io::Result<Option<LayerId>> {
     Ok(Some(id))
 }
 
-// ActivityRecordInputSink is a window without a dispatch endpoint. Only
-// admit its no-channel profile. Nullable Binder fields must really be null.
+// Null fields must not carry a dispatch endpoint.
 fn no_binder(r: &mut Reader<'_>) -> io::Result<()> {
     if r.nullable_local_binder()?.is_some() {
         return Err(unsupported());
@@ -99,7 +108,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
     if r.i32()? != 1 {
         return Err(unsupported());
     }
-    no_binder(r)?;
+    let channel = r.nullable_handle()?;
     let timeout = r.i64()?;
     r.i32()?; // id assigned by the compositor
     let name = r.string()?;
@@ -115,6 +124,68 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
     let package = r.string()?;
     let config = r.i32()?;
     let display = r.i32()?;
+    if let Some(channel) = channel {
+        if name.is_empty()
+            || name.len() > 512
+            || flags != 0x1810120
+            || kind != 1
+            || timeout != 5_000_000_000
+            || inset != 0
+            || scale != 1.1111112
+            || occlusion != 0
+            || uid != 1000
+            || pid == 0
+            || package != "android"
+            || config & !PAUSE_DISPATCHING != 0
+            || display != 0
+        {
+            eprintln!(
+                "surfaceflinger: unsupported input channel uid={uid} pid={pid} kind={kind} flags={flags:#x} timeout={timeout} inset={inset} scale={scale} occlusion={occlusion} config={config:#x} display={display}"
+            );
+            return Err(unsupported());
+        }
+        // Keep the outer Reader: the application token is in the same object table.
+        let start = r.position();
+        let size = r.i32()?;
+        let app = r.handle()?;
+        let application = r.string()?;
+        if application.is_empty()
+            || application.len() > 512
+            || r.i64()? != 5000
+            || r.position() - start != size as u64
+        {
+            return Err(invalid());
+        }
+        let mut region = Reader::new(blob(r)?);
+        for expected in [1, 0, 0, 1200, 2667] {
+            if region.i32()? != expected {
+                return Err(unsupported());
+            }
+        }
+        if !region.is_empty() {
+            return Err(invalid());
+        }
+        empty(r)?;
+        let crop = surface(r)?;
+        let token = r.handle()?;
+        no_binder(r)?;
+        empty(r)?;
+        if [channel, app, token].contains(&0) || channel == app || channel == token || app == token
+        {
+            return Err(invalid());
+        }
+        return Ok(InputSink {
+            name,
+            pid,
+            config,
+            scale,
+            channel: Some(Channel {
+                handles: [channel, app, token],
+                application,
+                crop,
+            }),
+        });
+    }
     if name.is_empty()
         || name.len() > 512
         || flags != 0
@@ -151,6 +222,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
     }
     empty(r)?;
     Ok(InputSink {
+        channel: None,
         name,
         pid,
         config,
@@ -162,39 +234,120 @@ fn null_binder(w: &mut Writer) {
     w.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
 }
 
-pub(super) fn write_window(w: &mut Writer, window: &InputWindow) {
+pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &InputWindow) {
     let sink = &window.sink;
     w.i32(1);
-    null_binder(w);
-    w.i64(0)
+    let channel = sink.channel.as_ref();
+    if let Some(c) = channel {
+        w.handle(offsets, c.handles[0]);
+    } else {
+        null_binder(w);
+    }
+    w.i64(if channel.is_some() { 5_000_000_000 } else { 0 })
         .i32(window.layer.sequence())
         .string(&sink.name)
-        .i32(0)
-        .i32(INPUT_CONSUMER);
+        .i32(if channel.is_some() { 0x1810120 } else { 0 })
+        .i32(if channel.is_some() { 1 } else { INPUT_CONSUMER });
     // Unbuffered and uncropped: empty frame, invalid buffer size. Only
     // the touch region uses the inherited bounds (LayerSnapshotBuilder).
     w.i64(0).i64(0).i32(-1).i32(-1).i32(0);
-    for value in [sink.scale, window.alpha, 1., 0., 0., 0., 1., 0.] {
+    for value in [
+        sink.scale,
+        window.alpha,
+        window.inverse_scale,
+        0.,
+        0.,
+        0.,
+        window.inverse_scale,
+        0.,
+    ] {
         w.i32(value.to_bits() as i32);
     }
     w.i32(0)
         .i32(sink.pid as i32)
         .i32(1000)
-        .string("<null>")
+        .string(if channel.is_some() {
+            "android"
+        } else {
+            "<null>"
+        })
         .i32(sink.config | if window.hidden { NOT_VISIBLE } else { 0 })
         .i32(0);
-    w.i32(48);
-    null_binder(w);
-    w.string("").i64(0);
+    if let Some(c) = channel {
+        let start = w.bytes.len();
+        w.i32(0);
+        w.handle(offsets, c.handles[1]);
+        w.string(&c.application).i64(5000);
+        let length = (w.bytes.len() - start) as i32;
+        w.bytes[start..start + 4].copy_from_slice(&length.to_le_bytes());
+    } else {
+        w.i32(48);
+        null_binder(w);
+        w.string("").i64(0);
+    }
     w.i32(20).i32(1);
     for edge in window.region {
         w.i32(edge);
     }
-    w.i32(1);
-    for _ in 0..3 {
+    w.i32(i32::from(channel.is_none()));
+    null_binder(w); // RequestedLayerState clears the resolved crop reference.
+    if let Some(c) = channel {
+        w.handle(offsets, c.handles[2]);
+    } else {
         null_binder(w);
     }
+    null_binder(w);
     w.i32(i32::from(window.can_occlude));
+}
+
+pub(super) fn drawing_target(r: &mut Reader<'_>) -> io::Result<(LayerId, u64)> {
+    if blob_with_size(r)?.len() != 40 || r.i32()? != 1 {
+        return Err(unsupported());
+    }
+    let id = surface(r)?;
+    if r.i32()? != id.sequence() {
+        return Err(invalid());
+    }
+    Ok((id, r.i64()? as u64))
+}
+
+// LayerState.cpp writes byte values as Parcel int32s. Only fields
+// selected by "what" may change the existing layer preference.
+type RatePreferences = (Option<(i32, bool)>, Option<i32>);
+fn rate_preferences(r: &mut Reader<'_>, what: u64) -> io::Result<RatePreferences> {
+    let category = r.i32()?;
+    let smooth = r.i32()?;
+    let strategy = r.i32()?;
+    if (what & FRAME_RATE_CATEGORY != 0
+        && (!(0..=5).contains(&category) || !matches!(smooth, 0 | 1)))
+        || (what & FRAME_RATE_SELECTION != 0 && !(0..=2).contains(&strategy))
+    {
+        return Err(invalid());
+    }
+    Ok((
+        (what & FRAME_RATE_CATEGORY != 0).then_some((category, smooth == 1)),
+        (what & FRAME_RATE_SELECTION != 0).then_some(strategy),
+    ))
+}
+
+#[test]
+fn rate_preferences_check_only_selected_fields() {
+    let decode = |what, c, s, t| {
+        let mut w = Writer::default();
+        w.i32(c).i32(s).i32(t);
+        rate_preferences(&mut Reader::new(&w.bytes), what)
+    };
+    assert_eq!(
+        decode(0x200020000, 5, 1, 2).unwrap(),
+        (Some((5, true)), Some(2))
+    );
+    assert_eq!(
+        decode(FRAME_RATE_SELECTION, -1, -1, 0).unwrap(),
+        (None, Some(0))
+    );
+    for (c, s, t) in [(6, 0, 1), (0, -1, 1), (5, 1, 3)] {
+        assert!(decode(0x200020000, c, s, t).is_err());
+    }
 }
 
 fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
@@ -248,9 +401,25 @@ fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
         return Err(invalid());
     }
     empty(r)?; // metadata map
-    r.take(24)?; // background RGBA, dataspace, color-space agnostic
+    r.take(20)?; // background RGBA and dataspace
+    // The fixed headless scene starts with colorSpaceAgnostic=false.
+    // Reasserting that state is valid. Conversion bypass is unsupported.
+    let agnostic = r.i32()?;
+    if what & COLOR_SPACE_AGNOSTIC != 0 && agnostic != 0 {
+        return Err(unsupported());
+    }
     empty(r)?; // per-layer completed/presented callbacks
-    r.take(48)?; // shadow, frame rate, transform hint, auto-refresh, dimming
+    r.i32()?; // shadow
+    let priority = r.i32()?;
+    if what & FRAME_RATE_PRIORITY != 0 {
+        eprintln!(
+            "surfaceflinger: layer={} priority={priority} matrix={matrix:?} crop={crop:?} radius={corner_radius}",
+            id.sequence()
+        );
+    }
+    r.take(16)?; // frame rate and compatibility selectors
+    let (category, selection_strategy) = rate_preferences(r, what)?;
+    r.take(12)?; // transform hint, auto-refresh, dimming
     empty(r)?; // blur region count
     r.take(80)?; // stretch, buffer crop, destination frame, overlay, drop input
     empty(r)?; // buffer data presence
@@ -265,6 +434,9 @@ fn layer(r: &mut Reader<'_>) -> io::Result<(LayerId, Update)> {
         id,
         Update {
             sink,
+            category,
+            selection_strategy,
+            priority: (what & FRAME_RATE_PRIORITY != 0).then_some(priority),
             parent: (what & REPARENT != 0).then_some(parent),
             z: (what & (Z | RELATIVE_Z) != 0).then_some((z, relative)),
             position: (what & POSITION != 0).then_some(position),
@@ -330,10 +502,60 @@ fn display_state(r: &mut Reader<'_>, display: super::DisplayConfiguration) -> io
     Ok(())
 }
 
+#[derive(Debug)]
+pub(super) struct Focus {
+    pub(super) token: u32,
+    pub(super) name: String,
+    pub(super) timestamp: i64,
+}
+
+impl Focus {
+    pub(super) fn parcel(&self) -> crate::subsystems::android::binder::Parcel {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.interface("android.os.IInputFlinger").parcelable(|w| {
+            w.handle(&mut offsets, self.token);
+            w.string(&self.name).i64(self.timestamp).i32(0);
+        });
+        crate::subsystems::android::binder::Parcel::new(w.bytes, offsets)
+    }
+}
+
+fn focus_request(r: &mut Reader<'_>) -> io::Result<Option<Focus>> {
+    match r.i32()? {
+        0 => return Ok(None),
+        1 if r.i32()? == 1 => {}
+        _ => return Err(unsupported()),
+    }
+    let start = r.position();
+    let size = r.i32()?;
+    let token = r.handle()?;
+    let name = r.string()?;
+    let timestamp = r.i64()?;
+    if r.i32()? != 0
+        || name.len() > 512
+        || timestamp < 0
+        || token == 0
+        || r.position() - start != size as u64
+    {
+        return Err(invalid());
+    }
+    Ok(Some(Focus {
+        token,
+        name,
+        timestamp,
+    }))
+}
+
+pub(super) struct Transaction {
+    pub(super) layers: Vec<(LayerId, Update)>,
+    pub(super) focus: Option<Focus>,
+}
+
 pub(super) fn transaction(
     r: &mut Reader<'_>,
     display: super::DisplayConfiguration,
-) -> io::Result<Vec<(LayerId, Update)>> {
+) -> io::Result<Transaction> {
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
     }
@@ -350,7 +572,7 @@ pub(super) fn transaction(
         return Err(unsupported());
     }
     r.binder_token()?;
-    empty(r)?; // focus requests
+    let focus = focus_request(r)?;
     empty(r)?; // window info reporting
     let desired = r.i64()?;
     let automatic = r.i32()?;
@@ -366,7 +588,7 @@ pub(super) fn transaction(
     if !r.is_empty() {
         return Err(invalid());
     }
-    Ok(layers)
+    Ok(Transaction { layers, focus })
 }
 
 #[cfg(test)]
@@ -381,8 +603,10 @@ mod tests {
     fn no_channel_window_requires_empty_endpoints_and_complete_payload() {
         let mut w = Writer::default();
         let window = InputWindow {
+            inverse_scale: 1.,
             layer: LayerId::from_binder((1 << 32) + 48).unwrap(),
             sink: InputSink {
+                channel: None,
                 name: "activity".into(),
                 pid: 17,
                 config: SINK_CONFIG | NOT_TOUCHABLE,
@@ -393,7 +617,7 @@ mod tests {
             alpha: 1.,
             region: [0; 4],
         };
-        write_window(&mut w, &window);
+        write_window(&mut w, &mut Vec::new(), &window);
         let mut r = Reader::new(&w.bytes);
         assert_eq!(input_sink(&mut r).unwrap(), window.sink);
         assert!(r.is_empty());
@@ -402,6 +626,38 @@ mod tests {
         }
         w.bytes[12] = 1;
         assert!(input_sink(&mut Reader::new(&w.bytes)).is_err());
+    }
+
+    #[test]
+    fn focus_requires_an_authenticated_token_and_exact_size() {
+        let focus = Focus {
+            token: 27,
+            name: "home".into(),
+            timestamp: 42,
+        };
+        let parcel = focus.parcel();
+        let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+        r.interface("android.os.IInputFlinger").unwrap();
+        let at = r.position() as usize;
+        let mut bytes = 1i32.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&parcel.bytes[at..]);
+        let offset = parcel.offsets[0] - at as u64 + 4;
+        let parse = |data: &[u8]| focus_request(&mut Reader::with_objects(data, &[offset]));
+        let result = parse(&bytes).unwrap().unwrap();
+        assert_eq!(
+            (result.token, result.timestamp, result.name),
+            (27, 42, "home".into())
+        );
+        assert!(focus_request(&mut Reader::new(&bytes)).is_err());
+        for end in 0..bytes.len() {
+            assert!(parse(&bytes[..end]).is_err());
+        }
+        bytes[8] ^= 4;
+        assert!(parse(&bytes).is_err());
+        bytes[8] ^= 4;
+        let display = bytes.len() - 4;
+        bytes[display] = 1;
+        assert!(parse(&bytes).is_err());
     }
 
     fn projection(token: u64) -> Vec<u8> {

@@ -4,7 +4,7 @@ use crate::{
     platforms::process::{Clock, clock_time},
     subsystems::android::binder::{
         Domain, FixturePrincipal, Parcel, STATUS_CODE,
-        host_service::{Call, HostService, Service, Stability, push_binder},
+        host_service::{Call, HeldHandle, HostService, Service, Stability, push_binder},
         wire::{Reader, Writer},
     },
 };
@@ -18,6 +18,9 @@ const PUBLISHER: &str = "android.gui.IWindowInfosPublisher";
 const LISTENER: &str = "android.gui.IWindowInfosListener";
 const TUNNEL_LISTENER: &str = "android.gui.ITunnelModeEnabledListener";
 
+const BOOT_FINISHED: u32 = 1;
+const WINDOW_DEATH: u64 = 3 << 32;
+const SET_FOCUSED_WINDOW: u32 = 3;
 const CREATE_EVENTS: u32 = 2;
 const EVENTS: &str = "android.gui.IDisplayEventConnection";
 const STEAL_CHANNEL: u32 = 1;
@@ -25,6 +28,9 @@ const REQUEST_VSYNC: u32 = 3;
 const LATEST_VSYNC: u32 = 4;
 const CREATE_CONNECTION: u32 = 3;
 const GET_PHYSICAL_DISPLAY_IDS: u32 = 6;
+const GET_STATIC_DISPLAY_INFO: u32 = 12;
+const GET_DYNAMIC_DISPLAY_INFO_FROM_ID: u32 = 13;
+const GET_COMPOSITION_PREFERENCE: u32 = 33;
 const GET_PHYSICAL_DISPLAY_TOKEN: u32 = 7;
 const GET_MAX_ACQUIRED_BUFFER_COUNT: u32 = 64;
 const CREATE_SURFACE: u32 = 1;
@@ -45,10 +51,12 @@ const LEGACY_ROOT: u64 = 3;
 pub(super) const DISPLAY_TOKEN: u64 = LEGACY_ROOT + 1;
 const MAX_CONNECTIONS: usize = 32;
 const MAX_LISTENERS: usize = 32;
+const PRODUCER_DEATH: u64 = 2 << 32;
 const TUNNEL_DEATH: u64 = 1 << 32;
 
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 const EX_SERVICE_SPECIFIC: i32 = -8;
@@ -57,7 +65,7 @@ const NAME_NOT_FOUND: i32 = -2;
 pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
-    binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1000)?;
+    binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1100)?;
     eprintln!("surfaceflinger: registered private session compositor");
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
@@ -68,6 +76,10 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         tunnel_listeners: BTreeMap::new(),
         global_shadow: None,
         scene: scene::Scene::default(),
+        pending: BTreeMap::new(),
+        channels: BTreeMap::new(),
+        focus: None,
+        boot: None,
         next_connection: DISPLAY_TOKEN + 1,
         next_listener: 1,
         update_id: 1,
@@ -87,11 +99,18 @@ struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
     connections: BTreeMap<u64, u32>,
-    events: BTreeMap<u64, (u32, super::vsync::Events)>,
+    events: BTreeMap<u64, (u32, u32, super::vsync::Events)>,
     listeners: BTreeMap<u32, Listener>,
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
     scene: scene::Scene,
+    // Only the first uncached submission per live layer is supported here.
+    // Retain the real read right and callback reference until consumption
+    // or revocation, without claiming that presentation happened.
+    focus: Option<scene_wire::Focus>,
+    boot: Option<(u32, HeldHandle<'a>)>,
+    channels: BTreeMap<scene::LayerId, Vec<HeldHandle<'a>>>,
+    pending: BTreeMap<scene::LayerId, (scene_wire::drawing::Frame, std::fs::File)>,
     next_connection: u64,
     next_listener: i64,
     update_id: i64,
@@ -127,6 +146,64 @@ impl ShadowSettings {
 }
 
 impl Service for SurfaceFlinger<'_> {
+    fn drawing(
+        &mut self,
+        call: &Call<'_>,
+        producer: u32,
+        size: u64,
+        reader: &std::fs::File,
+    ) -> io::Result<()> {
+        if call.node != LEGACY_ROOT
+            || call.code != SET_TRANSACTION_STATE
+            || call.uid != 1000
+            || call.pid != 0
+            || call.security_context != b"u:r:system_app:s0\0"
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut r = Reader::with_objects(call.parcel, call.objects);
+        r.interface(LEGACY)?;
+        let (id, mask) = scene_wire::drawing_target(&mut r)?;
+        let permitted = self.scene.producer(id, call.uid, producer);
+        eprintln!(
+            "surfaceflinger: drawing layer={} changes={mask:#x} producer={producer} bytes={size} permitted={permitted}",
+            id.sequence()
+        );
+        if !permitted {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if self.display.configuration().is_none() || self.pending.contains_key(&id) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        if call.objects.len() != 7 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let frame = scene_wire::drawing::parse(&mut r, mask, producer, size).inspect_err(|_| {
+            eprintln!("surfaceflinger: drawing refused at offset {}", r.position());
+        })?;
+        let file = reader.try_clone()?;
+        self.binder
+            .watch(frame.listener, PRODUCER_DEATH | id.sequence() as u64)?;
+        eprintln!(
+            "surfaceflinger: queued layer={} {}x{} stride={} format={} dataspace={} id={} generation={} producer={} number={} crop={:?} destination={:?} callbacks={}",
+            id.sequence(),
+            frame.width,
+            frame.height,
+            frame.stride,
+            frame.format,
+            frame.dataspace,
+            frame.buffer,
+            frame.generation,
+            frame.producer_id,
+            frame.number,
+            frame.crop,
+            frame.destination,
+            frame.callbacks.len()
+        );
+        self.pending.insert(id, (frame, file));
+        Ok(())
+    }
+
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             let status = self.apply_transaction(call).err().unwrap_or(0);
@@ -161,11 +238,26 @@ impl Service for SurfaceFlinger<'_> {
         self.events.remove(&node);
         self.connections.remove(&node);
         if let Some(id) = scene::LayerId::from_binder(node) {
+            self.retire(id, false);
             self.scene.release(id);
+            self.channels.remove(&id);
         }
     }
 
     fn died(&mut self, cookie: u64) {
+        if cookie == WINDOW_DEATH {
+            if let Some((window, _)) = self.boot.take() {
+                let _ = self.binder.forget(window, WINDOW_DEATH, true);
+            }
+            self.focus = None;
+            return;
+        }
+        if cookie >> 32 == PRODUCER_DEATH >> 32 {
+            if let Some(id) = scene::LayerId::from_binder((1 << 32) | u64::from(cookie as u32)) {
+                self.retire(id, true);
+            }
+            return;
+        }
         if let Ok(handle) = u32::try_from(cookie ^ TUNNEL_DEATH) {
             if self.tunnel_listeners.remove(&handle).is_some() {
                 let _ = self.binder.forget(handle, cookie, true);
@@ -184,7 +276,15 @@ impl Service for SurfaceFlinger<'_> {
     fn idle(&mut self) {
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
+            while let Some(&id) = self.pending.keys().next() {
+                self.retire(id, false);
+            }
             self.scene.revoke();
+            self.channels.clear();
+            if let Some((window, _)) = self.boot.take() {
+                let _ = self.binder.forget(window, WINDOW_DEATH, false);
+            }
+            self.focus = None;
         }
         let mut dead = Vec::new();
         for (&handle, entry) in &mut self.listeners {
@@ -203,7 +303,7 @@ impl Service for SurfaceFlinger<'_> {
             let Some(next) = id.checked_add(1) else {
                 return;
             };
-            match self.binder.notify(
+            match self.binder.notify_parcel(
                 handle,
                 WINDOW_INFOS_CHANGED,
                 encode_update(snapshot, &self.scene.windows, id, timestamp),
@@ -229,10 +329,44 @@ impl Service for SurfaceFlinger<'_> {
         for handle in dead {
             self.remove(handle, false);
         }
+        // Do not issue focus before InputDispatcher receives the new window.
+        if let (Some(focus), Some((_, target))) = (&self.focus, &self.boot) {
+            if !self.scene.windows.iter().any(|w| {
+                w.sink
+                    .channel
+                    .as_ref()
+                    .is_some_and(|c| c.handles[0] == focus.token)
+            }) {
+                self.focus = None;
+            } else if self.listeners.values().any(|entry| {
+                entry.offered.is_none()
+                    && entry
+                        .sent
+                        .as_ref()
+                        .is_some_and(|(_, windows)| *windows == self.scene.windows)
+            }) {
+                match self
+                    .binder
+                    .notify_parcel(target.handle(), SET_FOCUSED_WINDOW, focus.parcel())
+                {
+                    Ok(()) => eprintln!("surfaceflinger: submitted focus to inputflinger"),
+                    Err(error) => eprintln!("surfaceflinger: focus submission failed {error}"),
+                }
+                self.focus = None;
+            }
+        }
     }
 }
 
 impl SurfaceFlinger<'_> {
+    fn retire(&mut self, id: scene::LayerId, died: bool) {
+        if let Some((frame, _)) = self.pending.remove(&id) {
+            let _ = self
+                .binder
+                .forget(frame.listener, PRODUCER_DEATH | id.sequence() as u64, died);
+        }
+    }
+
     fn apply_transaction(&mut self, call: &Call<'_>) -> Result<(), i32> {
         if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
             if call.security_context == b"u:r:system_app:s0\0" {
@@ -248,12 +382,44 @@ impl SurfaceFlinger<'_> {
         let display = self.display.configuration().ok_or(-19)?;
         let mut request = Reader::with_objects(call.parcel, call.objects);
         request.interface(LEGACY).map_err(|_| -1)?;
-        let layers =
+        let scene_wire::Transaction { layers, focus } =
             scene_wire::transaction(&mut request, display).map_err(|error| match error.kind() {
                 io::ErrorKind::PermissionDenied => -1,
                 io::ErrorKind::Unsupported => -38,
                 _ => -22,
             })?;
+        let focus = if let Some(focus) = focus {
+            if self.focus.is_some()
+                || self.listeners.is_empty()
+                || !layers.iter().any(|(_, update)| {
+                    update
+                        .sink
+                        .as_ref()
+                        .and_then(|s| s.channel.as_ref())
+                        .is_some_and(|c| c.handles[0] == focus.token)
+                })
+            {
+                eprintln!("surfaceflinger: unmatched focus request");
+                return Err(-38);
+            }
+            Some(focus)
+        } else {
+            None
+        };
+        // Acquire before the receive slot is freed. A failed parse, reference
+        // acquisition or scene change releases only the staged references.
+        let mut staged = BTreeMap::new();
+        for (id, update) in &layers {
+            if let Some(sink) = &update.sink {
+                let mut held = Vec::new();
+                if let Some(channel) = &sink.channel {
+                    for handle in channel.handles {
+                        held.push(self.binder.retain(handle).map_err(|_| -22)?);
+                    }
+                }
+                staged.insert(*id, held);
+            }
+        }
         self.scene
             .apply(call.pid, layers, display)
             .map_err(|error| match error {
@@ -262,15 +428,20 @@ impl SurfaceFlinger<'_> {
                 scene::Error::Invalid => -22,
                 scene::Error::Unsupported => -38,
                 scene::Error::Capacity => -12,
-            })
+            })?;
+        self.channels.extend(staged);
+        if focus.is_some() {
+            self.focus = focus;
+        }
+        Ok(())
     }
 
     fn event_call(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
-        // The HOME receives timing events on a separate capability from
+        // Each process receives timing events on a separate capability from
         // its SurfaceSession connection.
         let root = call.node == ROOT;
         // Binder masks the sender PID on oneway calls. Only the owner of
-        // the strong capability in the admitted system_app endpoint may
+        // the strong capability in the admitted endpoint may
         // request a pulse. Creation and descriptor transfer stay synchronous.
         let pulse = !root && call.code == REQUEST_VSYNC;
         if self.display.configuration().is_none()
@@ -279,7 +450,7 @@ impl SurfaceFlinger<'_> {
                 && !self
                     .events
                     .get(&call.node)
-                    .is_some_and(|(pid, _)| pulse || *pid == call.pid))
+                    .is_some_and(|(uid, pid, _)| *uid == call.uid && (pulse || *pid == call.pid)))
         {
             return Err(EX_SECURITY);
         }
@@ -308,13 +479,17 @@ impl SurfaceFlinger<'_> {
                     super::vsync::Events::new(&self.display).map_err(|_| EX_ILLEGAL_STATE)?;
                 let node = self.next_connection;
                 self.next_connection = node.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
-                self.events.insert(node, (call.pid, events));
+                self.events.insert(node, (call.uid, call.pid, events));
+                eprintln!(
+                    "surfaceflinger: display event connection uid={} pid={}",
+                    call.uid, call.pid
+                );
                 push_binder(&mut reply, &mut offsets, node);
             } else {
                 if !request.is_empty() || !call.objects.is_empty() {
                     return Err(EX_BAD_PARCELABLE);
                 }
-                let (_, events) = self.events.get_mut(&call.node).ok_or(EX_SECURITY)?;
+                let (_, _, events) = self.events.get_mut(&call.node).ok_or(EX_SECURITY)?;
                 match call.code {
                     STEAL_CHANNEL => {
                         return events.steal().map(Parcel::bit_tube).ok_or(EX_ILLEGAL_STATE);
@@ -332,12 +507,29 @@ impl SurfaceFlinger<'_> {
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
         let home = call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0";
         let server = call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0";
-        if !server && !home {
+        let probe = call.uid == 10009
+            && call.security_context == b"u:r:untrusted_app:s0:c9,c256,c512,c768\0";
+        if !server && !home && !probe {
             return Err(EX_SECURITY);
+        }
+        // ADisplay_acquirePhysicalDisplays reads the mode and composition
+        // preference before HWUI creates its Skia context. No display token.
+        if probe
+            && !display_query(call.node, call.code, call.pid)
+            && !surface_client_call(call, &self.connections)
+        {
+            let result = self.event_call(call);
+            if let Err(error) = &result {
+                eprintln!(
+                    "surfaceflinger: probe node={} code={} rejected {error}",
+                    call.node, call.code
+                );
+            }
+            return result;
         }
         // SurfaceSession acquires its own client on first reference.
         // Possessing this node does not authorize any layer operation.
-        if home && !home_client_call(call, &self.connections) {
+        if home && !surface_client_call(call, &self.connections) {
             let result = self.event_call(call);
             if let Err(error) = &result {
                 eprintln!(
@@ -378,6 +570,35 @@ impl SurfaceFlinger<'_> {
         reply.i32(0);
         let mut offsets = Vec::new();
         match (call.node, call.code) {
+            (ROOT, BOOT_FINISHED) => {
+                if !server || call.pid == 0 || !self.listeners.values().any(|l| l.pid == call.pid) {
+                    return Err(EX_SECURITY);
+                }
+                if !request.is_empty() || !call.objects.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                if self.display.configuration().is_none() {
+                    return Err(EX_ILLEGAL_STATE);
+                }
+                // r1 WindowManagerService sets service.bootanim.exit before
+                // calling us. The session owns no separate boot animation.
+                // Bind the input endpoint only at this transition.
+                if self.boot.is_none() {
+                    let lookup = |name| {
+                        self.binder.lookup(name).map_err(|e| {
+                            eprintln!("surfaceflinger: {name} lookup failed {e}");
+                            EX_ILLEGAL_STATE
+                        })
+                    };
+                    let window = lookup("window")?;
+                    let input = lookup("inputflinger")?;
+                    self.binder
+                        .watch(window.handle(), WINDOW_DEATH)
+                        .map_err(|_| EX_ILLEGAL_STATE)?;
+                    self.boot = Some((window.handle(), input));
+                    eprintln!("surfaceflinger: bootFinished linked window and inputflinger");
+                }
+            }
             (ROOT, ADD_TUNNEL_LISTENER | REMOVE_TUNNEL_LISTENER) => {
                 let handle = request.handle().map_err(|_| EX_BAD_PARCELABLE)?;
                 if !request.is_empty() {
@@ -417,6 +638,23 @@ impl SurfaceFlinger<'_> {
                 }
                 let config = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
                 reply.i32(super::vsync::max_acquired_buffers(config.refresh_hz as u64));
+            }
+            (
+                ROOT,
+                GET_STATIC_DISPLAY_INFO
+                | GET_DYNAMIC_DISPLAY_INFO_FROM_ID
+                | GET_COMPOSITION_PREFERENCE,
+            ) => {
+                let config = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
+                if call.code != GET_COMPOSITION_PREFERENCE
+                    && request.i64().map_err(|_| EX_BAD_PARCELABLE)? != 0
+                {
+                    return Err(EX_ILLEGAL_ARGUMENT);
+                }
+                if !request.is_empty() || !call.objects.is_empty() {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                write_display_query(&mut reply, call.code, config);
             }
             (ROOT, GET_PHYSICAL_DISPLAY_IDS) => {
                 if !request.is_empty() || !call.objects.is_empty() {
@@ -553,7 +791,13 @@ impl SurfaceFlinger<'_> {
                     }
                 }
             }
-            _ => return Err(EX_UNSUPPORTED_OPERATION),
+            _ => {
+                eprintln!(
+                    "surfaceflinger: unsupported server node={} code={}",
+                    call.node, call.code
+                );
+                return Err(EX_UNSUPPORTED_OPERATION);
+            }
         }
         Ok(Parcel::new(reply.bytes, offsets))
     }
@@ -609,7 +853,137 @@ impl SurfaceFlinger<'_> {
     }
 }
 
-fn home_client_call(call: &Call<'_>, owners: &BTreeMap<u64, u32>) -> bool {
+fn display_query(node: u64, code: u32, pid: u32) -> bool {
+    pid != 0
+        && node == ROOT
+        && matches!(
+            code,
+            GET_PHYSICAL_DISPLAY_IDS
+                | GET_STATIC_DISPLAY_INFO
+                | GET_DYNAMIC_DISPLAY_INFO_FROM_ID
+                | GET_COMPOSITION_PREFERENCE
+        )
+}
+
+// Android 15 r1 android.gui parcelables, matching display_device.cpp.
+// One internal, non-secure display. No HDR, wide gamut or panel timings.
+fn write_display_query(reply: &mut Writer, code: u32, config: DisplayConfiguration) {
+    let dpi = config.density_dpi as f32;
+    let hz = (config.refresh_hz as f32).to_bits() as i32;
+    reply.parcelable(|info| match code {
+        GET_STATIC_DISPLAY_INFO => {
+            info.i32(0)
+                .i32((dpi / 160.0).to_bits() as i32)
+                .i32(0)
+                .i32(0)
+                .i32(0);
+        }
+        GET_DYNAMIC_DISPLAY_INFO_FROM_ID => {
+            info.i32(1).parcelable(|mode| {
+                mode.i32(0).parcelable(|size| {
+                    size.i32(config.width as i32).i32(config.height as i32);
+                });
+                mode.i32(dpi.to_bits() as i32)
+                    .i32(dpi.to_bits() as i32)
+                    .i32(0)
+                    .i32(hz)
+                    .i32(hz)
+                    .i64(0)
+                    .i64(0)
+                    .i64(0)
+                    .i32(0);
+            });
+            info.i32(0).i32(hz).i32(1).i32(0).i32(0);
+            info.parcelable(|hdr| {
+                let unknown = (-1.0f32).to_bits() as i32;
+                hdr.i32(0).i32(unknown).i32(unknown).i32(unknown);
+            });
+            info.i32(0).i32(0).i32(-1);
+        }
+        GET_COMPOSITION_PREFERENCE => {
+            const SRGB: i32 = 0x0881_0000;
+            const RGBA_8888: i32 = 1;
+            info.i32(SRGB).i32(RGBA_8888).i32(SRGB).i32(RGBA_8888);
+        }
+        _ => unreachable!(),
+    });
+}
+
+#[test]
+fn native_display_mode_tracks_the_session_configuration() -> io::Result<()> {
+    let config = DisplayConfiguration::new(1080, 2220, 320)?;
+    let mut bytes = Writer::default();
+    for code in [
+        GET_STATIC_DISPLAY_INFO,
+        GET_DYNAMIC_DISPLAY_INFO_FROM_ID,
+        GET_COMPOSITION_PREFERENCE,
+    ] {
+        write_display_query(&mut bytes, code, config);
+    }
+    let mut r = Reader::new(&bytes.bytes);
+    r.parcelable(|info| {
+        assert_eq!(info.i32()?, 0);
+        assert_eq!(info.i32()?, 2f32.to_bits() as i32);
+        assert_eq!(info.take(12)?, [0; 12]);
+        assert!(info.is_empty());
+        Ok(())
+    })?;
+    r.parcelable(|info| {
+        assert_eq!(info.i32()?, 1);
+        info.parcelable(|mode| {
+            assert_eq!(mode.i32()?, 0);
+            mode.parcelable(|size| {
+                assert_eq!((size.i32()?, size.i32()?), (1080, 2220));
+                assert!(size.is_empty());
+                Ok(())
+            })?;
+            for expected in [320f32, 320., 0., 60., 60.] {
+                assert_eq!(mode.i32()?, expected.to_bits() as i32);
+            }
+            assert_eq!(mode.take(28)?, [0; 28]);
+            assert!(mode.is_empty());
+            Ok(())
+        })?;
+        assert_eq!(info.i32()?, 0);
+        assert_eq!(info.i32()?, 60f32.to_bits() as i32);
+        assert_eq!(info.i32()?, 1);
+        assert_eq!(info.i64()?, 0);
+        info.parcelable(|hdr| {
+            assert_eq!(hdr.i32()?, 0);
+            for _ in 0..3 {
+                assert_eq!(hdr.i32()?, (-1f32).to_bits() as i32);
+            }
+            assert!(hdr.is_empty());
+            Ok(())
+        })?;
+        assert_eq!((info.i64()?, info.i32()?), (0, -1));
+        assert!(info.is_empty());
+        Ok(())
+    })?;
+    r.parcelable(|info| {
+        for _ in 0..2 {
+            assert_eq!((info.i32()?, info.i32()?), (0x0881_0000, 1));
+        }
+        assert!(info.is_empty());
+        Ok(())
+    })?;
+    assert!(r.is_empty());
+    Ok(())
+}
+
+#[test]
+fn probe_display_queries_exclude_display_token_and_mutations() {
+    for code in 1..=64 {
+        assert_eq!(
+            display_query(ROOT, code, 101),
+            matches!(code, 6 | 12 | 13 | 33)
+        );
+        assert!(!display_query(LEGACY_ROOT, code, 101));
+        assert!(!display_query(ROOT, code, 0));
+    }
+}
+
+fn surface_client_call(call: &Call<'_>, owners: &BTreeMap<u64, u32>) -> bool {
     call.pid != 0
         && ((call.node == ROOT
             && matches!(call.code, CREATE_CONNECTION | GET_MAX_ACQUIRED_BUFFER_COUNT))
@@ -670,13 +1044,14 @@ fn encode_update(
     windows: &[scene::InputWindow],
     id: i64,
     timestamp: i64,
-) -> Vec<u8> {
+) -> Parcel {
+    let mut offsets = Vec::new();
     let mut payload = Writer::default();
     payload.interface(LISTENER).i32(1);
     // Container and no-fill layers have no input window unless one is supplied.
     payload.i32(windows.len() as i32);
     for window in windows {
-        scene_wire::write_window(&mut payload, window);
+        scene_wire::write_window(&mut payload, &mut offsets, window);
     }
     payload.i32(i32::from(display.is_some()));
     if let Some(display) = display {
@@ -691,7 +1066,7 @@ fn encode_update(
     // This wire field correlates acknowledgement of logical updates. The
     // headless implementation does not issue presentation or vsync events.
     payload.i64(id).i64(timestamp);
-    payload.bytes
+    Parcel::new(payload.bytes, offsets)
 }
 
 #[cfg(test)]
@@ -710,24 +1085,24 @@ mod tests {
             parcel: &[],
             objects: &[],
         };
-        assert!(home_client_call(&call, &owners));
+        assert!(surface_client_call(&call, &owners));
         call.code = GET_MAX_ACQUIRED_BUFFER_COUNT;
-        assert!(home_client_call(&call, &owners));
+        assert!(surface_client_call(&call, &owners));
         call.pid = 0;
-        assert!(!home_client_call(&call, &owners));
+        assert!(!surface_client_call(&call, &owners));
         call.pid = 42;
         call.code = SET_GLOBAL_SHADOW_SETTINGS;
-        assert!(!home_client_call(&call, &owners));
+        assert!(!surface_client_call(&call, &owners));
         call.node = 9;
         call.code = CREATE_SURFACE;
-        assert!(!home_client_call(&call, &owners));
+        assert!(!surface_client_call(&call, &owners));
         call.code = INTERFACE;
-        assert!(home_client_call(&call, &owners));
+        assert!(surface_client_call(&call, &owners));
         call.pid = 43;
-        assert!(!home_client_call(&call, &owners));
+        assert!(!surface_client_call(&call, &owners));
         owners.remove(&9);
         call.pid = 42;
-        assert!(!home_client_call(&call, &owners));
+        assert!(!surface_client_call(&call, &owners));
     }
 
     #[test]

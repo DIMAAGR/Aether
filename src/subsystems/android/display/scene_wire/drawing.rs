@@ -1,0 +1,205 @@
+//! Android 15 r1 layer_state_t and BufferData, first CPU submission.
+//! Validate the entire transaction before retaining any reference. The broker
+//! has already matched the flattened native handle to the issued region.
+use super::*;
+
+#[derive(Debug)]
+pub(in crate::subsystems::android::display) struct Frame {
+    pub(in crate::subsystems::android::display) listener: u32,
+    pub(in crate::subsystems::android::display) callbacks: Vec<(i64, i32)>,
+    pub(in crate::subsystems::android::display) width: i32,
+    pub(in crate::subsystems::android::display) height: i32,
+    pub(in crate::subsystems::android::display) stride: i32,
+    pub(in crate::subsystems::android::display) format: i32,
+    pub(in crate::subsystems::android::display) dataspace: i32,
+    pub(in crate::subsystems::android::display) buffer: u64,
+    pub(in crate::subsystems::android::display) generation: i32,
+    pub(in crate::subsystems::android::display) producer_id: i32,
+    pub(in crate::subsystems::android::display) number: i64,
+    pub(in crate::subsystems::android::display) crop: [i32; 4],
+    pub(in crate::subsystems::android::display) destination: [i32; 4],
+}
+
+fn expect(r: &mut Reader<'_>, expected: i32) -> io::Result<()> {
+    let actual = r.i32()?;
+    if actual != expected {
+        eprintln!(
+            "surfaceflinger: unsupported drawing field at {} expected={expected} actual={actual}",
+            r.position() - 4
+        );
+        return Err(unsupported());
+    }
+    Ok(())
+}
+
+fn rect(r: &mut Reader<'_>) -> io::Result<[i32; 4]> {
+    Ok([r.i32()?, r.i32()?, r.i32()?, r.i32()?])
+}
+
+pub(in crate::subsystems::android::display) fn parse(
+    r: &mut Reader<'_>,
+    what: u64,
+    pid: u32,
+    size: u64,
+) -> io::Result<Frame> {
+    const BUFFER: u64 = 0x200000;
+    const CALLBACKS: u64 = 0x20000000;
+    const BUFFER_CROP: u64 = 0x2000;
+    const DESTINATION: u64 = 1 << 32;
+    const ALLOWED: u64 = BUFFER
+        | CALLBACKS
+        | BUFFER_CROP
+        | DESTINATION
+        | 0x40000
+        | 0x80000
+        | 0x800000
+        | 0x1000000
+        | 0x2000000
+        | 0x4000000
+        | (1 << 44);
+    if what & !ALLOWED != 0 || what & (BUFFER | CALLBACKS) != BUFFER | CALLBACKS {
+        return Err(unsupported());
+    }
+    r.take(56)?; // unchanged position, z, stack, flags, matrix and crop
+    empty(r)?;
+    empty(r)?; // relative and parent
+    r.take(16)?;
+    empty(r)?; // color, absent input window
+    blob(r)?;
+    empty(r)?;
+    empty(r)?; // identity transform
+    let dataspace = r.i32()?;
+    blob(r)?; // HDR metadata
+    blob(r)?; // damage, consumed as a full invalidation
+    let api = r.i32()?;
+    if what & 0x4000000 != 0 && api != 2 {
+        return Err(unsupported());
+    }
+    empty(r)?; // sideband
+    r.take(72)?;
+    expect(r, 1)?;
+    empty(r)?; // no metadata mutation
+    r.take(24)?;
+    expect(r, 1)?;
+    let listener = r.handle()?;
+    let callbacks = r.list(|r| {
+        expect(r, 1)?;
+        let id = r.i64()?;
+        let kind = r.i32()?;
+        if id <= 0 || !(0..=1).contains(&kind) {
+            return Err(unsupported());
+        }
+        Ok((id, kind))
+    })?;
+    if callbacks.len() > 32
+        || callbacks.is_empty()
+        || callbacks
+            .iter()
+            .enumerate()
+            .any(|(i, (id, _))| callbacks[..i].iter().any(|(prev, _)| prev == id))
+    {
+        return Err(invalid());
+    }
+    r.take(40)?;
+    empty(r)?;
+    r.take(4)?; // no auto refresh
+    empty(r)?;
+    r.take(40)?; // no blur, unchanged stretch
+    let crop = rect(r)?;
+    let destination = rect(r)?;
+    r.take(8)?;
+    expect(r, 1)?;
+    expect(r, 1)?; // BufferData
+    expect(r, 7)?;
+    expect(r, 1)?; // fence, frame number, cache insertion
+    expect(r, 80)?;
+    expect(r, 1)?;
+    expect(r, u32::from_be_bytes(*b"GB01") as i32)?;
+    let [width, height, stride, format] = rect(r)?;
+    if !(1..=16384).contains(&width)
+        || !(1..=16384).contains(&height)
+        || stride != (width + 3) & !3
+        || !matches!(format, 1 | 2)
+        || stride as u64 * height as u64 * 4 != size
+    {
+        return Err(invalid());
+    }
+    expect(r, 1)?;
+    let usage = r.i32()?;
+    if !matches!(usage, 0x33 | 0x933) {
+        return Err(unsupported());
+    }
+    expect(r, pid as i32)?;
+    let buffer = (u64::from(pid) << 32) | u64::from(r.i32()? as u32);
+    let generation = r.i32()?;
+    for value in [1, 7, 0, width, height, stride, format, usage] {
+        expect(r, value)?;
+    }
+    if r.i64()? == 0 {
+        return Err(invalid());
+    }
+    r.file_object()?;
+    // Fence::NO_FENCE is a flattened count of zero with no second fd.
+    for value in [1, 4, 0, 0] {
+        expect(r, value)?;
+    }
+    let number = r.i64()?;
+    if number <= 0 {
+        return Err(invalid());
+    }
+    for _ in 0..3 {
+        if r.handle()? != listener {
+            return Err(unsupported());
+        }
+    }
+    if r.i64()? as u64 != buffer {
+        return Err(invalid());
+    }
+    empty(r)?;
+    r.i64()?; // no barrier
+    let producer_id = r.i32()?;
+    r.i64()?; // dequeue timestamp
+    expect(r, 1)?;
+    if blob_with_size(r)?.len() != 12 {
+        return Err(invalid());
+    }
+    expect(r, 1)?;
+    if r.nullable_local_binder()?.is_some() {
+        return Err(unsupported());
+    }
+    r.take(16)?;
+    empty(r)?; // displays
+    if r.i32()? & !0x20 != 0 {
+        return Err(unsupported());
+    }
+    r.handle()?; // apply token
+    empty(r)?;
+    empty(r)?;
+    if r.i64()? < 0 {
+        return Err(invalid());
+    }
+    expect(r, 1)?; // automatic timestamp
+    empty(r)?;
+    expect(r, 1)?;
+    empty(r)?;
+    r.i64()?;
+    r.list(|r| r.i64())?;
+    if !r.is_empty() {
+        return Err(invalid());
+    }
+    Ok(Frame {
+        listener,
+        callbacks,
+        width,
+        height,
+        stride,
+        format,
+        dataspace,
+        buffer,
+        generation,
+        producer_id,
+        number,
+        crop,
+        destination,
+    })
+}

@@ -14,11 +14,13 @@ pub enum FixturePrincipal {
     ServiceManager,
     SystemServer,
     SystemUi,
+    ActivityProbe,
     Artd,
     Apexd,
     Installd,
     Lmkd,
     Health,
+    GraphicsAllocator,
     Vold,
     Netd,
     AudioServer,
@@ -32,6 +34,7 @@ impl FixturePrincipal {
         match self {
             Self::Shell => "u:r:shell:s0",
             Self::SystemUi => "u:r:system_app:s0",
+            Self::ActivityProbe => "u:r:untrusted_app:s0:c9,c256,c512,c768",
             Self::ServiceManager => "u:r:servicemanager:s0",
             Self::SystemServer => "u:r:system_server:s0",
             Self::Artd => "u:r:artd:s0",
@@ -43,6 +46,7 @@ impl FixturePrincipal {
             Self::Gatekeeper => "u:r:gatekeeperd:s0",
             Self::AudioServer => "u:r:audioserver:s0",
             Self::Vold => "u:r:vold:s0",
+            Self::GraphicsAllocator => "u:r:hal_graphics_allocator_default:s0",
             Self::Health => "u:r:hal_health_default:s0",
             Self::SurfaceFlinger => "u:r:surfaceflinger:s0",
         }
@@ -51,7 +55,12 @@ impl FixturePrincipal {
     pub(super) fn uid(self) -> u32 {
         match self {
             Self::Shell => 2000,
-            Self::ServiceManager | Self::SystemServer | Self::SystemUi | Self::Health => 1000,
+            Self::ActivityProbe => 10009,
+            Self::ServiceManager
+            | Self::SystemServer
+            | Self::SystemUi
+            | Self::Health
+            | Self::GraphicsAllocator => 1000,
             Self::Apexd | Self::Installd | Self::Vold | Self::Netd => 0,
             Self::Artd => 1082,
             Self::Lmkd => 1069,
@@ -66,6 +75,7 @@ impl FixturePrincipal {
         match self {
             Self::Shell => "shell",
             Self::SystemUi => "android:ui",
+            Self::ActivityProbe => "dev.aether.activityprobe",
             Self::ServiceManager => "servicemanager",
             Self::SystemServer => "system_server",
             Self::Artd => "artd",
@@ -77,6 +87,7 @@ impl FixturePrincipal {
             Self::Keystore => "keystore",
             Self::AudioServer => "audioserver",
             Self::Vold => "vold",
+            Self::GraphicsAllocator => "hal_graphics_allocator_default",
             Self::Health => "hal_health_default",
             Self::SurfaceFlinger => "surfaceflinger",
         }
@@ -93,6 +104,7 @@ impl FixturePrincipal {
                 | Self::Vold
                 | Self::Installd
                 | Self::Lmkd
+                | Self::GraphicsAllocator
                 | Self::Health
                 | Self::SurfaceFlinger
         )
