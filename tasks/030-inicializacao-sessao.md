@@ -7,6 +7,14 @@
 
 - [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Separar autorização do ambiente e estabilidade do volume da fase 1000. Provar DE antes de CE, reset posterior seguro, recusa de usuário sem autorização e retirada por geração sem fabricar eventos.
 
+## Registro JNI na transição do WMS
+
+Na [execução aac6f6b0](evidencias/130-health.tsv), a transição expirou e AppTransition.handleAppTransitionTimeout iniciou a captura de snapshot. O caminho passou por SnapshotController, TaskSnapshotController, AbsAppSnapshotController e ScreenCapture. A inicialização de ScreenCaptureListener falhou em getNativeListenerFinalizer. Houve quatro callbacks. O erro é verificável, a causa exclusiva da interrupção ainda não.
+
+O perfil audio-policy passa a registrar android_window_ScreenCapture do libandroid_runtime original, como AndroidRuntime.cpp r1 linha 1677, antes de restaurar o escopo do display privado. Nenhuma autorização, tela do host, imagem ou resposta de composição acrescentada. O hash antigo recusou o novo vínculo em 121121.56H5LuET. Segunda compilação reproduziu o novo digest em 121205.DnlfDvZU. A primeira sessão 2f206493 parou antes da HOME com ELF fora do inventário em 121242.Px21M69B. Inspeção 121335.ISKZNiIc confirmou um único import adicional e PT_LOAD RX com offset 0x6dfa0 e tamanho 0x7a730, alinhamento 0x4000. Substituir a entrada específica do inventário e manter os controles W^X. Reverter juntos receita, lock, digest do driver, inventário e artefato reconstruído.
+
+Em 7b4ab2c2 (121335.L01LgY4M) o perfil carregou, o APK completou sete eventos e a sessão reprovou por 34 chamadas de áudio. A repetição não forçou o mesmo timeout. Não declarar captura suportada nem resolução definitiva da corrida.
+
 ## Controle orientado ao APK em 15 dez.
 
 O [diferencial do pedido](evidencias/030-qgk.md) preservou os [sete eventos reais](evidencias/031-2ca288d7.log). O controle [sem HOME](evidencias/030-services-8e3d2174.log) permaneceu bloqueado na fase 600. A [espera de boot](evidencias/030-services-2ca288d7.log) persiste com três consultas de desbloqueio. Conferimos a supervisão [normal](evidencias/030-activation-2ca288d7.jsonl), [interrompida](evidencias/030-activation-3f34423f.jsonl), [expirada](evidencias/030-activation-767017ee.jsonl) e [sem abertura](evidencias/030-activation-8e3d2174.jsonl). Manter em andamento pelas lacunas de serviço e display. O M05 exige corrigir ou delimitar essas divergências com diferencial. A reorganização estrutural fica na AET-125.

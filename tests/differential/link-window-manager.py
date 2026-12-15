@@ -120,10 +120,16 @@ def main():
                 private = "    if (!register_private_display(env)) return JNI_ERR;"
                 if text.count(declaration) != 1 or text.count(private) != 1:
                     raise ValueError("unexpected SurfaceSession registrar")
+                # TaskSnapshotController can request a snapshot on transition timeout.
+                # Bind the original listener/finalizer. This does not grant capture:
+                # the compositor still decides each request.
                 text = text.replace(declaration,
+                    "int register_android_window_ScreenCapture(JNIEnv*);\n"
                     "int register_android_view_SurfaceControl(JNIEnv*);\n" + declaration)
                 registrar.write_text(text.replace(private,
                     "    if (android::register_android_view_SurfaceControl(env) != 0 || "
+                    "env->ExceptionCheck()) return JNI_ERR;\n"
+                    "    if (android::register_android_window_ScreenCapture(env) != 0 || "
                     "env->ExceptionCheck()) return JNI_ERR;\n" + private))
                 power = stage / next(arg for arg in arguments if arg.endswith("/power_init_input.cpp"))
                 boost = (ROOT / source.with_name("power_boost.inc")).read_bytes()
