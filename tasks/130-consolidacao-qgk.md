@@ -1,5 +1,7 @@
 # AET-130 — Consolidação operacional do Core ao M05
 
+[Série final](evidencias/130-lab/README.md#comparação-final-sem-home) · 20/20 sessões. O primeiro uso de codecs locais reduz a mediana em 2,65 s. O servidor ainda ocupa 7,12 s entre criação e preparação do cliente. Resolver a aquisição antecipada do snapshot que excede o limite de 256 descritores no LaunchServices.
+
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · Abertura direta pelo diferencial, sem HOME instalada. IVold ordenado no perfil direto e guarda de persistência para pacotes. Ainda exigimos boot global, WMS e o supervisor da suíte. O apksim foi executado isoladamente.
 
 **[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · O maior trecho consecutivo na janela mínima está entre criação do servidor e preparação do cliente, 8,422 s. Priorizar a restauração de armazenamento antes de promover a variante. A fila de custos, os experimentos e os limites de cada medida estão no laboratório. A decisão do ADR 066 continua em implementação. Investigar o [apksim](../docs/research/apksim.md) somente pelas interfaces disponíveis. A auditoria integral e a rota pública independente da HOME permanecem abertas.

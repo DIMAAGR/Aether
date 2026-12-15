@@ -93,3 +93,54 @@ Na segunda série a diferença até Application foi 2,45 s. Parte da espera ante
 O reset precedeu unlocking em 162 a 350 ms nas seis sessões. Em 497644c0, 4,02 s até criar o servidor, mais 9,21 s até preparar a shell, mais 1,88 s até criar o processo do APK e mais 2,23 s até Application. Em 1862a88f, sem observador Binder, a abertura levou 26,09 s, dos quais 14,83 s entre servidor e preparação da shell. Não é possível estimar o custo do observador ou atribuir toda a diferença à fábrica. Os seis resultados passaram nos critérios de sessão da suíte, com 42 workers, sem retry do IVold, android:ui ou alocador separado. Restam recusas gráficas, falhas JNI de áudio e avisos de KeyStoreAuthorization.
 
 A falha de transição em 54550a1e inclui uma rejeição de 0x8, morte de android.anim em SurfaceControl.nativeApplyTransaction, timeout de AppTransition e tentativa posterior de alterar a prioridade da thread já morta. A espera afeta destroy. Não descontar esse tempo da abertura.
+
+### Reavaliação de janelas
+
+**Resultado corrigido para integração.** Os campos ok acima são os veredictos originais do laboratório. O [replay](window-replay.txt) 185714.rfQ0hrG2 da verificação adicional sobre managed.stderr reprova todas as seis amostras de 79213a4 e 46fd7019 por morte do WindowAnimator. Conservar as medições até Application apenas como diagnóstico. Nenhuma dessas sete sessões comprova o fechamento do M05. O novo veredicto acumula a falha e continua a limpeza do domínio.
+
+[Cadência fixa](cadence.jsonl) e [forma da janela](window-probe.jsonl) isolaram duas operações distintas. A [tentativa 928e07d1](passive.jsonl) recompilou, encontrou política de oclusão USE_OPACITY durante a transição e excedeu o prazo de callbacks. [46fd7019](passive2.jsonl) preservou a política e recebeu confirmação de update 4 para a camada 50, PID 9339, configuração 29, oculta e com região de toque vazia. Sete eventos, retirada de prontidão, 56,21 s até Application sob forte pressão de memória. O avanço da transação expôs outra recusa, máscara 0x1000020000008, envolvendo alpha, callbacks e brilho de faixa estendida conforme LayerState.h. Não reconhecer apresentação ou conclusão sem a semântica do compositor. Ver [AET-119](../../119-substituicao-seletiva-componentes.md#janela-sem-canal-de-entrada-no-recorte-direto).
+
+### Correção do callback e SyncFence
+
+O perfil 24ba060 passou três vezes depois de 38821d5 e 8c593a2. A [sequência de falhas](../../119-substituicao-seletiva-componentes.md#conclusão-sem-buffer) distingue a morte do animador de uma queda subsequente no receptor Java. Cada execução abaixo abriu o Activity Probe já instalado, verificou a indisponibilidade antes de CE e a autorização depois, apresentou os sete callbacks no processo do aplicativo, recebeu ACK de janela passiva e enviou ON_COMPLETE sem latch ou apresentação. Sem morte observada de android.anim, falha de layout ou perda do receptor. O supervisor retirou a prontidão. Sem HOME, android:ui, worker de alocação gráfica ou espera por media.player. O WMS ainda tentou resolver uma HOME ausente. A ausência da Activity HOME não implica independência de ATMS ou do boot global.
+
+| Execução | Observador Binder | Até Application | Até destroy | CPU | Threads | Footprint em MB | Wakeups de repouso / interrupção |
+|---|---|---:|---:|---:|---:|---:|---:|
+| [d4bd3fd8](sync.jsonl) | sim | 59,27 s | 60,36 s | 40,68 s | 184 | 244,31 | 45 / 4850 |
+| [32a1af7e](sync-plain.jsonl) | não | 47,35 s | 48,56 s | 38,64 s | 183 | 240,18 | 34 / 4548 |
+| [f330c010](sync-repeat.jsonl) | sim | 49,67 s | 50,93 s | 39,56 s | 183 | 248,80 | 28 / 4501 |
+
+[Intervalos consecutivos](sync-stages-timeline.tsv) · [tempos aninhados](sync-stages-spans.tsv) · [contadores e reset](sync-stages.tsv). O servidor levou de 25,67 a 34,57 s entre criação e preparação da shell. Em f330c010, 28,16 s nesse trecho incluem 21,75 s de StartServices, com 6,45 s de StartPackageManagerService. Os 177 ms exclusivos dessa última medida excluem apenas filhos instrumentados na mesma thread. A abertura do processo do APK até Application levou mais 6,51 s. Estes são tempos de parede. A amostra é pequena e houve forte variação de carga no Mac. Não atribuir a diferença em relação às séries anteriores a uma mudança isolada nem extrapolar overhead do observador.
+
+Nos três casos o reset precedeu unlocking por 457 a 533 ms, sem repetição ou solicitação de onUserStarted. Permanecem 47 recusas de áudio, 56 erros JNI de áudio, dois avisos de KeyStoreAuthorization e cinco a seis recusas de transação de camada por chamador ou posse por sessão. Preservar os controles até classificar cada operação. A prova ainda usa o harness, SystemServer global e WMS Java. Faltam CLI pública, instalação seguida da abertura no novo perfil, ordem inversa de IVold, controle com HOME atualizado, dois aplicativos independentes, subgates internos e eliminação dos demais custos. M05 e AET-130 continuam abertos.
+
+### Condições do host
+
+O shell do agente apareceu com PRI 4 após a série lenta. Uma tentativa de setar a precedência de outra thread mediu 4 → 4 e o teste de trabalho curto do watchdog também falhou. Não há amostra de prioridade de cada worker durante essas sessões. Não atribuir todo o custo à prioridade. A execução repetida em série corrigiu apenas parte das falhas. Em 192020.M42mklYW, 312 testes Rust com Keystore passaram. Clippy com todos os alvos 192021.k6ca7xKs, compilação diferencial release 192022.KarHRSJ4 e M00 192053.uw7CqfdY passaram. A baseline inclui 310 testes de biblioteca sem a feature e 30 verificações Python da receita. Nenhum limite de teste alterado.
+
+Para separar o contexto do host, um processo temporário local iniciado com LaunchServices executou os comandos do laboratório, com NSProcessInfo.beginActivity e NSActivityUserInitiatedAllowingIdleSystemSleep durante a vida do filho. A prioridade observada pelo ps no shell lançador foi 31. Não houve mudança na política global do host. A primeira tentativa herdou RLIMIT_NOFILE soft 256 e hard ilimitado. As [seis chamadas iniciais](limits.jsonl) falharam no Service Manager com EMFILE antes do APK. A série final usa o limite soft original do shell de desenvolvimento, 1048575, somente na árvore de testes. Não instalar esse valor como política do Aether.
+
+Em b3cbdc2d o manifesto tinha 83 diretórios, 152 arquivos, seis aliases e 157 registros de sistema de arquivos. publish_binder_session_snapshot e publish_snapshot_except abrem arquivos e diretórios antecipadamente. Isolar o conjunto mínimo por consumidor, preservar digest, propriedade, proteção contra troca de caminho e revogação. Medir o pico real antes de fixar limites. O perfil não está pronto para o ambiente padrão de um aplicativo macOS.
+
+### Comparação final sem HOME
+
+Em 2c92b97, o mesmo Mac executou o mesmo Activity Probe assinado, no mesmo volume provisionado sem nenhuma HOME instalada, com processos novos e sem restaurar a imagem entre comandos. Fábrica original e local intercaladas no mesmo produto, controle de hora pelo host, sem OTA, sem observador de primeiro uso. A referência espera pela ausência de media.player e cai na descoberta local. A candidata chama a fábrica local diretamente. A [amostra extra com observador](std-trace1.jsonl) chegou a Application em 10,10 s, fora das duas distribuições. Não misturar com as séries anteriores ou atribuir o ganho à retirada da HOME.
+
+[Amostras em ordem](direct-ab.jsonl) · [medianas, MAD e percentis](direct-ab.tsv) · [linha do tempo](direct-final-timeline.tsv) · [tempos por thread](direct-final-spans.tsv) · [reset, processo e janelas](direct-final.tsv). A coleta mantém os marcadores do laboratório e os contadores dos processos observados. CPU, footprint, threads e wakeups são somas das amostras disponíveis por papel, sem garantia de pico simultâneo ou cobertura de todos os workers.
+
+| Indicador | JNI original | Descoberta local |
+|---|---:|---:|
+| Sessões aprovadas | 10/10 | 10/10 |
+| Comando até Application, mediana | 16,882 s | 14,233 s |
+| Desvio absoluto mediano | 0,886 s | 2,321 s |
+| Mínimo | 13,888 s | 10,325 s |
+| p95 por posto superior | 19,185 s | 19,143 s |
+| Até destroy, mediana | 17,075 s | 14,553 s |
+| CPU, mediana | 12,243 s | 12,211 s |
+| Footprint, mediana | 372,38 MB | 356,67 MB |
+| Threads, mediana | 184 | 184 |
+| Wakeups de repouso / interrupção, medianas | 70,5 / 8109,5 | 24,5 / 6396,5 |
+
+A mediana caiu 2,649 s (15,7%). A espera de 5,059 s por media.player desapareceu. Entre direct.request e a notificação do Zygote passaram 3,246 s e 0,015 s respectivamente. A maior etapa restante é a criação do servidor até a preparação do cliente, 7,119 s na variante local. Em 64ef6e21 esse trecho levou 9,932 s, contra 5,393 s em b3cbdc2d. As medianas de intervalos diferentes não são aditivas. A cauda não melhorou de forma demonstrável. As metas de 5 s e 500 ms continuam abertas.
+
+Cada uma das 20 sessões teve sete eventos, janela passiva confirmada, envio de conclusão sem buffer, reset de IVold antes de unlocking por 96 a 283 ms, zero repetições e retirada de prontidão. Nenhum worker de HOME, android:ui ou alocador gráfico. Mantemos as recusas de autorização e as lacunas de áudio e Keystore. Preferir a variante local apenas no recorte direto verificado sem player. A variável AETHER_TEST_LOCAL_CODECS=1 seleciona essa variante explicitamente. Sem a opção, o laboratório usa o JNI original.

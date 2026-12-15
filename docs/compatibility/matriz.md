@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[Perfil direto após SyncFence](../../tasks/evidencias/130-lab/README.md#comparação-final-sem-home) · 20 sessões com ACK de janela passiva e conclusão sem apresentação no volume provisionado. O ensaio requer mais descritores do que o perfil padrão do LaunchServices oferece.
+
 [Perfil direto do M05](../../tasks/evidencias/130-lab/README.md#perfil-direto) · Android 15 ARM64 hospedado, volume provisionado, Activity Probe assinado e sete eventos sem HOME. Sem garantia para APKs de terceiros, janela visível ou reativação no mesmo servidor.
 
 [Activity Probe · M05 no macOS ARM64](../../tasks/evidencias/130-lab/README.md) · Mesmo APK no AVD e no volume provisionado. Sete eventos em seis processos hospedados, cinco sessões aceitas pelo ensaio. Restauração por IVold reprovada em uma sessão. Reabertura em processo preservado verificada apenas no Android de referência.

@@ -1,5 +1,7 @@
 # AET-031 — Conferir o ciclo de vida da Activity sem janela
 
+[Reabertura direta](evidencias/130-lab/README.md#comparação-final-sem-home) · Vinte ciclos com sete eventos, ACK passivo, ON_COMPLETE e retirada supervisionada após o registro JNI de SyncFence. Ainda falta a rota pública e repetir a instalação integrada.
+
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · Sete callbacks no perfil sem HOME com UID 10009 e validação de componente após desbloqueio. A sessão 8080c8cc foi reprovada mesmo com os sete eventos. Repetir instalação e validar a rota pública.
 
 **[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · Seis processos do APK entregaram os sete eventos. O cliente de reabertura dispensou FrameworkProbe e services.jar. Repetir a instalação hospedada. A sessão 232bd020 reprovou no armazenamento e impede o fechamento conjunto.

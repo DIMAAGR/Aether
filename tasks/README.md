@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Abertura sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) · 20/20 sessões no volume provisionado. Mediana local de 14,23 s. M05 aberto e M06 bloqueado.
+
 [Abertura direta sem HOME](evidencias/130-lab/README.md#perfil-direto) verificada no diferencial da AET-130. Permanecem abertas a sessão pública, a retirada do WMS e a prova com dois aplicativos.
 
 [AET-130 · Segundo ciclo](evidencias/130-lab/README.md) registra seis ciclos do APK e uma falha na sessão. AET-030 e 031 continuam abertas. A transferência parcial de autoridade da AET-119 não libera o M06.

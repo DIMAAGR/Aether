@@ -1,5 +1,7 @@
 <!-- Aether Project -->
 
+The [final direct comparison](tasks/evidencias/130-lab/README.md#comparação-final-sem-home) passed 20 supervised launches on a provisioned volume without HOME. Local codec discovery reduced median time to Application from 16.88 to 14.23 seconds. M05 remains open.
+
 The [direct launch experiment](tasks/evidencias/130-lab/README.md#perfil-direto) runs the signed Activity Probe on a provisioned volume without either HOME, android:ui or a graphics allocator worker. Global boot and Java WMS remain required.
 
 The [M05 startup lab](tasks/evidencias/130-lab/README.md) compares the same signed APK on Android and Aether. All six hosted launches produced seven callbacks. One session failed storage restoration. The Rust display authority now owns input scene, focus and channel lifetime. Window placement still depends on WMS.

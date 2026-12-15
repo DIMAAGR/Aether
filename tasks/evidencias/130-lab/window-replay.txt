@@ -1,0 +1,7 @@
+884026e0 WindowAnimator thread died during direct launch
+18c4060a WindowAnimator thread died during direct launch
+818d7af8 WindowAnimator thread died during direct launch
+497644c0 WindowAnimator thread died during direct launch
+54550a1e WindowAnimator thread died during direct launch
+1862a88f WindowAnimator thread died during direct launch
+46fd7019 WindowAnimator thread died during direct launch
