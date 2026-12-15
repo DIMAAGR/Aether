@@ -751,7 +751,7 @@ mod tests {
     #[test]
     fn completion_requires_translated_listener_and_one_consistent_group() {
         let mut completion = None;
-        let mut add = |node, listener, callback, kind, translated| {
+        let mut add = |node: u64, listener, callback, kind, translated: bool| {
             let mut w = Writer::default();
             let mut offsets = Vec::new();
             w.i32(1).handle(&mut offsets, listener);

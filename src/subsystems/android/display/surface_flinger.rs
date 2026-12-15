@@ -928,6 +928,50 @@ fn unlatched_stats(group: &scene_wire::Completion) -> Parcel {
     Parcel::new(w.bytes, offsets)
 }
 
+#[test]
+fn completion_reports_no_latch_or_fences_and_preserves_layer_identity() {
+    let group = scene_wire::Completion {
+        listener: 4,
+        callback: 73,
+        surfaces: [47u64, 50]
+            .map(|n| scene::LayerId::from_binder((1u64 << 32) + n).unwrap())
+            .to_vec(),
+    };
+    let parcel = unlatched_stats(&group);
+    assert_eq!(parcel.offsets.len(), 2);
+    let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+    r.interface("android.gui.ITransactionComposerListener")
+        .unwrap();
+    for _ in 0..5 {
+        assert_eq!(r.i32().unwrap(), 1);
+    }
+    assert_eq!(r.i64().unwrap(), 73);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i64().unwrap(), -1);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i32().unwrap(), 2);
+    for id in group.surfaces {
+        assert_eq!(r.i32().unwrap(), 1);
+        assert_eq!(r.nullable_local_binder().unwrap(), Some(id.binder()));
+        assert_eq!(r.i32().unwrap(), 0);
+        assert_eq!(r.i64().unwrap(), -1);
+        for expected in [0, 0, 0, 1] {
+            assert_eq!(r.i32().unwrap(), expected);
+        }
+        assert_eq!(r.i64().unwrap(), 0);
+        assert_eq!(r.i64().unwrap(), 0);
+        assert_eq!(r.i32().unwrap(), 0);
+        for expected in [0, 16_666_667, 16_666_667, 0, 0] {
+            assert_eq!(r.i64().unwrap(), expected);
+        }
+        assert_eq!(r.i32().unwrap(), 0);
+        assert_eq!(r.i32().unwrap(), 1);
+        assert_eq!(r.i64().unwrap(), 0);
+        assert_eq!(r.i64().unwrap(), 0);
+    }
+    assert!(r.is_empty());
+}
+
 fn write_display_query(reply: &mut Writer, code: u32, config: DisplayConfiguration) {
     let dpi = config.density_dpi as f32;
     let hz = (config.refresh_hz as f32).to_bits() as i32;
