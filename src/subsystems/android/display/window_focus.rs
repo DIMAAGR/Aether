@@ -21,7 +21,9 @@ struct Pending {
 pub(super) struct WindowFocus(Option<Pending>);
 
 fn matches(sink: &InputSink, token: u32) -> bool {
-    sink.channel.as_ref().is_some_and(|c| c.handles[0] == token)
+    sink.endpoint
+        .channel()
+        .is_some_and(|c| c.handles[0] == token)
 }
 
 impl WindowFocus {
@@ -107,7 +109,7 @@ mod tests {
                 pid,
                 config: 0,
                 scale: 1.,
-                channel: Some(Channel {
+                endpoint: super::super::scene::Endpoint::Channel(Channel {
                     handles: [token, 8, 9],
                     application: "app".into(),
                     crop: id(3),

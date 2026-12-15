@@ -1,7 +1,7 @@
 //! Logical scene subset of the Android 15 r1 native ISurfaceComposer transaction.
 //! The AOSP client writes every layer-state field, even if its bit is clear.
 pub(super) mod drawing;
-use super::scene::{Channel, InputSink, InputWindow, LayerId, Update};
+use super::scene::{Channel, Endpoint, InputSink, InputWindow, LayerId, Update};
 use super::window_focus::Focus;
 use crate::subsystems::android::binder::wire::{Reader, Writer};
 use std::io::{self, ErrorKind};
@@ -182,11 +182,62 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             pid,
             config,
             scale,
-            channel: Some(Channel {
+            endpoint: Endpoint::Channel(Channel {
                 handles: [channel, app, token],
                 application,
                 crop,
             }),
+        });
+    }
+    // WindowState type APPLICATION without an input channel. The app token
+    // is a lifetime reference only. It cannot receive focus or touch events.
+    const PREVENT_SPLITTING: i32 = 16;
+    if kind == 2
+        && config == (SINK_CONFIG | NOT_TOUCHABLE | PREVENT_SPLITTING)
+        && uid == 10009
+        && pid != 0
+        && package == "dev.aether.activityprobe"
+        && !name.is_empty()
+        && name.len() <= 512
+        && timeout == 0
+        && inset == 0
+        && scale == 1.
+        && flags == 0
+        && matches!(occlusion, 0 | 1)
+        && display == 0
+    {
+        let start = r.position();
+        let size = r.i32()?;
+        let token = r.handle()?;
+        let application = r.string()?;
+        if token == 0
+            || application.is_empty()
+            || application.len() > 512
+            || r.i64()? != 5000
+            || r.position() - start != size as u64
+        {
+            return Err(invalid());
+        }
+        let region = blob(r)?;
+        if region.len() != 20 || region[0] != 1 || region[1..].iter().any(|&b| b != 0) {
+            return Err(unsupported());
+        }
+        empty(r)?;
+        for _ in 0..3 {
+            no_binder(r)?;
+        }
+        empty(r)?;
+        return Ok(InputSink {
+            uid: uid as u32,
+            name,
+            pid,
+            config,
+            scale,
+            endpoint: Endpoint::Passive {
+                token,
+                application,
+                occlusion,
+            },
         });
     }
     if name.is_empty()
@@ -226,7 +277,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
     empty(r)?;
     Ok(InputSink {
         uid: uid as u32,
-        channel: None,
+        endpoint: Endpoint::Consumer,
         name,
         pid,
         config,
@@ -241,7 +292,8 @@ fn null_binder(w: &mut Writer) {
 pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &InputWindow) {
     let sink = &window.sink;
     w.i32(1);
-    let channel = sink.channel.as_ref();
+    let channel = sink.endpoint.channel();
+    let passive = matches!(sink.endpoint, Endpoint::Passive { .. });
     if let Some(c) = channel {
         w.handle(offsets, c.handles[0]);
     } else {
@@ -257,7 +309,13 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
         } else {
             0x1810120
         })
-        .i32(if channel.is_some() { 1 } else { INPUT_CONSUMER });
+        .i32(if passive {
+            2
+        } else if channel.is_some() {
+            1
+        } else {
+            INPUT_CONSUMER
+        });
     // Unbuffered and uncropped: empty frame, invalid buffer size. Only
     // the touch region uses the inherited bounds (LayerSnapshotBuilder).
     w.i64(0).i64(0).i32(-1).i32(-1).i32(0);
@@ -273,23 +331,37 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     ] {
         w.i32(value.to_bits() as i32);
     }
-    w.i32(0)
-        .i32(sink.pid as i32)
-        .i32(sink.uid as i32)
-        .string(if sink.uid == 10010 {
-            "dev.aether.home"
-        } else if channel.is_some() {
-            "android"
-        } else {
-            "<null>"
-        })
-        .i32(sink.config | if window.hidden { NOT_VISIBLE } else { 0 })
-        .i32(0);
-    if let Some(c) = channel {
+    // WindowState uses USE_OPACITY while animating. Never weaken the
+    // requested occlusion policy by dropping it during serialization.
+    w.i32(match &sink.endpoint {
+        Endpoint::Passive { occlusion, .. } => *occlusion,
+        _ => 0,
+    })
+    .i32(sink.pid as i32)
+    .i32(sink.uid as i32)
+    .string(if passive {
+        "dev.aether.activityprobe"
+    } else if sink.uid == 10010 {
+        "dev.aether.home"
+    } else if channel.is_some() {
+        "android"
+    } else {
+        "<null>"
+    })
+    .i32(sink.config | if window.hidden { NOT_VISIBLE } else { 0 })
+    .i32(0);
+    let app = match &sink.endpoint {
+        Endpoint::Consumer => None,
+        Endpoint::Passive {
+            token, application, ..
+        } => Some((*token, application)),
+        Endpoint::Channel(c) => Some((c.handles[1], &c.application)),
+    };
+    if let Some((token, application)) = app {
         let start = w.bytes.len();
         w.i32(0);
-        w.handle(offsets, c.handles[1]);
-        w.string(&c.application).i64(5000);
+        w.handle(offsets, token);
+        w.string(application).i64(5000);
         let length = (w.bytes.len() - start) as i32;
         w.bytes[start..start + 4].copy_from_slice(&length.to_le_bytes());
     } else {
@@ -301,7 +373,7 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     for edge in window.region {
         w.i32(edge);
     }
-    w.i32(i32::from(channel.is_none()));
+    w.i32(i32::from(matches!(sink.endpoint, Endpoint::Consumer)));
     null_binder(w); // RequestedLayerState clears the resolved crop reference.
     if let Some(c) = channel {
         w.handle(offsets, c.handles[2]);
@@ -557,6 +629,20 @@ pub(super) struct Transaction {
     pub(super) focus: Option<Focus>,
 }
 
+// Android 15 ISurfaceComposer.h, called only after the UID and SELinux
+// domain checks in apply_transaction. Both early and late schedules use
+// the same zero advance on this fixed-cadence display. Never request a
+// pulse for a scheduling hint. Animation and unknown bits stay unsupported.
+fn fixed_schedule(flags: i32) -> io::Result<()> {
+    const EARLY_START: i32 = 0x08;
+    const EARLY_END: i32 = 0x10;
+    const ONE_WAY: i32 = 0x20;
+    if flags & !(EARLY_START | EARLY_END | ONE_WAY) != 0 {
+        return Err(unsupported());
+    }
+    Ok(())
+}
+
 pub(super) fn transaction(
     r: &mut Reader<'_>,
     display: super::DisplayConfiguration,
@@ -570,12 +656,7 @@ pub(super) fn transaction(
         1 => display_state(r, display)?,
         _ => return Err(unsupported()),
     }
-    // No early wakeup or frame-scheduling hints are admitted.
-    let flags = r.i32()?;
-    if flags & !0x20 != 0 {
-        eprintln!("surfaceflinger: transaction flags {flags:#x}");
-        return Err(unsupported());
-    }
+    fixed_schedule(r.i32()?)?;
     r.binder_token()?;
     let focus = focus_request(r)?;
     empty(r)?; // window info reporting
@@ -605,6 +686,57 @@ mod tests {
     };
 
     #[test]
+    fn fixed_cadence_accepts_wakeup_hints_but_not_animation() {
+        for flags in [0, 8, 16, 24, 32, 40, 48, 56] {
+            fixed_schedule(flags).unwrap();
+            for other in [1, 2, 4, 64, i32::MIN] {
+                assert_eq!(
+                    fixed_schedule(flags | other).unwrap_err().kind(),
+                    ErrorKind::Unsupported
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn passive_application_has_one_authentic_token_and_no_input_endpoint() {
+        let window = InputWindow {
+            inverse_scale: 1.,
+            layer: LayerId::from_binder((1 << 32) + 49).unwrap(),
+            sink: InputSink {
+                uid: 10009,
+                endpoint: Endpoint::Passive {
+                    occlusion: 1,
+                    token: 14,
+                    application: "app".into(),
+                },
+                name: "probe".into(),
+                pid: 84,
+                config: 29,
+                scale: 1.,
+            },
+            can_occlude: false,
+            hidden: false,
+            alpha: 1.,
+            region: [0; 4],
+        };
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        write_window(&mut w, &mut offsets, &window);
+        assert_eq!(offsets.len(), 1);
+        let mut r = Reader::with_objects(&w.bytes, &offsets);
+        let sink = input_sink(&mut r).unwrap();
+        assert_eq!(sink, window.sink);
+        assert_eq!(sink.endpoint.handles(), &[14]);
+        assert!(sink.endpoint.channel().is_none());
+        assert!(r.is_empty());
+        assert!(input_sink(&mut Reader::new(&w.bytes)).is_err());
+        for end in 0..w.bytes.len() {
+            assert!(input_sink(&mut Reader::with_objects(&w.bytes[..end], &offsets)).is_err());
+        }
+    }
+
+    #[test]
     fn no_channel_window_requires_empty_endpoints_and_complete_payload() {
         let mut w = Writer::default();
         let window = InputWindow {
@@ -612,7 +744,7 @@ mod tests {
             layer: LayerId::from_binder((1 << 32) + 48).unwrap(),
             sink: InputSink {
                 uid: 1000,
-                channel: None,
+                endpoint: Endpoint::Consumer,
                 name: "activity".into(),
                 pid: 17,
                 config: SINK_CONFIG | NOT_TOUCHABLE,

@@ -46,9 +46,37 @@ pub(super) struct Channel {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub(super) enum Endpoint {
+    Consumer,
+    Passive {
+        token: u32,
+        application: String,
+        occlusion: i32,
+    },
+    Channel(Channel),
+}
+
+impl Endpoint {
+    pub(super) fn channel(&self) -> Option<&Channel> {
+        match self {
+            Self::Channel(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub(super) fn handles(&self) -> &[u32] {
+        match self {
+            Self::Channel(c) => &c.handles,
+            Self::Passive { token, .. } => std::slice::from_ref(token),
+            Self::Consumer => &[],
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct InputSink {
     pub(super) uid: u32,
-    pub(super) channel: Option<Channel>,
+    pub(super) endpoint: Endpoint,
     pub(super) name: String,
     pub(super) pid: u32,
     pub(super) config: i32,
@@ -235,7 +263,7 @@ impl Scene {
                 .placement
                 .sink
                 .as_ref()
-                .is_some_and(|s| s.channel.is_some())
+                .is_some_and(|s| !s.endpoint.handles().is_empty())
             {
                 layer.placement.sink = None;
             }
@@ -244,7 +272,7 @@ impl Scene {
         if !self.windows.is_empty() {
             let layers = &self.layers;
             let keep = |w: &InputWindow| {
-                if w.layer == id && w.sink.channel.is_some() {
+                if w.layer == id && !w.sink.endpoint.handles().is_empty() {
                     return false;
                 }
                 let mut current = w.layer;
@@ -316,10 +344,19 @@ impl Scene {
         for (&id, layer) in &self.layers {
             let p = at(id);
             let Some(sink) = &p.sink else { continue };
-            if let Some(channel) = &sink.channel {
+            if let Some(channel) = sink.endpoint.channel() {
                 if !self.producer(id, sink.uid, sink.pid)
                     || self.owned(layer.owner, channel.crop).is_err()
                 {
+                    return Err(Error::Owner);
+                }
+                if p.crop != [0, 0, -1, -1] {
+                    return Err(Error::Unsupported);
+                }
+            } else if matches!(sink.endpoint, Endpoint::Passive { .. }) {
+                // The WMS owns placement. Metadata on a live buffer layer binds
+                // the application identity independently of the input token.
+                if !self.producer(id, sink.uid, sink.pid) {
                     return Err(Error::Owner);
                 }
                 if p.crop != [0, 0, -1, -1] {
@@ -348,7 +385,7 @@ impl Scene {
                     return Err(Error::Unsupported);
                 }
                 if placement.matrix != [1., 0., 0., 1.] {
-                    if sink.channel.is_none()
+                    if matches!(sink.endpoint, Endpoint::Consumer)
                         || inverse_scale != 1.
                         || placement.matrix != [0.9, 0., 0., 0.9]
                     {
@@ -372,7 +409,7 @@ impl Scene {
                 if let Some(parent) = placement.parent {
                     cursor = parent;
                 } else {
-                    if let Some(channel) = &sink.channel {
+                    if let Some(channel) = sink.endpoint.channel() {
                         if !path
                             .iter()
                             .skip(1)
@@ -382,6 +419,9 @@ impl Scene {
                         }
                         // fillInputFrameInfo clears the touchable region until
                         // the buffer is latched or a valid layer crop exists.
+                        region = [0; 4];
+                    }
+                    if matches!(sink.endpoint, Endpoint::Passive { .. }) {
                         region = [0; 4];
                     }
                     if placement.attached_to_display && placement.layer_stack == 0 {
@@ -583,6 +623,66 @@ mod tests {
     }
 
     #[test]
+    fn passive_window_needs_live_producer_metadata_and_retires_with_its_layer() {
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut scene = Scene::default();
+        let layer = scene
+            .create(
+                1,
+                Creation {
+                    flags: BUFFER_STATE,
+                    parent: None,
+                    name: "probe".into(),
+                    metadata: BTreeMap::from([
+                        (1, 10009u32.to_le_bytes().to_vec()),
+                        (6, 84u32.to_le_bytes().to_vec()),
+                    ]),
+                },
+            )
+            .unwrap();
+        let update = |uid, pid| {
+            vec![(
+                layer,
+                Update {
+                    layer_stack: Some(0),
+                    sink: Some(InputSink {
+                        uid,
+                        pid,
+                        config: 29,
+                        scale: 1.,
+                        name: "window".into(),
+                        endpoint: Endpoint::Passive {
+                            occlusion: 1,
+                            token: 14,
+                            application: "app".into(),
+                        },
+                    }),
+                    ..Default::default()
+                },
+            )]
+        };
+        assert_eq!(
+            scene.apply(1, update(10009, 99), display),
+            Err(Error::Owner)
+        );
+        assert_eq!(
+            scene.apply(1, update(10010, 84), display),
+            Err(Error::Owner)
+        );
+        assert_eq!(
+            scene.apply(84, update(10009, 84), display),
+            Err(Error::Owner)
+        );
+        assert!(scene.windows.is_empty());
+        scene.apply(1, update(10009, 84), display).unwrap();
+        assert_eq!(scene.windows.len(), 1);
+        assert_eq!(scene.windows[0].region, [0; 4]);
+        scene.release(layer);
+        assert!(scene.windows.is_empty());
+        assert!(scene.apply(1, update(10009, 84), display).is_err());
+    }
+
+    #[test]
     fn input_channel_requires_producer_and_ancestor_and_retires_with_the_window() {
         let mut scene = Scene::default();
         let root = create(&mut scene, 1, None);
@@ -612,7 +712,7 @@ mod tests {
                         pid,
                         config: 0,
                         scale: 1.,
-                        channel: Some(Channel {
+                        endpoint: Endpoint::Channel(Channel {
                             handles: [1, 2, 3],
                             application: "app".into(),
                             crop,
@@ -712,7 +812,7 @@ mod tests {
         let install = |pid| Update {
             sink: Some(InputSink {
                 uid: 1000,
-                channel: None,
+                endpoint: Endpoint::Consumer,
                 name: "input sink".into(),
                 pid,
                 config: 5,

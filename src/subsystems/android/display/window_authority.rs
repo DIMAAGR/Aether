@@ -16,7 +16,7 @@ pub(super) struct WindowAuthority<'a> {
     clients: BTreeMap<u64, (u32, u32)>,
     last_client: u64,
     revoked: bool,
-    channels: BTreeMap<scene::LayerId, [HeldHandle<'a>; 3]>,
+    endpoints: BTreeMap<scene::LayerId, [Option<HeldHandle<'a>>; 3]>,
 }
 
 impl<'a> WindowAuthority<'a> {
@@ -59,7 +59,7 @@ impl<'a> WindowAuthority<'a> {
         self.focus.release(id);
         self.scene.release(id);
         self.focus.reconcile(&self.scene.windows);
-        self.channels.remove(&id);
+        self.endpoints.remove(&id);
     }
 
     pub(super) fn cancel_focus(&mut self) {
@@ -71,7 +71,7 @@ impl<'a> WindowAuthority<'a> {
         self.clients.clear();
         self.cancel_focus();
         self.scene.revoke();
-        self.channels.clear();
+        self.endpoints.clear();
     }
 
     pub(super) fn take_acknowledged(&mut self, current: bool) -> Option<Focus> {
@@ -106,25 +106,28 @@ impl<'a> WindowAuthority<'a> {
         for (id, update) in &layers {
             let Some(sink) = &update.sink else { continue };
             // Last update for a layer wins. Keep the old lease through validation.
-            let handles = sink.channel.as_ref().map(|channel| channel.handles);
-            staged.insert(*id, handles);
+            staged.insert(*id, sink.endpoint.handles());
         }
         let mut changes = Vec::new();
         for (id, handles) in staged {
             let current = self
-                .channels
+                .endpoints
                 .get(&id)
-                .map(|held| held.each_ref().map(HeldHandle::handle));
-            if current == handles {
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(HeldHandle::handle);
+            if current.eq(handles.iter().copied()) {
                 continue;
             }
-            let next = match handles {
-                Some([a, b, c]) => Some([
-                    binder.retain(a).map_err(|_| -22)?,
-                    binder.retain(b).map_err(|_| -22)?,
-                    binder.retain(c).map_err(|_| -22)?,
-                ]),
-                None => None,
+            let next = if handles.is_empty() {
+                None
+            } else {
+                let mut held = [None, None, None];
+                for (slot, &handle) in held.iter_mut().zip(handles) {
+                    *slot = Some(binder.retain(handle).map_err(|_| -22)?);
+                }
+                Some(held)
             };
             changes.push((id, next));
         }
@@ -147,9 +150,9 @@ impl<'a> WindowAuthority<'a> {
         self.focus.reconcile(&self.scene.windows);
         for (id, next) in changes {
             if let Some(held) = next {
-                self.channels.insert(id, held);
+                self.endpoints.insert(id, held);
             } else {
-                self.channels.remove(&id);
+                self.endpoints.remove(&id);
             }
         }
         Ok(())
