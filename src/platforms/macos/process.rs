@@ -1,7 +1,8 @@
 //! Interpretação de sinais e status de processos no macOS.
 
+use super::fd_events::{ReadQueue, read_pipe, set_nonblocking};
 use std::io;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
@@ -11,12 +12,19 @@ use std::time::{Duration, Instant};
 pub(crate) fn wait_for_exit(
     child: &mut Child,
     timeout: Duration,
+    pipes: [BorrowedFd<'_>; 2],
+    mut capture: impl FnMut(usize, &[u8]),
 ) -> io::Result<Option<ExitStatus>> {
     let start = Instant::now();
+    let queue = ReadQueue::new()?;
+    for (index, fd) in pipes.iter().copied().enumerate() {
+        set_nonblocking(fd, true)?;
+        queue.change(fd, Some(index))?;
+    }
     if timeout.is_zero() {
         return child.try_wait();
     }
-    let queue = super::fd_events::new_queue()?;
+    let mut buffer = [0u8; 16384];
     let change = libc::kevent {
         ident: child.id() as _,
         filter: libc::EVFILT_PROC,
@@ -30,7 +38,7 @@ pub(crate) fn wait_for_exit(
         // slots. Closing the owned queue removes the subscription on all paths.
         let registered = unsafe {
             libc::kevent(
-                queue.as_raw_fd(),
+                queue.as_fd().as_raw_fd(),
                 &change,
                 1,
                 std::ptr::null_mut(),
@@ -70,7 +78,7 @@ pub(crate) fn wait_for_exit(
         // SAFETY: one writable event, no changes, timeout valid through kevent.
         let count = unsafe {
             libc::kevent(
-                queue.as_raw_fd(),
+                queue.as_fd().as_raw_fd(),
                 std::ptr::null(),
                 0,
                 event.as_mut_ptr(),
@@ -90,8 +98,30 @@ pub(crate) fn wait_for_exit(
         }
         // SAFETY: kevent returned one complete event in the sole output slot.
         let event = unsafe { event.assume_init() };
-        if event.flags & libc::EV_ERROR != 0
-            || event.filter != libc::EVFILT_PROC
+        if event.flags & libc::EV_ERROR != 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if event.filter == libc::EVFILT_READ {
+            let index = event.udata as usize;
+            let fd = *pipes.get(index).ok_or(io::ErrorKind::InvalidData)?;
+            if event.ident != fd.as_raw_fd() as _ {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            // Level triggered. One bounded read per turn keeps the other
+            // stream, the exit event and the original deadline observable.
+            match read_pipe(fd, &mut buffer) {
+                Ok(0) => queue.change(fd, None)?,
+                Ok(n) => capture(index, &buffer[..n]),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                    ) => {}
+                Err(e) => return Err(e),
+            }
+            continue;
+        }
+        if event.filter != libc::EVFILT_PROC
             || event.ident != child.id() as _
             || event.fflags & libc::NOTE_EXIT == 0
         {

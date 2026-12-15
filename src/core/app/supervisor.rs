@@ -5,9 +5,9 @@
 //! terminou. Uma falha do código convidado encerra somente o filho.
 
 use std::io::{self, Read};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::thread;
 use std::time::Duration;
 
 use crate::core::constants::units::MIB;
@@ -30,31 +30,47 @@ pub fn run(program: &Path, args: &[String], timeout: Duration) -> io::Result<Out
         .spawn()?;
     let pid = child.id();
 
-    let stdout = capture(child.stdout.take().expect("stdout configurado como pipe"));
-    let stderr = capture(child.stderr.take().expect("stderr configurado como pipe"));
-    let termination = wait(&mut child, timeout)?;
-
+    let stdout = child.stdout.take().expect("stdout configurado como pipe");
+    let stderr = child.stderr.take().expect("stderr configurado como pipe");
+    let mut output = [Vec::new(), Vec::new()];
+    let termination = wait(
+        &mut child,
+        timeout,
+        [stdout.as_fd(), stderr.as_fd()],
+        &mut output,
+    )?;
+    let [out, err] = output;
     Ok(Outcome {
         pid,
         termination,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
+        stdout: finish(stdout, out)?,
+        stderr: finish(stderr, err)?,
     })
 }
 
-fn capture(stream: impl Read + Send + 'static) -> thread::JoinHandle<String> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let mut limited = stream.take(OUTPUT_LIMIT);
-        let _ = limited.read_to_end(&mut bytes);
-        // Esvazia o restante para o filho não bloquear em um pipe cheio.
-        let _ = io::copy(&mut limited.into_inner(), &mut io::sink());
-        String::from_utf8_lossy(&bytes).into_owned()
-    })
+// NOTE_EXIT pode chegar antes do último evento de leitura. Após recolher
+// o filho só interessa o que já está no pipe, mesmo se outro escritor existir.
+fn finish(stream: impl Read, mut bytes: Vec<u8>) -> io::Result<String> {
+    let mut rest = stream.take(OUTPUT_LIMIT - bytes.len() as u64);
+    match rest.read_to_end(&mut bytes) {
+        Err(error) if error.kind() != io::ErrorKind::WouldBlock => return Err(error),
+        _ => {}
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn wait(child: &mut Child, timeout: Duration) -> io::Result<Termination> {
-    let status = match wait_for_exit(child, timeout) {
+fn wait(
+    child: &mut Child,
+    timeout: Duration,
+    pipes: [BorrowedFd<'_>; 2],
+    output: &mut [Vec<u8>; 2],
+) -> io::Result<Termination> {
+    let status = match wait_for_exit(child, timeout, pipes, |index, chunk| {
+        // Continuar drenando depois do limite evita bloquear o escritor.
+        let bytes = &mut output[index];
+        let keep = chunk.len().min(OUTPUT_LIMIT as usize - bytes.len());
+        bytes.extend_from_slice(&chunk[..keep]);
+    }) {
         Ok(Some(status)) => status,
         Ok(None) => {
             child.kill()?;
@@ -95,6 +111,43 @@ mod tests {
             (result.stdout.as_str(), result.stderr.as_str()),
             ("out", "err")
         );
+    }
+
+    #[test]
+    fn drains_both_streams_past_the_capture_limit() {
+        let count = OUTPUT_LIMIT * 2;
+        let script = format!(
+            "/usr/bin/head -c {count} /dev/zero >&2 & /usr/bin/head -c {count} /dev/zero && wait"
+        );
+        let outcome = run(
+            Path::new("/bin/sh"),
+            &["-c".into(), script],
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(outcome.termination, Termination::Exited(0));
+        for stream in [outcome.stdout, outcome.stderr] {
+            assert_eq!(stream.len() as u64, OUTPUT_LIMIT);
+            assert!(stream.bytes().all(|b| b == 0));
+        }
+    }
+
+    #[test]
+    fn pipe_eof_does_not_complete_the_child() {
+        let outcome = run(
+            Path::new("/bin/sh"),
+            &[
+                "-c".into(),
+                "printf done; exec 1>&- 2>&-; exec /bin/sleep 5".into(),
+            ],
+            Duration::from_millis(250),
+        )
+        .unwrap();
+        assert_eq!(
+            outcome.termination,
+            Termination::TimedOut(Duration::from_millis(250))
+        );
+        assert_eq!(outcome.stdout, "done");
     }
 
     #[test]

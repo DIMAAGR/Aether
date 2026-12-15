@@ -211,7 +211,7 @@ Nesses casos, os mapeamentos anônimos desaparecem porque o kernel desfaz o espa
 **Correções feitas no commit `159a00a`.** As três primeiras linhas da tabela acima foram corrigidas, e o comportamento observável foi preservado:
 
 - [`FailureClass`](https://github.com/DIMAAGR/Aether/blob/bc22d1a97f194b3e4bc1cbe50744639f6ae352af/src/core/foundation/failure.rs) em `core/foundation` classifica a falha, e a CLI é dona dos códigos de saída ([cli/exit.rs](https://github.com/DIMAAGR/Aether/blob/bc22d1a97f194b3e4bc1cbe50744639f6ae352af/src/cli/exit.rs)). O `inspect` não importa mais o runner.
-- O supervisor passa pela fachada `platform::process`.
+- O supervisor passa pela fachada `platform::process`. A [aquisição agrupada](../../tasks/130-consolidacao-qgk.md#core--aquisição-agrupada-do-filho-e-dos-dois-leitores) combina posse exclusiva do filho com espera concorrente e retirada independente de cada leitor. O kqueue pertence à chamada.
 - `platform`, `execution::elf` e `execution::loader` deixaram a API pública. Isso expôs código morto, que foi removido.
 
 O relatório textual no runner aguarda a AET-005. A resolução refeita virou a tarefa técnica [AET-071](../../tasks/071-reuso-analise-apk.md), sem marco.

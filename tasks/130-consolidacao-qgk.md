@@ -47,7 +47,7 @@ Parte da mesma revisão da [AET-125](125-qgk-servicos-sob-demanda.md). As linhas
 
 | Nível | Mecanismo observado | Prova ou lacuna |
 |---|---|---|
-| Core | Supervisor possui Child e consulta try_wait antes de aguardar NOTE_EXIT. | Checkpoint 1 mede a espera. Consultar saída imediata não concede uma capacidade. Medir também os leitores de saída. |
+| Core | Supervisor possui Child e consulta try_wait antes de aguardar NOTE_EXIT. | Checkpoint 1 mede a espera. Consultar saída imediata não concede uma capacidade. Os [leitores agrupados](evidencias/130-pipes.tsv) dispensam duas threads. |
 | Ambiente | Domain.install_context serializa posse exclusiva com política e last_uid. A revogação retira prontidão. | Verificar concorrência entre substituição e revogação. Separar disponibilidade do ambiente e boot Android. |
 | Serviço | HostClient pede entrega e dorme sem reter a trava de RPC. | Checkpoint 2 mede espera. Testar contenção e encerramento com clientes simultâneos. |
 | Subgate | O observador de energia serve assinantes de IHealth. | Testar aquisição agrupada de observador, leitura e referência Binder, falha parcial, compartilhamento e liberação final. |
@@ -121,3 +121,16 @@ Em 8bee8c63 foram 32 pedidos por stream e 15 por atributos. A multiplicidade é 
 A primeira tentativa de prazo a79c19f5 falhou antes de control.timeout.started. O cliente reportou 157.233,83 ms de espera dentro de um intervalo monotônico de 49.948,35 ms entre shell.spawn e shell.wait.end. A fase 1000 foi observada sem desbloqueio. A divergência de relógios não comprova a causa. A repetição 858a4bcf passou sem mudar o prazo. Preservar ambos os resultados e investigar suspensão do host antes de inferir latência. Em 130-window, managed.stderr contém somente as linhas de áudio usadas pelo oráculo.
 
 A repetição no AVD com comparação exata das 27 entradas passou em 124938.rkkdQo5L. A baseline tests/verify.sh passou em 125005.cwfn5xgG.
+
+## Core · aquisição agrupada do filho e dos dois leitores
+
+Depois de d488c75, o kqueue da chamada observa também stdout e stderr, sem criar duas threads por filho. O Core possui Child e leitores, Darwin toma descritores emprestados e registra o grupo. Uma falha ao armar a fila fecha os registros por RAII e passa ao caminho de encerramento e coleta. Cada leitor sai ao receber EOF. O fim de um fluxo não encerra o processo. Uma leitura de até 16 KiB por evento permite voltar ao prazo e ao outro fluxo, inclusive ao descartar excesso sobre 1 MiB por saída. Após recolher o filho, aproveitar os bytes disponíveis até o limite, sem esperar escritores herdados. Essa escolha restringe a captura ao filho supervisionado. A política anterior podia esperar descendentes indefinidamente.
+
+[Dez pares AB/BA](evidencias/130-pipes.tsv), mesmo driver e unidades do checkpoint 1, macOS arm64, builds 124926.QZBMMOM3 e 125115.TpiAXmAE, coleta 125120.NJYkqXhy. Mediana em µs e desvio absoluto mediano entre parênteses. As duas categorias de wakeups tiveram mediana zero nas quatro séries.
+
+| Lote | CPU pai com threads | CPU pai com fila | Parede com threads | Parede com fila |
+|---|---:|---:|---:|---:|
+| 20 true | 6139,5 (130,5) | 4466 (328) | 29944,5 (544,5) | 29677,5 (1542) |
+| sleep 400 ms | 703,5 (49) | 348,5 (26,5) | 407442 (135) | 407288 (59,5) |
+
+Manter pela economia de CPU e threads. Sem ganho demonstrado na latência do APK. O driver não mede vazão sob carga de saída. Os quatro testes em 125106.PkH8ca9C cobrem filho curto, duas saídas simultâneas de 2 MiB, EOF antecipado e timeout com coleta. Passaram 300 testes com keystore em 125136.ph0Og4ii, Clippy em 125137.fg4YQy1L e M00 em 125143.tcTSC1Uh.

@@ -1,6 +1,6 @@
 <!-- Aether Project -->
 
-**M06 is on hold.** [QGK consolidation](tasks/130-consolidacao-qgk.md) covers the existing Core through M05, including application startup, service ownership and regression evidence. Functional milestone percentages do not measure this review.
+**M06 is on hold.** The Core supervisor now monitors child exit and both output streams on one native queue. [Ten paired trials](tasks/evidencias/130-pipes.tsv) measured lower parent CPU usage. [QGK consolidation](tasks/130-consolidacao-qgk.md) covers the existing Core through M05, including application startup, service ownership and regression evidence. Functional milestone percentages do not measure this review.
 
 
 <div align="center">
