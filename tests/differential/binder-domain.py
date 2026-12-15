@@ -45,6 +45,7 @@ def activation_event(logs, event, child=None):
         usage = (ctypes.c_uint64 * 12)()
         if child.poll() is not None:
             entry["unavailable"] = "exited"
+            entry["returncode"] = child.returncode
         elif host.mach_timebase_info(ctypes.byref(scale)):
             entry["unavailable"] = "timebase"
         elif host.proc_pid_rusage(child.pid, 0, ctypes.byref(usage)):
@@ -63,16 +64,23 @@ def activation_event(logs, event, child=None):
 
 
 @contextmanager
-def process(command, descriptors, logs, name, env=None):
+def process(command, descriptors, logs, name, env=None, cwd=ROOT):
     with (logs / f"{name}.stdout").open("wb") as out, (logs / f"{name}.stderr").open("wb") as err:
-        with subprocess.Popen(command, pass_fds=tuple(descriptors), cwd=ROOT, stdin=subprocess.PIPE,
+        with subprocess.Popen(command, pass_fds=tuple(descriptors), cwd=cwd, stdin=subprocess.PIPE,
                               stdout=out, stderr=err, env=env) as child:
             try:
+                activation_event(logs, f"worker.{name}.started", child)
                 yield child
             finally:
-                if child.poll() is None:
-                    child.kill()
-                    child.wait(timeout=3)
+                try:
+                    activation_event(logs, f"worker.{name}.before_cleanup", child)
+                finally:
+                    forced = child.poll() is None
+                    if forced:
+                        child.kill()
+                        child.wait(timeout=3)
+                outcome = "kill_requested" if forced else "already_exited"
+                activation_event(logs, f"worker.{name}.{outcome}.reaped", child)
 
 
 def await_line(worker, path, expected, timeout=12, suffix=False):
@@ -193,34 +201,72 @@ def project_ui_config(session, snapshot):
 
 
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
-                 session, role_env, launched):
-    # A single process grant. Neither paths nor executable arguments are
+                 session, role_env, launched, app_peer, app_started, digest):
+    # One process grant per profile. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
         used = False
+        completed = False
         while True:
             frame = control.recv(32, socket.MSG_WAITALL)
             if not frame:
                 return
             if len(frame) != 32:
                 raise RuntimeError("truncated UI activation")
-            seq, *inodes = struct.unpack("<4Q", frame)
-            packages = ("android", "com.android.providers.settings", "com.android.location.fused")
-            dirs = [user / "data/data" / package for package in packages]
-            facts = [directory.lstat() for directory in dirs]
-            if (used or not 0 < seq < 2**63 or inodes != [item.st_ino for item in facts]
-                    or not all(stat.S_ISDIR(item.st_mode) for item in facts)
-                    or any(subprocess.check_output(["xattr", "-ps", "aether.android.inode", d]).strip()
-                           != b"1000 1000 700 u:object_r:system_app_data_file:s0" for d in dirs)):
-                control.sendall(struct.pack("<i", -1))
+            # Zero cannot be a launch sequence or an inode. The boot
+            # notification retires the launch grant even across reconnects.
+            if frame == bytes(32):
+                used = True
+                completed = True
+                if peer.fileno() >= 0:
+                    peer.close()
+                activation_event(logs, "zygote.boot_completed")
+                control.sendall(struct.pack("<i", 0))
                 continue
-            used = True
-            activation_event(logs, "home.authorized")
-            snapshot = logs / "ui-session"
+            seq, *inodes = struct.unpack("<4Q", frame)
+            app = inodes[1:] == [0, 0]
+            if app:
+                directory = user / "data/data/dev.aether.activityprobe"
+                device = user / "data/user_de/0/dev.aether.activityprobe"
+                identity = b"10009 10009 700 u:object_r:app_data_file:s0:c9,c256,c512,c768"
+                if (not completed or not launched.done() or launched.result().poll() is not None
+                        or app_started.done() or not 0 < seq < 2**63
+                        or not stat.S_ISDIR(directory.lstat().st_mode) or directory.resolve() != directory
+                        or device.resolve() != device or not stat.S_ISDIR(device.lstat().st_mode)
+                        or subprocess.check_output(["xattr", "-ps", "aether.android.inode", device]).strip() != identity
+                        or inodes[0] != directory.lstat().st_ino
+                        or subprocess.check_output(["xattr", "-ps", "aether.android.inode", directory]).strip() != identity
+                        or activity_uid((logs / "installd.stderr").read_text(), 3) != "10009"):
+                    control.sendall(struct.pack("<i", -1))
+                    continue
+                apk, = (user / "data/app").glob("~~*/dev.aether.activityprobe-*/base.apk")
+                if (not stat.S_ISREG(apk.lstat().st_mode) or apk.lstat().st_nlink != 1
+                        or apk.resolve() != apk or hashlib.sha256(apk.read_bytes()).hexdigest() != digest
+                        or subprocess.check_output(["xattr", "-ps", "aether.android.inode", apk]).strip()
+                        != b"1000 1000 644 u:object_r:apk_data_file:s0"):
+                    raise RuntimeError("invalid installed Activity Probe")
+                snapshot = logs / "app-session"
+                activation_event(logs, "activity.authorized")
+            else:
+                packages = ("android", "com.android.providers.settings", "com.android.location.fused")
+                dirs = [user / "data/data" / package for package in packages]
+                facts = [directory.lstat() for directory in dirs]
+                if (used or not 0 < seq < 2**63 or inodes != [item.st_ino for item in facts]
+                        or not all(stat.S_ISDIR(item.st_mode) for item in facts)
+                        or any(subprocess.check_output(["xattr", "-ps", "aether.android.inode", d]).strip()
+                               != b"1000 1000 700 u:object_r:system_app_data_file:s0" for d in dirs)):
+                    control.sendall(struct.pack("<i", -1))
+                    continue
+                used = True
+                activation_event(logs, "home.authorized")
+                snapshot = logs / "ui-session"
             ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
             project_icu_directory(snapshot)
             project_ui_boot_jars(session, snapshot, role_env)
-            project_ui_config(session, snapshot)
+            if app:
+                ARTIFACTS["clone"](apk, snapshot / "installed.apk", allow_copy=False)
+            else:
+                project_ui_config(session, snapshot)
             if "AETHER_TEST_TETHERING_APEX" in role_env:
                 # Only the client JNI. The worker checks the digest and RELRO.
                 for name in ("libframework-connectivity-jni.so", "libframework-connectivity-tiramisu-jni.so"):
@@ -229,20 +275,50 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             areas = stage_readiness_areas(snapshot, artifacts)
             for area in (ready, serial):
                 (areas / area.name).write_bytes(area.read_bytes())
-            fd = peer.fileno()
+            endpoint = app_peer if app else peer
+            fd = endpoint.fileno()
             env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
                        AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
                        AETHER_TEST_BOOT_ID=str((logs / "boot-id").resolve()),
-                       AETHER_TEST_WINDOW_MANAGER_PROFILE=str(profile.resolve()),
-                       AETHER_TEST_SYSTEM_UI_SEQUENCE=str(seq))
+                       AETHER_TEST_WINDOW_MANAGER_PROFILE=str(profile.resolve()))
+            handles = [fd]
+            if app:
+                sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+                angle = sdk / "emulator/lib64/gles_angle"
+                for library, expected in [
+                    ("libEGL.dylib", "8cfac25908b0b6e0a708a4fbd3500243c08c8ade3af776ea74b03542d558eee2"),
+                    ("libGLESv2.dylib", "6793f51493ba9482014a1a6138e14ee2610a3f72944abd12aeb09d1c9234856d"),
+                ]:
+                    if hashlib.sha256((angle / library).read_bytes()).hexdigest() != expected:
+                        raise RuntimeError("unexpected ANGLE provider")
+                gpu, client = [running.enter_context(end) for end in socket.socketpair()]
+                provider = running.enter_context(process(
+                    [ROOT / "target/m05-egl/angle_display", str(gpu.fileno())],
+                    [gpu.fileno()], logs, "angle-display", env={}, cwd=angle))
+                # ExitStack unwinds the app first, then closes our duplicate
+                # even if spawn failed. Let ANGLE observe EOF and release Metal
+                # before falling back to process()'s forced cleanup on timeout.
+                running.callback(check_status, provider, 0, "ANGLE display release")
+                running.callback(client.close)
+                gpu.close()
+                handles.append(client.fileno())
+                env["AETHER_TEST_EGL_FD"] = str(client.fileno())
+                env.update(AETHER_TEST_PROBE_DEVICE_DATA=str(device),
+                           AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq), AETHER_TEST_INSTALLED_HASH=digest,
+                           AETHER_TEST_INSTALLED_PATH="/" + str(apk.relative_to(user)))
+            else:
+                env["AETHER_TEST_SYSTEM_UI_SEQUENCE"] = str(seq)
             env.update(role_env)
             command = [driver, "linux-launch", "dex-high-heap", "--no-trace",
                        "framework", str(framework), "activity-thread"]
-            child = running.enter_context(process(command, [fd], logs, "android-ui", env))
-            peer.close()
-            activation_event(logs, "home.spawn", child)
-            launched.set_result(child)
-            print(f"android:ui seq={seq} pid={child.pid}", flush=True)
+            name = "activity-probe" if app else "android-ui"
+            child = running.enter_context(process(command, handles, logs, name, env))
+            if app:
+                client.close()
+            endpoint.close()
+            activation_event(logs, "activity.spawn" if app else "home.spawn", child)
+            (app_started if app else launched).set_result(child)
+            print(f"{name} seq={seq} pid={child.pid}", flush=True)
             control.sendall(struct.pack("<i", child.pid))
 
 
@@ -961,7 +1037,21 @@ def start_gatekeeper(driver, logs, stack, peers, volume):
 AUDIO_ROLES = ("audioserver", "shell", "shell", "system_server")
 
 
-def start_audio_policy(driver, logs, stack, peers, parameters):
+def check_audio_ranges(history, launching_activity):
+    ranges = re.findall(r"audio: group=(\d+) maximum=(true|false) index=(-?\d+)", history)
+    expected = [(str(group), maximum, "-1")
+                for group in (3, 1, 13, 5, 6, 4, 8, 2, 7, 11, 12, 14)
+                for maximum in ("true", "false")]
+    if launching_activity:
+        # AudioService.checkVolumeRangeInitialization after initStreamVolume.
+        # Keep all 24 pre-init reads and require the five pairs in Java order.
+        for group, high, low in ((2, 7, 1), (11, 7, 0), (7, 15, 0), (14, 5, 1), (1, 15, 1)):
+            expected.extend([(str(group), "true", str(high)), (str(group), "false", str(low))])
+    if ranges != expected or "audio: voice route has no admitted output" not in history:
+        raise RuntimeError(f"unexpected initial volume ranges or routing: {history}")
+
+
+def start_audio_policy(driver, logs, stack, peers, parameters, launching_activity):
     owner, intruder, observer, revoked = peers
 
     def launch(channel, name, *args):
@@ -981,16 +1071,18 @@ def start_audio_policy(driver, logs, stack, peers, parameters):
     if not (logs / "audio-active.stdout").read_bytes():
         raise RuntimeError("missing audio strategy reply")
 
-    def shutdown(pid):
+    def validate(pid):
         await_line(service, logs / "audio.stderr", "remaining=0")
         if parameters:
             await_line(service, logs / "audio.stderr", "audio: dose released handle=")
         history = (logs / "audio.stderr").read_text()
+        if parameters:
+            check_audio_ranges(history, launching_activity)
         clients = re.findall(rf"audio: client uid=1000 pid={pid} handle=(\d+) node=(\d+)", history)
         released = re.findall(r"audio: released handle=(\d+) remaining=", history)
         if ([node for _, node in clients] != (["1", "2"] if parameters else ["1"])
                 or sorted(released) != sorted(handle for handle, _ in clients)
-                or "audio: rejected" in history or not re.search(
+                or not re.search(
                     r"audio: ports=false\naudio: volumes=false\naudio: strategies=11 uid=1000\n",
                     history.replace("audio: strategies=11 uid=2000\n", ""))):
             raise RuntimeError(f"incomplete audio policy lifetime: {history}")
@@ -1006,16 +1098,21 @@ def start_audio_policy(driver, logs, stack, peers, parameters):
                     or re.findall(r"audio: dose released handle=(\d+)", history) != [callback]
                     or re.findall(r"audio: dose enabled=(\w+)", history) != ["false"]):
                 raise RuntimeError(f"unexpected SoundDose lifecycle: {history}")
-            ranges = re.findall(r"audio: group=(\d+) maximum=(true|false) index=(-?\d+)", history)
-            expected = [(str(group), maximum, "-1")
-                        for group in (3, 1, 13, 5, 6, 4, 8, 2, 7, 11, 12, 14)
-                        for maximum in ("true", "false")]
-            if ranges != expected or "audio: voice route has no admitted output" not in history:
-                raise RuntimeError(f"unexpected initial volume ranges or routing: {history}")
             with (logs / "managed.stderr").open(errors="replace") as managed:
                 if sum("Command failed for android_media_AudioSystem_setParameters: -19" in line
                        for line in managed) != 3:
                     raise RuntimeError("expected three NO_INIT errors in AudioSystem JNI")
+        rejected = [line for line in history.splitlines() if "audio: rejected" in line]
+        if rejected:
+            raise RuntimeError(f"{len(rejected)} rejected audio calls, see {logs / 'audio.stderr'}")
+
+    def shutdown(pid, errors):
+        try:
+            validate(pid)
+        except RuntimeError as error:
+            # A failed contract still fails the test after independent
+            # revocation checks, including a fresh service lookup.
+            errors.append(error)
         service.terminate()
         check_status(service, -15, "audio policy shutdown")
         check_status(launch(revoked, "audio-revoked", "system_server"), 0, "audio revocation")
@@ -1846,6 +1943,81 @@ def verify_activity(directory, digest):
     return signer
 
 
+def activity_events(transcript, pid):
+    # Only the supervised app process can contribute to the oracle.
+    return re.findall(rf"^\S+ +\S+ +{pid} +\d+ I AetherActivityProbe *: (.*)$",
+                      transcript, re.MULTILINE)
+
+
+def activity_shutdown_control(logs, server, started, control):
+    """Negative session controls never emit a successful activity-events file."""
+    app = started.result(timeout=15)
+    if server.poll() is not None or app.poll() is not None:
+        raise RuntimeError("control requires live system and app processes")
+    activation_event(logs, f"control.{control}.started", app)
+    if control == "partial":
+        await_line(app, logs / "activity-probe.stderr", "I AetherActivityProbe: application ", 15)
+        app.terminate()
+        check_status(app, -15, "partial application startup")
+        events = activity_events((logs / "activity-probe.stderr").read_text(), app.pid)
+        if not events or not events[0].startswith("application ") or any(
+                event.startswith("destroy") for event in events):
+            raise RuntimeError("partial control missed the interval before destruction")
+        await_line(server, logs / "managed.stderr",
+                   f"Process dev.aether.activityprobe (pid {app.pid}) has died", 5)
+    elif control == "timeout":
+        try:
+            app.wait(timeout=0.001)
+        except subprocess.TimeoutExpired:
+            if app.poll() is not None:
+                raise RuntimeError("application died at the deadline")
+        else:
+            raise RuntimeError("application exited before the deadline")
+    else:
+        raise ValueError(control)
+    if (logs / "activity-events.txt").exists():
+        raise RuntimeError("shutdown control counted as a lifecycle")
+    activation_event(logs, f"control.{control}.observed", app)
+
+
+def require_activity(logs, server, started):
+    expected = (ROOT / "tests/fixtures/activity-probe/events.expected").read_text().splitlines()
+    deadline = time.monotonic() + 15
+    observed = []
+    app_log = None
+    with ExitStack() as stack:
+        managed = stack.enter_context((logs / "managed.stderr").open("rb"))
+        pending = b""
+        while time.monotonic() < deadline:
+            if not started.done():
+                pending += managed.read()
+                if b"Force stopping dev.aether.activityprobe appid=10009 user=0: start failure" in pending:
+                    raise RuntimeError("Android rejected Activity Probe process creation after START")
+                pending = pending[-128:]
+            if server.poll() is not None:
+                raise RuntimeError("SystemServer exited during Activity Probe")
+            if started.done():
+                app = started.result()
+                if app_log is None:
+                    app_log = stack.enter_context((logs / "activity-probe.stderr").open("rb"))
+                    pending = b""
+                # A write may straddle two observations. Compare complete lines only.
+                lines = (pending + app_log.read()).split(b"\n")
+                pending = lines.pop()
+                for event in activity_events(b"\n".join(lines).decode(errors="replace"), app.pid):
+                    observed.append(event)
+                    if observed != expected[:len(observed)]:
+                        raise RuntimeError("Activity Probe events diverged from Android")
+                    activation_event(logs, f"activity.{event.split()[0]}.observed", app)
+                if observed == expected:
+                    (logs / "activity-events.txt").write_text("\n".join(observed) + "\n")
+                    return
+                if app.poll() is not None:
+                    raise RuntimeError("Activity Probe exited before destroy")
+            time.sleep(0.025)
+    raise RuntimeError("missing Activity Probe process or callbacks")
+
+
 def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
@@ -1883,6 +2055,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
+    activation_event(logs, "session.prepare")
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
     if managed:
         fixture = ROOT / "target/differential/managed-probes/binder"
@@ -1925,7 +2098,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if install_activity and len(install_activity) == 3:
             # Private, initially empty area. Only the supervisor can write,
             # and the product choice is write-once before service publication.
-            for context in ("default_prop", "config_prop"):
+            for context in ("default_prop", "config_prop", "bootanim_system_prop", "boot_status_prop", "exported3_system_prop"):
                 with (areas / f"u:object_r:{context}:s0").open("xb") as area:
                     area.write(empty_area)
                 mutable.append(context)
@@ -1988,9 +2161,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     struct.pack_into("<Q", info, 80, flags | 1)  # ST_RDONLY
                     manifest.write(f"fs /data/system {info.hex()}\n")
         if package_storage:
-            # The session serves one HAL, so it declares only that one.
+            # Project only the HALs composed for this session.
             guest = "/vendor/etc/vintf/manifest.xml"
             payload = (ROOT / "tests/fixtures/health/device-manifest.xml").read_bytes()
+            if install_activity and len(install_activity) == 3:
+                device = ET.fromstring(payload)
+                fragment = ET.parse(ROOT / "tests/fixtures/graphics-buffer/manifest.xml")
+                device.extend(fragment.findall("hal"))
+                payload = ET.tostring(device, encoding="utf-8", xml_declaration=True)
             target = snapshot / guest[1:]
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(payload)
@@ -2008,6 +2186,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         (snapshot / "mutable-properties.txt").write_text("".join(
             f"/dev/__properties__/u:object_r:{name}:s0\n" for name in mutable))
     initial = serial_area.read_bytes()
+    launching_activity = bool(install_activity and len(install_activity) == 3)
+    control_case = os.environ.get("AETHER_TEST_ACTIVITY_SHUTDOWN")
+    if control_case is not None and (not launching_activity or control_case not in ("partial", "timeout")):
+        raise ValueError("shutdown control requires a launch and partial or timeout")
+    contract_errors = []
     env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
     if apex_archive:
         env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex))
@@ -2039,7 +2222,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if install_activity:
             if len(install_activity) == 3:
                 ui_control, ui_requests = [stack.enter_context(end) for end in socket.socketpair()]
-                roles = (*roles, "android-ui")
+                roles = (*roles, "hal_graphics_allocator_default", "android-ui", "activity-probe")
             roles = (*roles, "shell")
         if netd:
             roles = (*roles, *NETD_ROLES)
@@ -2244,9 +2427,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             installd, observe_installd = start_installd(
                 driver, logs, stack, [managed_peers.pop() for _ in INSTALLD_ROLES][::-1], volume, reopen_users)
         if vold:
+            inventory = directory_boot(snapshot, volume, bool(install_activity))
+            if install_activity and len(install_activity) == 3:
+                if "installd: internal CE layout verified for user 0" not in (
+                        logs / "installd.stdout").read_text().splitlines():
+                    raise RuntimeError("launch requires a provisioned CE layout")
+                inventory.append("verified-ce")
             volume_service, observe_vold = start_vold(
                 driver, logs, stack, [managed_peers.pop() for _ in VOLD_ROLES][::-1],
-                directory_boot(snapshot, volume, bool(install_activity)))
+                inventory)
         if netd:
             network_service, observe_netd = start_netd(
                 driver, logs, stack, [managed_peers.pop() for _ in NETD_ROLES][::-1], dnsresolver)
@@ -2254,14 +2443,23 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             install_peer = managed_peers.pop()
             if ui_control is not None:
                 ui_control.close()
+                app_peer = managed_peers.pop()
                 ui_peer = managed_peers.pop()
+                allocator_peer = managed_peers.pop()
+                fd = allocator_peer.fileno()
+                allocator = stack.enter_context(process(
+                    [driver, "graphics-allocator", str(fd)], [fd], logs, "graphics-allocator"))
+                allocator_peer.close()
+                await_line(allocator, logs / "graphics-allocator.stderr", "allocator: registered")
                 ui_pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
                 launched = Future()
+                app_started = Future()
                 ui_task = ui_pool.submit(supervise_ui, ui_requests, driver, framework.resolve(), logs,
                                          ui_peer, user_store.resolve(), ready_area, serial_area, artifacts,
                                          window_manager_profile, snapshot,
                                          {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
-                                                              "AETHER_TEST_TETHERING_APEX") if k in env}, launched)
+                                                              "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
+                                         app_peer, app_started, install_activity[1])
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)
@@ -2418,7 +2616,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if audio_policy:
                         await_line(probe, stderr, AUDIO_POLICY_WAIT, 180)
                         check_audio_policy_wait(stderr.read_text(), probe.pid)
-                        shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters)
+                        shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters, launching_activity)
                     if gatekeeper:
                         shutdown_gatekeeper = start_gatekeeper(driver, logs, stack, gatekeeper_peers, volume)
                     if keystore:
@@ -2462,6 +2660,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                           install_activity, ready_area, serial_area)
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
+                        if len(install_activity) == 3:
+                            if control_case:
+                                activity_shutdown_control(logs, probe, app_started, control_case)
+                            else:
+                                require_activity(logs, probe, app_started)
                         if probe.poll() is not None or 'Exception in thread "main"' in (logs / "managed.stderr").read_text():
                             raise RuntimeError("SystemServer did not survive installation")
                 except (RuntimeError, subprocess.TimeoutExpired):
@@ -2471,12 +2674,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if (install_activity and ui_control is not None and launched.done()
                             and os.environ.get("AETHER_TEST_OBSERVE_LATE_HOME") == "1"
                             and (logs / "installer.stdout").is_file()
-                            and "HOME WaitResult result=0 timeout=true " in (logs / "installer.stdout").read_text()):
+                            and "HOME WaitResult result=0 timeout=" in (logs / "installer.stdout").read_text()):
                         try:
-                            status = launched.result().wait(timeout=40)
-                            print(f"HOME after failed WaitResult: exit={status}", flush=True)
+                            status = launched.result().wait(timeout=50)
+                            print(f"HOME after failed launch: exit={status}", flush=True)
                         except subprocess.TimeoutExpired:
-                            print("HOME still active 40s after failed WaitResult", flush=True)
+                            print("HOME still active 50s after failed launch", flush=True)
                     if install_activity and reopen_users and secure.is_file():
                         current = secure.read_bytes()
                         if current != previous:
@@ -2552,8 +2755,22 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         raise RuntimeError("WindowManager never applied the real display hierarchy")
                 expected = health_answers()
                 check_health(observe_health("active", "system_server", expected), expected)
-                # Nothing ends the process that failed, as init would.
-                probe.kill()
+                if launching_activity:
+                    # destroy finishes an Activity, not a cached Android process.
+                    # Require all seven callbacks or a separate negative control.
+                    activation_event(logs, "session.stop.requested", probe)
+                    probe.terminate()
+                    check_status(probe, -15, "session SystemServer")
+                    for child, role in ((app_started.result(), "cached Activity Probe"),
+                                        (launched.result(), "platform HOME"), (allocator, "allocator")):
+                        if control_case != "partial" or child is not app_started.result():
+                            child.terminate()
+                        check_status(child, -15, role)
+                    stop_ui()
+                    activation_event(logs, "session.ui.released")
+                else:
+                    # Nothing ends the process that failed, as init would.
+                    probe.kill()
                 await_line(health, logs / "health.stderr", "died")
             try:
                 # In the forced-timeout control, revoke before the independent
@@ -2860,6 +3077,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             check_status(child, 0, "reactivated artd")
             if len(list(logs.glob("artd-*.stdout"))) != 2:
                 raise RuntimeError("missing artd reactivation")
+            if launching_activity and exits.get(timeout=15) != (2, 0):
+                raise RuntimeError("reactivated artd failed to release its final client")
         if installd:
             if lmkd:
                 lmkd.terminate()
@@ -2878,7 +3097,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if gatekeeper:
                 shutdown_gatekeeper()
             if audio_policy:
-                shutdown_audio(probe.pid)
+                shutdown_audio(probe.pid, contract_errors)
             if netd:
                 await_line(network_service, logs / "netd.stderr", "died, remaining 0")
                 history = (logs / "netd.stderr").read_text()
@@ -2886,7 +3105,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if ("netd: rejected" in history or "netd: watching listener" not in history
                         or "StartNetworkManagementService took to complete" not in system
                         or "Failure starting NetworkManagement Service" in system):
-                    raise RuntimeError("INetd listener registration or startup failed")
+                    contract_errors.append(RuntimeError("INetd listener registration or startup failed"))
                 network_service.terminate()
                 check_status(network_service, -15, "netd at session shutdown")
                 observe_netd("revoked", "system_server", "false")
@@ -2896,11 +3115,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 system = (logs / "managed.stderr").read_text()
                 if ("vold: rejected" in history or 'Exception in thread "StorageManagerService"' in system
                         or "vold: unlocked CE policies 0" not in history):
-                    raise RuntimeError("IVold failed during SystemServer bootstrap")
+                    contract_errors.append(RuntimeError("IVold failed during SystemServer bootstrap"))
                 if "Running fstrim idle maintenance" in system:
                     required = ("vold: needsCheckpoint false", "vold: fstrim finished without block targets")
                     if any(event not in history for event in required):
-                        raise RuntimeError("incomplete IVold maintenance")
+                        contract_errors.append(RuntimeError("incomplete IVold maintenance"))
                 volume_service.terminate()
                 check_status(volume_service, -15, "vold at session shutdown")
                 observe_vold("revoked", "system_server", 62, "None")
@@ -2913,14 +3132,24 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if apex_provider:
             apex_provider.terminate()
             check_status(apex_provider, -15, "APEX provider at session shutdown")
-        manager.kill()
-        check_status(manager, -9, "original Service Manager")
+        if launching_activity:
+            manager.terminate()
+            check_status(manager, -15, "session Service Manager")
+        else:
+            manager.kill()
+            check_status(manager, -9, "original Service Manager")
         if artd:
             artd_worker.result(timeout=6)
         check_status(client, 0, "property reader")
         check_status(broker, 0, "context authority")
         assert "readiness withdrawn=false" in (logs / "reader.stdout").read_text()
     print("binder readiness: Bionic observed false, true after context admission, and false after revocation")
+    if launching_activity:
+        activation_event(logs, "session.readiness.withdrawn")
+        if control_case:
+            print(f"shutdown control {control_case}: readiness revoked, no lifecycle verdict")
+    if contract_errors:
+        raise RuntimeError("\n".join(str(error) for error in contract_errors))
     if server and status != 0 and not property_service:
         raise RuntimeError(f"SystemServer did not complete, status={status}; see {logs}")
     if server and property_service:

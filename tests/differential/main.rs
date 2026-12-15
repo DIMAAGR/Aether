@@ -1048,6 +1048,9 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("installd-observer") {
         return m03::installd_observer(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref() == Some("graphics-allocator") {
+        return m03::graphics_allocator(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     if std::env::args().nth(1).as_deref() == Some("health") {
         return m03::health(&std::env::args().skip(2).collect::<Vec<_>>());
     }

@@ -77,11 +77,27 @@ public final class InstallActivityProbe {
                     long.class, int.class).invoke(manager, component,
                     (long) (PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE), 0);
             Object service = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-            Object unlocked = Class.forName("android.app.IActivityManager")
-                    .getMethod("isUserRunning", int.class, int.class).invoke(service, 0, 4); // ActivityManager.FLAG_AND_UNLOCKED
+            Method running = Class.forName("android.app.IActivityManager")
+                    .getMethod("isUserRunning", int.class, int.class);
+            Object unlocked = running.invoke(service, 0, 4); // ActivityManager.FLAG_AND_UNLOCKED
             if (Boolean.FALSE.equals(unlocked) && info == null && declared != null
                     && !declared.directBootAware) {
                 requestSystemHome(pm, manager);
+                // Displayed precedes UserController.onBootComplete. Sample only
+                // in this shell probe, within the existing supervisor deadline.
+                long start = System.nanoTime();
+                int queries = 0;
+                do {
+                    unlocked = running.invoke(service, 0, 4);
+                    queries++;
+                    if (Boolean.TRUE.equals(unlocked)) break;
+                    Thread.sleep(Math.min(1000L, 25L << Math.min(queries, 6)));
+                } while (System.nanoTime() - start < 45_000_000_000L);
+                System.out.println("user 0 unlocked=" + unlocked + " queries=" + queries
+                        + " waitNs=" + (System.nanoTime() - start));
+                if (!Boolean.TRUE.equals(unlocked)) {
+                    throw new IllegalStateException("user 0 still locked after HOME");
+                }
                 info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
                         long.class, int.class).invoke(manager, component, 0L, 0);
             }
@@ -127,7 +143,7 @@ public final class InstallActivityProbe {
         Object who = result.getClass().getField("who").get(result);
         System.out.println("HOME WaitResult result=" + code + " timeout=" + timeout
                 + " who=" + who + " totalTime=" + result.getClass().getField("totalTime").getLong(result));
-        if (code != 0 || timeout || !home.equals(who)) {
+        if (code != 0 || timeout || !home.equals(who) || result.getClass().getField("totalTime").getLong(result) < 0) {
             throw new IllegalStateException("HOME launch did not complete");
         }
         System.out.println("ActivityManager accepted SystemUserHome");

@@ -40,6 +40,7 @@ int register_android_os_MessageQueue(JNIEnv*);
 int register_android_view_InputChannel(JNIEnv*);
 int register_android_view_InputEventReceiver(JNIEnv*);
 int register_android_view_WindowManagerGlobal(JNIEnv*);
+int register_android_animation_PropertyValuesHolder(JNIEnv*);
 int register_android_app_ActivityThread(JNIEnv*);
 int register_android_os_GraphicsEnvironment(JNIEnv*);
 }
@@ -70,6 +71,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
         android::register_android_os_GraphicsEnvironment,
         register_android_hardware_OverlayProperties,
         android::register_android_app_ActivityThread,
+        android::register_android_animation_PropertyValuesHolder,
         // ViewRootImpl: transaction, surface, display callbacks and input.
         // The receiver and the queue must share libandroid_runtime's field IDs.
         android::register_android_view_DisplayEventReceiver,

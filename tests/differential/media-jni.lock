@@ -1,0 +1,8 @@
+/system/lib64/android.hardware.tv.tuner-V2-ndk.so
+/system/lib64/libasyncio.so
+/system/lib64/libmedia_jni.so
+/system/lib64/libmediadrmmetrics_consumer.so
+/system/lib64/libmediadrmmetrics_full.so
+/system/lib64/libmtp.so
+/system/lib64/libprotobuf-cpp-full.so
+/system/lib64/libsonivox.so

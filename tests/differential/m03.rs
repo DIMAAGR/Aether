@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const INSTALL_CLIENT_SHA: &str = "e61fb606c1a055f459400d5f3a568b4e73a0273fae5c44f99294acf128b9dd4a";
+const INSTALL_CLIENT_SHA: &str = "19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -188,6 +188,7 @@ fn binder_fixture_principal(
 ) -> Result<aether::linux::BinderFixturePrincipal, Box<dyn std::error::Error>> {
     match value {
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
+        "activity-probe" => Ok(aether::linux::BinderFixturePrincipal::ActivityProbe),
         "android-ui" => Ok(aether::linux::BinderFixturePrincipal::SystemUi),
         "servicemanager" => Ok(aether::linux::BinderFixturePrincipal::ServiceManager),
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
@@ -201,6 +202,9 @@ fn binder_fixture_principal(
         "vold" => Ok(aether::linux::BinderFixturePrincipal::Vold),
         "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
+        "hal_graphics_allocator_default" => {
+            Ok(aether::linux::BinderFixturePrincipal::GraphicsAllocator)
+        }
         "hal_health_default" => Ok(aether::linux::BinderFixturePrincipal::Health),
         _ => Err("identidade Binder não admitida".into()),
     }
@@ -346,7 +350,7 @@ pub(super) fn vold(args: &[String]) -> ExitCode {
                 )?;
                 println!("{reply:?}");
             }
-            [fd, slot, metadata, mounts, users] => {
+            [fd, slot, metadata, mounts, users, layout @ ..] => {
                 let users = users
                     .split_terminator(',')
                     .map(str::parse)
@@ -362,6 +366,11 @@ pub(super) fn vold(args: &[String]) -> ExitCode {
                     _ => return Err("unverified checkpoint metadata".into()),
                 };
                 let boot = vold::DirectoryBoot::admit(slot_state, marker, mounts.parse()?, users)?;
+                let boot = match layout {
+                    [] => boot,
+                    [state] if state == "verified-ce" => boot.with_prepared_ce(),
+                    _ => return Err("unverified storage layout".into()),
+                };
                 vold::serve(inherited_policy_stream(fd)?, boot)?;
             }
             _ => return Err("invalid vold session".into()),
@@ -480,6 +489,25 @@ pub(super) fn installd_observer(args: &[String]) -> ExitCode {
     }
 }
 
+pub(super) fn graphics_allocator(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [channel] = args else {
+            return Err("uso: graphics-allocator CANAL".into());
+        };
+        Ok(aether::android::graphics_allocator::serve(
+            inherited_policy_stream(channel)?,
+        )?)
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("graphics-allocator: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The words of the answers that a participant gets from the battery HAL.
 /// The battery HAL of the session: a host process that holds its Binder channel.
 pub(super) fn health(args: &[String]) -> ExitCode {
     let run = || -> Result<(), Box<dyn std::error::Error>> {
@@ -822,6 +850,40 @@ fn server_bcp() -> String {
         .join(":");
     format!("{class_path}:{FRAMEWORK_ENTRY}")
 }
+fn publish_art_service(
+    objects: &std::path::Path,
+    volume: [u8; 120],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let object = |digest: &str| objects.join(&digest[..2]).join(digest);
+    for (name, digest) in [
+        (
+            "libartservice.so",
+            "a223b9977d3db4a8a046f5d1032a3fa9faea252e10e52d210c65bb6cd2be8a35",
+        ),
+        (
+            "libarttools.so",
+            "be63fb838b37cd14395ff6808410486f4861d23e6a233ece06ce1d934fb718ca",
+        ),
+    ] {
+        use std::io::{Read, Seek};
+        let mut file = fs::File::open(object(digest))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        if sha256(&bytes) != digest {
+            return Err("biblioteca artd divergente".into());
+        }
+        file.rewind()?;
+        let path = format!("/apex/com.android.art/lib64/{name}");
+        aether::linux::publish_readonly_file(path.as_bytes(), file)?;
+        aether::linux::publish_filesystem(path.as_bytes(), volume)?;
+        aether::linux::publish_file_relro(
+            path.as_bytes(),
+            process::art_file_relro(digest).ok_or("RELRO do artd ausente")?,
+        )?;
+    }
+    Ok(())
+}
+
 fn publish_framework_dex(
     staged: &std::path::Path,
     artifacts: &std::path::Path,
@@ -838,7 +900,7 @@ fn publish_framework_dex(
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
     let probe = artifacts.join("framework-probe/classes.dex");
     if sha256(&fs::read(&probe)?)
-        != "a7e52456a1477186bd487a750acee436c155e22c551171f93d88476d1ca31c81"
+        != "7384efed040c2493e81ddacd570e39b69ca433ea3b1e2c2272190eaa2e14e855"
     {
         return Err("Framework Probe fora da prova fixada".into());
     }
@@ -884,6 +946,39 @@ fn publish_system_fonts() -> Result<(), Box<dyn std::error::Error>> {
         file.rewind()?;
         aether::linux::publish_system_image_node(guest.as_bytes(), file, 0, 0, 0o644)?;
     }
+    Ok(())
+}
+
+const MAPPER: &str = "/system/lib64/mapper.aether.so";
+fn publish_mapper(
+    artifacts: &std::path::Path,
+    guest: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Seek};
+    use std::os::unix::fs::OpenOptionsExt;
+    const DIGEST: &str = "0ef4141e8649d66ec8ada9d21ed44472c2e61970f220cb61c49c031ad0a523f0";
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(artifacts.join("graphics-mapper/mapper.aether.so"))?;
+    if !file.metadata()?.is_file() || file.metadata()?.len() != 12720 {
+        return Err("mapper inválido".into());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    if sha256(&bytes) != DIGEST {
+        return Err("mapper fora do perfil fixado".into());
+    }
+    file.rewind()?;
+    aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
+    aether::linux::publish_filesystem(
+        guest.as_bytes(),
+        bionic_resources::filesystem(&artifacts.join("bionic/files"), "/system/lib64/libc++.so")?,
+    )?;
+    aether::linux::publish_file_relro(
+        guest.as_bytes(),
+        process::art_file_relro(DIGEST).ok_or("mapper sem RELRO")?,
+    )?;
     Ok(())
 }
 
@@ -1273,11 +1368,19 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     };
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
-    let ui_start = std::env::var("AETHER_TEST_SYSTEM_UI_SEQUENCE")
-        .ok()
-        .map(|s| s.parse::<i64>())
-        .transpose()?
-        .map(|seq| format!("seq={seq}"));
+    let probe_app = std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
+    if probe_app && std::env::var_os("AETHER_TEST_SYSTEM_UI_SEQUENCE").is_some() {
+        return Err("conflicting launch profiles".into());
+    }
+    let ui_start = std::env::var(if probe_app {
+        "AETHER_TEST_PROBE_SEQUENCE"
+    } else {
+        "AETHER_TEST_SYSTEM_UI_SEQUENCE"
+    })
+    .ok()
+    .map(|s| s.parse::<i64>())
+    .transpose()?
+    .map(|seq| format!("seq={seq}"));
     if ui_start.is_some()
         && (installer
             || !activity_thread_probe
@@ -1330,7 +1433,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "54a4cf33539eaf158e0548b7606b6df086c9880272b4461860a762a9b063beee",
+                "8d471d9805a6a2bba07493d08fdc3f50949aaa7435f6fa4236f4c020ac713b43",
                 0xe8000..0xf4000,
             )),
             Ok("audio-client") => Some((
@@ -1722,7 +1825,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [_, _, _] if activity_thread_probe => {
                 if let Some(seq) = &ui_start {
                     art_argv.extend([
-                        "system-ui",
+                        if probe_app { "probe-app" } else { "system-ui" },
                         FRAMEWORK_BINDER,
                         FRAMEWORK_ASSET_MANAGER,
                         seq.as_str(),
@@ -1885,6 +1988,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     inherited_policy_stream(&fd)?,
                     if server_bootstrap_probe {
                         aether::linux::BinderFixturePrincipal::SystemServer
+                    } else if probe_app {
+                        aether::linux::BinderFixturePrincipal::ActivityProbe
                     } else if ui_start.is_some() {
                         aether::linux::BinderFixturePrincipal::SystemUi
                     } else {
@@ -2115,6 +2220,84 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 let system_fs =
                     bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
                 publish_framework_dex(std::path::Path::new(&args[1]), &artifacts, system_fs)?;
+                if standalone || probe_app {
+                    let library = artifacts.join("framework-probe/libaether_classloader.so");
+                    if sha256(&fs::read(&library)?)
+                        != "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f"
+                    {
+                        return Err("ClassLoaderFactory JNI fora da referência".into());
+                    }
+                    let guest = b"/system/lib64/libaether_classloader.so";
+                    aether::linux::publish_readonly_file(guest, fs::File::open(library)?)?;
+                    aether::linux::publish_filesystem(guest, system_fs)?;
+                    aether::linux::publish_file_relro(guest, 0x8000..0xc000)?;
+                }
+                if companions {
+                    let art_fs = bionic_resources::filesystem(
+                        &snapshot,
+                        "/apex/com.android.art/lib64/libart.so",
+                    )?;
+                    publish_art_service(&root.join("target/store/sha256"), art_fs)?;
+                }
+                if probe_app {
+                    use std::io::{Read, Seek};
+                    for (parent, key) in [
+                        ("user", "AETHER_TEST_PROBE_DATA"),
+                        ("user_de", "AETHER_TEST_PROBE_DEVICE_DATA"),
+                    ] {
+                        let data = std::path::PathBuf::from(
+                            std::env::var_os(key).ok_or("missing probe directory")?,
+                        );
+                        for name in ["cache", "code_cache"] {
+                            aether::linux::publish_probe_cache(
+                                open_private_device_root(data.join(name))?,
+                                format!("/data/{parent}/0/dev.aether.activityprobe/{name}")
+                                    .as_bytes(),
+                            )?;
+                        }
+                    }
+                    let driver = root.join("target/m05-egl/libGLES.so");
+                    let hash = "3a2248e320aba69fca7d6a57ad9b04d292bc081cef56a58f312d06d92fff1b67";
+                    let mut library = fs::File::open(driver)?;
+                    let mut bytes = Vec::new();
+                    library.read_to_end(&mut bytes)?;
+                    if sha256(&bytes) != hash {
+                        return Err("unexpected display provider".into());
+                    }
+                    library.rewind()?;
+                    let path = b"/vendor/lib64/egl/libGLES.so";
+                    aether::linux::publish_readonly_file(path, library)?;
+                    aether::linux::publish_filesystem(path, system_fs)?;
+                    aether::linux::publish_file_relro(
+                        path,
+                        process::art_file_relro(hash).ok_or("missing driver RELRO")?,
+                    )?;
+                    aether::linux::grant_probe_display(inherited_policy_stream(&std::env::var(
+                        "AETHER_TEST_EGL_FD",
+                    )?)?)?;
+                    let guest = std::env::var("AETHER_TEST_INSTALLED_PATH")?;
+                    let hash = std::env::var("AETHER_TEST_INSTALLED_HASH")?;
+                    let mut apk = fs::File::open(snapshot.join("installed.apk"))?;
+                    let mut content = Vec::new();
+                    apk.read_to_end(&mut content)?;
+                    if sha256(&content) != hash
+                        || !guest.starts_with("/data/app/~~")
+                        || !guest.ends_with("/base.apk")
+                        || guest.contains("..")
+                        || !guest.contains("/dev.aether.activityprobe-")
+                    {
+                        return Err("unexpected installed APK".into());
+                    }
+                    apk.rewind()?;
+                    aether::linux::publish_system_image_node(
+                        guest.as_bytes(),
+                        apk,
+                        1000,
+                        1000,
+                        0o644,
+                    )?;
+                    aether::linux::publish_filesystem(guest.as_bytes(), system_fs)?;
+                }
                 if framework_launcher {
                     let (guest, name, digest) = if system_server_launcher {
                         if std::env::var_os("AETHER_TEST_PROCESS_CPUSET").is_some() {
@@ -2194,16 +2377,6 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                     if standalone {
                         publish_connectivity_native(&artifacts, staged, &snapshot, false)?;
-                        let library = artifacts.join("framework-probe/libaether_classloader.so");
-                        if sha256(&fs::read(&library)?)
-                            != "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f"
-                        {
-                            return Err("ClassLoaderFactory JNI fora da referência".into());
-                        }
-                        let guest = b"/system/lib64/libaether_classloader.so";
-                        aether::linux::publish_readonly_file(guest, fs::File::open(library)?)?;
-                        aether::linux::publish_filesystem(guest, system_fs)?;
-                        aether::linux::publish_file_relro(guest, 0x8000..0xc000)?;
                     }
                     if companions {
                         publish_system_fonts()?;
@@ -2448,13 +2621,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                     let staged = std::path::Path::new(&args[1]);
                     let (binder_image, binder_digest) = if ui_start.is_some() {
+                        publish_mapper(&artifacts, "/vendor/lib64/hw/mapper.aether.so")?;
                         publish_activity_hwui(staged, &snapshot)?;
                         publish_connectivity_native(&artifacts, staged, &snapshot, true)?;
                         // Typeface preloads files by path before consuming the shared map.
                         publish_system_fonts()?;
                         (
                             "libaether_activity_binder_pool.so",
-                            "7f682abf3e66497200d7fe4a9707fc5ba38a3000e71c7b3f5dadaee127f2028b",
+                            "90cd2587350f21a5b2e836e5654137ebe1316979b1cd4ef56f74c985d3bfa793",
                         )
                     } else if installer || (server_art_service && aosp_profile.is_some()) {
                         // The installer receives its asynchronous result on this pool.
@@ -2720,6 +2894,26 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         .as_ref()
                         .is_some_and(|(name, _, _)| *name == "libandroid_servers-audio-policy.so")
                     {
+                        if std::env::var_os("AETHER_TEST_MEDIA_JNI").is_some() {
+                            let catalog = include_str!(
+                                "../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv"
+                            );
+                            for guest in include_str!("media-jni.lock").lines() {
+                                let digest = catalog
+                                    .lines()
+                                    .find(|row| row.split_whitespace().last() == Some(guest))
+                                    .and_then(|row| row.split_whitespace().next())
+                                    .ok_or("imagem de mídia ausente")?;
+                                let name = guest
+                                    .strip_prefix("/system/lib64/")
+                                    .ok_or("caminho de mídia inválido")?;
+                                components.push((
+                                    guest,
+                                    root.join("target/m05-media").join(name),
+                                    digest,
+                                ));
+                            }
+                        }
                         const VINTF_JNI: &str =
                             "4b6e0c52043a922b82e45f99fdc4307cec61061b66a85aa6b600df5a080bd6aa";
                         components.extend([
@@ -3114,33 +3308,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )
         }
         "graphics-mapper" if args.len() == 1 => {
-            use std::io::{Read, Seek};
             const ENTRY: &str = "/data/local/tmp/aether-diff/graphics-mapper";
-            const LIB: &str = "/system/lib64/mapper.aether.so";
-            const DIGEST: &str = "0ef4141e8649d66ec8ada9d21ed44472c2e61970f220cb61c49c031ad0a523f0";
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             aether::linux::grant_shared_memory(fs::File::open(&args[0])?)?;
-            let dir = artifacts.join("graphics-mapper");
-            let mut file = fs::File::open(dir.join("mapper.aether.so"))?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
-            if sha256(&bytes) != DIGEST {
-                return Err("mapper fora do perfil fixado".into());
-            }
-            file.rewind()?;
-            aether::linux::publish_readonly_file(LIB.as_bytes(), file)?;
-            aether::linux::publish_filesystem(
-                LIB.as_bytes(),
-                bionic_resources::filesystem(
-                    &artifacts.join("bionic/files"),
-                    "/system/lib64/libc++.so",
-                )?,
-            )?;
-            aether::linux::publish_file_relro(
-                LIB.as_bytes(),
-                process::art_file_relro(DIGEST).ok_or("mapper sem RELRO")?,
-            )?;
-            (ENTRY, dir.join("probe"), &[ENTRY, LIB][..], &[][..])
+            publish_mapper(&artifacts, MAPPER)?;
+            (
+                ENTRY,
+                artifacts.join("graphics-mapper/probe"),
+                &[ENTRY, MAPPER][..],
+                &[][..],
+            )
         }
         "ashmem-probe" if args.len() == 1 => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/ashmem-probe";
@@ -3387,32 +3564,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 .collect::<Vec<_>>();
             let volume =
                 bionic_resources::filesystem(&snapshot, "/apex/com.android.art/lib64/libart.so")?;
-            for (name, digest) in [
-                (
-                    "libartservice.so",
-                    "a223b9977d3db4a8a046f5d1032a3fa9faea252e10e52d210c65bb6cd2be8a35",
-                ),
-                (
-                    "libarttools.so",
-                    "be63fb838b37cd14395ff6808410486f4861d23e6a233ece06ce1d934fb718ca",
-                ),
-            ] {
-                use std::io::{Read, Seek};
-                let mut file = fs::File::open(object(digest))?;
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes)?;
-                if sha256(&bytes) != digest {
-                    return Err("biblioteca artd divergente".into());
-                }
-                file.rewind()?;
-                let path = format!("/apex/com.android.art/lib64/{name}");
-                aether::linux::publish_readonly_file(path.as_bytes(), file)?;
-                aether::linux::publish_filesystem(path.as_bytes(), volume)?;
-                aether::linux::publish_file_relro(
-                    path.as_bytes(),
-                    process::art_file_relro(digest).ok_or("RELRO do artd ausente")?,
-                )?;
-            }
+            publish_art_service(objects, volume)?;
             aether::linux::admit_binder_remote_fixture(
                 inherited_policy_stream(&args[0])?,
                 aether::linux::BinderFixturePrincipal::Artd,

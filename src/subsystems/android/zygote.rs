@@ -33,7 +33,7 @@ fn command(input: &mut impl BufRead) -> io::Result<Option<Vec<String>>> {
     Ok(Some(args))
 }
 
-// A single launch profile. No wrapper, custom class, child zygote,
+// Two fixed launch profiles. No wrapper, custom class, child zygote,
 // additional groups, debugging flags or host path can be requested.
 const SYSTEM_UI: &[&str] = &[
     "--runtime-args",
@@ -49,6 +49,42 @@ const SYSTEM_UI: &[&str] = &[
     "--package-name=android",
     "--is-top-app",
 ];
+
+const PROBE: &[&str] = &[
+    "--runtime-args",
+    "--setuid=10009",
+    "--setgid=10009",
+    "--runtime-flags=21047296",
+    "--mount-external-default",
+    "--target-sdk-version=35",
+    "--setgroups=50009,20009,9997",
+    "--nice-name=dev.aether.activityprobe",
+    "--seinfo=default:targetSdkVersion=10000:complete",
+    "--app-data-dir=/data/user/0/dev.aether.activityprobe",
+    "--package-name=dev.aether.activityprobe",
+    "--is-top-app",
+];
+
+fn probe(args: &[String]) -> Option<[u64; 4]> {
+    let [head @ .., map, bind, class, seq] = args else {
+        return None;
+    };
+    if head != PROBE || bind != "--bind-mount-data-dirs" || class != "android.app.ActivityThread" {
+        return None;
+    }
+    let sequence = seq.strip_prefix("seq=")?.parse::<i64>().ok()?;
+    let field = map.strip_prefix("--pkg-data-info-map=dev.aether.activityprobe,null,")?;
+    let inode = field.parse::<u64>().ok()?;
+    if sequence <= 0
+        || *seq != format!("seq={sequence}")
+        || inode == 0
+        || field != inode.to_string()
+    {
+        return None;
+    }
+    // Two zero slots cannot encode the three system package inodes.
+    Some([sequence as u64, inode, 0, 0])
+}
 
 fn system_ui(args: &[String]) -> Option<[u64; 4]> {
     let [head @ .., data, class, seq] = args else {
@@ -80,10 +116,34 @@ fn system_ui(args: &[String]) -> Option<[u64; 4]> {
     fields.next().is_none().then_some(request)
 }
 
+fn exchange(control: &mut UnixStream, request: [u64; 4]) -> io::Result<i32> {
+    let mut result = [0; 4];
+    if let Err(error) = control
+        .write_all(&request.map(u64::to_le_bytes).concat())
+        .and_then(|()| control.read_exact(&mut result))
+    {
+        // A partial frame must never leak into the next connection.
+        // Darwin can reject SHUT_RDWR after the peer sent EOF.
+        let _ = control.shutdown(Shutdown::Write);
+        let _ = control.shutdown(Shutdown::Read);
+        return Err(error);
+    }
+    Ok(i32::from_le_bytes(result))
+}
+
 fn serve(mut socket: &UnixStream, mut control: UnixStream) -> io::Result<()> {
     let mut input = BufReader::new(socket);
     while let Some(args) = command(&mut input)? {
         match args.as_slice() {
+            [arg] if arg == "--boot-completed" => {
+                // Android 15 ZygoteConnection.handleBootCompleted acknowledges
+                // before notifying its resident VM. This session has no fork
+                // parent VM. Retire the boot-only launch grant instead.
+                if exchange(&mut control, [0; 4])? != 0 {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                socket.write_all(&0i32.to_be_bytes())?;
+            }
             [arg] if arg == "--query-abi-list" => {
                 socket.write_all(&(ABI.len() as u32).to_be_bytes())?;
                 socket.write_all(ABI)?;
@@ -96,20 +156,8 @@ fn serve(mut socket: &UnixStream, mut control: UnixStream) -> io::Result<()> {
                 socket.write_all(&(-1i32).to_be_bytes())?;
             }
             [first, ..] if first == "--runtime-args" => {
-                let pid = if let Some(request) = system_ui(&args) {
-                    let mut result = [0; 4];
-                    if let Err(error) = control
-                        .write_all(&request.map(u64::to_le_bytes).concat())
-                        .and_then(|()| control.read_exact(&mut result))
-                    {
-                        // A late PID or partial frame must never be consumed by a
-                        // later connection to this supervisor endpoint.
-                        // Darwin can reject SHUT_RDWR after the peer sent EOF.
-                        let _ = control.shutdown(Shutdown::Write);
-                        let _ = control.shutdown(Shutdown::Read);
-                        return Err(error);
-                    }
-                    let pid = i32::from_le_bytes(result);
+                let pid = if let Some(request) = system_ui(&args).or_else(|| probe(&args)) {
+                    let pid = exchange(&mut control, request)?;
                     if pid <= 0 { -1 } else { pid }
                 } else {
                     -1
@@ -193,6 +241,32 @@ mod tests {
         assert!(command(&mut format!("1\n{}\n", "x".repeat(MAX_BYTES)).as_bytes()).is_err());
     }
     #[test]
+    fn boot_notification_needs_an_ack_and_cannot_return_a_pid() {
+        for status in [0i32, -1, 99] {
+            let (control, mut peer) = UnixStream::pair().unwrap();
+            let mut slot = None;
+            let mut guest = Connection::open(&mut slot, &control).unwrap();
+            for socket in [&guest, &peer] {
+                socket
+                    .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                    .unwrap();
+            }
+            guest.write_all(b"1\n--boot-completed\n").unwrap();
+            let mut request = [1; 32];
+            peer.read_exact(&mut request).unwrap();
+            assert_eq!(request, [0; 32]);
+            peer.write_all(&status.to_le_bytes()).unwrap();
+            let mut response = [1; 4];
+            if status == 0 {
+                guest.read_exact(&mut response).unwrap();
+                assert_eq!(response, [0; 4]);
+            } else {
+                assert_eq!(guest.read(&mut response).unwrap(), 0);
+            }
+        }
+    }
+
+    #[test]
     fn query_and_revoke_incomplete_request() {
         let mut slot = None;
         let (control, _peer) = UnixStream::pair().unwrap();
@@ -242,6 +316,37 @@ mod admission {
         let mut args = request();
         args.insert(3, "--invoke-with".into());
         assert!(system_ui(&args).is_none());
+    }
+
+    #[test]
+    fn probe_has_no_system_identity_or_alternate_entry_point() {
+        let mut args: Vec<_> = PROBE.iter().map(|v| v.to_string()).collect();
+        args.extend(
+            [
+                "--pkg-data-info-map=dev.aether.activityprobe,null,42",
+                "--bind-mount-data-dirs",
+                "android.app.ActivityThread",
+                "seq=11",
+            ]
+            .map(String::from),
+        );
+        assert_eq!(probe(&args), Some([11, 42, 0, 0]));
+        assert!(system_ui(&args).is_none());
+        assert!(probe(&request()).is_none());
+        for (index, replacement) in [
+            (1, "--setuid=1000"),
+            (6, "--setgroups=1000"),
+            (8, SYSTEM_UI[8]),
+            (9, SYSTEM_UI[9]),
+            (12, "--pkg-data-info-map=dev.aether.activityprobe,null,0"),
+            (13, "--invoke-with"),
+            (14, "other.Main"),
+            (15, "seq=0"),
+        ] {
+            let mut invalid = args.clone();
+            invalid[index] = replacement.into();
+            assert!(probe(&invalid).is_none());
+        }
     }
 
     #[test]

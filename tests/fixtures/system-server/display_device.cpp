@@ -9,6 +9,7 @@
 
 #ifdef AETHER_COMPOSITOR_TOKEN
 #include <binder/IBinder.h>
+extern int register_android_hardware_OverlayProperties(JNIEnv*);
 
 namespace android {
 // android-15.0.0_r1 ui/DisplayId.h: PhysicalDisplayId::fromPort(0) is
@@ -165,17 +166,66 @@ jboolean brightness(JNIEnv* env, jclass, jobject handle) {
 }
 }
 
+#ifdef AETHER_COMPOSITOR_TOKEN
+// Android 15 gui.OverlayProperties: size, empty combinations, no mixed
+// color spaces. Let the platform CREATOR and native allocation registry
+// own the object and its destruction, including parcel round trips.
+static jobject overlays(JNIEnv* env, jclass) {
+    Descriptor descriptor;
+    if (!connected(env, descriptor)) return nullptr;
+    jclass parcel = env->FindClass("android/os/Parcel");
+    if (!parcel) return nullptr;
+    auto obtain = env->GetStaticMethodID(parcel, "obtain", "()Landroid/os/Parcel;");
+    if (!obtain) return nullptr;
+    auto write = env->GetMethodID(parcel, "writeInt", "(I)V");
+    if (!write) return nullptr;
+    auto seek = env->GetMethodID(parcel, "setDataPosition", "(I)V");
+    if (!seek) return nullptr;
+    auto recycle = env->GetMethodID(parcel, "recycle", "()V");
+    if (!recycle) return nullptr;
+    jclass type = env->FindClass("android/hardware/OverlayProperties");
+    if (!type) return nullptr;
+    auto field = env->GetStaticFieldID(type, "CREATOR", "Landroid/os/Parcelable$Creator;");
+    if (!field) return nullptr;
+    jobject creator = env->GetStaticObjectField(type, field);
+    if (!creator) return nullptr;
+    jclass cls = env->GetObjectClass(creator);
+    if (!cls) return nullptr;
+    auto read = env->GetMethodID(cls, "createFromParcel", "(Landroid/os/Parcel;)Ljava/lang/Object;");
+    if (!read) return nullptr;
+    jobject data = env->CallStaticObjectMethod(parcel, obtain);
+    if (!data || env->ExceptionCheck()) return nullptr;
+    const jint words[] = {1, 12, 0, 0};
+    for (auto word : words) {
+        env->CallVoidMethod(data, write, word);
+        if (env->ExceptionCheck()) return nullptr;
+    }
+    env->CallVoidMethod(data, seek, 0);
+    if (env->ExceptionCheck()) return nullptr;
+    jobject result = env->CallObjectMethod(creator, read, data);
+    if (env->ExceptionCheck()) return nullptr;
+    env->CallVoidMethod(data, recycle);
+    return result;
+}
+#endif
+
 bool register_display_device(JNIEnv* env) {
+#ifdef AETHER_COMPOSITOR_TOKEN
+    if (register_android_hardware_OverlayProperties(env) != 0 || env->ExceptionCheck()) return false;
+#endif
     const JNINativeMethod control[] = {
         {"nativeGetPhysicalDisplayIds", "()[J", reinterpret_cast<void*>(ids)},
         {"nativeGetPhysicalDisplayToken", "(J)Landroid/os/IBinder;", reinterpret_cast<void*>(token)},
     };
     const JNINativeMethod surface[] = {
+#ifdef AETHER_COMPOSITOR_TOKEN
+        {"nativeGetOverlaySupport", "()Landroid/hardware/OverlayProperties;", reinterpret_cast<void*>(overlays)},
+#endif
         {"nativeGetStaticDisplayInfo", "(J)Landroid/view/SurfaceControl$StaticDisplayInfo;", reinterpret_cast<void*>(staticInfo)},
         {"nativeGetDynamicDisplayInfo", "(J)Landroid/view/SurfaceControl$DynamicDisplayInfo;", reinterpret_cast<void*>(dynamicInfo)},
         {"nativeGetDesiredDisplayModeSpecs", "(Landroid/os/IBinder;)Landroid/view/SurfaceControl$DesiredDisplayModeSpecs;", reinterpret_cast<void*>(desired)},
         {"nativeGetDisplayBrightnessSupport", "(Landroid/os/IBinder;)Z", reinterpret_cast<void*>(brightness)},
     };
     return jniRegisterNativeMethods(env, "com/android/server/display/DisplayControl", control, 2) == 0 &&
-           jniRegisterNativeMethods(env, "android/view/SurfaceControl", surface, 4) == 0 && !env->ExceptionCheck();
+           jniRegisterNativeMethods(env, "android/view/SurfaceControl", surface, sizeof(surface) / sizeof(surface[0])) == 0 && !env->ExceptionCheck();
 }
