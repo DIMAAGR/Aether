@@ -12,6 +12,12 @@ O [SyntheticPasswordCrypto](https://android.googlesource.com/platform/frameworks
 
 ## Integração de 14 de dezembro
 
-O perfil opcional `keystore` usa o mesmo supervisor e o mesmo domínio Binder dos demais participantes. A identidade keystore (UID 1017) publica o nome padrão com o fragmento VINTF v4 do AOSP e a interface de manutenção em outro nó. O avaliador da política da imagem verifica rebind, get_info, delete e change_user. O serviço valida PID, UID, SID, token e conteúdo. O transporte exige TF_CLEAR_BUF nos pedidos de importação e inicialização. O perfil recusa a primeira tentativa com -67 e deixa o cliente original decidir pela segunda. A operação criptográfica geral de descriptografia via IKeystoreOperation ainda não está implementada.
+O perfil opcional `keystore` usa o mesmo supervisor e o mesmo domínio Binder dos demais participantes. A identidade keystore (UID 1017) publica o nome padrão com o fragmento VINTF v4 do AOSP e a interface de manutenção em outro nó. O avaliador da política da imagem verifica rebind, get_info, delete e change_user. O serviço valida PID, UID, SID, token e conteúdo. O transporte exige TF_CLEAR_BUF nos pedidos de importação e inicialização. O perfil recusa a primeira tentativa com -67 e deixa o cliente original decidir pela segunda. A operação geral permanece fora do perfil. O recorte de reabertura abaixo se limita ao ambiente de teste sem credencial.
 
 O ambiente descartável de bc14464d chegou à confirmação do LockSettings para o usuário 0. Na sessão independente 6a30dd6b, os mesmos registros de proprietário, protetor e superchaves permaneceram idênticos e não houve nova importação. A validação do envelope na abertura e a ausência de reinicialização não provam que o cliente consegue destravar um usuário após uma interrupção. Faltam esse diferencial, revogação completa e prova de recuperação pelo Binder. Não aplicar ao armazenamento de uso pessoal.
+
+## Reabertura do perfil sem credencial
+
+O [ADR 055](../docs/decisions/decisoes.md) restringe o uso ao SystemServer do ambiente. A prova descartável usa vetor público AES-256-GCM, reabre o registro e verifica término direto ou após update, adulteração, limite agregado, liberação, geração, PID e tentativa de reutilização. A resposta de update permanece vazia. A resposta final exige autenticação e limpeza pelos dois saltos Binder. [Sessão integrada](030-inicializacao-sessao.md#fase-1000-e-usuário-0)
+
+Em 7c94a870 o cliente original recebeu sucesso na consulta, criação, update e finish. O Android avançou até onBeforeUnlockUser. A interface separada IKeystoreAuthorization continuou indisponível e o provedor registrou aviso. A prova exclui credenciais, uso geral do Keystore e chaves de aplicativos dependentes de desbloqueio.

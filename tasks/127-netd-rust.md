@@ -17,3 +17,7 @@ O [daemon](https://android.googlesource.com/platform/system/netd/+/android-15.0.
 ## Dependências futuras
 
 O [SystemServer r1](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/java/com/android/server/SystemServer.java) inicializa o cliente NetworkStack cedo. A partida do componente ocorre depois, em StartNetworkStack. NetworkStats antecede NetworkPolicy e ConnectivityService. O DEX de service-connectivity contém chamadas de controle de redes, interfaces e regras por UID. IDnsResolver tem contratos próprios de cache por rede, configuração, descoberta de prefixos e listener. O inventário estático não comprova que esses caminhos são obrigatórios neste boot. Medir cada chamada antes de ampliar o perfil. Não há prova de tráfego IP, resolução DNS, entrega de eventos de rede ou múltiplos aplicativos simultâneos.
+
+### Estado inicial do firewall
+
+O [ADR 062](../docs/decisions/decisoes.md#adr-062--reafirmação-do-estado-inicial-de-inetd) cobre a chamada 76 pelo SystemServer. Em fecd5a46 e 54775d19, o servidor confirmou DENYLIST sem transição nem concessão de IP. Os testes exercitam identidade e parcelas inválidas. O verificador de inicialização e retirada do INetd passou, inclusive após falha parcial do APK. [Registros](evidencias/030-binder-system-server.tsv)

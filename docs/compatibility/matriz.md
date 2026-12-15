@@ -214,3 +214,17 @@ O mesmo ELF consultou getMaxAcquiredBufferCount no AVD e no perfil lógico de 60
 O [experimento nativo](../engineering/primeira-activity.md#armazenamento-dos-pixels) comprovou leitura Metal sobre IOSurface e memória compartilhada no M3. A integração Android permanece aberta.
 
 [Mapper Stable C](../../tests/differential/README.md#mapper-de-cpu-da-home) em carga direta da sonda 29e351e4. Android e Aether conservaram ID e pixels da região compartilhada após liberar a primeira importação. O perfil cobre RGBA e a prova não inclui o alocador Binder, a apresentação ou o APK.
+
+Na sessão 649b19a9 o Gralloc5 original da HOME encontrou o mapper e obteve 12.801.600 bytes do IAllocator por Binder. A entrega do desenho ao WindowManager falhou. A [prova da HOME](../engineering/primeira-activity.md#prova-direta-do-mapper) continua separada da execução do aplicativo.
+
+Na [AET-030](../../tasks/030-inicializacao-sessao.md#da-janela-da-home-ao-fim-do-boot), o Android 15 hospedado confirmou a janela da HOME e registrou Displayed. Em 1db4db9a o compositor encaminhou o foco após vincular window e inputflinger. Houve BOOT TIMEOUT e falha do protocolo Zygote. A apresentação de pixels e o ciclo do Activity Probe continuam sem prova no Mac. [Eventos do APK de referência](../../tests/fixtures/activity-probe/events.expected)
+
+A sessão e1e8bfa7 atingiu a fase 1000, confirmou o desbloqueio e criou o PID 56278 do Activity Probe, UID 10009. A consulta do serviço activity pela identidade untrusted_app foi permitida pela política. O SystemServer recebeu attach e falhou ao transferir o mapa de fontes em bindApplication. O APK de referência completou os sete eventos por am e Binder. [Estado da prova](../engineering/primeira-activity.md)
+
+Em [cdf78f74](../../tasks/evidencias/031-cdf78f74.log), o código do APK executou ProbeApplication.onCreate no UID 10009 e obteve o recurso activity-probe-v1 e SDK 35. O primeiro evento conferiu. O RenderThread parou ao criar o Choreographer. [AET-031](../../tasks/031-activity-headless.md#primeira-execução-do-código-do-apk-no-mac)
+
+Em [984059d1](../../tasks/evidencias/031-984059d1.log), o mesmo APK produziu os quatro primeiros eventos esperados até resume no Mac. O Intent e o contexto coincidiram. A [janela da Activity](../../tasks/031-activity-headless.md#entrega-do-intent-no-macos) exercitou os contratos de configuração e estatísticas do sistema. A criação da camada pelo WindowManager ainda deixa a apresentação de pixels sem prova.
+
+**Ciclo headless observado em 4dce97d4.** O APK assinado completou [sete eventos](../../tasks/031-activity-headless.md#sete-eventos-no-macos) no PID 68281. Contexto, recursos, Intent e callbacks até destroy coincidiram byte a byte com am e Binder no Android. A sessão reprovou depois na validação de áudio. A configuração headless não oferece apresentação de pixels.
+
+**Ciclo de vida e retirada do APK no M05.** As [dez execuções](../../tasks/031-activity-headless.md#sete-eventos-no-macos) do APK assinado coincidiram com os sete eventos da fixture e das referências Android por am e Binder. A [supervisão](../../tasks/030-inicializacao-sessao.md#encerramento-supervisionado-do-apk) recolheu 49 processos em cada um dos três casos verificados, sem SIGKILL. Em 54c71b8c o INetd e IVold passaram, a consulta original de codecs prosseguiu sem provedores e a sessão terminou com 34 recusas de áudio. Mantêm-se os limites da fixture, do modo headless e da parada explícita.

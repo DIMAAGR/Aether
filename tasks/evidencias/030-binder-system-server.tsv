@@ -872,3 +872,141 @@ regressão	M3	antes do mapper	M00, repetição de escalonamento e LMKD	falha 4 p
 integração	M3	mapper v5 0ef4141e	carregar por Bionic e mapear páginas	primeiro dlopen parou em fstatfs. Projeção do mesmo filesystem de /system/lib64 permitiu execução com W^X e saída 0	run-20261214-222300.sKXDsNbJ run-20261214-222328.lqFVr6vf
 diferencial	M3 e AVD API 35	sonda 29e351e4 e mapper 0ef4141e	comparar importação, ID, recusa e pixels	iguais RGBA 67x13 stride 68. AVD usa hal_graphics_allocator_default system HIDL 3.0 Ranchu. Não substituído	run-20261214-222713.yHODMkaw run-20261214-222742.bouq4eHR
 regressão	M3	M00 pós-sonda	conservar testes de prioridade e timeout	nova falha 4 → 4 e expiração durante trabalho curto. Falhou também isolado. Amostra separada de dez esperas de 20 ms observou três acima de 100 ms com prioridade 4. Causa não demonstrada	run-20261214-222810.Z0drP77P run-20261214-222848.quTTvOcS run-20261214-222855.xhxkmYU3
+integração	ART 0004	7566d881	publicar IAllocator e descobrir mapper	registro e find permitidos. Gralloc5 solicitou mapper.aether.so em sphal. Falha de carregamento no caminho system, saída 1	run-20261214-223212.wm4EQ6L4
+unitário	M3	IAllocator	autorizar, validar descritores e limitar emissão	primeiro teste não compilou por mover File de Parcel com Drop. Corrigido por empréstimo. Dois testes e Clippy passaram	run-20261214-223330.TWVuWHGS run-20261214-223400.QtpgPMUL run-20261214-223519.OoU0JvBo
+integração	ART 0004	649b19a9	descobrir o mapper pela namespace sphal	IAllocator.allocate2 recebeu 1200x2667 RGBA 0x933 e criou 12801600 bytes. Gralloc5 não abortou. Erro -13 ao reportar desenho, BAD_VALUE em activityIdle e nova alocação falhou com -129. HOME timeout, saída 1	run-20261214-223539.VLh8V9s4
+integração	ART 0004	7c1c9fd7	localizar destino do desenho	sem transferência para WindowManager. EACCES persistiu, saída 1	run-20261214-224019.m4j54PzX
+unitário	M3	graphics_	validar memória e recusar reexportação	quatro testes passaram	run-20261214-224047.BYrzSuxV
+integração	ART 0004	546b8450	localizar primeira recusa	Binder recusou android:ui → SurfaceFlinger código 8 flags 0x11 fd em 728 antes de finishDrawing. Saída 1	run-20261214-224445.gbCq3cbk
+integração	ART 0004	0a1262a1	entregar o buffer da HOME	camada 50 recebeu o buffer, faltou PropertyValuesHolder.nGetFloatMethod, HOME timeout	run-20261214-225715.jv4BnI1t
+build	Android 15 ARM64	binder-activity	registrar PropertyValuesHolder upstream	ELF 90cd2587350f21a5b2e836e5654137ebe1316979b1cd4ef56f74c985d3bfa793	run-20261214-235049.Pm0KEjy9
+negativo	ART 0004	ca9e9e59	recusar ELF sem RELRO cadastrada	recusa antes da HOME, timeout de 60 s do cliente	run-20261214-235101.UECjJjCT
+integração	ART 0004	3dab7bd2	reabrir com RX e RELRO conferidos	sem a exceção de PropertyValuesHolder, WindowAnimator falhou em 0x1040000008, HOME timeout	run-20261214-235236.KxAOnbIt
+integração	ART 0004	840b7276	identificar janela da HOME	canal tipo 1, UID 1000, config 0, transação recusada, HOME timeout	run-20261214-235340.jpiEPXuM
+medição	macOS 27 M3	840b7276	correlacionar criação e coleta de filhos	36 filhos do supervisor, 12 pedidos de encerramento forçado	run-20261214-235451.yE6JwcfT
+integração	ART 0004	a9ab8766	localizar referências da janela	canal, aplicação, janela e recorte da tarefa identificados, HOME timeout	run-20261214-235459.YuAW6zAF
+integração	ART 0004	9b3e41d7	aplicar transação da janela	leitura chegou à máscara 0x2080100010, HOME timeout	run-20261214-235701.QBPWVHW8
+unitário	macOS 27 M3	scene	preservar recorte e posse do canal	8 passaram após corrigir retenção da janela sem canal e validação de ancestral fora do display	run-20261214-235752.WKtQr70x
+integração	ART 0004	1b8a2ce6	aplicar prioridade de taxa de atualização	matriz 0,9 e prioridade 1 recebidas, FocusRequest recusado, HOME timeout	run-20261214-235821.nWZlFtmi
+integração	ART 0004	cb8aab95	receber WaitResult e resolver o APK	HOME Displayed em 2693 ms, updates 3 e 4 confirmados, foco enviado antes de bootFinished, APK indisponível, saída 1	run-20261215-000020.UC6pQA36
+unitário	M3	scene	rejeitar foco truncado ou sem token autenticado	9 passaram	run-20261215-000052.0KKiz6Ue
+regressão	M3	activation-report	validar pares de processo	36 filhos, recusou tempo invertido, troca de PID lógico ou relógio, regressão de contador e limpeza ausente	run-20261215-000100.6Nbdx30n
+integração	ART 0004	c97bad95	observar a sessão após a recusa do APK	HOME 2596 ms, FinishBooting, BOOT TIMEOUT e falha ao gravar service.bootanim.exit, saída 1	run-20261215-000131.LBdXUtXm
+integração	ART 0004	a35a6316	receber a propriedade de saída da animação	HOME 2660 ms, BOOT TIMEOUT, WindowManager chegou a bootFinished, compositor recusou código 1, saída 1	run-20261215-000346.j1ikTTQV
+build	javac 25 d8 36.1.0	InstallActivityProbe	exigir tempo válido e desbloqueio confirmado	DEX 19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b, APK inalterado	run-20261215-000550.aF7v1Z6T
+integração	ART 0004	1db4db9a	vincular serviços no bootFinished	HOME 2419 ms, BOOT TIMEOUT, window e inputflinger vinculados, foco enviado, Zygote recusou --boot-completed, saída 1	run-20261215-000527.fG6gpMjN
+unitário	M3	zygote	confirmar notificação e recusar PID ou erro	6 passaram	run-20261215-000731.F9siX8ff
+integração	ART 0004	89124101	confirmar transição de boot sem mudar a elegibilidade	HOME 2643 ms, boot comunicado ao supervisor, IVold recusou 57, 43 consultas e usuário 0 bloqueado, saída 1	run-20261215-000708.qE3NJChP
+integração	ART 0004	087a36b7	concluir commit sem checkpoint ativo	IVold 57 retornou, fase 1000 em 83 ms, consulta Keystore2 aceita e createOperation recusada com -100, usuário bloqueado, saída 1	run-20261215-000916.oDcBD8z5
+referência	Android 15 16 KiB	AVD	conferir imagem e hashes	saída 0	run-20261215-001121.y7eghWBg
+diferencial	Android 15 16 KiB	APK 6b9df64c DEX 19ad6df7	observar sete eventos em am e Binder, negar assinatura incorreta	duas sequências idênticas ao oráculo, controles negativos passaram, saída 0	run-20261215-001202.Vj9HjAda
+política	M3	Keystore2	conferir permissões por domínio	publicação, descoberta e locksettings_key conferidas	run-20261215-001228.oviLuFzk
+integração	M3	CryptoKit	reabrir envelope de teste em outro processo	duas aberturas e cinco negativas passaram	run-20261215-001228.yJHqTi4K
+regressão	M3	M00 antes da operação de Keystore2	verificar testes e fixtures	saída 0	run-20261215-001231.uiFtFQuS
+unitário	M3	parcelas sensíveis	preservar limpeza em dois saltos sem aceitar TF_CLEAR_BUF em reply do convidado	dois casos passaram	run-20261215-001507.zSUcXfx5
+unitário	M3	Keystore2 descartável	validar reabertura e operação única, revogação e recusas	dois testes passaram com a feature keystore	run-20261215-001659.cKgH9JpF
+integração	ART 0004	c0ad9af6	reabrir o perfil pelo cliente original	criação aceita, update recusado com -100, usuário bloqueado, saída 1	run-20261215-001713.9mAGMFOd
+unitário	M3	Keystore2 descartável	autenticar após update e recusar excesso	dois testes passaram	run-20261215-002051.YaZnxuRn
+integração	ART 0004	7c94a870	executar update e finish pelo cliente original	operação autenticada, desbloqueio chegou a 5, IVold 48 recusada, destroyUserData recusada duas vezes, saída 1	run-20261215-002058.pcOp0iPJ
+inspeção	Android 15 r1	vold_prepare_subdirs.cpp	conferir subdiretórios CE	fonte obtida	run-20261215-002348.yiu3a90v
+inspeção	Android 15 r1	file_contexts	conferir identidades da projeção CE	fonte obtida	run-20261215-002413.xVo0Ye1t
+integração	ART 0004	7dfa9693	provisionar e instalar em volume novo	PackageInstaller confirmou, cliente saiu 0, artd saiu 3 no mkdir de oat, sessão reprovou com saída 1	run-20261215-002524.BPThc5SV
+unitário	M3	CE e Keystore2	verificar layout e recusas	270 testes passaram	run-20261215-002601.qxjPyHlS
+integração	ART 0004	02e755e8	aguardar usuário e enviar Intent	desbloqueado após 41 consultas em 40702 ms, UID 10009, START 0, processo recusado, snapshots CE sem suporte, saída 1	run-20261215-002644.CfZ3XAkI
+unitário	M3	artd	negar criação de oat sem expor diretório	270 testes passaram	run-20261215-002736.BXED3kKz
+integração	ART 0004	86fc35c4	instalar em volume novo sem escrita do artd	cliente e primeira geração de artd saíram 0, áudio recusou 23, sessão saiu 1	run-20261215-002906.vthkVJCY
+integração	ART 0004	dccd5d9d	distinguir START da execução	desbloqueado após 41 consultas em 41127 ms, START 0, Zygote recusou processo, oráculo reprovou, saída 1	run-20261215-003002.mrni6rSr
+build	M3	FrameworkProbe	iniciar ActivityThread pelo seq do aplicativo	DEX a6b38a4b, saída 0	run-20261215-003046.gCqQ60B2
+integração	ART 0004	e1e8bfa7	iniciar processo do APK após desbloqueio	PID 56278 UID 10009 chegou a attach, bindApplication recusado com -13, getRss ausente no tratamento de falha, saída 1	run-20261215-003223.EQWsHswd
+integração	ART 0004	8c95c805	entregar mapa de fontes autorizado	handleBindApplication e LoadedApk atingidos, ClassLoaderFactory e libartservice ausentes, saída 1	run-20261215-003452.fTze20Ks
+build	M3	FrameworkProbe	registrar o JNI original de ClassLoaderFactory	DEX 19b9b6bf, saída 0	run-20261215-003832.jmqBhshx
+unitário	M3	leitura de eventos do aplicativo	recusar outro PID, outro tag, sequência incompleta, repetida ou invertida	dois controles passaram sem contar como diferencial	run-20261215-003940.6rlfmsud
+integração	ART 0004	0af4793d	usar namespace e ART Service originais	ContextImpl tentou criar cache CE já provisionado e ausente da projeção, saída 1	run-20261215-003836.papatF5v
+inspeção	Android 15 r1	ContextImpl.java	conferir ensurePrivateDirExists	fonte obtida, consulta anterior ao mkdir e tratamento de EEXIST	run-20261215-004204.FGQYxzkx
+integração	ART 0004	30c6d41c	projetar caches CE	código do framework avançou até code_cache DE, saída 1	run-20261215-004147.6DyS2U6T
+unitário	M3	observador do supervisor	recusar falha de criação ou divergência e aceitar série completa	três controles locais passaram	run-20261215-004259.nFK0u4TJ
+unitário	M3	keystore e sessão	verificar autorização de processos, fontes e snapshots	273 testes passaram	run-20261215-004419.pIHreALW
+integração	ART 0004	dfaec12d	projetar code_cache DE	cliente solicitou também cache DE, saída 1	run-20261215-004403.v8CYJs5o
+análise	M3	Clippy com keystore	verificar todos os alvos sem avisos	saída 0	run-20261215-004558.gfhQDHdt
+integração	ART 0004	cdf78f74	executar o APK e comparar o recurso	Application.onCreate no PID 59409, primeiro evento confere, falha do Choreographer, saída 1	run-20261215-004639.erEIqopV
+integração	ART 0004	058058f9	conceder canal de eventos ao processo do APK	UID 10009 obteve canal, Application confirmada, libEGL sem provedor, saída 1	run-20261215-005000.GTPDKpbJ
+regressão	M3	M00 antes do adaptador EGL	conferir provas headless	saída 0	run-20261215-005426.OxCf2jiz
+inspeção	Android 15 r1	ANGLE	conferir identificador do backend Metal	0x3489	run-20261215-005624.16JiMAZs
+integração	M3	ANGLE Metal	criar contexto e ler pixel	EGL 1.5 RGBA 255,0,255,255 saída 0	run-20261215-005716.dJUo83K1
+inspeção	Android 15 r1	libEGL	conferir consulta de display	egl_display.cpp e eglApi.cpp obtidos	run-20261215-005812.Y5nqh3pw
+build	NDK 29	libGLES.so	conferir ELF ARM64 de 16 KiB	RX 938+318 RELRO 8000-c000 sem x18	run-20261215-005906.c49JVPP3
+integração	M3	ANGLE Metal	validar EOF, entrada inválida e consultas sucessivas	saídas 0, 7 e 0 como esperado	run-20261215-010026.WbVwIcrn
+integração	ART 0004	8be7c009	exercitar Activity.attach	PhoneWindow atingida, resposta Binder recusada, servidor encerrou, provedor sem confirmação de consulta, saída 1	run-20261215-010006.yJgQSCBn
+integração	ART 0004	984059d1	comparar eventos do UID 10009	PID 63042, 4/7 até resume, OverlayProperties nulo, saída 1	run-20261215-010251.y5wQzjkA
+inspeção	Android 15 r1	OverlayProperties	verificar Parcelable e leitor JNI	parcel de capacidades do display conferido	run-20261215-010623.VwDwiXRe
+build	NDK ARM64	libandroid_servers.so	conferir hash com leitor original	divergência esperada e reprodução de 8d471d98 após revisão	run-20261215-010708.vjQkezDe run-20261215-010740.31oP2Ecx
+integração	ART 0004	ef56436d	exercitar consulta de overlays	PID 63658, 4/7, transferência de memória recusada em resposta de 36 bytes, SystemServer encerrou, saída 1	run-20261215-010823.811vJDRW
+integração	ART 0004	5a67d4fd	conferir entrega de GFXStats e canal	PID 64049 chegou a resume, camada 54 criada, HWUI abortou sem display EGL, getPss ausente durante tratamento de falha, saída 1	run-20261215-011120.Gml3iUy2
+integração	ART 0004	e55ddd43	adquirir display Metal a partir do APK	PID 64477, quatro eventos, provedor confirmou duas consultas EGL 1.5, eglInitialize indisponível, processo -11, sessão 1	run-20261215-011338.K1niiRBJ
+unitário	Rust 1.100.1	keystore --lib	exercitar geração, canais e perfil gravável	276 passaram, saída 0	run-20261215-011517.elMHdkyT
+inspeção	AOSP r1	HWUI	conferir preparação de contexto e modo headless	EglManager, CanvasContext, DrawFrameTask, RenderProxy, SkiaOpenGLPipeline, Properties e CacheManager obtidos	run-20261215-011548.LODdjXCu run-20261215-011631.zYsyg0jY
+build	API 35	FrameworkProbe	ligar API pública de desenho headless	DEX 7384efed, saída 0	run-20261215-011615.FRZyxQWQ
+integração	ART 0004	ebcaeec6	conferir política headless oficial	PID 64981, saída de desenho desativada, ainda exige eglInitialize, sinal 11, sessão 1	run-20261215-011623.1ChyiqJO
+regressão	Rust 1.100.1	Clippy keystore	todos os alvos sem avisos	saída 0	run-20261215-011739.Il6SnSZf
+inspeção	AOSP r1	egl_platform_entries.cpp	conferir despacho de configuração, contexto e extensões	extensão de swap com dano pertence ao wrapper	run-20261215-011827.rrM3PV6Y
+build	NDK 29	libGLES.so ARM64	conferir ELF do provedor com contexto	d0ad3c5a RX e58+c88 RELRO 8000-c000 sem x18	run-20261215-012015.z7Lcjq7Q
+integração	Apple M3	ANGLE Metal	criar e destruir contexto ES 2 e pbuffer, recusar pedidos inválidos	seis controles com códigos esperados, saída 0	run-20261215-012016.Tsbnkwc5 run-20261215-012017.Tcl1t4Pj
+integração	ART 0004	5c92047a	criar contexto de HWUI	Configuração preservada recusada, RGBA8 aceita, RGB10A2 ausente, contexto criado, processo 65525 terminou com -11, saída 1	run-20261215-012030.VCQKWnrg
+inspeção	Android 15 r1	Skia	conferir capacidades GLES	GrGLCaps.cpp recuperado, caminho seguinte GrGLInterface.cpp HTTP 404, coleta parcial	run-20261215-012114.3QEULGJh
+build	NDK 29	libGLES.so	atributos de configuração e limites ES 2	06c4a455 RX fd8+1128 RELRO 8000-c000 sem x18	run-20261215-012234.Kxx8oAkR
+integração	Apple M3	ANGLE Metal	consultar atributos e precisão no contexto	criação, associação, ES 2.0.0, textura máxima 16384 e limpeza, seis controles passaram	run-20261215-012236.zV5klQH3 run-20261215-012237.qZJTEXph
+análise	macOS	e55ddd43	reter contadores intermediários do APK	quatro intervalos medidos, processo terminou antes da amostra final	run-20261215-012325.0JVY5OoP
+unitário	Python	relatório e oráculo	recusar identidade e tempo incompatíveis, eventos ausentes e ordem divergente	2 e 3 testes passaram	run-20261215-012359.lJPCrvdL run-20261215-012359.dOvl6bbQ
+integração	ART 0004	48e43893	validar pbuffer e consulta de limites a partir do HWUI	PID 66837, M respondeu, ES 2.0.0, textura máxima 16384, falha ao adquirir displays para WCG, saída 1	run-20261215-012247.XmmbvjyE
+inspeção	Android 15 r1	DeviceInfo e ADisplay	localizar consultas de WCG	ADisplay requer IDs, informações estáticas, modo e preferência de composição	run-20261215-012458.1eWUZ716
+build	Rust 1.100.1	consultas do display	admitir apenas consultas sem controle	primeira compilação falhou, código de argumento inválido ausente	run-20261215-012600.XsBKLMgm
+integração	ART 0004	a65cbfdb	adquirir display e preferência de composição	PID 67419 passou por WCG, contexto e cinco novas consultas de formato, sinal 11 antes de pause, saída 1	run-20261215-012610.H8REF4El
+build	NDK 29	libGLES.so	responder a janela incompatível com erro EGL	0c512dda RX 10e0+1270 RELRO 8000-c000 sem x18	run-20261215-012821.haitWnJE
+integração	ART 0004	dddaeca5	observar recusa da janela Android	PID 67822, duas recusas, sinal 11 com consulta de versão do contexto 0x3098, saída 1	run-20261215-012825.yxyBze09
+build	NDK 29	libGLES.so	versão do contexto e envio de comandos ao driver	3a2248e3 RX 1200+13d0 RELRO 8000-c000 sem x18	run-20261215-013034.WDdlYmmd
+integração	M3	ANGLE Metal	conferir versão ES 2 e operações glFlush e glFinish	sequência de 13 pedidos e cinco controles adicionais passaram	run-20261215-013034.zFRYQAOo run-20261215-013034.nWx70wJq
+unitário	Rust 1.100.1	keystore --lib e Clippy	verificar autorização e parcelas de display	278 testes passaram, Clippy sem avisos	run-20261215-013121.gaRhNz8s run-20261215-013128.1M4zEFXX
+execução	ART 0004	4dce97d4	observar o lifecycle real do APK	PID 68281 UID 10009, sete eventos até destroy finishing=true, sessão saiu 1 após reprovação do áudio	run-20261215-013044.RqZ4uD40
+comparação	Android 15 ARM64	4dce97d4	comparar byte a byte com oráculo, am e Binder	três cmp passaram, 7 linhas SHA-256 1d1dc471e0e0ed7b60ad8bccbb53ee502060b4f789ef67fcea07b411f8d6a355	run-20261215-013220.qVReTI3S
+execução	ART 0004	2b3837f3	repetir sete eventos e liberar processos da interface	PID 68763 completou o ciclo. Encerramento supervisionado de SystemServer, app, HOME e alocador, Metal saiu 0. Falha do StorageManagerService em libmedia_jni, sessão 1	run-20261215-013338.rI7xCWvc
+comparação	Android 15 ARM64	2b3837f3	comparar com os três oráculos	três cmp passaram	run-20261215-013514.AB92fTMt
+execução	ART 0004	a5bf9a3d	repetir ciclo e retirada da prontidão	PID 69220 completou sete eventos, retorno 1 em áudio, INetd e StorageManagerService. artd-2 terminou à força	run-20261215-013524.wwukym7e
+comparação	Android 15 ARM64	a5bf9a3d	comparar com os três oráculos	três cmp passaram	run-20261215-013707.DTAPxjtm
+controle	ART 0004	dbef9279	expirar prazo de 1 ms no processo admitido	sessão 1, controle passou, 49 saídas sem SIGKILL	run-20261215-013744.SSiKU0PO run-20261215-013945.BlOavNrf
+controle	ART 0004	d0c27985	interromper o processo admitido	o provedor saiu 7 ao perder o cliente, encerramento reprovado	run-20261215-013913.KOMS8HeK
+controle	Python	activity-shutdown.py	recusar ciclo com artd forçado e controle como normal	duas recusas esperadas	run-20261215-013951.3QoIKcmB run-20261215-013951.rLc2vi7r
+inspeção	Android 15 r1	INetd	conferir método 76 e estado inicial	denylist inicial, nenhuma mudança pedida	run-20261215-014012.VtdNfQq3
+integração	M3	ANGLE Metal	testar retirada do cliente e pedidos inválidos	sete controles passaram	run-20261215-014100.T0vKfmlt run-20261215-014100.4OlSyHvf
+inspeção	Android 15 r1	MediaCodecList	rastrear isHevcDecoderSupported	MediaCodecList requer libmedia_jni e enumeração nativa	run-20261215-014111.Jwzx4xXu
+controle	ART 0004	fecd5a46	interromper o aplicativo durante a partida	PID 70542, sessão 1 em áudio e armazenamento, controle passou, 49 saídas sem SIGKILL	run-20261215-014101.jagFDJ7U run-20261215-014304.mW0qCVt6
+execução	ART 0004	54775d19	repetir ciclo, autorização e encerramento	PID 71006, sete eventos. INetd passou. Sessão 1 por política de áudio e StorageManagerService	run-20261215-014304.3qqG256n
+comparação	Android 15 ARM64	54775d19	comparar com os três oráculos	três cmp passaram	run-20261215-014420.ZoVzfpPu
+controle	Python	54775d19	conferir parada após destroy	49 saídas, 14 SIGTERM e zero SIGKILL, cinco recusas e seis revogações	run-20261215-014439.sBkQnMZ5
+regressão	M3	Keystore e M00	verificar alterações de supervisão e INetd	280 testes, Clippy e tests/verify.sh passaram	run-20261215-014339.aBSRNr6U run-20261215-014346.nkiPQ7Xd run-20261215-014451.ROm16uJi
+inspeção	Android 15 ARM64	MediaCodecList	verificar DT_NEEDED, RX, RELRO e acessos TLS	oito ELF de 16 KiB incluindo JNI. Acesso MRS TPIDR_EL0 presente, tratado pelo adaptador existente, sem x18, SVC ou MSR TPIDR_EL0	run-20261215-014614.BKiU6gZp run-20261215-014709.pGQMSRu8 run-20261215-014722.2En9tO84
+integração	Android 15 ARM64	extract-media-jni.sh	conferir extração local da imagem fixada	oito hashes e comparações locais passaram	run-20261215-014751.GdXOSdUi
+execução	ART 0004	f9074f4b	incluir media_jni original	PID 73339, sete eventos, carregamento OK. Métodos 4 e 12 de IVold recusados, áudio incompleto, sessão 1	run-20261215-014736.xdgmDZ7M
+comparação	Android 15 ARM64	f9074f4b	comparar e conferir parada	três cmp e encerramento passaram	run-20261215-014913.JYPOfQxt run-20261215-014913.wMwe9j12
+unitário	Rust	IVold	verificar estado do inventário e negativa de outras identidades	281 testes passaram	run-20261215-014948.FZiFB230
+execução	ART 0004	af9129ad	validar reset de inventário, usuário e keyguard	PID 74176, sete eventos, IVold passou. Sessão 1 apenas no oráculo de áudio	run-20261215-014955.l8U4NC8y
+comparação	Android 15 ARM64	af9129ad	comparar e conferir parada	três cmp e encerramento passaram	run-20261215-015137.ZWOvmGOj run-20261215-015137.9iztkOYY
+inspeção	Android 15 r1	AidlConversionCppNdk.cpp	conferir pares de saída e conexão da política de áudio	getAudioDevicePairs no projeto frameworks/av/media/audioaidlconversion	run-20261215-015043.bELJqyAe run-20261215-015111.Wf5MAWRR
+unitário	Rust	AudioPolicy	verificar índices por dispositivo, limites e análise estática	282 e depois 283 testes passaram, Clippy passou	run-20261215-015200.smxyKWTa run-20261215-015257.tD1DADHj run-20261215-015304.tzSzr1jl
+execução	ART 0004	bb0dbb9e	exercitar os índices de volume por dispositivo	PID 75018, sete eventos. Método 19 passou de 582 para 12 recusas. Sessão 1 no áudio	run-20261215-015207.C2qxkQd3
+comparação	Android 15 ARM64	bb0dbb9e	comparar e conferir parada	três cmp e encerramento passaram	run-20261215-015342.67XjjasF run-20261215-015342.ttiyDujw
+execução	ART 0004	efe5940a	verificar atributos dos cinco streams da inicialização	PID 75475, sete eventos. Nenhuma tentativa repetida por limites inválidos. 48 chamadas de áudio recusadas, sessão 1	run-20261215-015341.mJpyqb4Y
+comparação	Android 15 ARM64	efe5940a	comparar e conferir parada	três cmp e encerramento passaram	run-20261215-015510.0HcIbDBe run-20261215-015520.U167NJlF
+controle	Python	efe5940a	conferir leituras de volume	34 leituras corretas. Valor incorreto, ausência, duplicidade e captura anterior recusados	run-20261215-015510.YInVSXPA
+unitário	Rust	AudioPolicy	verificar consultas de dispositivos para volume	283 testes passaram e Clippy sem avisos	run-20261215-015559.98dmJJPk run-20261215-015604.ZcqhxowQ
+execução	ART 0004	4f524f48	verificar rotas de volume	PID 76125, 14 consultas de volume retornaram conjunto vazio. Restaram 34 recusas no áudio e código 1	run-20261215-015607.6uB4T90v
+comparação	Android 15 ARM64	4f524f48	comparar e conferir parada	três cmp e encerramento passaram	run-20261215-015746.BWz9JbMz run-20261215-015746.nfbkRQ6K
+inspeção	Android 15 r1	AudioPolicy	conferir tradução de BAD_VALUE	AidlConversionUtil-impl.h converte em EX_ILLEGAL_ARGUMENT	run-20261215-015710.YJ8sZ9E5 run-20261215-015722.JBp2j1eV
+unitário	Rust	AudioPolicy	recusar DEVICE_NONE como argumento inválido	283 testes e Clippy passaram	run-20261215-015747.MSsPIisT run-20261215-015752.FhixrdgW
+unitário	Python	activation-report e activity-events	conferir linha do tempo e extração de callbacks	seis testes passaram	run-20261215-015902.vIdtiH7k run-20261215-015902.iMNfPs8p
+execução	ART 0004	54c71b8c	verificar BAD_VALUE e décimo ciclo	PID 76762, sete eventos. 12 erros -22 em setStreamVolumeIndex, 34 recusas totais de áudio. Sessão 1	run-20261215-015755.sdUaAqTy
+comparação	Android 15 ARM64	54c71b8c	comparar e conferir parada	três cmp e encerramento passaram	run-20261215-015923.ZWgVcoLe run-20261215-015934.yLUkoesX
+medição	M3	54c71b8c	alinhar observações ao pedido e ler contadores	Application após 45.580 ms do pedido e 1.501 ms do spawn, 1.090 ms de CPU no PID 76762	run-20261215-015934.cIUjvFpM run-20261215-015934.SJRUlWom
+comparação	Android 15 ARM64	dez lançamentos	reconferir as dez capturas hospedadas contra fixture, am e Binder	30 comparações byte a byte passaram	run-20261215-020013.kO9Pqk3P
+controle	ART 0004	81076c4f	repetir interrupção com JNI de mídia e política final	PID 77212, 49 saídas sem SIGKILL, cinco recusas e seis revogações. Controle 0 e sessão 1 por 34 recusas de áudio	run-20261215-015929.C3gIGkrZ run-20261215-020046.6J0WHU0m
+controle	ART 0004	488ee4b7	repetir timeout de 1 ms com JNI de mídia e política final	PID 77583, 49 saídas sem SIGKILL, cinco recusas e seis revogações. Controle 0 e sessão 1 por 34 recusas de áudio	run-20261215-020046.FedVoDiG run-20261215-020158.xyspP96g
+regressão	M3	M00	verificar baseline final de tests/verify.sh	código 0 após alterações de sessão, mídia e áudio	run-20261215-020204.u2BLgLW1

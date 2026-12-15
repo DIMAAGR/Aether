@@ -1,0 +1,7 @@
+12-15 01:15:12.355 64477 64477 I AetherActivityProbe: application package=dev.aether.activityprobe resource=activity-probe-v1 sdk=35
+12-15 01:15:12.444 64477 64477 I AetherActivityProbe: create action=dev.aether.activityprobe.RUN data=aether-probe://activity/open value=first context=true
+12-15 01:15:12.488 64477 64477 I AetherActivityProbe: start
+12-15 01:15:12.493 64477 64477 I AetherActivityProbe: resume
+12-15 01:15:12.756 64477     8 W libEGL  : eglInitialize(0x153a28e90) failed (EGL_NOT_INITIALIZED)
+ANGLE: default Metal display acquired, EGL 1.5
+ANGLE: default Metal display acquired, EGL 1.5

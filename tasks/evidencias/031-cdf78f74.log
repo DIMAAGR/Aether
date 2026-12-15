@@ -1,0 +1,2 @@
+12-15 00:49:27.422 59409 59409 I AetherActivityProbe: application package=dev.aether.activityprobe resource=activity-probe-v1 sdk=35
+12-15 00:49:27.486 59409     8 F HWUI    : Initialization of Choreographer failed

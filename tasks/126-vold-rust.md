@@ -20,6 +20,7 @@ O [IVold](https://android.googlesource.com/platform/system/vold/+/android-15.0.0
 | 3 monitor | A fila serializada funciona como barreira de progresso do Watchdog. O método original adquire os locks de volume e criptografia. |
 | 45 getUnlockedUsers | [FsCrypt](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/FsCrypt.cpp) enumera políticas CE instaladas. O perfil de diretório não carrega chaves fscrypt. O resultado vazio não declara o usuário 0 bloqueado nem comprova FBE. |
 | 53 needsCheckpoint | [Checkpoint.cpp](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/Checkpoint.cpp) considera checkpoint ativo, slot atual sem confirmação de sucesso e conteúdo do marcador /metadata/vold/checkpoint diferente do byte 0 ASCII. A decisão fica estável no boot. Sem BootControl, metadados ou operação de OTA no perfil admitido, nenhum gatilho existe. Estado desconhecido ou rollback ativo impede a admissão. |
+| 57 commitChanges | Em 89124101 a recusa levou o ActivityManager ao caminho de reinício do convidado. O [cp_commitChanges r1](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/Checkpoint.cpp#164) retorna antes de tocar em BootControl quando não há checkpoint ativo. Exigir o inventário admitido, a fila serializada, a identidade de SystemServer e a mensagem sem argumentos. Sem operação em slots ou metadados do host. [Prova](030-inicializacao-sessao.md#da-janela-da-home-ao-fim-do-boot) |
 | 62 e 63 supportsCheckpoint e supportsBlockCheckpoint | A capacidade vem de checkpoint_fs e checkpoint_blk no fstab. O perfil recusa fstab e dispositivos extras. A consulta 62 foi comparada com sm supports-checkpoint. A 63 é condicional e não ocorre quando a 53 retorna falso. |
 | 28 fstrim | [IdleMaint::Trim](https://android.googlesource.com/platform/system/vold/+/android-15.0.0_r1/IdleMaint.cpp) filtra montagens, visita volumes privados montados e encerra a enumeração. A sessão admite apenas projeções de leitura e um diretório sem bloco. O serviço envia onFinished por Binder oneway com bundle vazio e nenhum onStatus. Não há descarte de blocos ou métricas de trim. |
 
@@ -39,3 +40,11 @@ Os testes locais de checkpoint não executam OTA no AVD. O shell não recebe pri
 ## Resultado
 
 As sessões c0fe8420 e 7509f509 atingiram StartNetworkManagementService. Em ambas a política negou registro e consulta pelo shell e permitiu a consulta pelo SystemServer. Dos cinco papéis comparados, somente vold pôde registrar. O controle no Android 15 API 35 e o perfil no macOS 27 coincidiram na visibilidade pelo shell e em supportsCheckpoint falso. A tentativa de manutenção ocorreu somente na primeira execução. Na segunda o mesmo inode conservou o horário da tentativa. A M00 terminou com saída 0, 252 testes convencionais e as 76 classificações esperadas. [Reprodução](../tests/differential/README.md#ivold-do-ambiente)
+
+### Preparação do usuário interno
+
+Em 7c94a870 o serviço recusou a transação 48. A recuperação do Android solicitou destruição, recusada pelo installd. O [ADR 056](../docs/decisions/decisoes.md#adr-056--preparação-interna-dos-dados-do-usuário-0) limita a operação ao inventário verificado sob a trava do ambiente, volume interno, usuário 0 e CE. O teste de parcela cobre outro usuário, volume, combinação de flags e truncamento. [Sessão](030-inicializacao-sessao.md#fase-1000-e-usuário-0)
+
+### Inventário do usuário
+
+Em f9074f4b o carregamento do JNI de mídia permitiu que StorageManagerService pedisse reset e atualização do keyguard. Em af9129ad o [perfil de diretório](../docs/decisions/decisoes.md#adr-063--consulta-original-de-codecs-e-inventário-interno-do-vold) confirmou reset, onUserAdded para usuário e serial zero sem compartilhamento, keyguard ativo, preparação CE e keyguard inativo. O listener foi retirado. O teste do IVold passou. A sessão reprovou no áudio. [Evidência](evidencias/030-binder-system-server.tsv)

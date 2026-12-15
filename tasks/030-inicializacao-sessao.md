@@ -10,7 +10,7 @@ Inicializar somente os componentes observados no caminho da fixture.
 ## Critérios de conclusão
 
 - [ ] Registrar a ordem de inicialização e provar encerramento e limpeza em execução normal, falha parcial e timeout.
-- [ ] Demonstrar que a fixture alcança a etapa esperada sem inicialização global de uma imagem Android.
+- [x] Demonstrar que a fixture alcança a etapa esperada sem inicialização global de uma imagem Android. [Sete eventos](031-activity-headless.md#sete-eventos-no-macos)
 - [ ] Compor os componentes upstream e as operações do host de forma estática, com autorização e posse por sessão. Registrar os componentes necessários ao recorte, provar encerramento e revogação em falha parcial e timeouts e verificar que a mesma composição funciona sem frontend gráfico. [Host Native First](../docs/compatibility/host-native-first.md)
 
 Subcritérios de execução
@@ -30,7 +30,7 @@ Subcritérios de execução
 - [x] Observar a remoção no repositório upstream por revogação do compositor, preservando o display de outra sessão. [Prova](#revogação-com-o-processo-vivo)
 - [x] Publicar o display padrão pelo DisplayManager original e concluir WaitForDisplay. [Prova da fase 100](#fase-100-e-inicialização-do-packagemanager)
 - [ ] Verificar confiança, escopo e recursos do display padrão pelo WindowManager original.
-- [ ] Repetir encerramento normal, falha parcial e timeout com o APK admitido e os serviços de Activity e pacote da sessão final.
+- [x] Repetir encerramento normal, falha parcial e timeout com o APK admitido e os serviços de Activity e pacote da sessão final.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 
@@ -1114,3 +1114,47 @@ Em 03a30311 a HOME voltou a abortar no mapper após a correção de getMaxAcquir
 O [ADR 052](../docs/decisions/decisoes.md#adr-052--armazenamento-de-pixels-da-home-headless) registra o experimento nativo de memória compartilhada e textura Metal. Continuam pendentes a HAL de alocação, o mapper, a autorização de transporte e o uso efetivo pelo framework.
 
 A HOME abortou em GraphicBufferMapper nas reaberturas dc4734bd e 391de0a8. O [mapper v5](../tests/differential/README.md#mapper-de-cpu-da-home) passou em carga direta com o mesmo ELF no Android 15 e no Aether. O mapper recebe uma região de CPU, importa uma referência própria e mantém a referência de leitura até o último unlock. A sonda compara a saída depois de fechar o produtor. Ainda falta a entrega do NativeHandle por IAllocator, a descoberta pelo libui e o uso pelo processo da HOME.
+
+Na reabertura 7566d881 o libui original encontrou o IAllocator e solicitou o sufixo, mas a namespace sphal não procurou em /system/lib64. Na sessão 649b19a9 o mesmo ELF foi projetado em /vendor/lib64/hw. O processo 38573 pediu RGBA 1200 × 2667 com uso 0x933. A alocação retornou ao caminho de desenho. O primeiro erro de Binder foi EACCES em reportDrawFinished. O cliente depois registrou BAD_VALUE em activityIdle e erro de alocação -129. O usuário permaneceu bloqueado. [ADR 053](../docs/decisions/decisoes.md#adr-053--iallocator-da-sessão-e-mapper-stable-c)
+
+### Da janela da HOME ao fim do boot
+
+Na árvore local sobre `211bccd`, macOS ARM64 27.0, ART 0004, o bootstrap do processo da HOME passou a usar o registro de PropertyValuesHolder exportado pelo libandroid_runtime fixado. O digest e os intervalos RX e RELRO da biblioteca recompilada foram conferidos com llvm-readelf. A sessão `ca9e9e59` recusou a imagem antes do cadastro de RELRO. O compositor passou a ler a janela da HOME, verificar seu produtor e o vínculo do recorte com a tarefa, devolver os tokens via Binder e aplicar a escala inversa. A sessão `cb8aab95` obteve o primeiro tempo válido de exibição da HOME nesta série. [ADR 054](../docs/decisions/decisoes.md#adr-054--janela-da-home-e-foco-na-conclusão-do-boot)
+
+Em `c97bad95` o cliente saiu antes de o ActivityManager entrar em FinishBooting. Dez segundos após a retomada, o framework entrou nessa fase. Outros 30 s depois, o WindowManager atingiu BOOT TIMEOUT e tentou escrever service.bootanim.exit. A área bootanim_system_prop faltava. Em `a35a6316`, com a área vazia privada, o WindowManager chegou ao código 1 de ISurfaceComposer. Em `1db4db9a`, o compositor vinculou window e inputflinger e encaminhou o foco. O ZygoteProcess encontrou a conexão encerrada ao enviar --boot-completed. Em todas essas execuções o lançamento do APK reprovou.
+
+Os comandos de evidência restauraram a umask do chamador dentro do coletor. [Medições e limites](../docs/engineering/primeira-activity.md#medições-antes-da-primeira-execução) · [Histórico bruto local por execução](evidencias/030-binder-system-server.tsv)
+
+### Fase 1000 e usuário 0
+
+O Zygote confirmou a notificação de boot e retirou a admissão de inicialização. O vold recebeu commitChanges sem checkpoint ativo. A fase 1000 terminou em 83 ms em `087a36b7` e em 226 ms em `c0ad9af6`. O WindowManager ainda dependeu do BOOT TIMEOUT. O Android atualizou trust_agents_initialized no ambiente de teste e preservou android_id. Em ambas as sessões o usuário permaneceu bloqueado. Na segunda, a HOME levou 2.742 ms e a shell consultou o estado 45 vezes em 45,93 s. A consulta e a criação de operação no Keystore2 passaram. O método update devolveu -100. [AET-128](128-keystore-locksettings.md) · [Execuções](evidencias/030-binder-system-server.tsv)
+
+Em `7c94a870` o cliente completou update e finish. O desbloqueio atingiu progresso 5 e parou em IVold.prepareUserStorage. O installd recusou as duas tentativas automáticas de destruir dados e o ambiente foi preservado. O [ADR 056](../docs/decisions/decisoes.md#adr-056--preparação-interna-dos-dados-do-usuário-0) levou ao novo ambiente de `7dfa9693`. Em `02e755e8`, o vold confirmou o inventário, o installd confirmou createUserData e o UserDataPreparer registrou ce_available. A consulta de desbloqueio retornou true. O serviço recusou destroyCeSnapshotsNotSpecified. A implementação posterior só aceita inventário e lista de retenção vazios, sem apagar nada. Em `86fc35c4` o artd encerrou a primeira geração com saída zero após a recusa de escrita, mas o controle de áudio reprovou no método 23.
+
+### Janela do processo do aplicativo
+
+O UID 10009 recebeu a geração das configurações em leitura. A resposta gravável de GraphicsStatsService tem contrato próprio com identidade do destinatário. Na [sessão 5a67d4fd](evidencias/030-binder-system-server.tsv) o compositor criou a camada 54 da ProbeActivity abaixo da 53. Houve recusas de transações e o display EGL ficou indisponível. A falha foi seguida pela chamada sem registro de Debug.getPss no AppProfiler. O retorno normal e a limpeza ainda requerem ensaios integrados.
+
+### Encerramento supervisionado do APK
+
+| Cenário | Processo admitido | Evidência |
+| --- | --- | --- |
+| Após os sete eventos | PID 71006, Activity destruída com finishing=true | [54775d19](evidencias/030-activation-54775d19.jsonl) |
+| Falha parcial | PID 70542 interrompido durante a inicialização e morte observada pelo ActivityManager | [fecd5a46](evidencias/030-activation-fecd5a46.jsonl) |
+| Timeout | PID 69823 ainda vivo ao expirar a espera de 1 ms | [dbef9279](evidencias/030-activation-dbef9279.jsonl) |
+
+Em cada ensaio o [verificador](../tests/differential/activity-shutdown.py) confirmou 49 filhos recolhidos, 14 saídas por SIGTERM e nenhuma por SIGKILL. As cinco recusas de intrusos e as seis verificações de revogação passaram. O leitor original viu a prontidão voltar a false. A parada é explícita. Inclui uma segunda ativação de artd para a manutenção de teste. A saída do aplicativo em cache não é espontânea.
+
+O [registro](evidencias/030-binder-system-server.tsv) mantém o código 1 da sessão. Em 54775d19 o método 76 do INetd confirmou o estado existente. A política de áudio recusou 602 chamadas ao método 19 e 25 ao 23, entre outras. A thread StorageManagerService falhou ao carregar libmedia_jni na consulta HEVC, mesmo com o armazenamento CE disponível. Permanecem abertos os controles do PackageManagerInternal e do display, além das falhas em serviços e na thread android.anim. [Reprodução](../tests/differential/README.md#encerramento-do-processo-da-activity)
+
+### Dependências após a destruição da Activity
+
+A [consulta de mídia](../docs/decisions/decisoes.md#adr-063--consulta-original-de-codecs-e-inventário-interno-do-vold) permitiu que a thread de armazenamento continuasse. Em f9074f4b o Android recebeu recusa em reset e na atualização do bloqueio. Em af9129ad o [inventário de IVold](126-vold-rust.md#inventário-do-usuário) foi recomposto. O teste deixou de reprovar em armazenamento. O perfil continua sem serviços de codecs, sem storaged e sem volume externo. O observador de storaged ainda tenta se conectar.
+
+O [ADR 064](../docs/decisions/decisoes.md#adr-064--índices-de-volume-da-sessão-sem-saída-de-áudio) separa índice de volume e seleção de saída. Em bb0dbb9e as recusas do método 19 passaram de 582 para 12. Em efe5940a a verificação das faixas de alarme, toque, música, voz e acessibilidade completou as 34 leituras esperadas, incluindo as 24 anteriores à inicialização. A sequência do APK e a retirada da sessão passaram. A política ainda recusou 48 chamadas.
+
+A sessão sem dispositivos tem uma incompatibilidade concreta. Na ausência de saída, AudioService.selectOneAudioDevice devolve DEVICE_NONE. AudioPolicyManager.setVolumeCurveIndex exige um dispositivo de saída. As 12 solicitações com tipo zero e conexão vazia permanecem recusadas. Em efe5940a a resposta de operação sem suporte divergiu de BAD_VALUE. Declarar um alto-falante sem saída real ou descartar as recusas do oráculo invalidaria a prova. A descoberta de rotas, a enumeração de portas e grupos, as curvas de volume e a prontidão de AudioFlinger exigem validações próprias. [Execuções](evidencias/030-binder-system-server.tsv)
+
+Em 4f524f48 as 14 consultas para volume em sete grupos devolveram o conjunto vazio do ambiente. Em [54c71b8c](evidencias/030-services-54c71b8c.log) as 12 tentativas de definir o índice sem saída geraram EX_ILLEGAL_ARGUMENT e retornaram ao JNI original como -22, o BAD_VALUE esperado. As 34 recusas ainda reprovam a sessão. As outras 22 abrangem volume absoluto, usos do sistema, portas, decibéis, UIDs de acessibilidade, grupos e prontidão do AudioFlinger. O verificador mantém a checagem de índices, handles e notificações independente da contagem das recusas.
+
+A repetição da parada na composição com JNI de mídia confirmou o [ciclo completo](evidencias/030-activation-54c71b8c.jsonl), a [falha parcial](evidencias/030-activation-81076c4f.jsonl) e o [timeout](evidencias/030-activation-488ee4b7.jsonl). Cada supervisão registrou 49 saídas, 14 por SIGTERM, nenhuma por SIGKILL, cinco recusas de observadores não autorizados e seis verificações de revogação. Nos três casos a prontidão voltou a false. O oráculo global reprovou as 34 recusas de áudio nos três ensaios.

@@ -924,6 +924,8 @@ Na instalação do Activity Probe o usuário ainda está bloqueado. Confira o pe
 
 O perfil de lançamento em sessão reaberta usa o mesmo APK e o cliente Binder da prova de instalação. Para gerar a biblioteca do filho com os insumos da prova de framework e do ART 0004, execute `sh tests/fixtures/framework-probe/build-queue.sh binder-activity target/differential/aet-030-alarm-upstream/assets-clock`. O resultado em `target/differential/framework-probe/libaether_activity_binder_pool.so` inclui o registro original de SharedMemory. O teste em m03 verifica o digest antes da execução. As bibliotecas de SystemServer e do instalador mantêm seus próprios digests.
 
+Recompile o cliente de shell com `sh tests/differential/activity-probe.sh --installer DIRETORIO SHA256_DO_APK` em um diretório de prova que contenha o APK próprio assinado e o AVD verificado em execução. O cliente confere o certificado antes de consultar a Activity. Quando ela depende do desbloqueio, o cliente exige WaitResult da HOME sem timeout e com tempo válido. Consulta o estado do usuário com intervalo crescente até 1 s por até 45 s mais a última consulta e espera, sem renovar o prazo externo de 60 s. O contador e a duração dessa sondagem são custo do teste. A opção de diagnóstico `AETHER_TEST_OBSERVE_LATE_HOME=1` observa a HOME por até 50 s após a falha do cliente e preserva a reprovação.
+
 Acompanhe `authority.stderr`, `managed.stderr` e `android-ui.{stdout,stderr}` no diretório da sessão. Correlacione o PID do pedido do ActivityManager com o processo que recebeu bindApplication. O attach da HOME não atende ao oráculo da Activity Probe. Consulte o [relato da prova](../../docs/engineering/primeira-activity.md).
 
 O perfil binder-activity também chama o registro original de classes do HWUI quando carrega o Binder. Para reproduzir o inventário de dependências da HOME, na raiz do projeto, execute em uma shell com pipefail habilitado
@@ -964,8 +966,74 @@ Use `AETHER_TEST_ACTIVATION_TRACE=1` na invocação normal de `session-companion
 
 `managed.services.observed` marca a leitura do log pelo supervisor. O intervalo desde `managed.spawn` inclui o preparo do ART e o atraso de observação. `launch.prepare` marca o preparo do cliente de teste em um ambiente que já iniciou os serviços. `home.authorized` pertence à HOME da plataforma. Nenhum desses eventos substitui a execução de Application ou Activity. A coleta é opcional e não sonda periodicamente os processos. O log não contém picos entre amostras, custo agregado do ambiente ou tempos de filhos já encerrados.
 
+A partir de `session.prepare`, o supervisor observa cada filho direto criado por `process` ao iniciar e antes da limpeza. Registra a coleta do código de saída e distingue pedido de término forçado de saída já observada. O início exclui build e validações anteriores do script. Para reproduzir a análise de uma falha, execute `python3 tests/differential/activation-report.py tasks/evidencias/030-activation-840b7276.jsonl`. O relatório recusa pares incompletos e mudanças de identidade ou base de tempo. A duração observada vai até a limpeza do supervisor, que pode ocorrer depois da saída. Uma espera concluída com SIGKILL não prova encerramento normal.
+
 ### Mapper de CPU da HOME
 
 Com o AVD de referência ligado, execute `sh tests/differential/graphics-mapper.sh`. Para repetir apenas o lado hospedado use `sh tests/differential/graphics-mapper-host.sh`. A compilação usa NDK r28c API 35 e dois cabeçalhos do Android 15 r1 verificados por hash. Os objetos são carregados diretamente pela sonda, sem trocar o provedor do emulador. A comparação exige o mesmo binário, o mesmo mapper e a mesma saída. Os hashes do runner, do ELF e dos intervalos de memória restringem a execução hospedada.
 
 A prova verifica importações independentes do mesmo recurso, tamanho, proteção, área, fechamento de fence recusada, referências de leitura simultâneas, ID e pixels após liberar o produtor. O ID é criado na alocação da sonda e não confere autorização. A prova do provedor original continua em `graphics-buffer.sh`. O AVD usa HIDL 3.0 de Ranchu. A sonda Stable C não atesta a descoberta de HAL pelo libui nem o transporte Binder de buffers.
+
+A composição de lançamento requer `sh tests/fixtures/graphics-buffer/build-mapper.sh` antes da primeira execução. O modo `launch` projeta o ELF pelo caminho de busca da namespace sphal em /vendor/lib64/hw, acrescenta o fragmento VINTF de graphics-buffer e registra IAllocator com a identidade de sistema da HAL. A carga direta da sonda usa o mesmo arquivo no namespace padrão. Os dois caminhos exigem o mesmo digest e as mesmas faixas RX e RELRO. A composição não concede acesso de gravação ao volume do host.
+
+A partir do [ADR 056](../../docs/decisions/decisoes.md#adr-056--preparação-interna-dos-dados-do-usuário-0), a execução com `launch` exige um ambiente de teste provisionado com o layout CE verificado pelo installd. Use a receita de provisionamento com raiz inédita. Uma cópia comum muda os inodes selados. A sessão anterior fica preservada. O modo de reabertura recusa a falta do layout antes de iniciar a HOME. Em falhas de preparação, conferir os registros do vold e do installd antes de qualquer repetição.
+
+A prova de lançamento usa o PID admitido para o Activity Probe, separado de android:ui. Refaça o DEX do Framework Probe com `sh tests/fixtures/framework-probe/build.sh`. O modo do aplicativo entrega a sequência do Zygote a ActivityThread.main. O APK publicado pelo PackageManager é conferido antes e depois do clone APFS entregue ao worker. Compare `activity-events.txt` com `tests/fixtures/activity-probe/events.expected`. O teste `python3 tests/differential/activity-events-test.py` cobre apenas o leitor. Um START aceito sem os callbacks reprova a sessão.
+
+### Consulta de display do Activity Probe
+
+Para o recorte do [ADR 058](../../docs/decisions/decisoes.md#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity), preparar os dois lados antes de executar a receita de lançamento. Usar o NDK 29.0.14033849 e o ANGLE do SDK com os hashes do script. A compilação do ELF mostra dependências, alinhamento e regiões para comparar com art-images.tsv.
+
+```sh
+sh tests/fixtures/egl_probe/build.sh
+sh tests/differential/host/angle_display.sh
+sh tests/differential/host/angle_display.sh build
+python3 tests/differential/host/angle_channel.py
+```
+
+A primeira prova do host exige renderer Metal e leitura RGBA 255,0,255,255. O segundo controle verifica fechamento sem cliente, pedido inválido e duas aquisições. Só a sessão integrada pode comprovar consumo por libEGL do Android.
+
+O bootstrap do processo do APK usa a API pública de testes headless do Android. Confira a linha `framework: headless HardwareRenderer output disabled` em activity-probe.stderr. O teste do canal também exige recusa de comandos fora de ordem e a sequência de configuração, contexto ES 2, pbuffer, consulta do driver Metal e destruição. Em angle-display.stderr, D indica consulta do display, I indica inicialização, 0 a 3 selecionam configurações, a a d criam o contexto, p a s criam a superfície da configuração selecionada e M associa o contexto. U, S e X desfazem a associação e destroem a superfície e o contexto. EOF libera recursos residuais no provedor. Compare o estado de saída do provedor em activation.jsonl.
+
+Para recuperar os intervalos do processo da Activity, execute `python3 tests/differential/activation-report.py tasks/evidencias/030-activation-e55ddd43.jsonl --activity`. Cada linha termina em uma observação de log e inclui memória no fim do intervalo, variações de CPU, pageins e wakeups quando disponíveis. Eventos capturados na mesma leitura podem ter amostras muito próximas. Rode `python3 tests/differential/activation-report-test.py` para conferir as rejeições de identidade, base de tempo e contadores. No canal Metal, os pedidos 4 a 7 consultam os atributos da configuração correspondente. A associação M devolve também os limites e as precisões de shader do contexto ES 2.
+
+### Encerramento do processo da Activity
+
+Repetir a abertura com `AETHER_TEST_ACTIVATION_TRACE=1` e o argumento final `launch` de session-companions.sh. Usar o ambiente instalado da fixture, uma sessão de cada vez. Para o caso normal omitir AETHER_TEST_ACTIVITY_SHUTDOWN. Para os controles acrescentar `AETHER_TEST_ACTIVITY_SHUTDOWN=partial` ou `AETHER_TEST_ACTIVITY_SHUTDOWN=timeout`. O primeiro interrompe o processo admitido e aguarda a observação pelo ActivityManager. O segundo verifica a expiração real de 1 ms de espera pelo processo. Os controles não aprovam callbacks.
+
+Executar `python3 tests/differential/activity-shutdown.py normal DIRETORIO/activation.jsonl` substituindo normal por partial ou timeout conforme o caso. O verificador confere o PID, a ordem, a retirada de prontidão e os estados dos filhos, inclusive as recusas e a revogação. A comparação das mensagens do APK e o resultado global de session-companions.sh são independentes. Preservar o código de saída de cada comando. [Evidência](../../tasks/evidencias/030-primeiro-processo.md)
+
+### Consulta de codecs do StorageManagerService
+
+Executar `sh tests/differential/extract-media-jni.sh` com a imagem ARM64 de 16 KiB de reference.lock. O script verifica o SHA-256 da imagem, lê a partição system em área temporária e confere os oito arquivos de media-jni.lock com art-images.tsv. Não substitui cópias divergentes. Executar session-companions.sh com `AETHER_TEST_MEDIA_JNI=1` para incluir os ELF apenas no perfil de áudio do SystemServer. Preservar a execução sem a variável como controle de ausência.
+
+Conferir em managed.stderr a carga de libmedia_jni.so pelo nativeloader, a consulta a media.player e o resultado local de OMX e Codec2. Conferir o histórico de IVold e os erros da thread StorageManagerService separadamente. A ausência de provedores de codecs não prova capacidade de decodificação. Os hashes, as janelas RX e RELRO e os controles de execução do convidado continuam obrigatórios.
+
+### Linha do tempo da reabertura
+
+Para alinhar eventos de processos distintos, executar `python3 tests/differential/activation-report.py CAMINHO/activation.jsonl --timeline`. A origem é launch.prepare do supervisor de teste. Valores negativos mostram trabalho anterior à preparação do cliente. O relatório conserva apenas as observações da sessão, inclusive se ela falhar. Exige uma única solicitação e não estima callbacks ausentes. Para CPU, memória, pageins e wakeups utilizar o mesmo arquivo com `--activity`. Para os tempos de vida dos processos, omitir as duas opções. Não somar o tempo de CPU de um processo ao intervalo de relógio de outro.
+
+### Repetição do ciclo completo do M05
+
+Com o ambiente CE e a fixture assinada já provisionados conforme a receita anterior, a [execução 54c71b8c](../../tasks/evidencias/031-54c71b8c.log) usou o comando abaixo. A variável de mídia requer a extração descrita acima. Os caminhos e o digest identificam a instalação de teste local. Substituí-los juntos ao usar outra instalação autorizada.
+
+```sh
+AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1 \
+  sh tests/differential/session-companions.sh \
+  target/differential/aet-030-activity-ce-71cf0281 \
+  'D SystemServerTiming: UpdateWatchdogTimeout' reopen \
+  target/differential/activity-installer-unlock-030 \
+  6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 launch
+```
+
+Guardar a saída do supervisor mesmo quando falhar. Usar o diretório de logs que ele imprime como `session`. A captura de referência do mesmo pacote e assinatura por am e Binder fica em `reference`. A comparação dos eventos e a retirada dos processos têm resultados independentes.
+
+```sh
+reference=target/differential/activity-installer-unlock-030
+cmp tests/fixtures/activity-probe/events.expected "$session/activity-events.txt"
+cmp "$reference/events.txt" "$session/activity-events.txt"
+cmp "$reference/binder-events.txt" "$session/activity-events.txt"
+python3 tests/differential/activity-shutdown.py normal "$session/activation.jsonl"
+python3 tests/differential/activation-report.py "$session/activation.jsonl" --timeline
+python3 tests/differential/activation-report.py "$session/activation.jsonl" --activity
+```

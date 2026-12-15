@@ -1,24 +1,40 @@
 # Caminho até a primeira Activity do Aether
 
-Atualização de 14 de dezembro de 2026 · [AET-030](../../tasks/030-inicializacao-sessao.md) · [AET-031](../../tasks/031-activity-headless.md)
+Atualização de 15 de dezembro de 2026 · [AET-030](../../tasks/030-inicializacao-sessao.md) · [AET-031](../../tasks/031-activity-headless.md)
 
 O M05 termina quando o mesmo APK Activity Probe da referência Android executar no macOS, sem janela, da admissão ao encerramento. A prova precisa identificar quem abriu o APK, qual processo recebeu o Intent, quais recursos vieram do pacote e em que ordem o framework chamou o código do aplicativo.
 
 ## Estado atual
 
-**A HOME criou a camada da janela no Mac e abortou antes do primeiro desenho.** O processo do sistema (UID 1000) morreu ao procurar um mapper de buffers gráficos. O usuário 0 permaneceu bloqueado e a Activity Probe (UID 10009) ainda não executou no Mac.
+**O primeiro APK completou o ciclo de vida headless no Mac.** Em [4dce97d4](../../tasks/evidencias/031-4dce97d4.log), o ActivityManager abriu o PID 68281 com UID 10009. O próprio APK pediu finish pelo Looper. O [resultado](../../tasks/evidencias/031-4dce97d4.txt) coincidiu byte a byte com a fixture e as execuções por am e Binder no Android de referência. A Activity foi destruída. O processo permaneceu em cache até a limpeza do supervisor. A verificação de áudio reprovou a sessão depois dos callbacks. [Comparação e limites](../../tasks/031-activity-headless.md#sete-eventos-no-macos)
+
+**Dez ciclos comparados.** O [décimo lançamento](../../tasks/evidencias/031-54c71b8c.log) repetiu os sete eventos. O SystemServer carregou o JNI original de mídia e o teste de IVold passou. A [sessão](../../tasks/evidencias/030-services-54c71b8c.log) terminou com código 1 por 34 chamadas de áudio recusadas. A thread android.anim ainda falhou e o WindowManager precisou do timeout de boot. As [medições](../../tasks/125-qgk-servicos-sob-demanda.md#linha-do-tempo-do-pedido-de-teste) separam o pedido do cliente, a espera do boot e a execução do processo.
+
+**Encerramento supervisionado.** A [quarta execução](../../tasks/evidencias/031-54775d19.log) repetiu as três comparações com sucesso. O supervisor recolheu 49 processos e retirou a prontidão Binder após destroy. Os [controles de falha parcial e timeout](../../tasks/030-inicializacao-sessao.md#encerramento-supervisionado-do-apk) passaram. Na quarta execução, a sessão terminou com código 1. A política de áudio recusou chamadas e a consulta HEVC do StorageManagerService falhou ao carregar libmedia_jni. O ensaio não mede a liberação automática ao fechar o último aplicativo.
+
+**Primeira entrega de Intent.** Em [984059d1](../../tasks/evidencias/031-984059d1.log), o PID 63042 emitiu application, create, start e resume na ordem da referência. A ação, a URI, o extra e o contexto coincidiram. A consulta de overlays falhou antes da execução do pedido de finish enfileirado pela Activity.
+
+**Primeira execução da Application.** Em [cdf78f74](../../tasks/evidencias/031-cdf78f74.log), o PID 59409 registrou o pacote dev.aether.activityprobe, o recurso activity-probe-v1 e SDK 35. O Android abriu o APK instalado e o primeiro evento coincidiu com a referência. O Choreographer falhou ao obter o canal de eventos do display antes do segundo evento. A prova exige sete eventos até destroy.
+
+Na sessão `e1e8bfa7`, o próprio Android desbloqueou o usuário 0 e resolveu o pacote instalado com UID 10009. O ActivityManager registrou o PID 56278. O processo entrou em ActivityThread.main e o SystemServer recebeu attachApplication. O transporte recusou bindApplication ao entregar o mapa de fontes. Ao tratar a falha, o SystemServer encontrou o JNI ausente de Process.getRss. [Processo e identidade](../decisions/decisoes.md#adr-057--processo-próprio-do-activity-probe)
+
+Na sessão `cb8aab95`, o ActivityTaskManager registrou Displayed com timeout=false e totalTime=2693 para SystemUserHomeActivity. Esse tempo se refere à HOME da plataforma com UID 1000.
+
+O WindowManager enviou a janela e o pedido de foco na mesma transação. A sessão confirmou as atualizações 3 e 4 da camada 50, primeiro oculta e depois visível. O compositor recebeu o primeiro buffer de 1200 × 2667 e recusou outros dois enquanto o primeiro estava pendente. O diagnóstico `Displayed` pertence ao framework. Ainda falta demonstrar consumo, callbacks de composição e apresentação. [Registro de execução](../../tasks/evidencias/030-binder-system-server.tsv)
 
 Na sessão `c661f4b3`, o instalador recebeu o callback de sucesso do PackageInstaller para `dev.aether.activityprobe`. O cliente de teste não terminou no prazo de 60 segundos, por isso a sessão como um todo reprovou. Na reabertura `6aaa9855`, o PackageManager manteve o UID 10009 e reconheceu o certificado. O installd confirmou os diretórios de armazenamento CE e DE do pacote.
 
 | Prova | O que já foi observado | O que ainda falta no Mac |
 | --- | --- | --- |
-| AET-030 · Sessão | O SystemServer terminou StartServices. O pacote persistiu e a HOME entrou em onCreate. | Verificar confiança, escopo e recursos do display padrão. Exercitar autorização e recusa pelo PackageManagerInternal. Provar limpeza da sessão final em saída normal, falha parcial e timeout. |
-| AET-031 · Activity | O APK assinado completou os sete eventos no Android de referência. | Desbloquear o usuário 0 pelo caminho do framework e lançar o pacote com a própria identidade. Conferir recurso, Intent e callbacks até a destruição. |
+| AET-030 · Sessão | O SystemServer chegou à fase 1000. O pacote persistiu e o usuário 0 foi desbloqueado. | Verificar confiança, escopo e recursos do display padrão. Exercitar autorização e recusa pelo PackageManagerInternal. Provar limpeza da sessão final em saída normal, falha parcial e timeout. |
+| AET-031 · Activity | O APK produziu os sete eventos em ambos os ambientes. | Concluir a validação da sessão da AET-030 e a comparação do encerramento. |
 | M06 · Interface gráfica | O compositor mantém camadas lógicas do sistema. | Apresentar a imagem do aplicativo, verificar interação e demonstrar isolamento e encerramento independente. |
 
 ### Medições antes da primeira execução
 
-A [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md#caminho-crítico-de-abertura-do-apk) conserva a otimização estrutural para depois do M06. **Ainda não há tempo de abertura do APK no Mac.** Os cerca de 15 s medidos anteriormente representam apenas StartServices e não definem um limite aceitável.
+A [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md#caminho-crítico-de-abertura-do-apk) conserva a otimização estrutural para depois do M06. Na [coleta cdf78f74](../../tasks/evidencias/030-activation-cdf78f74.jsonl), a primeira mensagem da Application foi observada 65.944 ms depois da criação da shell, em uma execução interrompida. O ciclo completo ainda não tem tempo válido. Os cerca de 15 s medidos anteriormente representam apenas StartServices e não definem um limite aceitável.
+
+Na [coleta 840b7276](../../tasks/evidencias/030-activation-840b7276.jsonl), uma reabertura com o APK instalado, o supervisor observou 19.377 ms da criação do processo gerenciado ao fim de StartServices. O log interno marcou 16.629 ms nessa fase, dos quais 11.224 ms em StartAudioService. O pedido do cliente veio depois e falhou em 14.865 ms. Durante o intervalo observado da HOME, o processo consumiu 2.194 ms de CPU, registrou 41 wakeups de pacote e 1.746 de interrupção e chegou à limpeza com footprint de 81.152.088 bytes. Dos 36 filhos diretos registrados, incluindo sondas negativas, 12 receberam pedido de término forçado. A HOME e o processo gerenciado saíram com sinal 9. A [análise](../../tests/differential/activation-report.py) mede limpeza do teste após falha. A liberação normal após fechar o último app continua em aberto.
 
 Em `dc4734bd`, com o M3 ligado à alimentação, StartServices levou 36.717 ms, incluindo 12.197 ms em StartAudioService. Em `391de0a8`, com [coleta opcional](../../tests/differential/README.md#observação-de-abertura-no-m05), foram 32.071 ms e 11.705 ms. Ambas reprovaram no mapper. A diferença entre as duas sessões não permite atribuir efeito à coleta.
 
@@ -139,7 +155,9 @@ Os dois caminhos do Mac usaram uma página de 16 KiB cada. O teste copiou os pix
 
 A [mesma sonda ARM64](../../tests/differential/README.md#mapper-de-cpu-da-home) carregou o mapper v5 em ambos os sistemas. Duas importações compartilharam um buffer RGBA com stride 68. A segunda conservou os pixels e o identificador depois de liberar a primeira. Tamanho divergente e conteúdo protegido foram recusados.
 
-O AVD possui um provedor próprio Ranchu HIDL 3.0, mantido intacto. O próximo passo é entregar a alocação ao libui original da HOME por Binder e verificar a conclusão do boot pelo próprio framework.
+O AVD possui um provedor próprio Ranchu HIDL 3.0, mantido intacto. Na sessão `7566d881` o libui obteve o sufixo do mapper pelo serviço Binder. O linker procurou a biblioteca no namespace sphal. Depois de projetar o mesmo arquivo em /vendor/lib64/hw, a sessão `649b19a9` chegou a allocate2. O [alocador do ambiente](../decisions/decisoes.md#adr-053--iallocator-da-sessão-e-mapper-stable-c) criou uma região RGBA de 1200 × 2667 com 12.801.600 bytes. ViewRootImpl não conseguiu enviar finishDrawing. O Binder registrou primeiro EACCES, depois BAD_VALUE. Uma tentativa posterior de alocação falhou com -129. A espera da HOME expirou e o teste reprovou.
+
+Em `7c1c9fd7` a visão de leitura para o WindowManager não foi usada. A captura `546b8450` identificou a primeira recusa na transação assíncrona 8 de android.ui.ISurfaceComposer, com 1.040 bytes e sete objetos Binder. O descritor de pixels ocupava o deslocamento 728. A falha em finishDrawing ocorreu depois. A concessão experimental ao servidor foi retirada. O compositor deve conferir o produtor com os metadados de UID e PID gravados por WindowSurfaceController na criação da camada.
 
 No AVD, a FallbackHome observada pelo dumpsys SurfaceFlinger tinha região de toque de 2400 × 1080 e os mesmos dois bits. Na cena hospedada, os ancestrais da HOME ainda não tinham recorte finito na transação inicial. A região herdou os limites provisórios do [LayerSnapshotBuilder](https://android.googlesource.com/platform/frameworks/native/+/android-15.0.0_r1/services/surfaceflinger/FrontEnd/LayerSnapshotBuilder.cpp), de (−10800, −24000) a (10800, 24000). As Activities e os momentos da captura são diferentes. Ainda falta comparar a geometria após o layout e provar despacho real de entrada.
 

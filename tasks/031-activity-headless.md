@@ -8,11 +8,11 @@
 
 Provar lançamento e callbacks da Activity antes da integração gráfica.
 
-Na thread principal, o SystemServer hospedado concluiu a fase 600 e iniciou o usuário 0. A [prova de inicialização](../docs/engineering/primeira-activity.md) ainda não demonstra o lançamento do APK. A sequência completa da Activity continua verificada apenas no AVD. A prova no macOS depende da [sessão da AET-030](030-inicializacao-sessao.md#reconciliação-do-usuário-e-permissões-padrão). O [caminho da primeira Activity](../docs/engineering/primeira-activity.md) separa esses resultados.
+Na thread principal, o SystemServer hospedado iniciou o usuário 0 e concluiu a fase 1000. A [prova de inicialização](../docs/engineering/primeira-activity.md) já demonstra os [sete eventos no macOS](#sete-eventos-no-macos) e a correspondência com o AVD. A prova no macOS depende da [sessão da AET-030](030-inicializacao-sessao.md#reconciliação-do-usuário-e-permissões-padrão). O [caminho da primeira Activity](../docs/engineering/primeira-activity.md) separa esses resultados.
 
 ## Critérios de conclusão
 
-- [ ] Comparar callbacks relevantes e retorno da fixture com o Android de referência.
+- [x] Comparar callbacks relevantes e retorno da fixture com o Android de referência.
 - [ ] Registrar divergências de framework, recursos ou serviços e identificar sua origem.
 - [ ] Usar o APK e os eventos da AET-027 para comparar contexto, recursos, entrega de Intent, callbacks, finish e encerramento. A prova headless deve exercitar os contratos de sessão e registrar a resposta das dependências visuais e de serviço requeridas pelo framework. [Host Native First](../docs/compatibility/host-native-first.md)
 
@@ -20,7 +20,7 @@ Subcritérios de comparação
 
 - [x] Registrar o oráculo do mesmo APK na referência, incluindo recurso, Intent e callbacks até destruição com `finishing=true`. [AET-027](027-fixture-activity.md)
 - [x] Identificar no bootstrap a ausência de Activity Manager e registrar a divergência anterior ao primeiro callback. [Entrada do ActivityThread](#entrada-do-activitythread-e-descoberta-de-serviço)
-- [ ] Observar attach, bind, Application, Context, entrega do Intent, callbacks, finish e destruição pelo framework no Aether e comparar com a referência.
+- [x] Observar attach, bind, Application, Context, entrega do Intent, callbacks, finish e destruição pelo framework no Aether e comparar com a referência.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 
@@ -104,7 +104,7 @@ O SystemServer registrou `activity_task`, recuperou o objeto local de PlatformCo
 
 A composição que precede o attach concluiu WaitForDisplay e entrou no construtor do UserManager a partir do PackageManager. A prova ainda requer a publicação de `package` e `activity` e o lançamento do APK pelo framework. [Execução do SystemServer](030-inicializacao-sessao.md#fase-100-e-inicialização-do-packagemanager)
 
-A composição de pacotes da AET-030 já reproduz no Mac o APK de recursos da plataforma, ExtShared e o instalador upstream. Os dois papéis do instalador foram exercitados pelo parser da referência. A publicação de activity, o attach/bind da aplicação e os callbacks integrados da Activity continuam pendentes no host. [Prova e dependências](030-inicializacao-sessao.md#perfil-experimental-de-pacotes-aosp)
+A composição de pacotes da AET-030 já reproduz no Mac o APK de recursos da plataforma, ExtShared e o instalador upstream. Os dois papéis do instalador foram exercitados pelo parser da referência. Naquela etapa faltava exercitar o vínculo com o processo do aplicativo. [Prova e dependências](030-inicializacao-sessao.md#perfil-experimental-de-pacotes-aosp)
 
 ## Lançamento explícito pelo Binder
 
@@ -119,3 +119,47 @@ Em 20afdba0 a HOME da plataforma entrou em onCreate e falhou dentro de setConten
 A HOME chegou a handleResumeActivity em 8f14ae68. Em 1df275a8, com a conexão da SurfaceSession restrita ao PID, houve timeout e falha de nativeSetInputWindowInfo no servidor. A M00 passou. A execução do aplicativo de UID 10009 continua pendente.
 
 Na execução 15f031f1 o usuário 0 permaneceu bloqueado. A Activity declarada exige desbloqueio. A morte da HOME produziu timeout=false e totalTime=-1. Nenhum callback da Activity Probe foi demonstrado no Mac.
+
+### Separação da HOME e do processo do APK
+
+Em `cb8aab95` e `c97bad95` o Android indicou Displayed da HOME em 2.693 e 2.596 ms. O cliente não resolveu a Activity do pacote na consulta comum. A identidade de android:ui é do sistema. Esses tempos ficam fora da medição da primeira execução do APK. O cliente de shell passou a exigir duração válida para a HOME e a observar FLAG_AND_UNLOCKED antes de refazer a consulta sem flags. A espera de diagnóstico fica dentro do prazo original do supervisor. O APK e os [sete eventos exigidos](../tests/fixtures/activity-probe/events.expected) permanecem intactos. [Sessão](030-inicializacao-sessao.md#da-janela-da-home-ao-fim-do-boot)
+
+### Repetição da referência em 15 dez.
+
+Com a imagem Android 15 ARM64 de 16 KiB conferida e o novo cliente de shell `19ad6df7`, a execução `run-20261215-001202.Vj9HjAda` verificou o APK `6b9df64c` por am e Binder. Nos dois caminhos o arquivo de eventos coincidiu com o oráculo, de Application e recurso até destroy com finishing=true. A assinatura incorreta foi recusada. [Execuções](evidencias/030-binder-system-server.tsv)
+
+### Pedido aceito com falha de criação
+
+Em `02e755e8` e `dccd5d9d`, o cliente comum confirmou usuário 0 desbloqueado, resolveu ProbeActivity com UID 10009 e recebeu START 0. A criação pelo Zygote falhou. Em `dccd5d9d` a prova identificou start failure mesmo com saída 0 do cliente. O oráculo exige o PID do processo supervisionado e a sequência integral da referência. [Sessão](030-inicializacao-sessao.md#fase-1000-e-usuário-0)
+
+### Processo dedicado
+
+Em e1e8bfa7, ActivityManager iniciou o PID 56278 para a Activity com UID 10009. O processo entrou em ActivityThread.main e chegou a attachApplication pelo Binder. A transferência somente para leitura do mapa de fontes ainda exigia android:ui. O bindApplication recebeu -13 e o tratamento de falha chegou ao JNI ausente de Process.getRss. [ADR 057](../docs/decisions/decisoes.md#adr-057--processo-próprio-do-activity-probe) · [Coleta](evidencias/030-activation-e1e8bfa7.jsonl)
+
+Na sessão `8c95c805`, o envio de fontMap conferiu destinatário e nome no IApplicationThread. A pilha do processo chegou a ActivityThread.handleBindApplication, LoadedApk.getResources e ClassLoaderFactory.createClassLoader. O JNI do namespace estava ausente e o notifyDexLoad do PackageManager exigiu libartservice. A composição passou a reutilizar o registro de ClassLoaderFactory da fixture e os dois ELFs já verificados pelo artd, com RELRO. O teste local de leitura dos eventos só verifica o parser.
+
+### Primeira execução do código do APK no Mac
+
+Em [cdf78f74](evidencias/031-cdf78f74.log), o Android registrou a criação do PID 59409 com UID 10009. O primeiro evento de ProbeApplication.onCreate coincide com o oráculo, inclusive nome do pacote, recurso e SDK. ActivityThread.handleLaunchActivity chama HardwareRenderer.preload antes de criar a Activity quando a aceleração está habilitada. A recusa de IDisplayEventConnection impediu a inicialização do Choreographer. A sessão reprovou após 1 de 7 eventos. [Tempo observado](evidencias/030-activation-cdf78f74.jsonl)
+
+Em 058058f9 o compositor abriu uma conexão de eventos exclusiva do PID do aplicativo. O RenderThread recebeu o canal e a libEGL abortou na procura de provedor. Em 8be7c009, com a composição experimental do [ADR 058](../docs/decisions/decisoes.md#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity), o processo alcançou PhoneWindow em Activity.attach. Uma resposta Binder do servidor com descritor foi recusada durante consultas concorrentes. A projeção anterior só previa o consumidor dos contadores de geração de Settings da HOME. A condição de leitura permanece limitada ao provedor, método, sentido, descritor somente para leitura e permissão de uso pelo destinatário.
+
+### Entrega do Intent no macOS
+
+O [PID 63042](evidencias/031-984059d1.log) registrou quatro eventos consecutivos do oráculo. A Activity recebeu a ação RUN, a URI e o valor first com contexto válido. O método onResume enfileirou finish no Looper principal. A exceção de OverlayProperties ocorreu durante a adição da janela. Em ef56436d a consulta passou e a entrega da memória de estatísticas foi recusada. Em 5a67d4fd a camada 54 do aplicativo foi criada e o HWUI abortou ao consultar o display. [Contratos](../docs/decisions/decisoes.md#adr-059--capacidades-de-display-e-memória-da-primeira-activity)
+
+### Sete eventos no macOS
+
+A [execução 4dce97d4](evidencias/031-4dce97d4.log) produziu no UID 10009 os sete eventos do APK assinado com SHA-256 `6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826`. O Android iniciou o PID 68281, criou a Application, leu o recurso do pacote e entregou a ação, a URI e o extra. A Activity verificou o contexto e enfileirou finish no Looper. Da primeira mensagem a destroy com finishing=true transcorreram 273 ms no log do processo.
+
+O [arquivo normalizado](evidencias/031-4dce97d4.txt) contém apenas as mensagens da tag do APK e do PID supervisionado. Três comparações com cmp passaram contra [events.expected](../tests/fixtures/activity-probe/events.expected), events.txt de am e binder-events.txt do Android 15 ARM64 de 16 KiB. As quatro sequências têm SHA-256 `1d1dc471e0e0ed7b60ad8bccbb53ee502060b4f789ef67fcea07b411f8d6a355`. [Execução e comparação](evidencias/030-binder-system-server.tsv) · [Ambiente e medidas](evidencias/030-primeiro-processo.md)
+
+O processo usou a API headless do Android, o contexto ES 2 no Metal e a consulta de display do [ADR 060](../docs/decisions/decisoes.md#adr-060--consultas-de-adisplay-no-processo-do-apk). A janela Android foi recusada pelo provedor fora da tela. O Android registrou falhas na thread de animação e no escalonamento da RenderThread. O teste da sessão terminou com código 1 na validação de áudio. A destruição da Activity não demonstra saída espontânea do processo, apresentação gráfica ou encerramento da sessão.
+
+A repetição 2b3837f3 no PID 68763 também passou nas três comparações. O supervisor pediu a parada da sessão depois de destroy, verificou o término dos processos da interface e observou a saída 0 do provedor Metal. A validação do StorageManagerService reprovou na tentativa de carregar libmedia_jni.
+
+Em [a5bf9a3d](evidencias/031-a5bf9a3d.log) e [54775d19](evidencias/031-54775d19.log) os PIDs 69220 e 71006 repetiram os sete eventos. Nas quatro execuções, o resultado observável de finish foi destroy com finishing=true. A shell recebeu a aceitação do componente. O [encerramento supervisionado](030-inicializacao-sessao.md#encerramento-supervisionado-do-apk) passou na quarta execução. As falhas de áudio, de StorageManagerService e da thread de animação continuam no diagnóstico da sessão. A comparação do APK não encerra a dependência da AET-030.
+
+As quatro execuções com o JNI original de mídia também alcançaram destroy. Em [f9074f4b](evidencias/031-f9074f4b.log), [af9129ad](evidencias/031-af9129ad.log), [bb0dbb9e](evidencias/031-bb0dbb9e.log) e [efe5940a](evidencias/031-efe5940a.log) o APK coincidiu com os três oráculos e o supervisor recolheu os 49 processos sem SIGKILL. A evolução das [dependências da sessão](030-inicializacao-sessao.md#dependências-após-a-destruição-da-activity) mantém os erros de serviço separados dos callbacks do APK.
+
+As execuções [4f524f48](evidencias/031-4f524f48.log) e [54c71b8c](evidencias/031-54c71b8c.log) completaram dez ciclos comparados da mesma instalação em processos distintos. As 30 comparações byte a byte passaram. Na última, a shell saiu 0 e o PID 76762 registrou 287 ms de Application até destroy. O [supervisor](evidencias/030-activation-54c71b8c.jsonl) recolheu o processo em cache na parada. A sessão saiu 1 por [34 recusas de áudio](evidencias/030-services-54c71b8c.log). A janela gráfica, a correção da thread de animação e a liberação automática do último consumidor não foram demonstradas.

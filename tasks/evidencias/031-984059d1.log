@@ -1,0 +1,5 @@
+12-15 01:04:40.326 63042 63042 I AetherActivityProbe: application package=dev.aether.activityprobe resource=activity-probe-v1 sdk=35
+12-15 01:04:40.417 63042 63042 I AetherActivityProbe: create action=dev.aether.activityprobe.RUN data=aether-probe://activity/open value=first context=true
+12-15 01:04:40.460 63042 63042 I AetherActivityProbe: start
+12-15 01:04:40.464 63042 63042 I AetherActivityProbe: resume
+Caused by: java.lang.NullPointerException: Attempt to invoke virtual method 'boolean android.hardware.OverlayProperties.isCombinationSupported(int, int)' on a null object reference

@@ -1,0 +1,114 @@
+12-15 04:58:26.700 76558    80 D nativeloader: Load libmedia_jni.so using system ns (caller=/system/framework/framework.jar!classes2.dex): ok
+12-15 04:58:27.045 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.045 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.046 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.046 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.047 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.047 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.048 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.049 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.050 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.053 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.053 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:27.054 76558   103 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+12-15 04:58:31.726 76558    80 W ServiceManagerCppClient: Service media.player didn't start. Returning NULL
+12-15 04:58:31.727 76558    80 E OmxInfoBuilder: Cannot find an IOmxStore service.
+12-15 04:58:31.727 76558    80 I Codec2Client: client.cpp:1596 No Codec2 services declared in the manifest.
+12-15 04:59:09.984 76558    13 W WindowManager: ***** BOOT TIMEOUT: forcing display enabled
+12-15 04:59:10.123 76558    80 I StorageManagerService: Reset vold
+Exception in thread "android.anim" java.lang.IllegalStateException: Function not implemented
+vold: reset user inventory, no volumes
+vold: added user 0 serial=0
+vold: secure keyguard showing=true
+vold: prepareUserStorage internal CE user 0, layout verified
+vold: secure keyguard showing=false
+vold: listener died
+netd: initial denylist unchanged, no IP grants
+audio: group=3 maximum=true index=-1
+audio: group=3 maximum=false index=-1
+audio: group=1 maximum=true index=-1
+audio: group=1 maximum=false index=-1
+audio: group=13 maximum=true index=-1
+audio: group=13 maximum=false index=-1
+audio: group=5 maximum=true index=-1
+audio: group=5 maximum=false index=-1
+audio: group=6 maximum=true index=-1
+audio: group=6 maximum=false index=-1
+audio: group=4 maximum=true index=-1
+audio: group=4 maximum=false index=-1
+audio: group=8 maximum=true index=-1
+audio: group=8 maximum=false index=-1
+audio: group=2 maximum=true index=-1
+audio: group=2 maximum=false index=-1
+audio: group=7 maximum=true index=-1
+audio: group=7 maximum=false index=-1
+audio: group=11 maximum=true index=-1
+audio: group=11 maximum=false index=-1
+audio: group=12 maximum=true index=-1
+audio: group=12 maximum=false index=-1
+audio: group=14 maximum=true index=-1
+audio: group=14 maximum=false index=-1
+audio: volume group=12 has no admitted output
+audio: volume group=6 has no admitted output
+audio: volume group=5 has no admitted output
+audio: volume group=13 has no admitted output
+audio: volume group=1 has no admitted output
+audio: volume group=3 has no admitted output
+audio: rejected node=1 code=82 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: group=2 maximum=true index=7
+audio: group=2 maximum=false index=1
+audio: group=11 maximum=true index=7
+audio: group=11 maximum=false index=0
+audio: group=7 maximum=true index=15
+audio: group=7 maximum=false index=0
+audio: group=14 maximum=true index=5
+audio: group=14 maximum=false index=1
+audio: group=1 maximum=true index=15
+audio: group=1 maximum=false index=1
+audio: rejected node=1 code=17 exception=-1
+audio: rejected node=1 code=17 exception=-1
+audio: rejected node=1 code=17 exception=-1
+audio: rejected node=1 code=17 exception=-1
+audio: volume group=7 has no admitted output
+audio: rejected node=1 code=44 exception=-7
+audio: rejected node=1 code=44 exception=-7
+audio: rejected node=2 code=54 exception=-1
+audio: rejected node=1 code=44 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: rejected node=1 code=44 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: rejected node=1 code=68 exception=-7
+audio: rejected node=1 code=40 exception=-7
+audio: rejected node=1 code=75 exception=-7
+audio: volume group=12 has no admitted output
+audio: volume group=6 has no admitted output
+audio: volume group=5 has no admitted output
+audio: volume group=13 has no admitted output
+audio: volume group=1 has no admitted output
+audio: volume group=3 has no admitted output
+audio: volume group=7 has no admitted output
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=19 exception=-3
+audio: rejected node=1 code=75 exception=-7
+audio: released handle=2 remaining=1
+audio: released handle=1 remaining=0
+audio: dose released handle=3
+user 0 unlocked=true queries=41 waitNs=40507467000
+PackageManager resolved dev.aether.activityprobe/.ProbeActivity uid=10009
+ActivityManager accepted dev.aether.activityprobe/.ProbeActivity
