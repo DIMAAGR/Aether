@@ -6,7 +6,7 @@ mod strategies;
 
 use super::binder::{
     Domain, FixturePrincipal, Parcel, STATUS_CODE,
-    host_service::{Call, HostClient, HostService, Service, Stability, push_binder},
+    host_service::{Call, HeldHandle, HostClient, HostService, Service, Stability, push_binder},
     wire::{Reader, Writer},
 };
 use std::{collections::BTreeMap, io, os::unix::net::UnixStream};
@@ -414,6 +414,8 @@ struct Policy<'a> {
     service: &'a HostService,
     clients: BTreeMap<(u64, u32, u32), Client>,
     flinger: bool,
+    audio_manager: Option<HeldHandle<'a>>,
+    absolute_drivers: BTreeMap<Output, i32>,
     failed: bool,
     dose: dose::Dose,
     force_use: [i32; 8],
@@ -583,6 +585,11 @@ impl Policy<'_> {
                     .iter()
                     .find(|v| v.0 == group)
                     .ok_or(EX_ILLEGAL_STATE)?;
+                // A driver changes attenuation semantics. Fail closed outside
+                // the profile with no active absolute volume controller.
+                if self.absolute_drivers.contains_key(&output) {
+                    return Err(EX_UNSUPPORTED_OPERATION);
+                }
                 let db = stream_db(stream, index, &output, low, high);
                 eprintln!(
                     "audio: attenuation stream={stream} index={index} kind={} supported={}",
@@ -699,7 +706,115 @@ impl Policy<'_> {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Notice {
+    SystemReady,
+    Absolute(Output, bool, i32),
+}
+
+fn notice(call: &Call<'_>) -> Result<Notice, i32> {
+    if call.pid != 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
+        return Err(EX_SECURITY);
+    }
+    if !call.objects.is_empty() {
+        return Err(EX_BAD_PARCELABLE);
+    }
+    let mut r = Reader::new(call.parcel);
+    let result = match (call.node, call.code) {
+        (parameters::NODE, 54) => {
+            r.interface(parameters::DESCRIPTOR)
+                .map_err(|_| EX_SECURITY)?;
+            Notice::SystemReady
+        }
+        (1, 17) => {
+            r.interface(DESCRIPTOR).map_err(|_| EX_SECURITY)?;
+            // AidlConversionCppNdk uses the empty id union for a device type
+            // with no address. Never accept an address as a new route.
+            let (kind, connection) = r
+                .parcelable(|d| {
+                    let pair = d.parcelable(|ty| {
+                        let pair = (ty.i32()?, ty.string()?);
+                        if !ty.is_empty() {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                        Ok(pair)
+                    })?;
+                    if d.i32()? != 1 || d.i32()? != 0 || !d.string()?.is_empty() || !d.is_empty() {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    Ok(pair)
+                })
+                .map_err(|_| EX_BAD_PARCELABLE)?;
+            let enabled = match r.i32() {
+                Ok(0) => false,
+                Ok(1) => true,
+                _ => return Err(EX_BAD_PARCELABLE),
+            };
+            let stream = r.i32().map_err(|_| EX_BAD_PARCELABLE)?;
+            if !(0..12).contains(&stream) {
+                return Err(EX_ILLEGAL_ARGUMENT);
+            }
+            Notice::Absolute(
+                Output::parse(kind, connection)?,
+                enabled,
+                stream_group(stream)?,
+            )
+        }
+        _ => return Err(EX_UNSUPPORTED_OPERATION),
+    };
+    if !r.is_empty() {
+        return Err(EX_BAD_PARCELABLE);
+    }
+    Ok(result)
+}
+
 impl Service for Policy<'_> {
+    fn oneway(&mut self, call: &Call<'_>) {
+        // Child capabilities keep their own generation and callback checks.
+        if call.node > parameters::NODE {
+            drop(self.answer(call));
+            return;
+        }
+        let result = notice(call).and_then(|message| {
+            match message {
+                Notice::SystemReady => {
+                    if !self.flinger || !self.clients.keys().any(|key| key.0 == parameters::NODE) {
+                        return Err(EX_ILLEGAL_STATE);
+                    }
+                    // No playback, record or mmap threads in this domain.
+                    // Resolve the Java manager through the original Service
+                    // Manager only on its authenticated systemReady notice.
+                    if self.audio_manager.is_none() {
+                        let held = self.service.lookup("audio").map_err(|e| {
+                            eprintln!("audio: AudioManager lookup failed: {e}");
+                            EX_ILLEGAL_STATE
+                        })?;
+                        self.audio_manager = Some(held);
+                        eprintln!("audio: AudioManager held");
+                    }
+                }
+                Notice::Absolute(device, enabled, group) => {
+                    eprintln!(
+                        "audio: absolute kind={} enabled={enabled} group={group}",
+                        device.0
+                    );
+                    if enabled {
+                        self.absolute_drivers.insert(device, group);
+                    } else {
+                        self.absolute_drivers.remove(&device);
+                    }
+                }
+            }
+            Ok(())
+        });
+        if let Err(code) = result {
+            eprintln!(
+                "audio: rejected node={} code={} exception={code}",
+                call.node, call.code
+            );
+        }
+    }
+
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         self.memory_error = false;
         let mut reply = Writer::default();
@@ -782,6 +897,7 @@ impl Service for Policy<'_> {
     fn released(&mut self, node: u64) {
         if node == parameters::NODE {
             self.flinger = false;
+            self.audio_manager = None;
         }
     }
 
@@ -800,6 +916,11 @@ impl Service for Policy<'_> {
         self.clients
             .retain(|_, client| u64::from(client.handle) != cookie);
         if self.clients.len() != before {
+            if !self.clients.keys().any(|key| key.0 == parameters::NODE)
+                && self.audio_manager.take().is_some()
+            {
+                eprintln!("audio: AudioManager released");
+            }
             self.failed = self.service.forget(cookie as u32, cookie, true).is_err();
             eprintln!(
                 "audio: released handle={cookie} remaining={}",
@@ -823,6 +944,8 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
     }
     let mut policy = Policy {
         flinger: parameters,
+        audio_manager: None,
+        absolute_drivers: BTreeMap::new(),
         service: &service,
         clients: BTreeMap::new(),
         failed: false,
@@ -1046,6 +1169,46 @@ mod tests {
             request(&call(MAX_VOLUME, &attributes(-1, 9876))),
             Err(EX_UNSUPPORTED_OPERATION)
         );
+    }
+
+    #[test]
+    fn asynchronous_audio_notices_require_system_identity_and_exact_node() {
+        let mut w = Writer::default();
+        w.interface(parameters::DESCRIPTOR);
+        let mut c = call(54, &w);
+        c.node = parameters::NODE;
+        assert_eq!(notice(&c), Err(EX_SECURITY));
+        c.pid = 0;
+        assert_eq!(notice(&c), Ok(Notice::SystemReady));
+        assert_eq!(request(&c), Err(EX_SECURITY));
+        c.node = 1;
+        assert_eq!(notice(&c), Err(EX_UNSUPPORTED_OPERATION));
+        c.node = parameters::NODE;
+        c.uid = 2000;
+        assert_eq!(notice(&c), Err(EX_SECURITY));
+        c.uid = 1000;
+        c.security_context = b"u:r:shell:s0\0";
+        assert_eq!(notice(&c), Err(EX_SECURITY));
+        let mut a = Writer::default();
+        a.interface(DESCRIPTOR)
+            .parcelable(|d| {
+                d.parcelable(|ty| {
+                    ty.i32(136).string("bt-a2dp");
+                })
+                .i32(1)
+                .i32(0)
+                .string("");
+            })
+            .i32(0)
+            .i32(3);
+        let mut c = call(17, &a);
+        c.pid = 0;
+        assert_eq!(
+            notice(&c),
+            Ok(Notice::Absolute(Output(136, "bt-a2dp".into()), false, 7))
+        );
+        c.objects = &[0];
+        assert_eq!(notice(&c), Err(EX_BAD_PARCELABLE));
     }
 
     #[test]

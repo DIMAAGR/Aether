@@ -1,0 +1,293 @@
+audio: strategies=11 uid=2000
+audio: client uid=1000 pid=48425 handle=1 node=1
+audio: ports=false
+audio: volumes=false
+audio: strategies=11 uid=1000
+audio: client uid=1000 pid=48425 handle=2 node=2
+audio: BT_SCO=off NO_INIT
+audio: A2dpSuspended=false NO_INIT
+audio: LeAudioSuspended=false NO_INIT
+audio: voice route has no admitted output
+audio: group=3 maximum=true index=-1
+audio: group=3 maximum=false index=-1
+audio: group=1 maximum=true index=-1
+audio: group=1 maximum=false index=-1
+audio: group=13 maximum=true index=-1
+audio: group=13 maximum=false index=-1
+audio: group=5 maximum=true index=-1
+audio: group=5 maximum=false index=-1
+audio: group=6 maximum=true index=-1
+audio: group=6 maximum=false index=-1
+audio: group=4 maximum=true index=-1
+audio: group=4 maximum=false index=-1
+audio: group=8 maximum=true index=-1
+audio: group=8 maximum=false index=-1
+audio: group=2 maximum=true index=-1
+audio: group=2 maximum=false index=-1
+audio: group=7 maximum=true index=-1
+audio: group=7 maximum=false index=-1
+audio: group=11 maximum=true index=-1
+audio: group=11 maximum=false index=-1
+audio: group=12 maximum=true index=-1
+audio: group=12 maximum=false index=-1
+audio: group=14 maximum=true index=-1
+audio: group=14 maximum=false index=-1
+audio: dose pid=48425 handle=3 node=3
+audio: dose enabled=false
+audio: active assistants=0
+audio: rtt=false
+audio: master mono=false
+audio: no primary HAL method=11 NO_INIT
+audio: force use=6 config=0
+audio: force use=3 config=9
+audio: microphone mute unavailable without primary HAL
+audio: no primary HAL method=18 NO_INIT
+audio: microphone mute unavailable without primary HAL
+audio: memory low_ram=false total=8589934592 heap_mib=32
+audio: call screening supported=false
+audio: init stream=0 group=14 min=1 max=5
+audio: init stream=1 group=12 min=0 max=7
+audio: init stream=2 group=11 min=0 max=7
+audio: init stream=3 group=7 min=0 max=15
+audio: init stream=4 group=2 min=1 max=7
+audio: init stream=5 group=8 min=0 max=7
+audio: init stream=6 group=4 min=0 max=15
+audio: init stream=7 group=6 min=0 max=7
+audio: init stream=8 group=5 min=0 max=15
+audio: init stream=9 group=13 min=0 max=15
+audio: init stream=10 group=1 min=1 max=15
+audio: init stream=11 group=3 min=0 max=15
+audio: default group=7 index=5
+audio: default group=13 index=5
+audio: default group=1 index=5
+audio: default group=3 index=5
+audio: default group=14 index=3
+audio: volume group=12 has no admitted output
+audio: default group=12 index=5
+audio: default group=11 index=5
+audio: default group=7 index=5
+audio: default group=2 index=6
+audio: default group=8 index=5
+audio: default group=4 index=7
+audio: volume group=6 has no admitted output
+audio: default group=6 index=5
+audio: volume group=5 has no admitted output
+audio: default group=5 index=11
+audio: volume group=13 has no admitted output
+audio: default group=13 index=5
+audio: volume group=1 has no admitted output
+audio: default group=1 index=6
+audio: volume group=3 has no admitted output
+audio: default group=3 index=5
+audio: volume groups=15
+audio: default group=1 index=6
+audio: volume group=2 has no admitted output
+audio: default group=2 index=6
+audio: default group=3 index=5
+audio: volume group=4 has no admitted output
+audio: default group=5 index=11
+audio: default group=6 index=5
+audio: volume group=7 has no admitted output
+audio: volume group=8 has no admitted output
+audio: default group=9 index=5
+audio: default group=10 index=5
+audio: volume group=11 has no admitted output
+audio: default group=13 index=5
+audio: volume group=14 has no admitted output
+audio: default group=23 index=5
+audio: attenuation stream=3 index=7 kind=137 supported=true
+audio: attenuation stream=3 index=3 kind=137 supported=true
+audio: attenuation stream=3 index=5 kind=137 supported=true
+audio: attenuation stream=3 index=4 kind=137 supported=true
+audio: group=2 maximum=true index=7
+audio: group=2 maximum=false index=1
+audio: group=11 maximum=true index=7
+audio: group=11 maximum=false index=0
+audio: group=7 maximum=true index=15
+audio: group=7 maximum=false index=0
+audio: group=14 maximum=true index=5
+audio: group=14 maximum=false index=1
+audio: group=1 maximum=true index=15
+audio: group=1 maximum=false index=1
+audio: absolute kind=137 enabled=true group=7
+audio: absolute kind=138 enabled=true group=7
+audio: absolute kind=140 enabled=true group=7
+audio: absolute kind=146 enabled=true group=7
+audio: force use=4 config=0
+audio: force use=7 config=0
+audio: volume group=7 has no admitted output
+audio: voice route has no admitted output
+audio: ports=true
+audio: topology code=44 generation=1 count=0
+audio: topology code=49 generation=1 count=0
+audio: AudioManager held
+audio: microphone mute unavailable without primary HAL
+audio: attenuation stream=4 index=1 kind=142 supported=true
+audio: attenuation stream=4 index=7 kind=142 supported=true
+audio: attenuation stream=4 index=6 kind=142 supported=true
+audio: attenuation stream=4 index=5 kind=142 supported=true
+audio: attenuation stream=4 index=4 kind=142 supported=true
+audio: attenuation stream=4 index=3 kind=142 supported=true
+audio: attenuation stream=4 index=2 kind=142 supported=true
+audio: attenuation stream=4 index=1 kind=142 supported=true
+audio: system usages=1
+audio: force use=7 config=0
+audio: force use=7 config=0
+audio: active assistants=0
+audio: force use=6 config=0
+audio: force use=3 config=9
+audio: rtt=false
+audio: master mono=false
+audio: no primary HAL method=11 NO_INIT
+audio: microphone mute unavailable without primary HAL
+audio: no primary HAL method=18 NO_INIT
+audio: microphone mute unavailable without primary HAL
+audio: accessibility uids=0
+audio: volume group=1 has no admitted output
+audio: default group=1 index=6
+audio: no output code=21 stream=10 index=6
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=2 has no admitted output
+audio: default group=2 index=6
+audio: no output code=21 stream=4 index=6
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=3 has no admitted output
+audio: default group=3 index=5
+audio: no output code=21 stream=11 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=4 has no admitted output
+audio: no output code=21 stream=6 index=7
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=5 has no admitted output
+audio: default group=5 index=11
+audio: no output code=21 stream=8 index=11
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=6 has no admitted output
+audio: default group=6 index=5
+audio: no output code=21 stream=7 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=7 has no admitted output
+audio: volume group=13 has no admitted output
+audio: no output code=21 stream=3 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=8 has no admitted output
+audio: no output code=21 stream=5 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: default group=9 index=5
+audio: no output code=21 stream=13 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: default group=10 index=5
+audio: no output code=21 stream=12 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=11 has no admitted output
+audio: volume group=12 has no admitted output
+audio: no output code=21 stream=2 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: no output code=21 stream=1 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: default group=13 index=5
+audio: no output code=21 stream=9 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: volume group=14 has no admitted output
+audio: no output code=21 stream=0 index=3
+audio: rejected node=1 code=21 exception=-3
+audio: default group=23 index=5
+audio: no output code=21 stream=14 index=5
+audio: rejected node=1 code=21 exception=-3
+audio: no output code=19 stream=3 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: force use=7 config=0
+audio: default group=7 index=5
+audio: no output code=19 stream=9 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=13 index=5
+audio: no output code=19 stream=10 index=6
+audio: rejected node=1 code=19 exception=-3
+audio: default group=1 index=6
+audio: no output code=19 stream=11 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=3 index=5
+audio: no output code=19 stream=0 index=3
+audio: rejected node=1 code=19 exception=-3
+audio: default group=14 index=3
+audio: volume group=12 has no admitted output
+audio: no output code=19 stream=1 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=12 index=5
+audio: no output code=19 stream=2 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=11 index=5
+audio: no output code=19 stream=3 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=7 index=5
+audio: no output code=19 stream=4 index=6
+audio: rejected node=1 code=19 exception=-3
+audio: default group=2 index=6
+audio: no output code=19 stream=5 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=8 index=5
+audio: no output code=19 stream=6 index=7
+audio: rejected node=1 code=19 exception=-3
+audio: default group=4 index=7
+audio: volume group=6 has no admitted output
+audio: no output code=19 stream=7 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=6 index=5
+audio: volume group=5 has no admitted output
+audio: no output code=19 stream=8 index=11
+audio: rejected node=1 code=19 exception=-3
+audio: default group=5 index=11
+audio: volume group=13 has no admitted output
+audio: no output code=19 stream=9 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=13 index=5
+audio: volume group=1 has no admitted output
+audio: no output code=19 stream=10 index=6
+audio: rejected node=1 code=19 exception=-3
+audio: default group=1 index=6
+audio: volume group=3 has no admitted output
+audio: no output code=19 stream=11 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=3 index=5
+audio: volume group=7 has no admitted output
+audio: no output code=19 stream=11 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=10 index=6
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=9 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=11 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=10 index=6
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=9 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=11 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=10 index=6
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=9 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=11 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=10 index=6
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=9 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: no output code=19 stream=3 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=7 index=5
+audio: no output code=19 stream=11 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=3 index=5
+audio: no output code=19 stream=10 index=6
+audio: rejected node=1 code=19 exception=-3
+audio: default group=1 index=6
+audio: no output code=19 stream=9 index=5
+audio: rejected node=1 code=19 exception=-3
+audio: default group=13 index=5
+audio: accessibility uids=0
+audio: released handle=1 remaining=1
+audio: dose released handle=3
+audio: AudioManager released
+audio: released handle=2 remaining=0

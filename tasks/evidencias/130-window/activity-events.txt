@@ -1,0 +1,7 @@
+application package=dev.aether.activityprobe resource=activity-probe-v1 sdk=35
+create action=dev.aether.activityprobe.RUN data=aether-probe://activity/open value=first context=true
+start
+resume
+pause
+stop
+destroy finishing=true

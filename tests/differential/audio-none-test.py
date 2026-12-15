@@ -1,0 +1,31 @@
+"""Mutation controls for a captured, complete no-output session."""
+from pathlib import Path
+import runpy
+import sys
+
+check = runpy.run_path(str(Path(__file__).with_name("binder-domain.py")))["check_no_output"]
+logs = Path(sys.argv[1])
+audio = (logs / "audio.stderr").read_text()
+server = (logs / "managed.stderr").read_text(errors="replace")
+check(audio, server)
+request = "audio: no output code=19 stream=0 index=3"
+reply = "audio: rejected node=1 code=19 exception=-3"
+jni = "AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22"
+pair = request + "\n" + reply
+for label, a, s in [
+    ("missing pair", audio.replace(pair, "", 1), server),
+    ("duplicate", audio + pair + "\n", server),
+    ("wrong index", audio.replace(request, request[:-1]+"4", 1), server),
+    ("success", audio.replace(reply, "audio: ok", 1), server),
+    ("wrong error", audio.replace(reply, reply[:-1]+"7", 1), server),
+    ("wrong node", audio.replace(reply, reply.replace("node=1", "node=2"), 1), server),
+    ("unrelated refusal", audio + "audio: rejected node=3 code=4 exception=-7\n", server),
+    ("missing JNI", audio, server.replace(jni, "", 1)),
+    ("wrong JNI", audio, server.replace(jni, jni[:-2]+"38", 1)),
+]:
+    try:
+        check(a, s)
+    except RuntimeError:
+        print("rejected", label)
+    else:
+        raise AssertionError(label)

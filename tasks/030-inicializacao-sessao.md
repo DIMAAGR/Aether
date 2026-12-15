@@ -17,7 +17,7 @@ Em 7b4ab2c2 (121335.L01LgY4M) o perfil carregou, o APK completou sete eventos e 
 
 ## Consolidação de serviços antes do M06
 
-No [controle de áudio e topologia](130-consolidacao-qgk.md#checkpoint-4--inspect-e-política-de-áudio) o APK preservou os sete eventos em quatro sessões admitidas. A última ainda reprovou por 27 chamadas. A recusa de ELF anterior à inicialização também consta na série. Manter a tarefa aberta.
+Em d19fcd5d e 82b86c3a o supervisor saiu com zero nas duas HOME com janela. Os [sete eventos](evidencias/130-window/activity-events.txt) coincidiram com as duas referências Android. A [comparação sem saída de áudio](130-consolidacao-qgk.md#diferencial-sem-saída-de-áudio) agora exige as 47 negativas válidas. A [série](evidencias/130-audio.tsv) preserva os erros anteriores. O timeout do WMS, o escopo do display, a identidade, a custódia e a independência da HOME continuam abertos.
 
 ## Controle orientado ao APK em 15 dez.
 

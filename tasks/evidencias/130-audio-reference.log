@@ -1,0 +1,74 @@
+referência conferida: emulator-5584
+Service media.audio_policy: found
+Service media.audio_flinger: found
+Service audio: found
+memory total=2095906816 free+cached=956104704
+routing and volume callbacks registered
+15 STRATEGY_PHONE
+16 STRATEGY_SONIFICATION
+17 STRATEGY_ENFORCED_AUDIBLE
+18 STRATEGY_ACCESSIBILITY
+19 STRATEGY_SONIFICATION_RESPECTFUL
+20 STRATEGY_MEDIA
+21 STRATEGY_DTMF
+22 STRATEGY_CALL_ASSISTANT
+24 STRATEGY_TRANSMITTED_THROUGH_SPEAKER
+25 STRATEGY_REROUTING
+26 STRATEGY_PATCH
+cached strategies=11
+negative pid=2179
+no output code=21 stream=10 index=6 status=1
+no output code=19 stream=10 index=6 status=1
+no output code=21 stream=4 index=6 status=1
+no output code=19 stream=4 index=6 status=1
+no output code=21 stream=11 index=5 status=1
+no output code=19 stream=11 index=5 status=1
+no output code=21 stream=6 index=7 status=1
+no output code=19 stream=6 index=7 status=1
+no output code=21 stream=8 index=11 status=1
+no output code=19 stream=8 index=11 status=1
+no output code=21 stream=7 index=5 status=1
+no output code=19 stream=7 index=5 status=1
+no output code=21 stream=3 index=5 status=1
+no output code=19 stream=3 index=5 status=1
+no output code=21 stream=5 index=5 status=1
+no output code=19 stream=5 index=5 status=1
+no output code=21 stream=13 index=5 status=1
+no output code=21 stream=12 index=5 status=1
+no output code=21 stream=2 index=5 status=1
+no output code=19 stream=2 index=5 status=1
+no output code=21 stream=1 index=5 status=1
+no output code=19 stream=1 index=5 status=1
+no output code=21 stream=9 index=5 status=1
+no output code=19 stream=9 index=5 status=1
+no output code=21 stream=0 index=3 status=1
+no output code=19 stream=0 index=3 status=1
+no output code=21 stream=14 index=5 status=1
+--------- beginning of main
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22
+Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22
+Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22

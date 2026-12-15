@@ -4,6 +4,7 @@ import argparse
 import errno
 import fcntl
 from array import array
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 import os
@@ -1078,6 +1079,44 @@ def start_gatekeeper(driver, logs, stack, peers, volume):
 AUDIO_ROLES = ("audioserver", "shell", "shell", "system_server")
 
 
+def check_no_output(history, server):
+    """Require the negative DEVICE_NONE differential, including all retries."""
+    expected = Counter()
+    codes = Counter()
+    for line in (HERE / "audio-none.expected").read_text().splitlines():
+        match = re.fullmatch(r"(no output code=(19|21) stream=(\d+) index=\d+) status=1", line)
+        if not match:
+            raise RuntimeError("invalid DEVICE_NONE fixture")
+        request, code, stream = match.groups()
+        # The AVD exercises each distinct input once. The hosted framework
+        # repeats a subset while applying the same no-device configuration.
+        times = {"3": 3, "9": 7, "10": 7, "11": 7}.get(stream, 1) if code == "19" else 1
+        expected["audio: " + request] += times
+        codes[code] += times
+    if len(expected) != 27 or codes != {"19": 32, "21": 15}:
+        raise RuntimeError("incomplete DEVICE_NONE fixture")
+    lines = history.splitlines()
+    observed = Counter()
+    for position, line in enumerate(lines):
+        if "audio: no output" in line:
+            observed[line] += 1
+            if line not in expected or position + 1 >= len(lines):
+                raise RuntimeError(f"unexpected no-output request: {line}")
+            code = line.split()[3].removeprefix("code=")
+            if lines[position + 1] != f"audio: rejected node=1 code={code} exception=-3":
+                raise RuntimeError(f"expected EX_ILLEGAL_ARGUMENT for {line}")
+        elif "audio: rejected" in line and (position == 0 or lines[position - 1] not in expected):
+            raise RuntimeError(f"unexpected audio rejection: {line}")
+    if observed != expected:
+        raise RuntimeError(f"no-output requests differ: missing={expected-observed} extra={observed-expected}")
+    for code, method in (("19", "setStreamVolumeIndex"), ("21", "setVolumeIndexForAttributes")):
+        marker = f"AudioSystem-JNI: Command failed for android_media_AudioSystem_{method}: "
+        errors = [line.split(marker, 1)[1] for line in server.splitlines() if marker in line]
+        if errors != ["-22"] * codes[code]:
+            raise RuntimeError(f"expected BAD_VALUE for every {method}: {errors}")
+    print("audio: verified 47 DEVICE_NONE refusals against 27 distinct Android inputs")
+
+
 def check_audio_topology(history, server):
     """The profile has no audio HAL. A policy key must never appear as a port."""
     queries = [line for line in history.splitlines() if line.startswith("audio: topology ")]
@@ -1088,6 +1127,15 @@ def check_audio_topology(history, server):
                                             "AudioSystem::listAudioPatches error",
                                             "updateAudioPortCache: listAudio")):
         raise RuntimeError("framework rejected the audio topology")
+    if history.count("audio: volume groups=15\n") != 1:
+        raise RuntimeError("missing or repeated volume group enumeration")
+    if (history.count("audio: AudioManager held\n") != 1
+            or history.count("audio: AudioManager released\n") != 1
+            or history.index("audio: AudioManager held") >= history.index("audio: AudioManager released")):
+        raise RuntimeError("invalid AudioManager acquisition or release")
+    if sorted(re.findall(r"^audio: absolute kind=(\d+) enabled=true group=7$", history, re.M)) != [
+            "137", "138", "140", "146"]:
+        raise RuntimeError("unexpected absolute volume drivers")
     if ("audio: system usages=1" not in history.splitlines()
             or "audio: accessibility uids=0" not in history.splitlines()):
         raise RuntimeError("missing system audio policy configuration")
@@ -1161,7 +1209,9 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
                        for line in managed) != 3:
                     raise RuntimeError("expected three NO_INIT errors in AudioSystem JNI")
         rejected = [line for line in history.splitlines() if "audio: rejected" in line]
-        if rejected:
+        if parameters and launching_activity:
+            check_no_output(history, (logs / "managed.stderr").read_text(errors="replace"))
+        elif rejected:
             raise RuntimeError(f"{len(rejected)} rejected audio calls, see {logs / 'audio.stderr'}")
 
     def shutdown(pid, errors):

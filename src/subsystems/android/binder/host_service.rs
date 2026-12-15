@@ -69,6 +69,11 @@ pub(crate) enum Stability {
 /// What a service does with what reaches it.
 pub(crate) trait Service {
     fn answer(&mut self, call: &Call<'_>) -> Parcel;
+    // Only the transport may select asynchronous delivery. There is no
+    // caller PID in a one-way transaction, but UID and SID remain authoritative.
+    fn oneway(&mut self, call: &Call<'_>) {
+        drop(self.answer(call));
+    }
     fn drawing(
         &mut self,
         _call: &Call<'_>,
@@ -424,13 +429,16 @@ impl HostService {
                 self.domain().free_buffer(SLOT)?;
                 continue;
             }
-            let reply = service.answer(&request);
+            let reply = if call.flags & ONE_WAY != 0 {
+                service.oneway(&request);
+                None
+            } else {
+                Some(service.answer(&request))
+            };
             // Erase sensitive bytes before returning the slot to the broker.
             drop(call.parcel);
             self.domain().free_buffer(SLOT)?;
-            if call.flags & ONE_WAY != 0 {
-                continue;
-            }
+            let Some(reply) = reply else { continue };
             if let Err(error) = self.0.domain.submit_parcel(
                 self.0.tid,
                 true,

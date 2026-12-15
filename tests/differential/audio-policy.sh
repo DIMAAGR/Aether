@@ -24,4 +24,19 @@ case "$remote" in /data/local/tmp/aether-audio.????????) ;; *) exit 1 ;; esac
 trap 'rm -rf "$stage"; device shell rm -f "$remote/classes.dex"; device shell rmdir "$remote"' EXIT
 device push "$stage/classes.dex" "$remote/classes.dex"
 test "$(shasum -a 256 "$stage/classes.dex" | cut -d" " -f1)" = "$(device shell sha256sum "$remote/classes.dex" | cut -d" " -f1)"
-device shell "chmod 400 $remote/classes.dex && CLASSPATH=$remote/classes.dex app_process /system/bin AudioPolicyProbe"
+case ${1:-} in
+    ""|no-output) ;;
+    *) exit 2 ;;
+esac
+device shell "chmod 400 $remote/classes.dex && CLASSPATH=$remote/classes.dex app_process /system/bin AudioPolicyProbe ${1:-}" > "$stage/result"
+cat "$stage/result"
+if [ "${1:-}" = no-output ]; then
+    pid=$(sed -n 's/^negative pid=//p' "$stage/result")
+    case "$pid" in ""|*[!0-9]*) exit 1 ;; esac
+    grep '^no output ' "$stage/result" | LC_ALL=C sort > "$stage/observed"
+    diff -u tests/differential/audio-none.expected "$stage/observed"
+    device logcat -d --pid="$pid" -v raw 'AudioSystem-JNI:E' '*:S' > "$stage/jni"
+    cat "$stage/jni"
+    test "$(grep -cx 'Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22' "$stage/jni")" = 12
+    test "$(grep -cx 'Command failed for android_media_AudioSystem_setVolumeIndexForAttributes: -22' "$stage/jni")" = 15
+fi

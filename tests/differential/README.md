@@ -1151,3 +1151,11 @@ retorna 1 diante de qualquer sessão reprovada. Não encadear a geração da
 timeline ao sucesso do Android. A opção --repeat registra em outro arquivo os
 cinco estratos repetidos em 15 dez. O perfil pesado exige sample e libproc do
 macOS. Não misturar seus tempos com a [série primária](../../tasks/evidencias/119-ab.md).
+
+### Áudio sem dispositivo de saída no M05
+
+No AVD dedicado verificado por reference.sh, rodar `sh tests/differential/audio-policy.sh no-output`. Este modo testa as duas APIs originais com DEVICE_NONE. Não seleciona nenhum dispositivo conectado. O cliente percorre os grupos reais e exige erro Java nas 27 entradas de [audio-none.expected](audio-none.expected). O script verifica no log do PID os 12 e 15 BAD_VALUE do JNI. O modo sem argumento preserva a prova de estratégias e callbacks.
+
+No Mac, a sessão de abertura com parâmetros de áudio compara as mesmas entradas e exige também as repetições observadas na política hospedada. Para cada chamada sem saída, o Parcel deve estar completo, o dispositivo deve ser zero com conexão vazia e a resposta seguinte do nó 1 deve ser EX_ILLEGAL_ARGUMENT. Comparar separadamente os totais de BAD_VALUE dos dois métodos no JNI. Outra negativa, ausência, repetição extra, sucesso indevido ou valor diferente reprova o caso. O número de recusas continua em audio_reject. O código de saída incorpora o resultado do diferencial. Nenhuma execução anterior é reclassificada.
+
+Depois da execução, rodar `python3 tests/differential/audio-none-test.py "$session"` com o diretório do ensaio. O teste altera cópias em memória dos registros e exige a rejeição de nove divergências. Manter a comparação dos sete eventos e o verificador independente de saída.

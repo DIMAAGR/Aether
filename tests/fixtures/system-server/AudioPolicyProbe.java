@@ -6,6 +6,39 @@ import java.util.Set;
 
 /** Read the reference policy through the framework without opening a stream. */
 public final class AudioPolicyProbe {
+    // Replay the hosted profile's negative inputs through the original framework.
+    // DEVICE_NONE never names an output. Do not touch a connected device.
+    private static void noOutput(Class<?> system) throws Exception {
+        int none = system.getField("DEVICE_NONE").getInt(null);
+        if (none != 0) throw new AssertionError("unexpected DEVICE_NONE");
+        Method stream = system.getMethod("setStreamVolumeIndexAS", int.class, int.class, int.class);
+        Class<?> attributes = Class.forName("android.media.AudioAttributes");
+        Method set = system.getMethod("setVolumeIndexForAttributes", attributes, int.class, int.class);
+        Class<?> group = Class.forName("android.media.audiopolicy.AudioVolumeGroup");
+        List<?> groups = (List<?>) group.getMethod("getAudioVolumeGroups").invoke(null);
+        int[] indices = {3, 5, 5, 5, 6, 5, 7, 5, 11, 5, 6, 5, 5, 5, 5};
+        Set<Integer> seen = new HashSet<>();
+        System.out.println("negative pid=" + android.os.Process.myPid());
+        for (Object item : groups) {
+            int[] types = (int[]) group.getMethod("getLegacyStreamTypes").invoke(item);
+            List<?> attrs = (List<?>) group.getMethod("getAudioAttributes").invoke(item);
+            if (types.length != 1 || attrs.isEmpty() || !seen.add(types[0])) {
+                throw new AssertionError("unexpected group " + item);
+            }
+            int type = types[0];
+            int index = indices[type];
+            int status = (int) set.invoke(null, attrs.get(0), index, none);
+            System.out.println("no output code=21 stream=" + type + " index=" + index + " status=" + status);
+            if (status != 1) throw new AssertionError("attribute accepted or server lost");
+            if (type < 12) {
+                status = (int) stream.invoke(null, type, index, none);
+                System.out.println("no output code=19 stream=" + type + " index=" + index + " status=" + status);
+                if (status != 1) throw new AssertionError("stream accepted or server lost");
+            }
+        }
+        if (seen.size() != indices.length) throw new AssertionError("missing groups");
+    }
+
     public static void main(String[] args) throws Exception {
         Class<?> process = Class.forName("android.os.Process");
         long total = (Long) process.getMethod("getTotalMemory").invoke(null);
@@ -48,6 +81,7 @@ public final class AudioPolicyProbe {
                     System.out.println(id + " " + strategy.getMethod("getName").invoke(item));
                 }
                 System.out.println("cached strategies=" + ids.size());
+                if (args.length == 1 && args[0].equals("no-output")) noOutput(system);
             } finally {
                 range.invoke(null, (Object) null);
             }
