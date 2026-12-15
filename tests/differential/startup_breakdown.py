@@ -11,7 +11,7 @@ from application_profile import sample
 
 def timeline(row, marks):
     # Reconstruct the prefix from the recorded interval (microsecond resolution).
-    request = ("direct.request",) if row["mode"] == "aether-reopen-direct" else ("home.authorized", "home.spawn")
+    request = ("direct.request",) if row["mode"] in ("aether-reopen-direct", "aether-reopen-direct-local") else ("home.authorized", "home.spawn")
     events = ("session.prepare", "managed.spawn", "launch.prepare", "shell.spawn",
               *request, "zygote.boot_completed",
               "activity.authorized", "activity.spawn", "activity.application.observed",
@@ -35,7 +35,8 @@ def analyze(row):
     server = (directory / "managed.stderr").read_text(errors="replace")
     graphics = (directory / "authority.stderr").read_text()
     result = dict(run=row["run"], mode=row["mode"], ok=row["ok"], rebuilt=row["rebuilt"])
-    result.update(overlap(server, (directory/"vold.stderr").read_text()))
+    result.update(overlap(server, (directory/"vold.stderr").read_text(),
+                          local=row["mode"] == "aether-reopen-direct-local"))
     app = sample(dict(directory=str(directory), exit=int(not row["ok"]), early=1))
     result.update({"app_"+k: v for k,v in app.items() if k not in ("run","exit","early")})
     for stage in ("caller","owner","interface","decode"):

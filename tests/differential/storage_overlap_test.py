@@ -21,6 +21,17 @@ class StorageOverlap(unittest.TestCase):
         self.assertEqual(result["user_started_errors"], "-7")
         self.assertEqual(result["retry"], 1)
 
+    def test_local_requires_discovery_on_reset_thread_without_remote_wait(self):
+        local = "\n".join(SERVER.splitlines()[1:]).replace(
+            "ServiceManagerCppClient: Service media.player didn't start. Returning NULL",
+            "MediaCodecList: Allowing only non-surface-encoder OMX codecs")
+        result = overlap(local, "", local=True)
+        self.assertEqual(result["media_wait_ms"], 0)
+        self.assertIsNone(result["fallback_to_reset_ms"])
+        for invalid in (SERVER, local.replace("79 W", "80 W"), local.replace("OMX", "other")):
+            with self.assertRaises(ValueError):
+                overlap(invalid, "", local=True)
+
     def test_ambiguous_or_unrelated_intervals(self):
         for text in (SERVER + SERVER, SERVER.replace("79 W", "80 W"), SERVER.replace("49.401", "49.501")):
             with self.assertRaises(ValueError):

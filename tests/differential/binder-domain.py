@@ -2839,6 +2839,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             revoke_at = time.monotonic() + 7
             if direct:
                 env["AETHER_TEST_DIRECT_SERVER"] = "1"
+                if os.environ.get("AETHER_TEST_LOCAL_CODECS") == "1":
+                    env["AETHER_TEST_LOCAL_CODECS"] = "1"
             activation_event(logs, "managed.prepare")
             probe = stack.enter_context(process(args, inherited, logs, "managed", env))
             activation_event(logs, "managed.spawn", probe)
@@ -3468,6 +3470,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if ("vold: rejected" in history or 'Exception in thread "StorageManagerService"' in system
                         or "vold: unlocked CE policies 0" not in history):
                     contract_errors.append(RuntimeError("IVold failed during SystemServer bootstrap"))
+                if direct:
+                    inventory = [line for line in (logs / "managed.stdout").read_text().splitlines()
+                                 if line.startswith(("headless: sRegularCodecInfos=", "headless: sAllCodecInfos="))]
+                    if inventory != ["headless: sRegularCodecInfos=0", "headless: sAllCodecInfos=0"]:
+                        contract_errors.append(RuntimeError("changed M05 codec inventory"))
+                    if os.environ.get("AETHER_TEST_LOCAL_CODECS") == "1" and (
+                            "Waiting for service 'media.player'" in system
+                            or "MediaCodecList: Allowing only non-surface-encoder OMX codecs" not in system):
+                        contract_errors.append(RuntimeError("unexpected M05 codec discovery"))
                 if direct and not direct_storage_order(system, history):
                     contract_errors.append(RuntimeError("unverified direct storage reset or CE preparation"))
                 if "Running fstrim idle maintenance" in system:

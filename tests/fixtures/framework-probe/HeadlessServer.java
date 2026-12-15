@@ -61,6 +61,20 @@ public final class HeadlessServer {
                     || (boolean) read(storage, "mBootCompleted")) {
                 throw new IllegalStateException("storage disconnected or already booted");
             }
+            // Inspect only the already prepared inventory from configureTranscoding.
+            // Never initialize a codec list just to collect evidence.
+            Class<?> codecs = Class.forName("android.media.MediaCodecList", false, null);
+            for (String name : new String[]{"sRegularCodecInfos", "sAllCodecInfos"}) {
+                Field field = codecs.getDeclaredField(name);
+                field.setAccessible(true);
+                android.media.MediaCodecInfo[] infos = (android.media.MediaCodecInfo[]) field.get(null);
+                if (infos == null) throw new IllegalStateException("missing storage codec inventory");
+                System.out.println("headless: " + name + "=" + infos.length);
+                for (android.media.MediaCodecInfo info : infos) {
+                    System.out.println("headless: codec " + info.getName() + " " + info.isEncoder()
+                            + " " + java.util.Arrays.toString(info.getSupportedTypes()));
+                }
+            }
             System.out.println("headless: storage handler ready with vold");
             Looper main = Looper.getMainLooper();
             if (main == null || !new Handler(main).post(() ->

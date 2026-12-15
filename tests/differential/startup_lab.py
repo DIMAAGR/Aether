@@ -169,6 +169,7 @@ def record(out, row):
 def hosted(out, pairs, installed=None):
     os.environ.update(AETHER_TEST_NO_WALLPAPER="1", AETHER_TEST_PREPARE_AUDIO="1")
     failed = False
+    local = installed is not None and os.environ.get("AETHER_TEST_LOCAL_CODECS") == "1"
     for pair in range(pairs):
         modes = ("direct",) if installed else ("window", "launch-app")
         for mode in modes[::-1] if pair % 2 else modes:
@@ -182,7 +183,7 @@ def hosted(out, pairs, installed=None):
             gap = data["clock_gap"] or abs(wall*1000-data["command_ms"]) > 1000
             ok = not data["exit"] and data["secure"] and data["gate"] == "normal" and data["events"] == 7
             failed |= not ok or gap
-            row = dict(mode="aether-reopen-"+mode, pair=pair, ok=int(ok), rebuilt=rebuilt,
+            row = dict(mode="aether-reopen-"+mode+("-local" if local else ""), pair=pair, ok=int(ok), rebuilt=rebuilt,
                        clock_gap=int(gap), run=data["run"], evidence=data["evidence"], events=data["events"])
             marks = {m["event"]: m["monotonic_ns"] for m in
                      map(json.loads, (directory/"activation.jsonl").read_text().splitlines())}

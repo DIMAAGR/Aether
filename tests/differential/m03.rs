@@ -2288,7 +2288,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 if direct_server {
                     let probe = verified_classpath_file(
                         &artifacts.join("framework-probe/direct/classes.dex"),
-                        "d10f5e940ed36ddade6b75cfbdea9b1f3292e9ca6d6fea8a1768b68a075a9c6f",
+                        "e15d6cc625f03ac57a39d407cc01f06055c885d6b22f3896a53d074ac18e2df1",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {
@@ -2983,13 +2983,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             let catalog = include_str!(
                                 "../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv"
                             );
+                            // Only this closed server composition excludes media.player.
+                            // Preserve the original JNI for all other profiles and apps.
+                            let local = direct_server
+                                && std::env::var_os("AETHER_TEST_LOCAL_CODECS").as_deref()
+                                    == Some(std::ffi::OsStr::new("1"));
                             for guest in include_str!("media-jni.lock").lines() {
+                                let image = if local && guest == "/system/lib64/libmedia_jni.so" {
+                                    "/system/lib64/libmedia_jni-local.so"
+                                } else {
+                                    guest
+                                };
                                 let digest = catalog
                                     .lines()
-                                    .find(|row| row.split_whitespace().last() == Some(guest))
+                                    .find(|row| row.split_whitespace().last() == Some(image))
                                     .and_then(|row| row.split_whitespace().next())
                                     .ok_or("imagem de mídia ausente")?;
-                                let name = guest
+                                let name = image
                                     .strip_prefix("/system/lib64/")
                                     .ok_or("caminho de mídia inválido")?;
                                 components.push((
