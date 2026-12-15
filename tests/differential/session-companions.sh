@@ -5,9 +5,20 @@ cd "$(dirname "$0")/../.."
 store=${1:?expected persistent user store}
 marker=${2:?expected SystemServer boundary}
 operation=--install-activity
+maintenance=--artd-verify
+launch_mode=hosted
 case $# in
     2|3) activity= ;;
-    5|6) if [ "$#" = 6 ]; then test "$6" = launch; test "$3" = reopen; operation=--launch-activity; fi
+    5|6) if [ "$#" = 6 ]; then
+           test "$3" = reopen
+           operation=--launch-activity
+           case $6 in
+               launch) ;;
+               launch-app) maintenance= ; launch_mode=event ;;
+               observe-locked) maintenance= ; launch_mode=no-home ;;
+               *) exit 2 ;;
+           esac
+       fi
        activity=${4:?expected fixture directory}; digest=${5:?expected APK hash} ;;
     *) exit 2 ;;
 esac
@@ -30,6 +41,7 @@ python3 tests/differential/binder-domain.py \
     --framework-assets target/differential/aet-030-alarm-upstream/assets-clock \
     --property-service \
     --system-server-native package-abi \
+    --launch-mode "$launch_mode" \
     --system-server-no-trace \
     --apex-archive target/store/sha256/d0/d07ebc3194d25ab0a88a5b10d5c595dfc1e36120c1c7808baf3e5e59dce7733d \
     --process-cpuset \
@@ -58,7 +70,7 @@ python3 tests/differential/binder-domain.py \
     --companions \
     --artd \
     --persistent-data \
-    --artd-verify \
+    $maintenance \
     --vold \
     --netd \
     --connectivity-service \

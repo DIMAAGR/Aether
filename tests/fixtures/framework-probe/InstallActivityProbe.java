@@ -28,7 +28,8 @@ public final class InstallActivityProbe {
 
     public static void main(String[] args) {
         try {
-            if (args.length == 3 && args[2].equals("hosted")) {
+            String mode = args.length == 3 ? args[2] : "android";
+            if (mode.equals("hosted") || mode.equals("event") || mode.equals("no-home")) {
                 // AndroidRuntime registers these before main on Android.
                 System.load("/system/lib64/libaether_framework_binder.so");
                 System.load("/system/lib64/libaether_framework_asset_manager.so");
@@ -36,7 +37,7 @@ public final class InstallActivityProbe {
                 args = new String[]{args[0].equals("launch") ? "launch" : "fd:" + args[0], args[1]};
             }
             if (args.length == 2 && args[0].equals("launch")) {
-                launch(args[1]);
+                launch(args[1], mode);
             } else {
                 install(args);
             }
@@ -50,7 +51,7 @@ public final class InstallActivityProbe {
         }
     }
 
-    private static void launch(String certificate) throws Exception {
+    private static void launch(String certificate, String mode) throws Exception {
         if (android.os.Process.myUid() != 2000 || !certificate.matches("[0-9a-f]{64}")) {
             throw new SecurityException("expected shell and pinned certificate");
         }
@@ -82,19 +83,33 @@ public final class InstallActivityProbe {
             Object unlocked = running.invoke(service, 0, 4); // ActivityManager.FLAG_AND_UNLOCKED
             if (Boolean.FALSE.equals(unlocked) && info == null && declared != null
                     && !declared.directBootAware) {
-                requestSystemHome(pm, manager);
-                // Displayed precedes UserController.onBootComplete. Sample only
-                // in this shell probe, within the existing supervisor deadline.
+                boolean observeOnly = mode.equals("no-home");
+                if (!observeOnly) requestSystemHome(pm, manager);
                 long start = System.nanoTime();
+                // Zygote reports boot before UserController finishes unlocking.
+                // A wakeup is never authority to read CE or launch the app.
+                if (mode.equals("event") && System.in.read() != 1) {
+                    throw new IllegalStateException("boot notification missing");
+                }
                 int queries = 0;
                 do {
                     unlocked = running.invoke(service, 0, 4);
                     queries++;
                     if (Boolean.TRUE.equals(unlocked)) break;
-                    Thread.sleep(Math.min(1000L, 25L << Math.min(queries, 6)));
+                    long remaining = 45_000_000_000L - (System.nanoTime() - start);
+                    if (remaining < 1_000_000L) break;
+                    Thread.sleep(Math.min(remaining / 1_000_000L, Math.min(1000L, 25L << Math.min(queries, 6))));
                 } while (System.nanoTime() - start < 45_000_000_000L);
                 System.out.println("user 0 unlocked=" + unlocked + " queries=" + queries
                         + " waitNs=" + (System.nanoTime() - start));
+                if (observeOnly) {
+                    if (!Boolean.FALSE.equals(unlocked) || pm.getMethod("getActivityInfo",
+                            ComponentName.class, long.class, int.class).invoke(manager, component, 0L, 0) != null) {
+                        throw new IllegalStateException("user or component became available without HOME");
+                    }
+                    System.out.println("no-home: user locked and component unavailable");
+                    return;
+                }
                 if (!Boolean.TRUE.equals(unlocked)) {
                     throw new IllegalStateException("user 0 still locked after HOME");
                 }
@@ -109,6 +124,7 @@ public final class InstallActivityProbe {
                     + " directBootAware=" + (declared != null && declared.directBootAware));
             }
         }
+        if (mode.equals("no-home")) throw new IllegalStateException("user already ready");
         System.out.println("PackageManager resolved " + component.flattenToShortString()
                 + " uid=" + info.applicationInfo.uid);
         Intent intent = new Intent(PACKAGE + ".RUN", Uri.parse("aether-probe://activity/open"))

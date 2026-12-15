@@ -1,0 +1,24 @@
+12-15 11:17:55.597 90386 90386 V SystemServerTiming: StartAudioService took to complete: 11594ms
+12-15 11:17:56.364 90386 90386 I SystemServiceManager: Starting phase 600
+12-15 11:17:56.382 90386 90386 E WallpaperManagerService: Default wallpaper component not found!
+12-15 11:18:00.451 90386    10 I ActivityTaskManager: Displayed android/com.android.internal.app.SystemUserHomeActivity for user 0: +1s692ms
+12-15 11:18:01.355 90386    80 W ServiceManagerCppClient: Service media.player didn't start. Returning NULL
+12-15 11:18:10.227 90386    13 D ActivityManagerTiming: FinishBooting
+12-15 11:18:40.229 90386    13 W WindowManager: ***** BOOT TIMEOUT: forcing display enabled
+12-15 11:18:40.243 90386    13 D ActivityManagerTiming: FinishBooting
+12-15 11:18:40.255 90386    13 I SystemServiceManager: Starting phase 1000
+Exception in thread "android.anim" java.lang.IllegalStateException: Function not implemented
+	at android.view.SurfaceControl.nativeApplyTransaction(Native Method)
+PackageManager resolved android/com.android.internal.app.SystemUserHomeActivity process=android:ui
+ActivityManager accepted SystemUserHome
+user 0 unlocked=true queries=3 waitNs=40334280000
+PackageManager resolved dev.aether.activityprobe/.ProbeActivity uid=10009
+ActivityManager accepted dev.aether.activityprobe/.ProbeActivity
+   4 audio: rejected node=1 code=17 exception=-1
+  12 audio: rejected node=1 code=19 exception=-3
+   1 audio: rejected node=1 code=40 exception=-7
+   4 audio: rejected node=1 code=44 exception=-7
+   9 audio: rejected node=1 code=68 exception=-7
+   2 audio: rejected node=1 code=75 exception=-7
+   1 audio: rejected node=1 code=82 exception=-7
+   1 audio: rejected node=2 code=54 exception=-1

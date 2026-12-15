@@ -4,6 +4,10 @@ Atualização de 15 de dezembro de 2026 · [AET-030](../../tasks/030-inicializac
 
 O M05 termina quando o mesmo APK Activity Probe da referência Android executar no macOS, sem janela, da admissão ao encerramento. A prova precisa identificar quem abriu o APK, qual processo recebeu o Intent, quais recursos vieram do pacote e em que ordem o framework chamou o código do aplicativo.
 
+## Pedido de abertura isolado
+
+A [execução sem manutenção](../../tasks/evidencias/030-qgk.md) mantém o oráculo AET-027 e separa o trabalho dos clientes artd. Na mesma instalação, o controle sem HOME não chegou à fase 1000. A próxima prova deve identificar a condição pendente no WindowManager e avaliar alternativas de ativação com o mesmo controle de usuário, visibilidade, autorização e encerramento. [Reprodução](../../tests/differential/README.md#separar-abertura-e-manutenção-no-m05)
+
 ## Estado atual
 
 **O primeiro APK completou o ciclo de vida headless no Mac.** Em [4dce97d4](../../tasks/evidencias/031-4dce97d4.log), o ActivityManager abriu o PID 68281 com UID 10009. O próprio APK pediu finish pelo Looper. O [resultado](../../tasks/evidencias/031-4dce97d4.txt) coincidiu byte a byte com a fixture e as execuções por am e Binder no Android de referência. A Activity foi destruída. O processo permaneceu em cache até a limpeza do supervisor. A verificação de áudio reprovou a sessão depois dos callbacks. [Comparação e limites](../../tasks/031-activity-headless.md#sete-eventos-no-macos)

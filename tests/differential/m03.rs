@@ -147,7 +147,9 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const INSTALL_CLIENT_SHA: &str = "19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b";
+const INSTALL_CLIENT_SHA: &str = "8457d4547257f8e6cdd052d788414644b13edabb646677e9c6bc2810ddcdedb1";
+const LEGACY_INSTALL_CLIENT_SHA: &str =
+    "19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -2979,10 +2981,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             file.rewind()?;
                             Ok(file)
                         };
+                        let mode = match std::env::var("AETHER_TEST_LAUNCH_MODE").as_deref() {
+                            Ok("event") if launch_activity => "event",
+                            Ok("no-home") if launch_activity => "no-home",
+                            Ok("hosted") | Err(std::env::VarError::NotPresent) => "hosted",
+                            _ => return Err("invalid shell launch mode".into()),
+                        };
                         let guest = INSTALL_CLIENT.as_bytes();
                         aether::linux::publish_readonly_file(
                             guest,
-                            input("classes.dex", INSTALL_CLIENT_SHA)?,
+                            match input("classes.dex", INSTALL_CLIENT_SHA) {
+                                Err(_) if mode == "hosted" => {
+                                    input("classes.dex", LEGACY_INSTALL_CLIENT_SHA)?
+                                }
+                                result => result?,
+                            },
                         )?;
                         aether::linux::publish_filesystem(guest, data_fs)?;
                         install_fd = if launch_activity {
@@ -2994,7 +3007,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             )?)?
                             .to_string()
                         };
-                        art_argv.extend([install_fd.as_str(), signed_digest.as_str(), "hosted"]);
+                        art_argv.extend([install_fd.as_str(), signed_digest.as_str(), mode]);
                     } else if r8_divergence_probe {
                         for (guest, name, digest) in R8_PROBE {
                             let host = artifacts.join("r8-divergence-probe").join(name);

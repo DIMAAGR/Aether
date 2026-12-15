@@ -1010,3 +1010,19 @@ comparação	Android 15 ARM64	dez lançamentos	reconferir as dez capturas hosped
 controle	ART 0004	81076c4f	repetir interrupção com JNI de mídia e política final	PID 77212, 49 saídas sem SIGKILL, cinco recusas e seis revogações. Controle 0 e sessão 1 por 34 recusas de áudio	run-20261215-015929.C3gIGkrZ run-20261215-020046.6J0WHU0m
 controle	ART 0004	488ee4b7	repetir timeout de 1 ms com JNI de mídia e política final	PID 77583, 49 saídas sem SIGKILL, cinco recusas e seis revogações. Controle 0 e sessão 1 por 34 recusas de áudio	run-20261215-020046.FedVoDiG run-20261215-020158.xyspP96g
 regressão	M3	M00	verificar baseline final de tests/verify.sh	código 0 após alterações de sessão, mídia e áudio	run-20261215-020204.u2BLgLW1
+build	JDK e D8	8457d454	cliente shell com notificação	APK original 6b9df64c preservado	run-20261215-081105.TkbRMnz9
+inspeção	Android 15 r1	HOME	ler fontes e recursos do framework	verificação de wallpaper habilitada, causalidade pendente	run-20261215-081309.65oJ85FL run-20261215-081356.CqwdqrnS
+execução	ART 0004	905e6744	separar manutenção	7 eventos, divergência de settings	run-20261215-080952.qas55fLh run-20261215-081112.NIgVkRpj
+execução	ART 0004	5ace88e2	sem manutenção	7 eventos, timeout de health-revoked	run-20261215-081115.IKXljQMq run-20261215-081239.rpMCL8Pq
+execução	ART 0004	5bc09497	primeira notificação	erro no encaminhamento do aviso	run-20261215-081245.TA4i5y2Y
+execução	ART 0004	e87493a9	acordar shell no boot	7 eventos, gravação de usuário interrompida	run-20261215-081334.jsyrN4Q4 run-20261215-081449.t3GVJHsO
+execução	ART 0004	8a0b5a9b	aguardar gravação	falha ao fechar kqueue no Python 3.11	run-20261215-081536.4emMAzLn
+execução	ART 0004	2ca288d7	abrir sem manutenção	7 eventos, 44 saídas, sessão 1 por 34 recusas de áudio	run-20261215-081735.KY3GfGKM
+comparação	Android 15 ARM64	2ca288d7	conferir parada e comparar fixture, am e Binder	supervisão e três comparações passaram	run-20261215-081850.9d8oJufc run-20261215-081850.hQeala8H
+controle	ART 0004	8e3d2174	sem HOME	usuário bloqueado, 40 saídas, sessão 1 por 33 recusas de áudio	run-20261215-081850.tJ2Gl5Kk run-20261215-082004.4PmJv0Ay
+controle	ART 0004	3f34423f	interrupção	44 saídas, sessão 1 por 34 recusas de áudio	run-20261215-082004.9hGOTu7F run-20261215-082132.vSTusnnO
+controle	ART 0004	767017ee	timeout	44 saídas, sessão 1 por 34 recusas de áudio	run-20261215-082117.r0WFzuYG run-20261215-082248.TAxSM0tU
+regressão	macOS	supervisão	relatório, perfis e kqueue	6 testes passaram	run-20261215-082230.XNPgaQGq run-20261215-082333.0Adc2Afw
+controle	ART 0004	75ee6dc3	manutenção preservada	7 eventos, três comparações e 49 saídas, sessão 1 por 34 recusas de áudio	run-20261215-082238.wCnBbfmO run-20261215-082357.AP1a2vJv run-20261215-082423.fNcJ9pVP
+regressão	macOS	Rust	keystore e Clippy	283 testes passaram e zero avisos	run-20261215-082356.oXeJqfpE run-20261215-082358.sVm3MIG0
+regressão	M3	M00	verificar tests/verify.sh após os controles QGK	código 0	run-20261215-082401.AAukCfAS

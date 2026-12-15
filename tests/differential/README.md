@@ -1037,3 +1037,36 @@ python3 tests/differential/activity-shutdown.py normal "$session/activation.json
 python3 tests/differential/activation-report.py "$session/activation.jsonl" --timeline
 python3 tests/differential/activation-report.py "$session/activation.jsonl" --activity
 ```
+
+### Separar abertura e manutenção no M05
+
+Na instalação própria já reaberta com CE da AET-030, preservar o APK assinado e recompilar apenas o cliente shell com a toolchain da AET-027. Executar um cenário por vez. Substituir o volume e a pasta de referência pelos equivalentes locais verificados. O script gera uma pasta exclusiva e devolve o erro agregado dos serviços.
+
+```sh
+set -eu
+. tests/fixtures/java-toolchain.sh
+out=target/differential/activity-installer-qgk-030
+ref=target/differential/activity-installer-unlock-030
+mkdir -p "$out"
+cp -n "$ref/activity-probe.apk" "$out/"
+cmp "$ref/activity-probe.apk" "$out/activity-probe.apk"
+"$javac" --release 11 -cp "$android_jar" -d "$out" tests/fixtures/framework-probe/InstallActivityProbe.java
+"$d8" --min-api 35 --output "$out" "$out/InstallActivityProbe.class"
+shasum -a 256 "$out/classes.dex" "$out/activity-probe.apk"
+export AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1
+sh tests/differential/session-companions.sh target/differential/aet-030-activity-ce-71cf0281 \
+  'D SystemServerTiming: UpdateWatchdogTimeout' reopen "$out" \
+  6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 launch-app
+```
+
+Trocar o último argumento por `observe-locked` para omitir o pedido de HOME. Para interrupção ou prazo, manter `launch-app` com `AETHER_TEST_ACTIVITY_SHUTDOWN=partial` ou `timeout`. O controle antigo usa `"$ref"` e `launch`, incluindo a manutenção. Conferir separadamente o código de saída da sessão e o supervisor.
+
+```sh
+python3 tests/differential/activity-shutdown-test.py
+python3 tests/differential/activity-shutdown.py normal --app-only "$logs/activation.jsonl"
+cmp tests/fixtures/activity-probe/events.expected "$logs/activity-events.txt"
+cmp "$ref/events.txt" "$logs/activity-events.txt"
+cmp "$ref/binder-events.txt" "$logs/activity-events.txt"
+```
+
+Usar a pasta emitida pelo script como `logs`. Substituir `normal` por `locked`, `partial` ou `timeout` nos controles negativos e omitir os três cmp nesses casos. Retirar `--app-only` somente no controle com manutenção. [Resultados](../../tasks/evidencias/030-qgk.md)

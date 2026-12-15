@@ -228,3 +228,7 @@ Em [984059d1](../../tasks/evidencias/031-984059d1.log), o mesmo APK produziu os 
 **Ciclo headless observado em 4dce97d4.** O APK assinado completou [sete eventos](../../tasks/031-activity-headless.md#sete-eventos-no-macos) no PID 68281. Contexto, recursos, Intent e callbacks até destroy coincidiram byte a byte com am e Binder no Android. A sessão reprovou depois na validação de áudio. A configuração headless não oferece apresentação de pixels.
 
 **Ciclo de vida e retirada do APK no M05.** As [dez execuções](../../tasks/031-activity-headless.md#sete-eventos-no-macos) do APK assinado coincidiram com os sete eventos da fixture e das referências Android por am e Binder. A [supervisão](../../tasks/030-inicializacao-sessao.md#encerramento-supervisionado-do-apk) recolheu 49 processos em cada um dos três casos verificados, sem SIGKILL. Em 54c71b8c o INetd e IVold passaram, a consulta original de codecs prosseguiu sem provedores e a sessão terminou com 34 recusas de áudio. Mantêm-se os limites da fixture, do modo headless e da parada explícita.
+
+### Activity por pedido no M05
+
+[Prova de 15 dez.](../../tasks/evidencias/030-qgk.md) no macOS arm64 com APK próprio e perfil persistente sem credencial. Sete eventos iguais à referência Android 15 em modo headless. Sem HOME, o componente permaneceu indisponível. Supervisão verificada em sucesso da Activity, interrupção, prazo e usuário bloqueado. Sessão integrada reprovada em áudio. Transação de animação incompleta. Sem declaração de suporte geral.

@@ -5,12 +5,13 @@ import errno
 import fcntl
 from array import array
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import os
 import hashlib
 import json
 from pathlib import Path
 import re
+import select
 from queue import Queue
 import runpy
 import shutil
@@ -201,7 +202,7 @@ def project_ui_config(session, snapshot):
 
 
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
-                 session, role_env, launched, app_peer, app_started, digest):
+                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice):
     # One process grant per profile. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
@@ -220,7 +221,14 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 completed = True
                 if peer.fileno() >= 0:
                     peer.close()
-                activation_event(logs, "zygote.boot_completed")
+                # AMS calls onBootComplete only after this acknowledgement.
+                if not boot_notice.done():
+                    records = sealed_inventory(user)
+                    previous = records.get(USER_ZERO) or records.get(USER_ZERO + ".backup")
+                    if not previous:
+                        raise RuntimeError("missing protected user before boot")
+                    activation_event(logs, "zygote.boot_completed")
+                    boot_notice.set_result(previous)
                 control.sendall(struct.pack("<i", 0))
                 continue
             seq, *inodes = struct.unpack("<4Q", frame)
@@ -259,6 +267,15 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                     continue
                 used = True
                 activation_event(logs, "home.authorized")
+                # No client can request a buffer before the admitted HOME.
+                # Keep the service inside the UI lifetime, before spawning its consumer.
+                fd = allocator_peer.fileno()
+                service = running.enter_context(process(
+                    [driver, "graphics-allocator", str(fd)], [fd], logs, "graphics-allocator"))
+                allocator_peer.close()
+                await_line(service, logs / "graphics-allocator.stderr", "allocator: registered")
+                activation_event(logs, "allocator.ready", service)
+                allocator.set_result(service)
                 snapshot = logs / "ui-session"
             ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
             project_icu_directory(snapshot)
@@ -1344,8 +1361,10 @@ PACKAGE_RECORDS = {"/data/system/packages.xml": 0o660,
                    "/data/system/users/0/package-restrictions.xml": 0o660}
 
 
-def check_sealed_records(snapshot, user_store, records):
-    """Every record and its reserve are committed, identical and nothing else is."""
+USER_ZERO = "/data/system/users/0.xml"
+
+
+def sealed_inventory(user_store):
     head = (user_store / "anchor/head").read_bytes()
     manifest = (user_store / "objects" / ("m-" + head[-32:].hex())).read_bytes()
     if hashlib.sha256(manifest).digest() != head[-32:]:
@@ -1360,6 +1379,37 @@ def check_sealed_records(snapshot, user_store, records):
         digest = manifest[cursor:cursor + 32].hex()
         committed[name] = (digest, *struct.unpack_from("<QI", manifest, cursor + 32))
         cursor += 44
+    return committed
+
+
+def await_user_commit(user_store, previous, logs, timeout=5):
+    # UserManagerService.onUserLoggedIn schedules a deferred write. Observe
+    # the directory, because each commit atomically replaces anchor/head.
+    # Register before reading to cover publication during observer setup.
+    deadline = time.monotonic() + timeout
+    with ExitStack() as stack:
+        anchor = os.open(user_store / "anchor", os.O_DIRECTORY | os.O_NOFOLLOW)
+        stack.callback(os.close, anchor)
+        queue = stack.enter_context(closing(select.kqueue()))
+        change = select.kevent(anchor, filter=select.KQ_FILTER_VNODE,
+                               flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                               fflags=select.KQ_NOTE_WRITE)
+        queue.control([change], 0, 0)
+        while True:
+            records = sealed_inventory(user_store)
+            current = records.get(USER_ZERO)
+            if (current and current != previous and USER_ZERO + ".backup" not in records
+                    and current == records.get(USER_ZERO + ".reservecopy")):
+                activation_event(logs, "user.login.committed")
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not queue.control(None, 1, remaining):
+                raise RuntimeError("missing committed login record and reserve")
+
+
+def check_sealed_records(snapshot, user_store, records):
+    """Every record and its reserve are committed, identical and nothing else is."""
+    committed = sealed_inventory(user_store)
     if set(committed) != {path + suffix for path in records for suffix in ("", ".reservecopy")}:
         raise RuntimeError(f"unexpected protected entries: {sorted(committed)}")
     for name, (digest, inode, mode) in sorted(committed.items()):
@@ -2018,7 +2068,7 @@ def require_activity(logs, server, started):
     raise RuntimeError("missing Activity Probe process or callbacks")
 
 
-def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial):
+def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
     snapshot = logs / "installer-session"
@@ -2030,18 +2080,29 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
     fd = peer.fileno()
     env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
                AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
+               AETHER_TEST_LAUNCH_MODE=mode,
                AETHER_TEST_ACTIVITY_INPUT=str(Path(inputs[0]).resolve()), AETHER_TEST_ACTIVITY_HASH=inputs[-1])
     args = [driver, "linux-launch", "dex-high-heap", "--no-trace", "framework",
             str(framework.resolve()), "launch-activity" if launch else "install-activity"]
     with process(args, [fd], logs, "installer", env) as client:
         peer.close()
         activation_event(logs, "shell.spawn", client)
+        if mode == "event":
+            def signal_boot(_):
+                try:
+                    client.stdin.write(b"\x01")
+                    client.stdin.flush()
+                except (BrokenPipeError, ValueError):
+                    # Exited or closed. The checked shell status remains authoritative.
+                    return
+            boot_notice.add_done_callback(signal_boot)
         try:
             client.wait(timeout=60)
         finally:
             activation_event(logs, "shell.wait.end", client)
         check_status(client, 0, "installer")
-        marker = ("ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
+        marker = ("no-home: user locked and component unavailable" if mode == "no-home" else
+                  "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
                   "PackageInstaller committed dev.aether.activityprobe")
         await_line(client, logs / "installer.stdout", marker, suffix=True)
 
@@ -2052,7 +2113,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, launch_mode="hosted", companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     activation_event(logs, "session.prepare")
@@ -2188,6 +2249,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     initial = serial_area.read_bytes()
     launching_activity = bool(install_activity and len(install_activity) == 3)
     control_case = os.environ.get("AETHER_TEST_ACTIVITY_SHUTDOWN")
+    observe_locked = launch_mode == "no-home"
+    if observe_locked and control_case:
+        raise ValueError("no-home cannot be combined with an application shutdown control")
+    boot_notice = Future()
     if control_case is not None and (not launching_activity or control_case not in ("partial", "timeout")):
         raise ValueError("shutdown control requires a launch and partial or timeout")
     contract_errors = []
@@ -2446,11 +2511,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 app_peer = managed_peers.pop()
                 ui_peer = managed_peers.pop()
                 allocator_peer = managed_peers.pop()
-                fd = allocator_peer.fileno()
-                allocator = stack.enter_context(process(
-                    [driver, "graphics-allocator", str(fd)], [fd], logs, "graphics-allocator"))
-                allocator_peer.close()
-                await_line(allocator, logs / "graphics-allocator.stderr", "allocator: registered")
+                allocator = Future()
                 ui_pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
                 launched = Future()
                 app_started = Future()
@@ -2459,7 +2520,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                          window_manager_profile, snapshot,
                                          {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
                                                               "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
-                                         app_peer, app_started, install_activity[1])
+                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice)
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)
@@ -2657,11 +2718,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         activation_event(logs, "managed.services.observed", probe)
                         try:
                             install_probe(driver, logs, framework, artifacts, install_peer,
-                                          install_activity, ready_area, serial_area)
+                                          install_activity, ready_area, serial_area, launch_mode, boot_notice)
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
                         if len(install_activity) == 3:
-                            if control_case:
+                            if observe_locked:
+                                if any(f.done() for f in (launched, allocator, app_started, boot_notice)):
+                                    raise RuntimeError("unexpected activation without a HOME request")
+                                activation_event(logs, "control.locked.observed")
+                            elif control_case:
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             else:
                                 require_activity(logs, probe, app_started)
@@ -2758,15 +2823,23 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if launching_activity:
                     # destroy finishes an Activity, not a cached Android process.
                     # Require all seven callbacks or a separate negative control.
+                    if not observe_locked:
+                        await_user_commit(user_store, boot_notice.result(timeout=1), logs)
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")
-                    for child, role in ((app_started.result(), "cached Activity Probe"),
-                                        (launched.result(), "platform HOME"), (allocator, "allocator")):
+                    children = () if observe_locked else ((app_started.result(), "cached Activity Probe"),
+                                        (launched.result(), "platform HOME"), (allocator.result(), "allocator"))
+                    for child, role in children:
                         if control_case != "partial" or child is not app_started.result():
                             child.terminate()
                         check_status(child, -15, role)
                     stop_ui()
+                    if observe_locked:
+                        for peer in (ui_peer, allocator_peer, app_peer):
+                            peer.close()
+                        if any(f.done() for f in (launched, allocator, app_started, boot_notice)):
+                            raise RuntimeError("late UI activation in no-home control")
                     activation_event(logs, "session.ui.released")
                 else:
                     # Nothing ends the process that failed, as init would.
@@ -3050,6 +3123,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print(f"binder probe against stock Service Manager with isolated provider=False: exit={status}")
                 check_status(probe, 1, "managed Binder Probe without activity")
                 assert "java.lang.AssertionError: Binder probe status 2" in (logs / "managed.stderr").read_text()
+        if launching_activity and not artd_verify:
+            activation_event(logs, "session.app_only")
+            if list(logs.glob("artd-*.stdout")):
+                raise RuntimeError("unexpected artd activation on unchanged installed profile")
         if artd_verify:
             before = len(list(logs.glob("artd-*.stdout")))
             print(f"artd launches before maintenance={before}", flush=True)
@@ -3219,6 +3296,7 @@ def main():
     parser.add_argument("--module-metadata", action="store_true")
     parser.add_argument("--companions", action="store_true")
     activity = parser.add_mutually_exclusive_group()
+    parser.add_argument("--launch-mode", choices=("hosted", "event", "no-home"), default="hosted")
     activity.add_argument("--launch-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
     activity.add_argument("--install-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
     parser.add_argument("--keystore", choices=("create", "reopen"))
@@ -3300,6 +3378,8 @@ def main():
         parser.error("--module-metadata requires the persistent companion profile")
     if args.companions and not (args.connectivity_service and args.role_apex):
         parser.error("--companions requires connectivity and verified role APEXes")
+    if args.launch_mode != "hosted" and (not args.launch_activity or args.artd_verify):
+        parser.error("event and no-home require a launch without synthetic maintenance")
     if args.launch_activity:
         if not args.reopen_users:
             parser.error("launch requires the previously installed environment")
@@ -3497,7 +3577,7 @@ def main():
                            hint_manager_service=args.hint_manager_service,
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
-                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, keystore=args.keystore, install_activity=args.install_activity, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
+                           window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, keystore=args.keystore, install_activity=args.install_activity, launch_mode=args.launch_mode, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
                            window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:
