@@ -1,0 +1,10 @@
+12-15 11:57:18.496 96583     7 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp=android/com.android.internal.app.SystemUserHomeActivity} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-15 11:57:18.569 96583    22 I ActivityManager: Start proc 96653:android:ui/1000 for top-activity {android/com.android.internal.app.SystemUserHomeActivity}
+12-15 11:58:01.052 96583    14 W WindowManager: ***** BOOT TIMEOUT: forcing display enabled
+12-15 11:58:01.089 96583    14 I SystemServiceManager: Starting phase 1000
+12-15 11:58:03.721 96583    22 I ActivityManager: Start proc 96832:dev.aether.activityprobe/u0a9 for next-top-activity {dev.aether.activityprobe/dev.aether.activityprobe.ProbeActivity}
+12-15 11:58:06.106 96583    72 I WindowManager: ANR in Window{715fd86 u0 android/com.android.internal.app.SystemUserHomeActivity}. Reason:Input dispatching timed out (715fd86 android/com.android.internal.app.SystemUserHomeActivity (server) is not responding. Waited 5001ms for FocusEvent(hasFocus=tru
+12-15 11:58:13.723 96583    21 W ActivityManager: Process ProcessRecord{a59b18 96832:dev.aether.activityprobe/u0a9} failed to attach
+12-15 11:58:13.765 96583    21 I ActivityManager: Killing 96832:dev.aether.activityprobe/u0a9 (adj -10000): start timeout
+12-15 11:58:13.786 96583   149 W ActivityManager: No pending application record for pid 96832 (IApplicationThread android.app.IApplicationThread$Stub$Proxy@4f91616); dropping process
+Exception in thread "binder:96583_3" java.lang.UnsatisfiedLinkError: No implementation found for void android.os.Process.sendSignalQuiet(int, int) (tried Java_android_os_Process_sendSignalQuiet and Java_android_os_Process_sendSignalQuiet__II) - is the library loaded, e.g. System.loadLibrary?

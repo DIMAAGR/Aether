@@ -1,0 +1,35 @@
+reference AE3A.240806.043 com.google.android.apps.nexuslauncher/.NexusLauncherActivity
+system HOME No activity found
+package:dev.aether.home uid:10208
+HOME SHA256 da273fde273f6b7dce3f3b49cabedf08df46b7368f7b56fbd41c7c76546689ea
+control Starting: Intent { act=dev.aether.activityprobe.RUN dat=aether-probe://activity/... cmp=dev.aether.activityprobe/.ProbeActivity (has extras) }
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: dev.aether.activityprobe/.ProbeActivity
+WaitTime: 2668
+Complete
+control seven events 1d1dc471e0e0ed7b60ad8bccbb53ee502060b4f789ef67fcea07b411f8d6a355
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: dev.aether.home/.HomeActivity
+WaitTime: 709
+Complete
+['create uid=10208 unlocked=true', 'start', 'resume', 'pause', 'stop', 'destroy finishing=true']
+TOTAL PSS:    14659            TOTAL RSS:    88832       TOTAL SWAP PSS:      388
+               Views:        6         ViewRootImpl:        0
+         AppContexts:        6           Activities:        1
+    Death Recipients:        0             WebViews:        0
+minimal Starting: Intent { act=dev.aether.activityprobe.RUN dat=aether-probe://activity/... cmp=dev.aether.activityprobe/.ProbeActivity (has extras) }
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: dev.aether.activityprobe/.ProbeActivity
+WaitTime: 944
+Complete
+minimal seven events 1d1dc471e0e0ed7b60ad8bccbb53ee502060b4f789ef67fcea07b411f8d6a355
+invalid intent rejected, default retained
+ dev.aether.home-3762    (   3762) [001] .....   147.222457: tracing_mark_write: B|3762|activityStart
+ dev.aether.home-3762    (   3762) [002] .....   147.308461: tracing_mark_write: B|3762|activityResume
+ android.display-585     (    557) [003] .....   147.312522: tracing_mark_write: I|557|launchingActivity#1:canceled:dev.aether.home
+ dev.aether.home-3762    (   3762) [002] .....   147.313009: tracing_mark_write: B|3762|activityPause
+ dev.aether.home-3762    (   3762) [002] .....   147.388293: tracing_mark_write: B|3762|activityDestroy
+android pid=3762 tids=12 intervals=215 cpu_us=135007 sched_wakeup=105

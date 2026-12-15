@@ -2715,6 +2715,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 or "Failed to open alarm driver" in transcript
                                 or 'Exception in thread "main"' in transcript):
                             raise RuntimeError("session alarm delivery unavailable")
+                        if launching_activity:
+                            activation_event(logs, "authority.before_launch", broker)
                         activation_event(logs, "managed.services.observed", probe)
                         try:
                             install_probe(driver, logs, framework, artifacts, install_peer,
@@ -2825,6 +2827,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     # Require all seven callbacks or a separate negative control.
                     if not observe_locked:
                         await_user_commit(user_store, boot_notice.result(timeout=1), logs)
+                        # Darwin discards proc_pid_rusage counters once a child exits.
+                        activation_event(logs, "home.before_stop", launched.result())
+                        activation_event(logs, "allocator.before_stop", allocator.result())
+                    activation_event(logs, "authority.before_stop", broker)
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")

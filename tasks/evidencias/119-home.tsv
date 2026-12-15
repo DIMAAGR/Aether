@@ -1,0 +1,11 @@
+etapa	caso	resultado	evidência local de 15 dez. 2026
+inspeção	AOSP r1	14 fontes de plataforma após falha TLS do cliente Python	run-20261215-085420.Q88j49Na run-20261215-085438.8x7ZrEUF
+build	home-probe	APK verificado	run-20261215-085516.J4rxkPFi
+referência	AVD 5576	dois ciclos do APK e HOME transitória	run-20261215-085351.Xd6IKPdC run-20261215-085613.aplwlLSl run-20261215-085643.2fMKOwGy
+medição	Android	sched_switch e sched_wakeup	run-20261215-085721.KFT67gPr
+execução	62c870d0	ANR e falha no attach	run-20261215-085651.FgYRuXOo
+controle	f8f8cdff	falha de lmkd e supervisão reprovada	run-20261215-085814.GDdWXl2G run-20261215-085940.7CBVhvVB
+execução	badfa1ae	comparações e supervisão passaram, áudio falhou	run-20261215-085929.59ioPI1Z run-20261215-090059.LblJPvNF run-20261215-090100.q5EelNht
+controle	297d785d	bloqueio e supervisão passaram, áudio falhou	run-20261215-090046.RF9MyVK2 run-20261215-090202.cSbpzZYD
+regressão	Python	três suítes passaram	run-20261215-090202.6tVWw91v run-20261215-090202.YBZhC6pl run-20261215-090228.QlCJRVZ0
+regressão	M00	tests/verify.sh passou	run-20261215-090202.1CzVfliC

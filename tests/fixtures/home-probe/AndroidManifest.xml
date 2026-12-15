@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.home">
+    <application android:allowBackup="false" android:hardwareAccelerated="false"
+        android:label="Aether Home Probe">
+        <activity android:name=".HomeActivity" android:directBootAware="true"
+            android:exported="true" android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true">
+            <!-- Same categories as SystemUserHomeActivity. No default role change. -->
+            <intent-filter android:priority="-100">
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

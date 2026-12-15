@@ -1,0 +1,26 @@
+normal pid=97995 reaped=44 sigterm=14 sigkill=0 denials=5 revocation_checks=6 readiness=false
+session.stop.requested from_launch_ns 48183461667
+session.readiness.withdrawn from_launch_ns 48882203792
+activity.application.observed from_launch_ns 47785334125
+activity.destroy.observed from_launch_ns 48136680167
+managed.services.observed session.stop.requested {'cpu_ns': 2842986041, 'idle_wakeups': 171, 'interrupt_wakeups': 10127, 'pageins': 3570, 'footprint_bytes': 134778456, 'resident_bytes': 134774784}
+authority.before_launch authority.before_stop {'cpu_ns': 2850398458, 'idle_wakeups': 1085, 'interrupt_wakeups': 83892, 'pageins': 45, 'footprint_bytes': 4637224, 'resident_bytes': 9420800}
+home.spawn home.before_stop {'cpu_ns': 2695341541, 'idle_wakeups': 139, 'interrupt_wakeups': 7128, 'pageins': 427, 'footprint_bytes': 80742416, 'resident_bytes': 21184512}
+allocator.ready allocator.before_stop {'cpu_ns': 162899708, 'idle_wakeups': 0, 'interrupt_wakeups': 0, 'pageins': 0, 'footprint_bytes': 1868184, 'resident_bytes': 5308416}
+locked pid=None reaped=40 sigterm=11 sigkill=0 denials=5 revocation_checks=6 readiness=false
+session.stop.requested from_launch_ns 47011214750
+session.readiness.withdrawn from_launch_ns 47617587500
+control.locked.observed from_launch_ns 46961591834
+managed.services.observed session.stop.requested {'cpu_ns': 1782189750, 'idle_wakeups': 144, 'interrupt_wakeups': 9233, 'pageins': 1103, 'footprint_bytes': 145296864, 'resident_bytes': 43794432}
+authority.before_launch authority.before_stop {'cpu_ns': 2626951583, 'idle_wakeups': 1124, 'interrupt_wakeups': 76239, 'pageins': 3, 'footprint_bytes': 4260392, 'resident_bytes': 6963200}
+HOME WaitResult result=0 timeout=false who=ComponentInfo{android/com.android.internal.app.SystemUserHomeActivity} totalTime=2951
+user 0 unlocked=true queries=4 waitNs=40271565000
+12-15 11:59:56.562 97832 97832 I SystemServiceManager: Starting phase 600
+12-15 11:59:59.014 97832    49 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp=android/com.android.internal.app.SystemUserHomeActivity} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-15 12:00:01.946 97832    10 I ActivityTaskManager: Displayed android/com.android.internal.app.SystemUserHomeActivity for user 0: +2s951ms
+12-15 12:00:41.514 97832    13 W WindowManager: ***** BOOT TIMEOUT: forcing display enabled
+12-15 12:00:41.565 97832    13 I SystemServiceManager: Starting phase 1000
+Exception in thread "android.anim" java.lang.IllegalStateException: Function not implemented
+user 0 unlocked=false queries=46 waitNs=45002988000
+no-home: user locked and component unavailable
+12-15 12:01:10.492 98188 98188 I SystemServiceManager: Starting phase 600
