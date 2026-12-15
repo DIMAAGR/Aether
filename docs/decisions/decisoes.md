@@ -962,3 +962,13 @@ No recorte hospedado da AET-130, adotar a abertura explícita sem Activity HOME 
 O host controla a hora e o perfil não possui partições de atualização A/B. O produto direto seleciona as opções upstream que dispensam a consulta periódica de hora de rede e a migração OTA de DEX. Preservar o detector de hora, a verificação de artefatos e os controles de propriedade. Revisar caso o produto passe a administrar o relógio ou atualizações Android. A resolução local de codecs fica restrita ao experimento sem media.player e ao inventário verificado. Voltar ao JNI original quando houver player ou mudança do conjunto de codecs.
 
 A dependência de WMS e do boot global continua aberta sob os ADRs 066 e 068. A [evidência](../../tasks/evidencias/130-lab/README.md) cobre uma Activity sem janela no diferencial.
+
+## ADR 069 — Fechamento funcional e segunda campanha
+
+**Decisão do mantenedor em 15 dez. 2026.** Substitui a ordem do ADR 068. Encerrar a primeira campanha com a [série sem HOME](../../tasks/evidencias/130-lab/README.md#comparação-final-sem-home). A medição com o Probe sustenta preservar a composição atual. Antecipar toda a otimização gráfica exigiria decidir sem observar aplicações com interface.
+
+1. Fechar AET-030, 031 e a custódia exigida pela 128. Exigir autorização, identidade, DE e CE, Direct Boot, isolamento, persistência, restauração segura, sete eventos, falhas parciais, timeout, retirada de concessões e M00. Conservar a abertura sem HOME e repetir a baseline após mudanças no caminho medido.
+2. Validar o recorte da AET-119 do ADR 066. Manter controle e reversão pelo WMS. No M06 aplicar Host Native First, Upstream First e Existing Solutions First. Adquirir apresentação, superfícies, composição e entrada conforme cada janela precisar. Verificar foco, resize, isolamento e saída independente com dois apps. Preservar chamadas diretas, RAII e revogação por geração.
+3. Após M06 e antes de M07, concluir a [AET-130](../../tasks/130-consolidacao-qgk.md) com Core, M05 e M06 juntos. AET-043 mede, AET-116 coordena, AET-125 orienta a aquisição e AET-044 avalia retenção. Comparar com a série preservada e com aplicações gráficas. Incluir falhas e custo de repouso.
+
+Reabrir imediatamente o trabalho que afetar correção, segurança ou contratos. Reverter a variante responsável se o diferencial regredir. Metas de tempo orientam experimentos e não autorizam atalhos de prontidão.

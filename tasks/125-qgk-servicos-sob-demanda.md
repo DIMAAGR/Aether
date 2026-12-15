@@ -2,7 +2,7 @@
 
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · A oferta e o primeiro despacho Binder distinguem publicação e uso entre processos. O consumidor de armazenamento resolve localmente a fábrica no ensaio sem player. Faltam dependências internas Java, cancelamento de aquisição e reativação compartilhada com dois APKs.
 
-**Prioridade vigente · [ADR 068](../docs/decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06).** Antecipar o trabalho que já pode ser validado no Core e M00–M05. A [AET-130](130-consolidacao-qgk.md) registra a ordem e as evidências. A exigência de marcos posteriores só se aplica às capacidades ainda inexistentes.
+**Prioridade vigente pelo [ADR 069](../docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha).** Preservar a baseline e corrigir regressões agora. Executar a segunda campanha da [AET-130](130-consolidacao-qgk.md) após M06 e antes de M07.
 
 
 **Estado** — Revisão arquitetural registrada em 15 dez. 2026. Implementação estrutural antecipada no recorte M00–M05, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
@@ -204,7 +204,7 @@ Usar eventos de saída, morte Binder, cancelamento, conclusão, pressão e mudan
 
 ### Caminho crítico de abertura do APK
 
-A otimização estrutural do recorte atual antecede M06. Preservar desde o M05 os logs brutos, falhas e relógios da [primeira Activity](../docs/engineering/primeira-activity.md). Os cerca de 15 segundos observados em StartServices medem uma fase interna. Não constituem meta, limite de aceitação ou tempo de abertura do APK.
+A otimização estrutural restante sucede M06. Preservar desde o M05 os logs brutos, falhas e relógios da [primeira Activity](../docs/engineering/primeira-activity.md). Os cerca de 15 segundos observados em StartServices medem uma fase interna. Não constituem meta, limite de aceitação ou tempo de abertura do APK.
 
 - [ ] Separar provisionamento, instalação ou atualização, partida a frio de ambiente provisionado, reativação, reabertura com serviços ativos e retorno ao processo vivo. Registrar estado inicial de caches, artefatos ART, processos e dados persistentes.
 - [ ] Correlacionar o pedido externo com admissão, resolução, criação do processo, attach, bind, primeira execução da Application, onCreate, resume e primeiro frame real no M06. Identificar o caminho crítico por dependências e esperas sem somar tempos sobrepostos. Marcar eventos ausentes e separar falhas das amostras completas.

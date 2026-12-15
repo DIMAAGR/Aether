@@ -241,7 +241,7 @@ As etapas descrevem quando cada ideia pode ganhar código. Não são obrigaçõe
 
 Nos syscalls do M02, despachar por tabela estática pelo número da chamada, sem registro em runtime. Para serviços Binder, partir do `servicemanager` do Android, que já indexa e resolve serviços. O papel do Aether é ligá-los aos recursos do host pela Hardware Bridge. O caso da câmera ilustra isso: o pedido chega pelo framework, o serviço Android resolve o contrato, e o Aether inicializa o backend do host (AVFoundation no macOS, outro no Windows) só quando o serviço é usado. A seção [Inicialização sob demanda](arquitetura.md#inicialização-sob-demanda) traz os critérios de medição. Investigar quais serviços o Android exige antes do primeiro uso.
 
-**Consolidação vigente antes do M06.** O [ADR 068](../decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06) antecipa a avaliação no recorte existente. Considerar apenas com necessidade demonstrada:
+**Aplicação contínua.** Pelo [ADR 069](../decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha), aplicar o QGK desde a primeira superfície do M06 e consolidar o conjunto após o M06. Considerar apenas com necessidade demonstrada:
 
 - índice de capacidades da sessão;
 - cache de resolução vinculado à revisão dos artefatos;
