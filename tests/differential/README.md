@@ -1171,3 +1171,17 @@ python3 tests/differential/storage_overlap.py target/bench/qgk/storage-run.tsv t
 ```
 
 A ordem é controle, concorrente, concorrente, controle. O controle aguarda a consulta ausente. Com AETHER_TEST_PREPARE_AUDIO=1 no perfil de Activity, a primeira consulta deve encontrar os serviços autorizados. Remover a variável restaura o controle. O relatório reprova campanha incompleta, falhas de contrato e lacunas de relógio. Uma recompilação continua na tabela bruta, fora das estatísticas. A análise da thread de armazenamento é independente do veredito funcional.
+
+### Laboratório de abertura da AET-043 e AET-130
+
+No mesmo Mac com o volume de teste provisionado da campanha de HOME e o APK assinado fixado em home_campaign.APK, usar prefixo de saída novo e guardar as execuções pelo evidence-run. O script exige o cliente em target/differential/home-ab-119/client. A seleção do AVD usa exclusivamente reference.sh. Não iniciar se o AVD dedicado estiver em uso. Não habilitar snapshots na referência fixada.
+
+```sh
+python3 tests/differential/startup_lab_test.py
+python3 tests/differential/startup_lab.py target/bench/avd-run.jsonl --avd --pairs 5
+python3 tests/differential/startup_lab.py target/bench/mac-run.jsonl --pairs 2
+python3 tests/differential/startup_lab.py target/bench/stats.tsv --summarize target/bench/avd-run.jsonl target/bench/mac-run.jsonl
+python3 tests/differential/startup_breakdown.py target/bench/stages target/bench/mac-run.jsonl
+```
+
+A série Android instala e remove somente o Probe próprio. O primeiro lançamento do par força o fechamento do processo anterior. O segundo exige o mesmo PID. A série Aether reabre o volume em processos novos e intercala as duas HOMEs em ABBA. As configurações persistentes precisam manter o hash. Não executar simultaneamente sobre o volume. O relatório de estatística é independente do código de saída da campanha. Conferir ambos e guardar os JSONL inclusive em falha. O extrator detalhado requer os diretórios locais referenciados em cada linha. [Resultados e fronteiras](../../tasks/evidencias/130-lab/README.md).

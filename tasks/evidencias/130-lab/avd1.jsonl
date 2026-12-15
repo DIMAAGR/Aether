@@ -1,0 +1,7 @@
+{"mode": "avd-provision", "boot_observed_ms": 37022.345, "install_ms": 5092.311, "ok": 1, "apk": "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"}
+{"mode": "avd-ready", "pair": 0, "ok": 1, "am_return_ms": 2878.0, "pid": 2267, "events": 7, "create_resume_ms": 99.396, "resume_destroy_ms": 4164.562, "proc_application_ms": 893.663, "application_create_ms": 653.418, "apk": "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"}
+{"mode": "avd-cached", "pair": 0, "ok": 1, "am_return_ms": 1266.059, "pid": 2267, "events": 6, "create_resume_ms": 6.305, "resume_destroy_ms": 1436.656, "apk": "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"}
+{"mode": "avd-ready", "pair": 1, "ok": 1, "am_return_ms": 2146.614, "pid": 2492, "events": 7, "create_resume_ms": 1298.118, "resume_destroy_ms": 2390.335, "proc_application_ms": 245.321, "application_create_ms": 128.825, "apk": "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"}
+{"mode": "avd-cached", "pair": 1, "ok": 1, "am_return_ms": 832.036, "pid": 2492, "events": 6, "create_resume_ms": 178.781, "resume_destroy_ms": 2194.452, "apk": "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"}
+{"mode": "avd-ready", "pair": 2, "ok": 0, "am_return_ms": 2636.743, "failure": "unexpected lifecycle (5 events)", "apk": "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"}
+{"mode": "avd-stop", "stop_return_ms": 204.27, "ok": 1, "apk": "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"}

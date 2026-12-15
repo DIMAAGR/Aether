@@ -1,0 +1,14 @@
+mode	metric	attempts	failed	n	median	mad	p90	p95
+avd-cached	am_return_ms	1	0	1	2571.525	0.0	2571.525	2571.525
+avd-cached	create_resume_ms	1	0	1	6.063	0.0	6.063	6.063
+avd-cached	destroy_observed_ms	1	0	1	5882.668	0.0	5882.668	5882.668
+avd-cached	resume_destroy_ms	1	0	1	3331.54	0.0	3331.54	3331.54
+avd-provision	boot_observed_ms	1	0	1	30350.879	0.0	30350.879	30350.879
+avd-provision	install_ms	1	0	1	18969.999	0.0	18969.999	18969.999
+avd-ready	am_return_ms	2	1	1	19732.131	0.0	19732.131	19732.131
+avd-ready	application_create_ms	2	1	1	4866.225	0.0	4866.225	4866.225
+avd-ready	create_resume_ms	2	1	1	1522.088	0.0	1522.088	1522.088
+avd-ready	destroy_observed_ms	2	1	1	28575.53	0.0	28575.53	28575.53
+avd-ready	proc_application_ms	2	1	1	1962.754	0.0	1962.754	1962.754
+avd-ready	resume_destroy_ms	2	1	1	17081.722	0.0	17081.722	17081.722
+avd-stop	stop_return_ms	1	0	1	1809.719	0.0	1809.719	1809.719
