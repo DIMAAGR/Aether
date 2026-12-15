@@ -1090,6 +1090,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cancelled_readers_reuse_one_pipe_until_wake_or_close() {
+        let endpoint = Endpoint::new(7, FixturePrincipal::Health, None);
+        let subscribe = || {
+            let mut reader = None;
+            assert!(
+                endpoint
+                    .receive(true, Some(&mut reader), |_| true)
+                    .unwrap()
+                    .is_none()
+            );
+            reader.unwrap()
+        };
+        let initial = subscribe();
+        let retained = Arc::downgrade(&initial);
+        drop(initial);
+        for _ in 0..1024 {
+            let reader = subscribe();
+            assert!(retained.ptr_eq(&Arc::downgrade(&reader)));
+        }
+        assert_eq!(retained.strong_count(), 1);
+        endpoint.wake_readers();
+        assert!(retained.upgrade().is_none());
+        let last = Arc::downgrade(&subscribe());
+        assert_eq!(last.strong_count(), 1);
+        endpoint.drain(true);
+        assert!(last.upgrade().is_none());
+        assert!(endpoint.inbox.lock().unwrap().wake.is_none());
+    }
+
+    #[test]
     fn cancelling_one_wait_preserves_the_other_and_close_rejects_reacquisition() {
         let endpoint = Endpoint::new(7, FixturePrincipal::Health, None);
         let mut first = None;

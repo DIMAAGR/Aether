@@ -249,3 +249,5 @@ Na [reabertura 54c71b8c](evidencias/030-activation-54c71b8c.jsonl) a instalaçã
 | Retirada da prontidão | 56.953 ms |
 
 A [shell](evidencias/030-services-54c71b8c.log) fez 41 consultas em 40.507 ms até observar o desbloqueio. A espera se sobrepõe ao timeout do WindowManager. Do nascimento do processo até a primeira mensagem houve 1.501 ms de relógio, 1.090 ms de CPU, 79 pageins, dois wakeups de interrupção e zero de ociosidade. Na observação havia 219.498.704 bytes de footprint e 295.747.584 residentes. A primeira mensagem é um limite superior para a entrada no código do APK. O teste continua reprovado no áudio. Essas medições preservam o diagnóstico anterior à otimização.
+
+[Prova de exclusividade e cancelamento](130-consolidacao-qgk.md#binder--substituição-do-contexto-e-cancelamento). O contexto do domínio exige nova autorização após retirada. Cancelar a demanda pelo próximo item deixa um par de descritores compartilhado até evento ou encerramento.

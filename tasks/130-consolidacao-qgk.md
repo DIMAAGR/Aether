@@ -134,3 +134,11 @@ Depois de d488c75, o kqueue da chamada observa também stdout e stderr, sem cria
 | sleep 400 ms | 703,5 (49) | 348,5 (26,5) | 407442 (135) | 407288 (59,5) |
 
 Manter pela economia de CPU e threads. Sem ganho demonstrado na latência do APK. O driver não mede vazão sob carga de saída. Os quatro testes em 125106.PkH8ca9C cobrem filho curto, duas saídas simultâneas de 2 MiB, EOF antecipado e timeout com coleta. Passaram 300 testes com keystore em 125136.ph0Og4ii, Clippy em 125137.fg4YQy1L e M00 em 125143.tcTSC1Uh.
+
+## Binder · substituição do contexto e cancelamento
+
+Em domain.rs, duas tentativas de posse do contexto disputam a mesma trava com a revogação. O teste admite Busy seguido de aquisição ou aquisição direta se a retirada já terminou. A nova posse exclui o endpoint anterior. A terceira consulta de política nega a restituição. Contagem exigida de três consultas no canal de teste, nenhuma nas tentativas Busy. O avaliador de teste verifica o enquadramento e a ordem. A política real continua exigida na sessão.
+
+Em parcel.rs, 1.024 cancelamentos consecutivos deixam um par de descritores no inbox vivo, com uma referência local ao leitor. O mesmo par atende à próxima espera. Acordar leitores ou fechar a fila retira o par. A contagem é estrutural e não inclui duplicatas enviadas a outros processos. O broker não pode inferir o último leitor remoto pela contagem local de Arc. Exigir uma RPC por desistência para liberar esse par mudaria o protocolo. Manter o limite por fila e medir o total em sessões grandes antes de introduzir esse custo.
+
+302 testes com keystore em 125330.yaU5bmqK, Clippy em 125342.JVtsY7lM e M00 em 125347.sEoRLpbN passaram.

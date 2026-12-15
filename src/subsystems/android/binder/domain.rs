@@ -1211,3 +1211,63 @@ fn generation_access_requires_the_provider_read_contract() {
         assert!(!settings_read(&bad).unwrap_or(false));
     }
 }
+
+#[test]
+fn context_replacement_is_exclusive_and_requires_fresh_policy_after_revoke() {
+    use std::{io::Read, sync::Barrier, thread};
+    let (channel, mut fixture) = UnixStream::pair().unwrap();
+    let authority = Authority::new(channel, None).unwrap();
+    let manager = FixturePrincipal::ServiceManager;
+    let first = Endpoint::new(7, manager, None);
+    let next = Endpoint::new(8, manager, None);
+    let node = ContextNode {
+        binder: 1,
+        cookie: 2,
+        flags: 0,
+    };
+    let acquire = |endpoint| authority.install_context(node, manager, Some(endpoint));
+
+    // Respostas do avaliador de teste. Busy não deve consultar a política.
+    let policy = thread::spawn(move || {
+        fixture
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        for answer in [1, 1, 0] {
+            let mut len = [0; 2];
+            fixture.read_exact(&mut len).unwrap();
+            let mut query = vec![0; u16::from_le_bytes(len) as usize];
+            fixture.read_exact(&mut query).unwrap();
+            assert_eq!(
+                query,
+                b"u:r:servicemanager:s0 u:r:servicemanager:s0 binder set_context_mgr"
+            );
+            fixture.write_all(&[answer]).unwrap();
+        }
+    });
+    let Ok(lease) = acquire(&first) else {
+        panic!("first owner")
+    };
+    assert!(matches!(acquire(&next), Err(ContextError::Busy)));
+    let ready = Barrier::new(2);
+    let result = thread::scope(|scope| {
+        scope.spawn(|| {
+            ready.wait();
+            authority.revoke(Some(lease));
+        });
+        ready.wait();
+        acquire(&next)
+    });
+    let replacement = match result {
+        Ok(lease) => lease,
+        Err(ContextError::Busy) => acquire(&next).ok().expect("replacement after revoke"),
+        Err(_) => panic!("unexpected replacement failure"),
+    };
+    assert!(!authority.owns_context(&first));
+    assert!(authority.owns_context(&next));
+    assert!(matches!(acquire(&first), Err(ContextError::Busy)));
+    authority.revoke(Some(replacement));
+    assert!(matches!(acquire(&first), Err(ContextError::Denied)));
+    assert!(!authority.owns_context(&first));
+    assert!(!authority.owns_context(&next));
+    policy.join().unwrap();
+}
