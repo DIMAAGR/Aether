@@ -36,7 +36,7 @@ retorno: 42
 | DEX Probe | Classe Java compilada para DEX | Execução do DEX original, resultado e exceção observados. |
 | JNI Probe | DEX e biblioteca NDK, empacotados juntos quando o caminho exigir | Java chama uma função C. Casos posteriores exercitam callbacks, referências e threads. |
 | Activity Probe | APK Android mínimo, com execução headless | Identidade, recursos, Application/Context, Intent e callbacks da Activity. |
-| Visual Probe | APK com Activity Kotlin, texto e contador | O clique altera o estado do app Android e o novo valor aparece na janela do Mac. |
+| Visual Probe | APKs Java com texto, contador, entrada e layout | O clique altera o estado do app Android e o novo valor aparece na janela do Mac. |
 | Flutter Probe | APK Android ARM64 em release do Flutter Counter App | O engine carrega, Dart AOT executa e um clique no app gera novo frame. Hot reload, DevTools e ADB continuam em provas distintas. |
 
 ## Provas gráficas nativas

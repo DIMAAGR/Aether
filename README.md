@@ -1,5 +1,9 @@
 <!-- Aether Project -->
 
+[Public Activity Probe command](tasks/evidencias/030-cli.md) · In a provisioned development checkout, build with `cargo build --release --locked --features keystore`. Run `target/release/aether activity install NAME PATH/TO/activity-probe.apk` once, then `target/release/aether activity open NAME PATH/TO/activity-probe.apk`. The Core checks the pinned APK and admits each environment. The differential Python backend still runs Android workers. Two volumes passed individually and concurrently at normal inherited priority. Three earlier background pairs failed the stricter exception check. M05 remains open for storage recovery, custody and isolation. [Window authority](tasks/119-substituicao-seletiva-componentes.md) gates M06.
+
+[Audio policy](tasks/056-audio-dispositivos.md) · M05 tests device-free Android policy and legitimate errors. Physical playback and capture require separate evidence.
+
 [Protected headless session](tasks/evidencias/030-sessao-protegida.md) · All ten supervised launches passed on an initialized volume without HOME. Median time to Application was 16.75 s. A second storage reset revoked the process and failed the session. Reopening succeeded in a new generation. Same-boot restoration and LockSettings custody checks still block M05.
 
 [Roadmap decision](docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha) · The first optimization campaign is closed. M05 session validation and the native window contract still gate M06. The next performance campaign covers Core and graphical apps after M06 and before M07.
@@ -136,7 +140,7 @@ Implemented capabilities are currently limited to controlled, audited artifacts 
 | Aether Native Probe | C / ARM64 | ✅ Working |
 | Aether Probe APK | Android / Native C | ✅ Native ELF only |
 | ShadowCallStack Probe | ARM64 / SCS | ❌ Known failure |
-| Kotlin Visual Probe | Kotlin / Android SDK | 📋 Planned |
+| Visual Probe | Java / Android SDK 35 | Android reference tested |
 | Flutter Counter App | Flutter / Dart | 📋 Planned |
 | Minecraft | Android game | ⚪ Untested |
 | Genshin Impact | Android game | ⚪ Untested |
@@ -418,7 +422,7 @@ Overall `█████████░░░░░░░░░░░` 46% (54/1
 | M02 · System Compatibility | `████████████████████` 100% (6/6) |
 | M03 · Managed Runtime | `████████████████████` 100% (3/3) |
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
-| M05 · Android Application Lifecycle | `████████████████░░░░` 78% (7/9) |
+| M05 · Android Application Lifecycle | `███████████████░░░░░` 75% (9/12) |
 | M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
@@ -594,8 +598,8 @@ Overall `█████████░░░░░░░░░░░` 46% (54/1
 | AET | Scope | Status |
 | --- | --- | --- |
 | [AET-037](tasks/037-perfil-runner-macos.md) · [#40](https://github.com/DIMAAGR/Aether/issues/40) | Define and test the runner isolation profile | Completed |
-| [AET-038](tasks/038-isolamento-arquivos-e-rede.md) · [#41](https://github.com/DIMAAGR/Aether/issues/41) | Verify file and network isolation | Planned |
-| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · [#42](https://github.com/DIMAAGR/Aether/issues/42) | Verify identity and isolation between sessions | Planned |
+| [AET-038](tasks/038-isolamento-arquivos-e-rede.md) · [#41](https://github.com/DIMAAGR/Aether/issues/41) | Verify file and network isolation | In progress |
+| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · [#42](https://github.com/DIMAAGR/Aether/issues/42) | Verify identity and isolation between sessions | In progress |
 | [AET-040](tasks/040-perfis-e-limites.md) · [#43](https://github.com/DIMAAGR/Aether/issues/43) | Verify resource limits and session revocation | Planned |
 | [AET-041](tasks/041-conformance-upstream.md) · [#44](https://github.com/DIMAAGR/Aether/issues/44) | Select differential cases from ART, Bionic and CTS | Planned |
 | [AET-045](tasks/045-expansao-apks-proprios.md) · [#48](https://github.com/DIMAAGR/Aether/issues/48) | Expand the reference APK set | Conditional |

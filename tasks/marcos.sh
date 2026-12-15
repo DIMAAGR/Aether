@@ -36,7 +36,7 @@ generate() {
         title[id] = cell; sub(/^\[/, "", title[id]); sub(/\]\(.*$/, "", title[id])
         file[id] = cell; sub(/^.*\]\(/, "", file[id]); sub(/\)$/, "", file[id])
         state[id] = trim(c[4])
-        deps[id] = all(c[5], "AET-[0-9]+")
+        deps[id] = all(c[5], "AET-[0-9]+([.][12])?")
         next
     }
 
@@ -53,6 +53,9 @@ generate() {
     }
 
     END {
+        # A stage link carries its own prerequisite, never the whole task.
+        file["AET-069.1"] = file["AET-069"] "#preparação"
+        file["AET-039.1"] = file["AET-039"] "#isolamento-headless"
         current = 0
         for (m = 1; m <= n_ms; m++) {
             k = split(ms_tasks[m], t, " ")
@@ -95,7 +98,7 @@ generate() {
                     nd = split(deps[id], d, " ")
                     for (j = 1; j <= nd; j++)
                         if (state[d[j]] != "Concluída")
-                            open_deps = open_deps (open_deps == "" ? "" : ", ") "[" d[j] "](tasks/" file[d[j]] ")"
+                            open_deps = open_deps (open_deps == "" ? "" : ", ") "[" d[j] "](tasks/" file[d[j]] ")" (d[j] == "AET-036" && id == "AET-032" ? " se houver buffers entre processos" : "")
                 }
                 if (open_deps == "") open_deps = "—"
                 printf "| [%s](tasks/%s) · %s | %s | %s |\n", id, file[id], title[id], state[id], open_deps

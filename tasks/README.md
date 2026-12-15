@@ -1,10 +1,12 @@
 # Tarefas do Aether
 
+[Instalação e abertura pela CLI](evidencias/030-cli.md) · O mesmo APK passou em dois volumes individualmente. Conferir a execução concorrente, a restauração após reset tardio e a custódia antes de fechar o M05. A [política de áudio](056-audio-dispositivos.md) exercita Binder sem reprodução ou captura física.
+
 [Sessão protegida](evidencias/030-sessao-protegida.md) · Dez aberturas com autorização de armazenamento por geração. Critérios próprios da AET-031 demonstrados. Restam restauração tardia e custódia na integração da AET-030 com a AET-128. M06 bloqueado.
 
 [Abertura sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) · 20/20 sessões no volume provisionado. Mediana local de 14,23 s. M05 aberto e M06 bloqueado.
 
-[Abertura direta sem HOME](evidencias/130-lab/README.md#perfil-direto) verificada no diferencial da AET-130. Permanecem abertas a sessão pública, a retirada do WMS e a prova com dois aplicativos.
+[Abertura direta sem HOME](evidencias/130-lab/README.md#perfil-direto) verificada no diferencial da AET-130. A rota pública avançou na AET-030. Permanecem abertas a transferência das decisões do WMS e a prova com dois aplicativos.
 
 [AET-130 · Segundo ciclo](evidencias/130-lab/README.md) registra seis ciclos do APK e uma falha na sessão. AET-030 e 031 continuam abertas. A transferência parcial de autoridade da AET-119 não libera o M06.
 
@@ -91,23 +93,23 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-027 | [Preparar o primeiro APK de Activity](027-fixture-activity.md) | Concluída | [AET-020](020-inventario-apk.md) |
 | AET-028 | [Rastrear os contratos do primeiro APK](028-inventario-framework.md) | Concluída | [AET-023](023-dex-interpretado.md), [AET-027](027-fixture-activity.md) |
 | AET-029 | [Validar a primeira transação de serviço](029-binder-transacao.md) | Concluída | [AET-023](023-dex-interpretado.md), [AET-028](028-inventario-framework.md) |
-| AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Em andamento · [Identidade do ambiente](../docs/research/identidade-ambiente.md) | [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md), [AET-127](127-netd-rust.md) |
+| AET-030 | [Compor uma sessão Android mínima](030-inicializacao-sessao.md) | Em andamento | AET-028, AET-029, AET-121, AET-122, AET-124, AET-126, AET-127, AET-128 e [AET-039.1](039-identidade-e-isolamento-ipc.md#isolamento-headless) |
 | AET-121 | [Oferecer o `installd` da sessão em Rust](121-installd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |
 | AET-122 | [Oferecer o `lmkd` da sessão em Rust](122-lmkd-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-123 | [Completar o `lmkd` com apps reais](123-lmkd-apps-reais.md) | Planejada | [AET-031](031-activity-headless.md), [AET-122](122-lmkd-rust.md) |
 | AET-124 | [Oferecer o HAL de bateria da sessão em Rust](124-hal-bateria-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
-| AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Em andamento | [AET-030](030-inicializacao-sessao.md) |
-| AET-032 | [Apresentar uma superfície 2D em janela no Mac](032-superficie-2d-macos.md) | Planejada | [AET-031](031-activity-headless.md), [AET-069](069-fixture-visual-probe.md), [AET-119](119-substituicao-seletiva-componentes.md) |
-| AET-033 | [Entregar clique, foco e fechamento à Activity](033-entrada-e-foco.md) | Planejada | [AET-032](032-superficie-2d-macos.md), [AET-119](119-substituicao-seletiva-componentes.md) |
-| AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
-| AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-033](033-entrada-e-foco.md) |
-| AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Condicional | [AET-032](032-superficie-2d-macos.md) |
-| AET-119 | [Estabelecer a autoridade nativa de janelas em Rust](119-substituicao-seletiva-componentes.md) | [40 sessões hospedadas](evidencias/119-ab.md). Autoridade Rust pendente antes do M06. | M05 concluído, [AET-030](030-inicializacao-sessao.md), [AET-031](031-activity-headless.md), [AET-128](128-keystore-locksettings.md) |
+| AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Ciclo verificado. Integração em andamento | AET-030 |
+| AET-032 | [Apresentar uma superfície 2D em janela no Mac](032-superficie-2d-macos.md) | Planejada | AET-031, [AET-069.1](069-fixture-visual-probe.md#preparação), AET-119 e AET-036 se houver buffers entre processos |
+| AET-033 | [Entregar clique, foco e fechamento à Activity](033-entrada-e-foco.md) | Planejada | AET-032 e AET-119 |
+| AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
+| AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
+| AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
+| AET-119 | [Estabelecer a autoridade nativa de janelas em Rust](119-substituicao-seletiva-componentes.md) | Autoridade parcial. Obrigatória antes do M06 | AET-030, AET-031 e AET-128 |
 | AET-129 | [Avaliar outras substituições seletivas](129-substituicoes-apos-m06.md) | Condicional entre M06 e M07 | M06 concluído, [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md), cenários da [AET-118](118-android-native-stabilization.md) |
 | AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-128 | [Custódia de LockSettings](128-keystore-locksettings.md) | Em andamento | [AET-029](029-binder-transacao.md) |
 | AET-127 | [Registro INetd do ambiente em Rust](127-netd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |
-| AET-130 | [Consolidar Core e M00–M06 conforme QGK](130-consolidacao-qgk.md) | Primeira campanha encerrada. Segunda pendente antes de M07 | M06, AET-043, 116 e 125 |
+| AET-130 | [Consolidar Core e M00–M06 conforme QGK](130-consolidacao-qgk.md) | Primeira campanha encerrada. Segunda pendente antes de M07 | M06, AET-043, AET-116 e AET-125 |
 | AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos](125-qgk-servicos-sob-demanda.md) | [Revisão por dono e consumidor](125-qgk-servicos-sob-demanda.md#auditoria-por-nível). Em andamento | Medições atuais de [AET-043](043-bench-sessao.md) |
 | AET-120 | [Compilar a receita AOSP numa VM spot do Google Cloud](120-build-aosp-vm-spot.md) | Condicional. Depois do build atual no Colab e de projeto GCP autorizado. | [AET-030](030-inicializacao-sessao.md) |
 
@@ -118,12 +120,12 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
-| AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Planejada | [AET-037](037-perfil-runner-macos.md) |
+| AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Em andamento | AET-037 |
 | AET-092 | [Investigar a publicação de código sob Hardened Runtime](092-publicacao-codigo-hardened-runtime.md) | Concluída | [AET-037](037-perfil-runner-macos.md) |
 | AET-093 | [Publicar código por MAP_JIT atrás de recurso experimental](093-publicacao-jit-experimental.md) | Concluída (experimental, segurança incompleta) | [AET-092](092-publicacao-codigo-hardened-runtime.md) |
 | AET-103 | [Comparar publicação de código ARM64 com Android 15/16 KiB](103-publicacao-codigo-arm64.md) | Concluída (investigação; sem promoção do MAP_JIT) | [AET-092](092-publicacao-codigo-hardened-runtime.md), [AET-093](093-publicacao-jit-experimental.md), [AET-042](042-bench-arm64.md) |
 | AET-094 | [Estabilizar os testes unitários dependentes de intervalo](094-testes-instaveis-intervalo.md) | Concluída | — |
-| AET-039 | [Validar identidade e isolamento entre duas sessões](039-identidade-e-isolamento-ipc.md) | Planejada | [AET-029](029-binder-transacao.md), [AET-038](038-isolamento-arquivos-e-rede.md), [AET-119](119-substituicao-seletiva-componentes.md) |
+| AET-039 | [Validar identidade e isolamento entre duas sessões](039-identidade-e-isolamento-ipc.md) | Em andamento | AET-029 e AET-038 para a etapa headless. AET-119 e AET-033 para a gráfica |
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
 | AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
@@ -220,7 +222,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | AET-066 | [Extrair e executar o Native Probe a partir de um APK](066-native-probe-apk.md) | Concluída | [AET-065](065-native-probe-42.md), [AET-020](020-inventario-apk.md) |
 | AET-067 | [Comparar recursos e ambiente com o System Probe](067-system-probe-recursos.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-011](011-entrada-processo-elf.md) |
 | AET-068 | [Validar inicialização e finalização de bibliotecas ELF](068-ciclo-de-bibliotecas-elf.md) | Concluída | [AET-008](008-importacao-elf.md) |
-| AET-069 | [Preparar os APKs Android nativos do Visual Probe](069-fixture-visual-probe.md) | Em investigação | [AET-031](031-activity-headless.md), [AET-119](119-substituicao-seletiva-componentes.md) para execução hospedada |
+| AET-069 | [Preparar os APKs Android nativos do Visual Probe](069-fixture-visual-probe.md) | Preparação em verificação. Hospedagem pendente | Fontes e SDK disponíveis. Validação hospedada após AET-032 e AET-033 |
 | AET-118 | [Validar e estabilizar aplicações Android nativas antes do Flutter](118-android-native-stabilization.md) | Planejada | [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-069](069-fixture-visual-probe.md) |
 | AET-070 | [Validar fluxos de aplicativos Android reais](070-compatibilidade-apps-reais.md) | Condicional | [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md), [AET-062](062-admissao-apks-terceiros.md) |
 

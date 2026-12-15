@@ -471,3 +471,35 @@ A [AET-119](home-window-manager.md) detalha os ciclos locais ATMS ↔ WMS, WMS �
 [Campanha hospedada de 15 dez.](../../tasks/evidencias/119-ab.md) · Sessão → AMS/ATMS → HOME explícita → desenho → WMS → boot → desbloqueio → autorização → Probe. O ramo sem desenho ficou bloqueado. JobStore depende de android.io antes da HOME. Foco em Rust só cobre o pedido local. M05 → AET-119 validada → M06.
 
 [Identidade por ambiente](../research/identidade-ambiente.md) · Controle M05 · WMS → AMS → UserController → LockSettings → StorageManager → preparação CE e reconciliação → estado de usuário. Alvo · identidade por ambiente e custódia → concessão por recurso e pacote. Manter as barreiras reais de volumes e autenticação até prova diferencial.
+
+## Grafo vigente em 15 de dezembro
+
+[ADR 070](../decisions/decisoes.md#adr-070--limites-das-provas-do-m05-e-do-m06) · Cada seta indica um pré-requisito. Os sufixos identificam seções da tarefa, sem criar tarefas novas.
+
+```mermaid
+flowchart LR
+  A037[037 perfil experimental] --> A038[038 arquivos e rede]
+  A038 --> A039H[039.1 isolamento headless]
+  A029[029 Binder] --> A039H
+  A039H --> A030[030 sessão]
+  A128[128 custódia] --> A030
+  A030 --> A031[031 ciclo de vida]
+  A031 --> M05
+  M05 --> A119[119 autoridade Rust]
+  A119 --> A032[032 apresentação]
+  A069P[069.1 APKs e oráculos] --> A032
+  A069P -. se exigido .-> API[034 EGL/GLES ou 035 Vulkan]
+  API -. se exigido .-> A032
+  A036[036 buffers compartilhados] -. se entre processos .-> A032
+  A032 --> A033[033 interação e consumidores]
+  A033 --> A069H[069 validação hospedada]
+  A033 --> A039G[039 isolamento gráfico]
+  A039H --> A039G
+  A069H --> M06
+  A039G --> M06
+  M06 --> A125[125 aquisição granular]
+  A125 --> A130[130 segunda campanha]
+  A130 --> M07
+  M06 --> A118[118 estabilização]
+  A118 --> M07
+```

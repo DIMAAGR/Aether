@@ -1,7 +1,7 @@
 # AET-034 — Avaliar o primeiro caminho EGL e GLES acelerado
 
 **Estado** — Condicional.  
-**Dependências** — [AET-033](033-entrada-e-foco.md).
+**Dependências** — [Preparação da AET-069](069-fixture-visual-probe.md#preparação) e necessidade demonstrada pelo backend ou pela fixture.
 
 ## Entrega
 

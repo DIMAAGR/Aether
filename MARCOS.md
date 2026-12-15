@@ -74,35 +74,35 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-027](tasks/027-fixture-activity.md) · Preparar o primeiro APK de Activity | Concluída | — |
 | [AET-028](tasks/028-inventario-framework.md) · Rastrear os contratos do primeiro APK | Concluída | — |
 | [AET-029](tasks/029-binder-transacao.md) · Validar a primeira transação de serviço | Concluída | — |
-| [AET-030](tasks/030-inicializacao-sessao.md) · Compor uma sessão Android mínima | Em andamento | — |
+| [AET-030](tasks/030-inicializacao-sessao.md) · Compor uma sessão Android mínima | Em andamento | [AET-128](tasks/128-keystore-locksettings.md), [AET-039.1](tasks/039-identidade-e-isolamento-ipc.md#isolamento-headless) |
 | [AET-121](tasks/121-installd-rust.md) · Oferecer o `installd` da sessão em Rust | Concluída | — |
 | [AET-122](tasks/122-lmkd-rust.md) · Oferecer o `lmkd` da sessão em Rust | Concluída | — |
 | [AET-124](tasks/124-hal-bateria-rust.md) · Oferecer o HAL de bateria da sessão em Rust | Concluída | — |
 | [AET-126](tasks/126-vold-rust.md) · IVold do ambiente em Rust | Concluída | — |
 | [AET-127](tasks/127-netd-rust.md) · Registro INetd do ambiente em Rust | Concluída | — |
 | [AET-128](tasks/128-keystore-locksettings.md) · Custódia de LockSettings | Em andamento | — |
-| [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Em andamento | [AET-030](tasks/030-inicializacao-sessao.md) |
+| [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Ciclo verificado. Integração em andamento | [AET-030](tasks/030-inicializacao-sessao.md) |
 
 ## Pré-M06 · Autoridade de janelas · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-119](tasks/119-substituicao-seletiva-componentes.md) · Estabelecer a autoridade nativa de janelas em Rust | Preparação em andamento. Obrigatória antes do M06. | [AET-030](tasks/030-inicializacao-sessao.md), [AET-031](tasks/031-activity-headless.md), [AET-128](tasks/128-keystore-locksettings.md) |
+| [AET-119](tasks/119-substituicao-seletiva-componentes.md) · Estabelecer a autoridade nativa de janelas em Rust | Autoridade parcial. Obrigatória antes do M06 | [AET-030](tasks/030-inicializacao-sessao.md), [AET-031](tasks/031-activity-headless.md), [AET-128](tasks/128-keystore-locksettings.md) |
 
 ## M06 · Graphical Application · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-032](tasks/032-superficie-2d-macos.md) · Apresentar uma superfície 2D em janela no Mac | Planejada | [AET-031](tasks/031-activity-headless.md), [AET-069](tasks/069-fixture-visual-probe.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
+| [AET-032](tasks/032-superficie-2d-macos.md) · Apresentar uma superfície 2D em janela no Mac | Planejada | [AET-031](tasks/031-activity-headless.md), [AET-069.1](tasks/069-fixture-visual-probe.md#preparação), [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-036](tasks/036-buffers-compartilhados.md) se houver buffers entre processos |
 | [AET-033](tasks/033-entrada-e-foco.md) · Entregar clique, foco e fechamento à Activity | Planejada | [AET-032](tasks/032-superficie-2d-macos.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
-| [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Em investigação | [AET-031](tasks/031-activity-headless.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
-| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Planejada | [AET-038](tasks/038-isolamento-arquivos-e-rede.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
+| [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Preparação em verificação. Hospedagem pendente | [AET-032](tasks/032-superficie-2d-macos.md), [AET-033](tasks/033-entrada-e-foco.md) |
+| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Em andamento | [AET-038](tasks/038-isolamento-arquivos-e-rede.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-033](tasks/033-entrada-e-foco.md) |
 
 ## M07 · Flutter Compatibility · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional | [AET-033](tasks/033-entrada-e-foco.md), [AET-118](tasks/118-android-native-stabilization.md) |
+| [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional | [AET-033](tasks/033-entrada-e-foco.md), [AET-130](tasks/130-consolidacao-qgk.md), [AET-118](tasks/118-android-native-stabilization.md) |
 
 ## M08 · Real Application Compatibility · 0%
 

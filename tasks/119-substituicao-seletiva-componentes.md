@@ -32,8 +32,8 @@ A apresentação real, clique, redimensionamento e múltiplas janelas serão pro
 - [x] Integrar as duas Activities de identidade própria e [medir quatro cenários hospedados](evidencias/119-ab.md). O candidato com janela executou o Probe sem android:ui. Manteve WMS, um produtor e um auxiliar gráfico. A reconciliação de foco agora confere também o UID.
 - [ ] Isolar por geração de sessão, janela e display. Provar posse RAII com composição explícita, rollback em falha parcial e revogação antes da destruição em ordem inversa. Rejeitar callbacks de gerações extintas mesmo após reutilização de PID e token.
 - [ ] Discriminar o predicado de display pendente, resolver transações recusadas e a dependência do produtor gráfico antes de promover a rota de ensaio. Preservar referência e reversão em nova sessão.
-- [ ] Provar rota normal sem HOME visível, launcher Android ou android:ui. Rastrear resolução, elegibilidade, idle, desenho, boot, desbloqueio e disponibilidade CE. Remover a dependência da HOME se os contratos permitirem. Se for indispensável, demonstrar o ponto exato em que a rota direta falha e validar componente mínimo transitório com UID próprio, sem loop de relançamento nem processo dedicado residente.
-- [ ] Preservar o controle sem solicitação de HOME no perfil original. Uma execução bloqueada deve continuar negando acesso ao APK não directBootAware. É vedado fabricar prontidão, foco, confirmação de frame ou término de boot.
+- [x] Provar rota normal sem HOME visível, launcher Android ou android:ui. Rastrear resolução, elegibilidade, idle, desenho, boot, desbloqueio e disponibilidade CE. Remover a dependência da HOME se os contratos permitirem. Se for indispensável, demonstrar o ponto exato em que a rota direta falha e validar componente mínimo transitório com UID próprio, sem loop de relançamento nem processo dedicado residente.
+- [x] Preservar o controle sem solicitação de HOME no perfil original. Uma execução bloqueada deve continuar negando acesso ao APK não directBootAware. É vedado fabricar prontidão, foco, confirmação de frame ou término de boot.
 
 ## Critérios de saída e reversão
 
