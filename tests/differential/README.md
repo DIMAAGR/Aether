@@ -1200,3 +1200,8 @@ caffeinate -i env AETHER_TEST_FIRST_USE=1 AETHER_TEST_LOCAL_CODECS=1 \
 ```
 
 Em modo direto cada repetição executa um comando. Para a referência remota retirar AETHER_TEST_LOCAL_CODECS e mudar o nome de saída. Retirar AETHER_TEST_FIRST_USE para medir sem o observador Binder. Conservar os resultados com falha. Uma sessão sem retirada de prontidão não tem intervalo final para startup_breakdown.py. Comparar os controles originais de HOME no volume próprio. Não misturar tempos com instalação, recompilação ou restauração de outro volume.
+
+Após a inclusão de SyncFence no perfil de Activity, reconstruir o filho com
+`sh tests/fixtures/framework-probe/build-queue.sh binder-activity target/differential/aet-030-alarm-upstream/assets-clock`.
+O SHA-256 esperado é `b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e`.
+O veredicto direto também exige ausência de falha de entrega da conclusão, morte de android.anim e exceção de layout. [Transações sem buffer](../../tasks/119-substituicao-seletiva-componentes.md#conclusão-sem-buffer).

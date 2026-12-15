@@ -25,6 +25,7 @@ extern "C" JavaVM* AndroidRuntimeGetJavaVM();
 extern JavaVM* runtimeVm asm("_ZN7android14AndroidRuntime7mJavaVME");
 extern JNIEnv* runtimeEnv() asm("_ZN7android14AndroidRuntime9getJNIEnvEv");
 extern "C" int register_android_graphics_classes(JNIEnv*);
+extern int register_android_hardware_SyncFence(JNIEnv*);
 extern int register_android_hardware_OverlayProperties(JNIEnv*);
 extern void android_os_Process_setCallingThreadPriority(JNIEnv*, jobject, jint);
 namespace android {
@@ -76,6 +77,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
         // The receiver and the queue must share libandroid_runtime's field IDs.
         android::register_android_view_DisplayEventReceiver,
         android::register_android_view_Surface,
+        register_android_hardware_SyncFence,
         android::register_android_view_SurfaceControl,
         android::register_android_view_SurfaceSession,
         android::register_android_graphics_BLASTBufferQueue,

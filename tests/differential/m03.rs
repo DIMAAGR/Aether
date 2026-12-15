@@ -2707,7 +2707,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         publish_system_fonts()?;
                         (
                             "libaether_activity_binder_pool.so",
-                            "90cd2587350f21a5b2e836e5654137ebe1316979b1cd4ef56f74c985d3bfa793",
+                            "b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e",
                         )
                     } else if installer || (server_art_service && aosp_profile.is_some()) {
                         // The installer receives its asynchronous result on this pool.
