@@ -178,3 +178,22 @@ PID zero no transporte assíncrono não indica o dono. A mesma UID do SystemServ
 Abertura desde session.prepare em 51.163,31 ms e 60.881,29 ms, sete eventos em cada uma, cinco negativas, seis verificações de revogação, 45 e 44 processos recolhidos sem SIGKILL. Em authority a CPU foi 997,60 e 1218,87 ms com 13307 e 16599 wakeups de interrupção. Essas repetições têm diagnóstico adicional. Não misturá-las com o controle anterior para afirmar significância.
 
 Passaram os 302 testes com keystore em 130348.dAN7Gl1W, Clippy em 130355.tEpz9M18 e M00 em 130400.qJFppskS. Em 130431.0CCti7GZ passaram 20 testes de análise, identidade, eventos, encerramento e campanha. A invocação adicional de audio-none-test.py falhou por omissão do diretório. Repetida sobre tasks/evidencias/130-window em 130439.mxCYXej4 com sucesso.
+
+## Áudio · por que 34 virou 47 e 21 virou 56
+
+[Contagem por operação e status](evidencias/130-audio-delta.tsv) a partir dos logs completos, inclusive ensaios que reprovaram. [Extrator](../tests/differential/audio_accounting.py) em 132834.qO7Wn9P6. Um traço filtrado de managed.stderr não é entrada adequada para essa soma.
+
+| Fronteira | 7b4ab2c2 | d19fcd5d e 5b5e6f5f |
+|---|---:|---:|
+| Recusas de política fora de DEVICE_NONE e notificação do AudioFlinger | 22 | 0 |
+| DEVICE_NONE por fluxo | 12 | 32 |
+| DEVICE_NONE por atributos | 0 | 15 |
+| Total no serviço | 34 | 47 |
+| JNI BAD_VALUE para os mesmos pedidos de volume | 12 | 47 |
+| JNI NO_INIT por muteMicrophone, balanço e parâmetros globais | 2 + 2 + 3 | 2 + 2 + 3 |
+| JNI INVALID_OPERATION em setParameters | 2 | 2 |
+| Total no JNI | 21 | 56 |
+
+As 22 negativas antigas pertenciam aos códigos 17, 40, 44, 68, 75 e 82 do nó 1 e 54 do nó 2. Os ensaios intermediários separam a ampliação da política, a inspeção da topologia vazia e as curvas. Com os 15 grupos e a aplicação de índices, surgiram 15 operações por atributos e mais 20 operações por stream. O acréscimo bruto de 35 menos as 22 recusas eliminadas explica as 13 adicionais no serviço. O JNI também registra essas 35. Somar ambos os contadores duplicaria a mesma operação. As repetições custam IPC e ainda exigem investigação antes de qualquer deduplicação. A prova no AVD verifica os 27 valores distintos, sem provar a multiplicidade no perfil sem HAL.
+
+O estado lógico, grupos e curvas não exigem abrir hardware. Neste produto não há porta física, thread de reprodução, fluxo real de gravação ou concessão ao Core Audio. Consultar a política não ativa o microfone. Tratar o backend do host como dependência de uso autorizado de entrada ou saída. As duas negativas de parâmetros ainda precisam ser atribuídas a chaves concretas.
