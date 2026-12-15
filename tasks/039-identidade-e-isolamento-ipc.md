@@ -17,3 +17,7 @@ Exercitar identidade convidada e credenciais do transporte com duas sessões dis
 - [ ] No M06, correlacionar identidade do app e da sessão ao entregar entrada, possuir memória e superfícies, revogar acessos e encerrar ou falhar uma sessão sem alterar a outra. Repetir com duas instâncias do mesmo APK e dois APKs diferentes.
 
 [Referência de escopo](../docs/engineering/validacao.md)
+
+## Evidência parcial da consolidação
+
+A sessão do [compositor](130-consolidacao-qgk.md#compositor--espera-por-revogação) retirou duas camadas enquanto outra concluiu a liberação normal. O [teste de VSync](../src/subsystems/android/display/vsync.rs) exercita dois consumidores, saída independente e outra sessão ativa. As [três tentativas em cópias do volume](evidencias/130-wallpaper.md) não constituem dois ambientes provisionados. Para a prova integral ainda faltam duas autoridades de armazenamento independentes, repetição do mesmo appId e os testes cruzados de tokens, dados e IPC.

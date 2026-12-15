@@ -239,3 +239,9 @@ O CAS reutiliza o APK sem assinatura pelo SHA-256 revisto. A assinatura v3 é da
 ### JNI cliente de NetworkUtils na HOME
 
 A projeção 863dc66e… acrescenta ao inventário 266ad55a… apenas `lib64/libframework-connectivity-jni.so` da referência Android 15 ARM64. O identificador anterior permanece no CAS. O cliente recebe os JNI originais de NetworkUtils e TrafficStats, a configuração de namespaces verificada e os JARs autorizados da sessão. O servidor usa seu próprio subconjunto das bibliotecas do mesmo módulo. A consulta de rede por processo não cria um vínculo de rede, não fornece IP e não altera o proxy do macOS. [Provas](../../../tasks/evidencias/030-binder-system-server.tsv)
+
+### Produto headless sem provedor de papel de parede
+
+Usar a autoridade local já provisionada e os mesmos fontes e ferramentas fixados. Compilar com `python3 tests/fixtures/aosp-profile/build.py build --no-wallpaper`. O AAPT2 sobrepõe apenas config_enableWallpaperService. O perfil experimental usa o framework assinado e a política MAC desse produto, com os demais pacotes do perfil integral, cada qual ainda fixado por hash. Não copiar o APK por cima de um produto publicado.
+
+Comparar as duas tabelas com `aapt2 dump resources`. Somente o booleano 0x01110183 deve mudar. O valor de config_checkWallpaperAtBoot permanece true. Os identificadores, o signatário e os controles de prontidão devem ser preservados. O ensaio vale para produtos sem papel de parede. Aplicações que o exijam precisam de outro perfil e de prova própria.

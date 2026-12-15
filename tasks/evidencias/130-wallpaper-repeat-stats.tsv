@@ -1,0 +1,11 @@
+disabled	mode	opt	trace	metric	n	median	mad	minimum	maximum
+1	transient	1	1	command_ms	1	62551	0	62551	62551
+1	transient	1	1	audio_ms	1	1084	0	1084	1084
+1	transient	1	1	stop_ms	1	535.66	0.0	535.66	535.66
+1	transient	1	1	cpu_ms	1	15617.11	0.0	15617.11	15617.11
+1	transient	1	1	footprint_bytes	1	244245192	0	244245192	244245192
+1	transient	1	1	idle_wakeups	1	696	0	696	696
+1	transient	1	1	interrupt_wakeups	1	26262	0	26262	26262
+1	transient	1	1	threads	1	176	0	176	176
+1	transient	1	1	allocated	1	0	0	0	0
+1	transient	1	1	sf_reject	1	0	0	0	0

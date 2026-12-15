@@ -211,7 +211,7 @@ Nesses casos, os mapeamentos anônimos desaparecem porque o kernel desfaz o espa
 **Correções feitas no commit `159a00a`.** As três primeiras linhas da tabela acima foram corrigidas, e o comportamento observável foi preservado:
 
 - [`FailureClass`](https://github.com/DIMAAGR/Aether/blob/bc22d1a97f194b3e4bc1cbe50744639f6ae352af/src/core/foundation/failure.rs) em `core/foundation` classifica a falha, e a CLI é dona dos códigos de saída ([cli/exit.rs](https://github.com/DIMAAGR/Aether/blob/bc22d1a97f194b3e4bc1cbe50744639f6ae352af/src/cli/exit.rs)). O `inspect` não importa mais o runner.
-- O supervisor passa pela fachada `platform::process`. A [aquisição agrupada](../../tasks/130-consolidacao-qgk.md#core--aquisição-agrupada-do-filho-e-dos-dois-leitores) combina posse exclusiva do filho com espera concorrente e retirada independente de cada leitor. O kqueue pertence à chamada.
+- O supervisor passa pela fachada de processos do host.
 - `platform`, `execution::elf` e `execution::loader` deixaram a API pública. Isso expôs código morto, que foi removido.
 
 O relatório textual no runner aguarda a AET-005. A resolução refeita virou a tarefa técnica [AET-071](../../tasks/071-reuso-analise-apk.md), sem marco.
@@ -220,7 +220,7 @@ O relatório textual no runner aguarda a AET-005. A resolução refeita virou a 
 
 As etapas descrevem quando cada ideia pode ganhar código. Não são obrigações. Cada capacidade justifica a própria existência.
 
-**Agora (início do M01).** Manter núcleo pequeno, subsistemas especializados, composição explícita e posse por RAII. Três correções pequenas para os acoplamentos identificados, concluídas no commit `159a00a`:
+**Histórico do início do M01.** Manter núcleo pequeno, subsistemas especializados, composição explícita e posse por RAII. Três correções pequenas para os acoplamentos identificados, concluídas no commit `159a00a`:
 
 1. **Códigos de saída.** Mover a classificação de falhas para fora de `execution`. Cada erro informa a classe da falha (entrada rejeitada ou falha do host), e a CLI converte a classe em código de saída. Essa classificação tem três consumidores (runner, probe e inspect) e cabe em `core/foundation` como "diagnóstico fundamental" ([RULES](../../RULES.md#core)).
 2. **Processo do host.** Expor `platform::process` pela mesma fachada usada para `platform::memory`.
@@ -241,7 +241,7 @@ As etapas descrevem quando cada ideia pode ganhar código. Não são obrigaçõe
 
 Nos syscalls do M02, despachar por tabela estática pelo número da chamada, sem registro em runtime. Para serviços Binder, partir do `servicemanager` do Android, que já indexa e resolve serviços. O papel do Aether é ligá-los aos recursos do host pela Hardware Bridge. O caso da câmera ilustra isso: o pedido chega pelo framework, o serviço Android resolve o contrato, e o Aether inicializa o backend do host (AVFoundation no macOS, outro no Windows) só quando o serviço é usado. A seção [Inicialização sob demanda](arquitetura.md#inicialização-sob-demanda) traz os critérios de medição. Investigar quais serviços o Android exige antes do primeiro uso.
 
-**Marcos avançados (M06 em diante).** Considerar apenas com necessidade demonstrada:
+**Consolidação vigente antes do M06.** O [ADR 068](../decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06) antecipa a avaliação no recorte existente. Considerar apenas com necessidade demonstrada:
 
 - índice de capacidades da sessão;
 - cache de resolução vinculado à revisão dos artefatos;
@@ -293,7 +293,7 @@ No [ensaio da AET-030](../../tasks/030-inicializacao-sessao.md#pré-carga-seleti
 
 Para aplicativos, preservar o pedido do ActivityManager e a associação entre processo, identidade, argumentos, concessões e morte. O supervisor nativo é o primeiro candidato para criar o worker. Verificar o contrato de RuntimeInit, Binder, Looper, ActivityThread.main, attach e bind antes de escolher como entregar esse pedido. O aplicativo precisa de um ART e classloader próprios. Não herdar o contexto do SystemServer nem suas permissões. Os testes atuais de classes e de entrada em attach não comprovam o lançamento completo.
 
-Na aquisição, preferir descritores de arquivos imutáveis já verificados para JARs e dados ART válidos. O backend Darwin de dados admite mapeamentos privados de arquivo. A possibilidade de compartilhar páginas limpas depende do mesmo objeto subjacente. Um clone APFS prova reaproveitamento de armazenamento e não mede residência física. As faixas RX adaptadas para TLS seguem a publicação W^X por processo. Heap, páginas alteradas, threads, referências Binder e namespaces têm a vida útil do consumidor. Na saída, reter em disco somente estado persistente e artefatos sujeitos à validação original do ART. Comparar memória física e custo de reativação na AET-125 depois do M06. Nenhum processo residente novo faz parte desta prova.
+Na aquisição, preferir descritores de arquivos imutáveis já verificados para JARs e dados ART válidos. O backend Darwin de dados admite mapeamentos privados de arquivo. A possibilidade de compartilhar páginas limpas depende do mesmo objeto subjacente. Um clone APFS prova reaproveitamento de armazenamento e não mede residência física. As faixas RX adaptadas para TLS seguem a publicação W^X por processo. Heap, páginas alteradas, threads, referências Binder e namespaces têm a vida útil do consumidor. Na saída, reter em disco somente estado persistente e artefatos sujeitos à validação original do ART. Comparar memória física e custo de reativação na AET-125 antes do M06 para o recorte existente. Nenhum processo residente novo faz parte desta prova.
 
 ## Pedido de Activity no M05
 
@@ -324,3 +324,10 @@ Em áudio, Inspect de portas e patches lê a topologia sem abrir hardware. A con
 O compositor aguarda o Binder e o fechamento do canal da concessão na mesma chamada nativa. A referência ao leitor mantém somente o descritor de leitura. O escritor continua exclusivo do dono. O fechamento é um evento de revogação para o display e uma falha para o fluxo de notificações de energia. O contrato do consumidor determina a diferença.
 
 Depois de acordar, consultar a configuração sob a trava do dono antes de publicar. Ao perder a concessão, retirar a observação do EOF persistente e limpar quadros, cena, canais e foco. Durante uma falha de notificação ou entre revogação e saída do endpoint ainda há espera limitada. O acesso Binder continua sujeito à política. O [ensaio do compositor](../../tasks/130-consolidacao-qgk.md#compositor--espera-por-revogação) cobre esse recorte da AET-119. Permanecem a autoridade do WMS e a transferência pendente do isolamento por geração.
+
+
+### Definição de produto e preparação física
+
+Na [AET-130](../../tasks/evidencias/130-wallpaper.md), definir compatibilidade com o protocolo de janelas não exige criar papel de parede. O produto declara suas capacidades antes do início do SystemServer. Um serviço ausente não pode gerar uma dependência de desenho. Quando presente, o contrato completo permanece obrigatório. A resolução estática evita alocar um observador para uma condição impossível.
+
+No [supervisor](../../tasks/130-consolidacao-qgk.md#core--aquisição-agrupada-do-filho-e-dos-dois-leitores) a composição adquire o filho e aguarda os dois leitores independentemente na mesma fila. As referências e o kqueue duram uma chamada. Os controles de teste que observam o prazo de um terceiro consumidor pertencem à prova e devem ser medidos separadamente da execução do aplicativo.

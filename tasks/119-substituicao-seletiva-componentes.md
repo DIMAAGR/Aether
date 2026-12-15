@@ -40,3 +40,5 @@ A apresentação real, clique, redimensionamento e múltiplas janelas serão pro
 [Espera do compositor e revogação](130-consolidacao-qgk.md#compositor--espera-por-revogação). O leitor da concessão acorda o compositor sem uma thread ou um registro global adicional. A prova de retirada da cena não transfere os contratos internos do WMS nem encerra o isolamento por geração. Preservar ADR 066, WMS como controle e reversão.
 
 [Diagnóstico de transações](130-consolidacao-qgk.md#separação-das-dez-recusas-de-cena). As duas HOME apresentaram quatro recusas do chamador HOME, quatro do APK, uma de posse da cena e um InputSink sem canal fora do perfil. Exigir autoridade por geração e produtor, testes de posse divergente, retirada e equivalência do contrato antes de ampliar a aceitação.
+
+[Produto sem papel de parede](evidencias/130-wallpaper.md) · A declaração do serviço sem provedor mantinha o WMS à espera de desenho. Remover essa dependência no produto headless preservou os sete eventos nas aberturas observadas. A elegibilidade do APK ainda depende da transição legítima do usuário. Nenhuma inferência de acesso CE a partir do display.

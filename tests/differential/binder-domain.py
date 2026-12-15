@@ -930,9 +930,15 @@ def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=Fals
         staged.update(FUSED["LIBRARIES"])
         staged[FUSED["DEST"]] = FUSED["SIGNED"]
     packages = packages | staged
+    # The alternate signed product supplies only framework resources and
+    # the matching MAC policy. All installed packages retain the original pins.
+    granted = profile
+    if os.environ.get("AETHER_TEST_NO_WALLPAPER") == "1":
+        granted = ROOT / "target/m05-aosp-profile/5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6eeb6f049e9bed6be17"
+        packages["system/framework/framework-res.apk"] = "3e20b77d0299136c6a02f6877f32ff57c4483bc7954abcccf2c1dea006c19a5d"
     for relative, digest in packages.items():
         source = (ARTIFACTS["Store"]().object_path(digest) if relative in staged
-                  else profile / relative)
+                  else (granted if relative in AOSP_PROFILE_GRANTED else profile) / relative)
         if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"AOSP profile diverged: {relative}")
         if relative in AOSP_PROFILE_GRANTED:
@@ -962,7 +968,7 @@ def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=Fals
         target = snapshot / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.mkdir(mode=0o700)
-    return {"AETHER_TEST_AOSP_PROFILE": str(profile)}
+    return {"AETHER_TEST_AOSP_PROFILE": str(granted)}
 
 
 def stage_apex_inventory(logs, snapshot, archive, role_apex=()):

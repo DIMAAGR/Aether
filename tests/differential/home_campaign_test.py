@@ -21,6 +21,15 @@ class HomeCampaign(unittest.TestCase):
                 self.assertEqual(collections.Counter({True:3,False:2}),
                                  collections.Counter(c for m,o,c in plan if (m,o)==(mode,opt)))
 
+    def test_wallpaper_pairs_hold_home_constant(self):
+        plan = list(runpy.run_path(str(HERE / "wallpaper_campaign.py"))["plan"]())
+        self.assertEqual(len(plan), 12)
+        self.assertEqual(collections.Counter(mode for mode, _ in plan),
+                         {"launch-app": 4, "window": 4, "transient": 2, "observe-locked": 2})
+        for a, b in zip(plan[::2], plan[1::2]):
+            self.assertEqual(a[0], b[0])
+            self.assertEqual({a[1], b[1]}, {0, 1})
+
     def test_timing_across_timezone_switch_and_parallel_worker(self):
         def record(tid,token,text,hour=12):
             return f"12-15 {hour:02}:00:01.000 1 {tid} {token} SystemServerTiming: {text}"

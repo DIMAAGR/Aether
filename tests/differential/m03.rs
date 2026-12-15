@@ -2773,7 +2773,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             Some(profile) => profile.join("system/framework/framework-res.apk"),
                             None => staged.join("framework-res.apk"),
                         };
-                        let expected = if profile.is_some() {
+                        let expected = if profile.is_some_and(|dir| {
+                            dir.ends_with(
+                                "5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6eeb6f049e9bed6be17",
+                            )
+                        }) {
+                            "3e20b77d0299136c6a02f6877f32ff57c4483bc7954abcccf2c1dea006c19a5d"
+                        } else if profile.is_some() {
                             "1facfaf91ee8d4653309139c0f8751b1076232f17123a11faebc842e8f2a16cb"
                         } else {
                             "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"

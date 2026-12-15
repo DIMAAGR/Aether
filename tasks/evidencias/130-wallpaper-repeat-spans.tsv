@@ -1,0 +1,41 @@
+run	pid	tid	depth	name	inclusive_ms	exclusive_ms
+89657360	66924	17	0	InitThreadPoolExec:ReadingSystemConfig	59	59
+89657360	66924	17	0	InitThreadPoolExec:FontManagerService_create	421	421
+89657360	66924	45	0	InitThreadPoolExec:prepareAppData	263	263
+89657360	66924	66924	0	InitBeforeStartServices	946	946
+89657360	66924	66924	0	StartServices	6624	2
+89657360	66924	66924	1	startBootstrapServices	2592	13
+89657360	66924	66924	2	StartActivityManager	341	341
+89657360	66924	66924	2	OnBootPhase_100	70	0
+89657360	66924	66924	3	WaitForDisplay	70	1
+89657360	66924	66924	4	OnBootPhase_100_com.android.server.display.DisplayManagerService	69	69
+89657360	66924	66924	2	StartPackageManagerService	1907	99
+89657360	66924	66924	3	create package manager	1808	1457
+89657360	66924	66924	4	createSubComponents	53	53
+89657360	66924	66924	4	read user settings	129	129
+89657360	66924	66924	4	write settings	166	166
+89657360	66924	66924	1	startCoreServices	71	2
+89657360	66924	66924	1	startOtherServices	3959	47
+89657360	66924	66924	2	InstallSystemProviders	193	193
+89657360	66924	66924	2	StartWindowManagerService	61	59
+89657360	66924	66924	2	SetWindowManagerService	96	96
+89657360	66924	66924	2	StartLockSettingsService	59	59
+89657360	66924	66924	2	StartDevicePolicyManager	57	57
+89657360	66924	66924	2	StartConnectivityService	165	165
+89657360	66924	66924	2	StartNotificationManager	101	101
+89657360	66924	66924	2	StartAudioService	1084	1084
+89657360	66924	66924	2	StartJobScheduler	53	53
+89657360	66924	66924	2	OnBootPhase_500	174	0
+89657360	66924	66924	3	StartBootPhaseSystemServicesReady	174	11
+89657360	66924	66924	4	OnBootPhase_500_com.android.server.power.PowerManagerService	52	52
+89657360	66924	66924	2	MakePackageManagerServiceReady	334	334
+89657360	66924	66924	2	PhaseActivityManagerReady	514	7
+89657360	66924	66924	3	StartActivityManagerReadyPhase	197	1
+89657360	66924	66924	4	OnBootPhase_550	196	14
+89657360	66924	66924	5	OnBootPhase_550_com.android.server.policy.PermissionPolicyService	111	1
+89657360	66924	66924	6	Permission_synchronize_permissions-0	106	4
+89657360	66924	66924	7	Permission_synchronize_addPackages-0	100	100
+89657360	66924	66924	3	OnBootPhase_600	60	0
+89657360	66924	66924	4	PhaseThirdPartyAppsCanStart	60	13
+89657360	66924	66924	3	ActivityManagerStartApps	128	9
+89657360	66924	66924	4	ssm.StartUser-0	65	7

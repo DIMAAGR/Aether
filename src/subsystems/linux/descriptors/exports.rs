@@ -75,11 +75,13 @@ impl Descriptors {
         use crate::shared::algorithms::digest::sha256_hex;
         use std::io::ErrorKind;
         const APK: &[u8] = b"/system/framework/framework-res.apk";
-        const DIGESTS: [&str; 2] = [
+        const DIGESTS: [&str; 3] = [
             // Exact APK from the locked image, independently verified with apksigner.
             "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746",
             // The r1 platform package of the AOSP profile, signed by its local authority.
             "1facfaf91ee8d4653309139c0f8751b1076232f17123a11faebc842e8f2a16cb",
+            // Same r1 authority, headless product without WallpaperManagerService.
+            "3e20b77d0299136c6a02f6877f32ff57c4483bc7954abcccf2c1dea006c19a5d",
         ];
         let parent = super::directory::SYSTEM_FRAMEWORK;
         let domain = self

@@ -232,7 +232,7 @@ def feature_flags(work, manifest):
     return ",".join(f"{k}={v}" for k, v in sorted(flags.items()))
 
 
-def framework(work):
+def framework(work, *, no_wallpaper=False):
     src = work / "framework-res-src"
     aapt = TOOLS / "aapt2"
     for name in ("colors", "extra", "raw", "values"):
@@ -248,13 +248,20 @@ def framework(work):
     shutil.copyfile(src / "remote_color_resources_res/symbols.xml", symbols)
     run(aapt, "compile", raw, symbols, "-o", work / "extra")
     run(aapt, "compile", "--dir", src / "res", "-o", work / "resources.zip")
+    overlay = []
+    if no_wallpaper:
+        # Product resource only. Keep the platform's window/boot checks intact.
+        config = work / "values/aether.xml"
+        config.write_text('<resources><bool name="config_enableWallpaperService">false</bool></resources>')
+        run(aapt, "compile", config, "-o", work)
+        overlay = ["-R", work / "values_aether.arsc.flat"]
     apk = work / "framework.apk"
     manifest = src / "AndroidManifest.xml"
     run(aapt, "link", "--manifest", manifest, "--private-symbols", "com.android.internal",
         "--no-auto-version", "--auto-add-overlay", "--enable-sparse-encoding",
         "--min-sdk-version", "35", "--target-sdk-version", "35", "--version-code", "35",
         "--version-name", "15", "--feature-flags", feature_flags(work, manifest), "-A", src / "assets",
-        "-o", apk, work / "resources.zip", *sorted((work / "extra").glob("*.flat")))
+        "-o", apk, work / "resources.zip", *sorted((work / "extra").glob("*.flat")), *overlay)
     return apk
 
 
@@ -313,7 +320,7 @@ def sign(auth, role, unsigned, dest, work):
     return sha(aligned.read_bytes())
 
 
-def build(cache, installer, candidates=(), settings=None, shell=None):
+def build(cache, installer, candidates=(), settings=None, shell=None, *, no_wallpaper=False):
     auth = check_authority()
     app_auth = check_authority(apps=True) if candidates else None
     for tool, digest in TOOLS_LOCK.items():
@@ -338,7 +345,7 @@ def build(cache, installer, candidates=(), settings=None, shell=None):
         sources(cache, work)
         product = work / "product"
         signer = mac_policy(auth, work, product)
-        platform = framework(work)
+        platform = framework(work, no_wallpaper=no_wallpaper)
         shared = extshared(work, platform)
         modules = [
             ("android", platform, "system/framework/framework-res.apk", "framework-res-src"),
@@ -417,6 +424,7 @@ def main():
     init_cmd.add_argument("--apps", action="store_true", help="create the app-only role authority")
     commands.add_parser("add-app-roles", help="add missing app-only roles, keeping the others")
     build_cmd = commands.add_parser("build")
+    build_cmd.add_argument("--no-wallpaper", action="store_true", help="headless product without WallpaperManagerService")
     build_cmd.add_argument("--cache", type=Path, default=BUILDS / "sources")
     build_cmd.add_argument("--installer", type=Path, help="exact reviewed unsigned upstream fixture")
     build_cmd.add_argument("--settings", type=Path, help="exact reviewed unsigned SettingsProvider")
@@ -432,7 +440,7 @@ def main():
     else:
         require(not opts.candidate or opts.installer, "role packages require the installer")
         build(opts.cache.resolve(), opts.installer, [c.resolve() for c in opts.candidate],
-              opts.settings, opts.shell)
+              opts.settings, opts.shell, no_wallpaper=opts.no_wallpaper)
 
 
 if __name__ == "__main__":

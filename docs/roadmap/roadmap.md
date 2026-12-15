@@ -6,6 +6,8 @@ O [quadro de tarefas](../../tasks/README.md) detalha as entregas, os critérios 
 
 ## Prioridade atual
 
+[Campanha de decoração headless](../../tasks/evidencias/130-wallpaper.md) · AET-130 mede a espera de 30 s no produto assinado sem WallpaperManagerService. A saída do M05 ainda exige independência da HOME e prontidão por consumidor. Medir separadamente as esperas de teste, SystemServer, desenho, autorização do usuário e ART do aplicativo.
+
 **M06 bloqueado pelo [ADR 068](../decisions/decisoes.md#adr-068--consolidação-operacional-antes-do-m06).** Consolidar o Core e M00–M05, resolver AET-030 e 031 e validar AET-119 e a [AET-130](../../tasks/130-consolidacao-qgk.md) antes de avançar. O quadro de funções entregues não mede conformidade QGK.
 
 A sequência funcional é M05, autoridade nativa de janelas da AET-119, M06, Android Native Compatibility & Stabilization e M07. O fechamento do M03, a chamada JNI do M04 e a primeira transação Binder do M05 já foram validados. A composição estática da sessão da AET-030 está em andamento. A próxima capacidade é o ciclo de vida headless do M05. O Activity Probe já tem oráculo no Android. Os próximos APKs próprios podem ser preparados em paralelo às provas do M05. O inventário de contratos alimenta Binder e a composição da sessão headless. A superfície 2D e a entrada em janela dependem das provas de ciclo de vida e do Visual Probe.
