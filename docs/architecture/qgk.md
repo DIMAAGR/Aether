@@ -35,6 +35,27 @@ Atributos possíveis de um Gate: identidade, contrato público, capacidades ofer
 | Execute | O Gate executa a operação dentro de seu contrato, permissões, invariantes e limites, preservando o encapsulamento. Operações frequentes usam a referência já resolvida, sem passar de novo pelo roteamento. |
 | Gate Out | Encerra o acoplamento: libera recursos, atualiza estado e contadores, suspende, encerra ou mantém o Gate. Descarregar depende da política de permanência, da frequência de uso, das dependências ativas e do custo de reinicialização. |
 
+### Aquisição assíncrona no Aether
+
+O vocabulário de quatro etapas acima descreve o modelo de origem. Para o Aether, explicitar dois limites que podem ter duração e falhas próprias. **Gate IN → Await → Couple → Execute → Gate OUT → Free** descreve relações de posse. Cada operação usa somente as etapas que requer. Uma preparação já concluída dispensa espera. Muitos Execute podem ocorrer entre um Couple e um Gate OUT. Vários Gate OUT podem anteceder um único Free.
+
+| Limite | Responsabilidade do dono local | Evidência para distinguir as etapas |
+|---|---|---|
+| Gate IN | Resolver a capacidade concreta e o escopo, validar o pedido e adquirir explicitamente uma demanda cancelável. Reusar preparação compatível ou iniciar trabalho. | Identificar ambiente, geração, consumidor, finalidade e dependências. Uma demanda pendente ainda não concede uso. |
+| Await | Aguardar a condição observável do contrato, com erro, cancelamento e prazo por pedido. Revalidar condição e geração ao despertar. | Separar início, publicação e prontidão. Um processo criado, um socket aberto e uma notificação de boot provam fatos diferentes. |
+| Couple | Adquirir a referência de uso do consumidor após revalidar identidade, política e dependências. Converter a demanda em posse sem intervalo em que a última referência possa desaparecer. | Cada concessão é limitada ao consumidor, escopo, direitos e geração. Resultado parcial não pode escapar. |
+| Execute | Invocar diretamente a função, objeto, descritor ou proxy Android resolvido. Preservar autorização por operação, erros, ordenação e reentrada do contrato. | Contar operações em voo até a conclusão real. Uma resposta assíncrona pode precisar sobreviver à saída do solicitante. |
+| Gate OUT | Retirar a demanda ou concessão individual uma vez, impedir novos usos e cancelar ou drenar o trabalho conforme a semântica contratada. | Fechar um cliente não invalida os outros. Uma continuação legítima precisa de posse própria, prazo e responsável. |
+| Free | O dono revoga a geração, conclui a limpeza física e solta suas dependências quando cessarem usos, preparações e retenções válidas. | Medir separadamente último uso, fim da retenção e liberação confirmada de cada recurso. O estado persistente autorizado pode sobreviver. |
+
+**Dependências concorrentes.** Resolver localmente os pré-requisitos obrigatórios de cada operação. A preparação pode adquirir dependências próprias antes de a capacidade pai ficar pronta. Iniciar ramos independentes em paralelo somente se não houver lock, ordem de inicialização ou efeito observável comum. Aguardar apenas os necessários, sem segurar mutex de política, thread de entrega Binder ou fila que precise executar a conclusão. Manter a interface síncrona quando o Android a exigir. Não executar callbacks externos sob o lock do dono. Recusar ciclos de espera e testar reentrada. Medir a união dos intervalos sobrepostos e o ramo que condiciona a resposta.
+
+**Exemplo de disputa.** A e B pedem o mesmo serviço no mesmo ambiente. O dono prepara uma vez e registra duas demandas. A expira enquanto B aguarda. A sai sem cancelar B. Se o resultado chegar depois da revogação, o dono descarta os recursos da geração antiga sem publicá-los. Quando B recebe sua referência, somente B pode usá-la. Se a última demanda sair antes de Couple, cancelar o trabalho cancelável, recolher o restante e desfazer somente as aquisições dessa preparação em ordem inversa de dependência. Nunca repetir efeitos para recuperar um pedido expirado.
+
+**Retenção.** Um serviço pode manter metadados reutilizáveis enquanto libera uma operação criptográfica, observador ou buffer. Reaquisição durante retenção exige estado íntegro e nova autorização. Após revogação irreversível, aguardar Free e criar geração nova. Em revogação de segurança, invalidar imediatamente o direito de uso, independentemente da política de cache. Preferir posse Rust, escopo léxico e RAII. Tornar explícitos os encerramentos falíveis ou que exigem aguardar confirmação, com Drop como proteção para saídas antecipadas.
+
+A composição permanece em core/app. Os subsistemas preservam os contratos de Binder, JNI, chamadas de sistema e APIs Android. Os APKs originais não conhecem estas etapas. O caminho frequente conserva as referências resolvidas e as verificações da operação. Não há linguagem de comandos, registro global, roteador universal, executor obrigatório ou uma trait por etapa. [Auditoria por nível e testes pendentes](../../tasks/125-qgk-servicos-sob-demanda.md#auditoria-por-nível).
+
 ## 6. QMAP
 
 O QMAP indexa Gates, bibliotecas, recursos e rotas: identificador lógico, caminho, localização física, setor, tamanho, SHA-256, uso e rotas associadas. Ele evita que o núcleo procure a capacidade a cada pedido. Difere de um Service Locator por indexar e resolver rotas e recursos, além de entregar instâncias. Localização física e setores pertencem ao contexto de sistema operacional.
@@ -86,9 +107,11 @@ O QGK Core, associado ao Mini-Mago, concentra o necessário para disponibilizar,
 | Gate Manager | Composição da sessão em `core/app` | Construção explícita, ordem de inicialização e encerramento testada. | Sessão ainda inexistente ([ADR 007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão)). |
 | GatePolicy | Política da sessão, aplicada pelo host | Perfil do runner no host, como App Sandbox, com testes de acesso permitido e negado ([AET-037](../../tasks/037-perfil-runner-macos.md)). | Não implementado. |
 
-Essas equivalências são hipóteses arquiteturais. Nenhum conceito exige uma struct, trait, serviço ou módulo próprio. A adaptação mais importante é tratar o ciclo Gate In → Couple → Execute → Gate Out como **estados de tipo e posse**, e não como um gerenciador com estados em runtime. Em Rust, o compilador impede usar um valor depois que um método o consome, como `release(self)`, sem custo de despacho. O `Drop` libera o recurso quando o valor sai de escopo dentro do processo. Ele não cobre todos os modos de encerramento: os limites estão na seção 15.
+Essas equivalências são hipóteses arquiteturais. Nenhum conceito exige uma struct, trait, serviço ou módulo próprio. O Aether representa aquisição e uso por **tipos e posse**. A seção 5 explicita Await e Free para as capacidades cuja prontidão ou liberação pode ocorrer mais tarde. Em Rust, o compilador impede usar um valor depois que um método o consome, como `release(self)`, sem custo de despacho. O `Drop` libera o recurso quando o valor sai de escopo dentro do processo. Ele não cobre todos os modos de encerramento: os limites estão na seção 15.
 
 ### Escopos de capacidade
+
+A tabela descreve a duração da posse. Os cinco níveis da AET-125 descrevem a granularidade do trabalho. Por exemplo, um serviço por sessão pode manter uma parte compartilhada e conceder recursos exclusivos por aplicativo. Um recurso não herda automaticamente o tempo de vida do processo que o criou.
 
 **Direção.** Conforme surgirem, as capacidades serão distinguidas pelo escopo de posse. O escopo determina quem cria, quem é dono, quanto tempo vive e quem libera. Nenhum desses escopos ganha um tipo ou mecanismo antes de haver consumidor (seção 18).
 
@@ -101,6 +124,8 @@ Essas equivalências são hipóteses arquiteturais. Nenhum conceito exige uma st
 | Sob demanda | Do primeiro uso até o fim do uso ou da sessão, o que vier antes. | Backend de câmera, contexto de GPU, dispositivo de áudio. |
 
 ## 14. Auditoria da implementação atual
+
+O quadro histórico abaixo usa as quatro etapas originais. Na leitura atual, carga síncrona pode reunir preparação e Couple, e release pode reunir Gate OUT e Free. A [auditoria da AET-125](../../tasks/125-qgk-servicos-sob-demanda.md#auditoria-por-nível) separa as seis etapas para o M05.
 
 As seções 14 e 15 descrevem o M00 e sua consolidação. As referências ao fonte apontam às revisões históricas. A direção vigente está no [ADR 017](../decisions/decisoes.md#adr-017--cinco-pilares-físicos-e-composição-estática-do-quickcore).
 
@@ -233,9 +258,9 @@ O [ADR 031](../decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-c
 | Fase | Evento e obrigação |
 | --- | --- |
 | Dormant | Nenhum consumidor nem trabalho pendente. Restam dados duráveis. Gate IN autentica uma nova demanda antes de dar acesso ao ambiente. |
-| Activating | Couple adquire dependências em ordem. Pedidos concorrentes do mesmo ambiente compartilham a preparação. Publicar só após prontidão. Desfazer aquisições parciais em ordem inversa se falhar. |
-| Active | Execute usa os contratos diretos do QuickCore. Cada chamada mantém as verificações do próprio contrato. Gate OUT retira a posse de quem sai. A última referência relevante inicia a liberação. |
-| Cooling | Drenar operações, persistir alterações e soltar dependências em ordem inversa. Demanda durante retenção pode reutilizar estado válido. Após iniciar revogação irreversível, aguardar o término e reativar com novas credenciais. Concluir em Dormant. |
+| Activating | Gate IN inicia ou compartilha preparação compatível. Await observa dependências prontas. Couple concede uso por consumidor. Desfazer aquisições parciais em ordem inversa das dependências. |
+| Active | Execute usa os contratos diretos do QuickCore. Cada chamada mantém as verificações do próprio contrato. Gate OUT retira a posse de quem sai. A última saída reavalia trabalho em voo e retenção por capacidade. |
+| Cooling | Drenar operações e persistir alterações. Free solta dependências em ordem inversa quando a retenção termina. Demanda durante retenção pode reutilizar estado válido. Após iniciar revogação irreversível, aguardar o término e reativar com novas credenciais. Concluir em Dormant. |
 
 Uma tarefa em segundo plano pode manter parte do ambiente ativa com zero janelas. Uma inscrição interna sem trabalho não pode circular entre serviços e perpetuar a sessão. Cancelamento e morte removem as posses correspondentes uma única vez. Um submódulo pode estar dormente enquanto seu serviço continua ativo. Retenção temporária conta como Cooling.
 
@@ -251,7 +276,7 @@ Na aquisição, preferir descritores de arquivos imutáveis já verificados para
 
 ## Pedido de Activity no M05
 
-Na [prova de sessão](../../tasks/evidencias/030-qgk.md), o supervisor de teste representa um consumidor. Gate In valida ambiente, identidade e concessão antes do uso. Couple associa o alocador à demanda gráfica autorizada. Execute mantém AMS, PackageManager e UserController como autoridades de execução, inclusive se o pedido expirar. Gate Out distingue destruição da Activity, processo em cache, gravações pendentes, fim da sessão e retirada da prontidão. A manutenção tem consumidor próprio.
+Na [prova de sessão](../../tasks/evidencias/030-qgk.md), o supervisor de teste representa um consumidor. Gate In valida ambiente, identidade e concessão antes do uso. Await observa o registro do alocador. Couple associa o alocador à demanda gráfica autorizada. Execute mantém AMS, PackageManager e UserController como autoridades de execução, inclusive se o pedido expirar. O traço distingue destroy, processo em cache, gravações pendentes e retirada da prontidão. A ordem entre Gate OUT individual e Free compartilhado ainda exige prova com vários consumidores. A manutenção tem consumidor próprio.
 
 A posse local e as notificações existentes bastam aqui. Introduzir registro global, política de dormência ou roteador agora exigiria decidir compartilhamento sem observar consumidores concorrentes. AET-125 medirá esses casos. O caminho de produção continua sob composição de core/app, com contratos em subsystems e primitivas do host em platforms.
 

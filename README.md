@@ -777,7 +777,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | ZIP and APK | [Directory parsing, bounded extraction, package inventory and inspection](tasks/114-estrutura-zip-pacote.md) |
 | QuickCore migration results | [Validated source tree, commits, regression and performance evidence](docs/engineering/quickcore-migration-results.md) |
 | QuickCore · ADR 017 | [Audit of 79 source files and the ARM64 worker ABI](docs/research/architecture-audit.md) · [Approved target structure and ownership](docs/research/architecture-proposal.md) · [Incremental migration and acceptance criteria](docs/research/architecture-migration.md) |
-| QGK | [Architectural principles](docs/architecture/qgk.md) |
+| QGK | [Architectural principles](docs/architecture/qgk.md) · [Async acquisition, per-consumer ownership and release](tasks/125-qgk-servicos-sob-demanda.md#auditoria-por-nível) |
 | Roadmap | [Technical roadmap](docs/roadmap/roadmap.md) |
 | Progress | [Milestones](MARCOS.md) |
 | Compatibility | [Compatibility matrix](docs/compatibility/matriz.md) |

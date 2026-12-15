@@ -565,6 +565,8 @@ O [QGK](../architecture/qgk.md#vida-útil-do-ambiente) rege cada aquisição. Fe
 
 **Revisão.** Antes do M07, confrontar identidade, fechamento independente, reativação, custo e compatibilidade com a matriz da AET-125. Rever a granularidade se um contrato Android exigir outra duração ou se a separação não puder ser imposta pelo host. As metas de dormência continuam pendentes de medição.
 
+**Refinamento de 15 dez. 2026.** O [QGK aplicado](../architecture/qgk.md#aquisição-assíncrona-no-aether) distingue a aquisição da demanda, a espera pela prontidão, a posse individual, a chamada direta, a saída e a liberação física. A revisão do ADR 008 encontrou mecanismos locais suficientes para observar e testar esses limites. Uma máquina central acrescentaria despacho e confundiria o prazo de um consumidor com a vida de todos. Reavaliar somente perante duplicação comprovada e custo medido. AET-125 continua depois do M06, com os requisitos de segurança e posse de AET-119 e 128 preservados nos respectivos marcos.
+
 ## ADR 032 — IVold seletivo para o diretório privado do ambiente
 
 **Direção autorizada em 12 dez. 2026.** Aplicar a regra do ADR 028 ao contrato Android 15 r1 de IVold. A [AET-126](../../tasks/126-vold-rust.md) delimita as provas e as lacunas. A autoridade do armazenamento continua no ambiente dos ADRs 024, 027 e 031.

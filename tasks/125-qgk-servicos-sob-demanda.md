@@ -1,6 +1,6 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
-**Estado** — Planejada. Depois do M06 e antes do M07, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
+**Estado** — Revisão arquitetural registrada em 15 dez. 2026. Implementação estrutural após M06 e antes de M07, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
 
 **Dependências** — M06 concluído e [AET-043](043-bench-sessao.md).
 
@@ -47,17 +47,52 @@ Duas hipóteses saem daí, ainda sem prova: trocar essa consulta por espera de e
 
 ## Modelo
 
-Dentro da [sessão do ambiente](../docs/architecture/qgk.md#vida-útil-do-ambiente), o ciclo vale em dois níveis. Um serviço inteiro é um Gate, e cada capacidade ou submódulo dentro dele também pode ser, com o mesmo Gate In → Couple → Execute → Gate Out. **Um Gate pode ficar disponível com seus subgates desacoplados.** O `installd`, por exemplo, pode manter a interface Binder no ar sem preparar antes os recursos de DexOpt, snapshots, cache ou perfis ART. Hoje o `installd` em Rust ainda recusa essas operações, então elas podem nascer já como subgates.
+Aplicar [Gate IN → Await → Couple → Execute → Gate OUT → Free](../docs/architecture/qgk.md#aquisição-assíncrona-no-aether) em cinco escopos. O consumidor de um serviço pode ser outro serviço. Cada dependência tem dono, condição de prontidão e política de retenção próprias. Um serviço pode continuar disponível com subgates desacoplados.
 
-### Granularidade
+### Auditoria por nível
 
-Três níveis de ativação a avaliar, do mais grosso ao mais fino:
+A comparação usa a implementação de cb33789. **Existe** identifica comportamento local inspecionado ou exercitado no limite citado. **Parcial** indica uma garantia mais estreita. **Pendente** registra o que ainda exige implementação ou prova. Nenhuma linha declara suporte a múltiplos APKs simultâneos.
 
-| Nível | O que liga e desliga | Exemplo |
-| --- | --- | --- |
-| Serviço | O processo e sua interface | HAL de bateria enquanto houver cliente |
-| Capacidade interna | Um submódulo do serviço | Estatísticas do `lmkd` |
-| Recurso | Um descritor, thread, buffer ou observador | Aviso de energia do macOS |
+| Escopo | Existe | Parcial | Pendente |
+|---|---|---|---|
+| Ambiente | [Domínio Binder](../src/subsystems/android/binder/domain.rs) autentica o gerente, exige looper ativo e endpoint atual para publicar prontidão. revoke retira a propriedade e solta a posse. | [Supervisor de prova](../tests/differential/binder-domain.py) coordena processos e recolhe a sessão. Prontidão Binder, DE, CE e autorização por chave diferem conforme [ADR 067](../docs/research/identidade-ambiente.md). | Posse de ambiente na composição Rust, preparação única por geração, consumidores concorrentes independentes e retirada sem reuso de credenciais. |
+| Serviço | supervise_artd recebe demanda, cria geração e recolhe o filho. Dois clientes de manutenção acionaram uma instância, com nova ativação posterior. | O aceite do processo antecede a resposta do serviço. A saída depende da observação de clientes pelo mecanismo upstream. Outros acompanhantes são antecipados. | Medir pedido → publicação → resposta. Expirar um solicitante sem cancelar os outros, tratar falha de inicialização e reinício sem repetição de efeitos. |
+| Submódulo | [Resolver de netd](../src/subsystems/android/netd/resolver.rs) tem nó, publicação, despacho e retirada da última referência próprios. A remoção preserva ouvintes de INetd. [Keystore](../src/subsystems/android/keystore/mod.rs) retira a operação pelo nó. | A opção dns determina publicação no início. Liberação separada não prova inicialização tardia. Uma operação do protetor tem limites específicos. | Acionar um submódulo real por necessidade, liberá-lo e reativá-lo sem reiniciar o pai. Provar dependência compartilhada entre dois submódulos. DexOpt recusado por installd não vale como exemplo funcional. |
+| Recurso | [VSync](../src/subsystems/android/display/vsync.rs) limita conexões, permite pedido único e devolve a vaga em Drop. BitTubeSender fecha a escrita mesmo com duplicação. [SurfaceFlinger](../src/subsystems/android/display/surface_flinger.rs) retira canal, foco e camada. | Testes de conexão e sessão cobrem um recorte. WindowFocus valida o alvo e consome a confirmação uma vez. | Validar gerações de janela, sessão e display na AET-119, depois retenção independente de buffers, fences, conexão e observador. Medir custo e vazamentos. |
+| Contexto do aplicativo | A shell consulta AMS e PMS, o supervisor autoriza o processo e registra sete eventos. O alocador nasce após autorização da HOME com janela. | Future e notificação de boot coexistem com polling e prazo. A Activity chega a destroy antes da retirada da sessão. Em cache, o processo pode sobreviver. | Distinguir posse por aplicativo, janela e tarefa em segundo plano, inclusive fechamento parcial e cancelamento enquanto outro aplicativo usa a mesma infraestrutura. |
+
+O quadro abaixo classifica a abrangência de cada etapa no exemplo da linha. Local significa que existe prova específica no escopo indicado. Parcial indica evidência de uma parte da etapa. Pendente exige a prova descrita acima. Um resultado local não se propaga para o nível superior.
+
+| Exemplo | Gate IN | Await | Couple | Execute | Gate OUT | Free |
+|---|---|---|---|---|---|---|
+| Ambiente com vários clientes | Parcial | Parcial | Pendente | Parcial | Pendente | Parcial |
+| Serviço artd de manutenção | Local | Parcial | Parcial | Local | Parcial | Local |
+| Submódulo Resolver de netd | Parcial | Pendente | Parcial | Local | Parcial | Local |
+| Recurso BitTube de VSync | Local | Parcial | Local | Local | Local | Local |
+| Contexto do Probe | Local | Parcial | Parcial | Local | Parcial | Parcial |
+
+### Assincronia e dependências
+
+Em [54775d19](evidencias/030-activation-54775d19.jsonl), session.ui.released antecede os dois pedidos de manutenção. Os eventos de início dos clientes estão separados por 1,277 ms e antecedem worker.artd-1.started. A reativação cria artd-2. O [verificador](../tests/differential/activity-shutdown.py) confirmou 49 processos recolhidos, cinco recusas e seis revogações, sem SIGKILL. Isso mostra sobreposição das demandas e vida independente da UI. Não mede o instante de prontidão de cada cliente nem prova cancelamento individual.
+
+Em [834ef9cf](evidencias/030-identidade.tsv), há 437 ms da fase 1000 ao estado desbloqueado. O aviso de Zygote é anterior à fase. Await deve reconsultar a autoridade correta após a notificação. Em [7aa850ca](evidencias/119-ab.md#repetição-com-falha-antes-da-home), JobScheduler aguardou o latch de JobStore depois da morte de android.io. Falha da dependência precisa alcançar os aguardantes com erro observável. Um prazo limita o pedido, não autoriza sinalizar sucesso.
+
+**Primeiro experimento depois da baseline da AET-043.** Usar o serviço de manutenção já observado e dois consumidores autorizados no mesmo ambiente. Separar a validação do artefato imutável da aquisição do serviço quando nenhuma das duas altera o estado da outra. Comparar execução serial e concorrente. Só acoplar o cliente após ambas. Manter a publicação Binder, as permissões, o contrato Android e a ordem de efeitos. Para um subgate, avaliar o resolvedor apenas se a descoberta exigida pelos clientes continuar válida. Se a publicação for obrigatória, preservar a interface e medir a preparação interna separadamente.
+
+| Ordem dos eventos a testar | Resultado exigido |
+|---|---|
+| A inicia, B entra, A cancela antes de pronto | Uma preparação compatível, somente B adquire uso. A não recebe callback utilizável. |
+| A e B cancelam, conclusão tardia chega | Nenhuma publicação órfã. Desfazer aquisições próprias em ordem inversa, liberar exatamente uma vez. |
+| Dois ramos independentes, um falha | Não expor o pai parcial. Preservar o ramo ainda usado por outro consumidor. Propagar causa e falha de limpeza. |
+| B entra durante retenção ou depois de iniciada revogação | Durante retenção íntegra revalidar direitos. Durante revogação aguardar o fim e usar nova geração. |
+| A encerra em Execute, B mantém uso | Drenar ou cancelar conforme contrato, impedir novo uso por A e preservar B. Testar callback reentrante e morte do consumidor. |
+| Última janela fecha, trabalho legítimo persiste | Reter somente dependências do trabalho. Após a conclusão verificar FD, thread, canal, GPU, memória e wakeups contra a baseline. |
+
+Usar barreiras controladas no teste em vez de inferir concorrência por sleeps. Registrar marcas monotônicas por demanda, geração, consumidor e dependência, sem registrar segredos. Distinguir espera em fila, preparação compartilhada, tempo até cada Couple, execução, saída individual, intervalo retido e confirmação de Free. Contar CPU do preparador uma vez, mesmo que dois clientes aguardem. Repetir sem contadores opcionais. Não alterar APK, interfaces AIDL, ABI JNI ou inserir passagem por um roteador em cada chamada.
+
+### Revisão do ADR 008
+
+Há consumidores concretos e fronteiras de teste diferentes, mas as condições de liberação variam por contrato. Reusar a composição local, referências tipadas, notificações e donos RAII existentes. Ainda falta demonstrar duplicação semântica e benefício de uma abstração comum. Não criar executor, gerenciador central, registro ou linguagem de comandos. O [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor) documenta a revisão. Testes locais com keystore em run-20261215-114951.q1ON6Bne, 288 aprovados. Reanálise do traço em run-20261215-115025.aUVibRWr. A baseline M00 passou em run-20261215-115224.pdTPR6M9. Nenhum benchmark de vários APKs foi executado nesta revisão.
 
 ### Três estados diferentes
 
@@ -67,9 +102,9 @@ Três níveis de ativação a avaliar, do mais grosso ao mais fino:
 
 O alvo são os dois últimos. Carregamento dinâmico só entra se a composição estática com aquisição sob demanda não resolver, o que mantém o [ADR 002](../docs/decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo).
 
-### Gate Out não é destruição
+### Gate OUT, retenção e Free
 
-O Gate Out encerra um acoplamento. Depois dele, a política da capacidade escolhe entre:
+Gate OUT encerra a posse do consumidor. Quando não há mais demanda ou trabalho legítimo, o dono aplica uma política explícita e mensurável. Free pode ocorrer imediatamente ou ao fim da retenção. As alternativas são
 
 - **manter** disponível, para o próximo uso ser imediato;
 - **suspender**, guardando o estado e devolvendo o que for caro;
@@ -79,7 +114,7 @@ Serviços essenciais podem ficar sempre ativos enquanto durar a demanda do ambie
 
 ## Políticas a avaliar
 
-- **Permanência.** Quanto tempo uma capacidade continua acoplada depois do último uso.
+- **Permanência.** Quanto tempo o dono retém recursos sem concessões de uso.
 - **Reutilização.** Um novo pedido aproveita o que já está acoplado, sem repetir a preparação.
 - **Suspensão por ociosidade.** Quando suspender, e o que se perde ou se guarda.
 - **Pressão de memória.** Quais capacidades soltar primeiro, e em que ordem em relação aos apps que o `lmkd` encerra.
@@ -89,11 +124,13 @@ Serviços essenciais podem ficar sempre ativos enquanto durar a demanda do ambie
 
 1. **Medir** a situação atual com as métricas abaixo.
 2. **Dormir de verdade.** Espera por evento na fila Binder, sem consulta periódica.
-3. **Gate In.** Iniciar no primeiro pedido. Para serviços inteiros, avaliar antes os serviços sob demanda do Android (`LazyServiceRegistrar` e `servicemanager`).
-4. **Couple.** Acoplar cada capacidade só quando ela existir e alguém a pedir.
-5. **Execute.** Chamada direta depois do acoplamento, sem intermediário nos caminhos frequentes.
-6. **Gate Out.** Encerrar o acoplamento e aplicar a política escolhida.
-7. **Serviços Java.** Levantar quais serviços do SystemServer podem ficar fora de uma sessão sem quebrar o contrato observado pelo app.
+3. **Gate IN.** Resolver, admitir e adquirir demanda. Avaliar LazyServiceRegistrar e servicemanager antes de adaptar.
+4. **Await.** Preparar dependências independentes em paralelo quando demonstrado seguro e esperar prontidão, falha ou cancelamento.
+5. **Couple.** Conceder referência explícita por consumidor e geração após validação.
+6. **Execute.** Usar o contrato direto com as verificações próprias.
+7. **Gate OUT.** Retirar apenas o consumidor que sai.
+8. **Free.** Liberar recursos conforme dependências, operações e política de retenção.
+9. **Serviços Java.** Levantar quais serviços do SystemServer podem ficar fora de uma sessão sem quebrar o contrato observado pelo app.
 
 ## Medições
 
@@ -121,14 +158,18 @@ As duas latências decidem junto com a memória: uma capacidade que economiza po
 
 ## Critérios de conclusão
 
+- [x] Auditar o estado das seis etapas nos cinco escopos e registrar o que permanece parcial.
+- [ ] Executar os seis cenários de concorrência acima, inclusive negação por geração, sem bloqueio circular nem perda de notificação.
+- [ ] Demonstrar por diferencial que o mesmo APK usa os contratos originais e que o caminho frequente não volta à resolução.
+
 - [ ] Registrar as sete métricas antes e depois, no mesmo Mac e com o mesmo app.
-- [ ] Comparar os três níveis de ativação e registrar qual foi escolhido para cada serviço, e por quê.
-- [ ] Definir a política de Gate Out de cada capacidade, inclusive das que ficam sempre ativas.
+- [ ] Comparar os cinco escopos de ativação e registrar qual foi escolhido para cada serviço, e por quê.
+- [ ] Definir a política de Gate OUT, retenção e Free de cada capacidade, inclusive das que ficam sempre ativas.
 - [ ] Nenhum serviço da sessão acordar periodicamente sem trabalho.
 - [ ] Ao menos um Gate passar pelo ciclo completo duas vezes na mesma sessão, com diferencial do comportamento observado.
 - [ ] Ao menos um submódulo ser acoplado e solto por demanda, com o serviço disponível o tempo todo e a liberação verificada.
 - [ ] Ao menos uma dependência compartilhada por duas capacidades sair só depois da última.
-- [ ] Rever o [ADR 008](../docs/decisions/decisoes.md#adr-008--aplicar-o-qgk-ao-comportamento-por-posse-tipos-e-composição) e os [critérios do QGK](../docs/architecture/qgk.md#18-critérios-para-introduzir-abstrações), com a decisão registrada.
+- [x] Rever o [ADR 008](../docs/decisions/decisoes.md#adr-008--aplicar-o-qgk-ao-comportamento-por-posse-tipos-e-composição) e os [critérios do QGK](../docs/architecture/qgk.md#18-critérios-para-introduzir-abstrações), com a decisão registrada.
 - [ ] Verificar a [baseline do M00](../docs/engineering/baseline-m00.md).
 
 ### Retenção e ativação a comparar
