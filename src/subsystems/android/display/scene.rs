@@ -6,7 +6,7 @@ pub(super) const HIDDEN: u32 = 4;
 const OPAQUE: u32 = 0x400;
 pub(super) const NO_COLOR_FILL: u32 = 0x4000;
 const BUFFER_STATE: u32 = 0x40000;
-const CONTAINER: u32 = 0x80000;
+pub(super) const CONTAINER: u32 = 0x80000;
 const EFFECT: u32 = 0x20000;
 const TYPE_MASK: u32 = 0xf0000;
 const MAX_LAYERS: usize = 4096;
@@ -243,7 +243,7 @@ impl Scene {
         self.collect_detached();
         if !self.windows.is_empty() {
             let layers = &self.layers;
-            std::sync::Arc::make_mut(&mut self.windows).retain(|w| {
+            let keep = |w: &InputWindow| {
                 if w.layer == id && w.sink.channel.is_some() {
                     return false;
                 }
@@ -256,7 +256,11 @@ impl Scene {
                     }
                 }
                 false
-            });
+            };
+            // An unrelated release must keep the generation already offered.
+            if !self.windows.iter().all(keep) {
+                std::sync::Arc::make_mut(&mut self.windows).retain(keep);
+            }
         }
     }
 
@@ -510,10 +514,12 @@ impl Scene {
             eprintln!("surfaceflinger: input windows={}", windows.len());
             self.windows = std::sync::Arc::new(windows);
         }
-        for (&id, placement) in &placements {
-            self.layers.get_mut(&id).expect("validated layer").placement = placement.clone();
+        for (&id, placement) in &mut placements {
+            let layer = self.layers.get_mut(&id).expect("validated layer");
+            std::mem::swap(&mut layer.placement, placement);
         }
-        for (id, placement) in placements {
+        for id in placements.into_keys() {
+            let placement = &self.layers[&id].placement;
             eprintln!(
                 "surfaceflinger: updated layer {:?} position={:?} z={} crop={:?} alpha={} hidden={} hidden_by_policy={}",
                 self.layers[&id].name,
@@ -635,7 +641,13 @@ mod tests {
         scene.apply(1, update(84, root), display).unwrap();
         assert!(scene.windows[0].hidden);
         assert_eq!(scene.windows[0].region, [0; 4]);
+        let offered = scene.windows.clone();
+        scene.release(peer);
+        scene.apply(1, update(84, root), display).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&offered, &scene.windows));
         scene.release(layer);
+        assert!(!std::sync::Arc::ptr_eq(&offered, &scene.windows));
+        assert_eq!(offered.len(), 1);
         assert!(scene.windows.is_empty());
     }
 

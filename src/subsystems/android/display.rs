@@ -4,6 +4,7 @@ mod scene;
 mod scene_wire;
 mod surface_flinger;
 mod vsync;
+mod window_authority;
 mod window_focus;
 pub(crate) use surface_flinger::serve;
 

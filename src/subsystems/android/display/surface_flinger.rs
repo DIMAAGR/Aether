@@ -1,5 +1,5 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
-use super::window_focus::WindowFocus;
+use super::window_authority::WindowAuthority;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
 use crate::{
     platforms::process::{Clock, clock_time},
@@ -78,10 +78,8 @@ pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()>
         listeners: BTreeMap::new(),
         tunnel_listeners: BTreeMap::new(),
         global_shadow: None,
-        scene: scene::Scene::default(),
+        windows: WindowAuthority::default(),
         pending: BTreeMap::new(),
-        channels: BTreeMap::new(),
-        focus: WindowFocus::default(),
         boot: None,
         next_connection: DISPLAY_TOKEN + 1,
         next_listener: 1,
@@ -98,6 +96,16 @@ struct Listener {
     sent: Option<(Option<DisplayConfiguration>, WindowList)>,
 }
 
+impl Listener {
+    // The retained Arc is the generation of this private input scene. A late
+    // acknowledgement for A must not acknowledge A → B → A with equal values.
+    fn current(&self, display: Option<DisplayConfiguration>, windows: &WindowList) -> bool {
+        self.sent.as_ref().is_some_and(|(config, offered)| {
+            *config == display && std::sync::Arc::ptr_eq(offered, windows)
+        })
+    }
+}
+
 struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
@@ -109,13 +117,11 @@ struct SurfaceFlinger<'a> {
     listeners: BTreeMap<u32, Listener>,
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
-    scene: scene::Scene,
+    windows: WindowAuthority<'a>,
+    boot: Option<(u32, HeldHandle<'a>)>,
     // Only the first uncached submission per live layer is supported here.
     // Retain the real read right and callback reference until consumption
     // or revocation, without claiming that presentation happened.
-    focus: WindowFocus,
-    boot: Option<(u32, HeldHandle<'a>)>,
-    channels: BTreeMap<scene::LayerId, Vec<HeldHandle<'a>>>,
     pending: BTreeMap<scene::LayerId, (scene_wire::drawing::Frame, std::fs::File)>,
     next_connection: u64,
     next_listener: i64,
@@ -172,7 +178,7 @@ impl Service for SurfaceFlinger<'_> {
         let mut r = Reader::with_objects(call.parcel, call.objects);
         r.interface(LEGACY)?;
         let (id, mask) = scene_wire::drawing_target(&mut r)?;
-        let permitted = self.scene.producer(id, call.uid, producer);
+        let permitted = self.windows.scene.producer(id, call.uid, producer);
         eprintln!(
             "surfaceflinger: drawing layer={} changes={mask:#x} producer={producer} bytes={size} permitted={permitted}",
             id.sequence()
@@ -247,10 +253,7 @@ impl Service for SurfaceFlinger<'_> {
         self.connections.remove(&node);
         if let Some(id) = scene::LayerId::from_binder(node) {
             self.retire(id, false);
-            self.focus.release(id);
-            self.scene.release(id);
-            self.focus.reconcile(&self.scene.windows);
-            self.channels.remove(&id);
+            self.windows.release(id);
         }
     }
 
@@ -259,7 +262,7 @@ impl Service for SurfaceFlinger<'_> {
             if let Some((window, _)) = self.boot.take() {
                 let _ = self.binder.forget(window, WINDOW_DEATH, true);
             }
-            self.focus = WindowFocus::default();
+            self.windows.cancel_focus();
             return;
         }
         if cookie >> 32 == PRODUCER_DEATH >> 32 {
@@ -304,20 +307,14 @@ impl Service for SurfaceFlinger<'_> {
             while let Some(&id) = self.pending.keys().next() {
                 self.retire(id, false);
             }
-            self.scene.revoke();
-            self.channels.clear();
+            self.windows.revoke();
             if let Some((window, _)) = self.boot.take() {
                 let _ = self.binder.forget(window, WINDOW_DEATH, false);
             }
-            self.focus = WindowFocus::default();
         }
         let mut dead = Vec::new();
         for (&handle, entry) in &mut self.listeners {
-            if entry.offered.is_some()
-                || entry.sent.as_ref().is_some_and(|(config, windows)| {
-                    *config == snapshot && *windows == self.scene.windows
-                })
-            {
+            if entry.offered.is_some() || entry.current(snapshot, &self.windows.scene.windows) {
                 continue;
             }
             let Ok((seconds, nanos)) = clock_time(Clock::Monotonic) else {
@@ -333,12 +330,12 @@ impl Service for SurfaceFlinger<'_> {
             match self.binder.notify_parcel(
                 handle,
                 WINDOW_INFOS_CHANGED,
-                encode_update(snapshot, &self.scene.windows, id, timestamp),
+                encode_update(snapshot, &self.windows.scene.windows, id, timestamp),
             ) {
                 Ok(()) => {
                     self.update_id = next;
                     entry.offered = Some(id);
-                    entry.sent = Some((snapshot, self.scene.windows.clone()));
+                    entry.sent = Some((snapshot, self.windows.scene.windows.clone()));
                 }
                 Err(error)
                     if matches!(
@@ -359,12 +356,9 @@ impl Service for SurfaceFlinger<'_> {
         // Do not issue focus before InputDispatcher receives the new window.
         if let Some((_, target)) = &self.boot {
             let acknowledged = self.listeners.values().any(|entry| {
-                entry.offered.is_none()
-                    && entry.sent.as_ref().is_some_and(|(config, windows)| {
-                        *config == snapshot && *windows == self.scene.windows
-                    })
+                entry.offered.is_none() && entry.current(snapshot, &self.windows.scene.windows)
             });
-            if let Some(focus) = self.focus.take_acknowledged(acknowledged) {
+            if let Some(focus) = self.windows.take_acknowledged(acknowledged) {
                 match self
                     .binder
                     .notify_parcel(target.handle(), SET_FOCUSED_WINDOW, focus.parcel())
@@ -420,48 +414,14 @@ impl SurfaceFlinger<'_> {
                 io::ErrorKind::Unsupported => -38,
                 _ => -22,
             })?;
-        let staged_focus = focus
-            .map(|request| {
-                self.focus
-                    .stage(request, &layers, !self.listeners.is_empty())
-                    .ok_or_else(|| {
-                        eprintln!("surfaceflinger: unmatched focus request");
-                        -38
-                    })
-            })
-            .transpose()?;
-        // Acquire before the receive slot is freed. A failed parse, reference
-        // acquisition or scene change releases only the staged references.
-        let mut staged = BTreeMap::new();
-        for (id, update) in &layers {
-            if let Some(sink) = &update.sink {
-                let mut held = Vec::new();
-                if let Some(channel) = &sink.channel {
-                    for handle in channel.handles {
-                        held.push(self.binder.retain(handle).map_err(|_| -22)?);
-                    }
-                }
-                staged.insert(*id, held);
-            }
-        }
-        self.scene
-            .apply(call.pid, layers, display)
-            .map_err(|error| match error {
-                scene::Error::Owner => {
-                    eprintln!("surfaceflinger: transaction denial stage=owner");
-                    -1
-                }
-                scene::Error::Missing => -2,
-                scene::Error::Invalid => -22,
-                scene::Error::Unsupported => -38,
-                scene::Error::Capacity => -12,
-            })?;
-        self.channels.extend(staged);
-        if let Some(focus) = staged_focus {
-            self.focus = focus;
-        }
-        self.focus.reconcile(&self.scene.windows);
-        Ok(())
+        self.windows.apply(
+            self.binder,
+            call.pid,
+            display,
+            layers,
+            focus,
+            !self.listeners.is_empty(),
+        )
     }
 
     fn event_call(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
@@ -582,7 +542,7 @@ impl SurfaceFlinger<'_> {
             }
             node if self.display.configuration().is_some()
                 && scene::LayerId::from_binder(node)
-                    .is_some_and(|id| self.scene.name(call.pid, id).is_ok()) =>
+                    .is_some_and(|id| self.windows.scene.name(call.pid, id).is_ok()) =>
             {
                 "android.Layer.LayerHandle"
             }
@@ -730,12 +690,17 @@ impl SurfaceFlinger<'_> {
                 let create = read_creation(&mut request).map_err(|_| EX_BAD_PARCELABLE)?;
                 let parent = create.parent.map(scene::LayerId::sequence);
                 let requested = create.flags;
-                let id = self.scene.create(call.pid,create).map_err(|err|{
+                let id = self.windows.scene.create(call.pid,create).map_err(|err|{
                     eprintln!("surfaceflinger: rejected creation flags={requested:#x} parent={parent:?} reason={err:?}");
                     scene_exception(err)
                 })?;
-                let name = self.scene.name(call.pid, id).map_err(scene_exception)?;
+                let name = self
+                    .windows
+                    .scene
+                    .name(call.pid, id)
+                    .map_err(scene_exception)?;
                 let (flags, metadata) = self
+                    .windows
                     .scene
                     .layer_metadata(call.pid, id)
                     .map_err(scene_exception)?;
@@ -1101,6 +1066,21 @@ fn encode_update(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn equal_window_contents_do_not_transfer_an_ack_between_generations() {
+        let display = super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let initial = super::WindowList::default();
+        let listener = super::Listener {
+            id: 1,
+            pid: 7,
+            offered: None,
+            sent: Some((Some(display), initial.clone())),
+        };
+        assert!(listener.current(Some(display), &initial));
+        assert!(!listener.current(None, &initial));
+        assert!(!listener.current(Some(display), &super::WindowList::default()));
+    }
+
     use super::*;
 
     #[test]
