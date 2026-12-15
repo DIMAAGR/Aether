@@ -135,7 +135,11 @@ Comparei o mesmo padrão RGBA de 67 × 13 nas três provas. A largura útil é s
 
 Os dois caminhos do Mac usaram uma página de 16 KiB cada. O teste copiou os pixels da textura para conferir o resultado, sem apresentar imagem na tela. As cinco repetições adicionais passaram. O [ADR 052](../decisions/decisoes.md#adr-052--armazenamento-de-pixels-da-home-headless) prioriza a memória compartilhada já disponível no Aether. A prova entre processos usou posix_spawn. Ainda falta demonstrar o transporte autorizado por Binder e o uso pelo libui original.
 
-O próximo passo é prover o mapeamento real dos buffers necessários ao desenho por CPU e verificar a conclusão do boot pelo próprio framework.
+### Prova direta do mapper
+
+A [mesma sonda ARM64](../../tests/differential/README.md#mapper-de-cpu-da-home) carregou o mapper v5 em ambos os sistemas. Duas importações compartilharam um buffer RGBA com stride 68. A segunda conservou os pixels e o identificador depois de liberar a primeira. Tamanho divergente e conteúdo protegido foram recusados.
+
+O AVD possui um provedor próprio Ranchu HIDL 3.0, mantido intacto. O próximo passo é entregar a alocação ao libui original da HOME por Binder e verificar a conclusão do boot pelo próprio framework.
 
 No AVD, a FallbackHome observada pelo dumpsys SurfaceFlinger tinha região de toque de 2400 × 1080 e os mesmos dois bits. Na cena hospedada, os ancestrais da HOME ainda não tinham recorte finito na transação inicial. A região herdou os limites provisórios do [LayerSnapshotBuilder](https://android.googlesource.com/platform/frameworks/native/+/android-15.0.0_r1/services/surfaceflinger/FrontEnd/LayerSnapshotBuilder.cpp), de (−10800, −24000) a (10800, 24000). As Activities e os momentos da captura são diferentes. Ainda falta comparar a geometria após o layout e provar despacho real de entrada.
 

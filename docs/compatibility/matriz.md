@@ -212,3 +212,5 @@ Em 15f031f1 o canal de entrada da HOME atravessou Binder e o compositor criou a 
 O mesmo ELF consultou getMaxAcquiredBufferCount no AVD e no perfil lógico de 60 Hz. Ambos retornaram 1. A execução 03a30311 ainda abortou em GraphicBufferMapper. A transferência de AHardwareBuffer foi exercitada somente no AVD.
 
 O [experimento nativo](../engineering/primeira-activity.md#armazenamento-dos-pixels) comprovou leitura Metal sobre IOSurface e memória compartilhada no M3. A integração Android permanece aberta.
+
+[Mapper Stable C](../../tests/differential/README.md#mapper-de-cpu-da-home) em carga direta da sonda 29e351e4. Android e Aether conservaram ID e pixels da região compartilhada após liberar a primeira importação. O perfil cobre RGBA e a prova não inclui o alocador Binder, a apresentação ou o APK.

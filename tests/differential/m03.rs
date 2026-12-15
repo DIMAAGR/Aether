@@ -3113,6 +3113,35 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "graphics-mapper" if args.len() == 1 => {
+            use std::io::{Read, Seek};
+            const ENTRY: &str = "/data/local/tmp/aether-diff/graphics-mapper";
+            const LIB: &str = "/system/lib64/mapper.aether.so";
+            const DIGEST: &str = "0ef4141e8649d66ec8ada9d21ed44472c2e61970f220cb61c49c031ad0a523f0";
+            bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
+            aether::linux::grant_shared_memory(fs::File::open(&args[0])?)?;
+            let dir = artifacts.join("graphics-mapper");
+            let mut file = fs::File::open(dir.join("mapper.aether.so"))?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            if sha256(&bytes) != DIGEST {
+                return Err("mapper fora do perfil fixado".into());
+            }
+            file.rewind()?;
+            aether::linux::publish_readonly_file(LIB.as_bytes(), file)?;
+            aether::linux::publish_filesystem(
+                LIB.as_bytes(),
+                bionic_resources::filesystem(
+                    &artifacts.join("bionic/files"),
+                    "/system/lib64/libc++.so",
+                )?,
+            )?;
+            aether::linux::publish_file_relro(
+                LIB.as_bytes(),
+                process::art_file_relro(DIGEST).ok_or("mapper sem RELRO")?,
+            )?;
+            (ENTRY, dir.join("probe"), &[ENTRY, LIB][..], &[][..])
+        }
         "ashmem-probe" if args.len() == 1 => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/ashmem-probe";
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
