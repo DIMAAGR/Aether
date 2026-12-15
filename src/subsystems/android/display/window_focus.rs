@@ -13,6 +13,7 @@ pub(super) struct Focus {
 struct Pending {
     layer: LayerId,
     pid: u32,
+    uid: u32,
     request: Focus,
 }
 
@@ -37,15 +38,16 @@ impl WindowFocus {
         }
         let mut targets = layers.iter().filter_map(|(layer, update)| {
             let sink = update.sink.as_ref()?;
-            matches(sink, request.token).then_some((*layer, sink.pid))
+            matches(sink, request.token).then_some((*layer, sink.pid, sink.uid))
         });
-        let (layer, pid) = targets.next()?;
+        let (layer, pid, uid) = targets.next()?;
         if targets.next().is_some() {
             return None;
         }
         Some(Self(Some(Pending {
             layer,
             pid,
+            uid,
             request,
         })))
     }
@@ -61,10 +63,9 @@ impl WindowFocus {
         let mut targets = windows
             .iter()
             .filter(|w| matches(&w.sink, pending.request.token));
-        if !targets
-            .next()
-            .is_some_and(|w| w.layer == pending.layer && w.sink.pid == pending.pid)
-            || targets.next().is_some()
+        if !targets.next().is_some_and(|w| {
+            w.layer == pending.layer && w.sink.pid == pending.pid && w.sink.uid == pending.uid
+        }) || targets.next().is_some()
         {
             self.0 = None;
         }
@@ -101,6 +102,7 @@ mod tests {
         InputWindow {
             layer,
             sink: InputSink {
+                uid: 1000,
                 name: "window".into(),
                 pid,
                 config: 0,
@@ -159,7 +161,10 @@ mod tests {
 
     #[test]
     fn stale_or_ambiguous_targets_cannot_inherit_focus() {
+        let mut different_uid = window(id(1), 42, 7);
+        different_uid.sink.uid = 10010;
         for windows in [
+            vec![different_uid],
             vec![],
             vec![window(id(2), 42, 7)],
             vec![window(id(1), 43, 7)],

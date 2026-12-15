@@ -128,15 +128,16 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
     if let Some(channel) = channel {
         if name.is_empty()
             || name.len() > 512
-            || flags != 0x1810120
+            || !matches!(
+                (uid, package.as_str(), flags as u32),
+                (1000, "android", 0x1810120) | (10010, "dev.aether.home", 0x80810120)
+            )
             || kind != 1
             || timeout != 5_000_000_000
             || inset != 0
             || scale != 1.1111112
             || occlusion != 0
-            || uid != 1000
             || pid == 0
-            || package != "android"
             || config & !PAUSE_DISPATCHING != 0
             || display != 0
         {
@@ -176,6 +177,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             return Err(invalid());
         }
         return Ok(InputSink {
+            uid: uid as u32,
             name,
             pid,
             config,
@@ -223,6 +225,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
     }
     empty(r)?;
     Ok(InputSink {
+        uid: uid as u32,
         channel: None,
         name,
         pid,
@@ -247,7 +250,13 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     w.i64(if channel.is_some() { 5_000_000_000 } else { 0 })
         .i32(window.layer.sequence())
         .string(&sink.name)
-        .i32(if channel.is_some() { 0x1810120 } else { 0 })
+        .i32(if channel.is_none() {
+            0
+        } else if sink.uid == 10010 {
+            0x80810120u32 as i32
+        } else {
+            0x1810120
+        })
         .i32(if channel.is_some() { 1 } else { INPUT_CONSUMER });
     // Unbuffered and uncropped: empty frame, invalid buffer size. Only
     // the touch region uses the inherited bounds (LayerSnapshotBuilder).
@@ -266,8 +275,10 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     }
     w.i32(0)
         .i32(sink.pid as i32)
-        .i32(1000)
-        .string(if channel.is_some() {
+        .i32(sink.uid as i32)
+        .string(if sink.uid == 10010 {
+            "dev.aether.home"
+        } else if channel.is_some() {
             "android"
         } else {
             "<null>"
@@ -600,6 +611,7 @@ mod tests {
             inverse_scale: 1.,
             layer: LayerId::from_binder((1 << 32) + 48).unwrap(),
             sink: InputSink {
+                uid: 1000,
                 channel: None,
                 name: "activity".into(),
                 pid: 17,

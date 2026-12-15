@@ -18,6 +18,7 @@ import java.lang.reflect.Method;
 import java.security.MessageDigest;
 
 public final class InstallActivityProbe {
+    private static final String HOME = "dev.aether.home";
     private static final String PACKAGE = "dev.aether.activityprobe";
 
     private static Object result(Object receiver, String method) throws Exception {
@@ -29,7 +30,8 @@ public final class InstallActivityProbe {
     public static void main(String[] args) {
         try {
             String mode = args.length == 3 ? args[2] : "android";
-            if (mode.equals("hosted") || mode.equals("event") || mode.equals("no-home")) {
+            if (mode.equals("hosted") || mode.equals("event") || mode.equals("no-home")
+                    || mode.equals("install-home") || mode.equals("transient") || mode.equals("window")) {
                 // AndroidRuntime registers these before main on Android.
                 System.load("/system/lib64/libaether_framework_binder.so");
                 System.load("/system/lib64/libaether_framework_asset_manager.so");
@@ -39,7 +41,7 @@ public final class InstallActivityProbe {
             if (args.length == 2 && args[0].equals("launch")) {
                 launch(args[1], mode);
             } else {
-                install(args);
+                install(args, mode.equals("install-home") ? HOME : PACKAGE);
             }
             // The hosted CLI uses dalvikvm, not AppRuntime.onStarted. Its
             // native Binder pool remains attached when Java main returns.
@@ -84,11 +86,11 @@ public final class InstallActivityProbe {
             if (Boolean.FALSE.equals(unlocked) && info == null && declared != null
                     && !declared.directBootAware) {
                 boolean observeOnly = mode.equals("no-home");
-                if (!observeOnly) requestSystemHome(pm, manager);
+                if (!observeOnly) requestSystemHome(pm, manager, mode);
                 long start = System.nanoTime();
                 // Zygote reports boot before UserController finishes unlocking.
                 // A wakeup is never authority to read CE or launch the app.
-                if (mode.equals("event") && System.in.read() != 1) {
+                if ((mode.equals("event") || mode.equals("window")) && System.in.read() != 1) {
                     throw new IllegalStateException("boot notification missing");
                 }
                 int queries = 0;
@@ -102,12 +104,12 @@ public final class InstallActivityProbe {
                 } while (System.nanoTime() - start < 45_000_000_000L);
                 System.out.println("user 0 unlocked=" + unlocked + " queries=" + queries
                         + " waitNs=" + (System.nanoTime() - start));
-                if (observeOnly) {
+                if (observeOnly || (mode.equals("transient") && Boolean.FALSE.equals(unlocked))) {
                     if (!Boolean.FALSE.equals(unlocked) || pm.getMethod("getActivityInfo",
                             ComponentName.class, long.class, int.class).invoke(manager, component, 0L, 0) != null) {
                         throw new IllegalStateException("user or component became available without HOME");
                     }
-                    System.out.println("no-home: user locked and component unavailable");
+                    System.out.println(mode + ": user locked and component unavailable");
                     return;
                 }
                 if (!Boolean.TRUE.equals(unlocked)) {
@@ -134,19 +136,32 @@ public final class InstallActivityProbe {
         System.out.println("ActivityManager accepted dev.aether.activityprobe/.ProbeActivity");
     }
 
-    private static void requestSystemHome(Class<?> pm, Object manager) throws Exception {
-        ComponentName home = new ComponentName("android", "com.android.internal.app.SystemUserHomeActivity");
+    private static void requestSystemHome(Class<?> pm, Object manager, String mode) throws Exception {
+        boolean own = mode.equals("transient") || mode.equals("window");
+        ComponentName home = own ? new ComponentName(HOME, HOME + (mode.equals("window")
+                ? ".WindowHomeActivity" : ".HomeActivity")) : new ComponentName("android", "com.android.internal.app.SystemUserHomeActivity");
         ActivityInfo info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
                 long.class, int.class).invoke(manager, home, 0L, 0);
         int state = (Integer) pm.getMethod("getComponentEnabledSetting", ComponentName.class,
                 int.class).invoke(manager, home, 0);
-        if (info == null || !info.exported || !info.directBootAware || info.applicationInfo.uid != 1000
-                || !info.applicationInfo.enabled || state != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+        if (info == null || !info.exported || !info.directBootAware || info.applicationInfo.uid != (own ? 10010 : 1000)
+                // The platform manifest disables HOME by default. PMS explicitly enables it.
+                || (own && !info.enabled) || !home.getPackageName().equals(info.packageName)
+                || !home.getClassName().equals(info.name) || !info.applicationInfo.enabled
+                || state != (own ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                                 : PackageManager.COMPONENT_ENABLED_STATE_ENABLED)) {
             throw new SecurityException("SystemUserHome unavailable state=" + state + " resolved=" + (info != null));
         }
         System.out.println("PackageManager resolved " + home.flattenToShortString() + " process=" + info.processName);
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .setComponent(home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (mode.equals("transient")) {
+            // NoDisplay must finish in resume. Require AMS acceptance and observe
+            // the actual lifecycle in the supervisor, never invent a draw result.
+            start(intent);
+            System.out.println("ActivityManager accepted transient HOME");
+            return;
+        }
         Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
         Method wait = Class.forName("android.app.IActivityTaskManager").getMethod(
                 "startActivityAndWait", Class.forName("android.app.IApplicationThread"),
@@ -162,7 +177,7 @@ public final class InstallActivityProbe {
         if (code != 0 || timeout || !home.equals(who) || result.getClass().getField("totalTime").getLong(result) < 0) {
             throw new IllegalStateException("HOME launch did not complete");
         }
-        System.out.println("ActivityManager accepted SystemUserHome");
+        System.out.println(own ? "ActivityManager accepted window HOME" : "ActivityManager accepted SystemUserHome");
     }
 
     private static void start(Intent intent) throws Exception {
@@ -176,7 +191,7 @@ public final class InstallActivityProbe {
         if (status != 0) throw new IllegalStateException("startActivity returned " + status);
     }
 
-    private static void install(String[] args) throws Exception {
+    private static void install(String[] args, String appPackage) throws Exception {
         if (args.length != 2 || !args[1].matches("[0-9a-f]{64}") || android.os.Process.myUid() != 2000) {
             throw new SecurityException("expected shell and a pinned APK");
         }
@@ -215,7 +230,7 @@ public final class InstallActivityProbe {
             }
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-            params.setAppPackageName(PACKAGE);
+            params.setAppPackageName(appPackage);
             params.setSize(length);
             int id = installer.createSession(params);
             System.out.println("PackageInstaller session created for user 0");
@@ -242,11 +257,11 @@ public final class InstallActivityProbe {
             Intent response = (Intent) result(receiver, "getResult");
             int status = response.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (status != PackageInstaller.STATUS_SUCCESS ||
-                    !PACKAGE.equals(response.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME))) {
+                    !appPackage.equals(response.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME))) {
                 throw new IllegalStateException("installation failed, status=" + status + " "
                         + response.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
             }
-            System.out.println("PackageInstaller committed " + PACKAGE);
+            System.out.println("PackageInstaller committed " + appPackage);
         }
     }
 }

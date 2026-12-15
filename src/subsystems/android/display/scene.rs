@@ -47,6 +47,7 @@ pub(super) struct Channel {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct InputSink {
+    pub(super) uid: u32,
     pub(super) channel: Option<Channel>,
     pub(super) name: String,
     pub(super) pid: u32,
@@ -312,7 +313,7 @@ impl Scene {
             let p = at(id);
             let Some(sink) = &p.sink else { continue };
             if let Some(channel) = &sink.channel {
-                if !self.producer(id, 1000, sink.pid)
+                if !self.producer(id, sink.uid, sink.pid)
                     || self.owned(layer.owner, channel.crop).is_err()
                 {
                     return Err(Error::Owner);
@@ -600,6 +601,7 @@ mod tests {
                 layer,
                 Update {
                     sink: Some(InputSink {
+                        uid: 1000,
                         name: "home".into(),
                         pid,
                         config: 0,
@@ -697,6 +699,7 @@ mod tests {
         let child = create(&mut scene, 7, Some(root));
         let install = |pid| Update {
             sink: Some(InputSink {
+                uid: 1000,
                 channel: None,
                 name: "input sink".into(),
                 pid,

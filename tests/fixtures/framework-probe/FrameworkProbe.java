@@ -377,12 +377,18 @@ public final class FrameworkProbe {
                 throw new AssertionError("R8 divergence probe failed", error.getCause());
             }
         } else if (args.length == 4 && (args[0].equals("activity-thread") || args[0].equals("system-ui")
-                || args[0].equals("probe-app"))) {
+                || args[0].equals("probe-app") || args[0].equals("home-app"))) {
             System.load(args[1]);
             System.load(args[2]);
             String[] start = new String[0];
             if (args[0].equals("activity-thread")) {
                 System.load(args[3]);
+            } else if (args[0].equals("home-app")) {
+                if (android.os.Process.myUid() != 10010 || !args[3].matches("seq=[1-9][0-9]*")) {
+                    throw new SecurityException("unexpected Aether Home launch");
+                }
+                System.load("/system/lib64/libaether_classloader.so");
+                start = new String[]{args[3]};
             } else if (args[0].equals("probe-app")) {
                 if (android.os.Process.myUid() != 10009 || !args[3].matches("seq=[1-9][0-9]*")) {
                     throw new SecurityException("unexpected Activity Probe launch");

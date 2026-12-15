@@ -12,9 +12,9 @@ mkdir "$work/classes" "$work/dex"
 "$build_tools/aapt2" link -I "$android_jar" --manifest "$src/AndroidManifest.xml" \
     --min-sdk-version 35 --target-sdk-version 35 --version-code 1 --version-name 1 \
     -o "$work/base.apk"
-"$javac" --release 11 -cp "$android_jar" -d "$work/classes" "$src/HomeActivity.java"
+"$javac" --release 11 -cp "$android_jar" -d "$work/classes" "$src/HomeActivity.java" "$src/WindowHomeActivity.java"
 "$d8" --release --min-api 35 --lib "$android_jar" --output "$work/dex" \
-    "$work/classes/dev/aether/home/HomeActivity.class"
+    "$work/classes/dev/aether/home/"*.class
 (cd "$work/dex" && touch -t 198001010000 classes.dex && zip -q -X -D "$work/base.apk" classes.dex)
 "$build_tools/zipalign" -P 16 4 "$work/base.apk" "$out/unsigned.apk"
 "$java_home/bin/keytool" -genkeypair -keystore "$work/test.p12" -storetype PKCS12 \

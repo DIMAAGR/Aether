@@ -282,7 +282,7 @@ pub unsafe fn supervise_session_properties_fixture(
             policy,
             participants,
             readiness,
-            (areas, private_userdata, None),
+            (areas, private_userdata, None, false),
             property_participants,
             None,
             None,
@@ -306,13 +306,14 @@ pub unsafe fn supervise_session_with_display(
         std::path::PathBuf,
         Option<std::path::PathBuf>,
         Option<std::os::unix::net::UnixStream>,
+        bool,
     ),
     property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
     display: Option<(usize, crate::android::display::PrivateDisplay)>,
     artd: Option<std::os::unix::net::UnixStream>,
 ) -> std::io::Result<()> {
     use crate::subsystems::android::properties::{Readiness, SessionAreas};
-    let (areas, private_userdata, system_user_home) = storage;
+    let (areas, private_userdata, system_user_home, no_metrics) = storage;
     let areas = SessionAreas::open(areas)?;
     let (endpoint, context, serial) = readiness;
     // SAFETY: the supervisor owns the fixed-size mappings.
@@ -320,6 +321,7 @@ pub unsafe fn supervise_session_with_display(
         areas,
         private_userdata,
         system_user_home.is_some(),
+        no_metrics,
     )?;
     crate::subsystems::android::binder::supervise(
         policy,
@@ -527,7 +529,7 @@ pub fn grant_data_volume(root: std::fs::File) -> std::io::Result<()> {
 #[doc(hidden)]
 pub fn grant_probe_display(stream: std::os::unix::net::UnixStream) -> std::io::Result<()> {
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    if files.guest_uid() != 10009 || files.egl_display.is_some() {
+    if !matches!(files.guest_uid(), 10009 | 10010) || files.egl_display.is_some() {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     files.egl_display = Some(stream);

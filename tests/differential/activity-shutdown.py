@@ -8,7 +8,7 @@ HERE = Path(__file__).resolve().parent
 report = runpy.run_path(str(HERE / "activation-report.py"))["report"]
 
 
-def check(trace, case, app_only=False):
+def check(trace, case, app_only=False, home="original"):
     lines = trace.read_text().splitlines()
     rows = list(report(lines))
     samples = [json.loads(line) for line in lines]
@@ -21,8 +21,15 @@ def check(trace, case, app_only=False):
 
     if app_only != ("session.app_only" in names):
         raise ValueError("requested profile differs from recorded profile")
-    if case == "locked":
-        if not app_only or any(n.startswith(("activity.", "home.", "allocator.", "zygote.", "user.login."))
+    if case == "transient":
+        if not app_only or home != "transient" or any(n.startswith(
+                ("activity.", "allocator.", "zygote.", "user.login.")) for n in names):
+            raise ValueError("unexpected unlock or application during transient control")
+        app_pid = None
+        transitions = list(map(once, ("launch.prepare", "shell.spawn", "home.authorized",
+                                      "home.spawn", "shell.wait.end", "control.transient.observed")))
+    elif case == "locked":
+        if home != "original" or not app_only or any(n.startswith(("activity.", "home.", "allocator.", "zygote.", "user.login."))
                                or (n.startswith("control.") and n != "control.locked.observed")
                                for n in names):
             raise ValueError("unexpected UI activation during locked control")
@@ -55,9 +62,10 @@ def check(trace, case, app_only=False):
             raise ValueError("application PID changed")
         if app_only:
             transitions.append(once("user.login.committed"))
-            transitions[:0] = map(once, ("launch.prepare", "shell.spawn", "home.authorized",
-                                         "worker.graphics-allocator.started", "allocator.ready",
-                                         "home.spawn", "zygote.boot_completed", "activity.authorized"))
+            sequence = ["launch.prepare", "shell.spawn", "home.authorized"]
+            if home != "transient":
+                sequence.extend(["worker.graphics-allocator.started", "allocator.ready"])
+            transitions[:0] = map(once, sequence + ["home.spawn", "zygote.boot_completed", "activity.authorized"])
     transitions.extend(map(once, ("session.stop.requested", "session.ui.released",
                                   "session.readiness.withdrawn")))
     if app_only:
@@ -76,12 +84,21 @@ def check(trace, case, app_only=False):
     ui = {"activity-probe", "android-ui", "graphics-allocator"}
     if case == "locked":
         stopped -= ui
+    if home != "original":
+        stopped.remove("android-ui")
+        stopped.add("home-probe")
+    if home == "transient":
+        stopped.remove("graphics-allocator")
+    if case == "transient":
+        stopped.remove("activity-probe")
     required = stopped | denied | observers | {
         "authority", "reader", "installer", "properties-observe", "properties-first",
         "properties-second", "installd-hidden", "installd-active", "vold-hidden", "vold-supports",
         "vold-monitor", "netd-hidden", "netd-active", "health-hidden", "health-active",
         "audio-active", "gatekeeper-shell", "gatekeeper-active"}
-    if case != "locked":
+    if home != "original":
+        required.add("home-angle")
+    if case not in ("locked", "transient"):
         required.add("angle-display")
     if not app_only:
         required.update(("maintenance-0", "maintenance-1", "maintenance-restart", "artd-1", "artd-2"))
@@ -96,8 +113,9 @@ def check(trace, case, app_only=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=["normal", "partial", "timeout", "locked"])
+    parser.add_argument("case", choices=["normal", "partial", "timeout", "locked", "transient"])
     parser.add_argument("trace", type=Path)
     parser.add_argument("--app-only", action="store_true")
+    parser.add_argument("--home", choices=["original", "transient", "window"], default="original")
     args = parser.parse_args()
-    check(args.trace, args.case, args.app_only)
+    check(args.trace, args.case, args.app_only, args.home)

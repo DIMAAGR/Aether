@@ -654,23 +654,32 @@ impl Descriptors {
             .binder_domain()
             .ok_or(io::ErrorKind::PermissionDenied)?;
         let id = Identity::of(&dir)?;
-        if domain.uid() != 10009
+        let (package, label) = match domain.uid() {
+            10009 => (
+                "dev.aether.activityprobe",
+                "u:object_r:app_data_file:s0:c9,c256,c512,c768",
+            ),
+            10010 => (
+                "dev.aether.home",
+                "u:object_r:app_data_file:s0:c10,c256,c512,c768",
+            ),
+            _ => return Err(io::ErrorKind::PermissionDenied.into()),
+        };
+        if (domain.uid() == 10010 && !path.starts_with(b"/data/user_de/"))
+            || id.gid != domain.uid() + 10000
             || !dir.metadata()?.is_dir()
             || id.uid != domain.uid()
-            || id.gid != 20009
             || id.mode != 0o2771
-            || id.label != "u:object_r:app_data_file:s0:c9,c256,c512,c768"
+            || id.label != label
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         domain.require_initial_access(&id.label, DIRECTORY, SEARCH | GETATTR)?;
-        if !matches!(
-            path,
-            b"/data/user/0/dev.aether.activityprobe/cache"
-                | b"/data/user/0/dev.aether.activityprobe/code_cache"
-                | b"/data/user_de/0/dev.aether.activityprobe/cache"
-                | b"/data/user_de/0/dev.aether.activityprobe/code_cache"
-        ) {
+        if !["user", "user_de"].iter().any(|root| {
+            ["cache", "code_cache"]
+                .iter()
+                .any(|name| path == format!("/data/{root}/0/{package}/{name}").as_bytes())
+        }) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         self.publish(path, dir, Some((id.uid, id.gid)))?;
@@ -910,9 +919,15 @@ impl Descriptors {
         path: &[u8],
         mode: u32,
     ) -> Result<Option<i64>, Pending> {
-        if self.guest_uid() == 10009
+        // ActivityThread.setupGraphicsSupport also tries the default cache
+        // before unlock. This Direct Boot worker only holds DE capabilities.
+        if self.guest_uid() == 10010 && path == b"/data/user/0/dev.aether.home/cache" {
+            return Ok(Some(EACCES));
+        }
+        if matches!(self.guest_uid(), 10009 | 10010)
             && self.by_path(path).is_some_and(|resource| {
-                resource.owner == Some((10009, 20009)) && resource.system_mode == Some(0o42771)
+                resource.owner == Some((self.guest_uid(), self.guest_uid() + 10000))
+                    && resource.system_mode == Some(0o42771)
             })
         {
             return Ok(Some(-17)); // EEXIST on the pinned cache directory.

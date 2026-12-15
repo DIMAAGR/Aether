@@ -54,25 +54,44 @@ impl SessionAreas {
     // A product choice made before any guest runs. The platform manifest
     // disables SystemUserHomeActivity by default. AMS owns its enablement.
     pub(super) fn system_user_home(&mut self, publisher: &Publisher) -> io::Result<()> {
-        self.boot_flag(
+        self.boot_value(
             publisher,
             "ro.system_user_home_needed",
+            "true",
             "u:object_r:default_prop:s0",
         )?;
         // The headless system UI has a logical display but no EGL provider.
-        self.boot_flag(
+        self.boot_value(
             publisher,
             "ro.config.avoid_gfx_accel",
+            "true",
             "u:object_r:config_prop:s0",
         )
     }
 
-    fn boot_flag(&mut self, publisher: &Publisher, key: &str, expected: &str) -> io::Result<()> {
+    // Only for the hosted product without a media.metrics collector.
+    // The upstream client reads this nonpersistent switch before polling Binder.
+    pub(super) fn disable_media_metrics(&mut self, publisher: &Publisher) -> io::Result<()> {
+        self.boot_value(
+            publisher,
+            "media.metrics.enabled",
+            "0",
+            "u:object_r:default_prop:s0",
+        )
+    }
+
+    fn boot_value(
+        &mut self,
+        publisher: &Publisher,
+        key: &str,
+        value: &str,
+        expected: &str,
+    ) -> io::Result<()> {
         let (target, kind) = self.info.resolve(key).ok_or(io::ErrorKind::InvalidData)?;
-        if target != expected || !valid_type(kind, "true") {
+        if target != expected || !valid_type(kind, value) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if self.publish(publisher, target.to_owned(), key, "true")? != 0 {
+        if self.publish(publisher, target.to_owned(), key, value)? != 0 {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         Ok(())

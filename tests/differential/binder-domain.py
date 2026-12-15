@@ -33,23 +33,27 @@ ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 
 def activation_event(logs, event, child=None):
     """Host observations only. Never infer a guest callback from process creation."""
-    if os.environ.get("AETHER_TEST_ACTIVATION_TRACE") != "1":
+    counters = os.environ.get("AETHER_TEST_ACTIVATION_TRACE") == "1"
+    if not counters and not HOME_PROFILE:
         return
     import ctypes
     entry = dict(event=event, monotonic_ns=time.monotonic_ns())
     if child is not None:
         entry["pid"] = child.pid
-        # Darwin sys/resource.h, RUSAGE_INFO_V0. Record the raw Mach counters
+        if not counters and child.poll() is not None:
+            entry.update(unavailable="exited", returncode=child.returncode)
+    if child is not None and counters:
+        # Darwin sys/resource.h, RUSAGE_INFO_V2. Record the raw Mach counters
         # and timebase. Only sample direct, unreaped children at transitions.
         host = ctypes.CDLL(None, use_errno=True)
         scale = (ctypes.c_uint32 * 2)()
-        usage = (ctypes.c_uint64 * 12)()
+        usage = (ctypes.c_uint64 * 20)()
         if child.poll() is not None:
             entry["unavailable"] = "exited"
             entry["returncode"] = child.returncode
         elif host.mach_timebase_info(ctypes.byref(scale)):
             entry["unavailable"] = "timebase"
-        elif host.proc_pid_rusage(child.pid, 0, ctypes.byref(usage)):
+        elif host.proc_pid_rusage(child.pid, 2, ctypes.byref(usage)):
             entry["errno"] = ctypes.get_errno()
         elif child.poll() is not None:
             entry["unavailable"] = "exited during sample"
@@ -58,6 +62,12 @@ def activation_event(logs, event, child=None):
             entry.update(zip(("user_ticks", "system_ticks", "idle_wakeups", "interrupt_wakeups",
                               "pageins", "wired_bytes", "resident_bytes", "footprint_bytes",
                               "start_ticks"), usage[2:11], strict=True))
+            entry.update(disk_read=usage[18], disk_write=usage[19])
+            # sys/proc_info.h: PROC_PIDTASKINFO, 6 uint64_t plus 12 int32_t.
+            info = (ctypes.c_int32 * 24)()
+            if host.proc_pidinfo(child.pid, 4, 0, ctypes.byref(info), ctypes.sizeof(info)) == ctypes.sizeof(info):
+                entry.update(mach_calls=info[18], unix_calls=info[19],
+                             switches=info[20], threads=info[21], running=info[22])
     entry["sample_end_ns"] = time.monotonic_ns()
     # The supervisor and the UI launch thread share the log. One append per event.
     with (logs / "activation.jsonl").open("ab", buffering=0) as stream:
@@ -202,7 +212,7 @@ def project_ui_config(session, snapshot):
 
 
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
-                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice):
+                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode):
     # One process grant per profile. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
@@ -233,28 +243,37 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 continue
             seq, *inodes = struct.unpack("<4Q", frame)
             app = inodes[1:] == [0, 0]
-            if app:
-                directory = user / "data/data/dev.aether.activityprobe"
-                device = user / "data/user_de/0/dev.aether.activityprobe"
-                identity = b"10009 10009 700 u:object_r:app_data_file:s0:c9,c256,c512,c768"
-                if (not completed or not launched.done() or launched.result().poll() is not None
+            own = inodes[1:] == [0, 1]
+            if not app and own != (mode in ("transient", "window")):
+                control.sendall(struct.pack("<i", -1))
+                continue
+            if app or own:
+                package = HOME if own else "dev.aether.activityprobe"
+                directory = user / "data/data" / package
+                device = user / "data/user_de/0" / package
+                uid = 10010 if own else 10009
+                identity = f"{uid} {uid} 700 u:object_r:app_data_file:s0:c{uid-10000},c256,c512,c768".encode()
+                if ((own and (used or completed or launched.done()))
+                        or (app and (not completed or not launched.done() or launched.result().poll() is not None))
                         or app_started.done() or not 0 < seq < 2**63
                         or not stat.S_ISDIR(directory.lstat().st_mode) or directory.resolve() != directory
                         or device.resolve() != device or not stat.S_ISDIR(device.lstat().st_mode)
                         or subprocess.check_output(["xattr", "-ps", "aether.android.inode", device]).strip() != identity
                         or inodes[0] != directory.lstat().st_ino
                         or subprocess.check_output(["xattr", "-ps", "aether.android.inode", directory]).strip() != identity
-                        or activity_uid((logs / "installd.stderr").read_text(), 3) != "10009"):
+                        or activity_uid((logs / "installd.stderr").read_text(), 3, package) != str(uid)):
                     control.sendall(struct.pack("<i", -1))
                     continue
-                apk, = (user / "data/app").glob("~~*/dev.aether.activityprobe-*/base.apk")
+                apk, = (user / "data/app").glob(f"~~*/{package}-*/base.apk")
                 if (not stat.S_ISREG(apk.lstat().st_mode) or apk.lstat().st_nlink != 1
-                        or apk.resolve() != apk or hashlib.sha256(apk.read_bytes()).hexdigest() != digest
+                        or apk.resolve() != apk or hashlib.sha256(apk.read_bytes()).hexdigest() != (HOME_HASH if own else digest)
                         or subprocess.check_output(["xattr", "-ps", "aether.android.inode", apk]).strip()
                         != b"1000 1000 644 u:object_r:apk_data_file:s0"):
                     raise RuntimeError("invalid installed Activity Probe")
-                snapshot = logs / "app-session"
-                activation_event(logs, "activity.authorized")
+                if own:
+                    used = True
+                snapshot = logs / ("ui-session" if own else "app-session")
+                activation_event(logs, "home.authorized" if own else "activity.authorized")
             else:
                 packages = ("android", "com.android.providers.settings", "com.android.location.fused")
                 dirs = [user / "data/data" / package for package in packages]
@@ -267,6 +286,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                     continue
                 used = True
                 activation_event(logs, "home.authorized")
+                snapshot = logs / "ui-session"
+            if not app and mode != "transient":
                 # No client can request a buffer before the admitted HOME.
                 # Keep the service inside the UI lifetime, before spawning its consumer.
                 fd = allocator_peer.fileno()
@@ -276,11 +297,10 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 await_line(service, logs / "graphics-allocator.stderr", "allocator: registered")
                 activation_event(logs, "allocator.ready", service)
                 allocator.set_result(service)
-                snapshot = logs / "ui-session"
             ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
             project_icu_directory(snapshot)
             project_ui_boot_jars(session, snapshot, role_env)
-            if app:
+            if app or own:
                 ARTIFACTS["clone"](apk, snapshot / "installed.apk", allow_copy=False)
             else:
                 project_ui_config(session, snapshot)
@@ -299,7 +319,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                        AETHER_TEST_BOOT_ID=str((logs / "boot-id").resolve()),
                        AETHER_TEST_WINDOW_MANAGER_PROFILE=str(profile.resolve()))
             handles = [fd]
-            if app:
+            if app or own:
                 sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
                 angle = sdk / "emulator/lib64/gles_angle"
                 for library, expected in [
@@ -311,7 +331,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 gpu, client = [running.enter_context(end) for end in socket.socketpair()]
                 provider = running.enter_context(process(
                     [ROOT / "target/m05-egl/angle_display", str(gpu.fileno())],
-                    [gpu.fileno()], logs, "angle-display", env={}, cwd=angle))
+                    [gpu.fileno()], logs, "home-angle" if own else "angle-display", env={}, cwd=angle))
                 # ExitStack unwinds the app first, then closes our duplicate
                 # even if spawn failed. Let ANGLE observe EOF and release Metal
                 # before falling back to process()'s forced cleanup on timeout.
@@ -321,16 +341,19 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 handles.append(client.fileno())
                 env["AETHER_TEST_EGL_FD"] = str(client.fileno())
                 env.update(AETHER_TEST_PROBE_DEVICE_DATA=str(device),
-                           AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq), AETHER_TEST_INSTALLED_HASH=digest,
+                           AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq), AETHER_TEST_INSTALLED_HASH=HOME_HASH if own else digest,
                            AETHER_TEST_INSTALLED_PATH="/" + str(apk.relative_to(user)))
+                if own:
+                    env["AETHER_TEST_HOME_SEQUENCE"] = env.pop("AETHER_TEST_PROBE_SEQUENCE")
+                    del env["AETHER_TEST_PROBE_DATA"]
             else:
                 env["AETHER_TEST_SYSTEM_UI_SEQUENCE"] = str(seq)
             env.update(role_env)
             command = [driver, "linux-launch", "dex-high-heap", "--no-trace",
                        "framework", str(framework), "activity-thread"]
-            name = "activity-probe" if app else "android-ui"
+            name = "activity-probe" if app else "home-probe" if own else "android-ui"
             child = running.enter_context(process(command, handles, logs, name, env))
-            if app:
+            if app or own:
                 client.close()
             endpoint.close()
             activation_event(logs, "activity.spawn" if app else "home.spawn", child)
@@ -401,7 +424,8 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
             LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
             for domain in ("system_server", "system_app"):
                 LOCAL["expect"](policy, f"u:r:{domain}:s0 u:object_r:config_prop:s0 file {perm}", 1)
-        args.extend(("--system-user-home", str(system_user_home.fileno())))
+        no_metrics = HOME_PROFILE and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
+        args.extend(("--system-user-home-no-metrics" if no_metrics else "--system-user-home", str(system_user_home.fileno())))
         extra.append(system_user_home.fileno())
     if properties:
         root, property_peers, store = properties
@@ -1422,8 +1446,8 @@ def check_sealed_records(snapshot, user_store, records):
         print(f"SystemServer committed {name} mode={mode:o} bytes={len(data)} digest={digest}")
 
 
-def activity_uid(service, flags):
-    created = re.findall(r'CreateArgs \{ uuid: None, package: "dev\.aether\.activityprobe", user: 0, '
+def activity_uid(service, flags, package="dev.aether.activityprobe"):
+    created = re.findall(rf'CreateArgs \{{ uuid: None, package: "{re.escape(package)}", user: 0, '
                  rf'flags: {flags}, app: (\d+), .*?target_sdk: 35 .*?status: Ok\(\(\)\)', service)
     if len(set(created)) != 1 or not 10000 <= int(created[0]) <= 19999:
         raise RuntimeError("missing or conflicting Activity Probe identity")
@@ -1462,10 +1486,15 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
         expected[FUSED["PACKAGE"]] = ("/data/user_de/0/" + FUSED["PACKAGE"],
                                       "platform:privapp:targetSdkVersion=35:partition=system")
     probe = "dev.aether.activityprobe"
-    reopened_probe = bool(activity and len(activity) == 3)
+    reopened_probe = bool(activity and (len(activity) == 3 or HOME_PROFILE))
     if activity:
         expected[probe] = ("/data/user/0/" + probe, "default:targetSdkVersion=10000")
         apps[probe] = activity_uid(service, 3 if reopened_probe else 1)
+    if HOME_PROFILE:
+        expected[HOME] = ("/data/user/0/" + HOME, "default:targetSdkVersion=10000")
+        apps[HOME] = activity_uid(service, 3 if len(activity) == 3 else 1, HOME)
+        if apps[HOME] != "10010" or apps[probe] != "10009":
+            raise RuntimeError("unexpected HOME or Activity identity")
     listed = {}
     for line in (snapshot / "data/system/packages.list").read_text().splitlines():
         package, uid, debuggable, path, seinfo, *extra = line.split(" ")
@@ -1473,7 +1502,7 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
         # The target SDK is checked independently via installd CreateArgs.
         if package in listed:
             raise RuntimeError(f"duplicate packages.list entry: {package}")
-        if activity and package == probe and extra != ["none", "0", "1", "1", "@null"]:
+        if activity and package in (probe, HOME) and extra != ["none", "0", "1", "1", "@null"]:
             raise RuntimeError("unexpected Activity Probe groups, profile flags, version or installer")
         if module_metadata and package == MODULE["PACKAGE"] and extra[2:3] != ["35"]:
             raise RuntimeError("unexpected ModuleMetadata version")
@@ -1488,7 +1517,7 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     missing = [marker for marker in ("StartPackageManagerService took to complete",
                                      "StartUserManagerService took to complete",
                                      "InitAttributerCache took to complete", "SystemServerTiming: SetSystemProcess",
-                                     f"Deferred reconcileAppsData finished {7 + int(tethering) + int(module_metadata) + int(reopened_probe)} packages") if marker not in transcript]
+                                     f"Deferred reconcileAppsData finished {7 + int(tethering) + int(module_metadata) + int(reopened_probe) + int(HOME_PROFILE and len(activity) == 3)} packages") if marker not in transcript]
     if missing:
         raise RuntimeError(f"SystemServer stopped before publishing the ActivityManager: {missing}")
     print("PackageManager stored its settings and published itself")
@@ -1598,20 +1627,25 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
     probe = "dev.aether.activityprobe"
     installing = activity and len(activity) == 2
     if activity:
-        flags = 1 if installing else 3
+        flags = 1 if installing and not HOME_PROFILE else 3
         probe_uid = activity_uid(service, flags)
         published = list((data / "app").glob("~~*/dev.aether.activityprobe-*/base.apk"))
         if (len(published) != 1 or hashlib.sha256(published[0].read_bytes()).hexdigest() != activity[1]
                 or any((data / "app").glob("vmdl*.tmp"))):
             raise RuntimeError("Activity Probe code or stage inventory mismatch")
         packages.add(probe)
+    if HOME_PROFILE:
+        packages.add(HOME)
+        home_apk, = (data / "app").glob("~~*/dev.aether.home-*/base.apk")
+        if hashlib.sha256(home_apk.read_bytes()).hexdigest() != HOME_HASH:
+            raise RuntimeError("unexpected installed HOME")
     for parent, children in (("data", {"cache", "code_cache"}), ("user_de/0", {"cache", "code_cache"}),
                              ("misc/profiles/cur/0", set()), ("misc/profiles/ref", set())):
         found = {entry.name: {child.name for child in entry.iterdir()} for entry in (data / parent).iterdir()}
         expected = {package: children for package in packages}
         if installing and parent == "data":
             # At install time only DE is prepared for the locked user.
-            del expected[probe]
+            del expected[HOME if HOME_PROFILE else probe]
         if parent == "user_de/0" and provider_ran:
             # The provider ran, and keeps its database with what does not wait for the user.
             expected["com.android.providers.settings"] = children | {"databases"}
@@ -1620,6 +1654,8 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
     apps = dict(re.findall(r'CreateArgs \{ uuid: None, package: "([^"]+)", user: 0, flags: 3, app: (\d+),', service))
     if activity:
         apps[probe] = probe_uid
+    if HOME_PROFILE:
+        apps[HOME] = activity_uid(service, 1 if installing else 3, HOME)
     for package, app in apps.items():
         app = int(app)
         cache = app + 10000 if app >= 10000 else app
@@ -1630,6 +1666,7 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
                  "com.android.shell": "shell_data_file:s0",
                  "android.ext.shared": "app_data_file:s0:c512,c768",
                  "com.android.packageinstaller": "app_data_file:s0:c512,c768",
+                 HOME: "app_data_file:s0:c10,c256,c512,c768",
                  probe: f"app_data_file:s0:c{(app - 10000) % 256},c{256 + (app - 10000) // 256},c512,c768",
                  MODULE["PACKAGE"]: f"app_data_file:s0:c{app - 10000},c256,c512,c768",
                  "com.android.permissioncontroller":
@@ -1639,7 +1676,7 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
         expected = {f"misc/profiles/cur/0/{package}": f"{app} {app} 700 {profile}",
                     f"misc/profiles/ref/{package}": f"1000 {shared} 770 {profile}"}
         for parent in ("data", "user_de/0"):
-            if installing and package == probe and parent == "data":
+            if installing and package == (HOME if HOME_PROFILE else probe) and parent == "data":
                 continue
             expected[f"{parent}/{package}"] = f"{app} {app} 700 u:object_r:{label}"
             for name in ("cache", "code_cache"):
@@ -1971,12 +2008,29 @@ def property_value(data, name):
     return data[record + 4:record + 4 + (serial >> 24)]
 
 
+HOME = "dev.aether.home"
+HOME_PROFILE = os.environ.get("AETHER_TEST_HOME_PROFILE") == "1"
+HOME_HASH = os.environ.get("AETHER_TEST_HOME_SHA256", "f560e6d9c79dd9b91f4dd333bb7ae1a65dab85c9d5b26221fabc4aa5e26001ae")
+
+
+def verify_home(directory):
+    return verify_fixture(directory / "home.apk", HOME_HASH, directory / "unsigned.apk",
+                          "d29e8280fb827c927c044c8d1e91798fdb9bf0f6bd07b9a3ccc87fb0ddac26ea",
+                          {"META-INF/TEST.RSA", "META-INF/TEST.SF"})
+
+
 def verify_activity(directory, digest):
     apk = directory / "activity-probe.apk"
     base = ROOT / "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk"
+    return verify_fixture(apk, digest, base,
+                          "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3",
+                          {"META-INF/ACTIVITY.EC", "META-INF/ACTIVITY.SF"})
+
+
+def verify_fixture(apk, digest, base, expected, signatures):
     if hashlib.sha256(apk.read_bytes()).hexdigest() != digest:
         raise ValueError("unexpected signed APK")
-    if hashlib.sha256(base.read_bytes()).hexdigest() != "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3":
+    if hashlib.sha256(base.read_bytes()).hexdigest() != expected:
         raise ValueError("unexpected Activity fixture")
     sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
     output = subprocess.check_output([sdk / "build-tools/36.1.0/apksigner", "verify",
@@ -1986,7 +2040,7 @@ def verify_activity(directory, digest):
     if len(signer) != 64 or any(c not in "0123456789abcdef" for c in signer):
         raise ValueError("invalid certificate digest")
     with zipfile.ZipFile(base) as original, zipfile.ZipFile(apk) as signed:
-        entries = set(original.namelist()) | {"META-INF/ACTIVITY.EC", "META-INF/ACTIVITY.SF", "META-INF/MANIFEST.MF"}
+        entries = set(original.namelist()) | signatures | {"META-INF/MANIFEST.MF"}
         if (len(signed.namelist()) != len(entries) or set(signed.namelist()) != entries
                 or any(original.read(name) != signed.read(name) for name in original.namelist())):
             raise ValueError("signed Activity payload differs")
@@ -2081,13 +2135,13 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
     env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
                AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
                AETHER_TEST_LAUNCH_MODE=mode,
-               AETHER_TEST_ACTIVITY_INPUT=str(Path(inputs[0]).resolve()), AETHER_TEST_ACTIVITY_HASH=inputs[-1])
+               AETHER_TEST_ACTIVITY_INPUT=str(Path(inputs[0]).resolve()), AETHER_TEST_ACTIVITY_HASH=HOME_HASH if mode == "install-home" else inputs[-1])
     args = [driver, "linux-launch", "dex-high-heap", "--no-trace", "framework",
             str(framework.resolve()), "launch-activity" if launch else "install-activity"]
     with process(args, [fd], logs, "installer", env) as client:
         peer.close()
         activation_event(logs, "shell.spawn", client)
-        if mode == "event":
+        if mode in ("event", "window"):
             def signal_boot(_):
                 try:
                     client.stdin.write(b"\x01")
@@ -2101,9 +2155,12 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
         finally:
             activation_event(logs, "shell.wait.end", client)
         check_status(client, 0, "installer")
-        marker = ("no-home: user locked and component unavailable" if mode == "no-home" else
+        marker = ("PackageInstaller committed " + HOME if mode == "install-home" else
+                  "no-home: user locked and component unavailable" if mode == "no-home" else
                   "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
                   "PackageInstaller committed dev.aether.activityprobe")
+        if mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines():
+            marker = "transient: user locked and component unavailable"
         await_line(client, logs / "installer.stdout", marker, suffix=True)
 
 
@@ -2249,6 +2306,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     initial = serial_area.read_bytes()
     launching_activity = bool(install_activity and len(install_activity) == 3)
     control_case = os.environ.get("AETHER_TEST_ACTIVITY_SHUTDOWN")
+    transient_locked = False
     observe_locked = launch_mode == "no-home"
     if observe_locked and control_case:
         raise ValueError("no-home cannot be combined with an application shutdown control")
@@ -2287,7 +2345,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if install_activity:
             if len(install_activity) == 3:
                 ui_control, ui_requests = [stack.enter_context(end) for end in socket.socketpair()]
-                roles = (*roles, "hal_graphics_allocator_default", "android-ui", "activity-probe")
+                roles = (*roles, "hal_graphics_allocator_default",
+                         "home-probe" if launch_mode in ("transient", "window") else "android-ui", "activity-probe")
             roles = (*roles, "shell")
         if netd:
             roles = (*roles, *NETD_ROLES)
@@ -2520,7 +2579,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                          window_manager_profile, snapshot,
                                          {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
                                                               "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
-                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice)
+                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode)
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)
@@ -2724,7 +2783,17 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
                         if len(install_activity) == 3:
-                            if observe_locked:
+                            if launch_mode in ("transient", "window"):
+                                callbacks = re.findall(r"AetherHomeProbe: (.*)", (logs / "home-probe.stderr").read_text())
+                                if callbacks[:3] != ["create uid=10010 unlocked=false", "start", "resume"]:
+                                    raise RuntimeError(f"invalid HOME callbacks {callbacks}")
+                                transient_locked = launch_mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines()
+                            if transient_locked:
+                                if (not launched.done() or any(f.done() for f in (allocator, app_started, boot_notice))
+                                        or callbacks[3:] != ["pause", "stop", "destroy finishing=true"]):
+                                    raise RuntimeError(f"unexpected transient control {callbacks}")
+                                activation_event(logs, "control.transient.observed")
+                            elif observe_locked:
                                 if any(f.done() for f in (launched, allocator, app_started, boot_notice)):
                                     raise RuntimeError("unexpected activation without a HOME request")
                                 activation_event(logs, "control.locked.observed")
@@ -2825,17 +2894,31 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if launching_activity:
                     # destroy finishes an Activity, not a cached Android process.
                     # Require all seven callbacks or a separate negative control.
-                    if not observe_locked:
+                    if transient_locked:
+                        activation_event(logs, "home.before_stop", launched.result())
+                        app_peer.close()
+                    elif not observe_locked:
                         await_user_commit(user_store, boot_notice.result(timeout=1), logs)
                         # Darwin discards proc_pid_rusage counters once a child exits.
                         activation_event(logs, "home.before_stop", launched.result())
-                        activation_event(logs, "allocator.before_stop", allocator.result())
+                        if launch_mode != "transient":
+                            activation_event(logs, "allocator.before_stop", allocator.result())
+                        elif allocator.done():
+                            raise RuntimeError("unexpected transient HOME allocator")
+                    if HOME_PROFILE:
+                        for role, worker in (("manager", manager), ("health", health), ("lmkd", lmkd),
+                                             ("netd", network_service)):
+                            activation_event(logs, role + ".before_stop", worker)
                     activation_event(logs, "authority.before_stop", broker)
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")
-                    children = () if observe_locked else ((app_started.result(), "cached Activity Probe"),
-                                        (launched.result(), "platform HOME"), (allocator.result(), "allocator"))
+                    children = () if observe_locked else ((launched.result(), "HOME"),) if transient_locked else ((app_started.result(), "cached Activity Probe"),
+                                        (launched.result(), "HOME"))
+                    if launch_mode == "transient":
+                        allocator_peer.close()
+                    elif not observe_locked:
+                        children += ((allocator.result(), "allocator"),)
                     for child, role in children:
                         if control_case != "partial" or child is not app_started.result():
                             child.terminate()
@@ -3006,7 +3089,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             if current != previous:
                                 runpy.run_path(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
                             if created in transcript or current != previous:
-                                raise RuntimeError("SettingsProvider replaced the saved secure settings")
+                                mismatch = RuntimeError("SettingsProvider replaced the saved secure settings")
+                                if not HOME_PROFILE or created in transcript:
+                                    raise mismatch
+                                # Fail the same byte oracle after supervised withdrawal.
+                                contract_errors.append(mismatch)
                         elif created not in transcript:
                             raise RuntimeError("SettingsProvider did not initialize ANDROID_ID")
                         print("The original SettingsProvider initialized user 0 during InstallSystemProviders")
@@ -3302,7 +3389,7 @@ def main():
     parser.add_argument("--module-metadata", action="store_true")
     parser.add_argument("--companions", action="store_true")
     activity = parser.add_mutually_exclusive_group()
-    parser.add_argument("--launch-mode", choices=("hosted", "event", "no-home"), default="hosted")
+    parser.add_argument("--launch-mode", choices=("hosted", "event", "no-home", "install-home", "transient", "window"), default="hosted")
     activity.add_argument("--launch-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
     activity.add_argument("--install-activity", nargs=2, metavar=("DIRECTORY", "SHA256"))
     parser.add_argument("--keystore", choices=("create", "reopen"))
@@ -3384,7 +3471,11 @@ def main():
         parser.error("--module-metadata requires the persistent companion profile")
     if args.companions and not (args.connectivity_service and args.role_apex):
         parser.error("--companions requires connectivity and verified role APEXes")
-    if args.launch_mode != "hosted" and (not args.launch_activity or args.artd_verify):
+    if args.launch_mode in ("install-home", "transient", "window") and not HOME_PROFILE:
+        parser.error("requires separate HOME profile")
+    if args.launch_mode == "install-home" and (not args.install_activity or not args.reopen_users):
+        parser.error("install HOME after provisioning the reference APK")
+    if args.launch_mode not in ("hosted", "install-home") and (not args.launch_activity or args.artd_verify):
         parser.error("event and no-home require a launch without synthetic maintenance")
     if args.launch_activity:
         if not args.reopen_users:
@@ -3393,6 +3484,8 @@ def main():
     if args.install_activity:
         if not args.keystore or args.window_manager_boundary != "D SystemServerTiming: UpdateWatchdogTimeout":
             parser.error("installation requires the persistent SystemServer after startup")
+        if HOME_PROFILE:
+            verify_home(Path(args.install_activity[0]))
         certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])
         if args.launch_activity:
             args.install_activity = [*args.install_activity, certificate]

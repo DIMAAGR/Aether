@@ -8,7 +8,7 @@ import android.os.UserManager;
 import android.util.Log;
 
 /** Transient HOME contract probe. No user data, launch authority or boot signals. */
-public final class HomeActivity extends Activity {
+public class HomeActivity extends Activity {
     private static final String TAG = "AetherHomeProbe";
 
     @Override
@@ -33,8 +33,10 @@ public final class HomeActivity extends Activity {
         super.onResume();
         Log.i(TAG, "resume");
         // Activity.performResume requires a NoDisplay target above API 22 to finish here.
-        finish();
+        if (transientHome()) finish();
     }
+
+    protected boolean transientHome() { return true; }
 
     @Override protected void onPause() {
         super.onPause();

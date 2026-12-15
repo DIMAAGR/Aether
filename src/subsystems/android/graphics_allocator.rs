@@ -8,6 +8,11 @@ use super::binder::{
 use crate::platforms::{memory::file, process::entropy};
 use std::{io, os::unix::net::UnixStream, sync::Arc};
 
+pub(super) fn authorized_producer(uid: u32, context: &[u8]) -> bool {
+    (uid == 1000 && context == b"u:r:system_app:s0\0")
+        || (uid == 10010 && context == b"u:r:untrusted_app:s0:c10,c256,c512,c768\0")
+}
+
 pub(crate) const DESCRIPTOR: &str = "android.hardware.graphics.allocator.IAllocator";
 const NAME: &str = "android.hardware.graphics.allocator.IAllocator/default";
 const HASH: &str = "9499fec09c544e9de5be3c87125721600f8ade66";
@@ -114,8 +119,7 @@ impl Allocator {
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, (i32, i32)> {
         if call.node != NODE
             || call.pid == 0
-            || call.uid != 1000
-            || call.security_context != b"u:r:system_app:s0\0"
+            || !authorized_producer(call.uid, call.security_context)
         {
             return Err((SECURITY, 0));
         }
@@ -221,6 +225,21 @@ mod tests {
             objects: &[],
             security_context: b"u:r:system_app:s0\0",
         }
+    }
+
+    #[test]
+    fn producer_context_cannot_be_transferred_between_packages() {
+        let home = b"u:r:untrusted_app:s0:c10,c256,c512,c768\0";
+        let system = b"u:r:system_app:s0\0";
+        assert!(authorized_producer(10010, home));
+        assert!(authorized_producer(1000, system));
+        assert!(!authorized_producer(10009, home));
+        assert!(!authorized_producer(10010, system));
+        assert!(!authorized_producer(1000, home));
+        assert!(!authorized_producer(
+            10010,
+            b"u:r:untrusted_app:s0:c9,c256,c512,c768\0"
+        ));
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub enum FixturePrincipal {
     SystemServer,
     SystemUi,
     ActivityProbe,
+    HomeProbe,
     Artd,
     Apexd,
     Installd,
@@ -35,6 +36,7 @@ impl FixturePrincipal {
             Self::Shell => "u:r:shell:s0",
             Self::SystemUi => "u:r:system_app:s0",
             Self::ActivityProbe => "u:r:untrusted_app:s0:c9,c256,c512,c768",
+            Self::HomeProbe => "u:r:untrusted_app:s0:c10,c256,c512,c768",
             Self::ServiceManager => "u:r:servicemanager:s0",
             Self::SystemServer => "u:r:system_server:s0",
             Self::Artd => "u:r:artd:s0",
@@ -56,6 +58,7 @@ impl FixturePrincipal {
         match self {
             Self::Shell => 2000,
             Self::ActivityProbe => 10009,
+            Self::HomeProbe => 10010,
             Self::ServiceManager
             | Self::SystemServer
             | Self::SystemUi
@@ -76,6 +79,7 @@ impl FixturePrincipal {
             Self::Shell => "shell",
             Self::SystemUi => "android:ui",
             Self::ActivityProbe => "dev.aether.activityprobe",
+            Self::HomeProbe => "dev.aether.home",
             Self::ServiceManager => "servicemanager",
             Self::SystemServer => "system_server",
             Self::Artd => "artd",

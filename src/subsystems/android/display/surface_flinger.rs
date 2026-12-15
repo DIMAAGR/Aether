@@ -156,9 +156,11 @@ impl Service for SurfaceFlinger<'_> {
     ) -> io::Result<()> {
         if call.node != LEGACY_ROOT
             || call.code != SET_TRANSACTION_STATE
-            || call.uid != 1000
             || call.pid != 0
-            || call.security_context != b"u:r:system_app:s0\0"
+            || !super::super::graphics_allocator::authorized_producer(
+                call.uid,
+                call.security_context,
+            )
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -495,8 +497,10 @@ impl SurfaceFlinger<'_> {
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
         let home = call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0";
         let server = call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0";
-        let probe = call.uid == 10009
-            && call.security_context == b"u:r:untrusted_app:s0:c9,c256,c512,c768\0";
+        let probe = call.uid == 10010
+            && call.security_context == b"u:r:untrusted_app:s0:c10,c256,c512,c768\0"
+            || call.uid == 10009
+                && call.security_context == b"u:r:untrusted_app:s0:c9,c256,c512,c768\0";
         if !server && !home && !probe {
             return Err(EX_SECURITY);
         }

@@ -147,6 +147,8 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
+const HOME_INSTALL_CLIENT_SHA: &str =
+    "cf18b2acc9d590e389bb7e42311d383bd8107f413bead9b5ed7d47d9d7143d79";
 const INSTALL_CLIENT_SHA: &str = "8457d4547257f8e6cdd052d788414644b13edabb646677e9c6bc2810ddcdedb1";
 const LEGACY_INSTALL_CLIENT_SHA: &str =
     "19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b";
@@ -191,6 +193,7 @@ fn binder_fixture_principal(
     match value {
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
         "activity-probe" => Ok(aether::linux::BinderFixturePrincipal::ActivityProbe),
+        "home-probe" => Ok(aether::linux::BinderFixturePrincipal::HomeProbe),
         "android-ui" => Ok(aether::linux::BinderFixturePrincipal::SystemUi),
         "servicemanager" => Ok(aether::linux::BinderFixturePrincipal::ServiceManager),
         "system_server" => Ok(aether::linux::BinderFixturePrincipal::SystemServer),
@@ -613,14 +616,20 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             }
             _ => (None, rest),
         };
-        let (system_user_home, rest) = match rest {
-            [flag, fd, rest @ ..] if flag == "--system-user-home" => {
+        let (system_user_home, no_metrics, rest) = match rest {
+            [flag, fd, rest @ ..]
+                if flag == "--system-user-home" || flag == "--system-user-home-no-metrics" =>
+            {
                 if !descriptors.insert(fd.parse::<i32>()?) {
                     return Err("duplicate Activity launch channel".into());
                 }
-                (Some(inherited_policy_stream(fd)?), rest)
+                (
+                    Some(inherited_policy_stream(fd)?),
+                    flag == "--system-user-home-no-metrics",
+                    rest,
+                )
             }
-            _ => (None, rest),
+            _ => (None, false, rest),
         };
         let (properties, rest) = match rest {
             [flag, directory, property_peers, store, rest @ ..] if flag == "--properties" => {
@@ -698,7 +707,7 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                             policy,
                             admitted,
                             (endpoint, context, serial),
-                            (root, userdata, system_user_home),
+                            (root, userdata, system_user_home, no_metrics),
                             peers,
                             display,
                             artd,
@@ -902,7 +911,7 @@ fn publish_framework_dex(
     aether::linux::publish_filesystem(FRAMEWORK_JAR.as_bytes(), system_fs)?;
     let probe = artifacts.join("framework-probe/classes.dex");
     if sha256(&fs::read(&probe)?)
-        != "7384efed040c2493e81ddacd570e39b69ca433ea3b1e2c2272190eaa2e14e855"
+        != "883146fa4bd6fc14de3488fd3e6755d1e13e3887b9f2c4e0d53093103e91b269"
     {
         return Err("Framework Probe fora da prova fixada".into());
     }
@@ -1370,11 +1379,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     };
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
-    let probe_app = std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
+    let home_app = std::env::var_os("AETHER_TEST_HOME_SEQUENCE").is_some();
+    let probe_app = home_app || std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
     if probe_app && std::env::var_os("AETHER_TEST_SYSTEM_UI_SEQUENCE").is_some() {
         return Err("conflicting launch profiles".into());
     }
-    let ui_start = std::env::var(if probe_app {
+    let ui_start = std::env::var(if home_app {
+        "AETHER_TEST_HOME_SEQUENCE"
+    } else if probe_app {
         "AETHER_TEST_PROBE_SEQUENCE"
     } else {
         "AETHER_TEST_SYSTEM_UI_SEQUENCE"
@@ -1827,7 +1839,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [_, _, _] if activity_thread_probe => {
                 if let Some(seq) = &ui_start {
                     art_argv.extend([
-                        if probe_app { "probe-app" } else { "system-ui" },
+                        if home_app {
+                            "home-app"
+                        } else if probe_app {
+                            "probe-app"
+                        } else {
+                            "system-ui"
+                        },
                         FRAMEWORK_BINDER,
                         FRAMEWORK_ASSET_MANAGER,
                         seq.as_str(),
@@ -1990,6 +2008,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     inherited_policy_stream(&fd)?,
                     if server_bootstrap_probe {
                         aether::linux::BinderFixturePrincipal::SystemServer
+                    } else if home_app {
+                        aether::linux::BinderFixturePrincipal::HomeProbe
                     } else if probe_app {
                         aether::linux::BinderFixturePrincipal::ActivityProbe
                     } else if ui_start.is_some() {
@@ -2243,18 +2263,25 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
                 if probe_app {
                     use std::io::{Read, Seek};
+                    let package = if home_app {
+                        "dev.aether.home"
+                    } else {
+                        "dev.aether.activityprobe"
+                    };
                     for (parent, key) in [
                         ("user", "AETHER_TEST_PROBE_DATA"),
                         ("user_de", "AETHER_TEST_PROBE_DEVICE_DATA"),
                     ] {
+                        if home_app && parent == "user" {
+                            continue;
+                        }
                         let data = std::path::PathBuf::from(
                             std::env::var_os(key).ok_or("missing probe directory")?,
                         );
                         for name in ["cache", "code_cache"] {
                             aether::linux::publish_probe_cache(
                                 open_private_device_root(data.join(name))?,
-                                format!("/data/{parent}/0/dev.aether.activityprobe/{name}")
-                                    .as_bytes(),
+                                format!("/data/{parent}/0/{package}/{name}").as_bytes(),
                             )?;
                         }
                     }
@@ -2286,7 +2313,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         || !guest.starts_with("/data/app/~~")
                         || !guest.ends_with("/base.apk")
                         || guest.contains("..")
-                        || !guest.contains("/dev.aether.activityprobe-")
+                        || !guest.contains(&format!("/{package}-"))
                     {
                         return Err("unexpected installed APK".into());
                     }
@@ -2982,6 +3009,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             Ok(file)
                         };
                         let mode = match std::env::var("AETHER_TEST_LAUNCH_MODE").as_deref() {
+                            Ok("install-home") if !launch_activity => "install-home",
+                            Ok("transient") if launch_activity => "transient",
+                            Ok("window") if launch_activity => "window",
                             Ok("event") if launch_activity => "event",
                             Ok("no-home") if launch_activity => "no-home",
                             Ok("hosted") | Err(std::env::VarError::NotPresent) => "hosted",
@@ -2990,19 +3020,28 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let guest = INSTALL_CLIENT.as_bytes();
                         aether::linux::publish_readonly_file(
                             guest,
-                            match input("classes.dex", INSTALL_CLIENT_SHA) {
-                                Err(_) if mode == "hosted" => {
-                                    input("classes.dex", LEGACY_INSTALL_CLIENT_SHA)?
+                            match input("classes.dex", HOME_INSTALL_CLIENT_SHA) {
+                                Err(_) if mode == "event" || mode == "no-home" => {
+                                    input("classes.dex", INSTALL_CLIENT_SHA)
                                 }
-                                result => result?,
-                            },
+                                Err(_) if mode == "hosted" => {
+                                    input("classes.dex", INSTALL_CLIENT_SHA).or_else(|_| {
+                                        input("classes.dex", LEGACY_INSTALL_CLIENT_SHA)
+                                    })
+                                }
+                                result => result,
+                            }?,
                         )?;
                         aether::linux::publish_filesystem(guest, data_fs)?;
                         install_fd = if launch_activity {
                             "launch".to_string()
                         } else {
                             aether::linux::grant_binder_fixture_file(input(
-                                "activity-probe.apk",
+                                if mode == "install-home" {
+                                    "home.apk"
+                                } else {
+                                    "activity-probe.apk"
+                                },
                                 &signed_digest,
                             )?)?
                             .to_string()

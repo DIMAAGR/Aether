@@ -372,6 +372,7 @@ impl Domain {
                 FixturePrincipal::SystemServer
                     | FixturePrincipal::SystemUi
                     | FixturePrincipal::ActivityProbe
+                    | FixturePrincipal::HomeProbe
             ),
         )
     }
@@ -720,8 +721,10 @@ impl Authority {
             code,
             &parcel.bytes,
         );
-        source.profile_request = matches!(endpoint.principal, FixturePrincipal::ActivityProbe)
-            && matches!(target.principal, FixturePrincipal::SystemServer)
+        source.profile_request = matches!(
+            endpoint.principal,
+            FixturePrincipal::ActivityProbe | FixturePrincipal::HomeProbe
+        ) && matches!(target.principal, FixturePrincipal::SystemServer)
             && flags & super::parcel::ONE_WAY == 0
             && code == 1
             && parcel.offsets.len() == 1
@@ -729,18 +732,23 @@ impl Authority {
             && profile_request(&parcel.bytes).unwrap_or(false);
         source.settings_read = matches!(
             endpoint.principal,
-            FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+            FixturePrincipal::SystemUi
+                | FixturePrincipal::ActivityProbe
+                | FixturePrincipal::HomeProbe
         ) && matches!(target.principal, FixturePrincipal::SystemServer)
             && flags & super::parcel::ONE_WAY == 0
             && code == 21
             && settings_read(&parcel.bytes).unwrap_or(false);
-        source.allocate_graphics = matches!(endpoint.principal, FixturePrincipal::SystemUi)
-            && matches!(target.principal, FixturePrincipal::GraphicsAllocator)
-            && code == 2
-            && flags & super::parcel::ONE_WAY == 0
-            && super::wire::Reader::new(&parcel.bytes)
-                .interface(super::super::graphics_allocator::DESCRIPTOR)
-                .is_ok();
+        source.allocate_graphics =
+            matches!(
+                endpoint.principal,
+                FixturePrincipal::SystemUi | FixturePrincipal::HomeProbe
+            ) && matches!(target.principal, FixturePrincipal::GraphicsAllocator)
+                && code == 2
+                && flags & super::parcel::ONE_WAY == 0
+                && super::wire::Reader::new(&parcel.bytes)
+                    .interface(super::super::graphics_allocator::DESCRIPTOR)
+                    .is_ok();
         if matches!(
             parcel.region,
             Some(
@@ -754,7 +762,10 @@ impl Authority {
         if let Some(super::SharedRegion::Drawing(size, producer)) = parcel.region {
             if producer != 0
                 || endpoint.pid == 0
-                || !matches!(endpoint.principal, FixturePrincipal::SystemUi)
+                || !matches!(
+                    endpoint.principal,
+                    FixturePrincipal::SystemUi | FixturePrincipal::HomeProbe
+                )
                 || !matches!(target.principal, FixturePrincipal::SurfaceFlinger)
                 || node.binder != 3
                 || code != 8
@@ -867,7 +878,10 @@ impl Authority {
                 || !caller.profile_request
                 || pid != caller.endpoint.pid
                 || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
-                || !matches!(caller.endpoint.principal, FixturePrincipal::ActivityProbe))
+                || !matches!(
+                    caller.endpoint.principal,
+                    FixturePrincipal::ActivityProbe | FixturePrincipal::HomeProbe
+                ))
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
@@ -878,7 +892,9 @@ impl Authority {
                 || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
                 || !matches!(
                     caller.endpoint.principal,
-                    FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+                    FixturePrincipal::SystemUi
+                        | FixturePrincipal::ActivityProbe
+                        | FixturePrincipal::HomeProbe
                 )
                 || !parcel.window_channel().unwrap_or(false))
         {
@@ -892,7 +908,10 @@ impl Authority {
                 || !allows_files
                 || !caller.allocate_graphics
                 || !matches!(endpoint.principal, FixturePrincipal::GraphicsAllocator)
-                || !matches!(caller.endpoint.principal, FixturePrincipal::SystemUi)))
+                || !matches!(
+                    caller.endpoint.principal,
+                    FixturePrincipal::SystemUi | FixturePrincipal::HomeProbe
+                )))
             || (matches!(parcel.region, Some(super::SharedRegion::Settings(_)))
                 && (status_reply
                     || !allows_files
@@ -900,7 +919,9 @@ impl Authority {
                     || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
                     || !matches!(
                         caller.endpoint.principal,
-                        FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+                        FixturePrincipal::SystemUi
+                            | FixturePrincipal::ActivityProbe
+                            | FixturePrincipal::HomeProbe
                     )))
             || (parcel.tube.is_some()
                 && (status_reply
@@ -908,7 +929,9 @@ impl Authority {
                     || !matches!(endpoint.principal, FixturePrincipal::SurfaceFlinger)
                     || !matches!(
                         caller.endpoint.principal,
-                        FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+                        FixturePrincipal::SystemUi
+                            | FixturePrincipal::ActivityProbe
+                            | FixturePrincipal::HomeProbe
                     )))
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
@@ -957,7 +980,9 @@ fn font_binding(
     matches!(sender, FixturePrincipal::SystemServer)
         && matches!(
             recipient,
-            FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+            FixturePrincipal::SystemUi
+                | FixturePrincipal::ActivityProbe
+                | FixturePrincipal::HomeProbe
         )
         && code == 5
         && flags & super::parcel::ONE_WAY != 0
@@ -1004,7 +1029,7 @@ fn window_add(
 ) -> bool {
     matches!(
         sender,
-        FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe
+        FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe | FixturePrincipal::HomeProbe
     ) && matches!(receiver, FixturePrincipal::SystemServer)
         && flags & super::parcel::ONE_WAY == 0
         && code == 2

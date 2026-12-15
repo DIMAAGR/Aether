@@ -33,7 +33,7 @@ fn command(input: &mut impl BufRead) -> io::Result<Option<Vec<String>>> {
     Ok(Some(args))
 }
 
-// Two fixed launch profiles. No wrapper, custom class, child zygote,
+// Fixed launch profiles. No wrapper, custom class, child zygote,
 // additional groups, debugging flags or host path can be requested.
 const SYSTEM_UI: &[&str] = &[
     "--runtime-args",
@@ -65,15 +65,37 @@ const PROBE: &[&str] = &[
     "--is-top-app",
 ];
 
+const HOME: &[&str] = &[
+    "--runtime-args",
+    "--setuid=10010",
+    "--setgid=10010",
+    "--runtime-flags=21047296",
+    "--mount-external-default",
+    "--target-sdk-version=35",
+    "--setgroups=50010,20010,9997",
+    "--nice-name=dev.aether.home",
+    "--seinfo=default:targetSdkVersion=10000:complete",
+    "--app-data-dir=/data/user/0/dev.aether.home",
+    "--package-name=dev.aether.home",
+    "--is-top-app",
+];
+
 fn probe(args: &[String]) -> Option<[u64; 4]> {
     let [head @ .., map, bind, class, seq] = args else {
         return None;
     };
-    if head != PROBE || bind != "--bind-mount-data-dirs" || class != "android.app.ActivityThread" {
+    if (head != PROBE && head != HOME)
+        || bind != "--bind-mount-data-dirs"
+        || class != "android.app.ActivityThread"
+    {
         return None;
     }
     let sequence = seq.strip_prefix("seq=")?.parse::<i64>().ok()?;
-    let field = map.strip_prefix("--pkg-data-info-map=dev.aether.activityprobe,null,")?;
+    let field = map.strip_prefix(if head == HOME {
+        "--pkg-data-info-map=dev.aether.home,null,"
+    } else {
+        "--pkg-data-info-map=dev.aether.activityprobe,null,"
+    })?;
     let inode = field.parse::<u64>().ok()?;
     if sequence <= 0
         || *seq != format!("seq={sequence}")
@@ -82,8 +104,8 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
     {
         return None;
     }
-    // Two zero slots cannot encode the three system package inodes.
-    Some([sequence as u64, inode, 0, 0])
+    // A zero second inode distinguishes both fixture tags from the three real system inodes.
+    Some([sequence as u64, inode, 0, u64::from(head == HOME)])
 }
 
 fn system_ui(args: &[String]) -> Option<[u64; 4]> {
@@ -347,6 +369,29 @@ mod admission {
             invalid[index] = replacement.into();
             assert!(probe(&invalid).is_none());
         }
+    }
+
+    #[test]
+    fn home_identity_is_distinct_from_the_probe_and_platform() {
+        let mut args: Vec<_> = super::HOME.iter().map(|s| s.to_string()).collect();
+        args.extend(
+            [
+                "--pkg-data-info-map=dev.aether.home,null,42",
+                "--bind-mount-data-dirs",
+                "android.app.ActivityThread",
+                "seq=11",
+            ]
+            .map(String::from),
+        );
+        assert_eq!(probe(&args), Some([11, 42, 0, 1]));
+        assert!(system_ui(&args).is_none());
+        for index in [1, 2, 6, 7, 9, 10] {
+            let mut invalid = args.clone();
+            invalid[index] = super::PROBE[index].into();
+            assert!(probe(&invalid).is_none());
+        }
+        args[12] = "--pkg-data-info-map=dev.aether.activityprobe,null,42".into();
+        assert!(probe(&args).is_none());
     }
 
     #[test]
