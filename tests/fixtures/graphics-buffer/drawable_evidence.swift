@@ -125,3 +125,21 @@ func exerciseLayout(_ window: NSWindow) {
         }
     }
 }
+
+// Exercise the same delegate call as the macOS close button, while the first
+// buffer is owned by the presenter and Metal has not acknowledged it yet.
+@MainActor
+func exerciseBeforePresentation(_ window: NSWindow) {
+    if CommandLine.arguments[3] == "Layout" {
+        window.setContentSize(NSSize(width: 270, height: 480))
+        window.setContentSize(NSSize(width: 300, height: 480))
+        print("layout initial resize queued")
+        return
+    }
+    guard ProcessInfo.processInfo.environment["AETHER_LAB_EARLY_CLOSE"] == "1",
+          CommandLine.arguments[3] == "Hello" else { return }
+    for _ in 0..<2 {
+        print("fixture early close request")
+        window.performClose(nil)
+    }
+}

@@ -13,12 +13,16 @@ def command(names):
     from m05_suite import matrix, identifiers
     if not names:
         raise ValueError("nenhum caso selecionado")
+    flags = []
+    if len(names) == 1 and re.fullmatch(r"early-close-m06-hello-[a-f0-9]{10}", names[0]):
+        names = [names[0].removeprefix("early-close-")]
+        flags = ["--early-close"]
     if all(re.fullmatch(r"m06-(hello|counter|layout|input)-[a-f0-9]{10}", n) for n in names):
         for name in names:
             path = ROOT / "target/differential" / name
             if not path.is_dir() or path.resolve() != path:
                 raise ValueError("volume indisponível")
-        return ["visual_cohort.py", *names]
+        return ["visual_cohort.py", *flags, *names]
     groups = []
     pending = set(names)
     for group in ["local", "baseline", "graphics", "visual-install", "sandbox", "reset", "pair", "custody"]:

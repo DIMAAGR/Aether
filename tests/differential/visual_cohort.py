@@ -47,7 +47,7 @@ def require_loss(log, metrics, trace, managed):
     return int(window), pid
 
 
-def exercise(path, name, volume, ready=None, lose=False):
+def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     display = cg.CGMainDisplayID()
     if not display or not cg.CGDisplayIsActive(display) or cg.CGDisplayIsAsleep(display):
@@ -57,6 +57,10 @@ def exercise(path, name, volume, ready=None, lose=False):
     path.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_LAB_")}
     env["AETHER_LAB_DRAWABLE"] = "1"
+    if early_close:
+        if name != "hello" or ready or lose:
+            raise ValueError("early close requires standalone Hello")
+        env["AETHER_LAB_EARLY_CLOSE"] = "1"
     if lose:
         env["AETHER_LAB_LOSE_GUEST"] = "1"
     if name == "input":
@@ -130,6 +134,14 @@ def exercise(path, name, volume, ready=None, lose=False):
                 match = re.search(rf"^drawable evidence={label} frame=(\d+)$", trace, re.M)
                 if image.is_file() and match and f"presented={match[1]} " in trace:
                     shots.append({"path": image.name, "frame": int(match[1])})
+            if early_close:
+                before, marker, after = trace.partition("presented=")
+                if (not marker or before.count("fixture early close request\n") != 2
+                        or before.count("close deferred until first receipt\n") != 1
+                        or "close sent" in before or after.count("close sent\n") != 1
+                        or pointer):
+                    raise RuntimeError("early close was not coalesced across the first receipt")
+                summary["early_close"] = "two requests, one finish after presentation"
             if ready:
                 if not (log / "drawable-before.png").is_file() or trace.count("window focus acquired") < 2:
                     raise RuntimeError("missing intermediate evidence or focus recovery")
@@ -141,6 +153,12 @@ def exercise(path, name, volume, ready=None, lose=False):
             summary["frame_history"] = audit(log, name, summary["activity_pid"])
             history = summary["frame_history"]
             if name == "layout":
+                initial, receipt, rest = trace.partition("presented=")
+                if (not receipt or "layout initial resize queued" not in initial
+                        or "resize requested=" in initial
+                        or not history["resizes"] or history["resizes"][0][0] != "1200x1920"
+                        or "resize requested=1200x1920" not in rest.partition("layout live begin")[0]):
+                    raise RuntimeError("initial resize was lost or sent before the first receipt")
                 live = trace.partition("layout live begin\n")[2].partition("layout live end\n")
                 if not live[1] or "resize presented=" not in live[0]:
                     raise RuntimeError("layout changed only after resize ended")
@@ -201,18 +219,27 @@ def pair(path, left, right, lose=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--early-close", action="store_true")
     parser.add_argument("--pair", action="store_true")
     parser.add_argument("--lose-guest", action="store_true")
     parser.add_argument("volumes", nargs="+")
     cases = []
     options = parser.parse_args()
+    if options.early_close and (options.pair or len(options.volumes) != 1
+                                or not options.volumes[0].startswith("m06-hello-")):
+        parser.error("--early-close requires a single Hello installation")
     for volume in options.volumes:
         match = re.fullmatch(r"m06-(hello|counter|input|layout)-[0-9a-f]{10}", volume)
         if not match:
             parser.error("expected m06-<fixture>-<generation>")
         name = match[1]
-        cases.append([Case(volume, "M06", name + " · apresentação e retirada",
-                           lambda p, n=name, v=volume: exercise(p, n, v))])
+        if options.early_close:
+            cases.append([Case("early-close-" + volume, "M06 › Fechamento",
+                               "Hello · fechar antes da primeira apresentação",
+                               lambda p, v=volume: exercise(p, "hello", v, early_close=True))])
+        else:
+            cases.append([Case(volume, "M06", name + " · apresentação e retirada",
+                               lambda p, n=name, v=volume: exercise(p, n, v))])
     if options.lose_guest and (not options.pair or not options.volumes[-1].startswith("m06-counter-")):
         parser.error("--lose-guest requires a pair of Counter fixtures")
     if options.pair:

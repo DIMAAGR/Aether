@@ -11,6 +11,8 @@
 **Estado** — Em andamento.
 **Dependências** — [AET-031](031-activity-headless.md), [preparação da AET-069](069-fixture-visual-probe.md#preparação), [AET-036](036-buffers-compartilhados.md) quando buffers atravessarem processos.
 
+[Fechamento e redimensionamento antes do primeiro quadro](evidencias/118/primeiro-quadro.md) · AET-032, AET-033 e AET-132.
+
 ## Controle do host em 15 dez. 2026
 
 Executar `target/release/aether test graphics` no laboratório com sessão gráfica. No terminal interativo, o grupo graphics sozinho permanece aberto por 15 s. Em lote, watch ou saída redirecionada não há espera implícita. Para inspeção manual, usar `./target/release/aether test graphics --hold 10`. A espera opcional de 1 a 300 segundos começa após verificar a camada e entra na duração do teste. Excluir essas rodadas de medições. O [controle do Hello](../tests/differential/hello-surface.py) verifica a assinatura, o conteúdo do APK e o digest da [captura do Android](evidencias/069-referencia.tsv). O [adaptador AppKit](../src/platforms/macos/surface.swift) recebe uma cópia RGBA imutável, com linha de 1084 pixels para 1080 úteis. A [prova Swift](../tests/fixtures/graphics-buffer/hello.swift) verifica as dimensões, os bytes entregues à camada, uma única janela visível para duas submissões, recusa de stride inválido, remoção da camada e recusa após revogação. Mac M3, macOS 27.0, swiftc do Xcode local. Lote 65b8e3f03d. O teste separado da AET-036 cobre IOSurface, Metal e memória compartilhada do host.

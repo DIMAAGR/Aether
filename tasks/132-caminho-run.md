@@ -2,6 +2,8 @@
 
 **Estado** — Em andamento. Primeiro recorte medido em 16/12/2026. Vinculado a [AET-125](125-qgk-servicos-sob-demanda.md), [AET-130](130-consolidacao-qgk.md) e [AET-032](032-superficie-2d-macos.md). O perfil visual continua restrito às quatro fixtures assinadas. A AET-062 governa admissão de terceiros.
 
+[Fechamento e redimensionamento antes do primeiro quadro](evidencias/118/primeiro-quadro.md) · AET-032, AET-033 e AET-132.
+
 ## Uso e retenção
 
 No checkout provisionado, compilar com `cargo build --release --locked --features keystore`. O executável precisa da janela produzida em OUT_DIR pelo mesmo build. Esse arranjo ainda não é um pacote distribuível.

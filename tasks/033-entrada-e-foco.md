@@ -11,6 +11,8 @@
 
 [Retirada com canal de entrada saturado](evidencias/118/README.md#revogação-durante-saturação-da-entrada) · Controle isolado do supervisor aprovado. Falta repetir com dois APKs gráficos e comprovar a retirada independente.
 
+[Fechamento e redimensionamento antes do primeiro quadro](evidencias/118/primeiro-quadro.md) · AET-032, AET-033 e AET-132.
+
 ## Entrega
 
 Conectar eventos de janela e entrada do host ao app da fixture.

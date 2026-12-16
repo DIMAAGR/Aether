@@ -16,6 +16,8 @@ private final class AndroidContent: NSView {
     weak var scriptedEvent: NSEvent?
     #endif
     private func accepts(_ event: NSEvent) -> Bool {
+        // Do not remember a down event if its matching up would be orphaned.
+        guard deliver != nil else { return false }
         #if AETHER_DRAWABLE_EVIDENCE
         return event === scriptedEvent
         #else
@@ -146,6 +148,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         link.add(to: .main, forMode: .common)
     }
     private var ending = false
+    private var closeDeferred = false
     private var closing = false
     private var receivedAt = 0.0
     private var mapTotal = 0.0
@@ -239,11 +242,6 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         output.drawableSize = CGSize(width: width,height: height)
         let view = AndroidContent(frame: w.contentLayoutRect)
         w.contentView = view
-        view.deliver = { [weak self] message in
-            guard let self, !ending, !closing, last > 0 else { return }
-            var packet = (message | (1 << 63)).littleEndian
-            if write(channel, &packet, 8) != 8 { finish(false) }
-        }
         w.makeFirstResponder(view)
         view.wantsLayer = true
         guard let backing = view.layer else { return false }
@@ -278,7 +276,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         layer.frame = view.bounds
         layer.drawableSize = CGSize(width: width, height: height)
         CATransaction.commit()
-        guard last > 0, !closing, !ending else { return }
+        guard !closing, !closeDeferred, !ending else { return }
         view.cancel()
         let aspect = view.bounds.width / max(1, view.bounds.height)
         // Remain inside this session's admitted display. Round to ten
@@ -293,7 +291,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     }
 
     private func requestLayout() {
-        guard !ending, !closing, resizing == nil, let size = requested,
+        guard last > 0, !ending, !closing, !closeDeferred, resizing == nil, let size = requested,
               let view = window?.contentView as? AndroidContent, window?.isKeyWindow == true else { return }
         requested = nil
         if size == SIMD2(width, height) { return }
@@ -351,6 +349,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         mapTotal += CACurrentMediaTime() - start
         pending = number
         retained = frame
+        #if AETHER_DRAWABLE_EVIDENCE
+        if last == 0, let window { exerciseBeforePresentation(window) }
+        #endif
         draw(frame, number, attempts: 8)
     }
 
@@ -441,7 +442,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         #if AETHER_PAIR
         if last == 0, let window { exercisePair(window, other: CommandLine.arguments[5] == "B") }
         #endif
-        if last == 0 && hold > 0 {
+        if last == 0 && !closeDeferred && hold > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(hold)) { [weak self] in self?.window?.performClose(nil) }
         }
         if resizing == SIMD2(width,height) {
@@ -452,11 +453,25 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                 evidence.save("size-\(width)x\(height)")
             }
             #endif
-            requestLayout()
+        }
+        if last == 0, !closeDeferred, let view = window?.contentView as? AndroidContent {
+            view.deliver = { [weak self] message in
+                guard let self, !ending, !closing, last > 0 else { return }
+                var packet = (message | (1 << 63)).littleEndian
+                if write(channel, &packet, 8) != 8 { finish(false) }
+            }
         }
         last = number
         pending = nil
         if CommandLine.arguments[3] != "Input" { retained = nil }
+        if closeDeferred, let window {
+            closeDeferred = false
+            _ = windowShouldClose(window)
+        } else {
+            // AppKit can resize a visible window before the first Metal receipt.
+            // Publish only the newest size once the producer can accept input.
+            requestLayout()
+        }
     }
 
     #if AETHER_DRAWABLE_EVIDENCE
@@ -473,14 +488,25 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         // Stop accepting input, but keep presenting until WMS withdraws
         // the channel. Otherwise a blocked Canvas can never process finish.
         guard !closing, !ending else { return false }
-        guard last > 0 else { finish(false); return false }
-        (sender.contentView as? AndroidContent)?.cancel()
+        // AppKit exposes the window before Metal reports the first frame.
+        // Until that receipt, Rust cannot authorize a close for this producer.
+        // Keep the real timeout and EOF paths armed while a request is pending.
+        guard last > 0 else {
+            if !closeDeferred { print("close deferred until first receipt") }
+            closeDeferred = true
+            return false
+        }
+        if let view = sender.contentView as? AndroidContent {
+            view.cancel()
+            view.deliver = nil
+        }
         #if AETHER_DRAWABLE_EVIDENCE
         evidence.save("close")
         #endif
         closing = true
         var close = (Int64.min | (9 << 32)).littleEndian
         guard write(channel, &close, 8) == 8 else { finish(false); return false }
+        print("close sent")
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.finish(false) }
         return false
     }

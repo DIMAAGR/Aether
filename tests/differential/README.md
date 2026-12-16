@@ -1,5 +1,7 @@
 # Suíte diferencial contra o Android de referência
 
+Com um Hello instalado, `aether test visual --early-close m06-hello-<geração>` testa dois pedidos de fechar antes da primeira apresentação. Use o identificador local de dez dígitos hexadecimais. O dashboard aceita repetir esse caso isoladamente. O ensaio normal do Layout também verifica a última geometria solicitada antes do primeiro recibo. [Reprodução e resultados](../../tasks/evidencias/118/primeiro-quadro.md)
+
 [M06 · Hello instalado](../../tasks/evidencias/069-hello-host.md) · `aether test visual-install` provisiona os APKs assinados em volumes separados. `aether activity preview <ambiente> <hello.apk>` observa um quadro produzido no Mac. `aether test graphics` valida o host com uma captura da referência.
 
 Executa as mesmas bibliotecas ELF no Aether, no Mac, e no Android de referência, e compara resultado, regiões e proteções efetivas, liberação e encerramento. O Android serve de referência comportamental para o Aether. [AET-004](../../tasks/004-referencia-android-16k.md) · [AET-005](../../tasks/005-suite-diferencial.md) · [Estratégia de testes](../../docs/engineering/engenharia.md#estratégia-de-testes)
