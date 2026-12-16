@@ -151,10 +151,24 @@ impl AddressSpace {
             let Some(end) = address.checked_add(count) else {
                 return Ok(-14);
             };
-            if !self.owned.iter().any(|m| {
-                m.backing == Backing::Anonymous && m.range.start <= address && end <= m.range.end
-            }) || !self.accessible(address, count, write)?
-            {
+            // ART can span adjacent guest VMAs. Validate every fragment
+            // under SPACE before writing, including the terminating byte.
+            let mut cursor = address;
+            let first = self.owned.partition_point(|m| m.range.end <= address);
+            for mapping in &self.owned[first..] {
+                if mapping.range.start > cursor || mapping.backing != Backing::Anonymous {
+                    break;
+                }
+                cursor = mapping.range.end;
+                if cursor >= end {
+                    break;
+                }
+            }
+            if cursor < end || !self.accessible(address, count, write)? {
+                eprintln!(
+                    "charset: denied guest range write={write} covered={}",
+                    cursor >= end
+                );
                 return Ok(-14);
             }
         }
@@ -386,6 +400,28 @@ mod tests {
                     ),
                     0
                 );
+                assert_eq!(space.copy_encoded_string(destination, source, size), Ok(0));
+                assert!(copy::read(destination, &mut output));
+                assert_eq!(output, input);
+                // Fragment the guest metadata without changing the host
+                // mapping. A hole or foreign backing must fail before byte 0.
+                let middle = destination + PAGE_SIZE..destination + 2 * PAGE_SIZE;
+                space.remove(&middle);
+                input[0] = 0x41;
+                // SAFETY: the test still exclusively owns the source.
+                assert!(unsafe { copy::write(source, &input) });
+                assert_eq!(
+                    space.copy_encoded_string(destination, source, size),
+                    Ok(-14)
+                );
+                space.insert(middle.clone(), Backing::BinderReceiver, None, None);
+                assert_eq!(
+                    space.copy_encoded_string(destination, source, size),
+                    Ok(-14)
+                );
+                assert!(copy::read(destination, &mut output));
+                assert_eq!(output[0], 0x42);
+                space.insert(middle, Backing::Anonymous, None, None);
                 assert_eq!(space.copy_encoded_string(destination, source, size), Ok(0));
                 assert!(copy::read(destination, &mut output));
                 assert_eq!(output, input);
