@@ -4,17 +4,23 @@ import re
 
 def focus_delivery(trace):
     """Verify the first Counter focus transaction and balanced subsequent submissions."""
-    owner = acknowledged = held = False
+    owner = acknowledged = linked = held = False
     delivered = 0
     for line in trace.splitlines():
         if line.startswith("surfaceflinger: bootFinished linked"):
-            if owner or line != "surfaceflinger: bootFinished linked window":
-                raise ValueError("unexpected boot coupling")
+            raise ValueError("unexpected boot coupling")
+        if line == "surfaceflinger: accepted server input listener":
+            if owner:
+                raise ValueError("duplicate input owner")
             owner = True
+        elif line == "surfaceflinger: linked window for acknowledged focus":
+            if not acknowledged or linked:
+                raise ValueError("invalid window watch")
+            linked = True
         elif line.startswith("surfaceflinger: acknowledged update="):
             acknowledged = owner
         elif line == "surfaceflinger: acquired inputflinger for acknowledged focus":
-            if not acknowledged or held:
+            if not linked or held:
                 raise ValueError("input before scene acknowledgement")
             held = True
         elif line == "surfaceflinger: submitted focus to inputflinger":

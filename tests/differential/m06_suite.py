@@ -66,6 +66,7 @@ def public_launch(path):
     from visual_ownership import focus_delivery
     authority = (session / "authority.stderr").read_text(errors="replace")
     focus_delivery(authority)
+    require("surfaceflinger: bootFinished observed" in authority, "missing upstream boot notification")
     require("StartWindowManagerService" in trace and "CameraServiceProxy" not in trace
             and re.search(r"^binder-offer .* name=window$", authority, re.M)
             and not re.search(r"^binder-offer .* name=media\.camera(?:\.proxy)?$", authority, re.M),

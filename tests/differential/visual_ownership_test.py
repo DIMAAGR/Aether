@@ -14,13 +14,19 @@ class Ownership(unittest.TestCase):
         check_drag_interruption([0, 3, 2, 2, 3], loss)
 
     def test_focus_requires_separate_lookup_after_ack(self):
-        boot = "surfaceflinger: bootFinished linked window"
+        listener = "surfaceflinger: accepted server input listener"
+        boot = "surfaceflinger: bootFinished observed"
+        watch = "surfaceflinger: linked window for acknowledged focus"
         ack = "surfaceflinger: acknowledged update=2 listener=1"
         acquire = "surfaceflinger: acquired inputflinger for acknowledged focus"
         send = "surfaceflinger: submitted focus to inputflinger"
-        self.assertEqual(focus_delivery("\n".join([boot, ack, acquire, send])), 1)
-        for rows in ([boot, acquire, ack, send], [boot, ack, send], [boot, ack, acquire],
-                     [boot, ack, acquire, acquire, send], [boot + " and inputflinger", ack, acquire, send]):
+        ready = [listener, ack, watch, acquire, send]
+        for rows in (ready, [listener, boot, *ready[1:]], [*ready, boot]):
+            self.assertEqual(focus_delivery("\n".join(rows)), 1)
+        for rows in ([boot, ack, watch, acquire, send], [listener, watch, ack, acquire, send],
+                     [listener, ack, acquire, send], [listener, ack, watch, send], ready[:-1],
+                     [*ready, watch], [*ready, acquire, acquire, send],
+                     ["surfaceflinger: bootFinished linked window", *ready]):
             with self.assertRaises(ValueError):
                 focus_delivery("\n".join(rows))
 

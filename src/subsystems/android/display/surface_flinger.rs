@@ -89,7 +89,8 @@ pub(crate) fn serve(
         global_shadow: None,
         windows: WindowAuthority::default(),
         pending: BTreeMap::new(),
-        boot: None,
+        input_owner: None,
+        input_revoked: false,
         next_connection: DISPLAY_TOKEN + 1,
         next_listener: 1,
         update_id: 1,
@@ -98,11 +99,21 @@ pub(crate) fn serve(
 
 type WindowList = std::sync::Arc<Vec<scene::InputWindow>>;
 
-// The binder watch retains the WMS endpoint until death or display withdrawal.
-// The input service is a separate, transaction-scoped dependency.
+// A validated server listener identifies the input peer. Keep its Binder
+// death watch from registration. Acquire the separate WMS watch only on
+// acknowledged focus, before publishing input rights for this display.
 struct WindowOwner {
-    handle: u32,
+    handle: Option<u32>,
     pid: u32,
+}
+
+impl WindowOwner {
+    fn watch_once(&mut self, acquire: impl FnOnce() -> io::Result<u32>) -> io::Result<()> {
+        if self.handle.is_none() {
+            self.handle = Some(acquire()?);
+        }
+        Ok(())
+    }
 }
 
 struct Listener {
@@ -115,11 +126,11 @@ struct Listener {
 impl Listener {
     fn authorizes_focus(
         &self,
-        owner: &WindowOwner,
+        owner_pid: u32,
         display: Option<DisplayConfiguration>,
         windows: &WindowList,
     ) -> bool {
-        self.pid == owner.pid
+        self.pid == owner_pid
             && self.offered.is_none()
             && display.is_some()
             && self.current(display, windows)
@@ -151,7 +162,8 @@ struct SurfaceFlinger<'a> {
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
     windows: WindowAuthority<'a>,
-    boot: Option<WindowOwner>,
+    input_owner: Option<WindowOwner>,
+    input_revoked: bool,
     // One bounded queue per layer. Only uncached submissions with an FD.
     // Retain the real read right and callback reference until consumption
     // or revocation, without claiming that presentation happened.
@@ -256,8 +268,9 @@ impl Service for SurfaceFlinger<'_> {
 
     fn died(&mut self, cookie: u64) {
         if cookie == WINDOW_DEATH {
-            if let Some(window) = self.boot.take() {
-                let _ = self.binder.forget(window.handle, WINDOW_DEATH, true);
+            self.input_revoked = true;
+            if let Some(handle) = self.input_owner.take().and_then(|owner| owner.handle) {
+                let _ = self.binder.forget(handle, WINDOW_DEATH, true);
             }
             self.windows.cancel_focus();
             return;
@@ -316,8 +329,8 @@ impl Service for SurfaceFlinger<'_> {
                 self.retire(id, false);
             }
             self.windows.revoke();
-            if let Some(window) = self.boot.take() {
-                let _ = self.binder.forget(window.handle, WINDOW_DEATH, false);
+            if let Some(handle) = self.input_owner.take().and_then(|owner| owner.handle) {
+                let _ = self.binder.forget(handle, WINDOW_DEATH, false);
             }
         }
         let mut dead = Vec::new();
@@ -361,16 +374,23 @@ impl Service for SurfaceFlinger<'_> {
         for handle in dead {
             self.remove(handle, false);
         }
-        if let Some(owner) = &self.boot {
+        if let Some(owner) = &mut self.input_owner {
+            let peer = owner.pid;
             let binder = self.binder;
             let listeners = &self.listeners;
             let result = self.windows.deliver_focus(
                 |windows| {
                     listeners
                         .values()
-                        .any(|entry| entry.authorizes_focus(owner, snapshot, windows))
+                        .any(|entry| entry.authorizes_focus(peer, snapshot, windows))
                 },
                 |request| {
+                    owner.watch_once(|| {
+                        let window = binder.lookup("window")?;
+                        binder.watch(window.handle(), WINDOW_DEATH)?;
+                        eprintln!("surfaceflinger: linked window for acknowledged focus");
+                        Ok(window.handle())
+                    })?;
                     // The transport owns a submitted one-way parcel. Drop our
                     // lookup reference on success and on every failure path.
                     let input = binder.lookup("inputflinger")?;
@@ -583,6 +603,14 @@ impl SurfaceFlinger<'_> {
         {
             return Err(-38);
         }
+        if focus.is_some()
+            && self
+                .input_owner
+                .as_ref()
+                .is_none_or(|owner| call.pid != 0 && owner.pid != call.pid)
+        {
+            return Err(-1);
+        }
         self.windows.apply(
             self.binder,
             call.pid,
@@ -755,22 +783,15 @@ impl SurfaceFlinger<'_> {
                 if self.display.configuration().is_none() {
                     return Err(EX_ILLEGAL_STATE);
                 }
-                // BOOT_FINISHED binds the WMS lifetime, not the input channel.
-                if let Some(owner) = &self.boot {
-                    if owner.pid != call.pid {
-                        return Err(EX_SECURITY);
-                    }
-                } else {
-                    let window = self.binder.lookup("window").map_err(|_| EX_ILLEGAL_STATE)?;
-                    self.binder
-                        .watch(window.handle(), WINDOW_DEATH)
-                        .map_err(|_| EX_ILLEGAL_STATE)?;
-                    self.boot = Some(WindowOwner {
-                        handle: window.handle(),
-                        pid: call.pid,
-                    });
-                    eprintln!("surfaceflinger: bootFinished linked window");
+                if self
+                    .input_owner
+                    .as_ref()
+                    .is_none_or(|owner| owner.pid != call.pid)
+                {
+                    return Err(EX_SECURITY);
                 }
+                // A real Android notification, independent of scene admission.
+                eprintln!("surfaceflinger: bootFinished observed");
             }
             (ROOT, ADD_TUNNEL_LISTENER | REMOVE_TUNNEL_LISTENER) => {
                 let handle = request.handle().map_err(|_| EX_BAD_PARCELABLE)?;
@@ -896,6 +917,16 @@ impl SurfaceFlinger<'_> {
                 });
             }
             (ROOT, ADD_LISTENER) => {
+                if self.input_revoked
+                    || !server
+                    || call.pid == 0
+                    || self
+                        .input_owner
+                        .as_ref()
+                        .is_some_and(|owner| owner.pid != call.pid)
+                {
+                    return Err(EX_SECURITY);
+                }
                 let handle = request.handle().map_err(|_| EX_BAD_PARCELABLE)?;
                 let id = if let Some(listener) = self.listeners.get(&handle) {
                     if listener.pid != call.pid {
@@ -914,6 +945,13 @@ impl SurfaceFlinger<'_> {
                     self.binder
                         .watch(handle, u64::from(handle))
                         .map_err(|_| EX_ILLEGAL_STATE)?;
+                    if self.input_owner.is_none() {
+                        self.input_owner = Some(WindowOwner {
+                            pid: call.pid,
+                            handle: None,
+                        });
+                        eprintln!("surfaceflinger: accepted server input listener");
+                    }
                     self.next_listener = next;
                     self.listeners.insert(
                         handle,
@@ -944,6 +982,16 @@ impl SurfaceFlinger<'_> {
                 self.remove(handle, false);
             }
             (UPDATE_PUBLISHER, ACK_UPDATE) => {
+                // Binder can mask the pid on a one-way ACK. Require the
+                // server domain and the live registered listener generation.
+                if !server
+                    || self
+                        .input_owner
+                        .as_ref()
+                        .is_none_or(|owner| call.pid != 0 && owner.pid != call.pid)
+                {
+                    return Err(EX_SECURITY);
+                }
                 let update = request.i64().map_err(|_| EX_BAD_PARCELABLE)?;
                 let id = request.i64().map_err(|_| EX_BAD_PARCELABLE)?;
                 if let Some(listener) = self
@@ -982,6 +1030,9 @@ impl SurfaceFlinger<'_> {
     fn remove(&mut self, handle: u32, died: bool) {
         if self.listeners.remove(&handle).is_some() {
             let _ = self.binder.forget(handle, u64::from(handle), died);
+            if self.listeners.is_empty() {
+                self.windows.cancel_focus();
+            }
         } else if died {
             let _ = self
                 .binder
@@ -1337,6 +1388,29 @@ fn encode_update(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn window_watch_is_local_and_retryable_without_boot_notification() {
+        let mut owner = WindowOwner {
+            pid: 7,
+            handle: None,
+        };
+        assert!(
+            owner
+                .watch_once(|| Err(io::ErrorKind::PermissionDenied.into()))
+                .is_err()
+        );
+        assert_eq!(owner.handle, None);
+        owner.watch_once(|| Ok(3)).unwrap();
+        owner.watch_once(|| panic!("reacquired watch")).unwrap();
+        assert_eq!(owner.handle, Some(3));
+        let mut another = WindowOwner {
+            pid: 7,
+            handle: None,
+        };
+        another.watch_once(|| Ok(5)).unwrap();
+        assert_eq!(another.handle, Some(5));
+    }
+
+    #[test]
     fn equal_window_contents_do_not_transfer_an_ack_between_generations() {
         let display = super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
         let initial = super::WindowList::default();
@@ -1346,18 +1420,14 @@ mod tests {
             offered: None,
             sent: Some((Some(display), initial.clone(), 1)),
         };
-        let owner = WindowOwner { handle: 3, pid: 7 };
-        assert!(listener.authorizes_focus(&owner, Some(display), &initial));
-        assert!(!listener.authorizes_focus(
-            &WindowOwner { handle: 3, pid: 8 },
-            Some(display),
-            &initial
-        ));
-        assert!(!listener.authorizes_focus(&owner, None, &initial));
-        assert!(!listener.authorizes_focus(&owner, Some(display), &WindowList::default()));
+        let owner = 7;
+        assert!(listener.authorizes_focus(owner, Some(display), &initial));
+        assert!(!listener.authorizes_focus(8, Some(display), &initial));
+        assert!(!listener.authorizes_focus(owner, None, &initial));
+        assert!(!listener.authorizes_focus(owner, Some(display), &WindowList::default()));
         let mut listener = listener;
         listener.offered = Some(1);
-        assert!(!listener.authorizes_focus(&owner, Some(display), &initial));
+        assert!(!listener.authorizes_focus(owner, Some(display), &initial));
         assert!(listener.current(Some(display), &initial));
         assert!(!listener.current(None, &initial));
         assert!(!listener.current(Some(display), &super::WindowList::default()));
