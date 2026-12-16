@@ -1,5 +1,6 @@
 // Development cohort only. Never wake a display or synthesize a receipt.
-// RunLoop sleeps until Workspace signals a change or the deadline expires.
+// A wake notification can precede display activation or be missed in a CLI.
+// Bound the fallback check without keeping the Mac awake.
 import AppKit
 import CoreGraphics
 
@@ -17,6 +18,6 @@ let observer = center.addObserver(forName: NSWorkspace.screensDidWakeNotificatio
 defer { center.removeObserver(observer) }
 while !available() && Date() < until {
     if CommandLine.arguments.contains("--check") { exit(2) }
-    CFRunLoopRunInMode(.defaultMode, max(0, until.timeIntervalSinceNow), false)
+    CFRunLoopRunInMode(.defaultMode, min(60, max(0, until.timeIntervalSinceNow)), false)
 }
 exit(available() ? 0 : 2)
