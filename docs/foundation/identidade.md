@@ -2,6 +2,8 @@
 
 **Decisão aprovada.** O Aether implementa compatibilidade com a plataforma Android sobre sistemas hospedeiros. Cada app encontra o subconjunto de contratos de que precisa. A CLI e a infraestrutura de compatibilidade são escritas principalmente em Rust. C, C++, Java e Assembly podem entrar por componente quando o reaproveitamento reduzir o custo total de reproduzir o comportamento. [ADR 001](../decisions/decisoes.md#adr-001--implementar-a-compatibilidade-da-plataforma-android)
 
+**Execução por aplicativo.** Em cada revisão, separar o contrato Android, a implementação upstream, a autoridade do Aether, o recurso do host e os acoplamentos transitórios ao dispositivo. O Aether decide admissão, identidade, autorização, aquisição por consumidor, execução e encerramento. A prontidão deriva das capacidades legitimamente disponíveis para a operação. [ADR 073](../decisions/decisoes.md#adr-073--execução-por-aplicativo)
+
 O Aether inicia capacidades por sessão e por dependência. Imagens de Android, boot tradicional, distribuições/ROMs Android para desktop e emulação de aparelho ficam fora do produto. Um dispositivo, uma build AOSP ou um ambiente de teste pode fornecer a referência externa de um contrato. O suporte a páginas de 16 KiB no Android 15, por exemplo, serve para definir e validar a granularidade inicial dos ELF ARM64. [Páginas de 16 KiB no AOSP](https://source.android.com/docs/core/architecture/16kb-page-size/16kb)
 
 | Dimensão | O que registrar |

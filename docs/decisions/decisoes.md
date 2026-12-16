@@ -1007,3 +1007,23 @@ Decisão do mantenedor em 15 dez. 2026. O M05 aprovado libera o M06. Substitui a
 Gate IN e Await só sob demanda, Couple por concessão, Execute direto, OUT e Free separados, com RAII e falha fechada. Nenhuma HOME. Regressão exige revogar, recolher e reverter em nova sessão sem repetir efeitos. Se o upstream impedir um contrato acima, implementar e testar apenas a operação necessária na tarefa consumidora.
 
 Após M06 e antes de M07, concluir AET-119 junto com AET-125 e AET-130. Permanecem obrigatórios o candidato independente de decisão Java no recorte, a migração de política e adaptadores internos, o diferencial com WMS, reversão e a medição de custo. A validação gráfica com WMS não aprova essa substituição. Não se exige replicar todo o WMS.
+
+## ADR 073 — Execução por aplicativo
+
+**Decisão permanente, 15 dez. 2026.** A unidade de execução do Aether é o aplicativo admitido pelo host. O Aether controla identidade por ambiente, autorização por consumidor, capacidades, supervisão e encerramento. Cada caminho deve identificar cinco responsabilidades e uma prova de que a retirada de um acoplamento preserva comportamento e segurança. Aplicar em conjunto com os ADRs 001, 066 e 072.
+
+| Responsabilidade | Caminho concreto do Hello | Limite de autoridade |
+| --- | --- | --- |
+| Contrato Android | MAIN e LAUNCHER resolvem a Activity, tarefa, ciclo de vida, janela, Surface, Canvas e entrada | O APK assinado permanece intacto. Preservar erros, ordenação, identidade Binder e permissões. |
+| Implementação upstream | PackageManager, ART, ActivityThread, AMS, ATMS, WMS e ViewRootImpl | Reutilizar a implementação que melhor mantém o contrato. A classe que o atende pode mudar. |
+| Autoridade Aether | Core admite o ambiente e o binário, confere o volume e supervisiona o worker. Rust vincula produtor, camada e concessões | A resolução do pacote ou a posse de um descritor isolado nunca concede acesso. Revogar e drenar por geração antes de reutilizar. |
+| Recurso do host | Processos, memória compartilhada, AppKit e Core Animation | O host apresenta os pixels do aplicativo. A visibilidade de NSWindow não comprova foco Android nem conclusão de uma fence. |
+| Acoplamento transitório | SystemServer amplo, sequência de usuário 0, publicação antecipada de serviços e política Java de janelas | Manter somente enquanto houver dependência demonstrada. Registrar dono, motivo, alternativa, medição e condição de retirada. |
+
+**Grafo de aquisição.** Pedido → admissão do ambiente → identidade e autorização do pacote → capacidades exigidas → execução. Preparar em paralelo somente dependências independentes. Separar instalação e primeira preparação da reabertura. Exigir DE ou CE conforme a operação, credenciais e desbloqueio legítimo quando exigidos. UID, usuário e estados Android projetam contratos de compatibilidade. O login do Mac sozinho jamais concede CE. Sem HOME ou espera global como novo requisito. Enquanto o framework exigir uma barreira, documentar a dependência e falhar fechado se ela faltar.
+
+- [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) transfere decisões remanescentes do WMS por recorte, com comparação upstream e reversão. Durante M06, implementar apenas os vínculos de janela, foco, display e composição necessários.
+- [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md) substitui barreiras globais por prontidão verificável por capacidade. Correlacionar preparação, primeira utilização e dependências internas. Provar Direct Boot, negação, revogação, cancelamento independente e último consumidor.
+- [AET-130](../../tasks/130-consolidacao-qgk.md) mede em apps gráficos reais o trabalho removido, processos, threads, descritores, memória, CPU e latência. Comparar frio, quente, dormência e retomada sob a mesma política.
+
+**Alternativas e risco.** Tornar permanente a inicialização de dispositivo perpetua custos e amplia autoridade. Substituir indiscriminadamente o AOSP perde paridade e atrasa o M06. A composição mantém temporariamente dois limites de decisão. Para evitar concessões conflitantes, exigir um único dono por decisão, negativas cruzadas, morte, reabertura e comparação com a [matriz](../compatibility/matriz.md). Regressão exige revogação, encerramento e reversão em sessão nova. Rever o recorte com evidência, inclusive em duas aplicações. A consolidação conjunta ocorre após M06 e antes de M07.

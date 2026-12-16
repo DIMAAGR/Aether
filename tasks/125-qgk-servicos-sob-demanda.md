@@ -1,5 +1,7 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
+[ADR 073](../docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · Trocar cada espera global por uma condição comprovada do consumidor. Preservar estados Android exigidos pela operação, inclusive DE, CE e revogação.
+
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Consolidar após M06 em paralelo com AET-119. Medir o controle upstream desde o primeiro frame.
 
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · A oferta e o primeiro despacho Binder distinguem publicação e uso entre processos. O consumidor de armazenamento resolve localmente a fábrica no ensaio sem player. Faltam dependências internas Java, cancelamento de aquisição e reativação compartilhada com dois APKs.

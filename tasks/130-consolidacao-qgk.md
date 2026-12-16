@@ -1,5 +1,7 @@
 # AET-130 — Consolidação operacional do Core ao M05
 
+[ADR 073](../docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · Medir a retirada de cada acoplamento ao modelo de dispositivo com apps gráficos, incluindo recursos residuais após o último consumidor.
+
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Segunda campanha após M06. Exigir AET-119 e AET-125 para concluir antes do M07.
 
 [Série final](evidencias/130-lab/README.md#comparação-final-sem-home) · 20/20 sessões. O primeiro uso de codecs locais reduz a mediana em 2,65 s. O servidor ainda ocupa 7,12 s entre criação e preparação do cliente. Resolver a aquisição antecipada do snapshot que excede o limite de 256 descritores no LaunchServices.
