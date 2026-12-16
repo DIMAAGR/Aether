@@ -1,0 +1,77 @@
+// Local transport only. No screen, host device or application needed.
+#include <assert.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <time.h>
+#include "../../../src/platforms/macos/frame_reader.h"
+
+static int descriptor_count(void) {
+    int count = 0;
+    // All process descriptors in this standalone control occupy low slots.
+    for (int i = 0; i < 128; ++i) count += fcntl(i, F_GETFD) >= 0;
+    return count;
+}
+
+static void transfer(int reader, unsigned rights, uint32_t pid, int64_t number,
+                     size_t length, int end, int accepted) {
+    int channel[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, channel) == 0);
+    uint8_t marker = 1;
+    struct iovec data = {&marker, 1};
+    union { struct cmsghdr align; unsigned char bytes[CMSG_SPACE(8 * sizeof(int))]; } control = {0};
+    struct msghdr msg = {0};
+    msg.msg_iov = &data;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control.bytes;
+    msg.msg_controllen = CMSG_SPACE(rights * sizeof(int));
+    struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+    c->cmsg_len = CMSG_LEN(rights * sizeof(int));
+    c->cmsg_type = SCM_RIGHTS;
+    c->cmsg_level = SOL_SOCKET;
+    for (unsigned n = 0; n < rights; n++)
+        memcpy(CMSG_DATA(c) + n * sizeof(int), &reader, sizeof(reader));
+    int baseline = descriptor_count();
+    assert(sendmsg(channel[0], &msg, 0) == 1);
+    uint8_t header[12];
+    memcpy(header, &pid, 4);
+    memcpy(header + 4, &number, 8);
+    assert(write(channel[0], header, length) == (ssize_t)length);
+    if (end) assert(!shutdown(channel[0], SHUT_WR));
+    int64_t received = 0;
+    int fd = aether_frame(channel[1], 42, &received);
+    if (accepted) {
+        assert(fd >= 0 && received == number && fcntl(fd, F_GETFD) == FD_CLOEXEC);
+        assert(!close(fd));
+    } else {
+        assert(fd == -1);
+    }
+    assert(descriptor_count() == baseline);
+    close(channel[0]);
+    close(channel[1]);
+}
+
+int main(void) {
+    alarm(10);
+    int baseline = descriptor_count();
+    char name[32];
+    snprintf(name, sizeof(name), "/aeth.%08x%08x", arc4random(), arc4random());
+    int writer = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
+    int reader = shm_open(name, O_RDONLY, 0);
+    assert(writer >= 0 && reader >= 0 && !shm_unlink(name));
+    assert(!ftruncate(writer, (1200 * 2667 * 4 + 16383) & ~16383));
+    transfer(reader, 1, 42, 1, 12, 1, 1);
+    transfer(writer, 1, 42, 1, 12, 1, 0);
+    transfer(reader, 1, 43, 1, 12, 1, 0);
+    transfer(reader, 1, 42, 0, 12, 1, 0);
+    transfer(reader, 2, 42, 1, 12, 1, 0);
+    transfer(reader, 8, 42, 1, 12, 1, 0);
+    for (unsigned n = 0; n < 12; ++n) transfer(reader, 1, 42, 1, n, 1, 0);
+    transfer(reader, 1, 42, 1, 5, 0, 0);
+    transfer(reader, 1, 42, 2, 12, 1, 1);
+    close(reader);
+    close(writer);
+    assert(descriptor_count() == baseline);
+    puts("frame reader: 20 transfers, isolation and recovery, zero descriptor delta");
+}
