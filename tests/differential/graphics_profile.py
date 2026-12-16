@@ -83,19 +83,44 @@ def sample(directory):
                 main_thread_ms=lane, unmatched=gaps)
 
 
-def cohort(root):
+def public_sample(directory):
+    row = sample(directory)
+    events = map(json.loads, (directory / "activation.jsonl").read_text().splitlines())
+    names = [e["event"] for e in events]
+    scan, = re.findall(
+        r"Finished scanning system apps\. Time: (\d+) ms, packageCount: (\d+) , timePerPackage: \d+ , cached: (\d+)",
+        (directory / "managed.stderr").read_text(errors="replace"))
+    preview = (directory / "preview.stdout").read_text()
+    timings = {}
+    for key in ("renderer_prepare_ms", "window_prepare_ms", "first_frame_ms"):
+        values = re.findall(rf"^{key}=([0-9.]+)$", preview, re.M)
+        if values or key != "renderer_prepare_ms":
+            value, = values
+            timings[key] = round(float(value), 3)
+    return dict(batch=directory.parents[1].name.split("-")[-1], session=directory.name,
+                ms=row["host_ms"], resources=row["resources"],
+                directories=[k for k in names if k.startswith("platform.directories")],
+                scan_ms=int(scan[0]), system_count=int(scan[1]), cached=int(scan[2]),
+                phases=[m for m in row["main_thread_ms"] if m[0] in
+                        ("StartServices", "create package manager", "StartPackageManagerService")],
+                **timings)
+
+
+def cohort(root, public=False):
     if not re.fullmatch(r"\d{8}-\d{6}-[a-f0-9]{10}", root.name):
         raise ValueError("expected an archived M06 batch")
-    for case in CASES:
+    for case in (("public",) if public else CASES):
         directory, = (root / ("v6-" + case)).glob("activity-*")
         if directory.is_symlink() or not re.fullmatch(r"activity-[a-f0-9]{32}",directory.name):
             raise ValueError("ambiguous session")
-        yield dict(batch=root.name, case=case, **sample(directory))
+        yield public_sample(directory) if public else dict(batch=root.name, case=case, **sample(directory))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("batch", type=Path)
-    data = list(cohort(parser.parse_args().batch))
+    parser.add_argument("--public", action="store_true", help="profile only the installed Counter")
+    args = parser.parse_args()
+    data = list(cohort(args.batch, args.public))
     for row in data:
         print(json.dumps(row, separators=(",",":")))

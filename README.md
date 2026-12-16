@@ -40,6 +40,8 @@ The project starts with **macOS on Apple Silicon**, with Windows as a long-term 
 
 **Current work** · [Post-M06 consolidation](docs/research/consolidacao-pos-m06.md) covers QuickCore ownership, Android services, native windows and launch costs. Broader app testing and M07 depend on this review. The [recorded observations](tasks/evidencias/118/m06-f5779874ca.json) distinguish first visible content from complete interaction. See the [measured host operations and outstanding work](tasks/evidencias/043/README.md). Cold launch under 500 ms and warm launch under 100 ms remain goals.
 
+The [installed Counter trials](tasks/evidencias/043/README.md#counter-instalado-e-cache-do-framework) increased system package cache hits from 11 to 16 out of 18. Scanning took 238–296 ms with the verified snapshot, down from 650 ms. Session preparation through first presentation took **21.28–25.22 s**, up from 14.99–15.87 s in the earlier diagnostic runs. Host load varied. An end-to-end speedup remains unproven.
+
 ## The vision
 
 - **Native execution.** Run compatible ARM64 instructions directly on the CPU.
