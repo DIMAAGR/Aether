@@ -1,13 +1,12 @@
 """AET-073: apksig adapter differential for Android 15. No guest launch."""
 from pathlib import Path
-import hashlib
 import re
 import subprocess
 import sys
 import tempfile
 import uuid
 
-from compat_sources import CACHE, FOSS, APPS, ROOT, TOOLS, checked, digest
+from compat_sources import CACHE, FOSS, APPS, ROOT, SDK, TOOLS, checked, digest
 sys.path.insert(0, str(ROOT / "tests/support"))
 from batch import Case, run
 
@@ -29,6 +28,20 @@ def prepare(path):
                             "-dname", f"CN=Aether disposable fixture {n}"], check=True, timeout=30)
             subprocess.run(["keytool", "-exportcert", "-alias", "fixture", "-keystore", key(n)[1],
                             "-storepass", "fixture", "-file", path / f"{n}.der"], check=True, timeout=30)
+        # An older target distinguishes a valid v1-only signature from
+        # the Probe whose target requires a newer signing scheme.
+        manifest = path / "AndroidManifest.xml"
+        manifest.write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
+            'package="org.aether.fixture.legacy">'
+            '<uses-sdk android:minSdkVersion="24" android:targetSdkVersion="28"/>'
+            '<application android:hasCode="false"/></manifest>')
+        legacy = path / "legacy.apk"
+        subprocess.run([TOOLS / "aapt2", "link", "-I", SDK / "platforms/android-35/android.jar",
+                        "--manifest", manifest, "-o", legacy], check=True, timeout=30)
+        subprocess.run([SIGN, "sign", "--v1-signing-enabled", "true", "--v2-signing-enabled", "false",
+                        "--v3-signing-enabled", "false", "--v4-signing-enabled", "false",
+                        "--out", path / "legacy-v1.apk", *key(1), legacy], check=True, timeout=30)
         tree = path / "lineage"
         subprocess.run([SIGN, "rotate", "--out", tree, "--old-signer", *key(1), "--new-signer", *key(2)],
                        check=True, timeout=30)
@@ -64,6 +77,12 @@ def compare(path, name, apk, valid):
     sdk, text = attempt(path, [SIGN, "verify", "--min-sdk-version", "35", "--max-sdk-version", "35",
                                "--verbose", "--print-certs", apk], "sdk")
     code, result = attempt(path, [ROOT / "target/release/aether", "inspect", "--signature", apk], "aether")
+    if name == "legacy-v1":
+        checked(sdk == 0 and "Verified using v1 scheme (JAR signing): true" in text
+                and digest(apk.parent / "1.der") in text, "invalid legacy control")
+        checked(code == 3 and "somente v1" in (path / "aether.stderr.log").read_text()
+                and "signer=" not in result, "expected explicit v1 refusal")
+        return
     checked(sdk == (0 if valid else 1), f"reference exit {sdk}")
     checked(code == (0 if valid else 3), f"inspect exit {code}")
     if valid:
@@ -80,7 +99,7 @@ def compare(path, name, apk, valid):
 if __name__ == "__main__":
     root = ROOT / "target/differential" / ("m05-suite-" + uuid.uuid4().hex[:10])
     plan = [[Case("keys", "AET-073", "Fixtures independentes", prepare)]]
-    for label in ("v1", "v2", "v3", "rotation", "changed", "size", "truncated", "certificate", "unsigned"):
+    for label in ("legacy-v1", "v1", "v2", "v3", "rotation", "changed", "size", "truncated", "certificate", "unsigned"):
         plan.append([Case(label, "Assinatura", label, lambda path, n=label: compare(
             path, n, BASE if n == "unsigned" else root / "keys" / (n+".apk"),
             n in ("v2", "v3", "rotation")), ("keys",))])

@@ -12,11 +12,14 @@ A ferramenta de desenvolvimento usa o JAR do SDK Android local fixado pelo SHA-2
 |---|---:|---:|---|
 | v2, v3 | 0 | 0 | SHA-256 do APK, certificado e esquema |
 | v3 rotacionado | 0 | 0 | certificado atual e linhagem original → atual |
+| v1 válido, alvo 28 | 0 | 3 | recusa explícita de v1 sem publicar signatário |
 | v1 do Probe | 1 | 3 | mínimo de assinatura para o alvo não alcançado |
 | Sem assinatura | 1 | 3 | APK original preservado |
 | Um byte alterado, tamanho alterado, truncamento e certificado alterado | 1 | 3 | recusados sem pânico |
 | 27 arquivos do [corpus](118/inventory.json) | 0 | 0 | identidades coincidentes, 7 v2 e 20 v3 |
 
-O APK de controle permaneceu com SHA-256 `f919a1b7e6ec7fbe6dbcf73ba92749a355613a14263fae2433eac27bf14b6154`. A mutação do certificado invalidou a assinatura antes de provar a recusa de DER inválido com bloco corretamente assinado. Ainda falta essa negativa específica, além da discriminação de v1 válido para alvos antigos. A matriz não autoriza promoção de signatários nem atualização com linhagem.
+O APK de controle permaneceu com SHA-256 `f919a1b7e6ec7fbe6dbcf73ba92749a355613a14263fae2433eac27bf14b6154`. A mutação do certificado invalidou a assinatura antes de provar a recusa de DER inválido com bloco corretamente assinado. Ainda falta essa negativa específica. A matriz não autoriza promoção de signatários nem atualização com linhagem.
 
 Regressão 013627.ngs0Vsr1, lote 3d667315b2, 23/23 incluindo Clippy, sandbox e M00. A suíte padrão mantém inspect sem a opção de SDK.
+
+A repetição 014614.xDSU9QIE, lote 3bfe11d44f, aprovou 38/38 com `target/release/aether test signatures`. O aapt2 criou um APK adicional sem código, mínimo 24 e alvo 28. O SDK aceitou exclusivamente v1 e confirmou o certificado da primeira chave temporária. O Aether recusou pelo perfil de assinatura. A negativa anterior do Probe de alvo recente continua obrigatória.
