@@ -224,11 +224,7 @@ impl SurfaceFlinger<'_> {
                     queue.closing = true;
                     return Ok(());
                 }
-                let focused = window
-                    .sink
-                    .endpoint
-                    .channel()
-                    .is_some_and(|c| Some(c.handles[0]) == self.focus_token);
+                let focused = self.windows.permits_input(window);
                 let acknowledged = self.listeners.values().any(|entry| {
                     entry.offered.is_none() && entry.current(Some(display), &scene.windows)
                 });

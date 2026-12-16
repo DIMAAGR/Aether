@@ -10,15 +10,43 @@ pub(super) struct Focus {
     pub(super) timestamp: i64,
 }
 
-struct Pending {
+#[derive(PartialEq)]
+struct Target {
     layer: LayerId,
     pid: u32,
     uid: u32,
-    request: Focus,
+    handles: [u32; 3],
+    package: String,
+}
+
+impl Target {
+    fn matches(&self, window: &InputWindow) -> bool {
+        let sink = &window.sink;
+        window.layer == self.layer
+            && sink.pid == self.pid
+            && sink.uid == self.uid
+            && sink
+                .endpoint
+                .channel()
+                .is_some_and(|c| !c.panel && c.handles == self.handles && c.package == self.package)
+    }
+
+    fn current(&self, windows: &[InputWindow]) -> bool {
+        let mut matching = windows.iter().filter(|w| matches(&w.sink, self.handles[0]));
+        matching.next().is_some_and(|w| self.matches(w)) && matching.next().is_none()
+    }
+}
+
+pub(super) struct Pending {
+    target: Target,
+    pub(super) request: Focus,
 }
 
 #[derive(Default)]
-pub(super) struct WindowFocus(Option<Pending>);
+pub(super) struct WindowFocus {
+    pending: Option<Pending>,
+    active: Option<Target>,
+}
 
 fn matches(sink: &InputSink, token: u32) -> bool {
     sink.endpoint
@@ -35,51 +63,85 @@ impl WindowFocus {
         layers: &[(LayerId, Update)],
         has_listener: bool,
     ) -> Option<Self> {
-        if !has_listener || self.0.is_some() {
+        if !has_listener || self.pending.is_some() {
             return None;
         }
         let mut targets = layers.iter().filter_map(|(layer, update)| {
             let sink = update.sink.as_ref()?;
-            matches(sink, request.token).then_some((*layer, sink.pid, sink.uid))
+            matches(sink, request.token).then_some((*layer, sink))
         });
-        let (layer, pid, uid) = targets.next()?;
+        let (layer, sink) = targets.next()?;
+        let channel = sink.endpoint.channel()?;
         if targets.next().is_some() {
             return None;
         }
-        Some(Self(Some(Pending {
-            layer,
-            pid,
-            uid,
-            request,
-        })))
+        Some(Self {
+            pending: Some(Pending {
+                target: Target {
+                    layer,
+                    pid: sink.pid,
+                    uid: sink.uid,
+                    handles: channel.handles,
+                    package: channel.package.clone(),
+                },
+                request,
+            }),
+            active: None,
+        })
     }
 
     pub(super) fn release(&mut self, layer: LayerId) {
-        if self.0.as_ref().is_some_and(|p| p.layer == layer) {
-            self.0 = None;
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.target.layer == layer)
+        {
+            self.pending = None;
+        }
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|target| target.layer == layer)
+        {
+            self.active = None;
         }
     }
 
     pub(super) fn reconcile(&mut self, windows: &[InputWindow]) {
-        let Some(pending) = &self.0 else { return };
-        let mut targets = windows
-            .iter()
-            .filter(|w| matches(&w.sink, pending.request.token));
-        if !targets.next().is_some_and(|w| {
-            w.layer == pending.layer && w.sink.pid == pending.pid && w.sink.uid == pending.uid
-        }) || targets.next().is_some()
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| !p.target.current(windows))
         {
-            self.0 = None;
+            self.pending = None;
+        }
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|target| !target.current(windows))
+        {
+            self.active = None;
         }
     }
 
-    // Delivery remains the responsibility of InputFlinger. Consuming a request
-    // here never acknowledges an input event or marks the display as ready.
-    pub(super) fn take_acknowledged(&mut self, acknowledged: bool) -> Option<Focus> {
+    pub(super) fn take_acknowledged(&mut self, acknowledged: bool) -> Option<Pending> {
         if !acknowledged {
             return None;
         }
-        self.0.take().map(|pending| pending.request)
+        self.pending.take()
+    }
+
+    // Called synchronously only after successful submission to InputFlinger.
+    // Actual dispatch still requires the listener's current scene and Android's
+    // target checks. Never revive a grant by recycling a Binder handle.
+    pub(super) fn submitted(&mut self, pending: Pending) {
+        self.active = Some(pending.target);
+    }
+
+    pub(super) fn permits(&self, window: &InputWindow) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|target| target.matches(window))
     }
 }
 
@@ -181,7 +243,10 @@ mod tests {
         focus.release(id(2));
         focus.reconcile(&[window(id(1), 42, 7)]);
         assert!(focus.take_acknowledged(false).is_none());
-        assert_eq!(focus.take_acknowledged(true).unwrap().timestamp, 123);
+        assert_eq!(
+            focus.take_acknowledged(true).unwrap().request.timestamp,
+            123
+        );
         assert!(focus.take_acknowledged(true).is_none());
     }
 
@@ -205,5 +270,31 @@ mod tests {
         let mut focus = pending();
         focus.release(id(1));
         assert!(focus.take_acknowledged(true).is_none());
+    }
+
+    #[test]
+    fn submitted_focus_is_bound_to_the_entire_target_until_release() {
+        let mut focus = pending();
+        let target = window(id(1), 42, 7);
+        let offer = focus.take_acknowledged(true).unwrap();
+        assert!(!focus.permits(&target));
+        focus.submitted(offer);
+        assert!(focus.permits(&target));
+        assert!(!focus.permits(&window(id(2), 42, 7)));
+        assert!(!focus.permits(&window(id(1), 43, 7)));
+        let mut replacement = window(id(1), 42, 7);
+        let super::super::scene::Endpoint::Channel(c) = &mut replacement.sink.endpoint else {
+            unreachable!()
+        };
+        c.handles[2] = 99;
+        assert!(!focus.permits(&replacement));
+        focus.reconcile(&[replacement]);
+        focus.reconcile(std::slice::from_ref(&target));
+        assert!(!focus.permits(&target));
+        let mut other = pending();
+        let second = other.take_acknowledged(true).unwrap();
+        other.submitted(second);
+        other.release(id(1));
+        assert!(!other.permits(&target));
     }
 }

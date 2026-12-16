@@ -79,7 +79,6 @@ pub(crate) fn serve(
         interactive_schedule: matches!(preview, Some((_, _, Some(_)))),
         preview,
         offered: None,
-        focus_token: None,
         disconnect: display.disconnection.upgrade(),
         retry_update: false,
         display,
@@ -123,7 +122,6 @@ struct SurfaceFlinger<'a> {
     // This scheduling hint never grants presentation or input rights.
     interactive_schedule: bool,
     offered: Option<scene::LayerId>,
-    focus_token: Option<u32>,
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
     retry_update: bool,
@@ -226,7 +224,6 @@ impl Service for SurfaceFlinger<'_> {
             if let Some((window, _)) = self.boot.take() {
                 let _ = self.binder.forget(window, WINDOW_DEATH, true);
             }
-            self.focus_token = None;
             self.windows.cancel_focus();
             return;
         }
@@ -327,12 +324,13 @@ impl Service for SurfaceFlinger<'_> {
                 entry.offered.is_none() && entry.current(snapshot, &self.windows.scene().windows)
             });
             if let Some(focus) = self.windows.take_acknowledged(acknowledged) {
-                match self
-                    .binder
-                    .notify_parcel(target.handle(), SET_FOCUSED_WINDOW, focus.parcel())
-                {
+                match self.binder.notify_parcel(
+                    target.handle(),
+                    SET_FOCUSED_WINDOW,
+                    focus.request.parcel(),
+                ) {
                     Ok(()) => {
-                        self.focus_token = Some(focus.token);
+                        self.windows.submitted(focus);
                         eprintln!("surfaceflinger: submitted focus to inputflinger");
                     }
                     Err(error) => eprintln!("surfaceflinger: focus submission failed {error}"),

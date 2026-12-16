@@ -2,7 +2,7 @@
 //! WMS still decides Activity placement. Only the compositor owns submitted frames.
 use super::{
     DisplayConfiguration, scene,
-    window_focus::{Focus, WindowFocus},
+    window_focus::{Focus, Pending, WindowFocus},
 };
 use crate::subsystems::android::binder::host_service::{HeldHandle, HostService};
 use std::collections::BTreeMap;
@@ -85,8 +85,16 @@ impl<'a> WindowAuthority<'a> {
         self.endpoints.clear();
     }
 
-    pub(super) fn take_acknowledged(&mut self, current: bool) -> Option<Focus> {
+    pub(super) fn take_acknowledged(&mut self, current: bool) -> Option<Pending> {
         self.focus.take_acknowledged(current)
+    }
+
+    pub(super) fn submitted(&mut self, pending: Pending) {
+        self.focus.submitted(pending);
+    }
+
+    pub(super) fn permits_input(&self, window: &scene::InputWindow) -> bool {
+        !self.revoked && self.focus.permits(window)
     }
 
     pub(super) fn apply(
