@@ -1,5 +1,7 @@
 # AET-130 — Consolidação operacional do Core ao M06
 
+[Frente pós-M06](evidencias/043/README.md) · Segunda campanha em execução. Retirada de produtores, esperas e identidade integram a primeira frente. Consolidar os demais consumidores e repetir as regressões na composição final.
+
 [AET-132 · caminho de abertura](132-caminho-run.md) · Medir sessões públicas separadas do laboratório. Manter a prova de autorização, revogação e limpeza por consumidor ao adiar serviços e reutilizar artefatos.
 
 **Dependências** — M06, AET-043, 116, 119 e 125. Incluir decisões e resultados aplicáveis das AET-044 e 129. Usar os cenários iniciais da AET-118.

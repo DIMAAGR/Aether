@@ -16,6 +16,8 @@ O [quadro de tarefas](../../tasks/README.md) detalha as entregas, os critérios 
 
 ## Prioridade atual
 
+**Pós-M06 em andamento.** [ADR 076](../decisions/decisoes.md#adr-076--consolidação-obrigatória-entre-m06-e-a-expansão-de-aplicativos) · [Controle M06 aprovado](../../tasks/evidencias/118/lote-m06.md) · [Comparações por operação e sessão](../../tasks/evidencias/043/README.md). AET-119, 125 e 130 permanecem abertas. Concluir a campanha nas fixtures próprias antes de ampliar a AET-118. Não iniciar M07 até a estabilização.
+
 [Campanha de decoração headless](../../tasks/evidencias/130-wallpaper.md) · AET-130 mede a espera de 30 s no produto assinado sem WallpaperManagerService. Preservar a independência da HOME e a prontidão por consumidor no M06. Medir separadamente as esperas de teste, SystemServer, desenho, autorização do usuário e ART do aplicativo.
 
 A sequência é M05 → M06 → segunda campanha de otimização com os APKs próprios (AET-043, 116, 119, 125, 130 e auditoria AET-132) → ampliação e estabilização de apps nativos (AET-118, admissão AET-062) → M07.

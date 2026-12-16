@@ -4,10 +4,25 @@
 
 ## Sequência e responsabilidade
 
-1. M06 entrega um perfil gráfico integrado com interação, redesenho, resize, foco, duas sessões, negações, morte e encerramento. A prévia de Hello sozinha não satisfaz essa entrada. Durante M06 corrigir as dependências funcionais conforme o contrato exigir.
+1. M06 aprovado em 16/12/2026. [Matriz](../../tasks/evidencias/118/lote-m06.md) com os cinco contratos gráficos e as regressões de encerramento. [ADR 076](../decisions/decisoes.md#adr-076--consolidação-obrigatória-entre-m06-e-a-expansão-de-aplicativos) mantém a expansão bloqueada.
 2. AET-118 fixa os controles próprios de Hello, Counter, Input e Layout, inclusive em pares. A segunda campanha usa esse conjunto fechado. AET-043 mede o mesmo perfil. AET-116 cruza o caminho crítico com o trabalho antecipado, retido ou duplicado e distribui hipóteses aos donos. Usar os cenários iniciais da 118 sem exigir seu fechamento.
 3. AET-125 decompõe prontidão, identidade, SystemServer e subgates. Em paralelo, AET-119 transfere a autoridade de janelas com o WMS como controle. AET-044 experimenta políticas somente sobre capacidades já separadas. AET-129 avalia outras substituições onde houver justificativa. Registrar também decisões de manter upstream e motivos para descartar experimentos.
 4. AET-130 integra os recortes, reavalia o Core, M05 e M06 e comprova posse, custo e retirada. Após a campanha de otimização, AET-118 repete os fluxos na composição final e só então amplia o conjunto de aplicativos conforme admissão. M07 exige ambas aprovadas e os demais critérios do roadmap. Não há dependência circular entre começar a medir e validar o resultado.
+
+## Frentes abertas e comprovação
+
+[Controle f5779874ca, laboratório e tentativas](../../tasks/evidencias/043/README.md). As observações de uma rodada não bastam para definir um limite de desempenho.
+
+| Frente | Resultado disponível | Próximo critério verificável |
+|---|---|---|
+| AET-043 e 116 | Ordem do supervisor, relógio Metal e fases aninhadas da thread principal nas seis sessões. | Medir desde a CLI, segmentar instalação, frio e quente. Amostrar espera, CPU, page-ins, I/O e recursos em repouso sem misturar instrumentações. |
+| AET-132 e 044 | Três processos de metadados removidos. Primeira elegibilidade de cache para quatro pacotes de sistema. | A/B com a mesma instalação, validar eficácia, invalidação e custo em repouso. Sem daemon para mascarar custo. |
+| AET-125 | Propriedades, identidade e espera por marcadores com posse local. [Primeiros despachos anteriores](../../tasks/evidencias/130-lab/direct-first-use.tsv). | Atualizar o inventário no gráfico. Distinguir oferta, lookup, chamada, uso local e lock. Provar retirada independente do boot global e do SystemServer. |
+| AET-119 | Seleção do produtor na autoridade Rust e recorte recalculado por configuração. | Desacoplar política de tarefas e tokens sem delegar permissões ao apresentador. Repetir foco, morte e dois consumidores. |
+| AET-130 | Composição atual sob regressão. | Validar cancelamento, revogação, último consumidor, reativação e desempenho residual na mesma geração e em gerações distintas. |
+| AET-118 | Coorte própria e inventário estático. | Somente depois da campanha e da admissão, ampliar por capacidade. |
+
+Cada tentativa futura do catálogo deve apontar para a linha de inventário por pacote, versão e digest e registrar ABI, SDK, APIs e capacidades exercitadas, ambiente e geração, revisão, dados iniciais e referência. Separar admissão, instalação, resolução, abertura, apresentação, interação com mudança de estado, persistência, fechamento, reabertura e recursos residuais. Vincular falhas por camada a logs e reproduções. Registrar métricas por fase, evidência visual e funcionalidades verificadas. Um bloqueio interrompe a classificação das fases dependentes. O portal confere os 27 registros externos com o inventário e não atribui resultados funcionais a esses APKs.
 
 ## Evidência inicial e caminho crítico
 

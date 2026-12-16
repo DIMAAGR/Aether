@@ -36,7 +36,9 @@ Inspired by Wine, Aether aims to provide the operating system contracts that And
 The project starts with **macOS on Apple Silicon**, with Windows as a long-term target.
 
 > [!IMPORTANT]
-> Aether is currently an experimental, early-stage engineering project. Native Android ARM64 code execution has been demonstrated, but complete Android applications and games are not yet supported.
+> Aether is experimental. Four signed Android APKs (Hello, Counter, Input and Layout) have run in native macOS windows. The [M06 acceptance report](tasks/evidencias/118/lote-m06.md) records all **5 tasks, 25 criteria and 43 graphical checks**, plus 32 M05 checks and the M00 regression. Third-party execution remains gated by [APK admission](tasks/062-admissao-apks-terceiros.md).
+
+**Current work** · [Post-M06 consolidation](docs/research/consolidacao-pos-m06.md) covers QuickCore ownership, Android services, native windows and launch costs. Broader app testing and M07 depend on this review. The [recorded observations](tasks/evidencias/118/m06-f5779874ca.json) distinguish first visible content from complete interaction. See the [measured host operations and outstanding work](tasks/evidencias/043/README.md). Cold launch under 500 ms and warm launch under 100 ms remain goals.
 
 ## The vision
 
@@ -107,10 +109,10 @@ Performance advantages over existing Android solutions will only be claimed when
 | ART high-address references | ✅ ADR 015 adopts the pinned-source high-heap variant for the conventional macOS runner. The same component ELF passed on macOS and on the Android reference, and the rebuilt APEX passes moving GC. Scope: C++ interpreter and SemiSpace only, with no JIT, AOT or boot image. Java-to-C JNI is still unproven. [AET-024](tasks/024-alternativas-art.md#limites-atuais) · [AET-023](tasks/023-dex-interpretado.md#apex-com-o-0004) |
 | DEX execution | ✅ With the rebuilt high-heap ART APEX on macOS ARM64, interpreted DEX return values, exceptions, roots, write barriers, moving SemiSpace GC with a verified heap, and large-object recovery match the Android reference. CPU, memory and GC time are measured against the same binary on the emulator. Scope: interpreter only, no boot image, no JIT. [AET-023](tasks/023-dex-interpretado.md) |
 | JNI integration | 📋 Planned |
-| Android Framework | 📋 Planned |
-| Graphics and input | 📋 Planned |
+| Android Framework | Activity lifecycle verified on the [hosted profile](tasks/031-activity-headless.md) |
+| Graphics and input | AppKit, Metal, pointer, keyboard, resize and independent window shutdown verified on controlled APKs |
 | Flutter compatibility | 📋 Planned |
-| Application installation | 📋 Planned |
+| Application installation | Signed probes on a provisioned environment |
 | ADB and developer tooling | 📋 Planned |
 
 Implemented capabilities are currently limited to controlled, audited artifacts and the documented compatibility profile.
@@ -122,7 +124,7 @@ Implemented capabilities are currently limited to controlled, audited artifacts 
 | Aether Native Probe | C / ARM64 | ✅ Working |
 | Aether Probe APK | Android / Native C | ✅ Native ELF only |
 | ShadowCallStack Probe | ARM64 / SCS | ❌ Known failure |
-| Visual Probe | Java / Android SDK 35 | Android reference tested |
+| Hello, Counter, Input and Layout | Java / Android SDK 35 | [Controlled graphical flows on macOS](tasks/evidencias/118/lote-m06.md) |
 | Flutter Counter App | Flutter / Dart | 📋 Planned |
 | Minecraft | Android game | ⚪ Untested |
 | Genshin Impact | Android game | ⚪ Untested |
@@ -512,7 +514,7 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-069](tasks/069-fixture-visual-probe.md) · [#72](https://github.com/DIMAAGR/Aether/issues/72) | Prepare the native Android APKs for Visual Probe | Completed |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · [#73](https://github.com/DIMAAGR/Aether/issues/73) | Verify real Android application flows | Conditional |
 | [AET-091](tasks/091-x18-e-shadow-call-stack.md) · [#94](https://github.com/DIMAAGR/Aether/issues/94) | Preserve guest x18 and ShadowCallStack behavior | Completed |
-| [AET-118](tasks/118-android-native-stabilization.md) · [#121](https://github.com/DIMAAGR/Aether/issues/121) | Stabilize native Android application compatibility before Flutter | Planned |
+| [AET-118](tasks/118-android-native-stabilization.md) · [#121](https://github.com/DIMAAGR/Aether/issues/121) | Stabilize native Android application compatibility before Flutter | Controlled cohort only |
 
 </details>
 
@@ -589,7 +591,7 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-102](tasks/102-sincronizacao-e-codec.md) · [#105](https://github.com/DIMAAGR/Aether/issues/105) | Investigate synchronization, locks and the reference codec | Conditional |
 | [AET-103](tasks/103-publicacao-codigo-arm64.md) · [#106](https://github.com/DIMAAGR/Aether/issues/106) | Compare ARM64 code publication with Android 15/16 KiB | Completed |
 | [AET-115](tasks/115-publicacao-recuperavel.md) · [#118](https://github.com/DIMAAGR/Aether/issues/118) | Evaluate recoverable publication and worker reuse | Conditional |
-| [AET-116](tasks/116-coordenacao-otimizacoes.md) · [#119](https://github.com/DIMAAGR/Aether/issues/119) | Coordinate measured optimizations in existing work | Planned |
+| [AET-116](tasks/116-coordenacao-otimizacoes.md) · [#119](https://github.com/DIMAAGR/Aether/issues/119) | Coordinate measured optimizations in existing work | In progress |
 
 </details>
 
@@ -633,6 +635,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | M04 | JNI Integration | ✅ Complete |
 | M05 | Android Application Lifecycle | ✅ Activity Probe verified on Android and headless macOS |
 | M06 | Graphical Application | ✅ [Graphical validation](tasks/evidencias/118/lote-m06.md) |
+| Post-M06 | [Architecture and performance](docs/research/consolidacao-pos-m06.md) | In progress on the M06 fixtures |
 | M07 | Flutter Compatibility | 📋 After Android Native Compatibility & Stabilization |
 | M08 | Real Application Compatibility | 📋 Planned |
 | M09 | Application Management | 📋 Planned |
@@ -672,7 +675,7 @@ The Activity Probe runs on the Android 15 reference and records Application setu
 
 The Activity Probe trace identifies the Binder transactions used during launch and teardown. The Binder Probe finds the service and receives a ping reply on the Android reference. Aether's Properties Probe matches Bionic property lookup, timed waits and host publication in a private session copy. The Unix Stream Probe matches data exchange, cancellation and read-only file descriptor transfer through a host-admitted socket. Two Aether workers completed a transaction, a reentrant callback, and a service-death notification using upstream Binder RPC over a private Unix socket. The upstream Binder `ProcessState` also initializes through the experimental UAPI, with differential checks for looper commands and read-only receive memory. A separate native `libsepol` probe evaluates the Android reference policy for service lookup and registration. The original Service Manager initializes SELinux through that evaluator, acquires the Binder context from a shared authority, and dispatches a native timer. Three workers observed one domain context and its revocation. A second domain had its own context concurrently. Two Aether clients used the original Service Manager to look up its registered Binder object and ping it by handle, matching the Android reference. A separate three-worker probe forwarded and invoked the same Binder object, and the mediator reported authenticated caller identity and death of the context owner. The experimental UAPI also delivered ordered one-way calls and a reentrant callback between workers. The original Service Manager accepted an independently hosted fixture service under Android policy, rejected unauthorized registration, and removed the service after both orderly and abrupt death. The UAPI transferred a host-granted read-only descriptor with Android policy and recipient opt-in enforced. The original Service Manager now publishes readiness in a private Bionic property area and revocation clears it. The managed Binder Probe matched the Android reference using its existing DEX and JNI library. Aether used a separate fixture provider with upstream Binder ping, while the Android reference used the real Activity Manager. The headless Binder session also passed startup-failure and timeout cleanup checks. The selected headless bootstrap resolves the original framework classes and runs upstream MessageQueue JNI on Aether and Android. Upstream ApkAssets and StringBlock read the Activity Probe's compiled resource strings and matched the missing-file error on Android. The selective JNI bootstrap also passed the Binder object and identity round-trip and dispatched immediate and scheduled callbacks through the upstream Looper. Upstream XmlBlock also decoded the Activity Probe's binary manifest on Aether and Android. The hosted BoringSSL build passed its integrity check and matched Android's SHA-256 result through Conscrypt. Android's Resources resolved the application and system tables in both environments. The upstream ActivityThread reached service discovery in an isolated Aether Binder domain. The original SystemServer published its three startup properties through Bionic in an isolated Aether session. The session property service matched the Android reference for allowed and denied writes, validation errors and serial notifications. The SystemServer advanced through its native wait, build fingerprint check and main-thread priority setup the framework’s Java service registry and the first native service registration. It created the system context, registered its Binder dumper service and started the watchdog with the experimental thread policy. The upstream Service Manager JNI now reaches the authorized APEX service lookup. A separate Binder proof serves the verified ART 0004 archive to an authorized client and verifies denial and cleanup. With the experimental ART inventory, the original SystemServer passes PlatformCompat and publishes its cache invalidation nonce through Bionic. The reference DeviceConfig JAR and private system directory let startup register FeatureFlagsService and UriGrantsManagerService. The original PowerStats initialization detects the absent HAL and the framework completes PowerStatsService startup. The original IStats AIDL service registers against the session VINTF declaration. The original Memtrack proxy also registers, and the SystemServer starts AccessCheckingService and ActivityTaskManagerService. ActivityManagerService now recovers its own PlatformCompat Binder node. The same native probe received distinct replies to concurrent calls on Android and Aether. The upstream constructor passed ProcessStatsService and reached IntentFirewall, where FileObserver requests inotify. [Bootstrap evidence](tasks/030-inicializacao-sessao.md#transações-concorrentes-e-retorno-ao-exportador) · [Session property service](tasks/030-inicializacao-sessao.md#property-service-por-sessão) The Hello, Counter, Input and Layout APKs passed the initial Android UI checks. Their Aether runtime coverage remains open. [Property and Binder results](tasks/029-binder-transacao.md) · [Visual Probe results](tasks/069-fixture-visual-probe.md)
 
-After M06, run the [second optimization campaign](docs/research/consolidacao-pos-m06.md) with the four signed probes before expanding to other apps. Android Native Compatibility & Stabilization then validates native Java/Kotlin apps and concurrent sessions before Flutter integration starts. [Acceptance criteria](tasks/118-android-native-stabilization.md)
+The team is running the [second optimization campaign](docs/research/consolidacao-pos-m06.md) with the four signed probes before expanding to other apps. Android Native Compatibility & Stabilization then validates native Java/Kotlin apps and concurrent sessions before Flutter integration starts. [Acceptance criteria](tasks/118-android-native-stabilization.md)
 
 
 [Application-first architecture](docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · The [post-M06 review](docs/research/consolidacao-pos-m06.md) separates app contracts, upstream code, Aether authority, host resources and temporary device dependencies.

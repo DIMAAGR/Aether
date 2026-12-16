@@ -1,5 +1,7 @@
 # AET-119 — Estabelecer a autoridade nativa de janelas em Rust
 
+[Frente pós-M06](evidencias/043/README.md) · A escolha do alvo de apresentação passa pela autoridade Rust com verificação do produtor. WMS ainda decide a colocação e ATMS mantém tarefas.
+
 **Dependências** — M06 integrado, controles da AET-031, AET-043 gráfica, mapa inicial da AET-116 e cenários da AET-118.
 
 **[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — A cena e o foco Rust ainda dependem de política do WMS. Transferir decisões do recorte em etapas. Comparar Java com backend nativo, adaptador mínimo e autoridade Rust independente conforme ADR 066.

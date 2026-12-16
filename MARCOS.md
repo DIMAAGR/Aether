@@ -101,7 +101,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | --- | --- | --- |
 | [AET-119](tasks/119-substituicao-seletiva-componentes.md) · Estabelecer a autoridade nativa de janelas em Rust | Em andamento. Autoridade parcial. Consolidação após M06 | [AET-043](tasks/043-bench-sessao.md), [AET-116](tasks/116-coordenacao-otimizacoes.md), [AET-118](tasks/118-android-native-stabilization.md) |
 | [AET-125](tasks/125-qgk-servicos-sob-demanda.md) · Aplicar o QGK ao ambiente, serviços e recursos | Em andamento. [Revisão por dono e consumidor](tasks/125-qgk-servicos-sob-demanda.md#auditoria-por-nível) | [AET-043](tasks/043-bench-sessao.md), [AET-116](tasks/116-coordenacao-otimizacoes.md), [AET-118](tasks/118-android-native-stabilization.md) |
-| [AET-130](tasks/130-consolidacao-qgk.md) · Consolidar Core e M00–M06 conforme QGK | Em andamento. Primeira campanha encerrada. Segunda pendente antes de M07 | [AET-043](tasks/043-bench-sessao.md), [AET-044](tasks/044-ativacao-e-cache.md), [AET-118](tasks/118-android-native-stabilization.md) |
+| [AET-130](tasks/130-consolidacao-qgk.md) · Consolidar Core e M00–M06 conforme QGK | Em andamento. Primeira campanha encerrada. Segunda em andamento antes de M07 | [AET-043](tasks/043-bench-sessao.md), [AET-044](tasks/044-ativacao-e-cache.md), [AET-118](tasks/118-android-native-stabilization.md) |
 
 ## M07 · Flutter Compatibility · 0%
 

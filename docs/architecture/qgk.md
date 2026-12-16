@@ -375,3 +375,16 @@ A definição estática não reserva recursos. A resolução escolhe o contrato 
 Core admite a operação. Ambiente possui identidade, volumes e política. Serviço preserva o contrato. Subgate isola uma capacidade com vida independente. Recurso possui o handle por RAII. Consumidor detém a concessão. Contexto do app vincula pacote, processo, tarefa e geração. Exemplo de teste no M06, uma consulta ao display pode coexistir com compositor ativo e canal de entrada ainda dormente. Nenhum IN adquire toda a árvore.
 
 Preparar ramos independentes concorrentemente, compartilhar trabalho compatível com a mesma política e manter posse por consumidor. Em exclusividade, ordenar disputa e testar prazo e cancelamento. Em grupo, ordenar aquisições e desfazer em ordem inversa só o que a tentativa adquiriu. Exercitar dois consumidores, perda de um, falha parcial, último OUT, pressão e reativação. Medir custo de espera, caminho rápido, retenção e liberação contra chamada direta. Conservar tipos estáticos e composição local. Rejeitar roteador universal e política global de ativação.
+
+### Concessões e observações após M06
+
+[ADR 076](../decisions/decisoes.md#adr-076--consolidação-obrigatória-entre-m06-e-a-expansão-de-aplicativos) · [Evidência da primeira frente](../../tasks/evidencias/043/README.md)
+
+| Dono | Implementação observável | Prova que falta |
+|---|---|---|
+| QuickCore e ambiente | Abertura exclusiva do volume e admissão vinculada ao diretório pelo Core. A leitura da identidade consulta o inode em cada aquisição. | Compartilhamento autorizado no mesmo ambiente e retirada independente em dois apps. |
+| Processo e serviço | A sessão solicita o processo. Await observa linha completa ou saída. A fila Darwin pertence à espera pendente e só existe depois do primeiro EOF. Timeout libera a fila local. O supervisor continua dono do processo. | O sinal de prontidão por contrato ainda passa por logs em vários serviços. Medir o custo de avisos em canais movimentados. |
+| Submódulo e recurso | Uma consulta de identidade usa buffer local e chamada direta. Uma janela só oferece entrada ao produtor ainda apto a submeter e com foco. A morte retira direitos do produtor enquanto a referência de controle pode permanecer no WMS. | Separar decisão de tarefas, configuração e tokens de ATMS/WMS. Medir a retenção de endpoints até o último ACK. |
+| Aplicativo e consumidor | A fila é liberada inclusive em erro. Uma espera que vence não consome o sinal de outra espera. Desacoplar o último consumidor pode anteceder o descarte de referências em voo. | Provar cancelamento agrupado, concorrência, revogação por geração, novos pedidos após falha e liberação do último consumidor no mesmo ambiente. |
+
+Não propagar Retain de um serviço para todos os subgates. Exigir orçamento, prazo e invalidação por identidade. Try e Inspect devem preservar a inatividade. Para Suspend, Resume, Trim ou Reset exigir um estado recuperável real, validação da geração e teste de erro antes de introduzir política. A espera local isolada não demonstra essas operações sobre o ambiente.

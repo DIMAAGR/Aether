@@ -1,5 +1,7 @@
 # Registro de riscos e questões abertas
 
+[Controles pós-M06](../../tasks/evidencias/043/README.md) · R05 e R07 continuam abertos. Datas da projeção podem invalidar o cache do parser ou permitir reuso indevido. Exigir produto, conteúdo e isolamento verificados. Validar retirada do produtor e perda de foco sem reutilizar o último recorte. Respostas parciais não autorizam reenvio de uma operação já aplicada.
+
 Os riscos abaixo descrevem hipóteses de falha ou incerteza. A prioridade reflete a ordem em que podem bloquear os marcos, sem estimar probabilidade antes de executar provas. Os estados descrevem a evidência disponível nesta fase documental.
 
 ## Riscos

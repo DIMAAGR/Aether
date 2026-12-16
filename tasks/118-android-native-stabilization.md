@@ -1,5 +1,7 @@
 # AET-118 — Validar e estabilizar aplicações Android nativas antes do Flutter
 
+[Frente pós-M06](evidencias/043/README.md) · A coorte controlada usa quatro APKs. Os 27 APKs externos inspecionados permanecem bloqueados e dois itens estão ausentes da imagem.
+
 [Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
 
 **Dependências** — M06 aprovado com AET-033, 039 e 069 para fixar os controles próprios. Concluir a campanha de otimização e integrar AET-130 antes de ampliar para outros apps. Terceiros exigem também AET-062.
@@ -8,7 +10,7 @@
 
 **Aceite e reversão** — Comparar Hello, Counter em duas instâncias, Input e Layout antes e depois de cada troca. Medir primeiro frame, resposta, falhas e interferência. Provar fechamento, morte e retomada isolados. Guardar traços e imagens por geração. Em divergência, restaurar o backend de controle e repetir o caso. Aplicar os controles comuns de segurança, lote e evidência do plano.
 
-**Estado** — Planejada.
+**Estado** — Controles próprios em andamento. Ampliação bloqueada pela consolidação e admissão.
 
 
 Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) como referência upstream inicial. Aplicar os mesmos casos ao candidato da AET-119 na validação final. Intercalar janela, foco, rotação e duas instâncias com a implementação upstream. Conferir callbacks, proprietário do token e ordem de revogação quando um processo terminar antes do outro.

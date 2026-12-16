@@ -1,5 +1,7 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
+[Frente pós-M06](evidencias/043/README.md) · Await local sem polling em logs. A observação de prontidão do Service Manager em memória compartilhada e os contratos internos do SystemServer seguem abertos.
+
 [AET-132 · caminho de abertura](132-caminho-run.md) · Medir sessões públicas separadas do laboratório. Manter a prova de autorização, revogação e limpeza por consumidor ao adiar serviços e reutilizar artefatos.
 
 **Dependências** — M06 integrado, AET-043 gráfica, mapa inicial da AET-116 e casos da AET-118.

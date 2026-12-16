@@ -1,5 +1,7 @@
 # AET-116 — Coordenar otimizações medidas nas trilhas existentes
 
+[Frente pós-M06](evidencias/043/README.md) · Atribuir a espera observada ao supervisor e separar o custo inclusivo da criação do PackageManager.
+
 **Dependências** — AET-043 gráfica e casos iniciais da AET-118. AET-071 e AET-095 a 102 conforme causa.
 
 **[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — Evitar que runner, ART, PackageManager e serviços contabilizem o mesmo ganho. Classificar por custo exclusivo, impacto na abertura e risco. Comparar eliminar, adiar, paralelizar, reutilizar ou manter cada operação.
@@ -9,7 +11,7 @@
 **Prioridade vigente pelo [ADR 069](../docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha).** Preservar a baseline e corrigir regressões agora. Executar a segunda campanha da [AET-130](130-consolidacao-qgk.md) após M06 e antes de M07.
 
 
-**Estado** — Campanha anterior encerrada. Coordenação gráfica planejada após M06.
+**Estado** — Coordenação gráfica em andamento após M06.
 
 
 ## Sequência de trabalho

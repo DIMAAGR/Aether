@@ -1,5 +1,7 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+[Frente pós-M06](evidencias/043/README.md) · Preservar a diferença entre primeiro recibo Metal, evidência de conteúdo legível e abertura completa pela CLI.
+
 **Dependências** — M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível.
 
 **[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — A fila do compositor antecede o conteúdo utilizável. Separar tempos inclusivos, espera e primeira utilização por consumidor. Comparar coleta nativa e instrumentação existente com o controle sem coleta.
