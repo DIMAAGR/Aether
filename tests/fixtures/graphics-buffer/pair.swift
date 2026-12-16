@@ -5,8 +5,7 @@ import AppKit
 @MainActor
 func exercisePair(_ window: NSWindow, other: Bool) {
     guard CommandLine.arguments[3] == "Counter" else { return }
-    let clicks = other ? [0.6,1.1,1.6] : [0.6,1.1]
-    for time in clicks { scheduleClick(window, time) }
+    scheduleClick(window, 0.6, remaining: other ? 3 : 2)
     if !other {
         let delay = Double(CommandLine.arguments[4])! - 5
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -32,9 +31,18 @@ private func awaitKey(_ window: NSWindow, until deadline: TimeInterval) {
 }
 
 @MainActor
-private func scheduleClick(_ window: NSWindow, _ delay: Double) {
+private func scheduleClick(_ window: NSWindow, _ delay: Double, remaining: Int = 1, retries: Int = 20) {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-        guard window.isKeyWindow, let view = window.contentView else { return }
+        guard NSApp.isActive, window.isKeyWindow, let view = window.contentView else {
+            // Wait only before dispatch. Replaying a submitted gesture could
+            // increment twice when the guest is slow.
+            if retries > 0 {
+                scheduleClick(window, 0.1, remaining: remaining, retries: retries - 1)
+            } else {
+                print("pair lost focus before click remaining=\(remaining)")
+            }
+            return
+        }
         for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
             let at = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.height * 0.475), to: nil)
             guard let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [],
@@ -42,5 +50,7 @@ private func scheduleClick(_ window: NSWindow, _ delay: Double) {
                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { return }
             window.sendFixtureEvent(event)
         }
+        print("pair click dispatched remaining=\(remaining - 1)")
+        if remaining > 1 { scheduleClick(window, 0.5, remaining: remaining - 1, retries: retries) }
     }
 }
