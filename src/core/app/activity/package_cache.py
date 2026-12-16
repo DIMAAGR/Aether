@@ -1,6 +1,7 @@
 """Preserve source directory metadata for verified, unchanged platform APKs."""
 from contextlib import ExitStack
 import hashlib
+import runpy
 import os
 from pathlib import Path
 import stat
@@ -86,3 +87,39 @@ def preserve(volume, snapshot, profile, packages):
             except FileNotFoundError:
                 continue
     return count
+
+
+def settings_measurement(data):
+    # Mirror the descriptor recorded by IntegrityEnvironment. The guest's
+    # independent Rust verification still gates every protected read.
+    descriptor = bytearray(256)
+    descriptor[:3] = bytes((1, 1, 12))
+    descriptor[8:16] = len(data).to_bytes(8, "little")
+    level = data
+    while level:
+        level = b"".join(hashlib.sha256(level[i:i+4096].ljust(4096, b"\0")).digest()
+                         for i in range(0, len(level), 4096))
+        if len(level) == 32:
+            descriptor[16:48] = level
+            break
+    return hashlib.sha256(descriptor).hexdigest()
+
+
+def framework_unchanged(store, record, profile):
+    """Predict certificate collection from the previous sealed settings, before launch."""
+    digest, inode, _ = record
+    fd = os.open(store / "objects" / ("b-" + digest), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_ino != inode or info.st_size > 1024*1024:
+            raise ValueError("unexpected package settings type")
+        data = stream.read(info.st_size + 1)
+    if len(data) != info.st_size or settings_measurement(data) != digest:
+        raise ValueError("package settings digest mismatch")
+    reader = runpy.run_path(str(Path(__file__).with_name("binary_xml.py")))["named_records"]
+    fields = reader(data, b"package", b"packages")[b"android"]
+    path = "system/framework/framework-res.apk"
+    if fields[b"codePath"] != (2, ("/" + path).encode()):
+        raise ValueError("unexpected platform package path")
+    millis = (profile / path).stat().st_mtime_ns // 1_000_000
+    return fields[b"ft"] == (9, millis.to_bytes(8, "big"))

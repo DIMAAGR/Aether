@@ -103,6 +103,43 @@ class Projection(unittest.TestCase):
         with self.assertRaises(OSError):
             mod["preserve"](self.root, self.dst.parent, Path(mod["PROFILE"]), {})
 
+    def test_android_verity_oracle(self):
+        fixture = Path(__file__).parents[1] / "fixtures/system-server/verity-digests.android15"
+        for row in fixture.read_text().splitlines():
+            size, expected = row.split()
+            data = bytes((i*31 + 7) % 251 for i in range(int(size)))
+            self.assertEqual(mod["settings_measurement"](data), expected)
+
+    def test_platform_certificate_prediction_uses_previous_sealed_record(self):
+        def string(value):
+            return len(value).to_bytes(2, "big") + value
+
+        def intern(value):
+            return b"\xff\xff" + string(value)
+
+        apk = self.root / "system/framework/framework-res.apk"
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(b"fixture")
+        objects = self.root / "objects"
+        objects.mkdir()
+        data = (b"ABX\0\x10\x32" + intern(b"packages") + b"\x32" + intern(b"package")
+                + b"\x2f" + intern(b"name") + string(b"android")
+                + b"\x2f" + intern(b"codePath") + string(b"/system/framework/framework-res.apk")
+                + b"\x9f" + intern(b"ft") + (100000).to_bytes(8, "big")
+                + b"\x33\0\1\x33\0\0\x11")
+        digest = mod["settings_measurement"](data)
+        record = objects / ("b-" + digest)
+        record.write_bytes(data)
+        reference = (digest, record.stat().st_ino, 0o660)
+        check = mod["framework_unchanged"]
+        os.utime(apk, (100, 100))
+        self.assertTrue(check(self.root, reference, self.root))
+        os.utime(apk, (101, 101))
+        self.assertFalse(check(self.root, reference, self.root))
+        record.write_bytes(data[:-1])
+        with self.assertRaises(ValueError):
+            check(self.root, reference, self.root)
+
     def test_missing_cache_and_other_profile(self):
         self.assertEqual(mod["preserve"](self.root, self.dst.parent, Path(mod["PROFILE"]), {}), 0)
         self.assertEqual(mod["preserve"](self.root, self.dst.parent, Path("other"), {}), 0)

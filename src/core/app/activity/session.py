@@ -2756,6 +2756,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         apex_provider = None
         installd = None
         volume = None
+        framework_unchanged = False
         if user_store:
             user_store = user_store.resolve()
             if not reopen_users:
@@ -2776,7 +2777,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     cache = runpy.run_path(str(Path(__file__).with_name("package_cache.py")))
                     preserved = cache["preserve"](volume, snapshot, aosp_profile.resolve(),
                                                   AOSP_PROFILE | SYSTEM_PROVIDERS)
-                    if cache["framework_cached"](volume, Path(env["AETHER_TEST_AOSP_PROFILE"])):
+                    product = Path(env["AETHER_TEST_AOSP_PROFILE"])
+                    if cache["framework_cached"](volume, product):
+                        records = sealed_inventory(user_store)
+                        if not package_commit_complete(records):
+                            raise RuntimeError("incomplete sealed package settings")
+                        framework_unchanged = cache["framework_unchanged"](
+                            user_store, records["/data/system/packages.xml"], product)
                         env["AETHER_VERIFIED_FRAMEWORK_CACHE"] = "1"
                     if preserved:
                         activation_event(logs, f"platform.directories.preserved.{preserved}")
@@ -3410,11 +3417,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         expected.add(fused_dir)
                     package_count = len(expected)
                     if package_storage and reopen_users:
-                        # The stored settings vouch for every application that did not
-                        # change. They never hold an APEX, and the platform package
-                        # is staged anew each session.
+                        # APEX always requires collection. Predict framework reuse
+                        # from the locked pre-launch record, never from the log.
                         expected = {path for path in expected
                                     if path.endswith((".apex", "/framework-res.apk"))}
+                        if framework_unchanged:
+                            expected.remove("/system/framework/framework-res.apk")
                         if module_metadata and not metadata_installed:
                             expected.add(metadata_dir)
                         if fused_location and not fused_installed:
