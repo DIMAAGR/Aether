@@ -5,7 +5,7 @@ use super::scene::{InputSink, InputWindow, LayerId, Update};
 
 #[derive(Debug)]
 pub(super) struct Focus {
-    pub(super) token: u32,
+    pub(super) token: Option<u32>,
     pub(super) name: String,
     pub(super) timestamp: i64,
 }
@@ -38,7 +38,7 @@ impl Target {
 }
 
 pub(super) struct Pending {
-    target: Target,
+    target: Option<Target>,
     pub(super) request: Focus,
 }
 
@@ -63,12 +63,26 @@ impl WindowFocus {
         layers: &[(LayerId, Update)],
         has_listener: bool,
     ) -> Option<Self> {
-        if !has_listener || self.pending.is_some() {
+        if !has_listener {
+            return None;
+        }
+        // A nullable FocusRequest withdraws the current target. This
+        // supersedes even an unacknowledged grant, but only at scene commit.
+        let Some(token) = request.token else {
+            return Some(Self {
+                pending: Some(Pending {
+                    target: None,
+                    request,
+                }),
+                active: None,
+            });
+        };
+        if token == 0 || self.pending.is_some() {
             return None;
         }
         let mut targets = layers.iter().filter_map(|(layer, update)| {
             let sink = update.sink.as_ref()?;
-            matches(sink, request.token).then_some((*layer, sink))
+            matches(sink, token).then_some((*layer, sink))
         });
         let (layer, sink) = targets.next()?;
         let channel = sink.endpoint.channel()?;
@@ -77,13 +91,13 @@ impl WindowFocus {
         }
         Some(Self {
             pending: Some(Pending {
-                target: Target {
+                target: Some(Target {
                     layer,
                     pid: sink.pid,
                     uid: sink.uid,
                     handles: channel.handles,
                     package: channel.package.clone(),
-                },
+                }),
                 request,
             }),
             active: None,
@@ -94,7 +108,8 @@ impl WindowFocus {
         if self
             .pending
             .as_ref()
-            .is_some_and(|p| p.target.layer == layer)
+            .and_then(|p| p.target.as_ref())
+            .is_some_and(|target| target.layer == layer)
         {
             self.pending = None;
         }
@@ -111,7 +126,8 @@ impl WindowFocus {
         if self
             .pending
             .as_ref()
-            .is_some_and(|p| !p.target.current(windows))
+            .and_then(|p| p.target.as_ref())
+            .is_some_and(|target| !target.current(windows))
         {
             self.pending = None;
         }
@@ -135,7 +151,7 @@ impl WindowFocus {
     // Actual dispatch still requires the listener's current scene and Android's
     // target checks. Never revive a grant by recycling a Binder handle.
     pub(super) fn submitted(&mut self, pending: Pending) {
-        self.active = Some(pending.target);
+        self.active = pending.target;
     }
 
     pub(super) fn permits(&self, window: &InputWindow) -> bool {
@@ -156,7 +172,7 @@ mod tests {
 
     fn request() -> Focus {
         Focus {
-            token: 7,
+            token: Some(7),
             name: "window".into(),
             timestamp: 123,
         }
@@ -202,6 +218,32 @@ mod tests {
         WindowFocus::default()
             .stage(request(), &[update(1, 7)], true)
             .unwrap()
+    }
+
+    #[test]
+    fn clear_supersedes_pending_and_active_grants_without_granting_any_window() {
+        let clear = || Focus {
+            token: None,
+            ..request()
+        };
+        let target = window(id(1), 42, 7);
+        let mut active = pending();
+        let grant = active.take_acknowledged(true).unwrap();
+        active.submitted(grant);
+        assert!(active.stage(clear(), &[], false).is_none());
+        let staged = active.stage(clear(), &[], true).unwrap();
+        assert!(active.permits(&target));
+        for mut next in [staged, pending().stage(clear(), &[], true).unwrap()] {
+            assert!(!next.permits(&target));
+            next.release(id(1));
+            next.reconcile(&[]);
+            assert!(next.take_acknowledged(false).is_none());
+            let revoke = next.take_acknowledged(true).unwrap();
+            assert!(revoke.request.token.is_none());
+            next.submitted(revoke);
+            assert!(!next.permits(&target));
+            assert!(next.stage(request(), &[update(1, 7)], true).is_some());
+        }
     }
 
     #[test]

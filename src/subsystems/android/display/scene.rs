@@ -460,6 +460,7 @@ impl Scene {
                             .skip(1)
                             .any(|&(_, ancestor)| ancestor == channel.crop)
                         {
+                            eprintln!("surfaceflinger: invalid crop ancestor for {id:?}");
                             return Err(Error::Owner);
                         }
                         // The admitted 1200x2667 CPU buffer maps to the 1080x2400
@@ -530,6 +531,12 @@ impl Scene {
             }
             if let Some(strategy) = update.selection_strategy {
                 next.selection_strategy = strategy;
+            }
+            // WMS can remove a dead producer with reparent(null). Its
+            // previous crop is no longer an ancestor. Retire the old channel
+            // in the candidate, never exempt a new channel from validation.
+            if update.parent == Some(None) && update.sink.is_none() {
+                next.sink = None;
             }
             if let Some(sink) = update.sink {
                 next.sink = Some(sink);
@@ -804,6 +811,38 @@ mod tests {
         scene.release(peer);
         scene.apply(1, update(84, root), display).unwrap();
         assert!(std::sync::Arc::ptr_eq(&offered, &scene.windows));
+        let detach = || {
+            (
+                layer,
+                Update {
+                    parent: Some(None),
+                    ..Default::default()
+                },
+            )
+        };
+        assert_eq!(scene.apply(2, vec![detach()], display), Err(Error::Owner));
+        let mut invalid = vec![detach()];
+        invalid.extend(update(99, root));
+        assert_eq!(scene.apply(1, invalid, display), Err(Error::Owner));
+        assert!(std::sync::Arc::ptr_eq(&offered, &scene.windows));
+        scene.apply(1, vec![detach()], display).unwrap();
+        assert!(scene.windows.is_empty());
+        scene
+            .apply(
+                1,
+                vec![(
+                    layer,
+                    Update {
+                        parent: Some(Some(root)),
+                        ..Default::default()
+                    },
+                )],
+                display,
+            )
+            .unwrap();
+        assert!(scene.windows.is_empty());
+        scene.apply(1, update(84, root), display).unwrap();
+        assert_eq!(scene.windows.len(), 1);
         scene.release(layer);
         assert!(!std::sync::Arc::ptr_eq(&offered, &scene.windows));
         assert_eq!(offered.len(), 1);

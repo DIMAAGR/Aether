@@ -705,7 +705,10 @@ impl Focus {
         let mut w = Writer::default();
         let mut offsets = Vec::new();
         w.interface("android.os.IInputFlinger").parcelable(|w| {
-            w.handle(&mut offsets, self.token);
+            match self.token {
+                Some(token) => w.handle(&mut offsets, token),
+                None => null_binder(w),
+            }
             w.string(&self.name).i64(self.timestamp).i32(0);
         });
         crate::subsystems::android::binder::Parcel::new(w.bytes, offsets)
@@ -720,13 +723,13 @@ fn focus_request(r: &mut Reader<'_>) -> io::Result<Option<Focus>> {
     }
     let start = r.position();
     let size = r.i32()?;
-    let token = r.handle()?;
+    let token = r.nullable_handle()?;
     let name = r.string()?;
     let timestamp = r.i64()?;
     if r.i32()? != 0
         || name.len() > 512
         || timestamp < 0
-        || token == 0
+        || token == Some(0)
         || r.position() - start != size as u64
     {
         return Err(invalid());
@@ -928,7 +931,7 @@ mod tests {
     #[test]
     fn focus_requires_an_authenticated_token_and_exact_size() {
         let focus = Focus {
-            token: 27,
+            token: Some(27),
             name: "home".into(),
             timestamp: 42,
         };
@@ -943,7 +946,7 @@ mod tests {
         let result = parse(&bytes).unwrap().unwrap();
         assert_eq!(
             (result.token, result.timestamp, result.name),
-            (27, 42, "home".into())
+            (Some(27), 42, "home".into())
         );
         assert!(focus_request(&mut Reader::new(&bytes)).is_err());
         for end in 0..bytes.len() {
@@ -955,6 +958,32 @@ mod tests {
         let display = bytes.len() - 4;
         bytes[display] = 1;
         assert!(parse(&bytes).is_err());
+    }
+
+    #[test]
+    fn null_focus_is_a_withdrawal_not_a_missing_request_or_zero_handle() {
+        let mut w = Writer::default();
+        w.i32(1).parcelable(|w| {
+            null_binder(w);
+            w.string("").i64(42).i32(0);
+        });
+        let clear = focus_request(&mut Reader::new(&w.bytes)).unwrap().unwrap();
+        assert_eq!(clear.token, None);
+        assert!(clear.parcel().offsets.is_empty());
+        assert!(focus_request(&mut Reader::new(&[0; 4])).unwrap().is_none());
+        for end in 0..w.bytes.len() {
+            assert!(focus_request(&mut Reader::new(&w.bytes[..end])).is_err());
+        }
+        let last = w.bytes.len() - 4;
+        w.bytes[last] = 1;
+        assert!(focus_request(&mut Reader::new(&w.bytes)).is_err());
+        let mut zero = Writer::default();
+        let mut offsets = Vec::new();
+        zero.i32(1).parcelable(|w| {
+            w.handle(&mut offsets, 0);
+            w.string("").i64(42).i32(0);
+        });
+        assert!(focus_request(&mut Reader::with_objects(&zero.bytes, &offsets)).is_err());
     }
 
     fn projection(token: u64) -> Vec<u8> {

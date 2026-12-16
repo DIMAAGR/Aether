@@ -123,6 +123,11 @@ impl<'a> WindowAuthority<'a> {
         // acquisition or scene change releases only the staged references.
         let mut staged = BTreeMap::new();
         for (id, update) in &layers {
+            if update.parent == Some(None) && update.sink.is_none() {
+                // Mirror the staged detachment in Scene. Drop retained
+                // Binder handles only once the complete transaction commits.
+                staged.insert(*id, &[] as &[u32]);
+            }
             let Some(sink) = &update.sink else { continue };
             // Last update for a layer wins. Keep the old lease through validation.
             staged.insert(*id, sink.endpoint.handles());
