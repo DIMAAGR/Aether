@@ -396,3 +396,11 @@ Não propagar Retain de um serviço para todos os subgates. Exigir orçamento, p
 ### Escopo de foco do compositor
 
 Na [AET-119](../../tasks/119-substituicao-seletiva-componentes.md#aquisição-de-entrada-por-transação-de-foco), a supervisão da vida de window pertence ao display. O envio de foco adquire inputflinger pelo ServiceManager somente quando há pedido pendente e o listener do proprietário confirmou a cena daquela geração. A referência local é liberada por RAII após a entrega ao transporte ou em erro. Um erro consome o pedido sem conceder foco. A próxima tentativa exige novo pedido legítimo. Não há consulta a cada evento de entrada. A transferência completa do WMS e o custo de alternar foco frequentemente continuam em avaliação.
+
+### Autoridade antes dos workers
+
+[ADR 077](../decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação) · [Inventário e evidências](../../tasks/evidencias/125/README.md)
+
+A aquisição começa no QuickCore com a identidade da sessão e o código instalado verificado. A resposta privada associa a seleção ao consumidor. Await aceita um aviso do produtor apenas como motivo para rever as condições. Couple exige o recibo da geração, o escopo de DE e CE e a autorização atual. Execute usa chamadas diretas. A perda de armazenamento retira o direito de continuar. OUT e Free distinguem a retirada do consumidor do recolhimento pelo supervisor.
+
+No display, registrar o listener autenticado antes de associar foco. O ACK identifica a geração exata da cena. O primeiro pedido confirmado adquire a supervisão da morte de window e cada envio adquire inputflinger. O aviso de boot preserva o contrato Android sem conceder foco. Morte do WMS revoga a entrada. A perda do último listener cancela o foco. A entrega de buffers continua separada.

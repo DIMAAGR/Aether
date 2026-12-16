@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Campanha estrutural em andamento](evidencias/125/README.md) · AET-116, AET-119, AET-125 e AET-130. A seleção pelo QuickCore antecede os workers. A independência do boot global permanece aberta.
+
 [M06 concluído · 5/5 tarefas, 25/25 critérios e 43/43 casos gráficos aprovados](evidencias/118/lote-m06.md)
 
 [M06 · quatro APKs próprios e 27 inspeções externas](evidencias/118/README.md) · AET-062 bloqueia a execução externa.

@@ -1,5 +1,7 @@
 # AET-116 — Coordenar otimizações medidas nas trilhas existentes
 
+Cruzar [ofertas e callbacks](evidencias/125/README.md) por geração. Separar a eliminação de trabalho da variação de carga e observar dependências internas antes de retirar outros serviços.
+
 [Frente pós-M06](evidencias/043/README.md) · Atribuir a espera observada ao supervisor e separar o custo inclusivo da criação do PackageManager.
 
 **Dependências** — AET-043 gráfica e casos iniciais da AET-118. AET-071 e AET-095 a 102 conforme causa.
@@ -31,3 +33,5 @@ Executar e registrar os conjuntos aplicáveis do [plano A–F](../docs/research/
 ## Unidade de rollback
 
 Reverter a otimização na tarefa que a implementou, preservando a organização.
+
+Matriz estática da ADR 077. Fixar services.jar pelo mesmo SHA da prova de framework, distinguir classes aninhadas, chamadas diretas, métodos de registro, filas e módulos ausentes. Não contar referências como chamadas executadas. Confirmar referências cruzadas de AMS, ATMS, WMS, PackageManager e armazenamento. Falhar em DEX incompleto ou divergente. Preservar inventários históricos com a classificação proposta na data da coleta.

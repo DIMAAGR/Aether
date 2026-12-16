@@ -1,5 +1,7 @@
 # AET-130 — Consolidação operacional do Core ao M06
 
+[ADR 077](../docs/decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação) · Consolidar a seleção do Core, as concessões por consumidor e a retirada por geração. [Cortes e pendências](evidencias/125/README.md).
+
 [Frente pós-M06](evidencias/043/README.md) · Segunda campanha em execução. Retirada de produtores, esperas e identidade integram a primeira frente. Consolidar os demais consumidores e repetir as regressões na composição final.
 
 [AET-132 · caminho de abertura](132-caminho-run.md) · Medir sessões públicas separadas do laboratório. Manter a prova de autorização, revogação e limpeza por consumidor ao adiar serviços e reutilizar artefatos.

@@ -16,6 +16,8 @@ O [quadro de tarefas](../../tasks/README.md) detalha as entregas, os critérios 
 
 ## Prioridade atual
 
+[ADR 077](../decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação) · [Inventário pós-M06](../../tasks/evidencias/125/README.md). AET-116 identifica efeitos e dependências. AET-125 separa prontidão por operação e AET-119 transfere a decisão de janelas por contrato. AET-130 integra os recortes antes da expansão da AET-118 e do M07.
+
 **Pós-M06 em andamento.** [ADR 076](../decisions/decisoes.md#adr-076--consolidação-obrigatória-entre-m06-e-a-expansão-de-aplicativos) · [Controle M06 aprovado](../../tasks/evidencias/118/lote-m06.md) · [Comparações por operação e sessão](../../tasks/evidencias/043/README.md). AET-119, 125 e 130 permanecem abertas. Concluir a campanha nas fixtures próprias antes de ampliar a AET-118. Não iniciar M07 até a estabilização.
 
 [Campanha de decoração headless](../../tasks/evidencias/130-wallpaper.md) · AET-130 mede a espera de 30 s no produto assinado sem WallpaperManagerService. Preservar a independência da HOME e a prontidão por consumidor no M06. Medir separadamente as esperas de teste, SystemServer, desenho, autorização do usuário e ART do aplicativo.

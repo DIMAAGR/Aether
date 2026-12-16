@@ -1066,3 +1066,15 @@ A arquitetura final entrega capacidades por aplicativo. QuickCore compõe conces
 **Aceite.** Demonstrar abertura, persistência, interação, redimensionamento e retirada dos mesmos fluxos sem boot global obrigatório, HOME ou desbloqueio artificial. Exercitar posse, negações, morte, revogação e reaquisição com dois consumidores. Contabilizar preparação, espera, uso e retenção por dono. Comparar os mesmos estados com e sem coleta, publicar dispersão, falhas e custo em repouso. Repetir M06, M05 e M00. As metas de latência orientam experimentos. Somente evidência reproduzível fecha os critérios das tarefas. Reavaliar a implementação se faltar paridade ou isolamento e reverter o recorte afetado.
 
 [Plano, responsabilidades e lacunas](../research/consolidacao-pos-m06.md) · [Base gráfica](../../tasks/evidencias/118/lote-m06.md) · [Medições](../../tasks/evidencias/043/README.md)
+
+## ADR 077 — Autoridade do QuickCore por operação
+
+**Decisão de 16 dez. 2026.** O QuickCore resolve o pedido e define o produto permitido antes dos workers. Compor pelo QGK dentro dos donos existentes. Uma capacidade possui uma única autoridade de decisão por geração. Um adaptador pode rejeitar uma operação inválida. Receber uma notificação de fase, observar uma publicação Binder ou obter um PID nunca concede posse.
+
+**Hoje.** A seleção gráfica e a autorização final do worker passam pelo Core. O perfil direto dispensa HOME. O servidor Java ainda constrói serviços em bloco, PM interpreta pacotes, ATMS e WMS controlam tarefas e colocação. O caminho de armazenamento e desbloqueio ainda atravessa o boot. A seleção antecipada não autoriza acesso a CE.
+
+**Transição.** Selecionar os ramos do produto por contrato antes da construção. Onde houver dependência interna, localizar o produtor do efeito, a fila, o consumidor e a evidência de entrega. Migrar a decisão inteira de uma operação por vez. A implementação anterior roda em sessão de referência separada. Se o contrato falhar, revogar, drenar, liberar e voltar ao perfil anterior numa nova sessão. Preservar recusas e falhas na comparação.
+
+**Destino.** Uma solicitação adquire apenas seus pré-requisitos reais. Serviços upstream podem permanecer implementações isoladas. Cada consumidor recebe uma concessão vinculada a identidade, geração e escopo. Cancelar um pedido não retira recursos de outro. Perda de autorização bloqueia novas operações antes da drenagem. Liberar na última saída salvo retenção medida e limitada. Sem servidor residente obrigatório, display implícito ou evento sintético.
+
+Uma alteração de ordem mantém o trabalho total. Trocar o monólito por um coordenador genérico Rust também manteria decisões globais. Antes de otimizar, justificar existência e necessidade no caminho, conferir o host, reúso verificável, preparo concorrente e demanda. Medir custo exclusivo, espera e resíduo. Exigir paridade funcional e de segurança antes de substituir cada controle. [Mapa e limites](../../tasks/evidencias/125/README.md) · ADRs 066, 073, 075 e 076.

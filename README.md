@@ -680,6 +680,8 @@ The Activity Probe trace identifies the Binder transactions used during launch a
 The team is running the [second optimization campaign](docs/research/consolidacao-pos-m06.md) with the four signed probes before expanding to other apps. Android Native Compatibility & Stabilization then validates native Java/Kotlin apps and concurrent sessions before Flutter integration starts. [Acceptance criteria](tasks/118-android-native-stabilization.md)
 
 
+[QuickCore and service ownership](tasks/evidencias/125/README.md) · The Core selects the signed visual workload before workers start and checks storage and session identity again before launch. The hosted visual profile skips the Android camera proxy. SystemServer, package resolution, task placement and Android unlock still participate in launch.
+
 [Application-first architecture](docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · The [post-M06 review](docs/research/consolidacao-pos-m06.md) separates app contracts, upstream code, Aether authority, host resources and temporary device dependencies.
 
 [Batch validation](docs/engineering/engenharia.md#validação-em-lote) · Run the VS Code test task **Aether · Contratos locais** or use `python3 -u tests/differential/m05_suite.py local`. Use `target/release/aether test --watch sandbox` for selective retries and **Aether · Testes ao vivo** for the terminal tree. The full M05 plan requires a provisioned lab.

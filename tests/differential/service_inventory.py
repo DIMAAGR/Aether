@@ -32,7 +32,7 @@ def route(name):
                   "UserManagerService", "PackageManagerService", "Installer", "PackageInstallerService",
                   "LockSettingsService", "AccessibilityManagerService", "InputMethodManagerService"}:
         return "qgk"
-    if simple in {"DockObserver", "DreamManagerService", "GestureLauncherService", "AdbService",
+    if simple in {"CameraServiceProxy", "DockObserver", "DreamManagerService", "GestureLauncherService", "AdbService",
                   "TestHarnessModeService", "RebootReadinessManagerService", "RecoverySystemService"}:
         return "removal-review"
     return "upstream"

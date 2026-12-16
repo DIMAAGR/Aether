@@ -24,3 +24,21 @@ class Inventory(unittest.TestCase):
         self.assertEqual(rows["com.example.Foo$Lifecycle"]["callbacks"]["OnBootPhase_600"], [[2,8,0]])
         self.assertEqual(rows["com.example.Foo$Lifecycle"]["callbacks"]["ssm.onCompletedEventUser-0_{|Unlocked|}"], [[3,80,3]])
         self.assertEqual(threads[9][0][-1], 10)
+
+
+class StaticEdges(unittest.TestCase):
+    def test_outer_classes_and_unknown_modules(self):
+        from service_edges import scan
+        data = scan([b"  Class descriptor  : 'Lcom/A$Worker;'",
+                     b"1a:   |[1a] com.A$Worker.run:()V",
+                     b"1b: 7010 |0000: invoke-direct {v0}, Lcom/B;.<init>:()V",
+                     b"1c: 7010 |0001: invoke-interface/range {v0 .. v1}, Landroid/os/Handler;.post:()V",
+                     b"  Class descriptor  : 'Lcom/Other;'",
+                     b"1e: 7010 |0000: invoke-direct {v0}, Lcom/B;.<init>:()V"], {"com.A", "com.B"})
+        self.assertEqual(data["com.A"]["dependencies"], {"com.B": 1})
+        self.assertEqual(data["com.A"]["sites"], {"Worker.run": ["android.os.Handler.post"]})
+        self.assertFalse(data["com.B"]["defined"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
