@@ -278,6 +278,32 @@ def consume_storage(channel):
     return not select.select([channel], [], [], 0)[0]
 
 
+def acquire_angle(scope, gpu, logs, own=False):
+    # One channel per admitted producer. Preserve the request for ANGLE's
+    # protocol validator. No SDK access or library hashing on unused channels.
+    sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+    angle = sdk / "emulator/lib64/gles_angle"
+    for library, expected in [
+        ("libEGL.dylib", "8cfac25908b0b6e0a708a4fbd3500243c08c8ade3af776ea74b03542d558eee2"),
+        ("libGLESv2.dylib", "6793f51493ba9482014a1a6138e14ee2610a3f72944abd12aeb09d1c9234856d"),
+    ]:
+        if hashlib.sha256((angle / library).read_bytes()).hexdigest() != expected:
+            raise RuntimeError("unexpected ANGLE provider")
+    provider = scope.enter_context(process(
+        [ROOT / "target/m05-egl/angle_display", str(gpu.fileno())],
+        [gpu.fileno()], logs, "home-angle" if own else "angle-display", env={}, cwd=angle))
+    # ExitStack unwinds the app first, then closes our duplicate
+    # even if spawn failed. Let ANGLE observe EOF and release Metal
+    # before falling back to process()'s forced cleanup on timeout.
+    scope.callback(check_status, provider, 0, "ANGLE display release")
+    gpu.close()
+
+
+def angle_requested(gpu):
+    # Sole reader until handoff. EOF is withdrawal, never an acquisition.
+    return bool(gpu.recv(1, socket.MSG_PEEK))
+
+
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
                  session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage, core, setup):
     # One process grant per profile. Neither paths nor executable arguments are
@@ -286,17 +312,35 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
         used = False
         completed = False
         monitoring = False
+        pending_angle = None
         sandbox_launch = None
         if os.getenv("AETHER_TEST_SANDBOX_APP") == "1":
             sandbox_launch = runpy.run_path(str(HERE / "host/hosted_profile.py"))["prepare"](
                 running, driver, framework, profile, ARTIFACTS["clone"])
         while True:
-            if monitoring and storage in select.select([control, storage], [], [])[0]:
+            if monitoring:
+                sources = [control, storage]
+                if pending_angle is not None:
+                    sources.append(pending_angle)
+                readable = select.select(sources, [], [])[0]
+            if monitoring and storage in readable:
+                if pending_angle is not None:
+                    pending_angle.close()
+                    pending_angle = None
                 # Listener death, reset or worker loss retires this generation.
                 # The supervisor still collects status and checks the transcript.
                 activation_event(logs, "storage.revoked")
                 app_started.result().terminate()
                 monitoring = False
+            elif monitoring and control not in readable:
+                if angle_requested(pending_angle):
+                    activation_event(logs, "angle.request")
+                    acquire_angle(angle_scope, pending_angle, logs)
+                else:
+                    pending_angle.close()
+                    activation_event(logs, "angle.withdrawn")
+                pending_angle = None
+                continue
             frame = control.recv(32, socket.MSG_WAITALL)
             if not frame:
                 return
@@ -424,24 +468,16 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                        AETHER_TEST_WINDOW_MANAGER_PROFILE=str(profile.resolve()))
             handles = [fd]
             if app or own:
-                sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
-                angle = sdk / "emulator/lib64/gles_angle"
-                for library, expected in [
-                    ("libEGL.dylib", "8cfac25908b0b6e0a708a4fbd3500243c08c8ade3af776ea74b03542d558eee2"),
-                    ("libGLESv2.dylib", "6793f51493ba9482014a1a6138e14ee2610a3f72944abd12aeb09d1c9234856d"),
-                ]:
-                    if hashlib.sha256((angle / library).read_bytes()).hexdigest() != expected:
-                        raise RuntimeError("unexpected ANGLE provider")
                 gpu, client = [running.enter_context(end) for end in socket.socketpair()]
-                provider = running.enter_context(process(
-                    [ROOT / "target/m05-egl/angle_display", str(gpu.fileno())],
-                    [gpu.fileno()], logs, "home-angle" if own else "angle-display", env={}, cwd=angle))
-                # ExitStack unwinds the app first, then closes our duplicate
-                # even if spawn failed. Let ANGLE observe EOF and release Metal
-                # before falling back to process()'s forced cleanup on timeout.
-                running.callback(check_status, provider, 0, "ANGLE display release")
+                # Install the provider scope *before* the app, even when its
+                # contents are acquired later. EOF must precede provider wait.
+                angle_scope = running.enter_context(ExitStack())
+                if not LAB and app and visual and monitoring:
+                    pending_angle = gpu
+                    activation_event(logs, "angle.pending")
+                else:
+                    acquire_angle(angle_scope, gpu, logs, own)
                 running.callback(client.close)
-                gpu.close()
                 handles.append(client.fileno())
                 env["AETHER_TEST_EGL_FD"] = str(client.fileno())
                 env.update(AETHER_TEST_PROBE_DEVICE_DATA=str(device),

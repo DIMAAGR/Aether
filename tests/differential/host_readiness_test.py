@@ -1,4 +1,6 @@
 """Darwin subgates in isolation. No APK, no sandbox exceptions."""
+from contextlib import ExitStack
+import socket
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -27,6 +29,30 @@ class Readiness(unittest.TestCase):
         self.addCleanup(child.wait, 2)
         self.addCleanup(child.kill)
         return child
+
+    def test_angle_withdrawal_and_peek(self):
+        for request in (b"", b"D", b"?", b"DI"):
+            with self.subTest(request=request), ExitStack() as scope:
+                client, gpu = (scope.enter_context(end) for end in socket.socketpair())
+                client.sendall(request)
+                client.shutdown(socket.SHUT_WR)
+                self.assertEqual(domain["angle_requested"](gpu), bool(request))
+                self.assertEqual(gpu.recv(8), request)
+
+    @unittest.skipUnless((domain["ROOT"] / "target/m05-egl/angle_display").exists(), "requires ANGLE provider")
+    def test_angle_handoff_and_release(self):
+        with ExitStack() as scope:
+            gpu, client = socket.socketpair()
+            scope.enter_context(gpu)
+            scope.callback(client.close)
+            client.settimeout(10)
+            client.sendall(b"D")
+            self.assertTrue(domain["angle_requested"](gpu))
+            with ExitStack() as provider:
+                domain["acquire_angle"](provider, gpu, self.path.parent)
+                with client:
+                    self.assertEqual(gpu.fileno(), -1)
+                    self.assertEqual(client.recv(1), b"D")
 
     def test_append_and_shared_wait(self):
         child = self.writer(r"time.sleep(.03);os.write(1,b're');time.sleep(.02);os.write(1,b'ady\n');time.sleep(1)")
