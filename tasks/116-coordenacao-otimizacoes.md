@@ -35,3 +35,11 @@ Executar e registrar os conjuntos aplicáveis do [plano A–F](../docs/research/
 Reverter a otimização na tarefa que a implementou, preservando a organização.
 
 Matriz estática da ADR 077. Fixar services.jar pelo mesmo SHA da prova de framework, distinguir classes aninhadas, chamadas diretas, métodos de registro, filas e módulos ausentes. Não contar referências como chamadas executadas. Confirmar referências cruzadas de AMS, ATMS, WMS, PackageManager e armazenamento. Falhar em DEX incompleto ou divergente. Preservar inventários históricos com a classificação proposta na data da coleta.
+
+### Fronteira transitiva por operação
+
+O [mapa de candidatos](evidencias/125/closure.tsv) classifica 146 classes sobre 223 relações do DEX. Reproduzir com `python3 tests/differential/service_closure.py tasks/evidencias/125/services-r1.jsonl`. O teste local de inventário passou em 180124.FrNje9nb, inclusive o ciclo de janelas e a recusa de nomes ambíguos.
+
+Entre as classes inventariadas, os pontos de entrada declarados alcançam 11 na instalação, 9 na resolução, 18 na execução, 21 na apresentação e 17 no encerramento, com 24 na união. O fecho é mínimo apenas para essas raízes e arestas. Invocações condicionais podem superestimar a necessidade. JNI, reflexão, Binder e callbacks podem introduzir outras dependências. Cruzar com os consumidores reais e retirar uma responsabilidade por vez sob diferencial antes de eliminar qualquer provedor.
+
+Destinos propostos para este perfil, com 97 upstream por precaução, 18 adaptações ao host, 14 interfaces Rust, 15 eliminações candidatas e 2 fronteiras de processo. Installer e LockSettingsService sinalizam a separação de installd e das credenciais protegidas, respectivamente. As classes Java não precisam de um processo novo cada. Preservar os contratos Android na adaptação e manter o caminho de referência.

@@ -40,5 +40,23 @@ class StaticEdges(unittest.TestCase):
         self.assertFalse(data["com.B"]["defined"])
 
 
+class Reachability(unittest.TestCase):
+    def test_all_roots_and_cycle(self):
+        from service_closure import classify
+        from pathlib import Path
+        import json
+        file = Path(__file__).resolve().parents[2] / "tasks/evidencias/125/services-r1.jsonl"
+        nodes = list(map(json.loads, file.read_text().splitlines()))
+        self.assertEqual(len(nodes), 146)
+        self.assertEqual(sum(len(n["dependencies"]) for n in nodes), 223)
+        table = {k.rsplit(".", 1)[-1]: v for k,*v in classify(nodes)}
+        self.assertEqual(table["PackageManagerService"][2], 1)
+        self.assertEqual(table["WindowManagerService"][4], 1)
+        self.assertEqual(table["ActivityTaskManagerService"][4], 1)
+        self.assertEqual(table["CameraServiceProxy"][0], "eliminavel")
+        with self.assertRaises(ValueError):
+            list(classify(nodes + nodes[:1]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
