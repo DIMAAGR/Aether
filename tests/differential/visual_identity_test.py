@@ -41,6 +41,48 @@ class VisualIdentity(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate({}, current | {b"other": {b"id": fields[b"id"]}}, log)
 
+    def test_frame_history(self):
+        correlate = runpy.run_path(str(HERE / "visual_frames.py"))["correlate"]
+        lines = [
+            "surfaceflinger: queued layer=9 number=1 id=4294967297",
+            "surfaceflinger: visible package=app pid=1 layer=9 frame=1",
+            "surfaceflinger: presented layer=9 frame=1 buffer=4294967297 previous=None",
+        ]
+        ack = "presented=1 time=1.1"
+        self.assertEqual(correlate(lines, ack, "app", 1)["frames"], 1)
+        for index, old, new in [(0, "4294967297", "8589934593"), (1, "pid=1", "pid=2"),
+                                (1, "app", "peer"), (2, "layer=9", "layer=8"),
+                                (2, "None", "Some((1, 1))")]:
+            changed = lines.copy()
+            changed[index] = changed[index].replace(old, new)
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                correlate(changed, ack, "app", 1)
+        for missing in ("", ack + "\n" + ack):
+            with self.assertRaises(ValueError):
+                correlate(lines, missing, "app", 1)
+
+    def test_popup_requires_own_producer_and_owner(self):
+        correlate = runpy.run_path(str(HERE / "visual_frames.py"))["correlate"]
+        package = "dev.aether.probes.input"
+        lines = [
+            "surfaceflinger: queued layer=9 number=1 id=4294967297",
+            f"surfaceflinger: visible package={package} pid=1 layer=9 frame=1",
+            "surfaceflinger: presented layer=9 frame=1 buffer=4294967297 previous=None",
+            'surfaceflinger: created layer "PopupWindow:abc#10" parent=Some(8) flags=0x1 metadata=3',
+            "surfaceflinger: drawing layer=10 changes=0x1 producer=1 bytes=Some(8) permitted=true",
+            "surfaceflinger: queued layer=10 number=1 id=4294967298",
+            "surfaceflinger: acknowledged update=1 listener=1 layer=10 owner=1 config=4",
+        ]
+        ack = "presented=1 time=1.1"
+        result = correlate(lines, ack, package, 1)
+        self.assertEqual((result["frames"], result["auxiliary_queued_unpresented"]), (1, 1))
+        for old, new in [("owner=1", "owner=2"), ("producer=1", "producer=2"),
+                         ("4294967298", "8589934594"), ("PopupWindow", "Other")]:
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                correlate([line.replace(old, new) for line in lines], ack, package, 1)
+        with self.assertRaises(ValueError):
+            correlate(lines[:-1], ack, package, 1)
+
     def test_reference_packages(self):
         with (ROOT / "tasks/evidencias/069-referencia.tsv").open() as stream:
             entries = list(csv.DictReader(stream, delimiter="\t"))

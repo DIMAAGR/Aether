@@ -18,12 +18,35 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/support"))
 from batch import Blocked, Case, run
 from visual_content import check
+from visual_frames import audit
 from visual_metrics import require_cleanup, summarize, verify_owner
 
 WORK = ROOT / "target/differential"
 
 
-def exercise(path, name, volume, ready=None):
+def require_loss(log, metrics, trace, managed):
+    rows = list(map(json.loads, (log / "activation.jsonl").read_text().splitlines()))
+    pid, = metrics["activity_pids"]
+    order = ["visual.fault.requested", "visual.guest.lost", "session.stop.requested",
+             "worker.activity-probe.already_exited.reaped", "session.readiness.withdrawn"]
+    events = [r for r in rows if r["event"] in order]
+    if ([r["event"] for r in events] != order or rows[-1] != events[-1]
+            or any(events[i].get("pid") != pid for i in (0, 1, 3))
+            or events[3].get("returncode") != -9 or metrics["unmatched"]
+            or metrics["started"] != metrics["reaped"]
+            or any(".kill_requested." in r["event"] and not r["event"].startswith("worker.preview.")
+                   for r in rows)
+            or "visual: finish accepted" in managed or "visual.preview.closed" in [r["event"] for r in rows]
+            or "readiness withdrawn=false" not in (log / "reader.stdout").read_text()):
+        raise RuntimeError("unverified guest loss or incomplete revocation")
+    actions = re.findall(r"^visual: input finished pid=(\d+) action=(\d+)", managed, re.M)
+    if actions != [(str(pid), str(action)) for action in [0, 1] * 3]:
+        raise RuntimeError("missing input before loss")
+    window, = re.findall(r"^window=([1-9]\d*) source=APK ", trace, re.M)
+    return int(window), pid
+
+
+def exercise(path, name, volume, ready=None, lose=False):
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     display = cg.CGMainDisplayID()
     if not display or not cg.CGDisplayIsActive(display) or cg.CGDisplayIsAsleep(display):
@@ -33,6 +56,8 @@ def exercise(path, name, volume, ready=None):
     path.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_LAB_")}
     env["AETHER_LAB_DRAWABLE"] = "1"
+    if lose:
+        env["AETHER_LAB_LOSE_GUEST"] = "1"
     if name == "input":
         env["AETHER_LAB_KEY_SEQUENCE"] = "selection"
     if name == "counter":
@@ -70,12 +95,22 @@ def exercise(path, name, volume, ready=None):
                 time.sleep(.1 if log and (log / "preview.stdout").exists() else .35)
             if log and (log / "preview.stdout").is_file():
                 summary["metrics"] = summarize(log)
-            if proc.returncode or not log:
+            if proc.returncode != (5 if lose else 0) or not log:
                 raise RuntimeError(f"{name} exit {proc.returncode}")
             trace = (log / "preview.stdout").read_text()
-            require_cleanup(summary["metrics"])
             events = (log / "managed.stdout").read_text(errors="replace")
-            summary['window'], summary['activity_pid'] = verify_owner(summary['metrics'], trace, events)
+            if lose:
+                errors = (path / "stderr.log").read_text().splitlines()
+                if errors[-3:] != ["RuntimeError: visual guest lost before finish",
+                                   "cached application lost before session shutdown",
+                                   "visual guest exited before shutdown"]:
+                    raise RuntimeError("unexpected failure before fault")
+                owner = require_loss(log, summary["metrics"], trace, events)
+                summary["negative_control"] = "guest lost, readiness withdrawn"
+            else:
+                require_cleanup(summary["metrics"])
+                owner = verify_owner(summary["metrics"], trace, events)
+            summary["window"], summary["activity_pid"] = owner
             pointer = [int(n) for n in re.findall(r"^visual: input finished pid=\d+ action=([0-3]) ", events, re.M)]
             summary["pointer_actions"] = pointer
             if name == "counter" and pointer != [0, 1] * 3:
@@ -87,7 +122,7 @@ def exercise(path, name, volume, ready=None):
             summary["ended_at"] = time.monotonic()
             summary["first_at"] = first
             summary["receipts"] = trace.count("presented=")
-            if not summary["receipts"] or not trace.endswith("revoked\n"):
+            if not summary["receipts"] or (not lose and not trace.endswith("revoked\n")):
                 raise RuntimeError("missing receipts or revocation")
             for label in ("first", "close"):
                 image = log / f"drawable-{label}.png"
@@ -102,6 +137,7 @@ def exercise(path, name, volume, ready=None):
             if len(shots) != 2:
                 raise RuntimeError("incomplete visual evidence")
             check(path, log, name, ready is not None)
+            summary["frame_history"] = audit(log, name, summary["activity_pid"])
             summary["content"] = "verified"
         finally:
             if proc.poll() is None:
@@ -115,7 +151,7 @@ def exercise(path, name, volume, ready=None):
             (path / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
-def pair(path, left, right):
+def pair(path, left, right, lose=False):
     path.mkdir()
     ready = Event()
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -125,7 +161,7 @@ def pair(path, left, right):
                 window.result()
                 raise RuntimeError("first presenter ended")
         time.sleep(3)
-        exercise(path / right, right.split("-")[1], right)
+        exercise(path / right, right.split("-")[1], right, lose=lose)
         window.result()
     a, b = [json.loads((path / v / "summary.json").read_text()) for v in (left, right)]
     if not (a["first_at"] < b["first_at"] < b["ended_at"] < a["first_at"] + 54 < a["ended_at"]):
@@ -142,6 +178,7 @@ def pair(path, left, right):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--pair", action="store_true")
+    parser.add_argument("--lose-guest", action="store_true")
     parser.add_argument("volumes", nargs="+")
     cases = []
     options = parser.parse_args()
@@ -152,9 +189,12 @@ if __name__ == "__main__":
         name = match[1]
         cases.append([Case(volume, "M06", name + " · apresentação e retirada",
                            lambda p, n=name, v=volume: exercise(p, n, v))])
+    if options.lose_guest and (not options.pair or not options.volumes[-1].startswith("m06-counter-")):
+        parser.error("--lose-guest requires a pair of Counter fixtures")
     if options.pair:
         volumes = options.volumes
         if len(set(volumes)) != 2 or len(volumes) != 2 or not volumes[0].startswith("m06-counter-"):
             parser.error("require Counter then a different installation")
-        cases = [[Case("pair", "M06", "Sobreposição e retomada", lambda p: pair(p, *volumes))]]
+        title = "Perda do segundo processo e retomada" if options.lose_guest else "Sobreposição e retomada"
+        cases = [[Case("pair", "M06", title, lambda p: pair(p, *volumes, lose=options.lose_guest))]]
     sys.exit(run(cases, WORK / ("m05-suite-" + uuid.uuid4().hex[:10]), workers=1))

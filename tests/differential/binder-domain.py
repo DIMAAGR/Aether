@@ -2428,6 +2428,14 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     package = "dev.aether.probes." + title.lower()
 
     def observe_close():
+        # Differential-only loss of the actual guest before any finish request.
+        # Never accept a PID from the test driver or signal the healthy peer.
+        if (os.getenv("AETHER_LAB_LOSE_GUEST") == "1" and title == "Counter"
+                and os.getenv("AETHER_LAB_PAIR") == "B" and os.getenv("AETHER_LAB_DRAWABLE") == "1"):
+            activation_event(logs, "visual.fault.requested", app)
+            app.kill()
+            check_status(app, -9, "visual guest fault")
+            raise RuntimeError("visual guest lost before finish")
         app.stdin.write(b"\x01")
         app.stdin.flush()
         await_line(app, logs / "activity-probe.stdout", f"visual: observing {package}", 2, suffix=True)
@@ -3436,9 +3444,17 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 if visual_window is None:
                                     preview_visual(receiver, app, logs, binary, storage, broker, probe, title)
                                 else:
-                                    present_visual(receiver, app, logs, binary, storage, broker, probe,
-                                                   title, visual_window, host_input)
-                                activation_event(logs, "visual.preview.closed", app)
+                                    try:
+                                        present_visual(receiver, app, logs, binary, storage, broker, probe,
+                                                       title, visual_window, host_input)
+                                    except (RuntimeError, BrokenPipeError) as error:
+                                        if app.poll() is None:
+                                            raise
+                                        # Keep the failure and withdraw the remaining services.
+                                        activation_event(logs, "visual.guest.lost", app)
+                                        contract_errors.append(error)
+                                if app.poll() is None:
+                                    activation_event(logs, "visual.preview.closed", app)
                             else:
                                 require_activity(logs, probe, app_started)
                         if probe.poll() is not None or 'Exception in thread "main"' in (logs / "managed.stderr").read_text():
@@ -3579,12 +3595,18 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             contract_errors.append(RuntimeError("late reset control is never a valid session"))
                     if storage is not None and not setup and not late_reset and not control_case and app_started.result().poll() is not None:
                         contract_errors.append(RuntimeError("cached application lost before session shutdown"))
+                    # SystemServer withdrawal may itself terminate the app.
+                    # Snapshot loss before revocation, then check -15 normally.
+                    visual_lost = visual_launch and app_started.result().poll() is not None
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")
                     children = []
                     if not (observe_locked or transient_locked or setup):
-                        children.append((app_started.result(), "Visual preview" if visual_launch else "cached Activity Probe"))
+                        if visual_lost:
+                            contract_errors.append(RuntimeError("visual guest exited before shutdown"))
+                        else:
+                            children.append((app_started.result(), "Visual preview" if visual_launch else "cached Activity Probe"))
                     if not (observe_locked or direct):
                         children.append((launched.result(), "HOME"))
                     if launch_mode == "transient":

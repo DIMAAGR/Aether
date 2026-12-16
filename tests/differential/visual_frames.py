@@ -1,0 +1,81 @@
+"""Correlate Android CPU Canvas buffer history and confirmed Metal receipts."""
+import json
+from pathlib import Path
+import re
+import sys
+
+
+def correlate(lines, trace, package, pid):
+    queued, visible, confirmed, buffers = [], [], [], set()
+    popups, owners, draws, auxiliary = set(), set(), set(), {}
+    layer = previous = None
+    for line in lines:
+        if not line.startswith("surfaceflinger: "):
+            continue
+        if m := re.fullmatch(r'surfaceflinger: created layer "PopupWindow:[^"]+#(\d+)" parent=Some\(\d+\) flags=0x[0-9a-f]+ metadata=\d+', line):
+            if package == "dev.aether.probes.input":
+                popups.add(int(m[1]))
+        elif m := re.match(r"surfaceflinger: acknowledged update=\d+ listener=\d+ layer=(\d+) owner=(-?\d+) ", line):
+            if int(m[1]) in popups:
+                if int(m[2]) != pid:
+                    raise ValueError("foreign popup owner")
+                owners.add(int(m[1]))
+        elif m := re.fullmatch(r"surfaceflinger: drawing layer=(\d+) changes=\S+ producer=(\d+) bytes=Some\(\d+\) permitted=true", line):
+            if int(m[1]) in popups and int(m[2]) == pid:
+                draws.add(int(m[1]))
+        elif m := re.fullmatch(r"surfaceflinger: queued layer=(\d+) number=(\d+) id=(\d+)", line):
+            current, frame, buffer = map(int, m.groups())
+            if current in popups:
+                history = auxiliary.setdefault(current, [])
+                if (not current or current == layer or current not in draws or buffer >> 32 != pid
+                        or frame <= (history[-1] if history else 0) or len(history) >= 3):
+                    raise ValueError("invalid auxiliary queue")
+                history.append(frame)
+                draws.remove(current)
+                continue
+            if (current != (layer or current) or not current or buffer >> 32 != pid
+                    or frame <= (queued[-1][0] if queued else 0)):
+                raise ValueError("foreign or stale buffer")
+            layer = current
+            queued.append((frame, buffer))
+            buffers.add(buffer)
+            if len(buffers) > 3 or len(queued) - len(confirmed) > 3:
+                raise ValueError("queue limit")
+        elif m := re.fullmatch(r"surfaceflinger: visible package=(\S+) pid=(\d+) layer=(\d+) frame=(\d+)", line):
+            if (m[1] != package or int(m[2]) != pid or int(m[3]) != layer
+                    or len(visible) != len(confirmed) or len(visible) >= len(queued)
+                    or int(m[4]) != queued[len(visible)][0]):
+                raise ValueError("foreign or out-of-order offer")
+            visible.append(int(m[4]))
+        elif m := re.fullmatch(r"surfaceflinger: presented layer=(\d+) frame=(\d+) buffer=(\d+) previous=(.+)", line):
+            current, frame, buffer = map(int, m.groups()[:3])
+            if (current != layer or len(visible) != len(confirmed) + 1
+                    or (frame, buffer) != queued[len(confirmed)]
+                    or m[4] != ("None" if previous is None else f"Some({previous})")):
+                raise ValueError("presentation or release mismatch")
+            confirmed.append(frame)
+            previous = (buffer, frame)
+    receipts = [int(n) for n in re.findall(r"^presented=(\d+) time=[.\d]+$", trace, re.M)]
+    if not receipts or receipts != confirmed or visible != confirmed or len(queued) != len(confirmed):
+        raise ValueError("unmatched queue, offer or Metal receipt")
+    if auxiliary.keys() - owners:
+        raise ValueError("unconfirmed popup owner")
+    return dict(auxiliary_queued_unpresented=sum(map(len, auxiliary.values())),
+                layer=layer, buffers=len(buffers), frames=len(confirmed), previous=len(confirmed)-1)
+
+
+def audit(log, name, pid):
+    with (log / "authority.stderr").open(errors="replace") as stream:
+        return correlate((line.rstrip() for line in stream), (log / "preview.stdout").read_text(),
+                         "dev.aether.probes." + name, pid)
+
+
+if __name__ == "__main__":
+    for arg in sys.argv[1:]:
+        for path in sorted(Path(arg).rglob("summary.json")):
+            row = json.loads(path.read_text())
+            if not re.fullmatch(r"activity-[0-9a-f]{32}", row["session"]):
+                raise ValueError("unexpected generation")
+            log = Path(arg).parent / row["session"]
+            print(json.dumps(dict(batch=Path(arg).name, session=log.name, app=row["name"],
+                                  **audit(log, row["name"], row["activity_pid"]))))
