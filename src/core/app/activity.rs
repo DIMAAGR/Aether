@@ -78,7 +78,7 @@ fn visual_environment(name: &str, app: VisualFixture) -> bool {
 }
 
 mod visual;
-pub use visual::{install_visual, launch_visual};
+pub use visual::{check_visual_source, install_visual, launch_visual};
 
 fn workspace() -> io::Result<std::path::PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))

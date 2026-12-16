@@ -1,5 +1,7 @@
 # AET-039 — Validar identidade e isolamento entre duas sessões
 
+[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
+
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · O isolamento gráfico é obrigatório também na rota upstream.
 
 **Estado** — Em andamento.

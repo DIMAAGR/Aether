@@ -1,0 +1,2781 @@
+{
+  "batch": "m05-suite-0d7583e455",
+  "packages": [
+    {
+      "name": "ExactCalculator",
+      "inspected": false,
+      "reason": "ExactCalculator absent from pinned app and priv-app partitions"
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/app/DeskClock/DeskClock.apk",
+      "offset": 1113587712,
+      "sha256": "3835bcefa2970b427cb7451f7a140e9a51adbe7ba88db7b93469842e533f5ab0",
+      "privileged": false,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "DeskClock",
+      "bytes": 7423176,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.deskclock",
+      "versionCode": 35,
+      "version": "15",
+      "cert": [
+        "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "30"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "com.android.deskclock.DeskClock"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.DISABLE_KEYGUARD'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.USE_FULL_SCREEN_INTENT'",
+        "uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM'",
+        "uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='com.android.deskclock.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.deskclock, 1219 entradas ZIP, SHA-256 3835bcefa2970b427cb7451f7a140e9a51adbe7ba88db7b93469842e533f5ab0",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 2791 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "4ad56033b8e2f5d8439a61237ad4d2c4",
+          "lib": "ASM"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "455691bbdbbebbc34448ac259b1e3835",
+          "lib": "Dart compiler"
+        },
+        {
+          "contentId": "32fca950b950de5ac6d6f81c5f5ad589",
+          "lib": "QUnit"
+        },
+        {
+          "contentId": "2fca9dacf94e9050f77156bc30e445f7",
+          "lib": "Rhino"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "dc7f21ccff0f672f2a7cd6f412ae627d",
+          "lib": "assemblyscript standard library"
+        },
+        {
+          "contentId": "2c7a3fa82e66676005cd4ee2608fd7d2",
+          "lib": "boost special math functions"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "3873a769a8d87643882ddd495630612b",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "738f1dc5547ee8e55a15901f8f1f0692",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "0222eeeb11bea78cf1bcc6f0f40c604d",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "9b01830e5ff7a652f9e13bd3958774ee",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3c1a5ad741b48a9c7000901ef4e7b3a5",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/app/Calendar/Calendar.apk",
+      "offset": 1113587712,
+      "sha256": "38a3a7e3c48e84d3a2f272a0b5090c370cfa450186f273748999ed756acc3611",
+      "privileged": false,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Calendar",
+      "bytes": 2556062,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.calendar",
+      "versionCode": 35,
+      "version": "15",
+      "cert": [
+        "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "30"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "com.android.calendar.AllInOneActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.GET_ACCOUNTS'",
+        "uses-permission: name='android.permission.MANAGE_ACCOUNTS'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.READ_CONTACTS'",
+        "uses-permission: name='android.permission.READ_CALENDAR'",
+        "uses-permission: name='android.permission.WRITE_CALENDAR'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.USE_CREDENTIALS'",
+        "uses-permission: name='android.permission.READ_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='com.google.android.googleapps.permission.GOOGLE_AUTH.mail' maxSdkVersion='34'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='com.android.calendar.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.calendar, 652 entradas ZIP, SHA-256 38a3a7e3c48e84d3a2f272a0b5090c370cfa450186f273748999ed756acc3611",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 439 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "4ad56033b8e2f5d8439a61237ad4d2c4",
+          "lib": "ASM"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "tools/common/m2/repository/com/google/guava"
+        },
+        {
+          "contentId": "455691bbdbbebbc34448ac259b1e3835",
+          "lib": "Dart compiler"
+        },
+        {
+          "contentId": "32fca950b950de5ac6d6f81c5f5ad589",
+          "lib": "QUnit"
+        },
+        {
+          "contentId": "2fca9dacf94e9050f77156bc30e445f7",
+          "lib": "Rhino"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "apps/Calendar"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "dc7f21ccff0f672f2a7cd6f412ae627d",
+          "lib": "assemblyscript standard library"
+        },
+        {
+          "contentId": "2c7a3fa82e66676005cd4ee2608fd7d2",
+          "lib": "boost special math functions"
+        },
+        {
+          "contentId": "3873a769a8d87643882ddd495630612b",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "738f1dc5547ee8e55a15901f8f1f0692",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "0222eeeb11bea78cf1bcc6f0f40c604d",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "c2588369d728771129412d274250a419",
+          "lib": "kotlinx.atomicfu_v_0.18.5"
+        },
+        {
+          "contentId": "004e68c85aa94577ce695fd602f2659f",
+          "lib": "kotlinx.atomicfu_v_0.18.5"
+        },
+        {
+          "contentId": "9b01830e5ff7a652f9e13bd3958774ee",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3c1a5ad741b48a9c7000901ef4e7b3a5",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/app/Gallery2/Gallery2.apk",
+      "offset": 1113587712,
+      "sha256": "cf4bb5364f34b02e7ff3f59e45430ab1ad5ff2d623774e808d786cefdd13556f",
+      "privileged": false,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Gallery2",
+      "bytes": 7347847,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.gallery3d",
+      "versionCode": 40030,
+      "version": "1.1.40030",
+      "cert": [
+        "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "28"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "com.android.gallery3d.app.GalleryActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'",
+        "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.CAMERA'",
+        "uses-permission: name='android.permission.GET_ACCOUNTS'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.MANAGE_ACCOUNTS'",
+        "uses-permission: name='android.permission.NFC'",
+        "uses-permission: name='android.permission.READ_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.RECORD_AUDIO'",
+        "uses-permission: name='android.permission.SET_WALLPAPER'",
+        "uses-permission: name='android.permission.USE_CREDENTIALS'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.WRITE_SYNC_SETTINGS'",
+        "uses-permission: name='com.android.gallery3d.permission.GALLERY_PROVIDER'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='com.android.gallery3d.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'com.google.android.media.effects'",
+        "uses-library-not-required:'org.apache.http.legacy'",
+        "uses-library-not-required:'com.google.android.media.effects'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.gallery3d, 927 entradas ZIP, SHA-256 cf4bb5364f34b02e7ff3f59e45430ab1ad5ff2d623774e808d786cefdd13556f",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 1968 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "fff0059e2c9a4032e8859bdc2893e1ba",
+          "lib": "mp4parser"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/system/priv-app/DocumentsUI/DocumentsUI.apk",
+      "offset": 3145728,
+      "sha256": "9f401b9d5e1c512f465466ca8a5a8d912a0963f4c5b340d92633edfef8473e6c",
+      "privileged": true,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "DocumentsUI",
+      "bytes": 6762969,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.documentsui",
+      "versionCode": 35,
+      "version": "15",
+      "cert": [
+        "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"
+      ],
+      "minSdk": [
+        "29"
+      ],
+      "targetSdk": [
+        "35"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.MANAGE_DOCUMENTS'",
+        "uses-permission: name='android.permission.REMOVE_TASKS'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.CACHE_CONTENT'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.CHANGE_OVERLAY_PACKAGES'",
+        "uses-permission: name='android.permission.INTERACT_ACROSS_USERS'",
+        "uses-permission: name='android.permission.MODIFY_QUIET_MODE'",
+        "uses-permission: name='android.permission.QUERY_ALL_PACKAGES'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.LOG_COMPAT_CHANGE'",
+        "uses-permission: name='android.permission.READ_COMPAT_CHANGE_CONFIG'",
+        "uses-permission: name='android.permission.START_FOREGROUND_SERVICES_FROM_BACKGROUND'",
+        "uses-permission: name='android.permission.READ_DEVICE_CONFIG'",
+        "uses-permission: name='com.android.documentsui.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.documentsui, 741 entradas ZIP, SHA-256 9f401b9d5e1c512f465466ca8a5a8d912a0963f4c5b340d92633edfef8473e6c",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 3548 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/priv-app/Contacts/Contacts.apk",
+      "offset": 1113587712,
+      "sha256": "a46166cb0de1b9e7f1cfb4da1aee08c7aa5a278b8b8a4e91f66b8a3557a8c907",
+      "privileged": true,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Contacts",
+      "bytes": 11549881,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.contacts",
+      "versionCode": 10734,
+      "version": "1.7.34",
+      "cert": [
+        "28bbfe4a7b97e74681dc55c2fbb6ccb8d6c74963733f6af6ae74d8c3a6e879fd"
+      ],
+      "minSdk": [
+        "34"
+      ],
+      "targetSdk": [
+        "34"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "com.android.contacts.activities.PeopleActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.READ_CONTACTS'",
+        "uses-permission: name='android.permission.READ_CALL_LOG'",
+        "uses-permission: name='android.permission.WRITE_CONTACTS'",
+        "uses-permission: name='android.permission.GET_ACCOUNTS'",
+        "uses-permission: name='android.permission.GET_ACCOUNTS_PRIVILEGED'",
+        "uses-permission: name='android.permission.MANAGE_ACCOUNTS'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.CALL_PHONE'",
+        "uses-permission: name='android.permission.READ_PROFILE'",
+        "uses-permission: name='android.permission.WRITE_PROFILE'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.NFC'",
+        "uses-permission: name='android.permission.READ_PHONE_NUMBERS'",
+        "uses-permission: name='android.permission.READ_PHONE_STATE'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.USE_CREDENTIALS'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.READ_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.SET_DEFAULT_ACCOUNT_FOR_CONTACTS'",
+        "uses-permission: name='com.android.launcher.permission.INSTALL_SHORTCUT'",
+        "uses-permission: name='android.permission.WRITE_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.READ_SYNC_STATS'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.HIDE_OVERLAY_WINDOWS'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'",
+        "uses-permission: name='com.android.contacts.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.contacts, 2613 entradas ZIP, SHA-256 a46166cb0de1b9e7f1cfb4da1aee08c7aa5a278b8b8a4e91f66b8a3557a8c907",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 4597 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "4ad56033b8e2f5d8439a61237ad4d2c4",
+          "lib": "ASM"
+        },
+        {
+          "contentId": "371542b18e84a046982080c46d92441d",
+          "lib": "Android Contacts App"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Google Error Prone"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "libphonenumber_v8.13.16"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "455691bbdbbebbc34448ac259b1e3835",
+          "lib": "Dart compiler"
+        },
+        {
+          "contentId": "32fca950b950de5ac6d6f81c5f5ad589",
+          "lib": "QUnit"
+        },
+        {
+          "contentId": "2fca9dacf94e9050f77156bc30e445f7",
+          "lib": "Rhino"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "dc7f21ccff0f672f2a7cd6f412ae627d",
+          "lib": "assemblyscript standard library"
+        },
+        {
+          "contentId": "2c7a3fa82e66676005cd4ee2608fd7d2",
+          "lib": "boost special math functions"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "3873a769a8d87643882ddd495630612b",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "738f1dc5547ee8e55a15901f8f1f0692",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "0222eeeb11bea78cf1bcc6f0f40c604d",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/app/Music/Music.apk",
+      "offset": 1113587712,
+      "sha256": "1ae9e773f239e56eb26b254228cd1886e070699a42a30baf7ea76c23f7117b7a",
+      "privileged": false,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Music",
+      "bytes": 788310,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.music",
+      "versionCode": 35,
+      "version": "15",
+      "cert": [
+        "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "30"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.music, 184 entradas ZIP, SHA-256 1ae9e773f239e56eb26b254228cd1886e070699a42a30baf7ea76c23f7117b7a",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 10 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        }
+      ]
+    },
+    {
+      "name": "SoundRecorder",
+      "inspected": false,
+      "reason": "SoundRecorder absent from pinned app and priv-app partitions"
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/priv-app/Settings/Settings.apk",
+      "offset": 909115392,
+      "sha256": "6355a201f40f5db8c1fd55e759db422f63c77230886afaf3eddbf7780cbd76a1",
+      "privileged": true,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Settings",
+      "bytes": 73860474,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.settings",
+      "versionCode": 35,
+      "version": "15",
+      "cert": [
+        "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "35"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex",
+        "classes2.dex",
+        "classes3.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.REQUEST_NETWORK_SCORES'",
+        "uses-permission: name='android.permission.WRITE_MEDIA_STORAGE'",
+        "uses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.READ_MEDIA_IMAGES'",
+        "uses-permission: name='android.permission.READ_MEDIA_VIDEO'",
+        "uses-permission: name='android.permission.READ_MEDIA_AUDIO'",
+        "uses-permission: name='android.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.WRITE_SECURE_SETTINGS'",
+        "uses-permission: name='android.permission.DEVICE_POWER'",
+        "uses-permission: name='android.permission.CHANGE_CONFIGURATION'",
+        "uses-permission: name='android.permission.CONTROL_UI_TRACING'",
+        "uses-permission: name='android.permission.MOUNT_UNMOUNT_FILESYSTEMS'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.BLUETOOTH_ADVERTISE'",
+        "uses-permission: name='android.permission.BLUETOOTH_CONNECT'",
+        "uses-permission: name='android.permission.BLUETOOTH_SCAN'",
+        "uses-permission: name='android.permission.BLUETOOTH_PRIVILEGED'",
+        "uses-permission: name='android.permission.NFC'",
+        "uses-permission: name='android.permission.HARDWARE_TEST'",
+        "uses-permission: name='android.permission.CALL_PHONE'",
+        "uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'",
+        "uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED'",
+        "uses-permission: name='android.permission.QUERY_AUDIO_STATE'",
+        "uses-permission: name='android.permission.MASTER_CLEAR'",
+        "uses-permission: name='com.google.android.googleapps.permission.GOOGLE_AUTH' maxSdkVersion='34'",
+        "uses-permission: name='android.permission.ACCESS_DOWNLOAD_MANAGER'",
+        "uses-permission: name='android.permission.READ_CONTACTS'",
+        "uses-permission: name='android.permission.WRITE_CONTACTS'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.LOCAL_MAC_ADDRESS'",
+        "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
+        "uses-permission: name='com.android.certinstaller.INSTALL_AS_USER'",
+        "uses-permission: name='android.permission.CHANGE_WIFI_STATE'",
+        "uses-permission: name='android.permission.TETHER_PRIVILEGED'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.CLEAR_APP_USER_DATA'",
+        "uses-permission: name='android.permission.READ_PHONE_STATE'",
+        "uses-permission: name='android.permission.READ_PRIVILEGED_PHONE_STATE'",
+        "uses-permission: name='android.permission.MODIFY_PHONE_STATE'",
+        "uses-permission: name='android.permission.READ_PHONE_NUMBERS'",
+        "uses-permission: name='android.permission.USE_ICC_AUTH_WITH_DEVICE_IDENTIFIER'",
+        "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+        "uses-permission: name='android.permission.WRITE_APN_SETTINGS'",
+        "uses-permission: name='android.permission.ACCESS_CHECKIN_PROPERTIES'",
+        "uses-permission: name='android.permission.READ_USER_DICTIONARY'",
+        "uses-permission: name='android.permission.WRITE_USER_DICTIONARY'",
+        "uses-permission: name='android.permission.FORCE_STOP_PACKAGES'",
+        "uses-permission: name='android.permission.PACKAGE_USAGE_STATS'",
+        "uses-permission: name='android.permission.BATTERY_STATS'",
+        "uses-permission: name='com.android.launcher.permission.READ_SETTINGS'",
+        "uses-permission: name='com.android.launcher.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.MOVE_PACKAGE'",
+        "uses-permission: name='android.permission.USE_CREDENTIALS'",
+        "uses-permission: name='android.permission.BACKUP'",
+        "uses-permission: name='android.permission.READ_SYNC_STATS'",
+        "uses-permission: name='android.permission.READ_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.WRITE_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.READ_DEVICE_CONFIG'",
+        "uses-permission: name='android.permission.STATUS_BAR'",
+        "uses-permission: name='android.permission.MANAGE_USB'",
+        "uses-permission: name='android.permission.MANAGE_DEBUGGING'",
+        "uses-permission: name='android.permission.SET_POINTER_SPEED'",
+        "uses-permission: name='android.permission.SET_KEYBOARD_LAYOUT'",
+        "uses-permission: name='android.permission.INTERACT_ACROSS_USERS_FULL'",
+        "uses-permission: name='android.permission.COPY_PROTECTED_DATA'",
+        "uses-permission: name='android.permission.MANAGE_USERS'",
+        "uses-permission: name='android.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS'",
+        "uses-permission: name='android.permission.READ_PROFILE'",
+        "uses-permission: name='android.permission.CONFIGURE_WIFI_DISPLAY'",
+        "uses-permission: name='android.permission.CONFIGURE_DISPLAY_COLOR_MODE'",
+        "uses-permission: name='android.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS'",
+        "uses-permission: name='android.permission.SUGGEST_MANUAL_TIME_AND_ZONE'",
+        "uses-permission: name='android.permission.ACCESS_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.REBOOT'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.MANAGE_DEVICE_ADMINS'",
+        "uses-permission: name='android.permission.READ_SEARCH_INDEXABLES'",
+        "uses-permission: name='android.permission.BIND_SETTINGS_SUGGESTIONS_SERVICE'",
+        "uses-permission: name='android.permission.BIND_REMOTE_LOCKSCREEN_VALIDATION_SERVICE'",
+        "uses-permission: name='android.permission.OEM_UNLOCK_STATE'",
+        "uses-permission: name='android.permission.MANAGE_USER_OEM_UNLOCK_STATE'",
+        "uses-permission: name='android.permission.OVERRIDE_WIFI_CONFIG'",
+        "uses-permission: name='android.permission.RESTART_WIFI_SUBSYSTEM'",
+        "uses-permission: name='android.permission.MANAGE_FINGERPRINT'",
+        "uses-permission: name='android.permission.RECOVERY'",
+        "uses-permission: name='android.permission.USE_BIOMETRIC'",
+        "uses-permission: name='android.permission.USE_BIOMETRIC_INTERNAL'",
+        "uses-permission: name='android.permission.USER_ACTIVITY'",
+        "uses-permission: name='android.permission.CHANGE_APP_IDLE_STATE'",
+        "uses-permission: name='android.permission.PEERS_MAC_ADDRESS'",
+        "uses-permission: name='android.permission.MANAGE_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.DELETE_PACKAGES'",
+        "uses-permission: name='android.permission.REQUEST_DELETE_PACKAGES'",
+        "uses-permission: name='android.permission.MANAGE_APP_OPS_RESTRICTIONS'",
+        "uses-permission: name='android.permission.MANAGE_APP_OPS_MODES'",
+        "uses-permission: name='android.permission.HIDE_NON_SYSTEM_OVERLAY_WINDOWS'",
+        "uses-permission: name='android.permission.READ_PRINT_SERVICES'",
+        "uses-permission: name='android.permission.NETWORK_SETTINGS'",
+        "uses-permission: name='android.permission.TEST_BLACKLISTED_PASSWORD'",
+        "uses-permission: name='android.permission.USE_RESERVED_DISK'",
+        "uses-permission: name='android.permission.MANAGE_SCOPED_ACCESS_DIRECTORY_PERMISSIONS'",
+        "uses-permission: name='android.permission.CAMERA'",
+        "uses-permission: name='android.permission.MEDIA_CONTENT_CONTROL'",
+        "uses-permission: name='android.permission.INSTALL_DYNAMIC_SYSTEM'",
+        "uses-permission: name='android.permission.BIND_CELL_BROADCAST_SERVICE'",
+        "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'",
+        "uses-permission: name='android.permission.READ_DREAM_STATE'",
+        "uses-permission: name='android.permission.READ_DREAM_SUPPRESSION'",
+        "uses-permission: name='android.permission.MANAGE_APP_HIBERNATION'",
+        "uses-permission: name='android.permission.LAUNCH_MULTI_PANE_SETTINGS_DEEP_LINK'",
+        "uses-permission: name='android.permission.ALLOW_PLACE_IN_MULTI_PANE_SETTINGS'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.READ_APP_SPECIFIC_LOCALES'",
+        "uses-permission: name='android.permission.QUERY_ADMIN_POLICY'",
+        "uses-permission: name='android.permission.READ_SAFETY_CENTER_STATUS'",
+        "uses-permission: name='android.permission.SEND_SAFETY_CENTER_UPDATE'",
+        "uses-permission: name='android.permission.START_VIEW_APP_FEATURES'",
+        "uses-permission: name='android.permission.LIST_ENABLED_CREDENTIAL_PROVIDERS'",
+        "uses-permission: name='android.permission.CUSTOMIZE_SYSTEM_UI'",
+        "uses-permission: name='android.permission.REMAP_MODIFIER_KEYS'",
+        "uses-permission: name='android.permission.ACCESS_GPU_SERVICE'",
+        "uses-permission: name='android.permission.MANAGE_GAME_MODE'",
+        "uses-permission: name='android.permission.RESTART_TELEPHONY_PROCESS'",
+        "uses-permission: name='android.permission.MANAGE_ENHANCED_CONFIRMATION_STATES'",
+        "uses-permission: name='android.permission.ACCESS_KEYGUARD_SECURE_STORAGE'",
+        "uses-permission: name='android.permission.MANAGE_NETWORK_POLICY'",
+        "uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM'",
+        "uses-permission: name='android.permission.GET_BACKGROUND_INSTALLED_PACKAGES'",
+        "uses-permission: name='android.permission.SATELLITE_COMMUNICATION'",
+        "uses-permission: name='android.permission.READ_SYSTEM_GRAMMATICAL_GENDER'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-permission: name='com.android.settings.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library:'org.apache.http.legacy'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.settings, 3199 entradas ZIP, SHA-256 6355a201f40f5db8c1fd55e759db422f63c77230886afaf3eddbf7780cbd76a1",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 8862 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 039, 9781 classe(s), Adler-32 conferido",
+        "verificado [dex] classes3.dex: cabeçalho DEX 039, 2403 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: fora do perfil visual de arquivos regulares até 16 MiB",
+      "notices": [
+        {
+          "contentId": "4ad56033b8e2f5d8439a61237ad4d2c4",
+          "lib": "ASM"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "android.hardware"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "android.hardware.dumpstate"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "android.hardware.dumpstate-V1-java-source"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "android.hardware.dumpstate-V1.0-java_gen_java"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "android.hardware.dumpstate-V1.1-java_gen_java"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "android.hardware.dumpstate-api"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "android.hardware.dumpstate_interface"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "gson_v_gson-parent-2.10.1"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "guava"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "setupdesign"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "455691bbdbbebbc34448ac259b1e3835",
+          "lib": "Dart compiler"
+        },
+        {
+          "contentId": "bab822e6f06000290729cec7f2b67963",
+          "lib": "MPAndroidChart_v_0550d3f7907c635744c08ad8ff9c45e1b6281cc7"
+        },
+        {
+          "contentId": "32fca950b950de5ac6d6f81c5f5ad589",
+          "lib": "QUnit"
+        },
+        {
+          "contentId": "2fca9dacf94e9050f77156bc30e445f7",
+          "lib": "Rhino"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "apps/Settings"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "dc7f21ccff0f672f2a7cd6f412ae627d",
+          "lib": "assemblyscript standard library"
+        },
+        {
+          "contentId": "dc7f21ccff0f672f2a7cd6f412ae627d",
+          "lib": "lottie"
+        },
+        {
+          "contentId": "2c7a3fa82e66676005cd4ee2608fd7d2",
+          "lib": "boost special math functions"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "3873a769a8d87643882ddd495630612b",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "738f1dc5547ee8e55a15901f8f1f0692",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "0222eeeb11bea78cf1bcc6f0f40c604d",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "9b01830e5ff7a652f9e13bd3958774ee",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3c1a5ad741b48a9c7000901ef4e7b3a5",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "37b5762e07f0af8c74ce80a8bda4266b",
+          "lib": "protobuf_v21.12"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        },
+        {
+          "contentId": "175792518e4ac015ab6696d16c4f607e",
+          "lib": "setupdesign"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/app/Camera2/Camera2.apk",
+      "offset": 1113587712,
+      "sha256": "2143810f40c85291c30c803d86de725475f3126b3e6e4587a3a178961cbf64dc",
+      "privileged": false,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Camera2",
+      "bytes": 7605073,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.camera2",
+      "versionCode": 20002000,
+      "version": "2.0.002",
+      "cert": [
+        "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "1000"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'",
+        "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
+        "uses-permission: name='android.permission.BIND_WALLPAPER'",
+        "uses-permission: name='android.permission.CAMERA'",
+        "uses-permission: name='android.permission.CHANGE_WIFI_STATE'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.NFC'",
+        "uses-permission: name='android.permission.READ_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.RECORD_AUDIO'",
+        "uses-permission: name='android.permission.SET_WALLPAPER'",
+        "uses-permission: name='android.permission.SUBSCRIBED_FEEDS_READ'",
+        "uses-permission: name='android.permission.SUBSCRIBED_FEEDS_WRITE'",
+        "uses-permission: name='android.permission.USE_CREDENTIALS'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.WRITE_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='com.android.camera2.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'org.apache.http.legacy'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.camera2, 1036 entradas ZIP, SHA-256 2143810f40c85291c30c803d86de725475f3126b3e6e4587a3a178961cbf64dc",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 2434 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "4ad56033b8e2f5d8439a61237ad4d2c4",
+          "lib": "ASM"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "guava"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "tools/common/m2/repository/com/google/guava"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "volley"
+        },
+        {
+          "contentId": "455691bbdbbebbc34448ac259b1e3835",
+          "lib": "Dart compiler"
+        },
+        {
+          "contentId": "32fca950b950de5ac6d6f81c5f5ad589",
+          "lib": "QUnit"
+        },
+        {
+          "contentId": "2fca9dacf94e9050f77156bc30e445f7",
+          "lib": "Rhino"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "dc7f21ccff0f672f2a7cd6f412ae627d",
+          "lib": "assemblyscript standard library"
+        },
+        {
+          "contentId": "2c7a3fa82e66676005cd4ee2608fd7d2",
+          "lib": "boost special math functions"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/av"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "aa45ef93edecca55fcf1241ebbf0123f",
+          "lib": "glide_v3.4"
+        },
+        {
+          "contentId": "0817108fed9b25654f41523d275052e5",
+          "lib": "jsr305"
+        },
+        {
+          "contentId": "3873a769a8d87643882ddd495630612b",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "738f1dc5547ee8e55a15901f8f1f0692",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "0222eeeb11bea78cf1bcc6f0f40c604d",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "c2588369d728771129412d274250a419",
+          "lib": "kotlinx.atomicfu_v_0.18.5"
+        },
+        {
+          "contentId": "004e68c85aa94577ce695fd602f2659f",
+          "lib": "kotlinx.atomicfu_v_0.18.5"
+        },
+        {
+          "contentId": "9b01830e5ff7a652f9e13bd3958774ee",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3c1a5ad741b48a9c7000901ef4e7b3a5",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        },
+        {
+          "contentId": "17ea2e1749a9d1d905753de4c26bec16",
+          "lib": "xmp_toolkit"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/app/LatinIME/LatinIME.apk",
+      "offset": 1113587712,
+      "sha256": "81958f7f1d6c80fd86f63e976baabe76781afa5e7bc7fa40003501f80946ffb3",
+      "privileged": false,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "LatinIME",
+      "bytes": 19363089,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.inputmethod.latin",
+      "versionCode": 30,
+      "version": "15",
+      "cert": [
+        "28bbfe4a7b97e74681dc55c2fbb6ccb8d6c74963733f6af6ae74d8c3a6e879fd"
+      ],
+      "minSdk": [
+        "21"
+      ],
+      "targetSdk": [
+        "30"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "com.android.inputmethod.latin.setup.SetupActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.DOWNLOAD_WITHOUT_NOTIFICATION'",
+        "uses-permission: name='android.permission.GET_ACCOUNTS'",
+        "uses-permission: name='android.permission.READ_CONTACTS'",
+        "uses-permission: name='android.permission.READ_PROFILE'",
+        "uses-permission: name='android.permission.READ_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.READ_SYNC_STATS'",
+        "uses-permission: name='android.permission.READ_USER_DICTIONARY'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.USE_CREDENTIALS'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.WRITE_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.WRITE_USER_DICTIONARY'",
+        "uses-permission: name='com.android.inputmethod.latin.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.inputmethod.latin, 1527 entradas ZIP, SHA-256 81958f7f1d6c80fd86f63e976baabe76781afa5e7bc7fa40003501f80946ffb3",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 719 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: fora do perfil visual de arquivos regulares até 16 MiB",
+      "notices": [
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "daba77db62204e1e415991a1db3f10be",
+          "lib": "inputmethods/LatinIME"
+        },
+        {
+          "contentId": "0817108fed9b25654f41523d275052e5",
+          "lib": "jsr305"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/priv-app/Launcher3QuickStep/Launcher3QuickStep.apk",
+      "offset": 909115392,
+      "sha256": "72854d0ae222272438af0932346da30456640860f141f65442b68336002053aa",
+      "privileged": true,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Launcher3",
+      "bytes": 32190094,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.launcher3",
+      "versionCode": 35,
+      "version": "15",
+      "cert": [
+        "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "35"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex",
+        "classes2.dex",
+        "classes3.dex",
+        "classes4.dex",
+        "classes5.dex",
+        "classes6.dex",
+        "classes7.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS'",
+        "uses-permission: name='android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.QUERY_ALL_PACKAGES'",
+        "uses-permission: name='android.permission.START_TASKS_FROM_RECENTS'",
+        "uses-permission: name='android.permission.REMOVE_TASKS'",
+        "uses-permission: name='android.permission.WRITE_SECURE_SETTINGS'",
+        "uses-permission: name='android.permission.MANAGE_ACTIVITY_TASKS'",
+        "uses-permission: name='android.permission.INTERNAL_SYSTEM_WINDOW'",
+        "uses-permission: name='android.permission.STATUS_BAR'",
+        "uses-permission: name='android.permission.STATUS_BAR_SERVICE'",
+        "uses-permission: name='android.permission.STOP_APP_SWITCHES'",
+        "uses-permission: name='android.permission.SET_ORIENTATION'",
+        "uses-permission: name='android.permission.READ_FRAME_BUFFER'",
+        "uses-permission: name='android.permission.MANAGE_ACCESSIBILITY'",
+        "uses-permission: name='android.permission.MONITOR_INPUT'",
+        "uses-permission: name='android.permission.ALLOW_SLIPPERY_TOUCHES'",
+        "uses-permission: name='android.permission.ACCESS_SHORTCUTS'",
+        "uses-permission: name='android.permission.SYSTEM_APPLICATION_OVERLAY'",
+        "uses-permission: name='android.permission.ACCESS_HIDDEN_PROFILES_FULL'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.READ_PHONE_STATE'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.CALL_PHONE'",
+        "uses-permission: name='android.permission.SET_WALLPAPER'",
+        "uses-permission: name='android.permission.SET_WALLPAPER_HINTS'",
+        "uses-permission: name='android.permission.BIND_APPWIDGET'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.REQUEST_DELETE_PACKAGES'",
+        "uses-permission: name='android.permission.READ_DEVICE_CONFIG'",
+        "uses-permission: name='android.permission.ROTATE_SURFACE_FLINGER'",
+        "uses-permission: name='android.permission.WAKEUP_SURFACE_FLINGER'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='com.android.launcher3.permission.READ_SETTINGS'",
+        "uses-permission: name='com.android.launcher3.permission.WRITE_SETTINGS'",
+        "uses-permission: name='com.android.launcher3.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.launcher3, 2002 entradas ZIP, SHA-256 72854d0ae222272438af0932346da30456640860f141f65442b68336002053aa",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 1665 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 039, 1857 classe(s), Adler-32 conferido",
+        "verificado [dex] classes3.dex: cabeçalho DEX 039, 489 classe(s), Adler-32 conferido",
+        "verificado [dex] classes4.dex: cabeçalho DEX 039, 508 classe(s), Adler-32 conferido",
+        "verificado [dex] classes5.dex: cabeçalho DEX 039, 964 classe(s), Adler-32 conferido",
+        "verificado [dex] classes6.dex: cabeçalho DEX 039, 4796 classe(s), Adler-32 conferido",
+        "verificado [dex] classes7.dex: cabeçalho DEX 039, 4540 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: fora do perfil visual de arquivos regulares até 16 MiB",
+      "notices": [
+        {
+          "contentId": "4ad56033b8e2f5d8439a61237ad4d2c4",
+          "lib": "ASM"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Google Error Prone"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "dagger2"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "guava"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "455691bbdbbebbc34448ac259b1e3835",
+          "lib": "Dart compiler"
+        },
+        {
+          "contentId": "32fca950b950de5ac6d6f81c5f5ad589",
+          "lib": "QUnit"
+        },
+        {
+          "contentId": "2fca9dacf94e9050f77156bc30e445f7",
+          "lib": "Rhino"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "dc7f21ccff0f672f2a7cd6f412ae627d",
+          "lib": "assemblyscript standard library"
+        },
+        {
+          "contentId": "2c7a3fa82e66676005cd4ee2608fd7d2",
+          "lib": "boost special math functions"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "0817108fed9b25654f41523d275052e5",
+          "lib": "jsr305"
+        },
+        {
+          "contentId": "86d3f3a95c324c9479bd8986968f4327",
+          "lib": "jsr330"
+        },
+        {
+          "contentId": "3873a769a8d87643882ddd495630612b",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "738f1dc5547ee8e55a15901f8f1f0692",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "0222eeeb11bea78cf1bcc6f0f40c604d",
+          "lib": "kotlinc"
+        },
+        {
+          "contentId": "9b01830e5ff7a652f9e13bd3958774ee",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "3c1a5ad741b48a9c7000901ef4e7b3a5",
+          "lib": "kotlinx.coroutines_v_1.7.2"
+        },
+        {
+          "contentId": "37b5762e07f0af8c74ce80a8bda4266b",
+          "lib": "protobuf_v21.12"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/priv-app/Dialer/Dialer.apk",
+      "offset": 1113587712,
+      "sha256": "b1ed65cde414404325f94b50b5628589cb637d908ae9094815c1113f9395d397",
+      "privileged": true,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Dialer",
+      "bytes": 12155511,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.dialer",
+      "versionCode": 2900000,
+      "version": "23.0",
+      "cert": [
+        "28bbfe4a7b97e74681dc55c2fbb6ccb8d6c74963733f6af6ae74d8c3a6e879fd"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "30"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "com.android.dialer.main.impl.MainActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.CALL_PHONE'",
+        "uses-permission: name='android.permission.READ_CONTACTS'",
+        "uses-permission: name='android.permission.WRITE_CONTACTS'",
+        "uses-permission: name='android.permission.READ_CALL_LOG'",
+        "uses-permission: name='android.permission.WRITE_CALL_LOG'",
+        "uses-permission: name='android.permission.READ_PROFILE'",
+        "uses-permission: name='android.permission.MANAGE_ACCOUNTS'",
+        "uses-permission: name='android.permission.GET_ACCOUNTS'",
+        "uses-permission: name='android.permission.GET_ACCOUNTS_PRIVILEGED'",
+        "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+        "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.PROCESS_OUTGOING_CALLS'",
+        "uses-permission: name='android.permission.NFC'",
+        "uses-permission: name='android.permission.READ_PHONE_STATE'",
+        "uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'",
+        "uses-permission: name='android.permission.MODIFY_PHONE_STATE'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.USE_CREDENTIALS'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.BLUETOOTH'",
+        "uses-permission: name='android.permission.READ_SYNC_SETTINGS'",
+        "uses-permission: name='com.android.voicemail.permission.ADD_VOICEMAIL'",
+        "uses-permission: name='com.android.voicemail.permission.WRITE_VOICEMAIL'",
+        "uses-permission: name='com.android.voicemail.permission.READ_VOICEMAIL'",
+        "uses-permission: name='android.permission.ALLOW_ANY_CODEC_FOR_PLAYBACK'",
+        "uses-permission: name='com.android.launcher.permission.INSTALL_SHORTCUT'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.BROADCAST_STICKY'",
+        "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
+        "uses-permission: name='android.permission.SEND_SMS'",
+        "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'",
+        "uses-permission: name='android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS'",
+        "uses-permission: name='android.permission.USE_FULL_SCREEN_INTENT'",
+        "uses-permission: name='android.permission.READ_PRIVILEGED_PHONE_STATE'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.CONTROL_INCALL_EXPERIENCE'",
+        "uses-permission: name='android.permission.STATUS_BAR'",
+        "uses-permission: name='android.permission.CAMERA'",
+        "uses-permission: name='android.permission.STOP_APP_SWITCHES'",
+        "uses-permission: name='com.android.dialer.permission.DIALER_ORIGIN'",
+        "uses-permission: name='com.sec.android.provider.badge.permission.READ'",
+        "uses-permission: name='com.sec.android.provider.badge.permission.WRITE'",
+        "uses-permission: name='com.htc.launcher.permission.READ_SETTINGS'",
+        "uses-permission: name='com.htc.launcher.permission.UPDATE_SHORTCUT'",
+        "uses-permission: name='com.sonyericsson.home.permission.BROADCAST_BADGE'",
+        "uses-permission: name='com.sonymobile.home.permission.PROVIDER_INSERT_BADGE'",
+        "uses-permission: name='com.anddoes.launcher.permission.UPDATE_COUNT'",
+        "uses-permission: name='com.majeur.launcher.permission.UPDATE_BADGE'",
+        "uses-permission: name='com.huawei.android.launcher.permission.CHANGE_BADGE'",
+        "uses-permission: name='com.huawei.android.launcher.permission.READ_SETTINGS'",
+        "uses-permission: name='com.huawei.android.launcher.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.READ_APP_BADGE'",
+        "uses-permission: name='com.oppo.launcher.permission.READ_SETTINGS'",
+        "uses-permission: name='com.oppo.launcher.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-permission: name='com.cequint.ecid.CALLER_ID_LOOKUP'",
+        "uses-permission: name='com.motorola.incallui.permission.INCOMING_CALL_VISIBILITY_CHANGED'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.BLUETOOTH_ADMIN'",
+        "uses-permission: name='android.permission.CHANGE_NETWORK_STATE'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-library:'org.apache.http.legacy'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.dialer, 3102 entradas ZIP, SHA-256 b1ed65cde414404325f94b50b5628589cb637d908ae9094815c1113f9395d397",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 3920 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Google Error Prone"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "libbackup"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "volley"
+        },
+        {
+          "contentId": "86d3f3a95c324c9479bd8986968f4327",
+          "lib": "ZXing_v_zxing-3.5.2"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "8accb7773c4bf165b77c9d3a93982d7c",
+          "lib": "glide"
+        },
+        {
+          "contentId": "0817108fed9b25654f41523d275052e5",
+          "lib": "jsr305"
+        },
+        {
+          "contentId": "a51f8b009e4ca184028992ebf812768b",
+          "lib": "libbackup"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        },
+        {
+          "contentId": "f373b60d988363264dc9ab55d978083a",
+          "lib": "tools/common/m2"
+        }
+      ]
+    },
+    {
+      "origin": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-35_r02.zip",
+      "source": "/app/messaging/messaging.apk",
+      "offset": 1113587712,
+      "sha256": "1528c2e54dd9024b7447226129cbaa5bec0763c0b3b70b7751892172f31b90c3",
+      "privileged": false,
+      "license": "Apache-2.0 (Android), additional notices in partition etc/NOTICE.xml.gz",
+      "name": "Messaging",
+      "bytes": 11131863,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.android.messaging",
+      "versionCode": 10001040,
+      "version": "1.0.001",
+      "cert": [
+        "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8"
+      ],
+      "minSdk": [
+        "35"
+      ],
+      "targetSdk": [
+        "24"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "com.android.messaging.ui.conversationlist.ConversationListActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.READ_SMS'",
+        "uses-permission: name='android.permission.WRITE_SMS'",
+        "uses-permission: name='android.permission.RECEIVE_SMS'",
+        "uses-permission: name='android.permission.RECEIVE_MMS'",
+        "uses-permission: name='android.permission.SEND_SMS'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.CHANGE_NETWORK_STATE'",
+        "uses-permission: name='android.permission.READ_CONTACTS'",
+        "uses-permission: name='android.permission.WRITE_CONTACTS'",
+        "uses-permission: name='android.permission.READ_PROFILE'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.READ_PHONE_STATE'",
+        "uses-permission: name='android.permission.CAMERA'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.RECORD_AUDIO'",
+        "uses-permission: name='android.permission.CALL_PHONE'",
+        "uses-permission: name='android.permission.DOWNLOAD_WITHOUT_NOTIFICATION'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='com.android.messaging.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.android.messaging, 2646 entradas ZIP, SHA-256 1528c2e54dd9024b7447226129cbaa5bec0763c0b3b70b7751892172f31b90c3",
+        "verificado [dex] classes.dex: cabeçalho DEX 039, 3895 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado",
+      "notices": [
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "Android"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "guava"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "libphonenumber_v8.13.16"
+        },
+        {
+          "contentId": "3b83ef96387f14655fc854ddc3c6bd57",
+          "lib": "system/libhidl"
+        },
+        {
+          "contentId": "96f3f6e5085d7ec8eba5fcff553dfb9b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "74cffb554c4654be54d9820935a2f94b",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "7b4baeedfe2d40cb03536573bc2c89b1",
+          "lib": "android_common"
+        },
+        {
+          "contentId": "9645f39e9db895a4aa6e02cb57294595",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "6e944c6e89aae013d84539db125275ba",
+          "lib": "frameworks/base"
+        },
+        {
+          "contentId": "8eda4f979e4e6ebc26ec47fc5e8cbf9a",
+          "lib": "sdk"
+        }
+      ]
+    },
+    {
+      "origin": "https://f-droid.org/repo/com.darkempire78.opencalculator_53.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "2642613868a8a80f0ce963a4863bc153e7281b97b3bbdf36ca92a99dded7134a",
+      "cert": [
+        "8c665588447d26aeb150e7f3fdc8417c0f44bfe30bc165dafd4c6176055dc54d"
+      ],
+      "privileged": false,
+      "versionCode": 53,
+      "name": "com.darkempire78.opencalculator",
+      "bytes": 2359134,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "com.darkempire78.opencalculator",
+      "version": "3.2.0",
+      "minSdk": [
+        "21"
+      ],
+      "targetSdk": [
+        "34"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "com.darkempire78.opencalculator.activities.MainActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'",
+        "uses-permission: name='android.permission.USE_FULL_SCREEN_INTENT'",
+        "uses-permission: name='com.darkempire78.opencalculator.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote com.darkempire78.opencalculator, 964 entradas ZIP, SHA-256 2642613868a8a80f0ce963a4863bc153e7281b97b3bbdf36ca92a99dded7134a",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 1495 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.fossify.notes_13.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "5a56e0e39cc488e1f3b947d3801006d3b7450ec73c67f03195c64c5fd3b6bced",
+      "cert": [
+        "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+      ],
+      "privileged": false,
+      "versionCode": 13,
+      "name": "org.fossify.notes",
+      "bytes": 9528948,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.fossify.notes",
+      "version": "1.7.0",
+      "minSdk": [
+        "26"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='28'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM'",
+        "uses-permission: name='org.fossify.android.permission.WRITE_GLOBAL_SETTINGS'",
+        "uses-permission: name='android.permission.USE_FINGERPRINT'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='28'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='28' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.fossify.notes, 1948 entradas ZIP, SHA-256 5a56e0e39cc488e1f3b947d3801006d3b7450ec73c67f03195c64c5fd3b6bced",
+        "verificado [dex] classes.dex: cabeçalho DEX 038, 5156 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libandroidx.graphics.path.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.fossify.clock_10.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "43cf9f0ec45f1f1ff2df47286622e5b8f3acedaeb07b7f7641b5243dbedca079",
+      "cert": [
+        "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+      ],
+      "privileged": false,
+      "versionCode": 10,
+      "name": "org.fossify.clock",
+      "bytes": 9110265,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.fossify.clock",
+      "version": "1.6.0",
+      "minSdk": [
+        "26"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='com.android.alarm.permission.SET_ALARM'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.USE_FULL_SCREEN_INTENT'",
+        "uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM' maxSdkVersion='32'",
+        "uses-permission: name='android.permission.USE_EXACT_ALARM'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE'",
+        "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='org.fossify.android.permission.WRITE_GLOBAL_SETTINGS'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.fossify.clock, 1893 entradas ZIP, SHA-256 43cf9f0ec45f1f1ff2df47286622e5b8f3acedaeb07b7f7641b5243dbedca079",
+        "verificado [dex] classes.dex: cabeçalho DEX 038, 5361 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libandroidx.graphics.path.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/net.gsantner.markor_164.apk",
+      "license": "Apache-2.0",
+      "sha256": "c29412e02d03e4f0511746a1bcef48c6b73fc1f70c1024fbf04903b0b3f4c485",
+      "cert": [
+        "9c70033237dc46fe5052e420c665708de8b3105b89842843818981826b7eec9c"
+      ],
+      "privileged": false,
+      "versionCode": 164,
+      "name": "net.gsantner.markor",
+      "bytes": 11849016,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "net.gsantner.markor",
+      "version": "2026.10.0",
+      "minSdk": [
+        "21"
+      ],
+      "targetSdk": [
+        "35"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex",
+        "classes2.dex"
+      ],
+      "activity": [
+        "net.gsantner.markor.activity.MainActivity",
+        "net.gsantner.markor.activity.openeditor.OpenEditorTodoActivity",
+        "net.gsantner.markor.activity.openeditor.OpenEditorQuickNoteActivity",
+        "net.gsantner.markor.activity.openeditor.OpenShareIntoActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='com.android.launcher.permission.INSTALL_SHORTCUT'",
+        "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'",
+        "uses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'",
+        "uses-permission: name='net.gsantner.markor.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote net.gsantner.markor, 1732 entradas ZIP, SHA-256 c29412e02d03e4f0511746a1bcef48c6b73fc1f70c1024fbf04903b0b3f4c485",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 8206 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 035, 780 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.fossify.calendar_25.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "2825816d0a972bd85eb289e556221293fadecfd3179a4a2531bde6f89c6f0238",
+      "cert": [
+        "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+      ],
+      "privileged": false,
+      "versionCode": 25,
+      "name": "org.fossify.calendar",
+      "bytes": 8228441,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.fossify.calendar",
+      "version": "1.12.2",
+      "minSdk": [
+        "26"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.READ_CONTACTS'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.READ_CALENDAR'",
+        "uses-permission: name='android.permission.WRITE_CALENDAR'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.USE_EXACT_ALARM'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.SCHEDULE_EXACT_ALARM' maxSdkVersion='32'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='28'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE' maxSdkVersion='32'",
+        "uses-permission: name='org.fossify.android.permission.WRITE_GLOBAL_SETTINGS'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='28'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='28' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.fossify.calendar, 2020 entradas ZIP, SHA-256 2825816d0a972bd85eb289e556221293fadecfd3179a4a2531bde6f89c6f0238",
+        "verificado [dex] classes.dex: cabeçalho DEX 038, 5179 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libandroidx.graphics.path.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/me.zhanghai.android.files_40.apk",
+      "license": "GPL-3.0-or-later",
+      "sha256": "2fe900bf43d725b655008d438f5ca46d0da0f301e3784403b5b96c3fc2df6e8a",
+      "cert": [
+        "9c22a742fa200c85bafbc9924a02ddc8f3a0b975d4d7b5a8da21d7cf34ce2b20"
+      ],
+      "privileged": false,
+      "versionCode": 40,
+      "name": "me.zhanghai.android.files",
+      "bytes": 10944578,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "me.zhanghai.android.files",
+      "version": "1.7.5",
+      "minSdk": [
+        "23"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex",
+        "classes2.dex"
+      ],
+      "activity": [
+        "me.zhanghai.android.files.filelist.FileListActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.QUERY_ALL_PACKAGES'",
+        "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='32'",
+        "uses-permission: name='com.android.launcher.permission.INSTALL_SHORTCUT'",
+        "uses-permission: name='me.zhanghai.android.files.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-permission: name='moe.shizuku.manager.permission.API_V23'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='32'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='32' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote me.zhanghai.android.files, 1038 entradas ZIP, SHA-256 2fe900bf43d725b655008d438f5ca46d0da0f301e3784403b5b96c3fc2df6e8a",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 7328 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 035, 579 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libarchive-jni.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libhiddenapi.so: AArch64, 2 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libselinux-jni.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libsyscall.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.fossify.filemanager_17.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "ba653eade09420992b7d0168febf2bf2b7c0b5392c0c1199a5c2a752d20dc9f4",
+      "cert": [
+        "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+      ],
+      "privileged": false,
+      "versionCode": 17,
+      "name": "org.fossify.filemanager",
+      "bytes": 10033818,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.fossify.filemanager",
+      "version": "1.6.5",
+      "minSdk": [
+        "26"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'",
+        "uses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='org.fossify.android.permission.WRITE_GLOBAL_SETTINGS'",
+        "uses-permission: name='android.permission.USE_FINGERPRINT'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.fossify.filemanager, 2026 entradas ZIP, SHA-256 ba653eade09420992b7d0168febf2bf2b7c0b5392c0c1199a5c2a752d20dc9f4",
+        "verificado [dex] classes.dex: cabeçalho DEX 038, 6022 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libandroidx.graphics.path.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.fossify.gallery_50.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "2d330eda61579d2ae499bc2accab6e4d6bb77de96d2877ff90e481fac96e1b76",
+      "cert": [
+        "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+      ],
+      "privileged": false,
+      "versionCode": 50,
+      "name": "org.fossify.gallery",
+      "bytes": 38543199,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.fossify.gallery",
+      "version": "1.14.3",
+      "minSdk": [
+        "26"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='40'",
+        "uses-permission: name='android.permission.SET_WALLPAPER'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.ACCESS_MEDIA_LOCATION'",
+        "uses-permission: name='android.permission.READ_MEDIA_IMAGES'",
+        "uses-permission: name='android.permission.READ_MEDIA_VIDEO'",
+        "uses-permission: name='android.permission.READ_MEDIA_VISUAL_USER_SELECTED'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.MANAGE_MEDIA'",
+        "uses-permission: name='org.fossify.android.permission.WRITE_GLOBAL_SETTINGS'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.USE_FINGERPRINT'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='40'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='40' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.fossify.gallery, 1884 entradas ZIP, SHA-256 2d330eda61579d2ae499bc2accab6e4d6bb77de96d2877ff90e481fac96e1b76",
+        "verificado [dex] classes.dex: cabeçalho DEX 038, 7237 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libNativeImageProcessor.so: AArch64, 2 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libandroidx.graphics.path.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libavif_android.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libbrotlicommon.so: AArch64, 2 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libbrotlidec.so: AArch64, 2 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libbrotlienc.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libglide-webp.so: AArch64, 2 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libjxl.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libjxl_cms.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libjxl_threads.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libjxlcoder.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libpl_droidsonroids_gif.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: fora do perfil visual de arquivos regulares até 16 MiB"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.fossify.contacts_13.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "6a89be96b5ec39f5e2b11bd61dc7031f4b88261b324ab13af5743fbc62f0cddb",
+      "cert": [
+        "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+      ],
+      "privileged": false,
+      "versionCode": 13,
+      "name": "org.fossify.contacts",
+      "bytes": 8602985,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.fossify.contacts",
+      "version": "1.6.0",
+      "minSdk": [
+        "26"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex",
+        "classes2.dex"
+      ],
+      "activity": [],
+      "deps": [
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.READ_CONTACTS'",
+        "uses-permission: name='android.permission.WRITE_CONTACTS'",
+        "uses-permission: name='android.permission.GET_ACCOUNTS'",
+        "uses-permission: name='android.permission.READ_SYNC_SETTINGS'",
+        "uses-permission: name='android.permission.CALL_PHONE'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='28'",
+        "uses-permission: name='org.fossify.android.permission.WRITE_GLOBAL_SETTINGS'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='28'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='28' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.fossify.contacts, 1727 entradas ZIP, SHA-256 6a89be96b5ec39f5e2b11bd61dc7031f4b88261b324ab13af5743fbc62f0cddb",
+        "verificado [dex] classes.dex: cabeçalho DEX 038, 10233 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 038, 828 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libandroidx.graphics.path.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.wikipedia_50622.apk",
+      "license": "Apache-2.0",
+      "sha256": "16741bce50de62cd50dee015d4ff1d48708aabd5233760d36b3601903e37212f",
+      "cert": [
+        "1c3ddb0e8f3258b0ff3b7b6a608d19e7cdeed38a5897bbda23bac155923b1267"
+      ],
+      "privileged": false,
+      "versionCode": 50622,
+      "name": "org.wikipedia",
+      "bytes": 107007634,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.wikipedia",
+      "version": "r/50622-r-2026-12-02",
+      "minSdk": [
+        "24"
+      ],
+      "targetSdk": [
+        "37"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex",
+        "classes2.dex",
+        "classes3.dex"
+      ],
+      "activity": [
+        "org.wikipedia.main.MainActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.GET_ACCOUNTS' maxSdkVersion='22'",
+        "uses-permission: name='android.permission.AUTHENTICATE_ACCOUNTS' maxSdkVersion='22'",
+        "uses-permission: name='android.permission.MANAGE_ACCOUNTS' maxSdkVersion='22'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'",
+        "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+        "uses-permission: name='android.permission.READ_PHONE_STATE'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
+        "uses-permission: name='org.wikipedia.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'com.sec.android.app.multiwindow'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.wikipedia, 2972 entradas ZIP, SHA-256 16741bce50de62cd50dee015d4ff1d48708aabd5233760d36b3601903e37212f",
+        "verificado [dex] classes.dex: cabeçalho DEX 037, 3320 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 037, 9686 classe(s), Adler-32 conferido",
+        "verificado [dex] classes3.dex: cabeçalho DEX 037, 151 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libandroidx.graphics.path.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libc++_shared.so: AArch64, 4 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libmaplibre.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/librive-android.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: fora do perfil visual de arquivos regulares até 16 MiB"
+    },
+    {
+      "origin": "https://f-droid.org/repo/de.danoeh.antennapod_3130095.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "61ebc5e7fba80c671e227363dd43b62ee0a1b572a5dcb66593877a9131765b95",
+      "cert": [
+        "179430565a4a04bfe7827483243099bd10870410800cd7c4c7b48d8d3226df55"
+      ],
+      "privileged": false,
+      "versionCode": 3130095,
+      "name": "de.danoeh.antennapod",
+      "bytes": 16592245,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "de.danoeh.antennapod",
+      "version": "3.13.0",
+      "minSdk": [
+        "23"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "de.danoeh.antennapod.activity.SplashActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.BLUETOOTH'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK'",
+        "uses-permission: name='de.danoeh.antennapod.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote de.danoeh.antennapod, 1781 entradas ZIP, SHA-256 61ebc5e7fba80c671e227363dd43b62ee0a1b572a5dcb66593877a9131765b95",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 8427 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libconscrypt_jni.so: AArch64, 2 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.schabi.newpipe_1017.apk",
+      "license": "GPL-3.0-or-later",
+      "sha256": "576228432fd261ab3d34b30ea9d5a23b3d53022e18c98f5b5e2e18b885988f05",
+      "cert": [
+        "964dfa418e66390110b0c061a0497cbbd7395b8b2526bee4dece95597eb5e9d4"
+      ],
+      "privileged": false,
+      "versionCode": 1017,
+      "name": "org.schabi.newpipe",
+      "bytes": 16980865,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.schabi.newpipe",
+      "version": "0.29.3",
+      "minSdk": [
+        "23"
+      ],
+      "targetSdk": [
+        "35"
+      ],
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "dex": [
+        "classes.dex",
+        "classes2.dex",
+        "classes3.dex"
+      ],
+      "activity": [
+        "org.schabi.newpipe.MainActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='org.schabi.newpipe.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.schabi.newpipe, 1325 entradas ZIP, SHA-256 576228432fd261ab3d34b30ea9d5a23b3d53022e18c98f5b5e2e18b885988f05",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 9761 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 035, 1014 classe(s), Adler-32 conferido",
+        "verificado [dex] classes3.dex: cabeçalho DEX 035, 726 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libandroidx.graphics.path.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libsqliteJni.so: AArch64, 4 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: fora do perfil visual de arquivos regulares até 16 MiB"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.videolan.vlc_13070206.apk",
+      "license": "GPL-3.0-only",
+      "sha256": "e748c3e0bb9ec447f3e49f71d5c73e0b48c2c0309faa7fb79806d3afb5601b66",
+      "cert": [
+        "80535be61eedb9a03b0476a6f493d496c3498770404339ea7a8000f5e61d22c0"
+      ],
+      "privileged": false,
+      "versionCode": 13070206,
+      "name": "org.videolan.vlc",
+      "bytes": 49645764,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.videolan.vlc",
+      "version": "3.7.2",
+      "minSdk": [
+        "17"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [
+        "arm64-v8a"
+      ],
+      "dex": [
+        "classes.dex",
+        "classes2.dex",
+        "classes3.dex",
+        "classes4.dex",
+        "classes5.dex",
+        "classes6.dex"
+      ],
+      "activity": [
+        "org.videolan.vlc.StartActivity"
+      ],
+      "deps": [
+        "uses-permission: name='org.videolan.vlc.permission.READ_EXTENSION_DATA'",
+        "uses-permission: name='org.videolan.vlc.permission.BIND_DATA_CONSUMER'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE'",
+        "uses-permission: name='org.videolan.vlc.permission.REMOTE_ACCESS_CONTROL'",
+        "uses-permission: name='android.permission.BLUETOOTH_CONNECT'",
+        "uses-permission: name='android.permission.READ_LOGS' maxSdkVersion='18'",
+        "uses-permission: name='android.permission.MANAGE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.VIBRATE'",
+        "uses-permission: name='android.permission.WRITE_SETTINGS'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.RECORD_AUDIO'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'",
+        "uses-permission: name='android.permission.CHANGE_NETWORK_STATE'",
+        "uses-permission: name='android.permission.READ_MEDIA_AUDIO'",
+        "uses-permission: name='android.permission.READ_MEDIA_VIDEO'",
+        "uses-permission: name='android.permission.READ_MEDIA_IMAGES'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'",
+        "uses-permission: name='android.permission.BLUETOOTH'",
+        "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'",
+        "uses-permission: name='com.android.providers.tv.permission.READ_EPG_DATA'",
+        "uses-permission: name='com.android.providers.tv.permission.WRITE_EPG_DATA'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='org.videolan.vlc.MEDIA'",
+        "uses-permission: name='org.videolan.vlc.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.videolan.vlc, 2619 entradas ZIP, SHA-256 e748c3e0bb9ec447f3e49f71d5c73e0b48c2c0309faa7fb79806d3afb5601b66",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 7587 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 035, 899 classe(s), Adler-32 conferido",
+        "verificado [dex] classes3.dex: cabeçalho DEX 035, 7495 classe(s), Adler-32 conferido",
+        "verificado [dex] classes4.dex: cabeçalho DEX 035, 7838 classe(s), Adler-32 conferido",
+        "verificado [dex] classes5.dex: cabeçalho DEX 035, 5778 classe(s), Adler-32 conferido",
+        "verificado [dex] classes6.dex: cabeçalho DEX 035, 3791 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libc++_shared.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libmla.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libvlc.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libvlcjni.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: fora do perfil visual de arquivos regulares até 16 MiB"
+    },
+    {
+      "origin": "https://f-droid.org/repo/net.sourceforge.opencamera_97.apk",
+      "license": "GPL-3.0-or-later",
+      "sha256": "4a9c6d8c98d536e8858bb15c15aa405124e4190a23fe641e6e53cbeb35a930d9",
+      "cert": [
+        "438991c968e8d308ca34078d37511c90c502d596baf9f0d0c5fbd1c9bf67df6d"
+      ],
+      "privileged": false,
+      "versionCode": 97,
+      "name": "net.sourceforge.opencamera",
+      "bytes": 5187066,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "net.sourceforge.opencamera",
+      "version": "1.57",
+      "minSdk": [
+        "23"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "abi": [],
+      "dex": [
+        "classes.dex",
+        "classes2.dex"
+      ],
+      "activity": [
+        "net.sourceforge.opencamera.MainActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.BLUETOOTH_SCAN' usesPermissionFlags='neverForLocation'",
+        "uses-permission: name='android.permission.BLUETOOTH_CONNECT'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE' maxSdkVersion='28'",
+        "uses-permission: name='android.permission.CAMERA'",
+        "uses-permission: name='android.permission.RECORD_AUDIO'",
+        "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
+        "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'",
+        "uses-permission: name='net.sourceforge.opencamera.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='28'",
+        "uses-implied-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='28' reason='requested WRITE_EXTERNAL_STORAGE'",
+        "feature-group: label=''"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote net.sourceforge.opencamera, 844 entradas ZIP, SHA-256 4a9c6d8c98d536e8858bb15c15aa405124e4190a23fe641e6e53cbeb35a930d9",
+        "verificado [dex] classes.dex: cabeçalho DEX 035, 5508 classe(s), Adler-32 conferido",
+        "verificado [dex] classes2.dex: cabeçalho DEX 035, 17 classe(s), Adler-32 conferido",
+        "verificado [abi] nenhuma biblioteca nativa declarada no APK",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: APK fora do perfil visual assinado"
+    },
+    {
+      "origin": "https://f-droid.org/repo/org.localsend.localsend_app_653.apk",
+      "license": "Apache-2.0",
+      "sha256": "bdc69f794ef493dbcf437f2ba8d959ece1712eff50f3f6274970f11c5bdb1bce",
+      "cert": [
+        "3220c353a73cfbd0c2f3052471c445324cf452bcba26de1c473a52fe5c44e1d6"
+      ],
+      "privileged": false,
+      "versionCode": 653,
+      "name": "org.localsend.localsend_app",
+      "bytes": 46760593,
+      "admission": "blocked AET-062",
+      "inspected": true,
+      "package": "org.localsend.localsend_app",
+      "version": "1.19.0",
+      "minSdk": [
+        "24"
+      ],
+      "targetSdk": [
+        "37"
+      ],
+      "abi": [
+        "arm64-v8a"
+      ],
+      "dex": [
+        "classes.dex"
+      ],
+      "activity": [
+        "org.localsend.localsend_app.MainActivity"
+      ],
+      "deps": [
+        "uses-permission: name='android.permission.INTERNET'",
+        "uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='32'",
+        "uses-permission: name='android.permission.WRITE_EXTERNAL_STORAGE'",
+        "uses-permission: name='android.permission.READ_MEDIA_IMAGES'",
+        "uses-permission: name='android.permission.READ_MEDIA_VIDEO'",
+        "uses-permission: name='android.permission.ACCESS_MEDIA_LOCATION'",
+        "uses-permission: name='android.permission.QUERY_ALL_PACKAGES'",
+        "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'",
+        "uses-permission: name='android.permission.BIND_QUICK_SETTINGS_TILE'",
+        "uses-permission: name='android.permission.ACCESS_LOCAL_NETWORK'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'",
+        "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
+        "uses-permission: name='android.permission.WAKE_LOCK'",
+        "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'",
+        "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
+        "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
+        "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
+        "uses-permission: name='org.localsend.localsend_app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+        "uses-library-not-required:'androidx.window.extensions'",
+        "uses-library-not-required:'androidx.window.sidecar'",
+        "feature-group: label=''",
+        "native-code: 'arm64-v8a'"
+      ],
+      "doctor": "resultado: indeterminado",
+      "checks": [
+        "verificado [host] página Darwin de 16384 bytes; perfil de 16384 bytes",
+        "verificado [apk] pacote org.localsend.localsend_app, 600 entradas ZIP, SHA-256 bdc69f794ef493dbcf437f2ba8d959ece1712eff50f3f6274970f11c5bdb1bce",
+        "verificado [dex] classes.dex: cabeçalho DEX 037, 3021 classe(s), Adler-32 conferido",
+        "verificado [elf] lib/arm64-v8a/libapp.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libdartjni.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libdatastore_shared_counter.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/libflutter.so: AArch64, 3 PT_LOAD compatíveis com páginas de 16 KiB",
+        "verificado [elf] lib/arm64-v8a/librust_lib_localsend_app.so: AArch64, 4 PT_LOAD compatíveis com páginas de 16 KiB",
+        "indeterminado [assinatura] a assinatura criptográfica fica fora da inspeção",
+        "indeterminado [execução] resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução"
+      ],
+      "reason": "install: fora do perfil visual de arquivos regulares até 16 MiB"
+    }
+  ]
+}

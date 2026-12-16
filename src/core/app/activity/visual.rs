@@ -21,7 +21,10 @@ fn source(path: &Path) -> io::Result<(VisualFixture, Vec<u8>)> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     if !file.metadata()?.is_file() || file.metadata()?.len() > LIMIT {
-        return Err(io::ErrorKind::InvalidInput.into());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "fora do perfil visual de arquivos regulares até 16 MiB",
+        ));
     }
     let mut bytes = Vec::new();
     file.take(LIMIT + 1).read_to_end(&mut bytes)?;
@@ -97,6 +100,12 @@ pub fn launch_visual(target: &str, hold: u16) -> io::Result<bool> {
         return open(&root, &dir, app, hold);
     }
     create(Path::new(target), Some(hold))
+}
+
+/// Static preflight only. No grant, environment creation or worker startup.
+/// The installer always repeats the check on its own copy of the input.
+pub fn check_visual_source(path: &Path) -> io::Result<&'static str> {
+    source(path).map(|(app, _)| app.package())
 }
 
 pub fn install_visual(path: &Path) -> io::Result<bool> {

@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[M06 · quatro APKs próprios e 27 inspeções externas](evidencias/118/README.md) · AET-062 bloqueia a execução externa.
+
 [M05 aprovado no perfil headless](evidencias/030-lote.md) · AET-030, 031, 038, 039.1 e 128. O M06 começou pela AET-032. A [baseline sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) registra mediana de 14,23 s em 20 aberturas. [Áudio lógico](056-audio-dispositivos.md) sem reprodução ou captura física.
 
 **M03 e M04 concluídos.** O diferencial de resolução verificou `ClassNotFoundException`, `NoSuchMethodError`, retorno e status no Aether e no Android de 16 KiB. O JNI Probe verificou carga de ELF pelo carregador de classes, referências e callback com a APEX 0004. [M03](023-dex-interpretado.md#diferencial-de-resolução-e-fechamento-do-m03) · [M04](025-jni-minimo.md)

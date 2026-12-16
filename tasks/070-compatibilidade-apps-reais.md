@@ -1,5 +1,7 @@
 # AET-070 — Validar fluxos de aplicativos Android reais
 
+[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
+
 **Estado** — Condicional.
 
 **Dependências** — [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md) e [AET-062](062-admissao-apks-terceiros.md).

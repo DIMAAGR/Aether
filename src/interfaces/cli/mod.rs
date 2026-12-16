@@ -15,7 +15,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect <app.apk>
      aether doctor <app.apk>
-     aether install <caminho.apk> (build keystore)
+     aether install [--check] <caminho.apk> (build keystore)
      aether run <nome|pacote|caminho.apk> [--hold <segundos>] (build keystore)
      aether test graphics [--hold <segundos>]
      aether test [--watch] [local|host|custody|baseline|reset|sandbox|pair|graphics|visual-install ...]
@@ -144,9 +144,14 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String]) -> i32 {
-    const HELP: &str =
-        "aether run <nome|pacote|caminho.apk> [--hold segundos] ou aether install <caminho.apk>";
+    const HELP: &str = "aether run <nome|pacote|caminho.apk> [--hold segundos] ou aether install [--check] <caminho.apk>";
     let result = match (action, args) {
+        ("install", [flag, apk]) if flag == "--check" => {
+            aether::activity::check_visual_source(std::path::Path::new(apk)).map(|package| {
+                println!("perfil visual reconhecido para {package}, sem concessão de execução");
+                true
+            })
+        }
         ("install", [apk]) => aether::activity::install_visual(std::path::Path::new(apk)),
         ("run", [target]) => aether::activity::launch_visual(target, 0),
         ("run", [target, flag, value]) if flag == "--hold" => {
