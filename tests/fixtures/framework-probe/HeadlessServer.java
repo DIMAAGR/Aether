@@ -5,7 +5,30 @@ import java.lang.reflect.Method;
 
 // Android 15 r1 differential only. The owner of the boot transition remains
 // ActivityTaskSupervisor. No ActivityRecord, idle reply or display is fabricated.
-public final class HeadlessServer {
+public final class HeadlessServer extends android.content.BroadcastReceiver {
+    // Registered on the system main queue before requesting idle. Only a
+    // wakeup for the private shell. The receiver never grants CE or launches.
+    private boolean consumed;
+
+    @Override
+    public void onReceive(android.content.Context context, android.content.Intent intent) {
+        if (consumed || !android.content.Intent.ACTION_USER_UNLOCKED.equals(intent.getAction())
+                || intent.getIntExtra("android.intent.extra.user_handle", -1) != 0) return;
+        consumed = true;
+        context.unregisterReceiver(this);
+        System.out.println("headless: observed USER_UNLOCKED for user 0");
+    }
+
+    private static void observeUnlock() throws Exception {
+        Class<?> thread = Class.forName("android.app.ActivityThread");
+        Object current = thread.getMethod("currentActivityThread").invoke(null);
+        android.content.Context context = (android.content.Context)
+                thread.getMethod("getSystemContext").invoke(current);
+        context.registerReceiver(new HeadlessServer(),
+                new android.content.IntentFilter(android.content.Intent.ACTION_USER_UNLOCKED),
+                android.content.Context.RECEIVER_NOT_EXPORTED);
+    }
+
     private static Object read(Object owner, String name) throws Exception {
         Field field = owner.getClass().getDeclaredField(name);
         field.setAccessible(true);
@@ -84,6 +107,7 @@ public final class HeadlessServer {
                 throw new IllegalStateException("services not ready for headless idle");
             }
             int uid = checkFirewall(tasks, pkg);
+            if (pkg.startsWith("dev.aether.probes.")) observeUnlock();
             synchronized (read(tasks, "mGlobalLock")) {
                 Object root = read(tasks, "mRootWindowContainer");
                 checkDisplay(root, uid);

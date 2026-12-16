@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const VISUAL_CLIENT_SHA: &str = "7e8a3d3b1de629437c1fdaea604db5b4a6e2283c4adc6f30677aed698249f340";
+const VISUAL_CLIENT_SHA: &str = "5eb780aa85e355e5db7dd13ef71ce5cb8b4423995977e52de2b4c308f099bcd6";
 const SERIAL_CLIENT_SHA: &str = "ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2";
 const DIRECT_CLIENT_SHA: &str = "be2494cd46bc58e9ab0480d39dfb71b58a50694ddaf6fb9fd3870e76c7b15045";
 const HOME_INSTALL_CLIENT_SHA: &str =
@@ -2424,7 +2424,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     });
                     let probe = verified_classpath_file(
                         &path,
-                        "0d273c15528be629a67cc06e1119b72462f40b6647b0455bda36d53df9bc1ba5",
+                        "ac35472566a07f628ce76dada8ebb823c398ae28643f07d40395c7a86b809fea",
                     )
                     .or_else(|error| {
                         if visual {

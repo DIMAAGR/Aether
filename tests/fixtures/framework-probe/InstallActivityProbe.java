@@ -133,7 +133,9 @@ public final class InstallActivityProbe {
                 do {
                     unlocked = running.invoke(service, 0, 4);
                     queries++;
-                    if (Boolean.TRUE.equals(unlocked)) break;
+                    // Visual wakeup follows USER_UNLOCKED. A revoked or stale
+                    // notification must fail closed, never wait for a later grant.
+                    if (visual || Boolean.TRUE.equals(unlocked)) break;
                     long remaining = 45_000_000_000L - (System.nanoTime() - start);
                     if (remaining < 1_000_000L) break;
                     Thread.sleep(Math.min(remaining / 1_000_000L, Math.min(1000L, 25L << Math.min(queries, 6))));

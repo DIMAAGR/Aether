@@ -44,6 +44,12 @@ class Clocks(unittest.TestCase):
                  "activity.authorized", "activity.spawn")
         events = [dict(event=k, monotonic_ns=i*1000000) for i,k in enumerate(names)]
         self.assertEqual(preflight(events, dispatch=True)["activity.authorized"], 10)
+        notice = dict(event="user.unlock.observed", monotonic_ns=7500000)
+        valid = events[:8] + [notice] + events[8:]
+        self.assertEqual(preflight(valid, dispatch=True, unlock=True)["user.unlock.observed"], 7.5)
+        for bad in (events, valid + [notice], [notice] + events, events + [notice]):
+            with self.assertRaises(ValueError):
+                preflight(bad, dispatch=True, unlock=True)
         for i in range(len(names)):
             with self.assertRaises(ValueError):
                 preflight(events[:i] + events[i+1:], dispatch=True)

@@ -2343,7 +2343,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
         if client.poll() is not None:
             raise RuntimeError("direct client exited before unlock")
     if mode in ("event", "window", "direct"):
-        def signal_boot(_):
+        def wake_client(_):
             try:
                 client.stdin.write(bytes([2 if setup else 1]))
                 client.stdin.flush()
@@ -2351,7 +2351,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
                 # Exited or closed. The checked shell status remains authoritative.
                 return
         if not (mode == "direct" and visual):
-            boot_notice.add_done_callback(signal_boot)
+            boot_notice.add_done_callback(wake_client)
     if mode == "direct":
         activation_event(logs, "direct.request")
         request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
@@ -2369,7 +2369,12 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
         await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
         if visual:
             activation_event(logs, "activity.idle.confirmed")
-            boot_notice.add_done_callback(signal_boot)
+            # UserController dispatches the protected broadcast after the real
+            # state transition. Keep Zygote's receipt for storage supervision.
+            await_line(server, logs / "managed.stdout",
+                       "headless: observed USER_UNLOCKED for user 0", 45, suffix=True)
+            activation_event(logs, "user.unlock.observed")
+            wake_client(None)
     try:
         client.wait(timeout=60)
     finally:

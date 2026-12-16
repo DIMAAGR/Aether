@@ -83,13 +83,16 @@ def sample(directory):
                 main_thread_ms=lane, unmatched=gaps)
 
 
-def preflight(events, *, dispatch=False):
+def preflight(events, *, dispatch=False, unlock=False):
     order = ("managed.spawn", "package.preflight.ready", "launch.prepare", "shell.spawn",
              "managed.services.observed", "direct.request", "activity.authorized", "activity.spawn")
     if dispatch:
         order = (*order[:4], "storage.dispatch.available", "direct.request", "storage.handler.ready",
                  "activity.idle.confirmed", "environment.admitted", "storage.admitted",
                  "activity.authorized", "activity.spawn")
+    if unlock:
+        at = order.index("environment.admitted")
+        order = (*order[:at], "user.unlock.observed", *order[at:])
     marks = {}
     for event in events:
         key = event["event"]
@@ -112,7 +115,8 @@ def public_sample(directory):
     preview = (directory / "preview.stdout").read_text()
     timings = {}
     if "package.preflight.ready" in names:
-        timings["preflight_from_managed_ms"] = preflight(events, dispatch="storage.dispatch.available" in names)
+        timings["preflight_from_managed_ms"] = preflight(events, dispatch="storage.dispatch.available" in names,
+                                                       unlock="user.unlock.observed" in names)
     for key in ("renderer_prepare_ms", "window_prepare_ms", "first_frame_ms"):
         values = re.findall(rf"^{key}=([0-9.]+)$", preview, re.M)
         if values or key != "renderer_prepare_ms":

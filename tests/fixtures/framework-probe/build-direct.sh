@@ -23,8 +23,8 @@ if [ "${1:-direct}" = visual ]; then
     for file in server client worker; do
         case $file in
             worker) expected=d5ca1b1237f126c4cfb35077bc2018e9cf3a20c998538ef97412aca604a1bb92 ;;
-            server) expected=0d273c15528be629a67cc06e1119b72462f40b6647b0455bda36d53df9bc1ba5 ;;
-            client) expected=7e8a3d3b1de629437c1fdaea604db5b4a6e2283c4adc6f30677aed698249f340 ;;
+            server) expected=ac35472566a07f628ce76dada8ebb823c398ae28643f07d40395c7a86b809fea ;;
+            client) expected=5eb780aa85e355e5db7dd13ef71ce5cb8b4423995977e52de2b4c308f099bcd6 ;;
         esac
         test "$(shasum -a 256 "$work/$file/classes.dex" | cut -d' ' -f1)" = "$expected"
     done
