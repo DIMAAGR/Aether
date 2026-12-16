@@ -18,6 +18,18 @@ The [direct launch experiment](tasks/evidencias/130-lab/README.md#perfil-direto)
 
 The [M05 startup lab](tasks/evidencias/130-lab/README.md) compares the same signed APK on Android and Aether. All six hosted launches produced seven callbacks. One session failed storage restoration. The Rust display authority now owns input scene, focus and channel lifetime. Window placement still depends on WMS.
 
+**Run a visual APK in the provisioned development checkout** ([setup and limits](tests/differential/README.md#janela-interativa-das-fixtures-assinadas)). Build with `cargo build --release --locked --features keystore`. Only the pinned Hello, Counter, Input and Layout fixtures are admitted.
+
+```sh
+apk=target/differential/visual-probes/ref-m05-close4/counter.apk
+./target/release/aether run "$apk"                       # disposable session
+./target/release/aether install "$apk"                   # once per package
+./target/release/aether run counter                      # installed app
+./target/release/aether run dev.aether.probes.counter    # same installation
+```
+
+Close the window before reopening the same installation. An optional `--hold 20` closes the window after 20 seconds. The path form provisions a private Android package volume on every invocation and removes it after supervised exit. Diagnostic logs remain. The development installations live under `target/differential` and are lost on `cargo clean`.
+
 **M06 is underway.** In the provisioned lab, `target/release/aether test graphics` checks a native window using a recorded Android reference and runs the host buffer controls. The standalone interactive test stays open for 15 seconds by default. Run `./target/release/aether test graphics --hold 10` to keep the window open for ten seconds or close it earlier. The separate [installed Hello preview](tasks/evidencias/069-hello-host.md) displays one Android-produced frame from the signed APK in AppKit. For [live Counter presentation](tasks/evidencias/033-counter-host.md), run `target/release/aether activity run m06-counter-ba0a56b8ac target/differential/visual-probes/ref-m05-close4/counter.apk --hold 20` in the provisioned lab. The signed APK handles clicks. Metal reads shared RGBX buffers directly. The Input probe accepts basic ASCII keyboard events, including punctuation. The Input control selected and copied a word between fields using Android clipboard services. Multi-app isolation and lifecycle validation are still in progress. [Hello presentation](tasks/032-superficie-2d-macos.md) starts with the existing compositor under [ADR 072](docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta). The Core supervisor now monitors child exit and both output streams on one native queue. [Ten paired trials](tasks/evidencias/130-pipes.tsv) measured lower parent CPU usage. [QGK consolidation](tasks/130-consolidacao-qgk.md) covers the existing Core through M05, including application startup, service ownership and regression evidence. Functional milestone percentages do not measure this review.
 
 

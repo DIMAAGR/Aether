@@ -58,3 +58,14 @@ O perfil passou de volume_music padrão ao conjunto fechado com cinco sufixos em
 ```sh
 python3 tests/differential/audio-none-test.py target/differential/activity-62d0b863c44e5f8666dd5d96ca74ac12 --volume-transition
 ```
+
+### CLI visual do checkout
+
+Mac Apple Silicon, macOS 27.0, rustc 1.100.1, build release com keystore, APK counter.apk do perfil ref-m05-close4, digest em tests/fixtures/visual-probes/signed.lock. [Uso](../../tests/differential/README.md#janela-interativa-das-fixtures-assinadas).
+
+- 002209.UBKPVVvl · install confirmou PackageInstaller, preparação sem Activity, desbloqueio e CounterActivity com uid 10009. Código 0.
+- 002503.8JB0JbKU · run counter abriu A no ensaio em duas janelas acima. Falha posterior na verificação de áudio.
+- 002622.imEDYaTD · run por caminho com hold 4 em volume independente, mesmo com o pacote já instalado. Pausa, parada, destruição, saída 0 e remoção verificada do diretório temporary-0fdf10fb13109cd08bc6275dd03dc0c2. Aproximadamente 202 s incluindo registro, três preparações, compilação, abertura e encerramento. Não é medição de abertura fria.
+- 002944.Us3MpMFx · tentativa simultânea no mesmo volume barrada por flock. A versão seguinte reserva a instalação antes de iniciar o backend e mantém a exclusão independente do supervisor. 003215.5c7aSrRo confirmou recusa com código 3 sem iniciar worker tanto com a instalação reservada quanto com o volume ocupado. 003102.lZSHgjzG verificou reserva, liberação e aliases. 002248.PRKaHFAH verificou opções inválidas e recusa de arquivo fora do perfil.
+- 003223.RbQe9zpd · run dev.aether.probes.counter com hold 5 reabriu a instalação após a sessão temporária. Desbloqueio, resolução, aceite da Activity, apresentação, pausa, parada e destruição confirmados. Código 0 e volume livre.
+- Lote a17b7cde89 (003001.c4UV8f0a) · 24/25, M00 e sandbox aprovados. Falha do controle isolado de visibilidade da referência Hello em hello.swift:47. Repetição 003432.W0N4CjEp aprovada com hold 2. A causa da intermitência continua aberta.

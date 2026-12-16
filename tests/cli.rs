@@ -131,3 +131,27 @@ fn reports_a_controlled_trap_in_the_child() {
     );
     assert!(!out.contains("retorno:"), "{out}");
 }
+
+#[cfg(feature = "keystore")]
+#[test]
+fn visual_commands_reject_invalid_requests_before_provisioning() {
+    for args in [
+        &["install"][..],
+        &["install", "counter", "--hold", "1"],
+        &["run", "counter", "--no-install"],
+        &["run", "input", "--hold", "0"],
+        &["run", "hello", "--hold", "301"],
+    ] {
+        assert_eq!(aether(args).status.code(), Some(2), "{args:?}");
+    }
+    for action in ["run", "install"] {
+        let output = aether(&[
+            action,
+            artifact("elf-minimal/build/libaether_fixture.so")
+                .to_str()
+                .unwrap(),
+        ]);
+        assert_eq!(output.status.code(), Some(3));
+        assert!(!stdout(&output).contains("evidência"));
+    }
+}

@@ -15,6 +15,8 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect <app.apk>
      aether doctor <app.apk>
+     aether install <caminho.apk> (build keystore)
+     aether run <nome|pacote|caminho.apk> [--hold <segundos>] (build keystore)
      aether test graphics [--hold <segundos>]
      aether test [--watch] [local|host|custody|baseline|reset|sandbox|pair|graphics|visual-install ...]
 
@@ -60,6 +62,8 @@ pub(crate) fn run() -> ExitCode {
             Ok(request) => call::supervise(&request),
             Err(message) => usage_error(&message),
         },
+        #[cfg(feature = "keystore")]
+        Some("run" | "install") => visual(&args[0], &args[1..]),
         #[cfg(feature = "keystore")]
         Some("activity") => match &args[1..] {
             [action, environment, apk, options @ ..]
@@ -136,4 +140,29 @@ pub(crate) fn run() -> ExitCode {
 fn usage_error(message: &str) -> i32 {
     eprintln!("erro: {message}\n\n{USAGE}");
     exit::USAGE
+}
+
+#[cfg(feature = "keystore")]
+fn visual(action: &str, args: &[String]) -> i32 {
+    const HELP: &str =
+        "aether run <nome|pacote|caminho.apk> [--hold segundos] ou aether install <caminho.apk>";
+    let result = match (action, args) {
+        ("install", [apk]) => aether::activity::install_visual(std::path::Path::new(apk)),
+        ("run", [target]) => aether::activity::launch_visual(target, 0),
+        ("run", [target, flag, value]) if flag == "--hold" => {
+            let Ok(n @ 1..=300) = value.parse::<u16>() else {
+                return usage_error(HELP);
+            };
+            aether::activity::launch_visual(target, n)
+        }
+        _ => return usage_error(HELP),
+    };
+    match result {
+        Ok(true) => exit::OK,
+        Ok(false) => exit::CHILD_FAILED,
+        Err(err) => {
+            eprintln!("{action}: {err}");
+            exit::REJECTED
+        }
+    }
 }

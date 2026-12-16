@@ -1,0 +1,166 @@
+//! A private PackageManager volume per installation or disposable launch.
+//! Never discover an environment by scanning unrelated differential runs.
+use super::*;
+use std::os::fd::AsFd;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::PathBuf;
+
+fn named(target: &str) -> Option<VisualFixture> {
+    VisualFixture::ALL
+        .into_iter()
+        .find(|app| target == app.package() || target.eq_ignore_ascii_case(app.stem()))
+}
+
+fn source(path: &Path) -> io::Result<(VisualFixture, Vec<u8>)> {
+    const LIMIT: u64 = 16 * 1024 * 1024;
+    if !path.symlink_metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() || file.metadata()?.len() > LIMIT {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    let app = VisualFixture::from_digest(&sha256_hex(&bytes)).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "APK fora do perfil visual assinado",
+        )
+    })?;
+    Ok((app, bytes))
+}
+
+fn installed(root: &Path, app: VisualFixture) -> PathBuf {
+    root.join(format!("installed-{}", app.package()))
+}
+
+fn reserve(dir: &Path) -> io::Result<File> {
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)?;
+    crate::platforms::memory::file::lock_exclusive(file.as_fd()).map_err(|err| {
+        if err.kind() == io::ErrorKind::WouldBlock {
+            io::Error::new(err.kind(), "aplicativo já aberto neste ambiente")
+        } else {
+            err
+        }
+    })?;
+    Ok(file)
+}
+
+fn open(root: &Path, dir: &Path, app: VisualFixture, hold: u16) -> io::Result<bool> {
+    if !dir.symlink_metadata()?.is_dir() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let store = dir.join("volume");
+    let client = dir.join(format!("{}.apk", app.stem()));
+    // Serialize CLI launches before the expensive host bootstrap. The
+    // supervisor still owns the separate volume lock and admission checks.
+    let reservation = reserve(dir)?;
+    let expected = identity(&reservation)?;
+    // Older clients lock only the volume. Release this probe before
+    // starting the supervisor, which must acquire its own exclusive lock.
+    drop(reserve(&store)?);
+    if source(&client)?.0 != app {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    session(
+        root,
+        &store,
+        &client,
+        app.digest(),
+        Phase::Preview(Some(hold), Some(expected)),
+    )
+}
+
+pub fn launch_visual(target: &str, hold: u16) -> io::Result<bool> {
+    if hold > 300 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    if let Some(app) = named(target) {
+        let root = workspace()?;
+        let dir = installed(&root, app);
+        if !dir.try_exists()? {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "{} não instalado. Use aether install <caminho.apk>",
+                    app.package()
+                ),
+            ));
+        }
+        return open(&root, &dir, app, hold);
+    }
+    create(Path::new(target), Some(hold))
+}
+
+pub fn install_visual(path: &Path) -> io::Result<bool> {
+    create(path, None)
+}
+
+fn create(path: &Path, temporary: Option<u16>) -> io::Result<bool> {
+    let (app, bytes) = source(path)?;
+    let root = workspace()?;
+    let dir = if temporary.is_some() {
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        root.join(format!("temporary-{:032x}", u128::from_ne_bytes(nonce)))
+    } else {
+        installed(&root, app)
+    };
+    fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let pinned = File::open(&dir)?;
+    let result = (|| {
+        let filename = format!("{}.apk", app.stem());
+        private_files::publish(&pinned, filename.as_bytes(), &bytes, false)?;
+        let store = dir.join("volume");
+        if !provision(&root, &store, &dir.join(filename), app.digest())? {
+            return Ok(false);
+        }
+        let owner = identity(&File::open(&store)?)?;
+        private_files::publish(&pinned, b"identity", &owner, false)?;
+        if let Some(hold) = temporary {
+            open(&root, &dir, app, hold)
+        } else {
+            println!("{} instalado. Use aether run {}", app.package(), app.stem());
+            Ok(true)
+        }
+    })();
+    if temporary.is_some() || !matches!(result, Ok(true)) {
+        let original = pinned.metadata()?;
+        let current = dir.symlink_metadata()?;
+        if (original.dev(), original.ino()) != (current.dev(), current.ino()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        fs::remove_dir_all(&dir)?;
+    }
+    result
+}
+
+#[test]
+fn aliases_are_explicit_and_paths_are_never_aliases() {
+    for app in VisualFixture::ALL {
+        assert_eq!(named(app.package()), Some(app));
+        assert_eq!(named(&app.stem().to_uppercase()), Some(app));
+        assert_eq!(named(&format!("./{}", app.stem())), None);
+        assert_eq!(named(&format!("{}.apk", app.stem())), None);
+    }
+}
+
+#[test]
+fn reservation_is_released_on_drop() -> io::Result<()> {
+    let mut nonce = [0; 16];
+    process::entropy(&mut nonce)?;
+    let dir = std::env::temp_dir().join(format!("aether-lock-{:032x}", u128::from_ne_bytes(nonce)));
+    fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let first = reserve(&dir)?;
+    assert_eq!(reserve(&dir).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    drop(first);
+    drop(reserve(&dir)?);
+    fs::remove_dir(dir)
+}

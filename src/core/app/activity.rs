@@ -72,6 +72,20 @@ pub fn window(name: &str, apk: &Path, seconds: u16) -> io::Result<bool> {
     execute(name, apk, false, true, Some(seconds))
 }
 
+fn visual_environment(name: &str, app: VisualFixture) -> bool {
+    name.strip_prefix(&format!("m06-{}-", app.stem()))
+        .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+mod visual;
+pub use visual::{install_visual, launch_visual};
+
+fn workspace() -> io::Result<std::path::PathBuf> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/differential")
+        .canonicalize()
+}
+
 fn execute(
     name: &str,
     apk: &Path,
@@ -89,11 +103,7 @@ fn execute(
     let fixture = if visual {
         let app = VisualFixture::from_digest(&digest).ok_or(io::ErrorKind::InvalidInput)?;
         let expected = format!("{}.apk", app.stem());
-        if apk.file_name() != Some(expected.as_ref())
-            || !name
-                .strip_prefix(&format!("m06-{}-", app.stem()))
-                .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
+        if apk.file_name() != Some(expected.as_ref()) || !visual_environment(name, app) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         Some(app)
@@ -104,8 +114,7 @@ fn execute(
         None
     };
     let client = apk.canonicalize()?;
-    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let workspace = checkout.join("target/differential").canonicalize()?;
+    let workspace = workspace()?;
     let store = if visual {
         workspace.join(name)
     } else {
@@ -116,23 +125,28 @@ fn execute(
             &workspace,
             &store,
             &client,
-            fixture.map_or(Phase::Open, |app| Phase::Preview(app, hold)),
+            &digest,
+            fixture.map_or(Phase::Open, |_| Phase::Preview(hold, None)),
         );
     }
-    if !session(&workspace, &store, &client, Phase::Install)? {
+    provision(&workspace, &store, &client, &digest)
+}
+
+fn provision(workspace: &Path, store: &Path, client: &Path, digest: &str) -> io::Result<bool> {
+    if !session(workspace, store, client, digest, Phase::Install)? {
         return Ok(false);
     }
     // Android publishes its input and trust defaults only upon first unlock.
     // Never start the app or repeat PackageInstaller to settle these writes.
-    let directory = File::open(&store)?;
+    let directory = File::open(store)?;
     let initial = identity(&directory)?;
     let secure = store.join("data/system/users/0/settings_secure.xml");
     for _ in 0..3 {
         let previous = fs::read(&secure)?;
-        if !session(&workspace, &store, &client, Phase::Prepare)? {
+        if !session(workspace, store, client, digest, Phase::Prepare)? {
             return Ok(false);
         }
-        if identity(&File::open(&store)?)? != initial {
+        if identity(&File::open(store)?)? != initial {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         if fs::read(&secure)? == previous {
@@ -149,10 +163,16 @@ enum Phase {
     Install,
     Prepare,
     Open,
-    Preview(VisualFixture, Option<u16>),
+    Preview(Option<u16>, Option<[u8; 16]>),
 }
 
-fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::Result<bool> {
+fn session(
+    workspace: &Path,
+    store: &Path,
+    client: &Path,
+    digest: &str,
+    phase: Phase,
+) -> io::Result<bool> {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut generation = [0; 16];
     process::entropy(&mut generation)?;
@@ -186,7 +206,7 @@ fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::R
     ] {
         command.env(format!("AETHER_TEST_{key}"), "1");
     }
-    if let Phase::Preview(_, Some(hold)) = phase {
+    if let Phase::Preview(Some(hold), _) = phase {
         command.arg("--visual-window").arg(hold.to_string());
     }
     let admission = if phase == Phase::Install {
@@ -219,6 +239,11 @@ fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::R
         } else {
             let directory = File::open(store)?;
             let expected = identity(&directory)?;
+            if let Phase::Preview(_, Some(owner)) = phase {
+                if expected != owner {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+            }
             let (local, remote) = UnixStream::pair()?;
             local.set_read_timeout(Some(Duration::from_secs(240)))?;
             let fd: std::os::fd::OwnedFd = remote.into();
@@ -231,11 +256,7 @@ fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::R
     }
     command
         .arg(client.parent().ok_or(io::ErrorKind::InvalidInput)?)
-        .arg(if let Phase::Preview(app, _) = phase {
-            app.digest()
-        } else {
-            APK
-        });
+        .arg(digest);
     println!("evidência {}", logs.display());
     let mut worker = command.spawn()?;
     drop(command);

@@ -1228,6 +1228,10 @@ Em volume descartável `m05-close-*` apenas, repetir o comando direto com `AETHE
 
 ### Janela interativa das fixtures assinadas
 
+No build com keystore, `aether install <caminho.apk>` copia os bytes reconhecidos por signed.lock para um diretório privado, registra o pacote e prepara o usuário. Uma instalação existente nunca é substituída. Use `aether run counter` ou `aether run dev.aether.probes.counter` para reabrir o mesmo volume. O nome curto aceita maiúsculas. A resolução ignora volumes das baterias diferenciais. Instalação e execução exigem o checkout provisionado.
+
+Com `aether run ./counter.apk`, a mesma cadeia de admissão usa um volume temporário exclusivo. É possível renomear o arquivo. Para caminhos sem extensão que coincidem com um nome curto ou pacote, inclua `./`. O supervisor preserva os logs de diagnóstico fora do volume. Encerramento forçado do supervisor pode deixar resíduos. O comando de baixo nível abaixo continua disponível para volumes explícitos do laboratório.
+
 No laboratório provisionado da [prévia](../../tasks/evidencias/069-hello-host.md), preparar também os registros JNI do perfil visual. O servidor usa a receita do WindowManager com o registro original de VelocityTracker após o carregamento do runtime. O worker tem seus próprios IDs de MotionEvent e KeyEvent. Preservar os artefatos headless.
 
 ```sh
