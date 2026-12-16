@@ -1,6 +1,6 @@
 # AET-032 — Apresentar uma superfície 2D em janela no Mac
 
-[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
+[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md).
 
 [Counter instalado](evidencias/033-counter-host.md) · A janela interativa lê a memória compartilhada via Metal. Cliques e quadros sucessivos observados no APK. O fechamento e a validação entre consumidores têm critérios próprios.
 
@@ -8,7 +8,7 @@
 
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Iniciar pelo Hello com WMS upstream e cena Rust. Vincular superfície e apresentação à concessão verificada.
 
-**Estado** — Em andamento.
+**Estado** — Concluída · 6/6 critérios. Abertura pública, apresentação Metal, geração, escala e liberação. [Evidências e regressão](evidencias/118/lote-m06.md) · Aprovada.
 **Dependências** — [AET-031](031-activity-headless.md), [preparação da AET-069](069-fixture-visual-probe.md#preparação), [AET-036](036-buffers-compartilhados.md) quando buffers atravessarem processos.
 
 [Fechamento e redimensionamento antes do primeiro quadro](evidencias/118/primeiro-quadro.md) · AET-032, AET-033 e AET-132.
@@ -27,13 +27,13 @@ Exibir conteúdo próprio da Activity em uma janela macOS iniciada pela CLI.
 
 ## Critérios de conclusão
 
-- [ ] Correlacionar ID do frame, transação aceita, fence concluída e apresentação real pela janela da CLI. Rejeitar quadro sem origem no produtor Android. A confirmação de transação sozinha é insuficiente.
-- [ ] Adquirir a superfície sob demanda por geração e consumidor. AppKit apresenta e entrega eventos. A autoridade de configuração, composição e foco continua no Rust.
+- [x] Correlacionar ID do frame, transação aceita, fence concluída e apresentação real pela janela da CLI. Rejeitar quadro sem origem no produtor Android. A confirmação de transação sozinha é insuficiente.
+- [x] Adquirir a superfície sob demanda por geração e consumidor. AppKit apresenta e entrega eventos. A autoridade de configuração, composição e foco continua no Rust.
 
-- [ ] Apresentar somente a superfície autorizada da geração ativa, rejeitar produtor ou token alheio e revogar antes de liberar. AppKit não decide política. A prova adicional sem decisão do WMS permanece na AET-119.
-- [ ] Conferir o conteúdo exibido com a referência e registrar a configuração de superfície e escala.
-- [ ] Confirmar propriedade e limpeza de recursos ao fechar a janela.
-- [ ] Avaliar apresentação nativa por AppKit e Core Animation, adicionando IOSurface ou Metal quando o contrato de formato, vida útil e sincronização exigir. Comparar os pixels produzidos pelo app, fronteira de buffers, escala e resize. Validar autorização, isolamento e liberação do último frame. [Host Native First](../docs/compatibility/host-native-first.md)
+- [x] Apresentar somente a superfície autorizada da geração ativa, rejeitar produtor ou token alheio e revogar antes de liberar. AppKit não decide política. A prova adicional sem decisão do WMS permanece na AET-119.
+- [x] Conferir o conteúdo exibido com a referência e registrar a configuração de superfície e escala.
+- [x] Confirmar propriedade e limpeza de recursos ao fechar a janela.
+- [x] Avaliar apresentação nativa por AppKit e Core Animation, adicionando IOSurface ou Metal quando o contrato de formato, vida útil e sincronização exigir. Comparar os pixels produzidos pelo app, fronteira de buffers, escala e resize. Validar autorização, isolamento e liberação do último frame. [Host Native First](../docs/compatibility/host-native-first.md)
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 

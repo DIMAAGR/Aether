@@ -1,10 +1,12 @@
 # Roadmap técnico
 
+[Validação integrada do M06](../../tasks/evidencias/118/lote-m06.md) · Evidências específicas, regressão gráfica, preservação do M05 e M00 em ordem.
+
 [Áudio pelo ADR 071](../research/audio-nativo.md) · Controle lógico sem dispositivos no M05. Medir ativação e travessias na AET-125 após M06. A [AET-056](../../tasks/056-audio-dispositivos.md) seleciona o backend físico somente após o ensaio comparativo e uma necessidade real.
 
 [ADR 070](../decisions/decisoes.md#adr-070--limites-das-provas-do-m05-e-do-m06) · [Grafo de aprovação](../research/fechamento-dependencias-m05-m06.md#grafo-vigente-em-15-de-dezembro). O isolamento headless precede a aprovação do M05. Preparar APKs Java e oráculos da AET-069 antes da AET-032. Exigir AET-036 se houver buffers entre processos. Validar os APKs hospedados e o isolamento gráfico após a AET-033.
 
-**[Ordem vigente pelo ADR 072](../decisions/decisoes.md#adr-072--m06-com-autoridade-composta)** · [M05 aprovado](../../tasks/evidencias/030-lote.md). Preservar a baseline e iniciar o M06 pelo Hello.
+**[Ordem vigente pelo ADR 072](../decisions/decisoes.md#adr-072--m06-com-autoridade-composta)** · [M05 aprovado](../../tasks/evidencias/030-lote.md). [M06 aprovado](../../tasks/evidencias/118/lote-m06.md) com Hello, Counter, Input e Layout. A próxima etapa é a segunda campanha de otimização.
 
 Após M06, executar a [consolidação arquitetural e operacional](../research/consolidacao-pos-m06.md) conforme o [ADR 073](../decisions/decisoes.md#adr-073--execução-por-aplicativo). M07 requer a integração da AET-130 e o aceite final da AET-118. Otimizações adiadas permanecem pendentes.
 
@@ -16,7 +18,7 @@ O [quadro de tarefas](../../tasks/README.md) detalha as entregas, os critérios 
 
 [Campanha de decoração headless](../../tasks/evidencias/130-wallpaper.md) · AET-130 mede a espera de 30 s no produto assinado sem WallpaperManagerService. Preservar a independência da HOME e a prontidão por consumidor no M06. Medir separadamente as esperas de teste, SystemServer, desenho, autorização do usuário e ART do aplicativo.
 
-A sequência é M05 → M06 → segunda campanha e estabilização nativa → M07.
+A sequência é M05 → M06 → segunda campanha de otimização com os APKs próprios (AET-043, 116, 119, 125, 130 e auditoria AET-132) → ampliação e estabilização de apps nativos (AET-118, admissão AET-062) → M07.
 
 Após M06, AET-116 retoma a trilha do ART e do runner com AET-096 e 097 conforme a atribuição da AET-043. AET-095 permanece concluída. AET-098 a AET-102 permanecem condicionais. As baselines, a M00 e os testes de regressão pertinentes continuam em uso. O ADR 014 e o backend Mach permanecem vigentes, com MAP_JIT experimental e desativado por padrão. A proposta para o backend de memória fica registrada para a retomada da investigação. [Trilha de desempenho](../../tasks/README.md#desempenho-do-runner-e-do-art) · [Proposta futura](../engineering/backend-memoria-convidada.md#proposta-de-tarefa-para-o-backend-de-memória)
 

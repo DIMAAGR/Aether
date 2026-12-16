@@ -1,0 +1,2403 @@
+{
+  "batch": "20261216-153853-f5779874ca",
+  "cases": [
+    {
+      "number": 1,
+      "name": "v6-regions",
+      "status": "APPROVED",
+      "seconds": 1.91
+    },
+    {
+      "number": 2,
+      "name": "v6-metal-build",
+      "status": "APPROVED",
+      "seconds": 2.132
+    },
+    {
+      "number": 3,
+      "name": "v6-metal",
+      "status": "APPROVED",
+      "seconds": 0.317
+    },
+    {
+      "number": 4,
+      "name": "v6-native",
+      "status": "APPROVED",
+      "seconds": 1.377
+    },
+    {
+      "number": 5,
+      "name": "v6-ownership",
+      "status": "APPROVED",
+      "seconds": 0.058
+    },
+    {
+      "number": 6,
+      "name": "v6-policy",
+      "status": "APPROVED",
+      "seconds": 3.525
+    },
+    {
+      "number": 7,
+      "name": "v6-cli",
+      "status": "APPROVED",
+      "seconds": 0.202
+    },
+    {
+      "number": 8,
+      "name": "v6-dashboard",
+      "status": "APPROVED",
+      "seconds": 0.128
+    },
+    {
+      "number": 9,
+      "name": "v6-store-hello",
+      "status": "APPROVED",
+      "seconds": 0.003
+    },
+    {
+      "number": 10,
+      "name": "v6-store-counter",
+      "status": "APPROVED",
+      "seconds": 0.002
+    },
+    {
+      "number": 11,
+      "name": "v6-store-input",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 12,
+      "name": "v6-store-layout",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 13,
+      "name": "v6-store-second",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 14,
+      "name": "unit",
+      "status": "APPROVED",
+      "seconds": 1.533
+    },
+    {
+      "number": 15,
+      "name": "v6-grant",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 16,
+      "name": "v6-shared",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 17,
+      "name": "v6-focus",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 18,
+      "name": "v6-producer",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 19,
+      "name": "v6-buffer",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 20,
+      "name": "v6-panel",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 21,
+      "name": "v6-out",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 22,
+      "name": "v6-build",
+      "status": "APPROVED",
+      "seconds": 0.055
+    },
+    {
+      "number": 23,
+      "name": "v6-public",
+      "status": "APPROVED",
+      "seconds": 17.926
+    },
+    {
+      "number": 24,
+      "name": "v6-hello",
+      "status": "APPROVED",
+      "seconds": 26.574
+    },
+    {
+      "number": 25,
+      "name": "v6-counter",
+      "status": "APPROVED",
+      "seconds": 22.28
+    },
+    {
+      "number": 26,
+      "name": "v6-input",
+      "status": "APPROVED",
+      "seconds": 30.776
+    },
+    {
+      "number": 27,
+      "name": "v6-keyboard",
+      "status": "APPROVED",
+      "seconds": 27.916
+    },
+    {
+      "number": 28,
+      "name": "v6-layout",
+      "status": "APPROVED",
+      "seconds": 27.922
+    },
+    {
+      "number": 29,
+      "name": "v6-early",
+      "status": "APPROVED",
+      "seconds": 15.82
+    },
+    {
+      "number": 30,
+      "name": "v6-pixels-hello",
+      "status": "APPROVED",
+      "seconds": 0.485
+    },
+    {
+      "number": 31,
+      "name": "v6-metrics-hello",
+      "status": "APPROVED",
+      "seconds": 0.002
+    },
+    {
+      "number": 32,
+      "name": "v6-pixels-counter",
+      "status": "APPROVED",
+      "seconds": 0.193
+    },
+    {
+      "number": 33,
+      "name": "v6-metrics-counter",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 34,
+      "name": "v6-pixels-input",
+      "status": "APPROVED",
+      "seconds": 0.1
+    },
+    {
+      "number": 35,
+      "name": "v6-metrics-input",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 36,
+      "name": "v6-pixels-keyboard",
+      "status": "APPROVED",
+      "seconds": 0.327
+    },
+    {
+      "number": 37,
+      "name": "v6-metrics-keyboard",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 38,
+      "name": "v6-pixels-layout",
+      "status": "APPROVED",
+      "seconds": 0.455
+    },
+    {
+      "number": 39,
+      "name": "v6-metrics-layout",
+      "status": "APPROVED",
+      "seconds": 0.001
+    },
+    {
+      "number": 40,
+      "name": "v6-same",
+      "status": "APPROVED",
+      "seconds": 75.578
+    },
+    {
+      "number": 41,
+      "name": "v6-distinct",
+      "status": "APPROVED",
+      "seconds": 76.295
+    },
+    {
+      "number": 42,
+      "name": "v6-loss",
+      "status": "APPROVED",
+      "seconds": 67.89
+    },
+    {
+      "number": 43,
+      "name": "v6-loss-distinct",
+      "status": "APPROVED",
+      "seconds": 93.327
+    }
+  ],
+  "visual": {
+    "v6-counter": {
+      "name": "counter",
+      "session": "activity-317704b5153974997f3dca5935b2a5ae",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 95,
+      "elapsed_s": 22.279,
+      "first_observed_s": 12.415,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 95,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 95,
+        "unobserved_retirements": [],
+        "gpu_completions": 95,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          89881
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 9976.02,
+        "sampled_idle_wakeups": 23,
+        "largest_worker_mib": 170.63,
+        "largest_worker_threads": 133,
+        "presentations": 95,
+        "drops": 1,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 95
+        }
+      ]
+    },
+    "v6-distinct/m06-counter-ba0a56b8ac": {
+      "name": "counter",
+      "session": "activity-ee0068de1d83a009ab9275d1f4c352e1",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 93,
+      "elapsed_s": 76.28,
+      "first_observed_s": 22.111,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 93,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 93,
+        "unobserved_retirements": [],
+        "gpu_completions": 93,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          91431
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 18179.08,
+        "sampled_idle_wakeups": 35,
+        "largest_worker_mib": 161.63,
+        "largest_worker_threads": 132,
+        "presentations": 93,
+        "drops": 2,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 93
+        }
+      ]
+    },
+    "v6-distinct/m06-layout-5a03477127": {
+      "name": "layout",
+      "session": "activity-d24f6d9b3db236818cf5aaab28c8f363",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 61,
+      "elapsed_s": 36.755,
+      "first_observed_s": 21.565,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 61,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 61,
+        "unobserved_retirements": [],
+        "gpu_completions": 61,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          91534
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 18099.55,
+        "sampled_idle_wakeups": 32,
+        "largest_worker_mib": 142.25,
+        "largest_worker_threads": 132,
+        "presentations": 61,
+        "drops": 1,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        3,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 61
+        }
+      ]
+    },
+    "v6-early": {
+      "name": "hello",
+      "session": "activity-f33a5c61b2347eea7caa76dcf8a497a2",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 1,
+      "elapsed_s": 15.817,
+      "first_observed_s": 12.757,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 1,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 1,
+        "unobserved_retirements": [],
+        "gpu_completions": 1,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          90770
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 8850.03,
+        "sampled_idle_wakeups": 4,
+        "largest_worker_mib": 205.27,
+        "largest_worker_threads": 134,
+        "presentations": 1,
+        "drops": 0,
+        "revoked": true
+      },
+      "pointer_actions": [],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 1
+        }
+      ]
+    },
+    "v6-hello": {
+      "name": "hello",
+      "session": "activity-86f52955c11fa63900d0be08e23dfd62",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 1,
+      "elapsed_s": 26.556,
+      "first_observed_s": 14.147,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 1,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 1,
+        "unobserved_retirements": [],
+        "gpu_completions": 1,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          89567
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 10810.86,
+        "sampled_idle_wakeups": 22,
+        "largest_worker_mib": 199.72,
+        "largest_worker_threads": 133,
+        "presentations": 1,
+        "drops": 1,
+        "revoked": true
+      },
+      "pointer_actions": [],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 1
+        }
+      ]
+    },
+    "v6-input": {
+      "name": "input",
+      "session": "activity-16be045f7a88dab60e20c4afc66c4b69",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 30,
+      "elapsed_s": 30.774,
+      "first_observed_s": 15.367,
+      "ownership": {
+        "generations": {
+          "49": 0,
+          "52": 0
+        },
+        "retired": {
+          "52": {
+            "last": 2,
+            "pending": 0,
+            "death": false
+          },
+          "49": {
+            "last": 30,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 32,
+        "unobserved_retirements": [],
+        "gpu_completions": 36,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          90099
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 12845.07,
+        "sampled_idle_wakeups": 51,
+        "largest_worker_mib": 133.02,
+        "largest_worker_threads": 133,
+        "presentations": 30,
+        "drops": 1,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 30
+        }
+      ]
+    },
+    "v6-keyboard": {
+      "name": "input",
+      "session": "activity-411a7ec2441546a3295d8ffe1d55e8cd",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 37,
+      "elapsed_s": 27.906,
+      "first_observed_s": 11.762,
+      "ownership": {
+        "generations": {
+          "49": 0,
+          "52": 0
+        },
+        "retired": {
+          "52": {
+            "last": 2,
+            "pending": 0,
+            "death": false
+          },
+          "49": {
+            "last": 37,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 39,
+        "unobserved_retirements": [],
+        "gpu_completions": 43,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          90336
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 10244.57,
+        "sampled_idle_wakeups": 6,
+        "largest_worker_mib": 187.97,
+        "largest_worker_threads": 133,
+        "presentations": 37,
+        "drops": 1,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 37
+        }
+      ]
+    },
+    "v6-layout": {
+      "name": "layout",
+      "session": "activity-1a046386b4fb5892987706a40722262b",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 65,
+      "elapsed_s": 27.921,
+      "first_observed_s": 12.617,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 65,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 65,
+        "unobserved_retirements": [],
+        "gpu_completions": 65,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          90558
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 10452.07,
+        "sampled_idle_wakeups": 2,
+        "largest_worker_mib": 245.79,
+        "largest_worker_threads": 133,
+        "presentations": 65,
+        "drops": 0,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        3,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 65
+        }
+      ]
+    },
+    "v6-loss/m06-counter-06653d3d0f": {
+      "name": "counter",
+      "session": "activity-747f277964d023b41ea1361c5eac4449",
+      "exit": 5,
+      "content": "verified",
+      "receipts": 93,
+      "elapsed_s": 31.815,
+      "first_observed_s": 20.186,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 93,
+            "pending": 0,
+            "death": true
+          }
+        },
+        "allocations": 93,
+        "unobserved_retirements": [],
+        "gpu_completions": 93,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 1,
+        "unmatched": 0,
+        "withdrawn": false,
+        "activity_pids": [
+          91983
+        ],
+        "preview_exit": [
+          -9
+        ],
+        "sampled_workers": 11,
+        "sampled_cpu_ms": 18097.17,
+        "sampled_idle_wakeups": 2,
+        "largest_worker_mib": 162.85,
+        "largest_worker_threads": 133,
+        "presentations": 93,
+        "drops": 1,
+        "revoked": false
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 93
+        }
+      ]
+    },
+    "v6-loss/m06-counter-ba0a56b8ac": {
+      "name": "counter",
+      "session": "activity-4994f89a16576a3abe3edcf4cb6d170a",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 95,
+      "elapsed_s": 67.886,
+      "first_observed_s": 23.321,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 95,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 95,
+        "unobserved_retirements": [],
+        "gpu_completions": 95,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          91893
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 18897.43,
+        "sampled_idle_wakeups": 23,
+        "largest_worker_mib": 205.46,
+        "largest_worker_threads": 133,
+        "presentations": 95,
+        "drops": 2,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 95
+        }
+      ]
+    },
+    "v6-loss-distinct/m06-counter-ba0a56b8ac": {
+      "name": "counter",
+      "session": "activity-3e8f0361ab61856d65894df2d4d87b83",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 77,
+      "elapsed_s": 93.325,
+      "first_observed_s": 18.849,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 77,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 77,
+        "unobserved_retirements": [],
+        "gpu_completions": 77,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          92330
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 18261.62,
+        "sampled_idle_wakeups": 27,
+        "largest_worker_mib": 134.47,
+        "largest_worker_threads": 133,
+        "presentations": 77,
+        "drops": 1,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 77
+        }
+      ]
+    },
+    "v6-loss-distinct/m06-layout-5a03477127": {
+      "name": "layout",
+      "session": "activity-1ad4efa73bcdc245e439278c64437208",
+      "exit": 5,
+      "content": "verified",
+      "receipts": 63,
+      "elapsed_s": 34.119,
+      "first_observed_s": 18.901,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 63,
+            "pending": 0,
+            "death": true
+          }
+        },
+        "allocations": 63,
+        "unobserved_retirements": [],
+        "gpu_completions": 63,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 1,
+        "unmatched": 0,
+        "withdrawn": false,
+        "activity_pids": [
+          92417
+        ],
+        "preview_exit": [
+          -9
+        ],
+        "sampled_workers": 11,
+        "sampled_cpu_ms": 18403.67,
+        "sampled_idle_wakeups": 2,
+        "largest_worker_mib": 163.6,
+        "largest_worker_threads": 133,
+        "presentations": 63,
+        "drops": 1,
+        "revoked": false
+      },
+      "pointer_actions": [
+        0,
+        3,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1,
+        0,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 63
+        }
+      ]
+    },
+    "v6-same/m06-counter-06653d3d0f": {
+      "name": "counter",
+      "session": "activity-fa012de04ba9f5cbc4e651326185b220",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 94,
+      "elapsed_s": 33.235,
+      "first_observed_s": 23.315,
+      "ownership": {
+        "generations": {
+          "49": 0
+        },
+        "retired": {
+          "49": {
+            "last": 94,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 94,
+        "unobserved_retirements": [],
+        "gpu_completions": 94,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          91103
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 17683.39,
+        "sampled_idle_wakeups": 18,
+        "largest_worker_mib": 135.57,
+        "largest_worker_threads": 132,
+        "presentations": 94,
+        "drops": 1,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 94
+        }
+      ]
+    },
+    "v6-same/m06-counter-ba0a56b8ac": {
+      "name": "counter",
+      "session": "activity-e38dd9f16f3924455baf924180607c8d",
+      "exit": 0,
+      "content": "verified",
+      "receipts": 90,
+      "elapsed_s": 75.54,
+      "first_observed_s": 26.274,
+      "ownership": {
+        "generations": {
+          "50": 0
+        },
+        "retired": {
+          "50": {
+            "last": 90,
+            "pending": 0,
+            "death": false
+          }
+        },
+        "allocations": 90,
+        "unobserved_retirements": [],
+        "gpu_completions": 90,
+        "backing_scales": [
+          1.0
+        ]
+      },
+      "metrics": {
+        "started": 44,
+        "reaped": 44,
+        "forced": 0,
+        "unmatched": 0,
+        "withdrawn": true,
+        "activity_pids": [
+          90991
+        ],
+        "preview_exit": [
+          0
+        ],
+        "sampled_workers": 10,
+        "sampled_cpu_ms": 19970.49,
+        "sampled_idle_wakeups": 43,
+        "largest_worker_mib": 151.88,
+        "largest_worker_threads": 133,
+        "presentations": 90,
+        "drops": 2,
+        "revoked": true
+      },
+      "pointer_actions": [
+        0,
+        1,
+        0,
+        1,
+        0,
+        1
+      ],
+      "captures": [
+        {
+          "path": "drawable-first.png",
+          "frame": 1
+        },
+        {
+          "path": "drawable-close.png",
+          "frame": 90
+        }
+      ]
+    }
+  },
+  "pixels": {
+    "v6-pixels-counter": [
+      {
+        "batch": "v6-counter",
+        "capture": "first",
+        "frame": 1,
+        "regions": {
+          "button": {
+            "absolute": 1281595,
+            "changed": 21858,
+            "count": 147960,
+            "hostedBounds": [
+              440,
+              1244,
+              642,
+              1270
+            ],
+            "hostedDark": 2363,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 100666,
+            "hostedRGB": [
+              32939479,
+              33038067,
+              33038067
+            ],
+            "maximum": 187,
+            "referenceBounds": [
+              441,
+              1243,
+              641,
+              1269
+            ],
+            "referenceDark": 2356,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 103852,
+            "referenceRGB": [
+              32646838,
+              32746323,
+              32746323
+            ]
+          },
+          "outside": {
+            "absolute": 1316718,
+            "changed": 6623,
+            "count": 2323080,
+            "hostedBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "hostedDark": 0,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 0,
+            "hostedRGB": [
+              580770000,
+              580770000,
+              580770000
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              398,
+              2364,
+              681,
+              2373
+            ],
+            "referenceDark": 2816,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 2828,
+            "referenceRGB": [
+              580363254,
+              580363254,
+              580363254
+            ]
+          },
+          "value": {
+            "absolute": 216255,
+            "changed": 2111,
+            "count": 120960,
+            "hostedBounds": [
+              5,
+              1110,
+              304,
+              1170
+            ],
+            "hostedDark": 4537,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 5283,
+            "hostedRGB": [
+              29576297,
+              29576297,
+              29576297
+            ],
+            "maximum": 131,
+            "referenceBounds": [
+              5,
+              1110,
+              304,
+              1169
+            ],
+            "referenceDark": 4563,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 5332,
+            "referenceRGB": [
+              29573446,
+              29573446,
+              29573446
+            ]
+          }
+        },
+        "session": "activity-317704b5153974997f3dca5935b2a5ae",
+        "sha256": "2ecd4aa3c91e037e1923fd0dc847104a0e87bd93e73ae1cb9553142145f3d168",
+        "step": "counter-initial"
+      },
+      {
+        "batch": "v6-counter",
+        "capture": "close",
+        "frame": 95,
+        "regions": {
+          "button": {
+            "absolute": 1281595,
+            "changed": 21858,
+            "count": 147960,
+            "hostedBounds": [
+              440,
+              1244,
+              642,
+              1270
+            ],
+            "hostedDark": 2363,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 100666,
+            "hostedRGB": [
+              32939479,
+              33038067,
+              33038067
+            ],
+            "maximum": 187,
+            "referenceBounds": [
+              441,
+              1243,
+              641,
+              1269
+            ],
+            "referenceDark": 2356,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 103852,
+            "referenceRGB": [
+              32646838,
+              32746323,
+              32746323
+            ]
+          },
+          "outside": {
+            "absolute": 1315227,
+            "changed": 6527,
+            "count": 2323080,
+            "hostedBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "hostedDark": 0,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 0,
+            "hostedRGB": [
+              580770000,
+              580770000,
+              580770000
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              398,
+              2364,
+              681,
+              2373
+            ],
+            "referenceDark": 2816,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 2828,
+            "referenceRGB": [
+              580362757,
+              580362757,
+              580362757
+            ]
+          },
+          "value": {
+            "absolute": 212631,
+            "changed": 2098,
+            "count": 120960,
+            "hostedBounds": [
+              5,
+              1110,
+              303,
+              1170
+            ],
+            "hostedDark": 4444,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 5158,
+            "hostedRGB": [
+              29590412,
+              29590412,
+              29590412
+            ],
+            "maximum": 131,
+            "referenceBounds": [
+              5,
+              1110,
+              303,
+              1169
+            ],
+            "referenceDark": 4448,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 5221,
+            "referenceRGB": [
+              29588747,
+              29588747,
+              29588747
+            ]
+          }
+        },
+        "session": "activity-317704b5153974997f3dca5935b2a5ae",
+        "sha256": "5da8eb7a1e55c337857f09463330050a3a8a51bff1d78554984be504617ac9c3",
+        "step": "counter-two"
+      }
+    ],
+    "v6-pixels-hello": [
+      {
+        "batch": "v6-hello",
+        "capture": "first",
+        "frame": 1,
+        "regions": {
+          "greeting": {
+            "absolute": 867918,
+            "changed": 4950,
+            "count": 216000,
+            "hostedBounds": [
+              276,
+              1171,
+              804,
+              1243
+            ],
+            "hostedDark": 8745,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 10248,
+            "hostedRGB": [
+              52718804,
+              52718804,
+              52718804
+            ],
+            "maximum": 135,
+            "referenceBounds": [
+              276,
+              1170,
+              804,
+              1243
+            ],
+            "referenceDark": 8890,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 10273,
+            "referenceRGB": [
+              52704122,
+              52704122,
+              52704122
+            ]
+          },
+          "outside": {
+            "absolute": 1321242,
+            "changed": 7043,
+            "count": 2376000,
+            "hostedBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "hostedDark": 0,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 0,
+            "hostedRGB": [
+              594000000,
+              594000000,
+              594000000
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              398,
+              2364,
+              681,
+              2373
+            ],
+            "referenceDark": 2816,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 2828,
+            "referenceRGB": [
+              593594762,
+              593594762,
+              593594762
+            ]
+          }
+        },
+        "session": "activity-86f52955c11fa63900d0be08e23dfd62",
+        "sha256": "95879247b907a019cb878334d84ee378cc51e639ac116bc3342d1a26fa5990e0",
+        "step": "hello"
+      },
+      {
+        "batch": "v6-hello",
+        "capture": "close",
+        "frame": 1,
+        "regions": {
+          "greeting": {
+            "absolute": 867918,
+            "changed": 4950,
+            "count": 216000,
+            "hostedBounds": [
+              276,
+              1171,
+              804,
+              1243
+            ],
+            "hostedDark": 8745,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 10248,
+            "hostedRGB": [
+              52718804,
+              52718804,
+              52718804
+            ],
+            "maximum": 135,
+            "referenceBounds": [
+              276,
+              1170,
+              804,
+              1243
+            ],
+            "referenceDark": 8890,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 10273,
+            "referenceRGB": [
+              52704122,
+              52704122,
+              52704122
+            ]
+          },
+          "outside": {
+            "absolute": 1321242,
+            "changed": 7043,
+            "count": 2376000,
+            "hostedBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "hostedDark": 0,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 0,
+            "hostedRGB": [
+              594000000,
+              594000000,
+              594000000
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              398,
+              2364,
+              681,
+              2373
+            ],
+            "referenceDark": 2816,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 2828,
+            "referenceRGB": [
+              593594762,
+              593594762,
+              593594762
+            ]
+          }
+        },
+        "session": "activity-86f52955c11fa63900d0be08e23dfd62",
+        "sha256": "95879247b907a019cb878334d84ee378cc51e639ac116bc3342d1a26fa5990e0",
+        "step": "hello"
+      }
+    ],
+    "v6-pixels-input": [
+      {
+        "batch": "v6-input",
+        "capture": "first",
+        "frame": 1,
+        "regions": {
+          "greeting": {
+            "absolute": 776097,
+            "changed": 4240,
+            "count": 133920,
+            "hostedBounds": [
+              10,
+              1119,
+              1069,
+              1181
+            ],
+            "hostedDark": 5325,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 5598,
+            "hostedRGB": [
+              32577874,
+              32577874,
+              32577874
+            ],
+            "maximum": 218,
+            "referenceBounds": [
+              10,
+              1121,
+              1069,
+              1181
+            ],
+            "referenceDark": 4146,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 5568,
+            "referenceRGB": [
+              32627343,
+              32627343,
+              32627343
+            ]
+          },
+          "notes": {
+            "absolute": 512238,
+            "changed": 3079,
+            "count": 127440,
+            "hostedBounds": [
+              10,
+              1245,
+              1069,
+              1299
+            ],
+            "hostedDark": 3352,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 3691,
+            "hostedRGB": [
+              31350067,
+              31350067,
+              31350067
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              10,
+              1246,
+              1069,
+              1300
+            ],
+            "referenceDark": 4350,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 4675,
+            "referenceRGB": [
+              31233105,
+              31233105,
+              31233105
+            ]
+          },
+          "outside": {
+            "absolute": 1314237,
+            "changed": 6462,
+            "count": 2330640,
+            "hostedBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "hostedDark": 0,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 0,
+            "hostedRGB": [
+              582660000,
+              582660000,
+              582660000
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              398,
+              2364,
+              681,
+              2373
+            ],
+            "referenceDark": 2816,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 2828,
+            "referenceRGB": [
+              582252427,
+              582252427,
+              582252427
+            ]
+          }
+        },
+        "session": "activity-16be045f7a88dab60e20c4afc66c4b69",
+        "sha256": "8316ddb2a5a5787228c0fc10f0beafafce375a7c483f57bf427d0d59b88f4ea0",
+        "step": "input-unicode"
+      }
+    ],
+    "v6-pixels-keyboard": [
+      {
+        "batch": "v6-keyboard",
+        "capture": "first",
+        "frame": 1,
+        "regions": {
+          "greeting": {
+            "absolute": 776097,
+            "changed": 4240,
+            "count": 133920,
+            "hostedBounds": [
+              10,
+              1119,
+              1069,
+              1181
+            ],
+            "hostedDark": 5325,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 5598,
+            "hostedRGB": [
+              32577874,
+              32577874,
+              32577874
+            ],
+            "maximum": 218,
+            "referenceBounds": [
+              10,
+              1121,
+              1069,
+              1181
+            ],
+            "referenceDark": 4146,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 5568,
+            "referenceRGB": [
+              32627343,
+              32627343,
+              32627343
+            ]
+          },
+          "notes": {
+            "absolute": 512238,
+            "changed": 3079,
+            "count": 127440,
+            "hostedBounds": [
+              10,
+              1245,
+              1069,
+              1299
+            ],
+            "hostedDark": 3352,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 3691,
+            "hostedRGB": [
+              31350067,
+              31350067,
+              31350067
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              10,
+              1246,
+              1069,
+              1300
+            ],
+            "referenceDark": 4350,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 4675,
+            "referenceRGB": [
+              31233105,
+              31233105,
+              31233105
+            ]
+          },
+          "outside": {
+            "absolute": 1314237,
+            "changed": 6462,
+            "count": 2330640,
+            "hostedBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "hostedDark": 0,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 0,
+            "hostedRGB": [
+              582660000,
+              582660000,
+              582660000
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              398,
+              2364,
+              681,
+              2373
+            ],
+            "referenceDark": 2816,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 2828,
+            "referenceRGB": [
+              582252427,
+              582252427,
+              582252427
+            ]
+          }
+        },
+        "session": "activity-411a7ec2441546a3295d8ffe1d55e8cd",
+        "sha256": "8316ddb2a5a5787228c0fc10f0beafafce375a7c483f57bf427d0d59b88f4ea0",
+        "step": "input-unicode"
+      },
+      {
+        "batch": "v6-keyboard",
+        "capture": "typed",
+        "frame": 18,
+        "regions": {
+          "greeting": {
+            "absolute": 776097,
+            "changed": 4240,
+            "count": 133920,
+            "hostedBounds": [
+              10,
+              1119,
+              1069,
+              1181
+            ],
+            "hostedDark": 5325,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 5598,
+            "hostedRGB": [
+              32577874,
+              32577874,
+              32577874
+            ],
+            "maximum": 218,
+            "referenceBounds": [
+              10,
+              1121,
+              1069,
+              1181
+            ],
+            "referenceDark": 4146,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 5568,
+            "referenceRGB": [
+              32627343,
+              32627343,
+              32627343
+            ]
+          },
+          "notes": {
+            "absolute": 431561,
+            "changed": 3696,
+            "count": 127440,
+            "hostedBounds": [
+              13,
+              1243,
+              165,
+              1278
+            ],
+            "hostedDark": 1573,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 7535,
+            "hostedRGB": [
+              30134877,
+              30868942,
+              30791604
+            ],
+            "maximum": 250,
+            "referenceBounds": [
+              13,
+              1244,
+              165,
+              1278
+            ],
+            "referenceDark": 1610,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 7183,
+            "referenceRGB": [
+              30202684,
+              30896984,
+              30823844
+            ]
+          },
+          "outside": {
+            "absolute": 42687105,
+            "changed": 965880,
+            "count": 2330640,
+            "hostedBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "hostedDark": 0,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 0,
+            "hostedRGB": [
+              582660000,
+              582660000,
+              582660000
+            ],
+            "maximum": 224,
+            "referenceBounds": [
+              100,
+              2330,
+              125,
+              2344
+            ],
+            "referenceDark": 114,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 68804,
+            "referenceRGB": [
+              569588184,
+              569871009,
+              576250806
+            ]
+          }
+        },
+        "session": "activity-411a7ec2441546a3295d8ffe1d55e8cd",
+        "sha256": "929b4fe7b1a893b96495c1619dd50091ac6ca6e0bc8e2f994b2baa61026d1346",
+        "step": "input-typed"
+      }
+    ],
+    "v6-pixels-layout": [
+      {
+        "batch": "v6-layout",
+        "capture": "first",
+        "frame": 1,
+        "regions": {
+          "outside": {
+            "absolute": 20730636,
+            "changed": 230328,
+            "count": 230328,
+            "hostedBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "hostedDark": 0,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 22,
+            "hostedRGB": [
+              57580306,
+              57580306,
+              57580306
+            ],
+            "maximum": 47,
+            "referenceBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "referenceDark": 0,
+            "referenceFirstRGB": [
+              220,
+              220,
+              220
+            ],
+            "referenceInk": 0,
+            "referenceRGB": [
+              50672162,
+              50672162,
+              50672162
+            ]
+          },
+          "title": {
+            "absolute": 1108302,
+            "changed": 7872,
+            "count": 168480,
+            "hostedBounds": [
+              49,
+              53,
+              434,
+              118
+            ],
+            "hostedDark": 5087,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 6071,
+            "hostedRGB": [
+              41362674,
+              41362674,
+              41362674
+            ],
+            "maximum": 140,
+            "referenceBounds": [
+              48,
+              54,
+              436,
+              118
+            ],
+            "referenceDark": 4744,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 5805,
+            "referenceRGB": [
+              41424674,
+              41424674,
+              41424674
+            ]
+          },
+          "viewport": {
+            "absolute": 202566246,
+            "changed": 2193128,
+            "count": 2193192,
+            "hostedBounds": [
+              47,
+              194,
+              212,
+              2282
+            ],
+            "hostedDark": 17891,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 58608,
+            "hostedRGB": [
+              543478020,
+              543478020,
+              543478020
+            ],
+            "maximum": 162,
+            "referenceBounds": [
+              47,
+              195,
+              212,
+              2284
+            ],
+            "referenceDark": 19348,
+            "referenceFirstRGB": [
+              220,
+              220,
+              220
+            ],
+            "referenceInk": 64508,
+            "referenceRGB": [
+              478209058,
+              478209058,
+              478209058
+            ]
+          }
+        },
+        "session": "activity-1a046386b4fb5892987706a40722262b",
+        "sha256": "19a24c4a16936ac7526205f05e433457609375906cab4594f2df007086a5f8de",
+        "step": "layout-initial"
+      },
+      {
+        "batch": "v6-layout",
+        "capture": "close",
+        "frame": 65,
+        "regions": {
+          "outside": {
+            "absolute": 28641,
+            "changed": 83,
+            "count": 230328,
+            "hostedBounds": [
+              47,
+              175,
+              207,
+              176
+            ],
+            "hostedDark": 67,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 76,
+            "hostedRGB": [
+              57572453,
+              57572453,
+              57572453
+            ],
+            "maximum": 135,
+            "referenceBounds": [
+              1080,
+              2400,
+              0,
+              0
+            ],
+            "referenceDark": 0,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 0,
+            "referenceRGB": [
+              57582000,
+              57582000,
+              57582000
+            ]
+          },
+          "title": {
+            "absolute": 1108302,
+            "changed": 7872,
+            "count": 168480,
+            "hostedBounds": [
+              49,
+              53,
+              434,
+              118
+            ],
+            "hostedDark": 5087,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 6071,
+            "hostedRGB": [
+              41362674,
+              41362674,
+              41362674
+            ],
+            "maximum": 140,
+            "referenceBounds": [
+              48,
+              54,
+              436,
+              118
+            ],
+            "referenceDark": 4744,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 5805,
+            "referenceRGB": [
+              41424674,
+              41424674,
+              41424674
+            ]
+          },
+          "viewport": {
+            "absolute": 5402490,
+            "changed": 34399,
+            "count": 2193192,
+            "hostedBounds": [
+              47,
+              177,
+              213,
+              2263
+            ],
+            "hostedDark": 20065,
+            "hostedFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "hostedInk": 53300,
+            "hostedRGB": [
+              543931400,
+              543931400,
+              543931400
+            ],
+            "maximum": 150,
+            "referenceBounds": [
+              47,
+              177,
+              212,
+              2263
+            ],
+            "referenceDark": 20661,
+            "referenceFirstRGB": [
+              250,
+              250,
+              250
+            ],
+            "referenceInk": 67909,
+            "referenceRGB": [
+              542958806,
+              542958806,
+              542958806
+            ]
+          }
+        },
+        "session": "activity-1a046386b4fb5892987706a40722262b",
+        "sha256": "c3e219db6b3bcc8e8333858b411b350d5d56166e6506a4661b95126b5dd76e2a",
+        "step": "layout-end"
+      }
+    ]
+  }
+}

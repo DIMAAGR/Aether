@@ -1,6 +1,6 @@
 # AET-036 — Validar buffers e sincronização entre processos
 
-[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). [Transferência, recusa e liberação de descritores](evidencias/118/README.md#foco-autorização-e-descritores). Faltam os casos integrados.
+[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). [Transferência, recusa e liberação de descritores](evidencias/118/README.md#foco-autorização-e-descritores).
 
 [Counter instalado](evidencias/033-counter-host.md) · A janela interativa lê a memória compartilhada via Metal. Cliques e quadros sucessivos observados no APK. O fechamento e a validação entre consumidores têm critérios próprios.
 
@@ -10,7 +10,7 @@
 
 Em 15 dez. 2026, `sh tests/differential/graphics-buffer-macos.sh` passou no M3 (200712.r0qTsEn7). Controle nativo de IOSurface, Metal e memória compartilhada. Ainda falta correlacionar o buffer do APK, as fences e a apresentação com a concessão do consumidor.
 
-**Estado** — Em andamento no caminho entre processos.
+**Estado** — Concluída · 2/2 critérios. Produtor autorizado, memória compartilhada, sincronização, recusa cruzada e liberação após perda. [Evidências e regressão](evidencias/118/lote-m06.md) · Aprovada.
 **Dependências** — [Preparação da AET-069](069-fixture-visual-probe.md#preparação) e necessidade demonstrada pelo backend ou pela fixture.
 
 ## Entrega
@@ -19,8 +19,8 @@ Obrigatória antes de aprovar qualquer apresentação com buffers entre processo
 
 ## Critérios de conclusão
 
-- [ ] Medir propriedade, formato, sincronização e liberação de buffers, inclusive após falha.
-- [ ] Conferir um caso de acesso permitido e rejeitar um consumidor sem autorização.
+- [x] Medir propriedade, formato, sincronização e liberação de buffers, inclusive após falha.
+- [x] Conferir um caso de acesso permitido e rejeitar um consumidor sem autorização.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
 

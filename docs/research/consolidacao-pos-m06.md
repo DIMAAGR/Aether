@@ -5,9 +5,9 @@
 ## Sequência e responsabilidade
 
 1. M06 entrega um perfil gráfico integrado com interação, redesenho, resize, foco, duas sessões, negações, morte e encerramento. A prévia de Hello sozinha não satisfaz essa entrada. Durante M06 corrigir as dependências funcionais conforme o contrato exigir.
-2. AET-118 fixa os casos nativos de controle. AET-043 mede o mesmo perfil. AET-116 cruza o caminho crítico com o trabalho antecipado, retido ou duplicado e distribui hipóteses aos donos. Usar os cenários iniciais da 118 sem exigir seu fechamento.
+2. AET-118 fixa os controles próprios de Hello, Counter, Input e Layout, inclusive em pares. A segunda campanha usa esse conjunto fechado. AET-043 mede o mesmo perfil. AET-116 cruza o caminho crítico com o trabalho antecipado, retido ou duplicado e distribui hipóteses aos donos. Usar os cenários iniciais da 118 sem exigir seu fechamento.
 3. AET-125 decompõe prontidão, identidade, SystemServer e subgates. Em paralelo, AET-119 transfere a autoridade de janelas com o WMS como controle. AET-044 experimenta políticas somente sobre capacidades já separadas. AET-129 avalia outras substituições onde houver justificativa. Registrar também decisões de manter upstream e motivos para descartar experimentos.
-4. AET-130 integra os recortes, reavalia o Core, M05 e M06 e comprova posse, custo e retirada. AET-118 repete os fluxos na composição final. M07 exige ambas aprovadas e os demais critérios do roadmap. Não há dependência circular entre começar a medir e validar o resultado.
+4. AET-130 integra os recortes, reavalia o Core, M05 e M06 e comprova posse, custo e retirada. Após a campanha de otimização, AET-118 repete os fluxos na composição final e só então amplia o conjunto de aplicativos conforme admissão. M07 exige ambas aprovadas e os demais critérios do roadmap. Não há dependência circular entre começar a medir e validar o resultado.
 
 ## Evidência inicial e caminho crítico
 

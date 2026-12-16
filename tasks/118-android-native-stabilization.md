@@ -2,7 +2,7 @@
 
 [Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
 
-**Dependências** — M06 aprovado com AET-033, 039 e 069 para abrir os cenários. AET-130 integrada para o aceite final. Terceiros somente após AET-062.
+**Dependências** — M06 aprovado com AET-033, 039 e 069 para fixar os controles próprios. Concluir a campanha de otimização e integrar AET-130 antes de ampliar para outros apps. Terceiros exigem também AET-062.
 
 **[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — O headless e uma imagem estática não cobrem interação. Fixar primeiro os APKs próprios e seus oráculos de referência. Depois ampliar o corpus somente com admissão válida.
 

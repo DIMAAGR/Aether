@@ -4,6 +4,8 @@
 
 ## M06
 
+[Regressão integral de 16/12](lote-m06.md#aprovação-gráfica--16122026) · 43/43. Os resultados abaixo preservam as tentativas anteriores.
+
 Mac Apple Silicon de 8 GB, macOS 27.0, páginas de 16 KiB, Rust 1.100.1 e build release com keystore. Cada caso usa um volume previamente provisionado e um novo processo. A primeira série 217c387e58 confirmou retirada, mas falhou ao capturar as janelas. A série 32741c0967 leu o destino Metal de cada aplicação com um blit compilado apenas no teste. O primeiro e o último drawable confirmado antes de pedir fechamento têm recibo positivo. As imagens abaixo são miniaturas. Não registram o restante do desktop e não substituem a comparação de pixels com a referência. O caminho normal não aloca esses dois buffers de diagnóstico.
 
 | APK próprio | Primeira apresentação observada | Recibos | Evidência inicial | Antes do fechamento |

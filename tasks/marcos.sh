@@ -11,7 +11,7 @@ board="$root/tasks/README.md"
 target="$root/MARCOS.md"
 
 generate() {
-    awk '
+    awk -v dir="$root/tasks/" '
     # Extrai todos os trechos que casam com `re` em `s`, separados por espaço.
     function all(s, re,    out) {
         out = ""
@@ -88,6 +88,10 @@ generate() {
         for (m = 1; m <= n_ms; m++) {
             print ""
             printf "## %s · %d%%\n\n", ms_name[m], pct[m]
+            if (ms_name[m] ~ /^Pós-M06 /) {
+                print "[Plano de consolidação](docs/research/consolidacao-pos-m06.md) · [Medição](tasks/043-bench-sessao.md), [coordenação](tasks/116-coordenacao-otimizacoes.md) e [auditoria de abertura](tasks/132-caminho-run.md) orientam as três entregas. [Cache](tasks/044-ativacao-e-cache.md) e [substituições](tasks/129-substituicoes-apos-m06.md) dependem de evidência. Ampliar os apps da [AET-118](tasks/118-android-native-stabilization.md) após a otimização."
+                print ""
+            }
             print "| Tarefa | Estado | Dependências ainda abertas |"
             print "| --- | --- | --- |"
             k = split(ms_tasks[m], t, " ")
@@ -101,7 +105,22 @@ generate() {
                             open_deps = open_deps (open_deps == "" ? "" : ", ") "[" d[j] "](tasks/" file[d[j]] ")"
                 }
                 if (open_deps == "") open_deps = "—"
-                printf "| [%s](tasks/%s) · %s | %s | %s |\n", id, file[id], title[id], state[id], open_deps
+                label = state[id]
+                gsub(/\]\(evidencias\//, "](tasks/evidencias/", label)
+                if (label ~ /\]\([0-9][0-9][0-9]-/) sub(/\]\(/, "](tasks/", label)
+                if (ms_name[m] ~ /^M06 /) {
+                    path = dir file[id]
+                    count = 0
+                    checked = 0
+                    while ((getline line < path) > 0) {
+                        if (line ~ /^- \[[xX ]\] /) count++
+                        if (line ~ /^- \[[xX]\] /) checked++
+                    }
+                    close(path)
+                    sub(/ · [0-9]+\/[0-9]+ critérios$/, "", label)
+                    if (count) label = label " · " checked "/" count " critérios"
+                }
+                printf "| [%s](tasks/%s) · %s | %s | %s |\n", id, file[id], title[id], label, open_deps
             }
         }
     }

@@ -1,10 +1,10 @@
 # AET-039 — Validar identidade e isolamento entre duas sessões
 
-[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
+[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md).
 
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · O isolamento gráfico é obrigatório também na rota upstream.
 
-**Estado** — Em andamento.
+**Estado** — Concluída · 6/6 critérios. Isolamento entre ambientes, dois canais do mesmo display e recuperação independente de duas sessões. [Evidências e regressão](evidencias/118/lote-m06.md) · Aprovada.
 **Dependências** — [AET-029](029-binder-transacao.md) e [AET-038](038-isolamento-arquivos-e-rede.md) para a etapa headless. Concessão de superfície da AET-032 e AET-033 para os controles gráficos.
 
 ## Isolamento headless
@@ -17,14 +17,14 @@
 
 Exercitar identidade convidada e credenciais do transporte com duas sessões distintas.
 
-- [ ] No mesmo ambiente, dois consumidores compartilham apenas capacidades autorizadas. Cancelar ou encerrar um preserva o outro. Reativar exige nova admissão.
+- [x] No mesmo ambiente, dois consumidores compartilham apenas capacidades autorizadas. Cancelar ou encerrar um preserva o outro. Reativar exige nova admissão.
 
 ## Isolamento gráfico
 
-- [ ] Provar isolamento da autoridade composta do M06 com tentativas cruzadas de foco, alteração de camada e reutilização de token após revogação.
-- [ ] Confirmar que a identidade usada para autorizar a operação vem da sessão verificada.
-- [ ] Negar acesso a dados, recursos e IPC da outra sessão e conferir a limpeza após falha.
-- [ ] No M06, correlacionar identidade do app e da sessão ao entregar entrada, possuir memória e superfícies, revogar acessos e encerrar ou falhar uma sessão sem alterar a outra. Repetir com duas instâncias do mesmo APK e dois APKs diferentes.
+- [x] Provar isolamento da autoridade composta do M06 com tentativas cruzadas de foco, alteração de camada e reutilização de token após revogação.
+- [x] Confirmar que a identidade usada para autorizar a operação vem da sessão verificada.
+- [x] Negar acesso a dados, recursos e IPC da outra sessão e conferir a limpeza após falha.
+- [x] No M06, correlacionar identidade do app e da sessão ao entregar entrada, possuir memória e superfícies, revogar acessos e encerrar ou falhar uma sessão sem alterar a outra. Repetir com duas instâncias do mesmo APK e dois APKs diferentes.
 
 [Referência de escopo](../docs/engineering/validacao.md)
 
@@ -34,7 +34,7 @@ A sessão do [compositor](130-consolidacao-qgk.md#compositor--espera-por-revoga�
 
 [Prova concorrente pela CLI](evidencias/030-cli.md#veredito-após-encerramento) · Reprovados três pares por exceção de prioridade. Os dois volumes com appId 10009 e prioridade herdada normal passaram juntos com sobreposição de 522 ms. Faltam as negativas cruzadas no transporte real e a prova de consumidores distintos dentro de um único ambiente.
 
-[Counter em duas janelas](evidencias/033-counter-host.md#duas-janelas-e-configuração-tardia-de-volume) · Duas instalações do mesmo pacote exibiram valores independentes. A primeira recebeu entrada após o encerramento da segunda. Uma falha na verificação de volume invalidou o par. Faltam repetição integrada, pacotes distintos e controles negativos cruzados.
+[Counter em duas janelas](evidencias/033-counter-host.md#duas-janelas-e-configuração-tardia-de-volume) · Duas instalações do mesmo pacote exibiram valores independentes. A primeira recebeu entrada após o encerramento da segunda. Uma falha na verificação de volume invalidou o par. O [lote posterior](evidencias/118/lote-m06.md) separa a repetição com pacotes distintos dos controles negativos cruzados.
 
 ## [Retomada gráfica de 16/12/2026](evidencias/118/retomada.md)
 
