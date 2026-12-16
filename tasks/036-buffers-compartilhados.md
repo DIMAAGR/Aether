@@ -1,6 +1,6 @@
 # AET-036 — Validar buffers e sincronização entre processos
 
-[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
+[Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). [Transferência, recusa e liberação de descritores](evidencias/118/README.md#foco-autorização-e-descritores). Faltam os casos integrados.
 
 [Counter instalado](evidencias/033-counter-host.md) · A janela interativa lê a memória compartilhada via Metal. Cliques e quadros sucessivos observados no APK. O fechamento e a validação entre consumidores têm critérios próprios.
 

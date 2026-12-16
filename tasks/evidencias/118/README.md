@@ -33,3 +33,26 @@ python3 tests/differential/visual_cohort.py --pair m06-counter-ba0a56b8ac m06-co
 python3 tests/differential/compat_campaign.py
 python3 tests/differential/compat_report.py target/differential/m05-suite-0d7583e455
 ```
+
+## Regressão, falha de apresentação e limpeza
+
+O lote 8f23058c0e executou os quatro APKs após a alteração do leitor de descritores. Todos receberam descarte do primeiro drawable e falharam sem recibo positivo. CGDisplayIsAsleep retornou 1 durante a bateria. O caso já estava em andamento quando a vinculação de foco foi reforçada, portanto o conjunto não comprova a nova regra. A espera do ensaio agora usa a notificação de despertar do NSWorkspace por até dez horas e verifica CGDisplayIsActive e CGDisplayIsAsleep antes de abrir um ambiente. O teste não acorda a tela nem modifica a política de energia. `sh tests/differential/resume_visual.sh` repete uma vez os quatro controles e os pares Counter/Counter e Counter/Layout. A indisponibilidade não equivale a aprovação.
+
+[Contadores Darwin e limpeza](metrics.jsonl) · A leitura 013800.ExpFpcGY correlacionou os eventos de cada PID e os contadores pelo início observado do processo. Nos quatro casos de 32741c0967, 44/44 workers registrados foram recolhidos em cada sessão sem kill solicitado. Em 8f23058c0e, 38/38 foram recolhidos em cada sessão, 12 por sessão com kill solicitado. Isso comprova a coleta dos filhos registrados, não a ausência de outros processos ou memória residual. O teste de descritores teve escopo próprio.
+
+| APK em 32741c0967 | CPU observada (ms) | Wakeups ociosos observados | Maior footprint individual observado (MiB) |
+|---|---:|---:|---:|
+| Hello | 8635,85 | 11 | 205,24 |
+| Counter | 11180,14 | 17 | 160,44 |
+| Input | 9364,72 | 6 | 203,55 |
+| Layout | 9854,86 | 1 | 148,88 |
+
+CPU e wakeups somam somente intervalos entre amostras de 10 dos 44 workers. CPU concorrente não mede latência. O maior footprint é de um único processo em um instante amostrado. Não é a soma ou o pico da sessão. Reprodução com `python3 tests/differential/visual_metrics.py target/differential/m05-suite-{32741c0967,73ca35920a,0099cdc03d,8f23058c0e}` em zsh. Não há base para estimar FPS sustentado ou percentis de latência.
+
+## Foco, autorização e descritores
+
+A concessão de foco enviada ao InputFlinger fica na autoridade do display. Exige camada, PID, UID, pacote e os três handles do canal correspondentes. A troca ou retirada do alvo invalida a concessão. A entrega exige cena atual confirmada pelo listener, produtor autorizado e quadro já apresentado. O teste 013448.DcTXaMjs aprovou 39 casos de display, inclusive troca do token de janela com reutilização do número do canal. A validação gráfica integrada dessa mudança ainda aguarda display disponível.
+
+O lote 013339.gumf3201 conferiu IOSurface, textura Metal e 20 transferências locais no mesmo leitor usado pelo AppKit. A fila recusa escritor, PID alheio, frame zero, múltiplos direitos, EOF em cada posição do cabeçalho e um par que deixa o cabeçalho incompleto sem fechar. O prazo de 250 ms só se aplica ao restante do cabeçalho no socket privado após a transferência do descritor. O leitor libera os direitos rejeitados e volta a receber um quadro válido. Saldo zero no controle isolado. O teste não cobre fences de produtor GPU ou morte de um APK com outro no mesmo ambiente.
+
+Lote 3d667315b2, 013627.ngs0Vsr1 · 23/23 em local, sandbox e baseline M00. No sandbox houve 42 processos recolhidos, 5 negativas, 6 verificações de revogação e readiness final falsa.

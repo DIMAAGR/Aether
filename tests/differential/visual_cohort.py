@@ -2,6 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 import argparse
+import ctypes
+import shutil
 import json
 import os
 from pathlib import Path
@@ -14,12 +16,18 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/support"))
-from batch import Case, run
+from batch import Blocked, Case, run
 
 WORK = ROOT / "target/differential"
 
 
 def exercise(path, name, volume, ready=None):
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    display = cg.CGMainDisplayID()
+    if not display or not cg.CGDisplayIsActive(display) or cg.CGDisplayIsAsleep(display):
+        raise Blocked("display macOS indisponível para apresentação")
+    if shutil.disk_usage(WORK).free < 2 * 1024**3:
+        raise Blocked("reserva de armazenamento")
     path.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_LAB_")}
     env["AETHER_LAB_DRAWABLE"] = "1"
@@ -61,6 +69,15 @@ def exercise(path, name, volume, ready=None):
             if proc.returncode or not log:
                 raise RuntimeError(f"{name} exit {proc.returncode}")
             trace = (log / "preview.stdout").read_text()
+            events = (log / "managed.stdout").read_text(errors="replace")
+            pointer = [int(n) for n in re.findall(r"^visual: input finished pid=\d+ action=([0-3]) ", events, re.M)]
+            summary["pointer_actions"] = pointer
+            if name == "counter" and pointer != [0, 1] * 3:
+                raise RuntimeError("unexpected Counter click sequence")
+            if name == "layout" and pointer != [0] + [2] * 11 + [1]:
+                raise RuntimeError("unexpected Layout drag sequence")
+            if name == "input" and pointer != [0, 1] * 3:
+                raise RuntimeError("unexpected Input selection sequence")
             summary["ended_at"] = time.monotonic()
             summary["first_at"] = first
             summary["receipts"] = trace.count("presented=")
@@ -74,6 +91,8 @@ def exercise(path, name, volume, ready=None):
             if ready:
                 if not (log / "drawable-before.png").is_file() or trace.count("window focus acquired") < 2:
                     raise RuntimeError("missing intermediate evidence or focus recovery")
+            if name == "layout" and ("layout resized=" not in trace or summary["receipts"] < 2):
+                raise RuntimeError("missing resize or scroll update")
             if len(shots) != 2:
                 raise RuntimeError("incomplete visual evidence")
         finally:
