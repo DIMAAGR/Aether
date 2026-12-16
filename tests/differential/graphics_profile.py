@@ -83,7 +83,7 @@ def sample(directory):
                 main_thread_ms=lane, unmatched=gaps)
 
 
-def preflight(events, *, dispatch=False, unlock=False, coupled=False, binder=False, offers=False):
+def preflight(events, *, dispatch=False, unlock=False, coupled=False, binder=False, offers=False, independent=False):
     order = ("managed.spawn", "package.preflight.ready", "launch.prepare", "shell.spawn",
              "managed.services.observed", "direct.request", "activity.authorized", "activity.spawn")
     if dispatch:
@@ -96,6 +96,9 @@ def preflight(events, *, dispatch=False, unlock=False, coupled=False, binder=Fal
         order = (order[0], *order[2:4], "package.binder.acquired", *order[4:])
     if offers:
         order = (order[0], "package.offers.observed", *order[1:])
+        if independent:
+            at = order.index("shell.spawn") + 1
+            order = (*order[:at], "audio.prepare", *order[at:])
     if unlock:
         at = order.index("environment.admitted")
         order = (*order[:at], "user.unlock.observed", *order[at:])

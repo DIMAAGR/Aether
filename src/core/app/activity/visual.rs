@@ -67,6 +67,29 @@ fn reserve(dir: &Path) -> io::Result<Reservation> {
     Ok(Reservation(file))
 }
 
+fn resolve_locked(
+    reservation: &Reservation,
+    lease: &Reservation,
+    app: VisualFixture,
+) -> io::Result<catalog::Entry> {
+    let name = format!("{}.apk", app.stem());
+    let (bytes, _) = private_files::read_object(&reservation.0, name.as_bytes(), 16 * 1024 * 1024)?;
+    catalog::Entry::resolve(&reservation.0, &lease.0, app, &bytes)
+}
+
+/// Resolve an installed, approved launcher without starting Android or opening CE.
+/// No authority to launch, access user data or infer current enabled state.
+pub fn resolve_visual(target: &str) -> io::Result<String> {
+    let app = named(target).ok_or(io::ErrorKind::InvalidInput)?;
+    let dir = installed(&workspace()?, app);
+    let reservation = reserve(&dir)?;
+    let store = dir.join("volume");
+    let lease = reserve(&store)?;
+    visual_request::verified_code(&lease.0, app)?;
+    let entry = resolve_locked(&reservation, &lease, app)?;
+    Ok(format!("{}/{}", app.package(), entry.component))
+}
+
 fn open(
     root: &Path,
     dir: &Path,
@@ -82,19 +105,15 @@ fn open(
     // Serialize CLI launches before the expensive host bootstrap. The
     // supervisor still owns the separate volume lock and admission checks.
     let reservation = reserve(dir)?;
-    let expected = identity(&reservation.0)?;
     // Older clients lock only the volume. Release this probe before
     // starting the supervisor, which must acquire its own exclusive lock.
-    drop(reserve(&store)?);
-    if source(&client)?.0 != app {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
+    let entry = resolve_locked(&reservation, &reserve(&store)?, app)?;
     session(
         root,
         &store,
         &client,
         app.digest(),
-        Phase::Preview(Some(hold), Some(expected)),
+        Phase::Preview(Some(hold), Some(entry)),
         logs,
     )
 }
@@ -160,8 +179,11 @@ fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<b
         if !provision(&root, &store, &dir.join(filename), app.digest(), logs)? {
             return Ok(false);
         }
-        let owner = identity(&File::open(&store)?)?;
+        let volume = private_files::open_directory(&pinned, b"volume")?;
+        visual_request::verified_code(&volume, app)?;
+        let owner = identity(&volume)?;
         private_files::publish(&pinned, b"identity", &owner, false)?;
+        catalog::Entry::resolve(&pinned, &volume, app, &bytes)?;
         if let Some(hold) = temporary {
             open(&root, &dir, app, hold, logs)
         } else {

@@ -72,6 +72,30 @@ class Launch(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     session["VisualRequest"](adapter, digest, True)
 
+    def test_catalog_requires_the_exact_admitted_tuple(self):
+        session = runpy.run_path(str(HOST / "session.py"))
+        pins = session["VISUAL_ROOT"] / "verified.lock"
+        for row in pins.read_text().splitlines():
+            digest, name, signer, package, version, component = row.split()
+            self.assertEqual(session["VISUAL_FILES"][digest], name)
+            self.assertEqual(version, "1")
+            payload = " ".join([digest, signer, package, component]).encode()
+            header = len(payload).to_bytes(2, "big")
+            def resolve(frame):
+                with contextlib.ExitStack() as stack:
+                    core, worker = map(stack.enter_context, socket.socketpair())
+                    core.sendall(frame)
+                    core.shutdown(socket.SHUT_WR)
+                    return session["read_catalog"](worker, digest)
+            self.assertEqual(resolve(header + payload), (signer, component))
+            for bad in (b"", b"\xff\xff", header + payload[:-1]):
+                with self.assertRaises(ValueError):
+                    resolve(bad)
+            for token in (digest, signer, package, component):
+                tampered = payload.replace(token.encode(), b"z"*len(token))
+                with self.assertRaises(ValueError):
+                    resolve(header + tampered)
+
     def test_categories(self):
         pick = LOG["category"]
         prefix = "12-16 09:00:00.012  1392   14 "

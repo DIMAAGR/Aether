@@ -1924,6 +1924,26 @@ def installed_package(activity):
     return "dev.aether.probes." + Path(name).stem if name else "dev.aether.activityprobe"
 
 
+def read_catalog(channel, digest):
+    # A bounded record from the same private channel as the generation.
+    # Never take a launch class or a certificate from CLI options.
+    channel.settimeout(5)
+    size = channel.recv(2, socket.MSG_WAITALL)
+    if len(size) != 2 or not 1 <= int.from_bytes(size, "big") <= 512:
+        raise ValueError("invalid catalog header")
+    size = int.from_bytes(size, "big")
+    data = channel.recv(size, socket.MSG_WAITALL)
+    if len(data) != size:
+        raise ValueError("short catalog record")
+    code, signer, pkg, target = data.decode("ascii").split(" ")
+    pins = (VISUAL_ROOT / "verified.lock").read_text().splitlines()
+    if (code != digest or digest not in VISUAL_FILES or pkg != installed_package((None, digest))
+            or pins.count(f"{digest} {VISUAL_FILES[digest]} {signer} {pkg} 1 {target}") != 1
+            or not re.fullmatch(r"dev\.aether\.visualprobes\.[A-Za-z]+Activity", target)):
+        raise ValueError("catalog identity mismatch")
+    return signer, target
+
+
 def verify_activity(directory, digest):
     if digest in VISUAL_FILES:
         name = VISUAL_FILES[digest]
@@ -2344,7 +2364,7 @@ def await_package_services(server, trace):
         raise RuntimeError("missing PackageManager before SetSystemProcess")
 
 
-def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, ready, serial, mode):
+def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, component=None):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
     snapshot = logs / "installer-session"
@@ -2368,6 +2388,12 @@ def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, r
     client = stack.enter_context(process(args, [fd], logs, "installer", env))
     peer.close()
     activation_event(logs, "shell.spawn", client)
+    if visual and mode == "direct":
+        # Java reads an ASCII subset of modified UTF-8. An empty field is the
+        # reference or preparation path only, never a hosted visual launch.
+        target = (component or "").encode("ascii")
+        client.stdin.write(len(target).to_bytes(2, "big") + target)
+        client.stdin.flush()
     return client
 
 
@@ -2413,7 +2439,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
             wake_client(None)
             if not setup:
                 pkg = installed_package(inputs)
-                target = "dev.aether.visualprobes." + Path(visual).stem.capitalize() + "Activity"
+                target = core.component or ("dev.aether.visualprobes." + Path(visual).stem.capitalize() + "Activity")
                 await_line(client, logs / "installer.stdout",
                            f"PackageManager resolved {pkg}/{target} uid=10009", suffix=True)
                 if client.poll() is not None:
@@ -2444,7 +2470,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, launch_mode="hosted", companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, core=None, setup=False, visual_window=None, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, launch_mode="hosted", companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, core=None, setup=False, visual_window=None, component=None, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     audio_defaults = False
     logs = logs.resolve()
     logs.mkdir(mode=0o700, parents=True)
@@ -2630,6 +2656,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 raise RuntimeError("visual launch requires an admitted direct session")
             stack.enter_context(core)
             core = VisualRequest(core, install_activity[1], visual_window is not None)
+            if not LAB and not component:
+                raise RuntimeError("hosted visual request without catalog entry")
+            core.component = component
             activation_event(logs, "core.visual.planned")
             receiver, preview = [stack.enter_context(end) for end in socket.socketpair()]
             if visual_window is not None:
@@ -3148,7 +3177,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
 
                 def start_client():
                     return prepare_installer(installer_scope, driver, logs, framework, artifacts, install_peer,
-                                             install_activity, ready_area, serial_area, launch_mode)
+                                             install_activity, ready_area, serial_area, launch_mode, component)
 
                 if window_manager_profile:
                     stderr = logs / "managed.stderr"
@@ -3162,8 +3191,6 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             await_package_offers(package_wait)
                             activation_event(logs, "package.offers.observed")
                         installer = start_client()
-                        if not LAB:
-                            await_package_client(installer, logs)
                     attached = "D SystemServerTiming: SetWindowManagerService"
                     if installer is None:
                         await_line(probe, stderr, attached, 180)
@@ -3184,6 +3211,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         shutdown_gatekeeper = start_gatekeeper(driver, logs, stack, gatekeeper_peers, volume)
                     if keystore:
                         shutdown_keystore = start_keystore(driver, logs, stack, keystore_peer, user_store, keystore)
+                    # The shell has no dependency edge to audio policy or key
+                    # storage. Join only after those independent providers start.
+                    if installer is not None and not LAB:
+                        await_package_client(installer, logs)
                     if audio_policy and prepare:
                         await_line(probe, stderr, "StartAudioService took to complete", 180)
                         transcript = stderr.read_text()
@@ -4100,6 +4131,7 @@ def parse_profile():
         if not args.reopen_users:
             parser.error("launch requires the previously installed environment")
         args.install_activity = args.launch_activity
+    args.catalog_component = None
     core_visual = bool(not LAB and args.core_admission and args.launch_activity
                        and args.launch_activity[1] in VISUAL_FILES and args.reopen_users
                        and args.launch_mode == "direct" and args.visual_window is not None)
@@ -4116,7 +4148,10 @@ def parse_profile():
                        and not os.getenv("AETHER_TEST_ACTIVITY_SHUTDOWN") and not os.getenv("AETHER_TEST_LATE_RESET"))
             if HOME_PROFILE or not (fresh or args.prepare_user or opening):
                 parser.error("visual profile requires isolated installation or user preparation")
-        certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])
+        if core_visual:
+            certificate, args.catalog_component = read_catalog(args.core_admission, args.install_activity[1])
+        else:
+            certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])
         if args.launch_activity:
             args.install_activity = [*args.install_activity, certificate]
     if args.keystore and not (args.gatekeeper and (args.reopen_users or args.keystore == "create") and args.system_server_no_trace):
@@ -4245,4 +4280,4 @@ def bootstrap(parser, args, driver):
                        vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                        system_clock_service=args.system_clock_service,
                        window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, keystore=args.keystore, install_activity=args.install_activity, launch_mode=args.launch_mode, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
-                       window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, core=args.core_admission, setup=args.prepare_user, visual_window=args.visual_window, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
+                       window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, core=args.core_admission, component=args.catalog_component, setup=args.prepare_user, visual_window=args.visual_window, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)

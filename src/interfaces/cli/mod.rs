@@ -15,6 +15,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect [--signature] <app.apk>
      aether doctor <app.apk>
+     aether resolve <nome|pacote> (build keystore)
      aether install [--check] <caminho.apk> (build keystore)
      aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold <segundos>] (build keystore)
      aether dashboard [--compact|--inline] [--run <id>]
@@ -89,7 +90,7 @@ pub(crate) fn run() -> ExitCode {
             Err(message) => usage_error(&message),
         },
         #[cfg(feature = "keystore")]
-        Some("run" | "install") => visual(&args[0], &args[1..]),
+        Some("run" | "install" | "resolve") => visual(&args[0], &args[1..]),
         #[cfg(feature = "keystore")]
         Some("activity") => match &args[1..] {
             [action, environment, apk, options @ ..]
@@ -173,8 +174,12 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String]) -> i32 {
-    const HELP: &str = "aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold segundos] ou aether install [--check] <caminho.apk>";
+    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold segundos] ou aether install [--check] <caminho.apk>";
     let result = match (action, args) {
+        ("resolve", [target]) => aether::activity::resolve_visual(target).map(|component| {
+            println!("{component}");
+            true
+        }),
         ("install", [flag, apk]) if flag == "--check" => {
             aether::activity::check_visual_source(std::path::Path::new(apk)).map(|package| {
                 println!("perfil visual reconhecido para {package}, sem concessão de execução");

@@ -84,10 +84,12 @@ fn visual_environment(name: &str, app: VisualFixture) -> bool {
         .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+mod catalog;
 mod visual;
 mod visual_request;
 pub use visual::{
     LaunchLogs, check_visual_source, install_visual, launch_visual, launch_visual_with_logs,
+    resolve_visual,
 };
 
 fn workspace() -> io::Result<std::path::PathBuf> {
@@ -180,7 +182,7 @@ enum Phase {
     Install,
     Prepare,
     Open,
-    Preview(Option<u16>, Option<[u8; 16]>),
+    Preview(Option<u16>, Option<catalog::Entry>),
 }
 
 fn session(
@@ -302,7 +304,7 @@ fn session(
             let directory = File::open(store)?;
             let expected = identity(&directory)?;
             if let Phase::Preview(_, Some(owner)) = phase {
-                if expected != owner {
+                if expected != owner.owner || digest != owner.app.digest() {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
             }
@@ -336,7 +338,13 @@ fn session(
     drop(command);
     let authorized = if let Some((mut channel, dir, id, visual)) = admission {
         match visual {
-            Some(request) => request.authorize(&mut channel, store, &dir, &id),
+            Some(request) => {
+                let setup = match phase {
+                    Phase::Preview(_, Some(entry)) => entry.send(&mut channel),
+                    _ => Ok(()),
+                };
+                setup.and_then(|()| request.authorize(&mut channel, store, &dir, &id))
+            }
             None => admit(&mut channel, store, &dir, &id),
         }
     } else {

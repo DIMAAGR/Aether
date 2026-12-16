@@ -706,6 +706,7 @@ The [M05 startup lab](tasks/evidencias/130-lab/README.md) compares the same sign
 apk=target/differential/visual-probes/ref-m05-close4/counter.apk
 ./target/release/aether run "$apk"                       # disposable session
 ./target/release/aether install "$apk"                   # once per package
+./target/release/aether resolve counter                  # local installed launcher, no Android startup
 ./target/release/aether run counter                      # installed app
 ./target/release/aether run dev.aether.probes.counter    # same installation
 ```

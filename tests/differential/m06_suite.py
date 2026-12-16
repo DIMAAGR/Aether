@@ -75,7 +75,7 @@ def public_launch(path):
     planned, = (e["monotonic_ns"] for e in events if e["event"] == "core.visual.planned")
     require(planned < min(e["monotonic_ns"] for e in events if e["event"].endswith(".started")),
             "workers before QuickCore selection")
-    preflight(events, dispatch=True, unlock=True, coupled=True, binder=True, offers=True)
+    preflight(events, dispatch=True, unlock=True, coupled=True, binder=True, offers=True, independent=True)
     require(re.findall(r"^user 0 unlocked=(\w+) queries=(\d+) ", (session / "installer.stdout").read_text(), re.M)
             == [("true", "1")], "visual unlock must use a single authoritative recheck")
     metrics = summarize(session)

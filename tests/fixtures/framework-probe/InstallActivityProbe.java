@@ -96,10 +96,14 @@ public final class InstallActivityProbe {
             throw new SecurityException("unexpected installed signer");
         }
         String target = pkg + ".ProbeActivity";
-        if (!PACKAGE.equals(pkg)) {
-            String suffix = pkg.substring("dev.aether.probes.".length());
-            target = "dev.aether.visualprobes." + Character.toUpperCase(suffix.charAt(0))
-                    + suffix.substring(1) + "Activity";
+        if (visual) {
+            target = new java.io.DataInputStream(System.in).readUTF();
+            if (target.isEmpty()) {
+                // Provisioning and the separate differential route.
+                String suffix = pkg.substring("dev.aether.probes.".length());
+                target = "dev.aether.visualprobes." + Character.toUpperCase(suffix.charAt(0))
+                        + suffix.substring(1) + "Activity";
+            }
         }
         ComponentName component = new ComponentName(pkg, target);
         ActivityInfo info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,

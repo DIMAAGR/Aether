@@ -69,6 +69,12 @@ fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) fn verified_code(volume: &File, app: VisualFixture) -> io::Result<File> {
+    let installed = installed_file(volume, app.package())?;
+    verify_apk(&installed, volume, app.digest())?;
+    Ok(installed)
+}
+
 impl VisualRequest {
     pub(super) fn acquire(
         volume: &File,
@@ -78,8 +84,7 @@ impl VisualRequest {
     ) -> io::Result<Self> {
         let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
         // Installed code only. Never open CE application data during preparation.
-        let installed = installed_file(volume, app.package())?;
-        verify_apk(&installed, volume, digest)?;
+        let installed = verified_code(volume, app)?;
         Ok(Self {
             app,
             interactive,

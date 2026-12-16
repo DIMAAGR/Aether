@@ -57,6 +57,12 @@ class Clocks(unittest.TestCase):
         offer = dict(event="package.offers.observed", monotonic_ns=1000000)
         observed = online[:1] + [offer] + online[1:]
         preflight(observed, dispatch=True, unlock=True, coupled=True, binder=True, offers=True)
+        audio = dict(event="audio.prepare", monotonic_ns=3200000)
+        joined = observed[:4] + [audio] + observed[4:]
+        preflight(joined, dispatch=True, unlock=True, coupled=True, binder=True, offers=True, independent=True)
+        for bad in (observed, observed + [audio]):
+            with self.assertRaises(ValueError):
+                preflight(bad, dispatch=True, unlock=True, coupled=True, binder=True, offers=True, independent=True)
         for bad in (online, observed + [offer], [offer] + online):
             with self.assertRaises(ValueError):
                 preflight(bad, dispatch=True, unlock=True, coupled=True, binder=True, offers=True)
