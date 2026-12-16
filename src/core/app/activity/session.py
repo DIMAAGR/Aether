@@ -6,7 +6,7 @@ import fcntl
 from array import array
 from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 import os
 import hashlib
 import json
@@ -242,6 +242,15 @@ class VisualRequest:
     def permits(self, digest):
         return self.dispatch.done() and not self.dispatch.cancelled() and self.dispatch.result() == digest
 
+    def lifecycle(self, stage, app, logs):
+        if not self.permits(self.digest) or app.poll() is not None:
+            raise RuntimeError("lost visual owner")
+        self.channel.sendall(self.generation + struct.pack("<ci", stage, app.pid))
+        if self.channel.recv(1) != stage or app.poll() is not None:
+            raise RuntimeError("Core refused visual lifecycle")
+        name = {b"A": "attached", b"F": "finish", b"D": "destroyed"}[stage]
+        activation_event(logs, "core.visual." + name, app)
+
     def proof(self, seq, tag, apk, ce, de):
         return self.generation + struct.pack("<5Q", seq, tag, apk, ce, de)
 
@@ -341,7 +350,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                         continue
                     if core:
                         channel = core.channel if visual else core
-                        with channel:
+                        with nullcontext() if visual else channel:
                             record = (user / "identity").read_bytes()
                             if len(record) != 16:
                                 raise RuntimeError("invalid environment identity")
@@ -2108,9 +2117,11 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                     view.stdin.close()  # closing removes this write filter
 
 
-def present_visual(endpoint, app, logs, binary, storage, broker, server, title, hold, host_input):
+def present_visual(endpoint, app, logs, binary, storage, broker, server, title, hold, host_input, core):
     fd = endpoint.fileno()
     package = "dev.aether.probes." + title.lower()
+
+    core.lifecycle(b"A", app, logs)
 
     def observe_close():
         # Differential-only loss of the actual guest before any finish request.
@@ -2124,6 +2135,8 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
         app.stdin.write(b"\x01")
         app.stdin.flush()
         await_line(app, logs / "activity-probe.stdout", f"visual: observing {package}", 2, suffix=True)
+
+        core.lifecycle(b"F", app, logs)
 
     args = [binary, str(fd), str(app.pid), title, str(hold)]
     if os.environ.get("AETHER_LAB_PAIR") in {"A", "B"}:
@@ -3321,7 +3334,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 else:
                                     try:
                                         present_visual(receiver, app, logs, binary, storage, broker, probe,
-                                                       title, visual_window, host_input)
+                                                       title, visual_window, host_input, core)
+                                        core.lifecycle(b"D", app, logs)
                                     except (RuntimeError, BrokenPipeError) as error:
                                         if app.poll() is None:
                                             raise

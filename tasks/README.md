@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+**Campanha pós-M06 em andamento.** [146 componentes e cinco operações](116-coordenacao-otimizacoes.md#fronteira-transitiva-por-operação) · [Catálogo e retirada de pacotes](125-qgk-servicos-sob-demanda.md#catálogo-local-do-quickcore--primeira-entrega) · [Autorização de encerramento](119-substituicao-seletiva-componentes.md#propriedade-do-encerramento-visual-por-sessão). SystemServer, PM, WMS e o desbloqueio Android continuam necessários para executar os APKs.
+
 [Campanha estrutural em andamento](evidencias/125/README.md) · AET-116, AET-119, AET-125 e AET-130. A seleção pelo QuickCore antecede os workers. A independência do boot global permanece aberta.
 
 [M06 concluído · 5/5 tarefas, 25/25 critérios e 43/43 casos gráficos aprovados](evidencias/118/lote-m06.md)

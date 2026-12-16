@@ -75,6 +75,10 @@ def public_launch(path):
     planned, = (e["monotonic_ns"] for e in events if e["event"] == "core.visual.planned")
     require(planned < min(e["monotonic_ns"] for e in events if e["event"].endswith(".started")),
             "workers before QuickCore selection")
+    milestones = ("activity.authorized", "core.visual.attached", "core.visual.finish",
+                  "core.visual.destroyed", "package.drained", "session.stop.requested")
+    require(tuple(e["event"] for e in events if e["event"] in milestones) == milestones,
+            "missing or unordered visual ownership or withdrawal")
     preflight(events, dispatch=True, unlock=True, coupled=True, binder=True, offers=True, independent=True)
     require(re.findall(r"^user 0 unlocked=(\w+) queries=(\d+) ", (session / "installer.stdout").read_text(), re.M)
             == [("true", "1")], "visual unlock must use a single authoritative recheck")

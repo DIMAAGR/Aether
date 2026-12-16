@@ -318,6 +318,8 @@ No comparative application performance advantage has been established yet.
 
 [First-frame checks](tasks/evidencias/118/primeiro-quadro.md) · The macOS presenter defers close and resize until the first Metal receipt. The lab can repeat early closure with `aether test visual --early-close <installed-hello-volume>`.
 
+[QuickCore ownership](tasks/evidencias/125/README.md) now covers offline launcher resolution for the four pinned fixtures and permission to finish the admitted interactive Activity. The latest installed Counter run took 10.66 s from session preparation to Metal and reaped 17/17 processes. Android still provides package policy, unlock, task management and window placement. Full M05 and M06 reruns remain pending.
+
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 
 [Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates.

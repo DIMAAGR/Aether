@@ -53,3 +53,19 @@ O caso local de inventário inicialmente saía sem executar unittest. Desconside
 Mac M3, macOS 27, Android 15, Counter instalado. Resolução isolada 175922.qKv0qTYh em 0,01 s de parede incluindo CLI, RSS máximo 6963200 bytes. Abertura sem coleta 180112.C273hCzy em 12,37 s incluindo retenção de 3 s e retirada. Com coleta, [90b8db4f54](counter-90b8db4f54.jsonl) e [fa15593cac](counter-fa15593cac.jsonl) chegaram a Metal em 8,864 e 8,903 s a partir de session.prepare. [Inventário anterior](inventory-90b8db4f54.jsonl) e [repetição](inventory-fa15593cac.jsonl). Medições individuais, sem inferir ganho causal.
 
 No segundo traço, 956 ms até managed.spawn, 2976 ms daí às ofertas PM/AMS, 1089 ms entre shell.spawn e aquisição Binder, 14,8 ms de direct.request ao handler de armazenamento e 86 ms do despacho Core à autorização. De activity.spawn até Metal foram 2328 ms, com 573,6 ms na métrica de primeiro quadro. StartServices 3037 ms inclui PackageManager 833 ms e varredura de 123 ms. Não somar intervalos sobrepostos. 7982 ms CPU em dez workers amostrados, 183 wakeups ociosos, 17/17 recolhidos. Aquisição inclui ART do cliente e escalonamento. A janela do APK inclui ART convidado e apresentação. Custo exclusivo de ART, I/O e transporte Binder ainda sem atribuição.
+
+## Encerramento controlado pelo QuickCore
+
+[Traço ddb154de53](counter-ddb154de53.jsonl) e [inventário](inventory-ddb154de53.jsonl). Abertura do mesmo Counter em 10.655,427 ms de session.prepare até Metal. StartServices levou 4039 ms inclusivos. Entre spawn do APK e Metal foram 2833,327 ms. O primeiro registro de runtime.cc e a primeira menção a framework.jar distaram 190 ms no mesmo log do worker. A primeira pilha observada com ActivityThread.main apareceu 575 ms após esse registro inicial. Estes pontos não delimitam uma inicialização exclusiva de ART. O Android registrou Displayed em 2236 ms. A janela nativa registrou preparo em 579,968 ms e a métrica de primeiro quadro ficou em 683,146 ms. A transação de PM não tinha escrita pendente nesta retirada.
+
+Amostras Darwin de activation.jsonl, primeira e última amostra de mesmo PID e start_ticks, soma dos deltas user_ticks e system_ticks multiplicada pelo timebase. CPU em ms, sem inferir custo de filhos já recolhidos.
+
+| Lote | SystemServer e ART | Worker APK e ART | Autoridade IPC | ServiceManager | I/O de leitura do servidor em bytes |
+|---|---:|---:|---:|---:|---:|
+| fa15593cac | 6137,55 | 1311,55 | 230,58 | 266,29 | 328056832 |
+| 04ff16e064 | 6482,52 | 1310,67 | 241,53 | 279,09 | 384409600 |
+| ddb154de53 | 6870,07 | 1636,82 | 260,27 | 285,87 | 400617472 |
+
+A autoridade também faz trabalho de composição. Leituras são deltas disk_read do processo. Os tempos não isolam I/O físico, Binder ou ART por método. Não atribuir toda a CPU do servidor aos serviços removíveis. Regressões completas M05 e M06 e recorte sem servidor continuam abertos.
+
+A baseline M00 passou com `tests/verify.sh` em 181446.iOSaSoJX após integrar catálogo, drenagem e autorização de encerramento. Sem diferencial externo nessa bateria.

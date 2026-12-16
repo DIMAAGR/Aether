@@ -408,3 +408,9 @@ No display, registrar o listener autenticado antes de associar foco. O ACK ident
 ### Despacho da Activity visual
 
 O [despacho observado](../../tasks/evidencias/125/counter-da3e217c64.jsonl) separa três decisões. O receptor de USER_UNLOCKED acorda o cliente assinado. O cliente verifica novamente o usuário, o UID, a assinatura e a Activity. O Core revalida proprietário, geração, seletor e vínculo do arquivo antes de permitir a solicitação a AMS. O supervisor do Zygote ainda precisa de sequência, identidade, código, DE, CE e recibo vivo para admitir o worker. A retirada do privilégio de inicialização via boot_completed continua verificável no encerramento. O perfil sem janela conserva a ordem de referência.
+
+### Vínculo, finalização e retirada
+
+O catálogo de cada instalação verifica a seleção estática do launcher pelo QuickCore. Resolver um nome não inicia o Android, não abre dados CE e não concede permissão de execução. A política mutável de visibilidade e admissão permanece no provedor Android. A oferta de um serviço no domínio da sessão é um motivo para adquirir o Binder real. Nenhum nome publicado constitui autorização.
+
+Na [janela interativa](../../tasks/evidencias/125/counter-ddb154de53.jsonl), o Core conserva o descritor do código instalado, o volume e o canal privado da solicitação. O supervisor vincula o filho admitido a uma geração após o spawn. A autorização de finish exige o mesmo vínculo, uma única vez e com o ambiente ainda válido. O ATMS valida a Activity retomada e executa finishIfPossible. O supervisor verifica os callbacks reais antes de emitir o recibo de destruição. EOF ou ordem incorreta impedem sucesso. O protocolo usa três trocas curtas com o Core, sem thread, registro global ou consulta por quadro. A retirada também exige persistência e coleta independente dos processos. A autoridade sobre a pilha de Activities, a colocação de janelas e a disponibilidade do usuário continua parcial.

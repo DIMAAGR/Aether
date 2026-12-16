@@ -150,6 +150,45 @@ impl VisualRequest {
         Ok(())
     }
 
+    // One owner for the admitted window. The adapter supplies observations,
+    // never a different target. No per-input or per-frame traffic.
+    fn supervise_finish(
+        self,
+        channel: &mut UnixStream,
+        root: &Path,
+        volume: &File,
+        owner: &[u8; 16],
+    ) -> io::Result<()> {
+        let read = |channel: &mut UnixStream, expected| -> io::Result<i32> {
+            let mut frame = [0; 21];
+            channel.read_exact(&mut frame)?;
+            let pid = i32::from_le_bytes(frame[17..].try_into().unwrap());
+            if frame[..16] != self.generation
+                || frame[16] != expected
+                || pid <= 0
+                || self.installed.metadata()?.nlink() != 1
+            {
+                return Err(DENIED.into());
+            }
+            verify_owner(root, volume, owner)?;
+            Ok(pid)
+        };
+        let pid = read(channel, b'A')?;
+        channel.write_all(b"A")?;
+        // An interactive window can stay open indefinitely. The supervisor
+        // closes its only endpoint on cancellation, owner loss or failure.
+        channel.set_read_timeout(None)?;
+        if read(channel, b'F')? != pid {
+            return Err(DENIED.into());
+        }
+        channel.set_read_timeout(Some(Duration::from_secs(15)))?;
+        channel.write_all(b"F")?;
+        if read(channel, b'D')? != pid {
+            return Err(DENIED.into());
+        }
+        channel.write_all(b"D")
+    }
+
     pub(super) fn authorize(
         self,
         channel: &mut UnixStream,
@@ -172,7 +211,11 @@ impl VisualRequest {
         let mut proof = [0; 56];
         channel.read_exact(&mut proof)?;
         self.check_storage(volume, proof)?;
-        admit(channel, root, volume, owner)
+        admit(channel, root, volume, owner)?;
+        if self.interactive {
+            self.supervise_finish(channel, root, volume, owner)?;
+        }
+        Ok(())
     }
 }
 
@@ -222,6 +265,59 @@ mod tests {
         );
         fs::remove_dir_all(base)?;
         result
+    }
+
+    #[test]
+    fn finish_is_bound_to_one_admitted_activity_and_order() -> io::Result<()> {
+        for fault in [
+            "",
+            "replay",
+            "pid",
+            "generation",
+            "eof",
+            "negative",
+            "retired",
+            "early",
+        ] {
+            fixture(|root, volume, plan| {
+                let owner = [7; 16];
+                private_files::publish(volume, b"identity", &owner, false)?;
+                let (mut core, mut peer) = UnixStream::pair()?;
+                for stage in [b'A', b'F', b'D'] {
+                    if fault == "eof" && stage == b'D' {
+                        break;
+                    }
+                    let mut frame = plan.generation.to_vec();
+                    if fault == "generation" && stage == b'F' {
+                        frame[0] ^= 1;
+                    }
+                    frame.push(match (fault, stage) {
+                        ("replay", b'D') => b'F',
+                        ("early", b'A') => b'F',
+                        _ => stage,
+                    });
+                    let pid: i32 = match (fault, stage) {
+                        ("pid", b'F') => 32,
+                        ("negative", _) => -1,
+                        _ => 31,
+                    };
+                    frame.extend(pid.to_le_bytes());
+                    peer.write_all(&frame)?;
+                }
+                peer.shutdown(std::net::Shutdown::Write)?;
+                if fault == "retired" {
+                    private_files::remove(volume, b"identity")?;
+                }
+                let result = plan.supervise_finish(&mut core, root, volume, &owner);
+                assert_eq!(result.is_ok(), fault.is_empty(), "{fault}: {result:?}");
+                core.shutdown(std::net::Shutdown::Write)?;
+                let mut replies = Vec::new();
+                peer.read_to_end(&mut replies)?;
+                assert_eq!(replies == b"AFD", fault.is_empty());
+                Ok(())
+            })?;
+        }
+        Ok(())
     }
 
     #[test]

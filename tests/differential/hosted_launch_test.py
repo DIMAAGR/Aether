@@ -48,6 +48,35 @@ class Launch(unittest.TestCase):
                 self.assertFalse(plan.permits("wrong"))
                 self.assertEqual(plan.proof(2, 3, 5, 7, 11), generation + struct.pack("<5Q", 2, 3, 5, 7, 11))
 
+    def test_lifecycle_lost_owner_or_rejected_receipt(self):
+        from unittest.mock import Mock, patch
+        session = runpy.run_path(str(HOST / "session.py"))
+        plan = session["VisualRequest"]
+        digest = next(iter(session["VISUAL_FILES"]))
+        generation = bytes(range(16))
+        with contextlib.ExitStack() as stack:
+            core, adapter = map(stack.enter_context, socket.socketpair())
+            core.sendall(generation + bytes([9]))
+            request = plan(adapter, digest, True)
+            app = Mock(pid=31)
+            app.poll.return_value = None
+            with self.assertRaises(RuntimeError):
+                request.lifecycle(b"A", app, HOST)
+            core.sendall(bytes([3]))
+            request.couple(digest)
+            core.settimeout(2)
+            self.assertEqual(len(core.recv(98, socket.MSG_WAITALL)), 98)
+            with patch.dict(plan.lifecycle.__globals__, activation_event=Mock()):
+                core.sendall(b"A")
+                request.lifecycle(b"A", app, HOST)
+                self.assertEqual(core.recv(21), generation + struct.pack("<ci", b"A", 31))
+                core.sendall(b"D")
+                with self.assertRaises(RuntimeError):
+                    request.lifecycle(b"F", app, HOST)
+                app.poll.return_value = -9
+                with self.assertRaises(RuntimeError):
+                    request.lifecycle(b"D", app, HOST)
+
     def test_boot_and_failed_dispatch_cannot_release_worker(self):
         session = runpy.run_path(str(HOST / "session.py"))
         digest = next(iter(session["VISUAL_FILES"]))
