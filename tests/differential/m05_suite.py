@@ -161,6 +161,7 @@ def pair(path):
 
 
 OFFLINE = {
+    "service_inventory_test": ("SystemServer", "Fases, callbacks e gerações Binder"),
     "graphics_profile_test": ("Desempenho", "Hierarquia de fases e relógios Metal"),
     "package_cache_test": ("PackageManager", "Elegibilidade do cache do perfil assinado"),
     "host_readiness_test": ("Sessão", "Identidade e sinais de prontidão do macOS"),
