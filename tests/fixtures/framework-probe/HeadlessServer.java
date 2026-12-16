@@ -194,12 +194,12 @@ public final class HeadlessServer {
             long now = android.os.SystemClock.uptimeMillis();
             android.view.InputEvent event;
             if (action == 4 || action == 5) {
-                if (x >= held.length || y > 1 || (held[x] == 0) != (action == 4)) {
+                if (x >= held.length || y > 2 || (y == 2 && x != 29 && x != 31 && x != 50 && x != 52) || (held[x] == 0) != (action == 4)) {
                     throw new SecurityException("invalid key sequence");
                 }
                 if (action == 4) held[x] = now;
                 event = new android.view.KeyEvent(held[x], now, action - 4, x, 0,
-                        y == 1 ? android.view.KeyEvent.META_SHIFT_ON : 0,
+                        y == 1 ? android.view.KeyEvent.META_SHIFT_ON : y == 2 ? android.view.KeyEvent.META_CTRL_ON : 0,
                         android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
                         android.view.InputDevice.SOURCE_KEYBOARD);
                 if (action == 5) held[x] = 0;

@@ -188,13 +188,19 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             region.i32()?,
         ];
         let valid_region = if panel {
-            bounds[..3] == [1, 0, 0]
-                && (1..=1200).contains(&bounds[3])
-                && (1..=2667).contains(&bounds[4])
+            // A selection handle can request an inset or empty local region.
+            // It never expands the primary window's input grant.
+            let [count, left, top, right, bottom] = bounds;
+            count == 1
+                && (0..=1200).contains(&right)
+                && (0..=2667).contains(&bottom)
+                && (0..=right).contains(&left)
+                && (0..=bottom).contains(&top)
         } else {
             bounds == [1, 0, 0, 1200, 2667]
         };
         if !valid_region {
+            eprintln!("surfaceflinger: invalid local region {bounds:?} panel={panel}");
             return Err(unsupported());
         }
         if !region.is_empty() {
@@ -771,7 +777,7 @@ pub(super) fn transaction(
     let schedule = r.i32()?;
     // eAnimation is attached to WMS leash updates, not to a new producer.
     // Only an admitted interactive display can accept this schedule.
-    if !interactive || schedule != 2 || layers.is_empty() {
+    if !interactive || schedule != 2 {
         fixed_schedule(schedule)?;
     }
     r.binder_token()?;

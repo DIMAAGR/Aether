@@ -307,13 +307,16 @@ impl SurfaceFlinger<'_> {
 fn keyboard(message: i64, pid: u32, held: &mut u128) -> Option<[u8; 13]> {
     let bits = message as u64;
     let action = (bits >> 32) as u8;
-    if pid == 0 || bits >> 40 != 1 << 23 || !matches!(action, 4 | 5) || bits & 0xfffe0000 != 0 {
+    if pid == 0 || bits >> 40 != 1 << 23 || !matches!(action, 4 | 5) || bits & 0xfffc0000 != 0 {
         return None;
     }
     let scalar = (bits & 0xffff) as u32;
     // Punctuation on the verified Android Virtual.kcm. Resolve the actual
     // AppKit character so shifted symbols follow the active host layout.
-    let mut shift = ((bits >> 16) & 1) as u8;
+    let mut shift = ((bits >> 16) & 3) as u8;
+    if shift > 1 && !(shift == 2 && matches!(scalar, 97 | 99 | 118 | 120)) {
+        return None;
+    }
     let shifted = b")!@#$%^&*(";
     let symbols = [
         (b',', b'<', 55),

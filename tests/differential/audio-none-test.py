@@ -7,6 +7,24 @@ check = runpy.run_path(str(Path(__file__).with_name("binder-domain.py")))["check
 logs = Path(sys.argv[1])
 audio = (logs / "audio.stderr").read_text()
 server = (logs / "managed.stderr").read_text(errors="replace")
+if sys.argv[2:] == ["--volume-transition"]:
+    check(audio, server, defaults_only=True, volume_transition=True)
+    for options in ({}, {"defaults_only": True}, {"volume_transition": True}):
+        try:
+            check(audio, server, **options)
+        except RuntimeError:
+            continue
+        raise AssertionError("transition accepted without both settings profiles")
+    for variant, log in [(audio.replace("stream=9 index=5", "stream=9 index=6", 1), server),
+                         (audio, server.replace("AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -22",
+                                                "AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: -19", 1)),
+                         (audio, "\n".join("01-01 01:00:00.000" + line[18:] for line in server.splitlines()))]:
+        try:
+            check(variant, log, defaults_only=True, volume_transition=True)
+        except RuntimeError:
+            continue
+        raise AssertionError("invalid late burst")
+    sys.exit(0)
 defaults_only = sys.argv[2:] in (["--install-only"], ["--defaults-only"])
 check(audio, server, defaults_only=defaults_only)
 try:

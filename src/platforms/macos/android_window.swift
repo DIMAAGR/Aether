@@ -10,7 +10,25 @@ private final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
     var deliver: ((UInt64) -> Void)?
     private var keys = [UInt16: UInt64]()
+    // Editing shortcuts stay in the focused Android environment. Never
+    // synchronize the system pasteboard implicitly.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.isKeyWindow == true, window?.firstResponder === self,
+              event.type == .keyDown,
+              event.modifierFlags.intersection([.command,.control,.shift,.option]) == .command,
+              let key = event.charactersIgnoringModifiers?.lowercased(),
+              ["a","c","v","x"].contains(key), let scalar = key.utf8.first else {
+            return super.performKeyEquivalent(with: event)
+        }
+        if !event.isARepeat {
+            let chord = UInt64(scalar) | (2 << 16)
+            deliver?((4 << 32) | chord)
+            deliver?((5 << 32) | chord)
+        }
+        return true
+    }
     override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), performKeyEquivalent(with: event) { return }
         guard window?.isKeyWindow == true, !event.isARepeat, keys[event.keyCode] == nil,
               event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { return }
         let text = event.characters ?? ""
@@ -168,6 +186,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         window = w
         layer = output
         w.center()
+        #if AETHER_PAIR
+        let other = CommandLine.arguments[5] == "B"
+        w.title = "Aether " + (other ? "B" : "A") + " · " + CommandLine.arguments[3] + " · TESTE"
+        w.setFrameOrigin(NSPoint(x: w.frame.minX + (other ? 180 : -180), y: w.frame.minY))
+        #endif
         w.makeKeyAndOrderFront(nil)
         w.level = .floating
         w.orderFrontRegardless()
@@ -256,6 +279,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         fflush(stdout)
         #if AETHER_KEY_SEQUENCE
         if last == 0, let window { exerciseKeys(window) }
+        #endif
+        #if AETHER_PAIR
+        if last == 0, let window { exercisePair(window, other: CommandLine.arguments[5] == "B") }
         #endif
         if last == 0 && hold > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(hold)) { [weak self] in self?.window?.performClose(nil) }

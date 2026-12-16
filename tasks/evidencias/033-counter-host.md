@@ -42,3 +42,19 @@ No ambiente m06-input-230977eed0, executar o mesmo comando com input.apk. A [rec
 - 000930.0KlwCJct. Controle AppKit local sobre o Input original. Alternância entre dois campos e digitação de `android!;'"` confirmada visualmente. A sessão apresentou 26 quadros e terminou com código 0. O painel auxiliar sem foco não recebe o foco de teclado da janela principal. Composição do marcador auxiliar e arraste de seleção continuam pendentes. A cobertura de teclado é parcial para caracteres ASCII. Não há prova de IME, composição de acentos ou repetição.
 - 001010.6aoOKMGg. Sessão manual de 60 s com teclado, sem a sequência sintética. 137 apresentações, retirada e callbacks finais confirmados, saída 0. A execução 001113.m0zjTCtP aprovou 38 testes unitários de display.
 - Regressão 001134.er1dcaOA, lote 626a24235b, 25/25 com sandbox e M00.
+
+### Edição no Input
+
+Em 16/12/2026 no mesmo Mac, com o DEX de build-direct.sh e o Input de signed.lock, a sequência local `AETHER_LAB_KEY_SEQUENCE=selection` enviou dois cliques na primeira palavra e ⌘C, depois um clique no segundo campo e ⌘V. A janela encaminha os atalhos ao Android com Ctrl, sem ler o pasteboard do macOS. Na execução 001823.QOdiVmGb o primeiro campo manteve “Olá 世界”, o segundo exibiu “Olá” e a sessão terminou com código 0. O controle injeta NSEvent na janela de teste e chama performKeyEquivalent para os atalhos. Não valida o teclado físico, ⌘X, ⌘A ou troca com um editor macOS.
+
+Durante a retirada o WMS ainda envia transações de animação. O compositor mantém a interpretação do agendamento da sessão após remover a concessão de apresentação. O teste recusa falha das threads android.anim, android.anim.lf e android.ui.
+
+### Duas janelas e configuração tardia de volume
+
+No mesmo host, 002503.8JB0JbKU abriu a instalação CLI do Counter com `AETHER_LAB_PAIR=A` e hold de 56 s. A execução 002524.56lks4e9 abriu o volume m06-counter-06653d3d0f com `AETHER_LAB_PAIR=B` e hold de 8 s. Os dois clientes usaram o mesmo APK assinado. As janelas 19314 e 19318 mostraram 52 e 3 durante a sobreposição. Houve mais cliques em A do que os dois programados, portanto esta amostra não prova a contagem exata dos eventos. B encerrou com código 0. A voltou ao foco, chegou a 53 após a saída de B e registrou paused, stopped e destroyed finishing. A execução A terminou com código 5 na validação de áudio.
+
+O perfil passou de volume_music padrão ao conjunto fechado com cinco sufixos em settings_system.xml. O log JNI registrou 20 recusas de setStreamVolumeIndex às 03:25:15 e outras 15 às 03:25:45. O lote tardio contém cinco repetições ordenadas de (stream, índice) (11,5), (10,6), (9,5). O AudioService do recorte chama SoundDoseHelper.configureSafeMedia em systemReady. A atribuição de cada chamada a esse agendamento é hipótese até obter rastreio da pilha. O teste só admite o lote adicional em lançamento gráfico com transição de perfil verificada e mantém as verificações individuais de DEVICE_NONE, EX_ILLEGAL_ARGUMENT e BAD_VALUE. A reanálise 002816.kbOjkEvq passou e recusou mutações de perfil, índice, erro JNI e intervalo. Não substitui a repetição integrada.
+
+```sh
+python3 tests/differential/audio-none-test.py target/differential/activity-62d0b863c44e5f8666dd5d96ca74ac12 --volume-transition
+```

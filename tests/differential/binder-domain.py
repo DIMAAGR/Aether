@@ -1179,7 +1179,7 @@ def default_audio_volume(data):
     return False
 
 
-def check_no_output(history, server, *, defaults_only=False):
+def check_no_output(history, server, *, defaults_only=False, volume_transition=False):
     """Require the negative DEVICE_NONE differential, including all retries."""
     expected = Counter()
     codes = Counter()
@@ -1210,6 +1210,23 @@ def check_no_output(history, server, *, defaults_only=False):
                 raise RuntimeError(f"expected EX_ILLEGAL_ARGUMENT for {line}")
         elif "audio: rejected" in line and (position == 0 or lines[position - 1] not in expected):
             raise RuntimeError(f"unexpected audio rejection: {line}")
+    if volume_transition:
+        # A long first window can outlive the delayed volume configuration.
+        # Require the independently verified settings transition AND the
+        # exact late burst. Never choose the oracle from a request count.
+        from datetime import datetime
+        burst = [f"audio: no output code=19 stream={stream} index={index}"
+                 for stream, index in ((11, 5), (10, 6), (9, 5))] * 5
+        requests = [line for line in lines if "audio: no output" in line]
+        if not defaults_only or requests[-15:] != burst:
+            raise RuntimeError("unexpected delayed volume configuration")
+        marker = "AudioSystem-JNI: Command failed for android_media_AudioSystem_setStreamVolumeIndex: "
+        stamps = [datetime.strptime(line[6:18], "%H:%M:%S.%f")
+                  for line in server.splitlines() if marker in line]
+        if len(stamps) != 35 or (stamps[20] - stamps[0]).seconds < 28 or (stamps[20] - stamps[0]).seconds > 120:
+            raise RuntimeError("missing delayed volume interval")
+        expected.update(burst)
+        codes["19"] += len(burst)
     if observed != expected:
         raise RuntimeError(f"no-output requests differ: missing={expected-observed} extra={observed-expected}")
     for code, method in (("19", "setStreamVolumeIndex"), ("21", "setVolumeIndexForAttributes")):
@@ -1260,7 +1277,7 @@ def check_audio_ranges(history, launching_activity, installing):
         raise RuntimeError(f"unexpected initial volume ranges or routing: {history}")
 
 
-def start_audio_policy(driver, logs, stack, peers, parameters, launching_activity, installing, defaults_only):
+def start_audio_policy(driver, logs, stack, peers, parameters, launching_activity, installing, defaults_only, visual_settings=None):
     owner, intruder, observer, revoked = peers
 
     def launch(channel, name, *args):
@@ -1322,7 +1339,9 @@ def start_audio_policy(driver, logs, stack, peers, parameters, launching_activit
         rejected = [line for line in history.splitlines() if "audio: rejected" in line]
         if parameters and installing:
             check_no_output(history, (logs / "managed.stderr").read_text(errors="replace"),
-                            defaults_only=not launching_activity or defaults_only)
+                            defaults_only=not launching_activity or defaults_only,
+                            volume_transition=bool(visual_settings and defaults_only
+                                                   and not default_audio_volume(visual_settings.read_bytes())))
         elif rejected:
             raise RuntimeError(f"{len(rejected)} rejected audio calls, see {logs / 'audio.stderr'}")
 
@@ -2382,7 +2401,10 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
         app.stdin.flush()
         await_line(app, logs / "activity-probe.stdout", f"visual: observing {package}", 2, suffix=True)
 
-    with process([binary, str(fd), str(app.pid), title, str(hold)], [fd], logs, "preview") as view:
+    args = [binary, str(fd), str(app.pid), title, str(hold)]
+    if os.environ.get("AETHER_LAB_PAIR") in {"A", "B"}:
+        args.append(os.environ["AETHER_LAB_PAIR"])
+    with process(args, [fd], logs, "preview") as view:
         endpoint.close()
         supervise_preview(view, (app, broker, server), storage, b"", timeout=hold + 25 if hold else None, host_input=host_input, before_close=observe_close)
     output = (logs / "preview.stdout").read_text()
@@ -2525,7 +2547,7 @@ def check_direct_windows(server, graphics):
     # callbacks or a transition timeout for a healthy display session.
     if "surfaceflinger: completion delivery failed" in graphics:
         raise RuntimeError("transaction listener unavailable during direct launch")
-    if 'Exception in thread "android.anim"' in server:
+    if any(f'Exception in thread "{thread}"' in server for thread in ("android.anim", "android.anim.lf", "android.ui")):
         raise RuntimeError("WindowAnimator thread died during direct launch")
     if "Unhandled exception while laying out windows" in server:
         raise RuntimeError("WindowManager layout failed during direct launch")
@@ -2813,10 +2835,17 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             sources = ([mac / "surface.swift", ROOT / "tests/fixtures/graphics-buffer/live.swift"]
                        if visual_window is None else
                        ["-import-objc-header", mac / "frame_reader.h", mac / "android_window.swift"])
-            if visual_window is not None and os.environ.get("AETHER_LAB_KEY_SEQUENCE") == "input.apk":
+            sequence = os.environ.get("AETHER_LAB_KEY_SEQUENCE")
+            if visual_window is not None and sequence in {"input.apk", "selection"}:
                 if VISUAL_FILES[install_activity[1]] != "input.apk":
                     raise RuntimeError("keyboard control requires Input")
-                sources.extend(["-D", "AETHER_KEY_SEQUENCE", ROOT / "tests/fixtures/graphics-buffer/key_sequence.swift"])
+                source = "key_sequence.swift" if sequence == "input.apk" else "selection.swift"
+                sources.extend(["-D", "AETHER_KEY_SEQUENCE", ROOT / "tests/fixtures/graphics-buffer" / source])
+
+            if visual_window is not None and os.environ.get("AETHER_LAB_PAIR") in {"A", "B"}:
+                if sequence or visual_window < 6:
+                    raise RuntimeError("invalid window pair control")
+                sources.extend(["-D", "AETHER_PAIR", ROOT / "tests/fixtures/graphics-buffer/pair.swift"])
 
             def compile_window():
                 start = time.monotonic()
@@ -3282,7 +3311,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             check_audio_policy_wait(stderr.read_text(), probe.pid)
                         activation_event(logs, "audio.prepare" if prepare else "audio.delayed")
                         shutdown_audio = start_audio_policy(driver, logs, stack, audio_peers, audio_parameters,
-                                                           launching_activity, bool(install_activity), audio_defaults)
+                                                           launching_activity, bool(install_activity), audio_defaults,
+                                                           secure.with_name("settings_system.xml") if visual_launch else None)
                     if gatekeeper:
                         shutdown_gatekeeper = start_gatekeeper(driver, logs, stack, gatekeeper_peers, volume)
                     if keystore:

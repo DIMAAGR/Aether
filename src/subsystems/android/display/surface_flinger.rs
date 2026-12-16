@@ -76,6 +76,7 @@ pub(crate) fn serve(
     eprintln!("surfaceflinger: registered private session compositor");
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
+        interactive_schedule: matches!(preview, Some((_, _, Some(_)))),
         preview,
         offered: None,
         focus_token: None,
@@ -118,6 +119,9 @@ struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
     preview: Option<(VisualFixture, UnixStream, Option<UnixStream>)>,
+    // WMS can retire animation leashes after the presenter has gone.
+    // This scheduling hint never grants presentation or input rights.
+    interactive_schedule: bool,
     offered: Option<scene::LayerId>,
     focus_token: Option<u32>,
     // Only the reader. This cannot keep a grant or its writer alive.
@@ -464,7 +468,7 @@ impl SurfaceFlinger<'_> {
         } = scene_wire::transaction(
             &mut request,
             display,
-            matches!(self.preview, Some((_, _, Some(_)))),
+            self.interactive_schedule,
         )
         .inspect_err(|err| {
             eprintln!(

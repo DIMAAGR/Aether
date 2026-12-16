@@ -92,7 +92,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-124 | [Oferecer o HAL de bateria da sessão em Rust](124-hal-bateria-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-031 | [Conferir o ciclo de vida da Activity sem janela](031-activity-headless.md) | Concluída | AET-030 |
 | AET-032 | [Apresentar uma superfície 2D em janela no Mac](032-superficie-2d-macos.md) | Em andamento | AET-031, [AET-069.1](069-fixture-visual-probe.md#preparação) e AET-036 para buffers entre processos |
-| AET-033 | [Entregar clique, foco e fechamento à Activity](033-entrada-e-foco.md) | Em andamento | AET-032 e continuidade da concessão do ADR 072 |
+| AET-033 | [Entregar clique, foco e fechamento à Activity](033-entrada-e-foco.md) | Em andamento. [Seleção entre campos](evidencias/033-counter-host.md#edição-no-input) | AET-032 e continuidade da concessão do ADR 072 |
 | AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
 | AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
 | AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Em andamento | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
