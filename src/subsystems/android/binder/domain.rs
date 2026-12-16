@@ -26,24 +26,26 @@ use std::{
 fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::io::Result<bool> {
     use crate::platforms::fd_events::{Interest, poll};
     use std::io::ErrorKind;
-    let (fd, disconnect) = match host {
-        HostEvent::Readable(fd) => (fd, false),
-        HostEvent::Disconnect(fd) => (fd, true),
+    let (fd, disconnect, extra) = match host {
+        HostEvent::Readable(fd) => (fd, false, None),
+        HostEvent::Disconnect(fd) => (fd, true, None),
+        HostEvent::Display(fd, ack) => (fd, true, Some(ack)),
     };
-    let interests = [signal, fd].map(|fd| Interest {
+    let interests = [signal, fd, extra.unwrap_or(fd)].map(|fd| Interest {
         fd,
         read: true,
         write: false,
     });
+    let interests = &interests[..if extra.is_some() { 3 } else { 2 }];
     loop {
-        let ready = match poll(&interests, None) {
+        let ready = match poll(interests, None) {
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             result => result?,
         };
         if ready.iter().any(|r| r.error || r.invalid) || (ready[1].hangup && !disconnect) {
             return Err(ErrorKind::InvalidData.into());
         }
-        return Ok(ready[1].read || ready[1].hangup);
+        return Ok(ready[1..].iter().any(|r| r.read || r.hangup));
     }
 }
 

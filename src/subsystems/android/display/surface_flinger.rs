@@ -1,4 +1,5 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
+mod presentation;
 use super::window_authority::WindowAuthority;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
 use crate::android::visual_fixture::VisualFixture;
@@ -10,6 +11,7 @@ use crate::{
         wire::{Reader, Writer},
     },
 };
+use presentation::Queue;
 use std::{collections::BTreeMap, io, os::fd::AsFd, os::unix::net::UnixStream};
 
 const NAME: &str = "SurfaceFlingerAIDL";
@@ -66,7 +68,7 @@ const NAME_NOT_FOUND: i32 = -2;
 pub(crate) fn serve(
     channel: UnixStream,
     display: DisplayView,
-    preview: Option<(VisualFixture, UnixStream)>,
+    preview: Option<(VisualFixture, UnixStream, Option<UnixStream>)>,
 ) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
@@ -76,6 +78,7 @@ pub(crate) fn serve(
         binder: &binder,
         preview,
         offered: None,
+        focus_token: None,
         disconnect: display.disconnection.upgrade(),
         retry_update: false,
         display,
@@ -114,8 +117,9 @@ impl Listener {
 struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
-    preview: Option<(VisualFixture, UnixStream)>,
+    preview: Option<(VisualFixture, UnixStream, Option<UnixStream>)>,
     offered: Option<scene::LayerId>,
+    focus_token: Option<u32>,
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
     retry_update: bool,
@@ -125,10 +129,10 @@ struct SurfaceFlinger<'a> {
     global_shadow: Option<ShadowSettings>,
     windows: WindowAuthority<'a>,
     boot: Option<(u32, HeldHandle<'a>)>,
-    // Only the first uncached submission per live layer is supported here.
+    // One bounded queue per layer. Only uncached submissions with an FD.
     // Retain the real read right and callback reference until consumption
     // or revocation, without claiming that presentation happened.
-    pending: BTreeMap<scene::LayerId, (scene_wire::drawing::Frame, std::fs::File)>,
+    pending: BTreeMap<scene::LayerId, Queue>,
     next_connection: u64,
     next_listener: i64,
     update_id: i64,
@@ -171,57 +175,7 @@ impl Service for SurfaceFlinger<'_> {
         size: u64,
         reader: &std::fs::File,
     ) -> io::Result<()> {
-        if call.node != LEGACY_ROOT
-            || call.code != SET_TRANSACTION_STATE
-            || call.pid != 0
-            || !super::super::graphics_allocator::authorized_producer(
-                call.uid,
-                call.security_context,
-            )
-        {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        let mut r = Reader::with_objects(call.parcel, call.objects);
-        r.interface(LEGACY)?;
-        let (id, mask) = scene_wire::drawing_target(&mut r)?;
-        let permitted = self.windows.scene().producer(id, call.uid, producer);
-        eprintln!(
-            "surfaceflinger: drawing layer={} changes={mask:#x} producer={producer} bytes={size} permitted={permitted}",
-            id.sequence()
-        );
-        if !permitted {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        if self.display.configuration().is_none() || self.pending.contains_key(&id) {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
-        if call.objects.len() != 7 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let frame = scene_wire::drawing::parse(&mut r, mask, producer, size).inspect_err(|_| {
-            eprintln!("surfaceflinger: drawing refused at offset {}", r.position());
-        })?;
-        let file = reader.try_clone()?;
-        self.binder
-            .watch(frame.listener, PRODUCER_DEATH | id.sequence() as u64)?;
-        eprintln!(
-            "surfaceflinger: queued layer={} {}x{} stride={} format={} dataspace={} id={} generation={} producer={} number={} crop={:?} destination={:?} callbacks={}",
-            id.sequence(),
-            frame.width,
-            frame.height,
-            frame.stride,
-            frame.format,
-            frame.dataspace,
-            frame.buffer,
-            frame.generation,
-            frame.producer_id,
-            frame.number,
-            frame.crop,
-            frame.destination,
-            frame.callbacks.len()
-        );
-        self.pending.insert(id, (frame, file));
-        Ok(())
+        self.submit(call, Some((producer, size, reader)))
     }
 
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
@@ -268,6 +222,7 @@ impl Service for SurfaceFlinger<'_> {
             if let Some((window, _)) = self.boot.take() {
                 let _ = self.binder.forget(window, WINDOW_DEATH, true);
             }
+            self.focus_token = None;
             self.windows.cancel_focus();
             return;
         }
@@ -299,14 +254,16 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
-        Ok(self
-            .disconnect
-            .as_ref()
-            .map(|fd| HostEvent::Disconnect(fd.as_fd())))
+        Ok(self.disconnect.as_ref().map(|fd| match &self.preview {
+            Some((_, socket, Some(_))) if self.offered.is_some() => {
+                HostEvent::Display(fd.as_fd(), socket.as_fd())
+            }
+            _ => HostEvent::Disconnect(fd.as_fd()),
+        }))
     }
 
     fn idle(&mut self) {
-        self.offer_visible();
+        self.present_visible();
         self.retry_update = false;
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
@@ -370,7 +327,10 @@ impl Service for SurfaceFlinger<'_> {
                     .binder
                     .notify_parcel(target.handle(), SET_FOCUSED_WINDOW, focus.parcel())
                 {
-                    Ok(()) => eprintln!("surfaceflinger: submitted focus to inputflinger"),
+                    Ok(()) => {
+                        self.focus_token = Some(focus.token);
+                        eprintln!("surfaceflinger: submitted focus to inputflinger");
+                    }
                     Err(error) => eprintln!("surfaceflinger: focus submission failed {error}"),
                 }
             }
@@ -379,76 +339,100 @@ impl Service for SurfaceFlinger<'_> {
 }
 
 impl SurfaceFlinger<'_> {
-    // A one-shot observation of a visible, unfenced RGBX buffer. The
-    // connection is a revocable grant, not a present or release fence.
-    fn offer_visible(&mut self) {
-        use crate::platforms::{memory::file::readonly_shm, unix_rights};
-        use std::io::Write;
-        let Some((app, endpoint)) = self.preview.as_mut() else {
-            return;
-        };
-        let scene = self.windows.scene();
-        let visible = scene
-            .windows
-            .iter()
-            .find(|window| {
-                !window.hidden
-                    && window.alpha == 1.0
-                    && window.sink.uid == 10009
-                    && window
-                        .sink
-                        .endpoint
-                        .channel()
-                        .is_some_and(|c| c.package == app.package())
-                    && scene.producer(window.layer, window.sink.uid, window.sink.pid)
-                    && self.pending.contains_key(&window.layer)
-            })
-            .filter(|_| self.display.alive());
-        if let Some(id) = self.offered {
-            if visible.is_none_or(|window| window.layer != id) {
-                self.preview = None;
-            }
-            return;
-        }
-        let Some(window) = visible else { return };
-        let (frame, file) = &self.pending[&window.layer];
-        let producer = window.sink.pid;
-        if frame.buffer >> 32 != u64::from(producer)
-            || frame.number != 1
-            || (frame.width, frame.height, frame.stride, frame.format) != (1200, 2667, 1200, 2)
-            || frame.dataspace != 0
-            || frame.crop != [0; 4]
-            || frame.destination != [0, 0, 1200, 2667]
-            || !readonly_shm(file, 12_801_600_u64.next_multiple_of(16384)).unwrap_or(false)
-        {
-            self.preview = None;
-            return;
-        }
-        if let Err(error) = unix_rights::send_marked_file(endpoint.as_fd(), file)
-            .and_then(|()| endpoint.write_all(&producer.to_le_bytes()))
-        {
-            eprintln!("surfaceflinger: preview unavailable {error}");
-            self.preview = None;
-            return;
-        }
-        eprintln!(
-            "surfaceflinger: visible package={} pid={producer} layer={} frame={}",
-            app.package(),
-            window.layer.sequence(),
-            frame.number
-        );
-        self.offered = Some(window.layer);
-    }
-
     fn retire(&mut self, id: scene::LayerId, died: bool) {
-        if let Some((frame, _)) = self.pending.remove(&id) {
+        if self.offered == Some(id) {
+            self.preview = None;
+            self.offered = None;
+        }
+        if let Some(frame) = self.pending.remove(&id) {
             let _ = self
                 .binder
                 .forget(frame.listener, PRODUCER_DEATH | id.sequence() as u64, died);
         }
     }
 
+    fn submit(
+        &mut self,
+        call: &Call<'_>,
+        source: Option<(u32, u64, &std::fs::File)>,
+    ) -> io::Result<()> {
+        if call.node != LEGACY_ROOT
+            || call.code != SET_TRANSACTION_STATE
+            || call.pid != 0
+            || !super::super::graphics_allocator::authorized_producer(
+                call.uid,
+                call.security_context,
+            )
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut r = Reader::with_objects(call.parcel, call.objects);
+        r.interface(LEGACY)?;
+        let (id, mask) = scene_wire::drawing_target(&mut r)?;
+        let (producer, size, reader) = match source {
+            Some((pid, size, file)) if call.objects.len() == 7 => (pid, Some(size), Some(file)),
+            None if call.objects.len() == 6 && self.offered == Some(id) => {
+                let window = self
+                    .windows
+                    .scene()
+                    .windows
+                    .iter()
+                    .find(|w| w.layer == id && !w.hidden && w.sink.uid == call.uid)
+                    .ok_or(io::ErrorKind::PermissionDenied)?;
+                (window.sink.pid, None, None)
+            }
+            _ => return Err(io::ErrorKind::PermissionDenied.into()),
+        };
+        let permitted = self.windows.scene().producer(id, call.uid, producer);
+        eprintln!(
+            "surfaceflinger: drawing layer={} changes={mask:#x} producer={producer} bytes={size:?} permitted={permitted}",
+            id.sequence()
+        );
+        if !permitted {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if self.display.configuration().is_none()
+            || (self.pending.contains_key(&id) && !matches!(self.preview, Some((_, _, Some(_)))))
+        {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let frame = scene_wire::drawing::parse(
+            &mut r,
+            mask,
+            producer,
+            size,
+            self.pending.get(&id).map(|q| q.generation),
+        )
+        .inspect_err(|_| {
+            eprintln!("surfaceflinger: drawing refused at offset {}", r.position());
+        })?;
+        let (number, buffer) = (frame.number, frame.buffer);
+        if let Some(queue) = self.pending.get_mut(&id) {
+            queue.enqueue(frame, reader)?;
+        } else {
+            let mut queue = Queue::new(&frame);
+            queue.enqueue(frame, reader)?;
+            self.binder
+                .watch(queue.listener, PRODUCER_DEATH | id.sequence() as u64)?;
+            self.pending.insert(id, queue);
+        }
+        eprintln!(
+            "surfaceflinger: queued layer={} number={number} id={buffer}",
+            id.sequence()
+        );
+        Ok(())
+    }
+
     fn apply_transaction(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        if call.objects.len() == 6
+            && call.uid == 10009
+            && matches!(self.preview, Some((_, _, Some(_))))
+        {
+            return self.submit(call, None).map_err(|err| {
+                eprintln!("surfaceflinger: cached drawing rejected {err:?}");
+                -1
+            });
+        }
         if call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
             if call.security_context == b"u:r:system_app:s0\0" {
                 eprintln!(
@@ -477,7 +461,7 @@ impl SurfaceFlinger<'_> {
             layers,
             focus,
             completion,
-        } = scene_wire::transaction(&mut request, display).map_err(|error| match error.kind() {
+        } = scene_wire::transaction(&mut request, display).inspect_err(|err|eprintln!("surfaceflinger: invalid server transaction {err:?} offset={} size={} objects={:?}",request.position(),call.parcel.len(),call.objects)).map_err(|error| match error.kind() {
             io::ErrorKind::PermissionDenied => {
                 eprintln!("surfaceflinger: transaction denial stage=decode");
                 -1

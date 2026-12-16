@@ -10,6 +10,10 @@ base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
 inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
+visual=
+case "$mode" in
+    binder-visual-worker) visual=worker; mode=binder-activity ;;
+esac
 case "$mode" in alarm|queue|assets|binder|binder-system-server|binder-thread-pool|binder-activity|asset-manager|process|system-server|system-server-cpuset) ;; *) exit 2 ;; esac
 
 fetch() {
@@ -217,6 +221,11 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
                 test "$(shasum -a 256 "$binder_libs/libhwui.so" | cut -d ' ' -f 1)" = e166a4efe521d3a1f3d351ad8c5a2b6496bb97695924cfb65f1aca40959fbe96
                 test "$(shasum -a 256 "$binder_libs/libandroid_runtime.so" | cut -d ' ' -f 1)" = 92d438da7bf79d8a4c4bdf2088e6edd8a42db44cf50cc77afbfb752028f82afe
                 set -- "$@" -DAETHER_ACTIVITY "$binder_libs/libandroid_runtime.so" "$binder_libs/libhwui.so"
+            fi
+            if [ -n "$visual" ]; then
+                library_output="libaether_visual_${visual}.so"
+                test "$(shasum -a 256 "$binder_libs/libandroid_runtime.so" | cut -d ' ' -f 1)" = 92d438da7bf79d8a4c4bdf2088e6edd8a42db44cf50cc77afbfb752028f82afe
+                set -- "$@" -DAETHER_VISUAL "$binder_libs/libandroid_runtime.so"
             fi
             fetch frameworks/base core/jni/AndroidRuntime.cpp AndroidRuntime.cpp 8afdfcaf65fe556219a5a4e05468ea7b8329961b9afc0ecbbc6e0deda3a88ade
             # The functions AndroidRuntime gives libutils, with our own JavaVM.

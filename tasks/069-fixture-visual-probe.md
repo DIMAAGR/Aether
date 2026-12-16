@@ -1,6 +1,8 @@
 # AET-069 — Preparar os APKs Android nativos do Visual Probe
 
-[Prévia do Hello instalado](evidencias/069-hello-host.md) · O primeiro buffer chegou ao AppKit. A fila contínua, a confirmação de apresentação e a entrada permanecem em aberto.
+[Counter instalado](evidencias/033-counter-host.md) · A janela interativa lê a memória compartilhada via Metal. Cliques e quadros sucessivos observados no APK. O fechamento e a validação entre consumidores têm critérios próprios.
+
+[Prévia do Hello instalado](evidencias/069-hello-host.md) · O primeiro buffer chegou ao AppKit.
 
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Começar pelo Hello original. A captura da referência serve somente ao controle de pixels.
 

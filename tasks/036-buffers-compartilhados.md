@@ -1,6 +1,8 @@
 # AET-036 — Validar buffers e sincronização entre processos
 
-[Prévia do Hello instalado](evidencias/069-hello-host.md) · O primeiro buffer chegou ao AppKit. A fila contínua, a confirmação de apresentação e a entrada permanecem em aberto.
+[Counter instalado](evidencias/033-counter-host.md) · A janela interativa lê a memória compartilhada via Metal. Cliques e quadros sucessivos observados no APK. O fechamento e a validação entre consumidores têm critérios próprios.
+
+[Prévia do Hello instalado](evidencias/069-hello-host.md) · O primeiro buffer chegou ao AppKit.
 
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · A passagem de buffer do worker ao compositor exige esta prova no M06.
 

@@ -1,6 +1,6 @@
 # Matriz de compatibilidade
 
-[Apresentação AppKit](../../tasks/032-superficie-2d-macos.md) · Controle de host com pixels capturados do Hello aprovado. [Hello hospedado](../../tasks/evidencias/069-hello-host.md) produziu um quadro RGBX observado no AppKit. Fences, entrada e apresentação contínua pendentes.
+[Apresentação AppKit](../../tasks/032-superficie-2d-macos.md) · Controle de host com pixels capturados do Hello aprovado. [Hello hospedado](../../tasks/evidencias/069-hello-host.md) produziu um quadro RGBX observado no AppKit. [Counter instalado](../../tasks/evidencias/033-counter-host.md) apresentou quadros sucessivos por memória compartilhada e recebeu cliques via InputDispatcher. O perfil CPU requer NO_FENCE. Teclado, retirada e múltiplos consumidores em validação.
 
 [Fechamento integrado](../../tasks/evidencias/030-lote.md) · M05 aprovado para o Activity Probe assinado, headless, com recuperação, custódia e isolamento por ambiente. AET-119 integral após M06 pelo ADR 072.
 

@@ -51,11 +51,16 @@ def main():
     audio = parser.add_mutually_exclusive_group()
     audio.add_argument("--audio-policy", type=Path, help="verified audio profile with original AudioSystem registration")
     audio.add_argument("--audio-client", type=Path, help="r1 audio sources and verified client library")
+    parser.add_argument("--visual", action="store_true")
     args = parser.parse_args()
+    if args.visual and not args.audio_policy:
+        parser.error("visual JNI requires the audio policy profile")
     recipe = json.loads((HERE / "window-manager-link.json").read_text())
     lock = "audio-client-jni.lock" if args.audio_client else "window-manager-jni.lock"
     if args.audio_policy:
         lock = "audio-policy-jni.lock"
+    if args.visual:
+        lock = "visual-jni.lock"
     expected, image = (HERE / lock).read_text().split()
     output = args.output.absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -126,6 +131,11 @@ def main():
                 text = text.replace(declaration,
                     "int register_android_window_ScreenCapture(JNIEnv*);\n"
                     "int register_android_view_SurfaceControl(JNIEnv*);\n" + declaration)
+                if args.visual:
+                    text = text.replace(declaration, "int register_android_view_VelocityTracker(JNIEnv*);\n" + declaration)
+                    text = text.replace(private,
+                        "    if (android::register_android_view_VelocityTracker(env) != 0 || "
+                        "env->ExceptionCheck()) return JNI_ERR;\n" + private)
                 registrar.write_text(text.replace(private,
                     "    if (android::register_android_view_SurfaceControl(env) != 0 || "
                     "env->ExceptionCheck()) return JNI_ERR;\n"

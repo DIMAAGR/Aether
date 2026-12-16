@@ -62,11 +62,30 @@ pub(crate) fn run() -> ExitCode {
         },
         #[cfg(feature = "keystore")]
         Some("activity") => match &args[1..] {
-            [action, environment, apk]
-                if matches!(action.as_str(), "install" | "open" | "preview") =>
+            [action, environment, apk, options @ ..]
+                if matches!(action.as_str(), "install" | "open" | "preview" | "run")
+                    && (options.is_empty() || action == "run") =>
             {
                 let path = std::path::Path::new(apk);
-                let result = if action == "preview" {
+                let result = if action == "run" {
+                    let hold = match options {
+                        [] => 0,
+                        [flag, seconds] if flag == "--hold" => match seconds.parse::<u16>() {
+                            Ok(value @ 1..=300) => value,
+                            _ => {
+                                return ExitCode::from(
+                                    usage_error("use --hold de 1 a 300 segundos") as u8,
+                                );
+                            }
+                        },
+                        _ => {
+                            return ExitCode::from(usage_error(
+                                "aether activity run <ambiente> <apk> [--hold segundos]",
+                            ) as u8);
+                        }
+                    };
+                    aether::activity::window(environment, path, hold)
+                } else if action == "preview" {
                     aether::activity::preview(environment, path)
                 } else {
                     aether::activity::run(environment, path, action == "install")
@@ -81,7 +100,7 @@ pub(crate) fn run() -> ExitCode {
                 }
             }
             _ => usage_error(
-                "aether activity <install|open> <ambiente> <activity-probe.apk> ou aether activity preview <ambiente> <hello.apk|counter.apk|input.apk|layout.apk>",
+                "aether activity <install|open> <ambiente> <activity-probe.apk> ou aether activity <preview|run> <ambiente> <hello.apk|counter.apk|input.apk|layout.apk>",
             ),
         },
         Some("inspect") => match &args[1..] {

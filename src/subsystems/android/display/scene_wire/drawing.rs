@@ -40,7 +40,8 @@ pub(in crate::subsystems::android::display) fn parse(
     r: &mut Reader<'_>,
     what: u64,
     pid: u32,
-    size: u64,
+    size: Option<u64>,
+    cached_generation: Option<i32>,
 ) -> io::Result<Frame> {
     const BUFFER: u64 = 0x200000;
     const CALLBACKS: u64 = 0x20000000;
@@ -111,34 +112,49 @@ pub(in crate::subsystems::android::display) fn parse(
     expect(r, 1)?;
     expect(r, 1)?; // BufferData
     expect(r, 7)?;
-    expect(r, 1)?; // fence, frame number, cache insertion
-    expect(r, 80)?;
-    expect(r, 1)?;
-    expect(r, u32::from_be_bytes(*b"GB01") as i32)?;
-    let [width, height, stride, format] = rect(r)?;
-    if !(1..=16384).contains(&width)
-        || !(1..=16384).contains(&height)
-        || stride != (width + 3) & !3
-        || !matches!(format, 1 | 2)
-        || stride as u64 * height as u64 * 4 != size
-    {
-        return Err(invalid());
-    }
-    expect(r, 1)?;
-    let usage = r.i32()?;
-    if !matches!(usage, 0x33 | 0x933) {
-        return Err(unsupported());
-    }
-    expect(r, pid as i32)?;
-    let buffer = (u64::from(pid) << 32) | u64::from(r.i32()? as u32);
-    let generation = r.i32()?;
-    for value in [1, 7, 0, width, height, stride, format, usage] {
-        expect(r, value)?;
-    }
-    if r.i64()? == 0 {
-        return Err(invalid());
-    }
-    r.file_object()?;
+    let (width, height, stride, format, generation, insert) = if let Some(size) = size {
+        expect(r, 1)?; // fence, frame number, cache insertion
+        expect(r, 80)?;
+        expect(r, 1)?;
+        expect(r, u32::from_be_bytes(*b"GB01") as i32)?;
+        let [width, height, stride, format] = rect(r)?;
+        if !(1..=16384).contains(&width)
+            || !(1..=16384).contains(&height)
+            || stride != (width + 3) & !3
+            || !matches!(format, 1 | 2)
+            || stride as u64 * height as u64 * 4 != size
+        {
+            return Err(invalid());
+        }
+        expect(r, 1)?;
+        let usage = r.i32()?;
+        if !matches!(usage, 0x33 | 0x933) {
+            return Err(unsupported());
+        }
+        expect(r, pid as i32)?;
+        let buffer = (u64::from(pid) << 32) | u64::from(r.i32()? as u32);
+        let generation = r.i32()?;
+        for value in [1, 7, 0, width, height, stride, format, usage] {
+            expect(r, value)?;
+        }
+        if r.i64()? == 0 {
+            return Err(invalid());
+        }
+        r.file_object()?;
+        (width, height, stride, format, generation, Some(buffer))
+    } else {
+        // Only the fixed visual profile admits cached buffers. Queue
+        // checks the original layout before retaining any cache entry.
+        empty(r)?;
+        (
+            1200,
+            2667,
+            1200,
+            2,
+            cached_generation.ok_or_else(invalid)?,
+            None,
+        )
+    };
     // Fence::NO_FENCE is a flattened count of zero with no second fd.
     for value in [1, 4, 0, 0] {
         expect(r, value)?;
@@ -152,7 +168,8 @@ pub(in crate::subsystems::android::display) fn parse(
             return Err(unsupported());
         }
     }
-    if r.i64()? as u64 != buffer {
+    let buffer = r.i64()? as u64;
+    if buffer >> 32 != u64::from(pid) || insert.is_some_and(|id| id != buffer) {
         return Err(invalid());
     }
     empty(r)?;

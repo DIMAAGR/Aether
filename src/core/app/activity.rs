@@ -56,15 +56,29 @@ fn admit(
 /// The Activity Probe installation and admission profile remain independent.
 /// A failed install leaves evidence and is never silently retried or replaced.
 pub fn run(name: &str, apk: &Path, install: bool) -> io::Result<bool> {
-    execute(name, apk, install, false)
+    execute(name, apk, install, false, None)
 }
 
 /// Observe one submitted buffer only, without claiming interactive presentation.
 pub fn preview(name: &str, apk: &Path) -> io::Result<bool> {
-    execute(name, apk, false, true)
+    execute(name, apk, false, true, None)
 }
 
-fn execute(name: &str, apk: &Path, install: bool, visual: bool) -> io::Result<bool> {
+/// Run the signed visual fixture until close, optionally bounded in the lab.
+pub fn window(name: &str, apk: &Path, seconds: u16) -> io::Result<bool> {
+    if seconds > 300 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    execute(name, apk, false, true, Some(seconds))
+}
+
+fn execute(
+    name: &str,
+    apk: &Path,
+    install: bool,
+    visual: bool,
+    hold: Option<u16>,
+) -> io::Result<bool> {
     if !valid_name(name)
         || !apk.symlink_metadata()?.is_file()
         || apk.metadata()?.len() > 16 * 1024 * 1024
@@ -102,7 +116,7 @@ fn execute(name: &str, apk: &Path, install: bool, visual: bool) -> io::Result<bo
             &workspace,
             &store,
             &client,
-            fixture.map_or(Phase::Open, Phase::Preview),
+            fixture.map_or(Phase::Open, |app| Phase::Preview(app, hold)),
         );
     }
     if !session(&workspace, &store, &client, Phase::Install)? {
@@ -135,7 +149,7 @@ enum Phase {
     Install,
     Prepare,
     Open,
-    Preview(VisualFixture),
+    Preview(VisualFixture, Option<u16>),
 }
 
 fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::Result<bool> {
@@ -171,6 +185,9 @@ fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::R
         "LOCAL_CODECS",
     ] {
         command.env(format!("AETHER_TEST_{key}"), "1");
+    }
+    if let Phase::Preview(_, Some(hold)) = phase {
+        command.arg("--visual-window").arg(hold.to_string());
     }
     let admission = if phase == Phase::Install {
         if store.try_exists()? {
@@ -214,7 +231,7 @@ fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::R
     }
     command
         .arg(client.parent().ok_or(io::ErrorKind::InvalidInput)?)
-        .arg(if let Phase::Preview(app) = phase {
+        .arg(if let Phase::Preview(app, _) = phase {
             app.digest()
         } else {
             APK

@@ -1225,3 +1225,17 @@ sh tests/differential/session-companions.sh target/differential/m05-close-b \
 Verificar a trilha com `python3 tests/differential/activity-shutdown.py normal "$logs/activation.jsonl" --app-only --home direct`. Para os controles, repetir com `AETHER_TEST_ACTIVITY_SHUTDOWN=partial` ou `timeout` e usar o nome correspondente no verificador. Para observar a negativa sem disparar boot, usar `observe-locked` no lugar de `direct`, sem a variável de interrupção, e verificar com `locked --app-only` e o caminho da trilha.
 
 Em volume descartável `m05-close-*` apenas, repetir o comando direto com `AETHER_TEST_LATE_RESET=1` para pedir resetUser(0) após destroy e a gravação do usuário. Exigir saída não zero da sessão, recusa IVold de código 4 com exceção -5 e retirada antes da parada do SystemServer. O verificador independente `python3 tests/differential/activity-shutdown.py reset "$logs/activation.jsonl" --app-only --home direct` deve passar e o perfil normal deve recusar essa trilha. Reabrir sem a variável, conferir a custódia, nova preparação, os sete eventos e a retirada normal. O controle não testa montagem de armazenamento emulado.
+
+### Janela interativa das fixtures assinadas
+
+No laboratório provisionado da [prévia](../../tasks/evidencias/069-hello-host.md), preparar também os registros JNI do perfil visual. O servidor usa a receita do WindowManager com o registro original de VelocityTracker após o carregamento do runtime. O worker tem seus próprios IDs de MotionEvent e KeyEvent. Preservar os artefatos headless.
+
+```sh
+libs=target/differential/aet-030-alarm-upstream/assets-clock
+sh tests/fixtures/framework-probe/build-queue.sh binder-visual-worker "$libs"
+python3 tests/differential/link-window-manager.py target/differential/framework-probe/libandroid_servers-visual.so --audio-policy "$libs" --visual
+sh tests/fixtures/framework-probe/build-direct.sh visual
+target/release/aether activity run m06-counter-ba0a56b8ac target/differential/visual-probes/ref-m05-close4/counter.apk --hold 20
+```
+
+Conferir [origem dos quadros e entrada](../../tasks/evidencias/033-counter-host.md) nos logs de cada sessão. A confirmação de finish e a sobrevivência do WindowAnimator são verificações distintas.

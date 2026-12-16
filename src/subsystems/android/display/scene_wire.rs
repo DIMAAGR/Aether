@@ -49,7 +49,12 @@ const LAYER_HIDDEN: u32 = 1;
 const SECURE: u32 = 0x80;
 const CAN_OCCLUDE: u32 = 0x1000;
 
+#[track_caller]
 fn invalid() -> io::Error {
+    eprintln!(
+        "surfaceflinger: invalid parcel at {}",
+        std::panic::Location::caller()
+    );
     ErrorKind::InvalidData.into()
 }
 
@@ -206,13 +211,16 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
         && config == (SINK_CONFIG | NOT_TOUCHABLE | PREVENT_SPLITTING)
         && uid == 10009
         && pid != 0
-        && package == "dev.aether.activityprobe"
+        && ((package == "dev.aether.activityprobe" && flags == 0)
+            || (flags as u32 == 0x81810120
+                && crate::android::visual_fixture::VisualFixture::ALL
+                    .iter()
+                    .any(|app| app.package() == package)))
         && !name.is_empty()
         && name.len() <= 512
         && timeout == 0
         && inset == 0
         && scale == 1.
-        && flags == 0
         && matches!(occlusion, 0 | 1)
         && display == 0
     {
@@ -233,9 +241,12 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             return Err(unsupported());
         }
         empty(r)?;
-        for _ in 0..3 {
-            no_binder(r)?;
+        no_binder(r)?;
+        let window = r.nullable_handle()?;
+        if window.is_some() != (flags != 0) || window == Some(token) || window == Some(0) {
+            return Err(invalid());
         }
+        no_binder(r)?;
         empty(r)?;
         return Ok(InputSink {
             uid: uid as u32,
@@ -244,7 +255,9 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             config,
             scale,
             endpoint: Endpoint::Passive {
-                token,
+                package,
+                flags,
+                handles: [token, window.unwrap_or_default()],
                 application,
                 occlusion,
             },
@@ -312,7 +325,9 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     w.i64(if channel.is_some() { 5_000_000_000 } else { 0 })
         .i32(window.layer.sequence())
         .string(&sink.name)
-        .i32(if channel.is_none() {
+        .i32(if let Endpoint::Passive { flags, .. } = &sink.endpoint {
+            *flags
+        } else if channel.is_none() {
             0
         } else if sink.uid == 10009 {
             0x81810120u32 as i32
@@ -352,8 +367,8 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     })
     .i32(sink.pid as i32)
     .i32(sink.uid as i32)
-    .string(if passive {
-        "dev.aether.activityprobe"
+    .string(if let Endpoint::Passive { package, .. } = &sink.endpoint {
+        package
     } else if let Some(channel) = channel {
         &channel.package
     } else {
@@ -364,8 +379,10 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     let app = match &sink.endpoint {
         Endpoint::Consumer => None,
         Endpoint::Passive {
-            token, application, ..
-        } => Some((*token, application)),
+            handles,
+            application,
+            ..
+        } => Some((handles[0], application)),
         Endpoint::Channel(c) => Some((c.handles[1], &c.application)),
     };
     if let Some((token, application)) = app {
@@ -388,6 +405,10 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     null_binder(w); // RequestedLayerState clears the resolved crop reference.
     if let Some(c) = channel {
         w.handle(offsets, c.handles[2]);
+    } else if let Endpoint::Passive { handles, .. } = &sink.endpoint
+        && handles[1] != 0
+    {
+        w.handle(offsets, handles[1]);
     } else {
         null_binder(w);
     }
@@ -804,7 +825,9 @@ mod tests {
                 uid: 10009,
                 endpoint: Endpoint::Passive {
                     occlusion: 1,
-                    token: 14,
+                    package: "dev.aether.activityprobe".into(),
+                    flags: 0,
+                    handles: [14, 0],
                     application: "app".into(),
                 },
                 name: "probe".into(),

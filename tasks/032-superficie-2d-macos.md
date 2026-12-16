@@ -1,6 +1,8 @@
 # AET-032 — Apresentar uma superfície 2D em janela no Mac
 
-[Prévia do Hello instalado](evidencias/069-hello-host.md) · O primeiro buffer chegou ao AppKit. A fila contínua, a confirmação de apresentação e a entrada permanecem em aberto.
+[Counter instalado](evidencias/033-counter-host.md) · A janela interativa lê a memória compartilhada via Metal. Cliques e quadros sucessivos observados no APK. O fechamento e a validação entre consumidores têm critérios próprios.
+
+[Prévia do Hello instalado](evidencias/069-hello-host.md) · O primeiro buffer chegou ao AppKit.
 
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Iniciar pelo Hello com WMS upstream e cena Rust. Vincular superfície e apresentação à concessão verificada.
 
@@ -13,7 +15,7 @@ Executar `target/release/aether test graphics` no laboratório com sessão gráf
 
 **Limite da evidência.** A janela mostra a referência gravada. O adaptador ainda está isolado do compositor hospedado. Visibilidade e conteúdo da camada não demonstram apresentação do frame ao monitor. Não enviar confirmação de desenho ou liberar o buffer Android por esse sinal.
 
-**Integração pendente.** O [Core](../src/core/app/activity.rs) fixa o APK headless. A admissão do Hello precisa associar seu hash, assinatura, pacote e componente ao resultado do PackageManager, preservar armazenamento privado e transportar a identidade verificada até o Zygote e Binder. O [alocador](../src/subsystems/android/graphics_allocator.rs) só aceita produtores específicos. Evitar adicionar um UID genérico permitido. No [compositor](../src/subsystems/android/display/surface_flinger.rs), a cena de WindowAuthority confere o produtor e guarda o primeiro buffer em pending. Acoplar a saída por geração, aguardar sincronização, conferir recorte, formato e espaço de cor, entregar ao thread principal e correlacionar apresentação e retirada sem reutilizar a captura do teste.
+**Ponto de partida da integração.** O [Core](../src/core/app/activity.rs) fixa o APK headless. A admissão do Hello precisa associar seu hash, assinatura, pacote e componente ao resultado do PackageManager, preservar armazenamento privado e transportar a identidade verificada até o Zygote e Binder. O [alocador](../src/subsystems/android/graphics_allocator.rs) só aceita produtores específicos. Evitar adicionar um UID genérico permitido. No [compositor](../src/subsystems/android/display/surface_flinger.rs), a cena de WindowAuthority confere o produtor e guarda o primeiro buffer em pending. Acoplar a saída por geração, aguardar sincronização, conferir recorte, formato e espaço de cor, entregar ao thread principal e correlacionar apresentação e retirada sem reutilizar a captura do teste.
 
 ## Entrega
 

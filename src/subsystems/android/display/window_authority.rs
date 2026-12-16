@@ -38,6 +38,17 @@ impl<'a> WindowAuthority<'a> {
         self.clients.remove(&node);
     }
 
+    pub(super) fn latch(
+        &mut self,
+        id: scene::LayerId,
+        display: DisplayConfiguration,
+    ) -> Result<(), scene::Error> {
+        if self.revoked {
+            return Err(scene::Error::Owner);
+        }
+        self.scene.latch(id, display)
+    }
+
     pub(super) fn scene(&self) -> &scene::Scene {
         &self.scene
     }

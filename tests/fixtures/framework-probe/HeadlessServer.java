@@ -145,12 +145,76 @@ public final class HeadlessServer {
         }
     }
 
+    // Only the host supervisor owns stdin. No application can nominate
+    // another process, target UID or display. Never wait for InputDispatcher
+    // while holding the ATMS global lock.
+    private static void visualInput(int request) throws Exception {
+        String pkg = "dev.aether.probes." + new String[]{"hello", "counter", "input", "layout"}[request - 5];
+        java.io.DataInputStream stream = new java.io.DataInputStream(System.in);
+        long down = 0;
+        Object target = null;
+        int producer = 0;
+        for (;;) {
+            int action = stream.read();
+            if (action < 0) return;
+            int pid = stream.readInt();
+            int x = stream.readInt();
+            int y = stream.readInt();
+            if (pid <= 0 || (producer != 0 && producer != pid) || x < 0 || y < 0 || x >= 1080 || y >= 2400) {
+                throw new SecurityException("invalid visual session");
+            }
+            producer = pid;
+            Method lookup = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
+            Object tasks = lookup.invoke(null, "activity_task");
+            synchronized (read(tasks, "mGlobalLock")) {
+                Object root = read(tasks, "mRootWindowContainer");
+                Object activity = call(root, "getTopResumedActivity");
+                if (activity == null || (target != null && activity != target)
+                        || !pkg.equals(read(activity, "packageName"))
+                        || (int)call(activity, "getUid") != 10009 || (int)call(activity, "getPid") != pid) {
+                    throw new SecurityException("visual owner changed");
+                }
+                target = activity;
+                if (action == 9) {
+                    Method finish = activity.getClass().getDeclaredMethod("finishIfPossible", String.class, boolean.class);
+                    finish.setAccessible(true);
+                    int result = (int)finish.invoke(activity, "aether-host-close", true);
+                    if (result == 0) throw new IllegalStateException("finish refused");
+                    System.out.println("visual: finish accepted pid=" + pid);
+                    return;
+                }
+                Object display = call(root, "getDefaultDisplay");
+                Object focused = read(display, "mCurrentFocus");
+                if (focused == null || read(focused, "mActivityRecord") != activity
+                        || (int)read(focused, "mOwnerUid") != 10009 || (int)call(display, "getDisplayId") != 0) {
+                    throw new SecurityException("visual target has no focus");
+                }
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            if (action > 3 || ((down == 0) != (action == 0))) throw new SecurityException("invalid gesture");
+            if (action == 0) down = now;
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(down, now, action, x, y, 0);
+            try {
+                event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                Object input = lookup.invoke(null, "input");
+                Method inject = Class.forName("android.hardware.input.IInputManager")
+                        .getMethod("injectInputEventToTarget", android.view.InputEvent.class, int.class, int.class);
+                if (!(boolean) inject.invoke(input, event, 2, 10009)) throw new IllegalStateException("input rejected");
+                System.out.println("visual: input finished pid=" + pid + " action=" + action + " x=" + x + " y=" + y);
+            } finally {
+                event.recycle();
+            }
+            if (action == 1 || action == 3) down = 0;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Thread listener = new Thread(() -> {
             try {
                 // One private command from the supervisor for direct idle or
                 // the storage barrier alone. It cannot grant storage or start an Activity.
-                int request = System.in.read();
+                int command = System.in.read();
+                int request = command > 8 && command <= 12 ? command - 4 : command;
                 if (request < 1 || request == 4 || request > 8) return;
                 Object storage = Class.forName("android.os.ServiceManager")
                         .getMethod("getService", String.class).invoke(null, "mount");
@@ -159,6 +223,7 @@ public final class HeadlessServer {
                         || !((Handler) read(storage, "mHandler")).post(() -> storageReady(storage, request))) {
                     throw new IllegalStateException("no local storage handler");
                 }
+                if (command > 8) visualInput(request);
                 // Fault control on a disposable environment only. Request the
                 // upstream handler reset after the real unlock and app cycle.
                 if (request == 3 && System.in.read() == 4) {

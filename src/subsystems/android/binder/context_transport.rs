@@ -594,7 +594,7 @@ pub(crate) fn supervise(
         display
             .as_mut()
             .map(|(_, display)| {
-                let preview = if let Some(stream) = display.preview.take() {
+                let preview = if let Some((stream, continuous)) = display.preview.take() {
                     let mut apps = participants.iter().filter_map(|(_, role, _)| match role {
                         FixturePrincipal::VisualProbe(app) => Some(*app),
                         _ => None,
@@ -603,7 +603,7 @@ pub(crate) fn supervise(
                     if apps.next().is_some() {
                         return Err(io::ErrorKind::PermissionDenied.into());
                     }
-                    Some((app, stream))
+                    Some((app, stream, continuous))
                 } else {
                     None
                 };

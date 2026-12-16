@@ -47,7 +47,7 @@ impl DisplayConfiguration {
 /// Unique, non-cloneable grant. Moving it into the authenticated endpoint
 /// binds its lifetime to that channel, including an incomplete handshake.
 pub struct PrivateDisplay {
-    pub(crate) preview: Option<std::os::unix::net::UnixStream>,
+    pub(crate) preview: Option<(UnixStream, Option<UnixStream>)>,
     identity: [u8; 16],
     configuration: DisplayConfiguration,
     disconnection: Arc<File>,
@@ -72,14 +72,18 @@ impl PrivateDisplay {
         }
     }
 
-    /// Bind a one-shot, host-only diagnostic before handing off this display.
+    /// Bind a host-only presentation endpoint before handing off this display.
     /// No endpoint is installed on ordinary launches.
     pub fn with_preview(
         mut self,
         endpoint: std::os::unix::net::UnixStream,
+        input: Option<UnixStream>,
     ) -> std::io::Result<Self> {
         endpoint.set_nonblocking(true)?;
-        self.preview = Some(endpoint);
+        if let Some(socket) = &input {
+            socket.set_nonblocking(true)?;
+        }
+        self.preview = Some((endpoint, input));
         Ok(self)
     }
 

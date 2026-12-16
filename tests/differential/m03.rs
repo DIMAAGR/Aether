@@ -645,13 +645,29 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             _ => (None, rest),
         };
         let (display, rest) = match rest {
-            [flag, fd, rest @ ..] if flag == "--visual-preview" => {
+            [flag, fd, rest @ ..]
+                if matches!(flag.as_str(), "--visual-preview" | "--visual-window") =>
+            {
                 let (owner, grant) = display.ok_or("preview sem display")?;
                 if !descriptors.insert(fd.parse::<i32>()?) {
                     return Err("descritor de preview repetido".into());
                 }
+                let (events, rest) = if flag == "--visual-window" {
+                    let [input, tail @ ..] = rest else {
+                        return Err("missing input channel".into());
+                    };
+                    if !descriptors.insert(input.parse::<i32>()?) {
+                        return Err("duplicate input channel".into());
+                    }
+                    (Some(inherited_policy_stream(input)?), tail)
+                } else {
+                    (None, rest)
+                };
                 (
-                    Some((owner, grant.with_preview(inherited_policy_stream(fd)?)?)),
+                    Some((
+                        owner,
+                        grant.with_preview(inherited_policy_stream(fd)?, events)?,
+                    )),
                     rest,
                 )
             }
@@ -2403,7 +2419,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     });
                     let probe = verified_classpath_file(
                         &path,
-                        "8cc8a4df3d18f06339cc8af50923f6871957f8013f126878afbce3e1f4c95306",
+                        "15065c7348dc2a63c7ea12f3048219c893d47e68c83f75506e55bd36a24a1224",
                     )
                     .or_else(|error| {
                         if visual {
@@ -2411,8 +2427,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         }
                         verified_classpath_file(
                             &path,
-                            "8b96574a4c34df477ca5a5f073dd24356a366be6e41fa0fa61e98504f6f936eb",
+                            "8cc8a4df3d18f06339cc8af50923f6871957f8013f126878afbce3e1f4c95306",
                         )
+                        .or_else(|_| {
+                            verified_classpath_file(
+                                &path,
+                                "8b96574a4c34df477ca5a5f073dd24356a366be6e41fa0fa61e98504f6f936eb",
+                            )
+                        })
                     })?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if probe_app && visual.is_some() {
@@ -2644,7 +2666,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )?;
                     }
                     if let Some((name, digest, relro)) = &system_server_jni {
-                        let path = if let Some(profile) = &window_manager_profile {
+                        let visual_services = direct_server
+                            && *name == "libandroid_servers-audio-policy.so"
+                            && std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some();
+                        let path = if visual_services {
+                            artifacts.join("framework-probe/libandroid_servers-visual.so")
+                        } else if let Some(profile) = &window_manager_profile {
                             profile.join(name)
                         } else {
                             staged.join(name)
@@ -2653,7 +2680,15 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let package_clock_vsync = *name == "libandroid_servers-package-clock.so"
                             && observed
                                 == "78b18aba4c0130ddbd3206ccc653e6fe5445d1090260ea77c1fb0f0278d1d284";
-                        if observed != *digest && !package_clock_vsync {
+                        let expected = if visual_services {
+                            include_str!("visual-jni.lock")
+                                .split_whitespace()
+                                .next()
+                                .unwrap()
+                        } else {
+                            *digest
+                        };
+                        if observed != expected && !package_clock_vsync {
                             return Err(format!(
                                 "JNI de serviços fora da referência fixada: {name}"
                             )
@@ -2851,10 +2886,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             .map_err(|err| format!("connectivity: {err}"))?;
                         // Typeface preloads files by path before consuming the shared map.
                         publish_system_fonts().map_err(|err| format!("fonts: {err}"))?;
-                        (
-                            "libaether_activity_binder_pool.so",
-                            "b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e",
-                        )
+                        if probe_app && visual.is_some() {
+                            (
+                                "libaether_visual_worker.so",
+                                "25d469ed2c6e81eaf6b7e9a5943b350f7b8493ce28386bbab22341b07a81333e",
+                            )
+                        } else {
+                            (
+                                "libaether_activity_binder_pool.so",
+                                "b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e",
+                            )
+                        }
                     } else if installer || (server_art_service && aosp_profile.is_some()) {
                         // The installer receives its asynchronous result on this pool.
                         // SystemServer with the Binder thread pool Zygote starts.

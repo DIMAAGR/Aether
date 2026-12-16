@@ -447,7 +447,7 @@ def supervise_artd(control, driver, framework, logs, env, exits):
 
 
 def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
-           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False, preview=None):
+           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False, preview=None, input_peer=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -462,8 +462,11 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     notification = None
     extra = []
     if preview is not None:
-        args.extend(("--visual-preview", str(preview.fileno())))
+        args.extend(("--visual-window" if input_peer is not None else "--visual-preview", str(preview.fileno())))
         extra.append(preview.fileno())
+        if input_peer is not None:
+            args.append(str(input_peer.fileno()))
+            extra.append(input_peer.fileno())
     if display_control is not None:
         args.extend(("--display-control", str(display_control.fileno())))
         extra.append(display_control.fileno())
@@ -503,6 +506,8 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     broker = stack.enter_context(process(args, [policy_fd, *boundaries, *extra], logs, "authority"))
     if preview is not None:
         preview.close()
+        if input_peer is not None:
+            input_peer.close()
     if manager_notify:
         writer.close()
     policy.close()
@@ -2304,9 +2309,9 @@ def activity_events(transcript, pid):
                       transcript, re.MULTILINE)
 
 
-def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None):
+def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, host_input=None):
     """The host can withdraw a snapshot even during a blocked pipe write."""
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout if timeout is not None else None
     pending = memoryview(pixels)
     pipe = view.stdin.fileno()
     os.set_blocking(pipe, False)
@@ -2314,25 +2319,50 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None):
         changes = [select.kevent(child.pid, filter=select.KQ_FILTER_PROC,
                                  flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
                                  fflags=select.KQ_NOTE_EXIT) for child in (*owners, view)]
+        data = bytearray()
+        interactive = host_input is not None
+        close_requested = False
+        if host_input is not None:
+            changes.append(select.kevent(host_input.fileno(), filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD))
         if layer is not None:
             changes.append(select.kevent(layer.fileno(), filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD))
-        changes.extend([select.kevent(storage.fileno(), filter=select.KQ_FILTER_READ,
-                                      flags=select.KQ_EV_ADD),
-                        select.kevent(pipe, filter=select.KQ_FILTER_WRITE, flags=select.KQ_EV_ADD)])
+        changes.append(select.kevent(storage.fileno(), filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD))
+        if pending:
+            changes.append(select.kevent(pipe, filter=select.KQ_FILTER_WRITE, flags=select.KQ_EV_ADD))
         while True:
-            ready = events.control(changes, len(owners) + 4, max(0, deadline - time.monotonic()))
+            ready = events.control(changes, len(owners) + 4, None if deadline is None else max(0, deadline - time.monotonic()))
             changes = []
             if not ready:
                 raise RuntimeError("Visual preview timeout")
             # Revocation takes priority over an overlapping write or normal close.
-            if any(event.flags & select.KQ_EV_ERROR or event.filter == select.KQ_FILTER_READ
+            if any(event.flags & select.KQ_EV_ERROR or (event.filter == select.KQ_FILTER_READ and (host_input is None or event.ident != host_input.fileno()))
                    or (event.filter == select.KQ_FILTER_PROC and event.ident != view.pid)
                    for event in ready):
                 raise RuntimeError("Visual preview revoked")
             if any(event.filter == select.KQ_FILTER_PROC for event in ready):
-                if pending or view.wait(timeout=1) != 0:
+                if pending or (interactive and (not close_requested or data)) or view.wait(timeout=1) != 0:
                     raise RuntimeError("Visual preview exited prematurely")
                 return
+            if host_input is not None and any(event.filter == select.KQ_FILTER_READ for event in ready):
+                raw = host_input.recv(4096)
+                if not raw:
+                    # Broker closed its host stream. No more input can be granted.
+                    events.control([select.kevent(host_input.fileno(), filter=select.KQ_FILTER_READ,
+                                                  flags=select.KQ_EV_DELETE)], 0, 0)
+                    host_input = None
+                data.extend(raw)
+                while len(data) >= 13:
+                    packet = data[:13]
+                    del data[:13]
+                    action, pid, x, y = struct.unpack(">BIII", packet)
+                    if close_requested or pid != owners[0].pid or (action > 3 and action != 9) or x >= 1080 or y >= 2400:
+                        raise RuntimeError("invalid visual input")
+                    if action == 9:
+                        if x or y:
+                            raise RuntimeError("invalid close")
+                        close_requested = True
+                    if os.write(owners[2].stdin.fileno(), packet) != 13:
+                        raise RuntimeError("incomplete input")
             if pending:
                 try:
                     pending = pending[os.write(pipe, pending):]
@@ -2340,6 +2370,21 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None):
                     continue
                 if not pending:
                     view.stdin.close()  # closing removes this write filter
+
+
+def present_visual(endpoint, app, logs, binary, storage, broker, server, title, hold, host_input):
+    fd = endpoint.fileno()
+    with process([binary, str(fd), str(app.pid), title, str(hold)], [fd], logs, "preview") as view:
+        endpoint.close()
+        supervise_preview(view, (app, broker, server), storage, b"", timeout=hold + 25 if hold else None, host_input=host_input)
+    output = (logs / "preview.stdout").read_text()
+    frames = [int(n) for n in re.findall(r"^presented=(\d+) ", output, re.M)]
+    if not frames or frames != sorted(set(frames)) or not output.endswith("revoked\n"):
+        raise RuntimeError("no ordered presentation from native window")
+    if app.poll() is not None or select.select([storage], [], [], 0)[0]:
+        raise RuntimeError("session retired before Activity finish")
+    await_line(server, logs / "managed.stdout", f"visual: finish accepted pid={app.pid}", 5, suffix=True)
+    print(f"{title} presented {len(frames)} Android frames", flush=True)
 
 
 def preview_visual(endpoint, app, logs, binary, storage, broker, server, title):
@@ -2501,7 +2546,7 @@ def direct_storage_order(server, history, replay=False):
             and ordered(history, [*steps, "vold: listener died"]))
 
 
-def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice, server, setup):
+def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice, server, setup, interactive=False):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
     snapshot = logs / "installer-session"
@@ -2540,6 +2585,8 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
             request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
             if visual:
                 request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
+            if interactive:
+                request += 4
             server.stdin.write(bytes([request]))
             server.stdin.flush()
             await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
@@ -2565,7 +2612,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        system_server_no_trace=False, apex_archive=None,
                        expect_file_observer_stop=False, process_cpuset=False, compiler_properties=False, revoke_display=False, display_storage=False, user_store=None, reopen_users=False, permission_service=False,
                        role_apex=(), aosp_profile=None, installd_death=False, package_storage=False, lmkd_death=False, system_providers=False, device_config_service=False, hint_manager_service=False, vibrator_manager_service=False, alarm_service=False, system_clock_service=False,
-                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, launch_mode="hosted", companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, core=None, setup=False, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
+                       window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, launch_mode="hosted", companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, core=None, setup=False, visual_window=None, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     audio_defaults = False
     logs = logs.resolve()
     logs.mkdir(parents=True)
@@ -2741,15 +2788,28 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
         projection["check_classpaths"](framework / "classpaths.txt", role_apex)
     with ExitStack() as stack:
-        preview = None
+        preview = input_peer = None
         if visual_launch:
             if not direct or control_case or late_reset or not core:
                 raise RuntimeError("visual launch requires an admitted direct session")
             receiver, preview = [stack.enter_context(end) for end in socket.socketpair()]
+            if visual_window is not None:
+                input_peer, host_input = [stack.enter_context(end) for end in socket.socketpair()]
             binary = logs / "visual-preview"
-            subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", "-parse-as-library",
-                            ROOT / "src/platforms/macos/surface.swift",
-                            ROOT / "tests/fixtures/graphics-buffer/live.swift", "-o", binary], check=True)
+            mac = ROOT / "src/platforms/macos"
+            sources = ([mac / "surface.swift", ROOT / "tests/fixtures/graphics-buffer/live.swift"]
+                       if visual_window is None else
+                       ["-import-objc-header", mac / "frame_reader.h", mac / "android_window.swift"])
+            def compile_window():
+                start = time.monotonic()
+                subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", "-parse-as-library",
+                                *sources, "-o", binary], check=True)
+                return time.monotonic() - start
+
+            # The host adapter has no dependency on guest readiness. Join before
+            # spawning the presenter and on all failure paths before cleaning up.
+            builder = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+            window_build = builder.submit(compile_window)
         address, manager_address = socket.socketpair()
         stack.enter_context(address)
         stack.enter_context(manager_address)
@@ -2822,7 +2882,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control, artd_control=artd_control,
-                activity_channel=ui_control, direct=direct, preview=preview,
+                activity_channel=ui_control, direct=direct, preview=preview, input_peer=input_peer,
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
         if artd:
             artd_control.close()
@@ -3260,7 +3320,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             activation_event(logs, "storage.handler.ready")
                         try:
                             install_probe(driver, logs, framework, artifacts, install_peer,
-                                          install_activity, ready_area, serial_area, launch_mode, boot_notice, probe, setup)
+                                          install_activity, ready_area, serial_area, launch_mode, boot_notice, probe, setup, visual_window is not None)
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
                         if len(install_activity) == 3:
@@ -3286,8 +3346,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             elif visual_launch:
                                 app = app_started.result(timeout=15)
-                                preview_visual(receiver, app, logs, binary, storage, broker, probe,
-                                               Path(VISUAL_FILES[install_activity[1]]).stem.capitalize())
+                                title = Path(VISUAL_FILES[install_activity[1]]).stem.capitalize()
+                                wait = time.monotonic()
+                                elapsed = window_build.result()
+                                print(f"window build_ms={elapsed*1000:.3f} wait_ms={(time.monotonic()-wait)*1000:.3f}", flush=True)
+                                if visual_window is None:
+                                    preview_visual(receiver, app, logs, binary, storage, broker, probe, title)
+                                else:
+                                    present_visual(receiver, app, logs, binary, storage, broker, probe,
+                                                   title, visual_window, host_input)
                                 activation_event(logs, "visual.preview.closed", app)
                             else:
                                 require_activity(logs, probe, app_started)
@@ -3912,6 +3979,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--visual-window",type=int)
     parser.add_argument("--core-admission", action="store_true")
     parser.add_argument("--prepare-user", action="store_true")
     parser.add_argument("--logs", required=True, type=Path)
@@ -4029,6 +4097,10 @@ def main():
     if args.prepare_user and (args.core_admission or not args.launch_activity or args.launch_mode != "direct"
                               or not args.reopen_users or os.getenv("AETHER_TEST_LATE_RESET")):
         parser.error("setup requires a dedicated direct session")
+    if args.visual_window is not None and not (
+            args.core_admission and args.launch_activity
+            and args.launch_activity[1] in VISUAL_FILES and 0 <= args.visual_window <= 300):
+        parser.error("a native window requires an admitted visual fixture")
     if args.core_admission:
         if not args.launch_activity or args.launch_mode != "direct":
             parser.error("Core admission requires a direct launch")
@@ -4279,7 +4351,7 @@ def main():
                            vibrator_manager_service=args.vibrator_manager_service, alarm_service=args.alarm_service,
                            system_clock_service=args.system_clock_service,
                            window_manager_profile=args.window_manager_profile, audio_client=args.audio_client, audio_policy=args.audio_policy, audio_parameters=args.audio_parameters, gatekeeper=args.gatekeeper, keystore=args.keystore, install_activity=args.install_activity, launch_mode=args.launch_mode, companions=args.companions, module_metadata=args.module_metadata, fused_location=args.fused_location,
-                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, core=args.core_admission, setup=args.prepare_user, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
+                           window_manager_boundary=args.window_manager_boundary, artd=args.artd, persistent_data=args.persistent_data, artd_verify=args.artd_verify, core=args.core_admission, setup=args.prepare_user, visual_window=args.visual_window, vold=args.vold, netd=args.netd, connectivity_service=args.connectivity_service, network_stats=args.network_stats, dnsresolver=args.dnsresolver)
         return
     if args.registered_service:
         registered_service(driver, args.logs / "normal", False)

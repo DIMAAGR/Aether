@@ -1,8 +1,10 @@
 # AET-033 — Entregar clique, foco e fechamento à Activity
 
+[Counter instalado](evidencias/033-counter-host.md) · A janela interativa lê a memória compartilhada via Metal. Cliques e quadros sucessivos observados no APK. O fechamento e a validação entre consumidores têm critérios próprios.
+
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Usar o foco Rust existente e comprovar entrega e retirada por geração.
 
-**Estado** — Planejada.  
+**Estado** — Em andamento.
 **Dependências** — [AET-032](032-superficie-2d-macos.md) com concessão de superfície verificada.
 
 ## Entrega

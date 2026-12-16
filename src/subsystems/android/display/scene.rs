@@ -51,7 +51,9 @@ pub(super) struct Channel {
 pub(super) enum Endpoint {
     Consumer,
     Passive {
-        token: u32,
+        package: String,
+        flags: i32,
+        handles: [u32; 2],
         application: String,
         occlusion: i32,
     },
@@ -69,7 +71,13 @@ impl Endpoint {
     pub(super) fn handles(&self) -> &[u32] {
         match self {
             Self::Channel(c) => &c.handles,
-            Self::Passive { token, .. } => std::slice::from_ref(token),
+            Self::Passive { handles, .. } => {
+                if handles[1] == 0 {
+                    &handles[..1]
+                } else {
+                    handles
+                }
+            }
             Self::Consumer => &[],
         }
     }
@@ -153,6 +161,7 @@ pub(super) struct Update {
 #[derive(Default)]
 pub(super) struct Scene {
     pub(super) windows: std::sync::Arc<Vec<InputWindow>>,
+    pub(super) latched: Option<LayerId>,
     next: i32,
     layers: BTreeMap<LayerId, Layer>,
 }
@@ -161,6 +170,7 @@ impl Scene {
     pub(super) fn revoke(&mut self) {
         if !self.layers.is_empty() {
             eprintln!("surfaceflinger: revoked {} scene layers", self.layers.len());
+            self.latched = None;
             self.layers.clear();
             self.windows = Default::default();
         }
@@ -259,6 +269,9 @@ impl Scene {
     }
 
     pub(super) fn release(&mut self, id: LayerId) {
+        if self.latched == Some(id) {
+            self.latched = None;
+        }
         if let Some(layer) = self.layers.get_mut(&id) {
             layer.handle_alive = false;
             if layer
@@ -336,6 +349,27 @@ impl Scene {
     // LayerSnapshotBuilder visits reachable input layers in reverse Z.
     // Derive the complete result against the proposed placements before
     // publishing anything, including changes to an ancestor of a sink.
+    pub(super) fn latch(
+        &mut self,
+        id: LayerId,
+        display: super::DisplayConfiguration,
+    ) -> Result<(), Error> {
+        if self.latched == Some(id) {
+            return Ok(());
+        }
+        let previous = self.latched.replace(id);
+        match self.input_windows(&BTreeMap::new(), display) {
+            Ok(windows) => {
+                self.windows = std::sync::Arc::new(windows);
+                Ok(())
+            }
+            Err(error) => {
+                self.latched = previous;
+                Err(error)
+            }
+        }
+    }
+
     fn input_windows(
         &self,
         changes: &BTreeMap<LayerId, Placement>,
@@ -419,9 +453,18 @@ impl Scene {
                         {
                             return Err(Error::Owner);
                         }
-                        // fillInputFrameInfo clears the touchable region until
-                        // the buffer is latched or a valid layer crop exists.
-                        region = [0; 4];
+                        // The admitted 1200x2667 CPU buffer maps to the 1080x2400
+                        // display. Clip to the inherited bounds after latch.
+                        if self.latched == Some(id) {
+                            region = [
+                                region[0].max(0),
+                                region[1].max(0),
+                                region[2].min(display.width as i32),
+                                region[3].min(display.height as i32),
+                            ];
+                        } else {
+                            region = [0; 4];
+                        }
                     }
                     if matches!(sink.endpoint, Endpoint::Passive { .. }) {
                         region = [0; 4];
@@ -655,7 +698,9 @@ mod tests {
                         name: "window".into(),
                         endpoint: Endpoint::Passive {
                             occlusion: 1,
-                            token: 14,
+                            package: "dev.aether.activityprobe".into(),
+                            flags: 0,
+                            handles: [14, 0],
                             application: "app".into(),
                         },
                     }),

@@ -15,6 +15,7 @@ use std::{
 /// A hangup revokes a display but is a fault on a notification stream.
 #[derive(Clone, Copy)]
 pub(crate) enum HostEvent<'a> {
+    Display(std::os::fd::BorrowedFd<'a>, std::os::fd::BorrowedFd<'a>),
     Readable(std::os::fd::BorrowedFd<'a>),
     Disconnect(std::os::fd::BorrowedFd<'a>),
 }
