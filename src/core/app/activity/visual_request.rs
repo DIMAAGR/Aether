@@ -1,0 +1,292 @@
+//! One private channel per visual session. The Android adapter can report
+//! readiness and observed identities, but cannot choose the requested window.
+use super::*;
+
+const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
+const INODE: &std::ffi::CStr = c"aether.android.inode";
+const DATA_LABEL: &[u8] = b"10009 10009 700 u:object_r:app_data_file:s0:c9,c256,c512,c768";
+
+pub(super) struct VisualRequest {
+    app: VisualFixture,
+    interactive: bool,
+    generation: [u8; 16],
+    installed: File,
+}
+
+fn installed_file(volume: &File, package: &str) -> io::Result<File> {
+    let data = private_files::open_directory(volume, b"data")?;
+    let apps = private_files::open_directory(&data, b"app")?;
+    let prefix = format!("{package}-");
+    let mut found = None;
+    for (name, directory) in private_files::entries(&apps)? {
+        if !name.starts_with(b"~~") {
+            continue;
+        }
+        if !directory {
+            return Err(DENIED.into());
+        }
+        let bucket = private_files::open_directory(&apps, &name)?;
+        for (name, directory) in private_files::entries(&bucket)? {
+            if !name.starts_with(prefix.as_bytes()) {
+                continue;
+            }
+            if !directory || found.is_some() {
+                return Err(DENIED.into());
+            }
+            let package = private_files::open_directory(&bucket, &name)?;
+            found = Some(private_files::open(
+                &package,
+                b"base.apk",
+                true,
+                false,
+                false,
+            )?);
+        }
+    }
+    found.ok_or_else(|| DENIED.into())
+}
+
+fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<()> {
+    const MAX: u64 = 16 * 1024 * 1024;
+    let meta = file.metadata()?;
+    let owner = volume.metadata()?;
+    if !meta.is_file()
+        || meta.len() > MAX
+        || meta.nlink() != 1
+        || meta.dev() != owner.dev()
+        || meta.uid() != owner.uid()
+        || meta.mode() & 0o7777 != 0o600
+        || private_files::attribute(file, INODE)?.as_deref()
+            != Some(b"1000 1000 644 u:object_r:apk_data_file:s0")
+    {
+        return Err(DENIED.into());
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != meta.len() || sha256_hex(&bytes) != digest {
+        return Err(DENIED.into());
+    }
+    Ok(())
+}
+
+impl VisualRequest {
+    pub(super) fn acquire(
+        volume: &File,
+        digest: &str,
+        interactive: bool,
+        generation: [u8; 16],
+    ) -> io::Result<Self> {
+        let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
+        // Installed code only. Never open CE application data during preparation.
+        let installed = installed_file(volume, app.package())?;
+        verify_apk(&installed, volume, digest)?;
+        Ok(Self {
+            app,
+            interactive,
+            generation,
+            installed,
+        })
+    }
+
+    fn selector(&self, request: &[u8; 81]) -> io::Result<u8> {
+        if request[..16] != self.generation
+            || &request[16..80] != self.app.digest().as_bytes()
+            || request[80] != u8::from(self.interactive)
+        {
+            return Err(DENIED.into());
+        }
+        // HeadlessServer's private selectors 5..8, plus 4 for interactive input.
+        Ok(self.app.tag() as u8 + 3 + 4 * u8::from(self.interactive))
+    }
+
+    fn check_storage(&self, volume: &File, proof: [u8; 56]) -> io::Result<()> {
+        let mut fields = proof[16..]
+            .chunks_exact(8)
+            .map(|b| u64::from_le_bytes(b.try_into().unwrap()));
+        let [seq, tag, apk, ce, de] = std::array::from_fn(|_| fields.next().unwrap());
+        let pinned = self.installed.metadata()?;
+        if proof[..16] != self.generation
+            || !(1..1 << 63).contains(&seq)
+            || tag != self.app.tag()
+            || apk != pinned.ino()
+            || pinned.nlink() != 1
+            || ce == de
+        {
+            return Err(DENIED.into());
+        }
+        let data = private_files::open_directory(volume, b"data")?;
+        let users = private_files::open_directory(&data, b"user_de")?;
+        for (parent, inode) in [
+            (private_files::open_directory(&data, b"data")?, ce),
+            (private_files::open_directory(&users, b"0")?, de),
+        ] {
+            let dir = private_files::open_directory(&parent, self.app.package().as_bytes())?;
+            let meta = dir.metadata()?;
+            if meta.dev() != pinned.dev()
+                || meta.ino() != inode
+                || meta.uid() != pinned.uid()
+                || private_files::attribute(&dir, INODE)?.as_deref() != Some(DATA_LABEL)
+            {
+                return Err(DENIED.into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn authorize(
+        self,
+        channel: &mut UnixStream,
+        root: &Path,
+        volume: &File,
+        owner: &[u8; 16],
+    ) -> io::Result<()> {
+        // Planning is not admission. Only the final reply allows the app worker.
+        channel.write_all(&self.generation)?;
+        let mut request = [0; 81];
+        channel.read_exact(&mut request)?;
+        let selector = self.selector(&request)?;
+        verify_owner(root, volume, owner)?;
+        channel.write_all(&[selector])?;
+        let mut proof = [0; 56];
+        channel.read_exact(&mut proof)?;
+        self.check_storage(volume, proof)?;
+        admit(channel, root, volume, owner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{DirBuilderExt, symlink};
+
+    fn fixture(
+        check: impl FnOnce(&Path, &File, VisualRequest) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut generation = [0; 16];
+        process::entropy(&mut generation)?;
+        let base = std::env::temp_dir().join(format!(
+            "quickcore-{:032x}",
+            u128::from_ne_bytes(generation)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&base)?;
+        let volume = File::open(&base)?;
+        let app = VisualFixture::Counter;
+        let package = base
+            .join("data/app/~~slot")
+            .join(format!("{}-slot", app.package()));
+        fs::create_dir_all(&package)?;
+        private_files::publish(
+            &File::open(&package)?,
+            b"base.apk",
+            b"private fixture",
+            false,
+        )?;
+        let installed = installed_file(&volume, app.package())?;
+        private_files::set_attribute(
+            &installed,
+            INODE,
+            b"1000 1000 644 u:object_r:apk_data_file:s0",
+        )?;
+        verify_apk(&installed, &volume, &sha256_hex(b"private fixture"))?;
+        let result = check(
+            &base,
+            &volume,
+            VisualRequest {
+                app,
+                interactive: true,
+                generation,
+                installed,
+            },
+        );
+        fs::remove_dir_all(base)?;
+        result
+    }
+
+    #[test]
+    fn visual_plan_is_generation_package_and_mode_scoped() -> io::Result<()> {
+        fixture(|_, _, mut plan| {
+            for app in VisualFixture::ALL {
+                plan.app = app;
+                let mut wire = [0; 81];
+                wire[..16].copy_from_slice(&plan.generation);
+                wire[16..80].copy_from_slice(app.digest().as_bytes());
+                wire[80] = 1;
+                assert_eq!(plan.selector(&wire)?, app.tag() as u8 + 7);
+                for i in [0, 15, 16, 79, 80] {
+                    let mut other = wire;
+                    other[i] ^= 1;
+                    assert!(plan.selector(&other).is_err());
+                }
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn visual_storage_requires_matching_ce_de_and_installed_code() -> io::Result<()> {
+        fixture(|root, volume, plan| {
+            let mut proof = [0; 56];
+            proof[..16].copy_from_slice(&plan.generation);
+            proof[16] = 1;
+            proof[24] = plan.app.tag() as u8;
+            proof[32..40].copy_from_slice(&plan.installed.metadata()?.ino().to_le_bytes());
+            assert!(plan.check_storage(volume, proof).is_err());
+            for (path, start) in [("data/data", 40), ("data/user_de/0", 48)] {
+                let data = root.join(path).join(plan.app.package());
+                fs::create_dir_all(&data)?;
+                let dir = File::open(data)?;
+                private_files::set_attribute(&dir, INODE, DATA_LABEL)?;
+                proof[start..start + 8].copy_from_slice(&dir.metadata()?.ino().to_le_bytes());
+            }
+            plan.check_storage(volume, proof)?;
+            for i in [0, 16, 24, 32, 40, 48] {
+                let mut other = proof;
+                other[i] ^= 1;
+                assert!(plan.check_storage(volume, other).is_err());
+            }
+            let path = root.join("data/app/~~slot/dev.aether.probes.counter-slot/base.apk");
+            fs::remove_file(&path)?;
+            fs::write(&path, b"private fixture")?;
+            assert!(plan.check_storage(volume, proof).is_err());
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn invalid_installation_is_refused_before_android() -> io::Result<()> {
+        fixture(|root, volume, plan| {
+            let acquire =
+                || VisualRequest::acquire(volume, plan.app.digest(), true, plan.generation);
+            assert!(acquire().is_err());
+            let package = root.join("data/app/~~slot/dev.aether.probes.counter-slot");
+            let alias = package.with_file_name("dev.aether.probes.counter-other");
+            symlink(&package, &alias)?;
+            assert!(installed_file(volume, plan.app.package()).is_err());
+            fs::remove_file(alias)?;
+            fs::hard_link(package.join("base.apk"), package.join("alias"))?;
+            assert!(
+                verify_apk(
+                    &installed_file(volume, plan.app.package())?,
+                    volume,
+                    &sha256_hex(b"private fixture")
+                )
+                .is_err()
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn cancelled_visual_plan_grants_nothing() -> io::Result<()> {
+        fixture(|root, volume, plan| {
+            let (mut core, mut adapter) = UnixStream::pair()?;
+            adapter.shutdown(std::net::Shutdown::Write)?;
+            assert!(plan.authorize(&mut core, root, volume, &[0; 16]).is_err());
+            drop(core);
+            let mut output = Vec::new();
+            adapter.read_to_end(&mut output)?;
+            assert_eq!(output.len(), 16);
+            Ok(())
+        })
+    }
+}

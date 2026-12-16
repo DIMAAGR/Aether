@@ -213,6 +213,24 @@ def project_ui_config(session, snapshot):
         manifest.write(f"file /{guest} {expected} 0 0\n")
 
 
+class VisualRequest:
+    """One private Core channel. Planning never grants storage or execution."""
+    def __init__(self, channel, digest, interactive):
+        channel.settimeout(5)
+        self.channel = channel
+        self.generation = channel.recv(16, socket.MSG_WAITALL)
+        if len(self.generation) != 16 or digest not in VISUAL_FILES:
+            raise RuntimeError("invalid Core session")
+        channel.sendall(self.generation + digest.encode("ascii") + bytes([interactive]))
+        selector = channel.recv(1)
+        if len(selector) != 1 or selector[0] not in (range(9, 13) if interactive else range(5, 9)):
+            raise RuntimeError("Core refused visual request")
+        self.selector = selector
+
+    def proof(self, seq, tag, apk, ce, de):
+        return self.generation + struct.pack("<5Q", seq, tag, apk, ce, de)
+
+
 def consume_storage(channel):
     # The Binder call must already have completed before the launch request.
     # Missing, duplicate and stale grants all fail closed, even on buffered EOF.
@@ -305,13 +323,17 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                         control.sendall(struct.pack("<i", -1))
                         continue
                     if core:
-                        with core:
+                        channel = core.channel if visual else core
+                        with channel:
                             record = (user / "identity").read_bytes()
                             if len(record) != 16:
                                 raise RuntimeError("invalid environment identity")
-                            core.settimeout(5)
-                            core.sendall(record)
-                            if core.recv(1) != bytes([1]):
+                            channel.settimeout(5)
+                            if visual:
+                                record = core.proof(seq, inodes[2], apk.lstat().st_ino,
+                                                    inodes[0], device.lstat().st_ino) + record
+                            channel.sendall(record)
+                            if channel.recv(1) != bytes([1]):
                                 raise RuntimeError("environment grant denied")
                             activation_event(logs, "environment.admitted")
                     activation_event(logs, "storage.admitted")
@@ -2258,6 +2280,13 @@ def await_storage_dispatch(server, logs):
     activation_event(logs, "storage.dispatch.available")
 
 
+def check_display_order(trace):
+    started = "StartWindowManagerService took to complete"
+    attached = "D SystemServerTiming: SetWindowManagerService"
+    if attached not in trace or started not in trace[:trace.index(attached)]:
+        raise RuntimeError("WindowManager never completed its start before display attachment")
+
+
 def verify_service_evidence(trace, boundary):
     # No wait: at main idle the startup record must already be complete.
     check_alarm_delivery(trace)
@@ -2302,7 +2331,7 @@ def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, r
     return client
 
 
-def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, interactive):
+def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, interactive, core=None):
     visual = VISUAL_FILES.get(inputs[1])
     launch = len(inputs) == 3
     if mode == "direct":
@@ -2322,11 +2351,13 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
     if mode == "direct":
         activation_event(logs, "direct.request")
         request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
-        if visual:
-            request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
-        if interactive:
-            request += 4
-        server.stdin.write(bytes([request]))
+        if visual and not setup:
+            server.stdin.write(core.selector)
+        else:
+            if visual:
+                # Provisioning has no visual grant and cannot launch an app.
+                request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
+            server.stdin.write(bytes([request]))
         server.stdin.flush()
         if visual:
             await_line(server, logs / "managed.stdout", "headless: storage handler ready with vold", suffix=True)
@@ -2538,6 +2569,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if visual_launch:
             if not direct or control_case or late_reset or not core:
                 raise RuntimeError("visual launch requires an admitted direct session")
+            stack.enter_context(core)
+            core = VisualRequest(core, install_activity[1], visual_window is not None)
+            activation_event(logs, "core.visual.planned")
             receiver, preview = [stack.enter_context(end) for end in socket.socketpair()]
             if visual_window is not None:
                 input_peer, host_input = [stack.enter_context(end) for end in socket.socketpair()]
@@ -3061,12 +3095,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         await_package_services(probe, stderr)
                         activation_event(logs, "package.preflight.ready")
                         installer = start_client()
-                    started = "StartWindowManagerService took to complete"
                     attached = "D SystemServerTiming: SetWindowManagerService"
-                    await_line(probe, stderr, attached, 180)
-                    probe_lines = stderr.read_text()
-                    if started not in probe_lines or probe_lines.index(started) > probe_lines.index(attached):
-                        raise RuntimeError("WindowManager never completed its start before display attachment")
+                    if installer is None:
+                        await_line(probe, stderr, attached, 180)
+                        check_display_order(stderr.read_text())
                     if audio_policy:
                         prepare = (launching_activity and audio_parameters
                                    and os.environ.get("AETHER_TEST_PREPARE_AUDIO") == "1")
@@ -3112,7 +3144,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     failure_marker = "Failed to find provider info for settings"
                 # ART is interpreted and the extended profile initializes SQLite.
                 # Allow for a loaded host while still requiring the exact boot marker.
-                stage_marker = bool(window_manager_profile and failure_marker.startswith("D SystemServerTiming: "))
+                stage_marker = bool(window_manager_profile and failure_marker and failure_marker.startswith("D SystemServerTiming: "))
                 try:
                     early_dispatch = installer is not None
                     if early_dispatch:
@@ -3137,12 +3169,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 if installer is None:
                                     installer = start_client()
                                 complete_installer(installer, logs, install_activity, launch_mode,
-                                                   boot_notice, probe, setup, visual_window is not None)
+                                                   boot_notice, probe, setup, visual_window is not None, core)
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
                         if early_dispatch:
-                            verify_service_evidence((logs / "managed.stderr").read_text(), failure_marker)
-                            activation_event(logs, "managed.services.observed", probe)
+                            trace = (logs / "managed.stderr").read_text()
+                            if LAB:
+                                verify_service_evidence(trace, failure_marker)
+                                activation_event(logs, "managed.services.observed", probe)
+                            else:
+                                check_alarm_delivery(trace)
                         if len(install_activity) == 3:
                             if launch_mode in ("transient", "window"):
                                 callbacks = re.findall(r"AetherHomeProbe: (.*)", (logs / "home-probe.stderr").read_text())
@@ -3221,9 +3257,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         raise RuntimeError("expected AudioFlinger lookup after the strategy query")
                 elif audio_client and failure_marker == AUDIO_POLICY_WAIT:
                     check_audio_policy_wait((logs / "managed.stderr").read_text(), probe.pid)
-                elif not window_manager_profile or not failure_marker.startswith(
+                elif not window_manager_profile or (failure_marker and not failure_marker.startswith(
                     ("linux: syscall pendente ", "D SystemServerTiming: ")
-                ):
+                )):
                     await_line(probe, logs / "managed.stderr", "FrameworkProbe.main", 5)
                 if connectivity_service:
                     marker = "framework: standalone connectivity class loader verified"
@@ -3231,8 +3267,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         raise RuntimeError("standalone class ownership was not verified")
                 if window_manager_profile:
                     probe_lines = (logs / "managed.stderr").read_text()
-                    if failure_marker not in probe_lines[probe_lines.index(attached):]:
-                        raise RuntimeError("boot boundary preceded WindowManager attachment")
+                    if failure_marker:
+                        check_display_order(probe_lines)
+                        if failure_marker not in probe_lines[probe_lines.index(attached):]:
+                            raise RuntimeError("boot boundary preceded WindowManager attachment")
                     if network_stats and failure_marker in {
                         "D SystemServerTiming: StartNetworkPolicyManagerService",
                         "D SystemServerTiming: StartConnectivityService",
@@ -3993,8 +4031,12 @@ def parse_profile():
         if not args.reopen_users:
             parser.error("launch requires the previously installed environment")
         args.install_activity = args.launch_activity
+    core_visual = bool(not LAB and args.core_admission and args.launch_activity
+                       and args.launch_activity[1] in VISUAL_FILES and args.reopen_users
+                       and args.launch_mode == "direct" and args.visual_window is not None)
     if args.install_activity:
-        if not args.keystore or args.window_manager_boundary != "D SystemServerTiming: UpdateWatchdogTimeout":
+        boundary = None if core_visual else "D SystemServerTiming: UpdateWatchdogTimeout"
+        if not args.keystore or args.window_manager_boundary != boundary:
             parser.error("installation requires the persistent SystemServer after startup")
         if HOME_PROFILE:
             verify_home(Path(args.install_activity[0]))
@@ -4020,7 +4062,7 @@ def parse_profile():
         parser.error("--audio-client requires --tethering-apex")
     if args.window_manager_profile and not (args.system_server_bootstrap and args.system_clock_service):
         parser.error("--window-manager-profile requires --system-server-bootstrap and --system-clock-service")
-    if bool(args.window_manager_profile) != bool(args.window_manager_boundary):
+    if bool(args.window_manager_profile) != bool(args.window_manager_boundary or core_visual):
         parser.error("--window-manager-profile and --window-manager-boundary must be supplied together")
     if args.alarm_service and not args.vibrator_manager_service:
         parser.error("--alarm-service requires --vibrator-manager-service")

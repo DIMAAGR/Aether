@@ -40,16 +40,23 @@ fn admit(
 ) -> io::Result<()> {
     let mut observed = [0; 16];
     channel.read_exact(&mut observed)?;
+    if &observed != expected {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    verify_owner(root, directory, expected)?;
+    channel.write_all(&[1])
+}
+
+fn verify_owner(root: &Path, directory: &File, expected: &[u8; 16]) -> io::Result<()> {
     let current = root.symlink_metadata()?;
     let pinned = directory.metadata()?;
     if !current.is_dir()
         || (current.dev(), current.ino()) != (pinned.dev(), pinned.ino())
-        || &observed != expected
         || identity(directory)? != *expected
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    channel.write_all(&[1])
+    Ok(())
 }
 
 /// The visual diagnostic uses only a previously provisioned visual volume.
@@ -78,6 +85,7 @@ fn visual_environment(name: &str, app: VisualFixture) -> bool {
 }
 
 mod visual;
+mod visual_request;
 pub use visual::{
     LaunchLogs, check_visual_source, install_visual, launch_visual, launch_visual_with_logs,
 };
@@ -227,11 +235,13 @@ fn session(
         .arg(&logs)
         .arg("--user-store")
         .arg(store)
-        .args([
+        .stdin(Stdio::null());
+    if !hosted || !matches!(phase, Phase::Preview(..)) {
+        command.args([
             "--window-manager-boundary",
             "D SystemServerTiming: UpdateWatchdogTimeout",
-        ])
-        .stdin(Stdio::null());
+        ]);
+    }
     for (key, _) in std::env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"AETHER_TEST_")
             || (hosted && key.as_encoded_bytes().starts_with(b"AETHER_LAB_"))
@@ -250,6 +260,9 @@ fn session(
     }
     if logging == LaunchLogs::Full {
         command.env("AETHER_TEST_ACTIVATION_TRACE", "1");
+        if hosted && matches!(phase, Phase::Preview(..)) {
+            command.env("AETHER_TEST_FIRST_USE", "1");
+        }
     } else {
         command.stdout(Stdio::null());
     }
@@ -297,7 +310,17 @@ fn session(
             local.set_read_timeout(Some(Duration::from_secs(240)))?;
             let fd: std::os::fd::OwnedFd = remote.into();
             command.stdin(Stdio::from(fd)).arg("--core-admission");
-            Some((local, directory, expected))
+            let visual = if let Phase::Preview(hold, _) = phase {
+                Some(visual_request::VisualRequest::acquire(
+                    &directory,
+                    digest,
+                    hold.is_some(),
+                    generation,
+                )?)
+            } else {
+                None
+            };
+            Some((local, directory, expected, visual))
         }
     };
     if phase != Phase::Install {
@@ -311,8 +334,11 @@ fn session(
     }
     let mut worker = command.spawn()?;
     drop(command);
-    let authorized = if let Some((mut channel, dir, id)) = admission {
-        admit(&mut channel, store, &dir, &id)
+    let authorized = if let Some((mut channel, dir, id, visual)) = admission {
+        match visual {
+            Some(request) => request.authorize(&mut channel, store, &dir, &id),
+            None => admit(&mut channel, store, &dir, &id),
+        }
     } else {
         Ok(())
     };

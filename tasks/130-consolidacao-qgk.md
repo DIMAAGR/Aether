@@ -330,3 +330,21 @@ No [supervisor](../tests/differential/binder-domain.py), a mesma thread que aten
 ## Topologia de processos após o M06
 
 Avaliar um processo de aplicação por APK na abertura e na reabertura, com serviços isolados compartilhados sob demanda. Distinguir trabalhadores da aplicação, serviços do ambiente e controles do laboratório por PID e tempo de vida. Verificar a liberação após o último consumidor sem fundir domínios de autorização. A revisão permanece na segunda campanha.
+
+## Pedido visual com autoridade do QuickCore
+
+O processo Rust possui a reserva da instalação, fixa a imagem por descritor e associa o pedido ao canal privado da geração. O seletor anterior à inicialização não concede execução. A resposta final só ocorre após a comprovação do armazenamento pelo serviço, da identidade protegida, do alvo do Zygote, da sequência, do código instalado e dos diretórios CE e DE. Abertura por pacote e por arquivo usam a mesma admissão após provisionamento. O perfil de controle sem interface mantém seu protocolo original.
+
+Matriz da frente antes de rodar o lote:
+
+| Recorte | Controle e critério |
+|---|---|
+| Instalação | Código divergente, link, duplicidade ou origem trocada recusados antes do supervisor |
+| Geração e pedido | Os quatro digests têm seletores distintos. Recusar geração, modo ou digest alheio e cancelamento |
+| Liberação do worker | Recusar CE e DE trocados, sequência zero, código substituído e identidade divergente. A reserva e o canal são de uso único |
+| Adaptador | Canal truncado, seletor inválido e desligamento não iniciam o APK |
+| WMS | A ordem de criação e ligação do display, watchdog e fim dos serviços continua sob controle diferencial na CLI |
+| Sessão real | Counter assinado. Planejamento anterior aos workers, autorização anterior ao processo, foco, apresentação e recolhimento sem força |
+| Consolidação | M05 e M06, incluindo duas janelas, isolamento, revogação e reabertura, depois M00 |
+
+[Counter 052897132e](evidencias/125/counter-052897132e.jsonl) passou com o observador Binder na abertura gráfica com log integral. A seleção do QuickCore precedeu o primeiro worker. Os oito testes Rust do recorte de Activity passaram, assim como os dois grupos locais 84805cfec2 e os dois casos CLI. A sessão obteve sete apresentações, um descarte e 17 processos recolhidos sem força. A primeira apresentação ocorreu em 25,12 s desde session.prepare com carga elevada. Não usar como amostra controlada. O perfil anterior à incorporação do observador tem custo de diagnóstico distinto. O conjunto completo continua pendente.

@@ -3,6 +3,8 @@ import contextlib
 import io
 from pathlib import Path
 import runpy
+import socket
+import struct
 import tempfile
 import unittest
 
@@ -24,6 +26,30 @@ class Launch(unittest.TestCase):
         for action in ("scheduler", "surface_compositor", "reference_properties", "parcels"):
             self.assertNotIn(action, normal)
             self.assertIn(action, lab)
+
+    def test_visual_request_is_bound_to_private_channel(self):
+        session = runpy.run_path(str(HOST / "session.py"))
+        digest = next(k for k,v in session["VISUAL_FILES"].items() if v == "counter.apk")
+        generation = bytes(range(16))
+        for selector, interactive in ((6, False), (10, True)):
+            with contextlib.ExitStack() as stack:
+                core, adapter = map(stack.enter_context, socket.socketpair())
+                core.sendall(generation + bytes([selector]))
+                plan = session["VisualRequest"](adapter, digest, interactive)
+                self.assertEqual(plan.selector, bytes([selector]))
+                self.assertEqual(core.recv(81), generation + digest.encode() + bytes([interactive]))
+                self.assertEqual(plan.proof(2, 3, 5, 7, 11), generation + struct.pack("<5Q", 2, 3, 5, 7, 11))
+
+    def test_visual_request_fails_closed(self):
+        session = runpy.run_path(str(HOST / "session.py"))
+        digest = next(iter(session["VISUAL_FILES"]))
+        for data in (b"", bytes(15), bytes(16), bytes(16)+b"\x01", bytes(16)+b"\x05"):
+            with contextlib.ExitStack() as stack:
+                core, adapter = map(stack.enter_context, socket.socketpair())
+                core.sendall(data)
+                core.shutdown(socket.SHUT_WR)
+                with self.assertRaises(RuntimeError):
+                    session["VisualRequest"](adapter, digest, True)
 
     def test_categories(self):
         pick = LOG["category"]

@@ -54,10 +54,22 @@ def public_launch(path):
     log, = re.findall(r"^evidência (.+)$", output, re.M)
     require(re.fullmatch(re.escape(str(WORK)) + r"/activity-[a-f0-9]{32}", log), "unknown session")
     session = WORK / log.split("/")[-1]
+    import runpy
+    checks = runpy.run_path(str(HERE / "binder-domain.py"))
+    trace = (session / "managed.stderr").read_text(errors="replace")
+    boundary = "D SystemServerTiming: UpdateWatchdogTimeout"
+    checks["check_display_order"](trace)
+    checks["verify_service_evidence"](trace, boundary)
+    require(boundary in trace[trace.index("D SystemServerTiming: SetWindowManagerService"):],
+            "watchdog boundary preceded display attachment")
     from graphics_profile import preflight
     from visual_ownership import focus_delivery
     focus_delivery((session / "authority.stderr").read_text(errors="replace"))
-    preflight(map(json.loads, (session / "activation.jsonl").read_text().splitlines()), dispatch=True)
+    events = list(map(json.loads, (session / "activation.jsonl").read_text().splitlines()))
+    planned, = (e["monotonic_ns"] for e in events if e["event"] == "core.visual.planned")
+    require(planned < min(e["monotonic_ns"] for e in events if e["event"].endswith(".started")),
+            "workers before QuickCore selection")
+    preflight(events, dispatch=True)
     metrics = summarize(session)
     require_cleanup(metrics)
     trace = (session / "preview.stdout").read_text()
@@ -147,7 +159,11 @@ def plan():
            lambda p, k=key: volume(p, k)) for key in VOLUMES))]
     yield from native_cases()
     units = {
-        "grant": ("Core e QGK", ["admission_binds_both_owner_and_open_directory", "reservation_is_released_on_drop"]),
+        "grant": ("Core e QGK", ["admission_binds_both_owner_and_open_directory", "reservation_is_released_on_drop",
+                                  "visual_plan_is_generation_package_and_mode_scoped",
+                                  "visual_storage_requires_matching_ce_de_and_installed_code",
+                                  "invalid_installation_is_refused_before_android",
+                                  "cancelled_visual_plan_grants_nothing"]),
         "shared": ("Concorrência", ["display_tokens_and_consumer_channels_are_scoped_to_the_admitted_session",
                                     "receiver_close_and_session_revocation_leave_another_session_active"]),
         "focus": ("Entrada e foco", ["focus_lookup_requires_a_live_request_and_ack",
