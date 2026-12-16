@@ -493,6 +493,7 @@ impl AddressSpace {
         let range = start..end;
         let access_pattern = match advice {
             1 => Some(anonymous::Advice::Random),
+            2 => Some(anonymous::Advice::Sequential),
             3 => Some(anonymous::Advice::WillNeed),
             _ => None,
         };

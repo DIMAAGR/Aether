@@ -311,6 +311,7 @@ unsafe extern "C" {
 
 pub(crate) enum Advice {
     Random,
+    Sequential,
     WillNeed,
 }
 
@@ -318,6 +319,7 @@ impl Advice {
     fn darwin(&self) -> libc::c_int {
         match self {
             Self::Random => libc::MADV_RANDOM,
+            Self::Sequential => libc::MADV_SEQUENTIAL,
             Self::WillNeed => libc::MADV_WILLNEED,
         }
     }
