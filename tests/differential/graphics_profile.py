@@ -146,9 +146,9 @@ def public_sample(directory):
             events, dispatch="storage.dispatch.available" in names, unlock="user.unlock.observed" in names,
             coupled="core.visual.dispatch" in names, binder="package.binder.acquired" in names,
             offers="package.offers.observed" in names)
-    for key in ("renderer_prepare_ms", "window_prepare_ms", "first_frame_ms"):
+    for key in ("renderer_prepare_ms", "window_hidden_ms", "window_prepare_ms", "first_frame_ms"):
         values = re.findall(rf"^{key}=([0-9.]+)$", preview, re.M)
-        if values or key != "renderer_prepare_ms":
+        if values or key in ("window_prepare_ms", "first_frame_ms"):
             value, = values
             timings[key] = round(float(value), 3)
     return dict(batch=directory.parents[1].name.split("-")[-1], session=directory.name,

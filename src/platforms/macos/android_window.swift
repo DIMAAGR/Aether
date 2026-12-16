@@ -270,17 +270,23 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         let start = CACurrentMediaTime()
         guard owner.prepareRenderer() else { owner.finish(false); return }
         print("renderer_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
-        #if AETHER_COUNTER_CLICKS
-        if ProcessInfo.processInfo.environment["AETHER_TEST_PREPARE_HIDDEN"] == "1" {
-            let begin = CACurrentMediaTime()
-            guard owner.prepareWindow(), owner.window?.isVisible == false else {
-                owner.finish(false); return
-            }
-            print("window_hidden_ms=\((CACurrentMediaTime() - begin) * 1000)")
-        }
+        // present_visual attaches the Activity before spawning this process.
+        // No ordering, focus, event delivery or presentation receipt here.
+        #if AETHER_HOSTED_PRESENTATION
+        guard owner.prepareHidden() else { owner.finish(false); return }
+        #elseif AETHER_COUNTER_CLICKS
+        if ProcessInfo.processInfo.environment["AETHER_TEST_PREPARE_HIDDEN"] == "1",
+           !owner.prepareHidden() { owner.finish(false); return }
         #endif
         owner.observe()
         withExtendedLifetime(owner) { app.run() }
+    }
+
+    private func prepareHidden() -> Bool {
+        let begin = CACurrentMediaTime()
+        guard prepareWindow(), let window, !window.isVisible, !window.isKeyWindow else { return false }
+        print("window_hidden_ms=\((CACurrentMediaTime() - begin) * 1000)")
+        return true
     }
 
     private func observe() {
@@ -458,12 +464,6 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             draw(base, number, attempts: 8)
             return
         }
-        if last == 0 && pending == nil {
-            let start = CACurrentMediaTime()
-            guard window != nil || prepareWindow(), let window else { finish(false); return }
-            showWindow(window)
-            print("window_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
-        }
         let start = CACurrentMediaTime()
         let size = meta.width == 0 ? SIMD2(1200, 2667) : SIMD2(Int(meta.width), Int(meta.height))
         if size != SIMD2(width, height) {
@@ -476,6 +476,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             finish(false); return
         }
         mapTotal += CACurrentMediaTime() - start
+        if last == 0 {
+            let start = CACurrentMediaTime()
+            guard window != nil || prepareWindow(), let window else { finish(false); return }
+            showWindow(window)
+            print("window_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
+        }
         pending = number
         retained = frame
         #if AETHER_DRAWABLE_EVIDENCE

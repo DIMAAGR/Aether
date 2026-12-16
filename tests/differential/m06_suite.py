@@ -89,6 +89,11 @@ def public_launch(path):
     require_cleanup(metrics)
     trace = (session / "preview.stdout").read_text()
     verify_owner(metrics, trace, (session / "managed.stdout").read_text())
+    require(profile.get("window_hidden_ms", -1) >= 0
+            and trace.index("window_hidden_ms=") < trace.index("window focus acquired")
+            and trace.index("window_prepare_ms=") < trace.index("presented=")
+            and "pointer id=" not in trace and not (session / "clicks").exists(),
+            "late window, premature focus or fixture in hosted presenter")
     require(metrics["presentations"] > 0 and "drawable evidence=" not in trace
             and not (session / "visual-preview").exists(), "production presenter")
     (path / "public.json").write_text(json.dumps(dict(session=session.name, metrics=metrics)))

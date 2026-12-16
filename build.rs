@@ -36,7 +36,7 @@ fn main() {
             .unwrap();
         assert!(window.success(), "AppKit build failed");
     };
-    compile("aether-window", &[]);
+    compile("aether-window", &["-D", "AETHER_HOSTED_PRESENTATION"]);
     if env::var_os("CARGO_FEATURE_COUNTER_AUDIT").is_some() {
         let fixture = "tests/fixtures/graphics-buffer/counter_clicks.swift";
         println!("cargo:rerun-if-changed={fixture}");
