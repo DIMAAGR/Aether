@@ -305,3 +305,16 @@ Na reabertura gráfica, agendar a solicitação atrás de H_SYSTEM_READY quando 
 Matriz da segunda parte. Exercitar falta do evento de armazenamento, falha dos alarmes, exceção principal e ausência ou inversão dos registros finais. Exigir a ordem entre pedido, fila real, confirmação de idle, admissão do ambiente, armazenamento, autorização e início do APK. Omitir cada transição como controle negativo. Repetir apenas os grupos de prontidão e relógios e a reabertura pela CLI. Na consolidação, conferir os demais fluxos e a regressão de referência.
 
 Os dois grupos de be35923c47 e os dois casos de [2aaec0a8a3](evidencias/043/public-storage-dispatch.jsonl) passaram. O servidor confirmou o armazenamento 38,426 ms depois do pedido e o idle 568,585 ms depois do pedido. Houve três consultas de usuário, desbloqueio real e resolução do UID 10009. O Android ainda passou pela fase 1000 antes do desbloqueio. O resultado permite agendar a solicitação sem aguardar StartServices. Não demonstra independência completa da inicialização do sistema nem do WMS.
+
+### Produto gráfico sem provedor de câmera · ADR 077
+
+O Core limita o candidato ao lançamento visual direto hospedado. A referência de laboratório e a instalação preservam o produto anterior. Investigar a eliminação do construtor, ServiceThread, receptores, registro Binder/local e callbacks do proxy pelo ramo de produto previsto no Android 15. Sem alterar grants, AppOps, recursos declarados ou fases.
+
+Matriz antes da bateria
+
+- Conferir SHA-256 e permissões do manifesto compilado dos quatro APKs. Rejeitar participantes ausentes, duplicados, HOME, SystemUI ou Activity Probe misturados ao consumidor. Manter o display obrigatório por enquanto.
+- Reproduzir o inventário contra a revisão fixada, distinguir thread, callback, geração de oferta, primeira chamada direta e chamada de infraestrutura. Recusar correlação ambígua.
+- Comparar Counter público instrumentado com 052897132e. Exigir traço positivo de WMS e Binder, ausência do proxy, mesma admissão, prontidão, foco, apresentação e encerramento supervisionado. Separar custo removido de variação da sessão.
+- Na consolidação repetir demais interfaces, pares, perfis sem janela, M00, M05 e M06. Uma nova fixture ou provedor exige nova revisão de produto.
+
+O lote local 402e343f70 passou 3/3 e o teste Rust de conflitos passou. SHA-256 dos quatro APKs conforme signed.lock e nenhuma permissão declarada segundo aapt2 36.1.0. O lote 9a5726554d recusou config_prop genérico. Corrigida a projeção privada de camera_config_prop com tipo exato e leitura verificada pela política. [aea6ccd072](evidencias/125/counter-aea6ccd072.jsonl) passou 2/2. [Inventário](evidencias/125/README.md) e revisão de dependências ainda em curso.

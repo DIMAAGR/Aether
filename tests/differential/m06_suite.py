@@ -64,7 +64,12 @@ def public_launch(path):
             "watchdog boundary preceded display attachment")
     from graphics_profile import preflight
     from visual_ownership import focus_delivery
-    focus_delivery((session / "authority.stderr").read_text(errors="replace"))
+    authority = (session / "authority.stderr").read_text(errors="replace")
+    focus_delivery(authority)
+    require("StartWindowManagerService" in trace and "CameraServiceProxy" not in trace
+            and re.search(r"^binder-offer .* name=window$", authority, re.M)
+            and not re.search(r"^binder-offer .* name=media\.camera(?:\.proxy)?$", authority, re.M),
+            "unexpected visual product or missing Binder evidence")
     events = list(map(json.loads, (session / "activation.jsonl").read_text().splitlines()))
     planned, = (e["monotonic_ns"] for e in events if e["event"] == "core.visual.planned")
     require(planned < min(e["monotonic_ns"] for e in events if e["event"].endswith(".started")),

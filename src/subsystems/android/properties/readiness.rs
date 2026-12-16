@@ -18,6 +18,7 @@ pub(crate) enum SessionProduct {
     Framework,
     SystemHome,
     Direct,
+    Visual,
 }
 
 pub(crate) struct Readiness {
@@ -47,7 +48,12 @@ impl Readiness {
         match product {
             SessionProduct::Framework => {}
             SessionProduct::SystemHome => session.system_user_home(&self.property.publisher)?,
-            SessionProduct::Direct => session.direct_product(&self.property.publisher)?,
+            SessionProduct::Direct | SessionProduct::Visual => {
+                session.direct_product(&self.property.publisher)?;
+                if matches!(product, SessionProduct::Visual) {
+                    session.without_camera_provider(&self.property.publisher)?;
+                }
+            }
         }
         if no_metrics {
             session.disable_media_metrics(&self.property.publisher)?;

@@ -704,13 +704,17 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                         | "--system-user-home-no-metrics"
                         | "--direct-activity"
                         | "--direct-activity-no-metrics"
+                        | "--direct-visual"
+                        | "--direct-visual-no-metrics"
                 ) =>
             {
                 if !descriptors.insert(fd.parse::<i32>()?) {
                     return Err("duplicate Activity launch channel".into());
                 }
                 (
-                    Some(if flag.starts_with("--direct-activity") {
+                    Some(if flag.starts_with("--direct-visual") {
+                        aether::linux::ActivityLaunch::Visual(inherited_policy_stream(fd)?)
+                    } else if flag.starts_with("--direct-activity") {
                         aether::linux::ActivityLaunch::Direct(inherited_policy_stream(fd)?)
                     } else {
                         aether::linux::ActivityLaunch::SystemHome(inherited_policy_stream(fd)?)

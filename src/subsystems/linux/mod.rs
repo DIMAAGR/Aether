@@ -290,10 +290,42 @@ pub unsafe fn supervise_session_properties_fixture(
     }
 }
 
+// This product has no camera provider. It is scoped to a single reviewed
+// SDK fixture, never inferred from a shared UID or a missing Binder lookup.
+fn visual_product(roles: impl Iterator<Item = BinderFixturePrincipal>) -> bool {
+    use crate::android::visual_fixture::VisualFixture::*;
+    use BinderFixturePrincipal::*;
+    let mut found = false;
+    for role in roles {
+        match role {
+            VisualProbe(Hello | Counter | Input | Layout) if !found => found = true,
+            VisualProbe(_) | ActivityProbe | HomeProbe | SystemUi => return false,
+            _ => {}
+        }
+    }
+    found
+}
+
+#[test]
+fn visual_product_requires_one_reviewed_consumer() {
+    use crate::android::visual_fixture::VisualFixture;
+    use BinderFixturePrincipal::*;
+    assert!(!visual_product([SystemServer].into_iter()));
+    for app in VisualFixture::ALL {
+        let role = VisualProbe(app);
+        assert!(visual_product([SystemServer, role, Shell].into_iter()));
+        for conflict in [ActivityProbe, HomeProbe, SystemUi, role] {
+            assert!(!visual_product([role, conflict].into_iter()));
+            assert!(!visual_product([conflict, role].into_iter()));
+        }
+    }
+}
+
 /// The launch channel and product HOME policy are independent.
 #[doc(hidden)]
 pub enum ActivityLaunch {
     Direct(std::os::unix::net::UnixStream),
+    Visual(std::os::unix::net::UnixStream),
     SystemHome(std::os::unix::net::UnixStream),
 }
 
@@ -323,6 +355,12 @@ pub unsafe fn supervise_session_with_display(
     let (areas, private_userdata, launch, no_metrics) = storage;
     let (product, control) = match launch {
         None => (SessionProduct::Framework, None),
+        Some(ActivityLaunch::Visual(channel)) => {
+            if display.is_none() || !visual_product(participants.iter().map(|p| p.1)) {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            (SessionProduct::Visual, Some(channel))
+        }
         Some(ActivityLaunch::Direct(channel)) => (SessionProduct::Direct, Some(channel)),
         Some(ActivityLaunch::SystemHome(channel)) => (SessionProduct::SystemHome, Some(channel)),
     };

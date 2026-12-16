@@ -501,10 +501,14 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
         for perm in ("read", "open", "getattr", "map"):
             LOCAL["expect"](policy, f"{status} {perm}", 1)
             LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
+            if direct and preview is not None and not LAB:
+                LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:camera_config_prop:s0 file {perm}", 1)
             for domain in ("system_server", "system_app"):
                 LOCAL["expect"](policy, f"u:r:{domain}:s0 u:object_r:config_prop:s0 file {perm}", 1)
         no_metrics = (direct or HOME_PROFILE) and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
         flag = "--direct-activity" if direct else "--system-user-home"
+        if direct and preview is not None and not LAB:
+            flag = "--direct-visual"
         args.extend((flag + ("-no-metrics" if no_metrics else ""), str(activity_channel.fileno())))
         extra.append(activity_channel.fileno())
     if properties:
@@ -2411,6 +2415,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     ready_area = areas / "u:object_r:servicemanager_prop:s0"
     serial_area = areas / "properties_serial"
     system_area = areas / "u:object_r:system_prop:s0"
+    launching_activity = bool(install_activity and len(install_activity) == 3)
+    visual_launch = bool(launching_activity and not setup and install_activity[1] in VISUAL_FILES)
     if property_service:
         read_only_areas = {"fingerprint_prop": "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6"}
         if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
@@ -2442,7 +2448,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 manifest.write(f"file /{status} {hashlib.sha256(empty_area).hexdigest()} 0 0\n")
             # Private, initially empty area. Only the supervisor can write,
             # and the product choice is write-once before service publication.
-            for context in ("default_prop", "config_prop", "bootanim_system_prop", "boot_status_prop", "exported3_system_prop"):
+            product = ["default_prop", "config_prop", "bootanim_system_prop", "boot_status_prop", "exported3_system_prop"]
+            if visual_launch and not LAB:
+                product.append("camera_config_prop")
+            for context in product:
                 with (areas / f"u:object_r:{context}:s0").open("xb") as area:
                     area.write(empty_area)
                 mutable.append(context)
@@ -2530,8 +2539,6 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         (snapshot / "mutable-properties.txt").write_text("".join(
             f"/dev/__properties__/u:object_r:{name}:s0\n" for name in mutable))
     initial = serial_area.read_bytes()
-    launching_activity = bool(install_activity and len(install_activity) == 3)
-    visual_launch = bool(launching_activity and not setup and install_activity[1] in VISUAL_FILES)
     control_case = os.environ.get("AETHER_TEST_ACTIVITY_SHUTDOWN")
     transient_locked = False
     direct = launch_mode == "direct"

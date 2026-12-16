@@ -78,6 +78,17 @@ impl SessionAreas {
         Ok(())
     }
 
+    // Android 15 SystemServer checks this before constructing CameraServiceProxy.
+    // No change to app permissions, device feature declarations or boot phases.
+    pub(super) fn without_camera_provider(&mut self, publisher: &Publisher) -> io::Result<()> {
+        self.boot_value(
+            publisher,
+            "config.disable_cameraservice",
+            "true",
+            "u:object_r:camera_config_prop:s0",
+        )
+    }
+
     // Only for the hosted product without a media.metrics collector.
     // The upstream client reads this nonpersistent switch before polling Binder.
     pub(super) fn disable_media_metrics(&mut self, publisher: &Publisher) -> io::Result<()> {
