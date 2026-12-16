@@ -33,6 +33,7 @@ pub(crate) fn wait_for_exit(
         data: 0,
         udata: std::ptr::null_mut(),
     };
+    let mut registration_retries = 3;
     loop {
         // SAFETY: a live private kqueue and one initialized change, no output
         // slots. Closing the owned queue removes the subscription on all paths.
@@ -53,6 +54,24 @@ pub(crate) fn wait_for_exit(
         // Darwin may already have removed a short-lived child before EV_ADD.
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
+        }
+        // During exit Darwin can reject EVFILT_PROC before waitpid(WNOHANG)
+        // can reap our child. No PID lookup grants ownership. Retry only
+        // this registration race, with bounded backoff and the same deadline.
+        if error.raw_os_error() == Some(libc::ESRCH) && registration_retries > 0 {
+            registration_retries -= 1;
+            let left = timeout.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return child.try_wait();
+            }
+            std::thread::sleep(left.min(Duration::from_millis(1)));
+            if let Some(status) = child.try_wait()? {
+                return Ok(Some(status));
+            }
+            if start.elapsed() >= timeout {
+                return Ok(None);
+            }
+            continue;
         }
         if error.kind() != io::ErrorKind::Interrupted {
             return Err(error);
