@@ -266,8 +266,9 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 control.sendall(struct.pack("<i", 0))
                 continue
             seq, *inodes = struct.unpack("<4Q", frame)
-            visual = VISUAL_FILES.get(digest) == "hello.apk"
-            app = inodes[1:] == [0, 2 if visual else 0]
+            visual = VISUAL_FILES.get(digest)
+            tag = {"hello.apk": 2, "counter.apk": 3, "input.apk": 4, "layout.apk": 5}
+            app = inodes[1:] == [0, tag[visual] if visual else 0]
             own = inodes[1:] == [0, 1]
             if not app and (mode == "direct" or own != (mode in ("transient", "window"))):
                 control.sendall(struct.pack("<i", -1))
@@ -461,7 +462,7 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     notification = None
     extra = []
     if preview is not None:
-        args.extend(("--hello-preview", str(preview.fileno())))
+        args.extend(("--visual-preview", str(preview.fileno())))
         extra.append(preview.fileno())
     if display_control is not None:
         args.extend(("--display-control", str(display_control.fileno())))
@@ -2303,7 +2304,7 @@ def activity_events(transcript, pid):
                       transcript, re.MULTILINE)
 
 
-def supervise_preview(view, owners, storage, pixels, timeout=20):
+def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None):
     """The host can withdraw a snapshot even during a blocked pipe write."""
     deadline = time.monotonic() + timeout
     pending = memoryview(pixels)
@@ -2313,22 +2314,24 @@ def supervise_preview(view, owners, storage, pixels, timeout=20):
         changes = [select.kevent(child.pid, filter=select.KQ_FILTER_PROC,
                                  flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
                                  fflags=select.KQ_NOTE_EXIT) for child in (*owners, view)]
+        if layer is not None:
+            changes.append(select.kevent(layer.fileno(), filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD))
         changes.extend([select.kevent(storage.fileno(), filter=select.KQ_FILTER_READ,
                                       flags=select.KQ_EV_ADD),
                         select.kevent(pipe, filter=select.KQ_FILTER_WRITE, flags=select.KQ_EV_ADD)])
         while True:
-            ready = events.control(changes, len(owners) + 3, max(0, deadline - time.monotonic()))
+            ready = events.control(changes, len(owners) + 4, max(0, deadline - time.monotonic()))
             changes = []
             if not ready:
-                raise RuntimeError("Hello preview timeout")
+                raise RuntimeError("Visual preview timeout")
             # Revocation takes priority over an overlapping write or normal close.
             if any(event.flags & select.KQ_EV_ERROR or event.filter == select.KQ_FILTER_READ
                    or (event.filter == select.KQ_FILTER_PROC and event.ident != view.pid)
                    for event in ready):
-                raise RuntimeError("Hello preview revoked")
+                raise RuntimeError("Visual preview revoked")
             if any(event.filter == select.KQ_FILTER_PROC for event in ready):
                 if pending or view.wait(timeout=1) != 0:
-                    raise RuntimeError("Hello preview exited prematurely")
+                    raise RuntimeError("Visual preview exited prematurely")
                 return
             if pending:
                 try:
@@ -2339,7 +2342,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20):
                     view.stdin.close()  # closing removes this write filter
 
 
-def preview_hello(endpoint, app, logs, binary, storage, broker, server):
+def preview_visual(endpoint, app, logs, binary, storage, broker, server, title):
     # The broker holds the original pending buffer until retirement. No path
     # or write handle enters AppKit. This is a snapshot, never a present fence.
     endpoint.settimeout(20)
@@ -2348,26 +2351,26 @@ def preview_hello(endpoint, app, logs, binary, storage, broker, server):
         for fd in fds:
             resources.callback(os.close, fd)
         if marker != b"\x01" or flags or len(fds) != 1:
-            raise RuntimeError("missing Hello frame grant")
+            raise RuntimeError("missing visual frame grant")
         fd = fds[0]
         expected = 1200 * 2667 * 4
         meta = os.fstat(fd)
         if (endpoint.recv(4, socket.MSG_WAITALL) != struct.pack("<I", app.pid)
                 or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY
                 or stat.S_IFMT(meta.st_mode) or meta.st_nlink or meta.st_size != (expected + 16383) // 16384 * 16384):
-            raise RuntimeError("invalid Hello frame grant")
+            raise RuntimeError("invalid visual frame grant")
         with mmap.mmap(fd, expected, access=mmap.ACCESS_READ) as mapping:
             pixels = mapping[:]
     if len(pixels) != expected or app.poll() is not None:
-        raise RuntimeError("incomplete or retired Hello frame")
-    print("Hello RGBX SHA256", hashlib.sha256(pixels).hexdigest(), flush=True)
+        raise RuntimeError("incomplete or retired visual frame")
+    print("Visual RGBX SHA256", hashlib.sha256(pixels).hexdigest(), flush=True)
     activation_event(logs, "visual.snapshot.authorized", app)
-    with process([binary], [], logs, "preview") as view:
-        supervise_preview(view, (app, broker, server), storage, pixels)
+    with process([binary, title], [], logs, "preview") as view:
+        supervise_preview(view, (app, broker, server), storage, pixels, layer=endpoint)
     if app.poll() is not None or not re.fullmatch(
             r"window=[1-9][0-9]* source=APK RGBX=1200x2667\nrevoked\n",
             (logs / "preview.stdout").read_text()):
-        raise RuntimeError("Hello preview did not complete")
+        raise RuntimeError("Visual preview did not complete")
 
 
 def verify_activity_exit(transcript, pid):
@@ -2548,7 +2551,7 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
         marker = ("direct: provisioned user without application launch" if setup else
                   "PackageInstaller committed " + HOME if mode == "install-home" else
                   "no-home: user locked and component unavailable" if mode == "no-home" else
-                  "ActivityManager accepted dev.aether.probes.hello/dev.aether.visualprobes.HelloActivity" if launch and visual else
+                  f"ActivityManager accepted {installed_package(inputs)}/dev.aether.visualprobes.{Path(visual).stem.capitalize()}Activity" if launch and visual else
                   "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
                   "PackageInstaller committed " + installed_package(inputs))
         if mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines():
@@ -2705,7 +2708,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             f"/dev/__properties__/u:object_r:{name}:s0\n" for name in mutable))
     initial = serial_area.read_bytes()
     launching_activity = bool(install_activity and len(install_activity) == 3)
-    visual_launch = bool(launching_activity and not setup and VISUAL_FILES.get(install_activity[1]) == "hello.apk")
+    visual_launch = bool(launching_activity and not setup and install_activity[1] in VISUAL_FILES)
     control_case = os.environ.get("AETHER_TEST_ACTIVITY_SHUTDOWN")
     transient_locked = False
     direct = launch_mode == "direct"
@@ -2743,7 +2746,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if not direct or control_case or late_reset or not core:
                 raise RuntimeError("visual launch requires an admitted direct session")
             receiver, preview = [stack.enter_context(end) for end in socket.socketpair()]
-            binary = logs / "hello-preview"
+            binary = logs / "visual-preview"
             subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", "-parse-as-library",
                             ROOT / "src/platforms/macos/surface.swift",
                             ROOT / "tests/fixtures/graphics-buffer/live.swift", "-o", binary], check=True)
@@ -2773,7 +2776,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     roles = (*roles, "hal_graphics_allocator_default",
                              "home-probe" if launch_mode in ("transient", "window") else "android-ui")
                 if visual_launch:
-                    roles = (*roles, "hal_graphics_allocator_default", "hello-probe")
+                    roles = (*roles, "hal_graphics_allocator_default", "visual-" + Path(VISUAL_FILES[install_activity[1]]).stem)
                 else:
                     roles = (*roles, "activity-probe")
             roles = (*roles, "shell")
@@ -3283,7 +3286,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             elif visual_launch:
                                 app = app_started.result(timeout=15)
-                                preview_hello(receiver, app, logs, binary, storage, broker, probe)
+                                preview_visual(receiver, app, logs, binary, storage, broker, probe,
+                                               Path(VISUAL_FILES[install_activity[1]]).stem.capitalize())
                                 activation_event(logs, "visual.preview.closed", app)
                             else:
                                 require_activity(logs, probe, app_started)
@@ -3430,7 +3434,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     check_status(probe, -15, "session SystemServer")
                     children = []
                     if not (observe_locked or transient_locked or setup):
-                        children.append((app_started.result(), "Hello preview" if visual_launch else "cached Activity Probe"))
+                        children.append((app_started.result(), "Visual preview" if visual_launch else "cached Activity Probe"))
                     if not (observe_locked or direct):
                         children.append((launched.result(), "HOME"))
                     if launch_mode == "transient":
@@ -4080,7 +4084,7 @@ def main():
         if args.install_activity[1] in VISUAL_FILES:
             fresh = not args.launch_activity and args.launch_mode == "hosted" and not args.reopen_users
             opening = (args.core_admission and args.launch_mode == "direct"
-                       and VISUAL_FILES[args.install_activity[1]] == "hello.apk"
+                       and args.install_activity[1] in VISUAL_FILES
                        and not os.getenv("AETHER_TEST_ACTIVITY_SHUTDOWN") and not os.getenv("AETHER_TEST_LATE_RESET"))
             if HOME_PROFILE or not (fresh or args.prepare_user or opening):
                 parser.error("visual profile requires isolated installation or user preparation")

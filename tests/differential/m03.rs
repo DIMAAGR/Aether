@@ -154,7 +154,7 @@ const HOME_INSTALL_CLIENT_SHA: &str =
 const INSTALL_CLIENT_SHA: &str = "8457d4547257f8e6cdd052d788414644b13edabb646677e9c6bc2810ddcdedb1";
 const LEGACY_INSTALL_CLIENT_SHA: &str =
     "19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b";
-const HELLO_HASH: &str = "9cc88327143c60d6ed2fda861512861293ebf313defedd29d94f5aaf4ba65f36";
+use aether::android::visual_fixture::VisualFixture;
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -195,7 +195,13 @@ fn binder_fixture_principal(
 ) -> Result<aether::linux::BinderFixturePrincipal, Box<dyn std::error::Error>> {
     match value {
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
-        "hello-probe" => Ok(aether::linux::BinderFixturePrincipal::HelloProbe),
+        role if role.starts_with("visual-") => {
+            let app = VisualFixture::ALL
+                .into_iter()
+                .find(|app| role.strip_prefix("visual-") == Some(app.stem()))
+                .ok_or("unknown visual role")?;
+            Ok(aether::linux::BinderFixturePrincipal::VisualProbe(app))
+        }
         "activity-probe" => Ok(aether::linux::BinderFixturePrincipal::ActivityProbe),
         "home-probe" => Ok(aether::linux::BinderFixturePrincipal::HomeProbe),
         "android-ui" => Ok(aether::linux::BinderFixturePrincipal::SystemUi),
@@ -639,7 +645,7 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             _ => (None, rest),
         };
         let (display, rest) = match rest {
-            [flag, fd, rest @ ..] if flag == "--hello-preview" => {
+            [flag, fd, rest @ ..] if flag == "--visual-preview" => {
                 let (owner, grant) = display.ok_or("preview sem display")?;
                 if !descriptors.insert(fd.parse::<i32>()?) {
                     return Err("descritor de preview repetido".into());
@@ -1509,8 +1515,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
     let home_app = std::env::var_os("AETHER_TEST_HOME_SEQUENCE").is_some();
-    let hello_app =
-        !home_app && std::env::var("AETHER_TEST_INSTALLED_HASH").as_deref() == Ok(HELLO_HASH);
+    let visual = std::env::var("AETHER_TEST_INSTALLED_HASH")
+        .ok()
+        .filter(|_| !home_app)
+        .and_then(|hash| VisualFixture::from_digest(&hash));
     let probe_app = home_app || std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
     if probe_app && std::env::var_os("AETHER_TEST_SYSTEM_UI_SEQUENCE").is_some() {
         return Err("conflicting launch profiles".into());
@@ -1977,7 +1985,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     art_argv.extend([
                         if home_app {
                             "home-app"
-                        } else if probe_app && hello_app {
+                        } else if probe_app && visual.is_some() {
                             "hello-app"
                         } else if probe_app {
                             "probe-app"
@@ -2149,8 +2157,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::BinderFixturePrincipal::SystemServer
                     } else if home_app {
                         aether::linux::BinderFixturePrincipal::HomeProbe
-                    } else if probe_app && hello_app {
-                        aether::linux::BinderFixturePrincipal::HelloProbe
+                    } else if let Some(app) = visual.filter(|_| probe_app) {
+                        aether::linux::BinderFixturePrincipal::VisualProbe(app)
                     } else if probe_app {
                         aether::linux::BinderFixturePrincipal::ActivityProbe
                     } else if ui_start.is_some() {
@@ -2407,7 +2415,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )
                     })?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
-                } else if probe_app && hello_app {
+                } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
                         &artifacts.join("framework-probe/visual-v2/worker/classes.dex"),
                         "482880d648ae14ffde53b00dcca166dd400c301b3ddba281014b4efd871986cc",
@@ -2439,8 +2447,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     use std::io::{Read, Seek};
                     let package = if home_app {
                         "dev.aether.home"
-                    } else if hello_app {
-                        "dev.aether.probes.hello"
+                    } else if let Some(app) = visual {
+                        app.package()
                     } else {
                         "dev.aether.activityprobe"
                     };

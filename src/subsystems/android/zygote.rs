@@ -86,36 +86,34 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
     };
     // The full package tuple must match. Only the supervisor with the
     // corresponding pinned APK may consume the distinct visual launch tag.
-    let hello = head.len() == PROBE.len()
-        && head
-            .iter()
-            .zip(PROBE)
-            .all(|(given, expected)| match *expected {
-                "--nice-name=dev.aether.activityprobe" => {
-                    given == "--nice-name=dev.aether.probes.hello"
-                }
-                "--app-data-dir=/data/user/0/dev.aether.activityprobe" => {
-                    given == "--app-data-dir=/data/user/0/dev.aether.probes.hello"
-                }
-                "--package-name=dev.aether.activityprobe" => {
-                    given == "--package-name=dev.aether.probes.hello"
-                }
-                value => given == value,
-            });
-    if (head != PROBE && head != HOME && !hello)
+    let visual = super::visual_fixture::VisualFixture::ALL
+        .into_iter()
+        .find(|app| {
+            head.len() == PROBE.len()
+                && head.iter().zip(PROBE).all(|(given, expected)| {
+                    if let Some(prefix) = expected.strip_suffix("dev.aether.activityprobe") {
+                        given.strip_prefix(prefix) == Some(app.package())
+                    } else {
+                        given == expected
+                    }
+                })
+        });
+    if (head != PROBE && head != HOME && visual.is_none())
         || bind != "--bind-mount-data-dirs"
         || class != "android.app.ActivityThread"
     {
         return None;
     }
     let sequence = seq.strip_prefix("seq=")?.parse::<i64>().ok()?;
-    let field = map.strip_prefix(if hello {
-        "--pkg-data-info-map=dev.aether.probes.hello,null,"
-    } else if head == HOME {
-        "--pkg-data-info-map=dev.aether.home,null,"
-    } else {
-        "--pkg-data-info-map=dev.aether.activityprobe,null,"
-    })?;
+    let package = match visual {
+        Some(app) => app.package(),
+        None if head == HOME => "dev.aether.home",
+        None => "dev.aether.activityprobe",
+    };
+    let field = map
+        .strip_prefix("--pkg-data-info-map=")?
+        .strip_prefix(package)?
+        .strip_prefix(",null,")?;
     let inode = field.parse::<u64>().ok()?;
     if sequence <= 0
         || *seq != format!("seq={sequence}")
@@ -129,7 +127,7 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
         sequence as u64,
         inode,
         0,
-        if hello { 2 } else { u64::from(head == HOME) },
+        visual.map_or(u64::from(head == HOME), |app| app.tag()),
     ])
 }
 
@@ -378,15 +376,20 @@ mod admission {
             .map(String::from),
         );
         assert_eq!(probe(&args), Some([11, 42, 0, 0]));
-        let visual: Vec<_> = args
-            .iter()
-            .map(|v| v.replace("dev.aether.activityprobe", "dev.aether.probes.hello"))
-            .collect();
-        assert_eq!(probe(&visual), Some([11, 42, 0, 2]));
-        for i in [7, 9, 10, 12] {
-            let mut mixed = visual.clone();
-            mixed[i].clone_from(&args[i]);
-            assert!(probe(&mixed).is_none());
+        for (i, app) in crate::android::visual_fixture::VisualFixture::ALL
+            .into_iter()
+            .enumerate()
+        {
+            let visual: Vec<_> = args
+                .iter()
+                .map(|v| v.replace("dev.aether.activityprobe", app.package()))
+                .collect();
+            assert_eq!(probe(&visual), Some([11, 42, 0, i as u64 + 2]));
+            for j in [7, 9, 10, 12] {
+                let mut mixed = visual.clone();
+                mixed[j].clone_from(&args[j]);
+                assert!(probe(&mixed).is_none());
+            }
         }
         assert!(system_ui(&args).is_none());
         assert!(probe(&request()).is_none());

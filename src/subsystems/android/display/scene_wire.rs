@@ -134,10 +134,13 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             || name.len() > 512
             || !matches!(
                 (uid, package.as_str(), flags as u32, occlusion),
-                (1000, "android", 0x1810120, 0)
-                    | (10010, "dev.aether.home", 0x80810120, 0)
-                    | (10009, "dev.aether.probes.hello", 0x81810120, 0 | 1)
-            )
+                (1000, "android", 0x1810120, 0) | (10010, "dev.aether.home", 0x80810120, 0)
+            ) && !(uid == 10009
+                && flags as u32 == 0x81810120
+                && matches!(occlusion, 0 | 1)
+                && crate::android::visual_fixture::VisualFixture::ALL
+                    .iter()
+                    .any(|app| app.package() == package))
             || kind != 1
             || timeout != 5_000_000_000
             || inset != 0
@@ -189,6 +192,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             scale,
             endpoint: Endpoint::Channel(Channel {
                 occlusion,
+                package,
                 handles: [channel, app, token],
                 application,
                 crop,
@@ -350,12 +354,8 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     .i32(sink.uid as i32)
     .string(if passive {
         "dev.aether.activityprobe"
-    } else if channel.is_some() && sink.uid == 10009 {
-        "dev.aether.probes.hello"
-    } else if sink.uid == 10010 {
-        "dev.aether.home"
-    } else if channel.is_some() {
-        "android"
+    } else if let Some(channel) = channel {
+        &channel.package
     } else {
         "<null>"
     })

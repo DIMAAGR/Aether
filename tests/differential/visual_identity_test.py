@@ -51,14 +51,15 @@ class VisualIdentity(unittest.TestCase):
                 with sender, receiver, source.open("rb") as file:
                     socket.send_fds(sender, [b"\x01"], [file.fileno()])
                     sender.sendall(struct.pack("<I", producer))
-                    with self.assertRaisesRegex(RuntimeError, "invalid Hello frame grant"):
-                        DOMAIN["preview_hello"](receiver, SimpleNamespace(pid=123), root, None, None, None, None)
+                    with self.assertRaisesRegex(RuntimeError, "invalid visual frame grant"):
+                        DOMAIN["preview_visual"](receiver, SimpleNamespace(pid=123), root, None, None, None, None, "Hello")
                 self.assertFalse((root / "preview.stdout").exists())
 
     def test_preview_lifetime(self):
-        for case in ("close", "storage", "owner", "timeout"):
+        for case in ("close", "storage", "layer", "owner", "timeout"):
             with self.subTest(case=case), ExitStack() as stack:
                 storage, writer = [stack.enter_context(end) for end in socket.socketpair()]
+                layer, compositor = [stack.enter_context(end) for end in socket.socketpair()]
                 logs = Path(stack.enter_context(tempfile.TemporaryDirectory()))
                 def child(name, code):
                     return stack.enter_context(DOMAIN["process"](
@@ -73,12 +74,14 @@ class VisualIdentity(unittest.TestCase):
                     continue
                 if case == "storage":
                     writer.close()
+                if case == "layer":
+                    compositor.close()
                 if case == "owner":
                     owner.terminate()
                 with self.assertRaisesRegex((RuntimeError, ProcessLookupError),
                                             "timeout" if case == "timeout" else "revoked|No such process"):
                     supervise(view, (owner,), storage, bytes(1024 * 1024),
-                              timeout=0.1 if case == "timeout" else 2)
+                              timeout=0.1 if case == "timeout" else 2, layer=layer)
             self.assertIsNotNone(view.poll())
 
     def test_existing_headless_route(self):

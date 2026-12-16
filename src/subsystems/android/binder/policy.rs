@@ -15,7 +15,7 @@ pub enum FixturePrincipal {
     SystemServer,
     SystemUi,
     ActivityProbe,
-    HelloProbe,
+    VisualProbe(crate::android::visual_fixture::VisualFixture),
     HomeProbe,
     Artd,
     Apexd,
@@ -37,7 +37,7 @@ impl FixturePrincipal {
         match self {
             Self::Shell => "u:r:shell:s0",
             Self::SystemUi => "u:r:system_app:s0",
-            Self::ActivityProbe | Self::HelloProbe => "u:r:untrusted_app:s0:c9,c256,c512,c768",
+            Self::ActivityProbe | Self::VisualProbe(_) => "u:r:untrusted_app:s0:c9,c256,c512,c768",
             Self::HomeProbe => "u:r:untrusted_app:s0:c10,c256,c512,c768",
             Self::ServiceManager => "u:r:servicemanager:s0",
             Self::SystemServer => "u:r:system_server:s0",
@@ -60,7 +60,7 @@ impl FixturePrincipal {
     pub(super) fn uid(self) -> u32 {
         match self {
             Self::Shell => 2000,
-            Self::ActivityProbe | Self::HelloProbe => 10009,
+            Self::ActivityProbe | Self::VisualProbe(_) => 10009,
             Self::HomeProbe => 10010,
             Self::ServiceManager
             | Self::SystemServer
@@ -82,7 +82,7 @@ impl FixturePrincipal {
             Self::Shell => "shell",
             Self::SystemUi => "android:ui",
             Self::ActivityProbe => "dev.aether.activityprobe",
-            Self::HelloProbe => "dev.aether.probes.hello",
+            Self::VisualProbe(fixture) => fixture.package(),
             Self::HomeProbe => "dev.aether.home",
             Self::ServiceManager => "servicemanager",
             Self::SystemServer => "system_server",

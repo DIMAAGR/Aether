@@ -111,6 +111,7 @@ mod tests {
                 scale: 1.,
                 endpoint: super::super::scene::Endpoint::Channel(Channel {
                     occlusion: 0,
+                    package: "android".into(),
                     handles: [token, 8, 9],
                     application: "app".into(),
                     crop: id(3),

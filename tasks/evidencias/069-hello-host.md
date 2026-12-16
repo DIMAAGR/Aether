@@ -21,3 +21,15 @@ A janela observa uma cópia do primeiro buffer enfileirado. O domínio ainda rec
 ## Retirada da prévia
 
 Sessão 639f5dde58ba013b09185fc4da1c2384, 221350.LBzLaldK. O supervisor recebeu diretamente a concessão de leitura pelo canal da sessão. A espera pelo quadro deixou de consultar o log. O processo da janela passou a ser supervisionado por kqueue durante o envio e a exibição. Morte do produtor, do servidor ou da autoridade e sinal de perda de armazenamento encerram a observação. A execução normal repetiu o hash anterior e registrou janela 18973, revogação, recolhimento do auxiliar e retirada da prontidão. O teste isolado 221345.EEMNmTuF passou cinco métodos, incluindo subcasos de fechamento, retirada do canal de armazenamento, morte de processo e prazo durante escrita bloqueada. A primeira tentativa 221336.bA4wvc8L falhou na gestão de vida da fila Python, corrigida com fechamento explícito. M00 passou novamente no lote 942693d260. Falha injetada com duas janelas Android e revogação por camada ainda precisam de prova integrada.
+
+## Outros produtores e visibilidade da cena
+
+No mesmo Mac, com os APKs da tabela assinada e a configuração anterior, usar `aether activity preview <ambiente> <arquivo>`. O ID do app é compartilhado apenas numericamente. O supervisor verifica o digest e o volume, o Zygote exige a tupla inteira do pacote e a concessão privada do Binder seleciona o produtor. O compositor espera janela visível da cena com opacidade total, pacote, produtor, camada e canal correspondentes. A retirada da camada encerra o canal de observação.
+
+| Pacote e ambiente | Execução local | Primeiro quadro observado |
+| --- | --- | --- |
+| counter.apk em m06-counter-ba0a56b8ac | 232134.i2AzxwpZ | Count: 0 e botão Increment |
+| layout.apk em m06-layout-5a03477127 | 232254.AR6BYtjN | Layout Probe e linhas 1 a 13 |
+| input.apk em m06-input-230977eed0 | 232433.x6wVrKaj | Olá 世界 e Notes |
+
+As duas primeiras tentativas do Input foram recusadas. O provedor Android retornava o descritor de geração de DeviceConfig em LIST_config. O transporte aceita essa leitura apenas no perfil visual, mantendo as verificações do provedor e de memória somente leitura. Mutações, outra autoridade e LIST_secure permanecem recusados. Testes de identidade e retirada de camada em 232531.oUeQRkzn. Lote local 232533.zIkTlpyZ, 19/19. O modo de prévia ainda recusou submissões posteriores do Counter com WouldBlock. Nenhuma prova de interação decorre desses resultados.

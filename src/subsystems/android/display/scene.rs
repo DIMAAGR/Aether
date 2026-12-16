@@ -40,6 +40,7 @@ pub(super) enum Error {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
+    pub(super) package: String,
     pub(super) occlusion: i32,
     pub(super) handles: [u32; 3],
     pub(super) application: String,
@@ -715,6 +716,7 @@ mod tests {
                         scale: 1.,
                         endpoint: Endpoint::Channel(Channel {
                             occlusion: 0,
+                            package: "android".into(),
                             handles: [1, 2, 3],
                             application: "app".into(),
                             crop,

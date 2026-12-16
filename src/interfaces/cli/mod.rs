@@ -81,7 +81,7 @@ pub(crate) fn run() -> ExitCode {
                 }
             }
             _ => usage_error(
-                "aether activity <install|open> <ambiente> <activity-probe.apk> ou aether activity preview <ambiente> <hello.apk>",
+                "aether activity <install|open> <ambiente> <activity-probe.apk> ou aether activity preview <ambiente> <hello.apk|counter.apk|input.apk|layout.apk>",
             ),
         },
         Some("inspect") => match &args[1..] {

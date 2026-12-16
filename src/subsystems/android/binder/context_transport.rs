@@ -594,14 +594,19 @@ pub(crate) fn supervise(
         display
             .as_mut()
             .map(|(_, display)| {
-                let preview = display.preview.take();
-                if preview.is_some()
-                    && !participants
-                        .iter()
-                        .any(|(_, role, _)| matches!(role, FixturePrincipal::HelloProbe))
-                {
-                    return Err(io::ErrorKind::PermissionDenied.into());
-                }
+                let preview = if let Some(stream) = display.preview.take() {
+                    let mut apps = participants.iter().filter_map(|(_, role, _)| match role {
+                        FixturePrincipal::VisualProbe(app) => Some(*app),
+                        _ => None,
+                    });
+                    let app = apps.next().ok_or(io::ErrorKind::PermissionDenied)?;
+                    if apps.next().is_some() {
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                    Some((app, stream))
+                } else {
+                    None
+                };
                 UnixStream::pair().map(|(server, client)| (display.view(), server, client, preview))
             })
             .transpose()?

@@ -1,6 +1,7 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
 use super::window_authority::WindowAuthority;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
+use crate::android::visual_fixture::VisualFixture;
 use crate::{
     platforms::process::{Clock, clock_time},
     subsystems::android::binder::{
@@ -65,7 +66,7 @@ const NAME_NOT_FOUND: i32 = -2;
 pub(crate) fn serve(
     channel: UnixStream,
     display: DisplayView,
-    preview: Option<UnixStream>,
+    preview: Option<(VisualFixture, UnixStream)>,
 ) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
@@ -74,6 +75,7 @@ pub(crate) fn serve(
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
         preview,
+        offered: None,
         disconnect: display.disconnection.upgrade(),
         retry_update: false,
         display,
@@ -112,7 +114,8 @@ impl Listener {
 struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
-    preview: Option<UnixStream>,
+    preview: Option<(VisualFixture, UnixStream)>,
+    offered: Option<scene::LayerId>,
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
     retry_update: bool,
@@ -217,28 +220,6 @@ impl Service for SurfaceFlinger<'_> {
             frame.destination,
             frame.callbacks.len()
         );
-        // One validated, unfenced RGBX frame from the signed Hello fixture.
-        // A preview is neither a latch nor a release/present acknowledgement.
-        if call.uid == 10009
-            && frame.number == 1
-            && (frame.width, frame.height, frame.stride, frame.format) == (1200, 2667, 1200, 2)
-            && frame.dataspace == 0
-            && frame.crop == [0; 4]
-            && frame.destination == [0, 0, 1200, 2667]
-            && size == 12_801_600
-            && let Some(mut endpoint) = self.preview.take()
-        {
-            use crate::platforms::unix_rights;
-            use std::io::Write;
-            if self.display.alive()
-                && crate::platforms::memory::file::readonly_shm(&file, size.next_multiple_of(16384))
-                    .unwrap_or(false)
-                && let Err(error) = unix_rights::send_marked_file(endpoint.as_fd(), &file)
-                    .and_then(|()| endpoint.write_all(&producer.to_le_bytes()))
-            {
-                eprintln!("surfaceflinger: preview unavailable {error}");
-            }
-        }
         self.pending.insert(id, (frame, file));
         Ok(())
     }
@@ -325,6 +306,7 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn idle(&mut self) {
+        self.offer_visible();
         self.retry_update = false;
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
@@ -397,6 +379,67 @@ impl Service for SurfaceFlinger<'_> {
 }
 
 impl SurfaceFlinger<'_> {
+    // A one-shot observation of a visible, unfenced RGBX buffer. The
+    // connection is a revocable grant, not a present or release fence.
+    fn offer_visible(&mut self) {
+        use crate::platforms::{memory::file::readonly_shm, unix_rights};
+        use std::io::Write;
+        let Some((app, endpoint)) = self.preview.as_mut() else {
+            return;
+        };
+        let scene = self.windows.scene();
+        let visible = scene
+            .windows
+            .iter()
+            .find(|window| {
+                !window.hidden
+                    && window.alpha == 1.0
+                    && window.sink.uid == 10009
+                    && window
+                        .sink
+                        .endpoint
+                        .channel()
+                        .is_some_and(|c| c.package == app.package())
+                    && scene.producer(window.layer, window.sink.uid, window.sink.pid)
+                    && self.pending.contains_key(&window.layer)
+            })
+            .filter(|_| self.display.alive());
+        if let Some(id) = self.offered {
+            if visible.is_none_or(|window| window.layer != id) {
+                self.preview = None;
+            }
+            return;
+        }
+        let Some(window) = visible else { return };
+        let (frame, file) = &self.pending[&window.layer];
+        let producer = window.sink.pid;
+        if frame.buffer >> 32 != u64::from(producer)
+            || frame.number != 1
+            || (frame.width, frame.height, frame.stride, frame.format) != (1200, 2667, 1200, 2)
+            || frame.dataspace != 0
+            || frame.crop != [0; 4]
+            || frame.destination != [0, 0, 1200, 2667]
+            || !readonly_shm(file, 12_801_600_u64.next_multiple_of(16384)).unwrap_or(false)
+        {
+            self.preview = None;
+            return;
+        }
+        if let Err(error) = unix_rights::send_marked_file(endpoint.as_fd(), file)
+            .and_then(|()| endpoint.write_all(&producer.to_le_bytes()))
+        {
+            eprintln!("surfaceflinger: preview unavailable {error}");
+            self.preview = None;
+            return;
+        }
+        eprintln!(
+            "surfaceflinger: visible package={} pid={producer} layer={} frame={}",
+            app.package(),
+            window.layer.sequence(),
+            frame.number
+        );
+        self.offered = Some(window.layer);
+    }
+
     fn retire(&mut self, id: scene::LayerId, died: bool) {
         if let Some((frame, _)) = self.pending.remove(&id) {
             let _ = self

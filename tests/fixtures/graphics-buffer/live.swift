@@ -3,7 +3,7 @@ import AppKit
 import QuartzCore
 
 @main
-struct HelloPreview {
+struct VisualPreview {
     @MainActor static func main() throws {
         let width = 1200, height = 2667
         let count = width * height * 4
@@ -14,7 +14,7 @@ struct HelloPreview {
         app.finishLaunching()
         let surface = MacSurface()
         defer { surface.revoke() }
-        let title = "Aether · Hello (APK)"
+        let title = "Aether · \(CommandLine.arguments[1]) (APK)"
         try surface.submit(pixels, width: width, height: height, stride: width,
                            opaque: true, scale: 4, title: title)
         guard let window = app.windows.first(where: { $0.title == title }) else {
