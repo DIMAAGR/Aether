@@ -231,6 +231,21 @@ mod tests {
             }
             Ok(())
         };
+        // A cancelled request and a foreign environment cannot consume or
+        // reuse a separate admission even when both workers share a host UID.
+        let (mut pending, client) = UnixStream::pair()?;
+        drop(client);
+        std::thread::scope(|scope| -> io::Result<()> {
+            let live = scope.spawn(|| check(&owner, true));
+            assert_eq!(
+                admit(&mut pending, &store, &dir, &owner)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::UnexpectedEof
+            );
+            check(&other, false)?;
+            live.join().unwrap()
+        })?;
         check(&owner, true)?;
         check(&other, false)?;
         private_files::publish(&dir, b"identity", &other, true)?;

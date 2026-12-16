@@ -153,7 +153,7 @@ impl Store {
 }
 
 #[cfg(test)]
-pub(super) fn exercise(store: &mut Store, alias: &str, id: i64) {
+pub(super) fn exercise(store: &mut Store, alias: &str, id: i64, change_owner: impl FnOnce()) {
     use super::{BACKEND, NODE, SERVICE, Service, Writer};
     let mut lookup = Writer::default();
     lookup.interface(SERVICE).parcelable(|d| {
@@ -220,7 +220,8 @@ pub(super) fn exercise(store: &mut Store, alias: &str, id: i64) {
         0xb9, 0x19,
     ]);
     finish.i32(-1);
-    for attempt in 0..5 {
+    let mut change_owner = Some(change_owner);
+    for attempt in 0..6 {
         store.dispatch(&call).unwrap();
         let node = store.operation.as_ref().unwrap().node;
         assert_eq!(store.dispatch(&call).err(), Some(-31));
@@ -258,6 +259,11 @@ pub(super) fn exercise(store: &mut Store, alias: &str, id: i64) {
             end.code = 3;
         }
         match attempt {
+            5 => {
+                change_owner.take().unwrap()();
+                assert_eq!(store.dispatch(&end).err(), Some(PERMISSION_DENIED));
+                assert!(store.dispatch(&call).is_err());
+            }
             0 => store.released(node),
             1 => assert_eq!(store.dispatch(&end).err(), Some(VERIFY_FAILED)),
             _ => {

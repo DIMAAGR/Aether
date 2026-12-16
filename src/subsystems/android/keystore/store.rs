@@ -17,6 +17,8 @@ pub(super) struct Store {
     directory: File,
     identity: [u8; 16],
     owner: Vec<u8>,
+    owner_inode: u64,
+    revoked: bool,
     user: Option<crypto::UserKeys>,
     pub(super) issued: Option<(u32, i64, String)>,
     pub(super) operation: Option<super::operation::Operation>,
@@ -39,7 +41,7 @@ impl Store {
             bytes.extend(crypto::create()?);
             files::publish(&directory, OWNER, &bytes, false)?;
         }
-        let (bytes, _) = files::read_object(&directory, OWNER, 16 + crypto::MAX_OWNER)?;
+        let (bytes, owner_inode) = files::read_object(&directory, OWNER, 16 + crypto::MAX_OWNER)?;
         let owner = bytes
             .strip_prefix(identity.as_slice())
             .filter(|o| !o.is_empty())
@@ -49,6 +51,8 @@ impl Store {
             directory,
             identity,
             owner,
+            owner_inode,
+            revoked: false,
             user: None,
             issued: None,
             operation: None,
@@ -92,6 +96,28 @@ impl Store {
             store.directory.sync_all()?;
         }
         Ok(store)
+    }
+
+    // The supervisor serializes writes under the environment lock. Check the
+    // pinned owner at each authenticated Binder boundary, including finish.
+    // Once retired, even restoring the original file requires a new service.
+    pub(super) fn require_owner(&mut self) -> Result<(), i32> {
+        if !self.revoked
+            && files::read_object(&self.directory, OWNER, 16 + crypto::MAX_OWNER).is_ok_and(
+                |(record, inode)| {
+                    inode == self.owner_inode
+                        && record.strip_prefix(self.identity.as_slice())
+                            == Some(self.owner.as_slice())
+                },
+            )
+        {
+            return Ok(());
+        }
+        self.revoked = true;
+        self.issued = None;
+        self.operation = None;
+        self.user = None;
+        Err(super::PERMISSION_DENIED)
     }
 
     fn user_record(&self) -> io::Result<crypto::UserRecord> {
@@ -320,10 +346,10 @@ mod tests {
         let second = store.install(&req).unwrap();
         assert_ne!(first.0, second.0);
         let file = path.join(&req.alias);
-        let other = path.join("synthetic_password_123");
-        fs::rename(&file, &other).unwrap();
+        let renamed = path.join("synthetic_password_123");
+        fs::rename(&file, &renamed).unwrap();
         assert!(open(random, false).is_err());
-        fs::rename(&other, &file).unwrap();
+        fs::rename(&renamed, &file).unwrap();
         let good = fs::read(&file).unwrap();
         for pos in [0, 8, 16, LENGTH - 1] {
             let mut corrupt = good.clone();
@@ -343,7 +369,22 @@ mod tests {
         let (id, _) = store.install(&vector).unwrap();
         drop(store);
         let mut store = open(random, false).unwrap();
-        super::super::operation::exercise(&mut store, &req.alias, id);
+        super::super::operation::exercise(&mut store, &req.alias, id, || {
+            // Replace only the owner of the first disposable environment
+            // between two Binder calls. The independent store remains usable.
+            let replacement = fs::read(second_path.join("owner")).unwrap();
+            std::thread::scope(|scope| {
+                scope.spawn(|| files::publish(&dir, OWNER, &replacement, true).unwrap());
+            });
+        });
+        assert!(store.revoked && store.operation.is_none() && store.issued.is_none());
+        assert!(other.read(&req.alias).is_ok());
+        let mut restored = random.to_vec();
+        restored.extend_from_slice(&store.owner);
+        files::publish(&dir, OWNER, &restored, true).unwrap();
+        assert!(store.require_owner().is_err());
+        drop(store);
+        let store = open(random, false).unwrap();
         store.delete(&req.alias).unwrap();
         assert_eq!(
             open(random, false)

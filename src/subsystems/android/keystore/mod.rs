@@ -68,6 +68,7 @@ impl Store {
         if call.pid == 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
             return Err(PERMISSION_DENIED);
         }
+        self.require_owner()?;
         out.i32(0);
         let mut input = Reader::new(call.parcel);
         match (call.node, call.code) {
@@ -189,4 +190,45 @@ pub fn serve(
     )?;
     println!("keystore: registered");
     service.run(&mut store)
+}
+
+/// Dedicated differential worker. Only the library test executable has
+/// this entry point. The parent holds the lock on a disposable environment.
+#[test]
+#[ignore = "requires three descriptors from the hosted LockSettings differential"]
+fn interrupt_locksettings_import() -> io::Result<()> {
+    use std::io::Read;
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::os::unix::fs::MetadataExt;
+    let mut fds = Vec::new();
+    for name in ["CHANNEL", "DIRECTORY", "IDENTITY"] {
+        let fd = std::env::var(format!("AETHER_TEST_IMPORT_{name}"))
+            .ok()
+            .and_then(|raw| raw.parse::<i32>().ok())
+            .filter(|fd| *fd >= 3)
+            .ok_or(ErrorKind::InvalidInput)?;
+        // SAFETY: duplicate a supervisor-provided descriptor. fcntl rejects
+        // invalid numbers and returns a new descriptor owned by this worker.
+        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+        if copy < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: successful F_DUPFD_CLOEXEC above transfers ownership once.
+        fds.push(unsafe { OwnedFd::from_raw_fd(copy) });
+    }
+    let mut source = File::from(fds.pop().unwrap());
+    let directory = File::from(fds.pop().unwrap());
+    let meta = source.metadata()?;
+    if !meta.is_file()
+        || meta.nlink() != 1
+        || meta.len() != 16
+        || meta.mode() & 0o7777 != 0o600
+        || meta.uid() != directory.metadata()?.uid()
+    {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut id = [0; 16];
+    source.read_exact(&mut id)?;
+    crate::platforms::private_files::INTERRUPT_BEFORE_RENAME.set(true);
+    serve(UnixStream::from(fds.pop().unwrap()), directory, id, true)
 }

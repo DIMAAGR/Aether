@@ -1400,6 +1400,75 @@ mod tests {
     }
 
     #[test]
+    fn app_identity_does_not_reuse_handles_callbacks_or_reply_files() {
+        use std::io::Read;
+        use std::os::fd::OwnedFd;
+        use std::os::unix::net::UnixStream;
+        let app = || Endpoint::new(7, FixturePrincipal::ActivityProbe, None);
+        let first = app();
+        let peer = app();
+        let service = Endpoint::new(2, FixturePrincipal::SystemServer, None);
+        let mut exported = parcel_with(TYPE_BINDER, 100, 200);
+        exported
+            .transfer(&service, 7, &first, |_| Ok(true))
+            .unwrap();
+        let handle = u32::from_le_bytes(exported.bytes[8..12].try_into().unwrap());
+        assert!(first.object(handle).is_ok());
+        assert!(peer.object(handle).is_err());
+        assert!(peer.watch_death(handle, 1).is_err());
+
+        let reply = |ticket: &Arc<()>| {
+            let (sender, mut reader) = UnixStream::pair().unwrap();
+            reader.set_nonblocking(true).unwrap();
+            let mut parcel = Parcel::new(vec![], vec![]);
+            parcel.file = Some(Arc::new(File::from(OwnedFd::from(sender))));
+            let msg = Message::Reply {
+                sender: service.clone(),
+                destination: Arc::downgrade(ticket),
+                flags: 0,
+                parcel,
+            };
+            assert_eq!(
+                reader.read(&mut [0]).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            (msg, reader)
+        };
+        let pending = Arc::new(());
+        let live = Arc::new(());
+        let (cancelled, mut old_fd) = reply(&pending);
+        let (delivered, mut live_fd) = reply(&live);
+        let (late, mut late_fd) = reply(&pending);
+        first.post(cancelled).unwrap();
+        peer.post(delivered).unwrap();
+        drop(pending);
+        drop(first.cancel_thread(7).unwrap());
+        assert_eq!(old_fd.read(&mut [0]).unwrap(), 0);
+        drop(first.drain(true));
+        let next = app();
+        assert_eq!(
+            first.post(late).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        assert_eq!(late_fd.read(&mut [0]).unwrap(), 0);
+        assert!(next.take(false, |_| true).unwrap().is_none());
+        assert!(next.object(handle).is_err());
+        assert_eq!(
+            live_fd.read(&mut [0]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        let message = peer.take(false, |_| true).unwrap().unwrap();
+        assert!(
+            message
+                .destination()
+                .unwrap()
+                .ptr_eq(&Arc::downgrade(&live))
+        );
+        drop(message);
+        assert_eq!(live_fd.read(&mut [0]).unwrap(), 0);
+    }
+
+    #[test]
     fn abandoned_transaction_does_not_consume_a_successor_threads_reply() {
         let client = Endpoint::new(1, FixturePrincipal::Shell, None);
         let service = Endpoint::new(2, FixturePrincipal::SystemServer, None);

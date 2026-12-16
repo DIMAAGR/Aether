@@ -43,7 +43,8 @@ pub(crate) fn publish(dir: &File, name: &[u8], bytes: &[u8], replace: bool) -> i
         file.write_all(bytes)?;
         file.sync_all()?;
         #[cfg(all(test, feature = "keystore"))]
-        if INTERRUPT_BEFORE_RENAME.get() {
+        if INTERRUPT_BEFORE_RENAME.get() && name.starts_with(b"synthetic_password_") {
+            eprintln!("keystore: interrupted after sync before protector publication");
             std::process::exit(42);
         }
         let ino = file.metadata()?.ino();
