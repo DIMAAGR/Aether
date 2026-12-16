@@ -68,3 +68,17 @@ No lote 23e3e8277e, o intervalo entre o início do apresentador e o recebimento 
 No M05, a repetição c036944d68 do reset e reativação passou 5/5. No M06, 45d3787281 passou 9/11, incluindo Layout individual, pixels e métricas. Continuam pendentes v6-distinct e v6-loss-distinct após interrupções de foco. Repetir com foco exclusivo antes do M06 completo.
 
 Na revisão 2443541, o lote 58006c0762 de `target/release/aether test local host custody` passou 35/35. Inclui os dois controles locais adicionais de perfil e cache, restauração do IVold, worker confinado, recuperação e reabertura do Keystore e execução do mesmo APK em duas sessões. A regressão M00 f882ac08a0 passou em seguida. Logs integrais locais 140819.mHyUgjRC e 141305.zO3THY9x. A rotação preservou dez lotes concluídos. O resultado do M06 da revisão de controle permanece separado.
+
+## Dependências da abertura gráfica
+
+Counter instalado, mesmo Mac, volume persistente, CLI com diagnóstico. Cada linha incorpora a alteração anterior. Valores em ms a partir de session.prepare. As colunas são instantes, não parcelas somáveis.
+
+| Mudança | Pedido direto | Autorização | Processo do APK | Primeira apresentação | Apresentações / descartes |
+|---|---:|---:|---:|---:|---:|
+| [Consulta antes do WMS](public-preflight.jsonl) | 11020 | 11993 | 12045 | 17015 | 8 / 1 |
+| [Pedido após callback de armazenamento](public-storage-dispatch.jsonl) | 9734 | 10981 | 11030 | 14120 | 7 / 1 |
+| [InputFlinger por envio de foco](public-focus.jsonl) | 9486 | 10595 | 10652 | 13927 | 9 / 1 |
+
+Cada sessão recolheu 17/17 processos, sem força. Em c04d30c352, 9,49 s antecederam o pedido direto. Entre o início do processo do APK e a apresentação decorreram 3,27 s, dos quais 697 ms após o recebimento do primeiro buffer. O cliente permaneceu esperando o usuário durante 2,84 s em paralelo com parte da inicialização. O log do [compositor](focus-c04d30c352.log) registra um pedido confirmado e uma submissão. O ACK da cena oculta não declara conteúdo visível. CPU somada dos dez processos amostrados em toda a sessão de diagnóstico foi de 14,20 s. Houve 42 wakeups ociosos amostrados. O maior processo amostrado ocupou 127,02 MiB. Nenhum desses valores cobre todos os processos ou mede exclusivamente a abertura.
+
+Os pontos anteriores da série com carga variável incluíram 14,99–15,87 s e 21,28–25,22 s. O controle M06 f5779874ca registrou 13,28 s. Não há evidência de aceleração sustentada frente a esse controle. Uma única observação por mudança não permite atribuir o ganho a ela. Antes de comparar percentis, intercalar versões com mesma carga, medindo também a execução sem coleta, retenção e recursos após saída. O lote completo fica para a consolidação. Não misturar o tempo do cliente anterior com o de agora, pois o intervalo inclui preparação concorrente. O momento de observação de StartServices passou a ser posterior à resposta e não corresponde mais ao fim da inicialização.

@@ -350,6 +350,10 @@ Cada publicação lógica para entrada conserva uma Arc da lista entregue. A con
 
 No cliente shell, a mesma distinção entre definição e aquisição retira FrameworkProbe quando o ponto de entrada é InstallActivityProbe. O receptor de instalação usa services.jar apenas em install. A reabertura usa a API Binder do framework e não publica esse JAR no cliente. A autoridade do SystemServer conserva seu próprio classpath.
 
+### Consulta e abertura gráfica
+
+Na [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md#frente-de-consulta-do-pacote-gráfico), a preparação do cliente Binder tem um consumidor conhecido e não requer janela. O cliente sob UID shell consulta o signatário e o componente bloqueado. O supervisor possui o processo e seu canal privado em um escopo de limpeza, inclusive se outro serviço falhar durante a preparação. O pedido ao armazenamento entra na fila após o callback do serviço. O acoplamento ao aviso de boot só ocorre após o servidor comprovar vold, fase 600 e idle. A confirmação do usuário, do componente, do UID e da assinatura precede o pedido ao AMS. A autorização do Core e a admissão do armazenamento continuam independentes. A conclusão do cliente encerra a posse antes do fim da sessão.
+
 ### Abertura direta do Activity Probe
 
 No [perfil direto](../../tasks/evidencias/130-lab/README.md) o pedido pertence ao ambiente. A shell verifica o signatário e observa a indisponibilidade da Activity protegida. A fila do armazenamento e a fila principal têm condições de prontidão distintas. O supervisor solicita a avaliação de ociosidade pelo framework. A notificação de boot só acorda o interessado. AMS e PMS continuam decidindo se o usuário e o componente estão disponíveis. A Activity entra por Intent explícito. A saída aguarda as cópias protegidas e a retirada de prontidão.
@@ -388,3 +392,7 @@ Preparar ramos independentes concorrentemente, compartilhar trabalho compatível
 | Aplicativo e consumidor | A fila é liberada inclusive em erro. Uma espera que vence não consome o sinal de outra espera. Desacoplar o último consumidor pode anteceder o descarte de referências em voo. | Provar cancelamento agrupado, concorrência, revogação por geração, novos pedidos após falha e liberação do último consumidor no mesmo ambiente. |
 
 Não propagar Retain de um serviço para todos os subgates. Exigir orçamento, prazo e invalidação por identidade. Try e Inspect devem preservar a inatividade. Para Suspend, Resume, Trim ou Reset exigir um estado recuperável real, validação da geração e teste de erro antes de introduzir política. A espera local isolada não demonstra essas operações sobre o ambiente.
+
+### Escopo de foco do compositor
+
+Na [AET-119](../../tasks/119-substituicao-seletiva-componentes.md#aquisição-de-entrada-por-transação-de-foco), a supervisão da vida de window pertence ao display. O envio de foco adquire inputflinger pelo ServiceManager somente quando há pedido pendente e o listener do proprietário confirmou a cena daquela geração. A referência local é liberada por RAII após a entrega ao transporte ou em erro. Um erro consome o pedido sem conceder foco. A próxima tentativa exige novo pedido legítimo. Não há consulta a cada evento de entrada. A transferência completa do WMS e o custo de alternar foco frequentemente continuam em avaliação.

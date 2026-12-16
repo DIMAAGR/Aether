@@ -9,6 +9,12 @@
 3. AET-125 decompõe prontidão, identidade, SystemServer e subgates. Em paralelo, AET-119 transfere a autoridade de janelas com o WMS como controle. AET-044 experimenta políticas somente sobre capacidades já separadas. AET-129 avalia outras substituições onde houver justificativa. Registrar também decisões de manter upstream e motivos para descartar experimentos.
 4. AET-130 integra os recortes, reavalia o Core, M05 e M06 e comprova posse, custo e retirada. Após a campanha de otimização, AET-118 repete os fluxos na composição final e só então amplia o conjunto de aplicativos conforme admissão. M07 exige ambas aprovadas e os demais critérios do roadmap. Não há dependência circular entre começar a medir e validar o resultado.
 
+## Critério para decidir o que executar
+
+Para cada custo, primeiro demonstrar por qual contrato a operação precisa existir e se precisa bloquear a abertura. Eliminar controles exclusivos de laboratório do caminho de produção. Verificar a responsabilidade nativa do host e os limites de autorização. Testar reutilização apenas com validade, geração e revogação demonstráveis. Considerar preparação concorrente pelo QGK e aquisição somente pelo consumidor. Só então otimizar a implementação restante. Uma etapa sobreposta continua consumindo CPU e memória. Uma mudança de horário não prova eliminação de trabalho.
+
+No [recorte de abertura gráfica](../../tasks/125-qgk-servicos-sob-demanda.md#frente-de-consulta-do-pacote-gráfico), assinatura, resolução e desbloqueio continuam pertencendo aos contratos Android. O host agenda a consulta e possui a concessão de execução. O cliente de pacote deixou de esperar o WMS e o pedido à fila de armazenamento deixou de esperar o registro final de StartServices. O perfil ainda exige os registros como evidência e depende da fase 600, do AMS e da transição real de usuário.
+
 ## Frentes abertas e comprovação
 
 [Controle f5779874ca, laboratório e tentativas](../../tasks/evidencias/043/README.md). As observações de uma rodada não bastam para definir um limite de desempenho.
