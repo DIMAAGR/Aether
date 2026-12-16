@@ -345,18 +345,9 @@ impl SurfaceFlinger<'_> {
             .configuration()
             .ok_or(io::ErrorKind::NotConnected)?;
         let scene = self.windows.scene();
-        let visible = scene.windows.iter().find(|window| {
-            !window.hidden
-                && window.alpha == 1.
-                && window.sink.uid == 10009
-                && window
-                    .sink
-                    .endpoint
-                    .channel()
-                    .is_some_and(|c| !c.panel && c.package == app.package())
-                && scene.producer(window.layer, window.sink.uid, window.sink.pid)
-                && self.pending.contains_key(&window.layer)
-        });
+        let visible = self
+            .windows
+            .presentation_target(app.package(), |id| self.pending.contains_key(&id));
         if let Some(id) = self.offered {
             if visible.is_none_or(|window| window.layer != id) {
                 return Err(io::ErrorKind::PermissionDenied.into());

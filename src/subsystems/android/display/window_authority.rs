@@ -98,8 +98,36 @@ impl<'a> WindowAuthority<'a> {
         self.focus.submitted(pending);
     }
 
+    // Placement and token ownership outlive a dead producer. Neither alone
+    // authorizes new input or presentation. Queue ownership stays in the compositor.
+    pub(super) fn presentation_target(
+        &self,
+        package: &str,
+        queued: impl Fn(scene::LayerId) -> bool,
+    ) -> Option<&scene::InputWindow> {
+        if self.revoked {
+            return None;
+        }
+        self.scene.windows.iter().find(|window| {
+            let sink = &window.sink;
+            !window.hidden
+                && window.alpha == 1.
+                && sink.uid == 10009
+                && sink
+                    .endpoint
+                    .channel()
+                    .is_some_and(|c| !c.panel && c.package == package)
+                && self.scene.may_submit(window.layer, sink.uid, sink.pid)
+                && queued(window.layer)
+        })
+    }
+
     pub(super) fn permits_input(&self, window: &scene::InputWindow) -> bool {
-        !self.revoked && self.focus.permits(window)
+        !self.revoked
+            && self.focus.permits(window)
+            && self
+                .scene
+                .may_submit(window.layer, window.sink.uid, window.sink.pid)
     }
 
     pub(super) fn apply(

@@ -166,6 +166,7 @@ pub(super) struct Update {
 pub(super) struct Scene {
     pub(super) windows: std::sync::Arc<Vec<InputWindow>>,
     pub(super) latched: Option<LayerId>,
+    latched_display: Option<super::DisplayConfiguration>,
     next: i32,
     layers: BTreeMap<LayerId, Layer>,
 }
@@ -195,7 +196,7 @@ impl Scene {
                 || w.alpha <= 0.
                 || w.sink.pid != main.sink.pid
                 || w.sink.uid != main.sink.uid
-                || !self.producer(w.layer, w.sink.uid, w.sink.pid)
+                || !self.may_submit(w.layer, w.sink.uid, w.sink.pid)
             {
                 continue;
             }
@@ -224,6 +225,7 @@ impl Scene {
         if !self.layers.is_empty() {
             eprintln!("surfaceflinger: revoked {} scene layers", self.layers.len());
             self.latched = None;
+            self.latched_display = None;
             self.layers.clear();
             self.windows = Default::default();
         }
@@ -248,25 +250,30 @@ impl Scene {
     pub(super) fn retire_producer(&mut self, id: LayerId) {
         if let Some(layer) = self.layers.get_mut(&id) {
             layer.producer_retired = true;
+            if self.latched == Some(id) {
+                self.latched = None;
+                self.latched_display = None;
+            }
         }
     }
 
     pub(super) fn may_submit(&self, id: LayerId, uid: u32, pid: u32) -> bool {
-        self.producer(id, uid, pid)
-            && self
-                .layers
-                .get(&id)
-                .is_some_and(|layer| !layer.producer_retired)
+        self.producer_layer(id, uid, pid)
+            .is_some_and(|layer| !layer.producer_retired)
     }
 
     pub(super) fn producer(&self, id: LayerId, uid: u32, pid: u32) -> bool {
-        pid != 0
-            && self.layers.get(&id).is_some_and(|layer| {
-                layer.handle_alive
-                    && layer.flags & TYPE_MASK == BUFFER_STATE
-                    && layer.metadata.get(&1).map(Vec::as_slice) == Some(&uid.to_le_bytes())
-                    && layer.metadata.get(&6).map(Vec::as_slice) == Some(&pid.to_le_bytes())
-            })
+        self.producer_layer(id, uid, pid).is_some()
+    }
+
+    fn producer_layer(&self, id: LayerId, uid: u32, pid: u32) -> Option<&Layer> {
+        self.layers.get(&id).filter(|layer| {
+            pid != 0
+                && layer.handle_alive
+                && layer.flags & TYPE_MASK == BUFFER_STATE
+                && layer.metadata.get(&1).map(Vec::as_slice) == Some(&uid.to_le_bytes())
+                && layer.metadata.get(&6).map(Vec::as_slice) == Some(&pid.to_le_bytes())
+        })
     }
 
     pub(super) fn create(&mut self, owner: u32, create: Creation) -> Result<LayerId, Error> {
@@ -341,6 +348,7 @@ impl Scene {
     pub(super) fn release(&mut self, id: LayerId) {
         if self.latched == Some(id) {
             self.latched = None;
+            self.latched_display = None;
         }
         if let Some(layer) = self.layers.get_mut(&id) {
             layer.handle_alive = false;
@@ -424,13 +432,19 @@ impl Scene {
         id: LayerId,
         display: super::DisplayConfiguration,
     ) -> Result<(), Error> {
-        if self.latched == Some(id) {
+        if !self.layers.get(&id).is_some_and(|layer| {
+            layer.handle_alive && !layer.producer_retired && layer.flags & TYPE_MASK == BUFFER_STATE
+        }) {
+            return Err(Error::Owner);
+        }
+        if self.latched == Some(id) && self.latched_display == Some(display) {
             return Ok(());
         }
         let previous = self.latched.replace(id);
         match self.input_windows(&BTreeMap::new(), display) {
             Ok(windows) => {
                 self.windows = std::sync::Arc::new(windows);
+                self.latched_display = Some(display);
                 Ok(())
             }
             Err(error) => {
@@ -684,6 +698,7 @@ impl Scene {
             }
         }
         let windows = self.input_windows(&placements, display)?;
+        self.latched_display = self.latched.map(|_| display);
         if windows != *self.windows {
             eprintln!("surfaceflinger: input windows={}", windows.len());
             self.windows = std::sync::Arc::new(windows);
@@ -798,6 +813,14 @@ mod tests {
             .unwrap();
         assert_eq!(scene.input_panel(&scene.windows[1]), None);
         scene.latch(main, display).unwrap();
+        let original = scene.windows.clone();
+        scene.latch(main, display).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&original, &scene.windows));
+        let square = super::super::DisplayConfiguration::new(600, 600, 420).unwrap();
+        scene.latch(main, square).unwrap();
+        assert_eq!(scene.windows[1].region, [0, 0, 600, 600]);
+        scene.latch(main, display).unwrap();
+        assert_eq!(scene.windows, original);
         let base = scene.windows[1].clone();
         assert_eq!(
             scene.input_panel(&base),
@@ -823,8 +846,15 @@ mod tests {
                 .unwrap();
             assert_eq!(scene.input_panel(&base).is_some(), z > 0 && !hidden);
         }
+        scene.retire_producer(panel);
+        assert_eq!(scene.input_panel(&base), None);
+        assert_eq!(scene.latch(panel, display), Err(Error::Owner));
+        assert_eq!(scene.latched, Some(main));
         scene.release(panel);
         assert_eq!(scene.input_panel(&base), None);
+        scene.retire_producer(main);
+        assert_eq!(scene.latched, None);
+        assert_eq!(scene.latch(main, display), Err(Error::Owner));
     }
 
     #[test]
