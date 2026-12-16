@@ -16,7 +16,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether inspect <app.apk>
      aether doctor <app.apk>
      aether test graphics [--hold <segundos>]
-     aether test [--watch] [local|host|custody|baseline|reset|sandbox|pair|graphics ...]
+     aether test [--watch] [local|host|custody|baseline|reset|sandbox|pair|graphics|visual-install ...]
 
 Valida a biblioteca ELF Android ARM64, mapeia seus segmentos com W^X e chama
 uma função exportada em um processo filho.
@@ -62,12 +62,16 @@ pub(crate) fn run() -> ExitCode {
         },
         #[cfg(feature = "keystore")]
         Some("activity") => match &args[1..] {
-            [action, environment, apk] if matches!(action.as_str(), "install" | "open") => {
-                match aether::activity::run(
-                    environment,
-                    std::path::Path::new(apk),
-                    action == "install",
-                ) {
+            [action, environment, apk]
+                if matches!(action.as_str(), "install" | "open" | "preview") =>
+            {
+                let path = std::path::Path::new(apk);
+                let result = if action == "preview" {
+                    aether::activity::preview(environment, path)
+                } else {
+                    aether::activity::run(environment, path, action == "install")
+                };
+                match result {
                     Ok(true) => exit::OK,
                     Ok(false) => exit::CHILD_FAILED,
                     Err(error) => {
@@ -76,7 +80,9 @@ pub(crate) fn run() -> ExitCode {
                     }
                 }
             }
-            _ => usage_error("aether activity <install|open> <ambiente> <activity-probe.apk>"),
+            _ => usage_error(
+                "aether activity <install|open> <ambiente> <activity-probe.apk> ou aether activity preview <ambiente> <hello.apk>",
+            ),
         },
         Some("inspect") => match &args[1..] {
             [apk] => inspect::run(std::path::Path::new(apk)),

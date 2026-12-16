@@ -1,5 +1,7 @@
 # AET-032 — Apresentar uma superfície 2D em janela no Mac
 
+[Prévia do Hello instalado](evidencias/069-hello-host.md) · O primeiro buffer chegou ao AppKit. A fila contínua, a confirmação de apresentação e a entrada permanecem em aberto.
+
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Iniciar pelo Hello com WMS upstream e cena Rust. Vincular superfície e apresentação à concessão verificada.
 
 **Estado** — Em andamento.

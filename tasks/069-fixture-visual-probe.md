@@ -1,5 +1,7 @@
 # AET-069 — Preparar os APKs Android nativos do Visual Probe
 
+[Prévia do Hello instalado](evidencias/069-hello-host.md) · O primeiro buffer chegou ao AppKit. A fila contínua, a confirmação de apresentação e a entrada permanecem em aberto.
+
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Começar pelo Hello original. A captura da referência serve somente ao controle de pixels.
 
 **Estado** — Em investigação. APKs e primeira prova de referência preparados.
@@ -23,7 +25,7 @@ Fixar por APK o SDK 35, tema Material Light, densidade, orientação, tamanho do
 
 ## Validação hospedada
 
-- [ ] Com AET-119 e AET-032, apresentar os buffers dos mesmos APKs assinados, registrar tamanho, formato, clipping, cores e diferenças por região com o oráculo Android.
+- [ ] Com AET-032 e AET-036, apresentar os buffers dos mesmos APKs assinados, registrar tamanho, formato, clipping, cores e diferenças por região com o oráculo Android.
 - [ ] Com AET-033, comparar entradas, contador, seleção, fechamento e continuidade do outro consumidor. Repetir a retirada por falha com AET-039.
 
 ## Execução no Android de referência

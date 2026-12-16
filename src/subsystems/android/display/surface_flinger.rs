@@ -62,13 +62,18 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 const EX_SERVICE_SPECIFIC: i32 = -8;
 const NAME_NOT_FOUND: i32 = -2;
 
-pub(crate) fn serve(channel: UnixStream, display: DisplayView) -> io::Result<()> {
+pub(crate) fn serve(
+    channel: UnixStream,
+    display: DisplayView,
+    preview: Option<UnixStream>,
+) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
     binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1100)?;
     eprintln!("surfaceflinger: registered private session compositor");
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
+        preview,
         disconnect: display.disconnection.upgrade(),
         retry_update: false,
         display,
@@ -107,6 +112,7 @@ impl Listener {
 struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
+    preview: Option<UnixStream>,
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
     retry_update: bool,
@@ -211,6 +217,28 @@ impl Service for SurfaceFlinger<'_> {
             frame.destination,
             frame.callbacks.len()
         );
+        // One validated, unfenced RGBX frame from the signed Hello fixture.
+        // A preview is neither a latch nor a release/present acknowledgement.
+        if call.uid == 10009
+            && frame.number == 1
+            && (frame.width, frame.height, frame.stride, frame.format) == (1200, 2667, 1200, 2)
+            && frame.dataspace == 0
+            && frame.crop == [0; 4]
+            && frame.destination == [0, 0, 1200, 2667]
+            && size == 12_801_600
+            && let Some(mut endpoint) = self.preview.take()
+        {
+            use crate::platforms::unix_rights;
+            use std::io::Write;
+            if self.display.alive()
+                && crate::platforms::memory::file::readonly_shm(&file, size.next_multiple_of(16384))
+                    .unwrap_or(false)
+                && let Err(error) = unix_rights::send_marked_file(endpoint.as_fd(), &file)
+                    .and_then(|()| endpoint.write_all(&producer.to_le_bytes()))
+            {
+                eprintln!("surfaceflinger: preview unavailable {error}");
+            }
+        }
         self.pending.insert(id, (frame, file));
         Ok(())
     }

@@ -40,6 +40,7 @@ pub(super) enum Error {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
+    pub(super) occlusion: i32,
     pub(super) handles: [u32; 3],
     pub(super) application: String,
     pub(super) crop: LayerId,
@@ -713,6 +714,7 @@ mod tests {
                         config: 0,
                         scale: 1.,
                         endpoint: Endpoint::Channel(Channel {
+                            occlusion: 0,
                             handles: [1, 2, 3],
                             application: "app".into(),
                             crop,

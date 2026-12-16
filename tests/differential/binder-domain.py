@@ -10,6 +10,7 @@ from contextlib import ExitStack, closing, contextmanager
 import os
 import hashlib
 import json
+import mmap
 from pathlib import Path
 import re
 import select
@@ -265,13 +266,14 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 control.sendall(struct.pack("<i", 0))
                 continue
             seq, *inodes = struct.unpack("<4Q", frame)
-            app = inodes[1:] == [0, 0]
+            visual = VISUAL_FILES.get(digest) == "hello.apk"
+            app = inodes[1:] == [0, 2 if visual else 0]
             own = inodes[1:] == [0, 1]
             if not app and (mode == "direct" or own != (mode in ("transient", "window"))):
                 control.sendall(struct.pack("<i", -1))
                 continue
             if app or own:
-                package = HOME if own else "dev.aether.activityprobe"
+                package = HOME if own else installed_package((None, digest))
                 directory = user / "data/data" / package
                 device = user / "data/user_de/0" / package
                 uid = 10010 if own else 10009
@@ -328,8 +330,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 used = True
                 activation_event(logs, "home.authorized")
                 snapshot = logs / "ui-session"
-            if not app and mode != "transient":
-                # No client can request a buffer before the admitted HOME.
+            if (not app and mode != "transient") or (app and visual):
+                # Acquire only after admission of the graphical consumer.
                 # Keep the service inside the UI lifetime, before spawning its consumer.
                 fd = allocator_peer.fileno()
                 service = running.enter_context(process(
@@ -444,7 +446,7 @@ def supervise_artd(control, driver, framework, logs, env, exits):
 
 
 def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
-           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False):
+           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False, preview=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -458,6 +460,9 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     participants = [f"{fd}:{role}" for fd, role in zip(boundaries, roles)]
     notification = None
     extra = []
+    if preview is not None:
+        args.extend(("--hello-preview", str(preview.fileno())))
+        extra.append(preview.fileno())
     if display_control is not None:
         args.extend(("--display-control", str(display_control.fileno())))
         extra.append(display_control.fileno())
@@ -495,6 +500,8 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
         extra.extend((read_fd, write_fd))
     args.extend(participants)
     broker = stack.enter_context(process(args, [policy_fd, *boundaries, *extra], logs, "authority"))
+    if preview is not None:
+        preview.close()
     if manager_notify:
         writer.close()
     policy.close()
@@ -1695,11 +1702,11 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
     if fused_location:
         expected[FUSED["PACKAGE"]] = ("/data/user_de/0/" + FUSED["PACKAGE"],
                                       "platform:privapp:targetSdkVersion=35:partition=system")
-    probe = "dev.aether.activityprobe"
+    probe = installed_package(activity)
     reopened_probe = bool(activity and (len(activity) == 3 or HOME_PROFILE))
     if activity:
         expected[probe] = ("/data/user/0/" + probe, "default:targetSdkVersion=10000")
-        apps[probe] = activity_uid(service, 3 if reopened_probe else 1)
+        apps[probe] = activity_uid(service, 3 if reopened_probe else 1, probe)
     if HOME_PROFILE:
         expected[HOME] = ("/data/user/0/" + HOME, "default:targetSdkVersion=10000")
         apps[HOME] = activity_uid(service, 3 if len(activity) == 3 else 1, HOME)
@@ -1834,12 +1841,12 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
     if fused_location:
         packages.add(FUSED["PACKAGE"])
     data = volume or logs / "installd-data"
-    probe = "dev.aether.activityprobe"
+    probe = installed_package(activity)
     installing = activity and len(activity) == 2
     if activity:
         flags = 1 if installing and not HOME_PROFILE else 3
-        probe_uid = activity_uid(service, flags)
-        published = list((data / "app").glob("~~*/dev.aether.activityprobe-*/base.apk"))
+        probe_uid = activity_uid(service, flags, probe)
+        published = list((data / "app").glob(f"~~*/{probe}-*/base.apk"))
         if (len(published) != 1 or hashlib.sha256(published[0].read_bytes()).hexdigest() != activity[1]
                 or any((data / "app").glob("vmdl*.tmp"))):
             raise RuntimeError("Activity Probe code or stage inventory mismatch")
@@ -2245,7 +2252,24 @@ def verify_home(directory):
                           {"META-INF/TEST.RSA", "META-INF/TEST.SF"})
 
 
+VISUAL_ROOT = ROOT / "tests/fixtures/visual-probes"
+VISUAL_FILES = dict(line.split() for line in (VISUAL_ROOT / "signed.lock").read_text().splitlines())
+
+
+def installed_package(activity):
+    name = VISUAL_FILES.get(activity[1]) if activity else None
+    return "dev.aether.probes." + Path(name).stem if name else "dev.aether.activityprobe"
+
+
 def verify_activity(directory, digest):
+    if digest in VISUAL_FILES:
+        name = VISUAL_FILES[digest]
+        if name not in ("hello.apk", "counter.apk", "input.apk", "layout.apk"):
+            raise ValueError("unknown visual fixture")
+        original = name.removesuffix(".apk") + "-unsigned.apk"
+        pins = {file: sha for sha, file in map(str.split, (VISUAL_ROOT / "sha256.lock").read_text().splitlines())}
+        return verify_fixture(directory / name, digest, VISUAL_ROOT / "build" / original, pins[original],
+                              {"META-INF/VISUAL-P.EC", "META-INF/VISUAL-P.SF"})
     apk = directory / "activity-probe.apk"
     base = ROOT / "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk"
     return verify_fixture(apk, digest, base,
@@ -2277,6 +2301,36 @@ def activity_events(transcript, pid):
     # Only the supervised app process can contribute to the oracle.
     return re.findall(rf"^\S+ +\S+ +{pid} +\d+ I AetherActivityProbe *: (.*)$",
                       transcript, re.MULTILINE)
+
+
+def preview_hello(endpoint, app, logs, binary):
+    # The broker holds the original pending buffer until retirement. No path
+    # or write handle enters AppKit. This is a snapshot, never a present fence.
+    endpoint.settimeout(20)
+    marker, fds, flags, _ = socket.recv_fds(endpoint, 1, 1)
+    with ExitStack() as resources:
+        for fd in fds:
+            resources.callback(os.close, fd)
+        if marker != b"\x01" or flags or len(fds) != 1:
+            raise RuntimeError("missing Hello frame grant")
+        fd = fds[0]
+        expected = 1200 * 2667 * 4
+        meta = os.fstat(fd)
+        if (endpoint.recv(4, socket.MSG_WAITALL) != struct.pack("<I", app.pid)
+                or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY
+                or stat.S_IFMT(meta.st_mode) or meta.st_nlink or meta.st_size != (expected + 16383) // 16384 * 16384):
+            raise RuntimeError("invalid Hello frame grant")
+        with mmap.mmap(fd, expected, access=mmap.ACCESS_READ) as mapping:
+            pixels = mapping[:]
+    if len(pixels) != expected or app.poll() is not None:
+        raise RuntimeError("incomplete or retired Hello frame")
+    print("Hello RGBX SHA256", hashlib.sha256(pixels).hexdigest(), flush=True)
+    with (logs / "preview.stdout").open("wb") as output:
+        subprocess.run([binary], input=pixels, stdout=output, check=True, timeout=20)
+    if app.poll() is not None or not re.fullmatch(
+            r"window=[1-9][0-9]* source=APK RGBX=1200x2667\nrevoked\n",
+            (logs / "preview.stdout").read_text()):
+        raise RuntimeError("Hello preview did not complete")
 
 
 def verify_activity_exit(transcript, pid):
@@ -2421,6 +2475,9 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
                AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
                AETHER_TEST_LAUNCH_MODE=mode,
                AETHER_TEST_ACTIVITY_INPUT=str(Path(inputs[0]).resolve()), AETHER_TEST_ACTIVITY_HASH=HOME_HASH if mode == "install-home" else inputs[-1])
+    visual = VISUAL_FILES.get(inputs[1])
+    if visual and mode == "direct":
+        env["AETHER_TEST_VISUAL_DIGEST"] = inputs[1]
     if mode == "direct":
         env["AETHER_TEST_ACTIVITY_INPUT"] = str(ROOT / "target/differential/framework-probe/direct/client")
     args = [driver, "linux-launch", "dex-high-heap", "--no-trace", "framework",
@@ -2440,7 +2497,10 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
         if mode == "direct":
             await_line(client, logs / "installer.stdout", "direct: signed component waiting for user", suffix=True)
             activation_event(logs, "direct.request")
-            server.stdin.write(bytes([3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1]))
+            request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
+            if visual:
+                request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
+            server.stdin.write(bytes([request]))
             server.stdin.flush()
             await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
         try:
@@ -2451,8 +2511,9 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
         marker = ("direct: provisioned user without application launch" if setup else
                   "PackageInstaller committed " + HOME if mode == "install-home" else
                   "no-home: user locked and component unavailable" if mode == "no-home" else
+                  "ActivityManager accepted dev.aether.probes.hello/dev.aether.visualprobes.HelloActivity" if launch and visual else
                   "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
-                  "PackageInstaller committed dev.aether.activityprobe")
+                  "PackageInstaller committed " + installed_package(inputs))
         if mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines():
             marker = "transient: user locked and component unavailable"
         await_line(client, logs / "installer.stdout", marker, suffix=True)
@@ -2607,6 +2668,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             f"/dev/__properties__/u:object_r:{name}:s0\n" for name in mutable))
     initial = serial_area.read_bytes()
     launching_activity = bool(install_activity and len(install_activity) == 3)
+    visual_launch = bool(launching_activity and not setup and VISUAL_FILES.get(install_activity[1]) == "hello.apk")
     control_case = os.environ.get("AETHER_TEST_ACTIVITY_SHUTDOWN")
     transient_locked = False
     direct = launch_mode == "direct"
@@ -2639,6 +2701,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
         projection["check_classpaths"](framework / "classpaths.txt", role_apex)
     with ExitStack() as stack:
+        preview = None
+        if visual_launch:
+            if not direct or control_case or late_reset or not core:
+                raise RuntimeError("visual launch requires an admitted direct session")
+            receiver, preview = [stack.enter_context(end) for end in socket.socketpair()]
+            binary = logs / "hello-preview"
+            subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", "-parse-as-library",
+                            ROOT / "src/platforms/macos/surface.swift",
+                            ROOT / "tests/fixtures/graphics-buffer/live.swift", "-o", binary], check=True)
         address, manager_address = socket.socketpair()
         stack.enter_context(address)
         stack.enter_context(manager_address)
@@ -2664,7 +2735,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if not direct:
                     roles = (*roles, "hal_graphics_allocator_default",
                              "home-probe" if launch_mode in ("transient", "window") else "android-ui")
-                roles = (*roles, "activity-probe")
+                if visual_launch:
+                    roles = (*roles, "hal_graphics_allocator_default", "hello-probe")
+                else:
+                    roles = (*roles, "activity-probe")
             roles = (*roles, "shell")
         if netd:
             roles = (*roles, *NETD_ROLES)
@@ -2708,7 +2782,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control, artd_control=artd_control,
-                activity_channel=ui_control, direct=direct,
+                activity_channel=ui_control, direct=direct, preview=preview,
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
         if artd:
             artd_control.close()
@@ -2909,7 +2983,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 ui_control.close()
                 app_peer = managed_peers.pop()
                 ui_peer = None if direct else managed_peers.pop()
-                allocator_peer = None if direct else managed_peers.pop()
+                allocator_peer = None if direct and not visual_launch else managed_peers.pop()
                 allocator = Future()
                 launched = Future()
                 app_started = Future()
@@ -3022,6 +3096,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             revoke_at = time.monotonic() + 7
             if direct or window_barrier:
                 env["AETHER_TEST_DIRECT_SERVER"] = "1"
+                if install_activity and install_activity[1] in VISUAL_FILES:
+                    env["AETHER_TEST_VISUAL_SERVER"] = "1"
                 if os.environ.get("AETHER_TEST_LOCAL_CODECS") == "1":
                     env["AETHER_TEST_LOCAL_CODECS"] = "1"
             activation_event(logs, "managed.prepare")
@@ -3168,6 +3244,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 activation_event(logs, "user.setup")
                             elif control_case:
                                 activity_shutdown_control(logs, probe, app_started, control_case)
+                            elif visual_launch:
+                                app = app_started.result(timeout=15)
+                                await_line(app, logs / "authority.stderr", "surfaceflinger: queued layer=", 20)
+                                activation_event(logs, "visual.queued", app)
+                                preview_hello(receiver, app, logs, binary)
+                                activation_event(logs, "visual.preview.closed", app)
                             else:
                                 require_activity(logs, probe, app_started)
                         if probe.poll() is not None or 'Exception in thread "main"' in (logs / "managed.stderr").read_text():
@@ -3271,11 +3353,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                           packages=package_storage)
                         # Darwin discards proc_pid_rusage counters once a child exits.
                         if direct:
-                            if launched.done() or allocator.done():
+                            if launched.done() or allocator.done() != visual_launch:
                                 raise RuntimeError("unexpected direct UI activation")
                         else:
                             activation_event(logs, "home.before_stop", launched.result())
-                        if launch_mode not in ("transient", "direct"):
+                        if visual_launch or launch_mode not in ("transient", "direct"):
                             activation_event(logs, "allocator.before_stop", allocator.result())
                         elif allocator.done():
                             raise RuntimeError("unexpected transient HOME allocator")
@@ -3313,12 +3395,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     check_status(probe, -15, "session SystemServer")
                     children = []
                     if not (observe_locked or transient_locked or setup):
-                        children.append((app_started.result(), "cached Activity Probe"))
+                        children.append((app_started.result(), "Hello preview" if visual_launch else "cached Activity Probe"))
                     if not (observe_locked or direct):
                         children.append((launched.result(), "HOME"))
                     if launch_mode == "transient":
                         allocator_peer.close()
-                    elif not (observe_locked or direct):
+                    elif visual_launch or not (observe_locked or direct):
                         children.append((allocator.result(), "allocator"))
                     for child, role in children:
                         if control_case != "partial" or child is not app_started.result():
@@ -3960,6 +4042,13 @@ def main():
             parser.error("installation requires the persistent SystemServer after startup")
         if HOME_PROFILE:
             verify_home(Path(args.install_activity[0]))
+        if args.install_activity[1] in VISUAL_FILES:
+            fresh = not args.launch_activity and args.launch_mode == "hosted" and not args.reopen_users
+            opening = (args.core_admission and args.launch_mode == "direct"
+                       and VISUAL_FILES[args.install_activity[1]] == "hello.apk"
+                       and not os.getenv("AETHER_TEST_ACTIVITY_SHUTDOWN") and not os.getenv("AETHER_TEST_LATE_RESET"))
+            if HOME_PROFILE or not (fresh or args.prepare_user or opening):
+                parser.error("visual profile requires isolated installation or user preparation")
         certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])
         if args.launch_activity:
             args.install_activity = [*args.install_activity, certificate]

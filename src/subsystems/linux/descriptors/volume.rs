@@ -656,7 +656,9 @@ impl Descriptors {
         let id = Identity::of(&dir)?;
         let (package, label) = match domain.uid() {
             10009 => (
-                "dev.aether.activityprobe",
+                domain
+                    .probe_package()
+                    .ok_or(io::ErrorKind::PermissionDenied)?,
                 "u:object_r:app_data_file:s0:c9,c256,c512,c768",
             ),
             10010 => (

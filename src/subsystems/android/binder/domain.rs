@@ -192,7 +192,14 @@ impl Domain {
     }
 
     pub(crate) fn is_activity_probe(&self) -> bool {
-        matches!(self.principal, FixturePrincipal::ActivityProbe)
+        matches!(
+            self.principal,
+            FixturePrincipal::ActivityProbe | FixturePrincipal::HelloProbe
+        )
+    }
+
+    pub(crate) fn probe_package(&self) -> Option<&'static str> {
+        self.is_activity_probe().then(|| self.principal.name())
     }
 
     pub(crate) fn is_system_server(&self) -> bool {
@@ -458,6 +465,7 @@ impl Domain {
                     | FixturePrincipal::SystemUi
                     | FixturePrincipal::ActivityProbe
                     | FixturePrincipal::HomeProbe
+                    | FixturePrincipal::HelloProbe
             ),
         )
     }
@@ -808,32 +816,43 @@ impl Authority {
         );
         source.profile_request = matches!(
             endpoint.principal,
-            FixturePrincipal::ActivityProbe | FixturePrincipal::HomeProbe
+            FixturePrincipal::ActivityProbe
+                | FixturePrincipal::HomeProbe
+                | FixturePrincipal::HelloProbe
         ) && matches!(target.principal, FixturePrincipal::SystemServer)
             && flags & super::parcel::ONE_WAY == 0
             && code == 1
             && parcel.offsets.len() == 1
             && parcel.file.is_none()
-            && profile_request(&parcel.bytes).unwrap_or(false);
+            && profile_request(&parcel.bytes, endpoint.principal).unwrap_or(false);
         source.settings_read = matches!(
             endpoint.principal,
             FixturePrincipal::SystemUi
                 | FixturePrincipal::ActivityProbe
                 | FixturePrincipal::HomeProbe
+                | FixturePrincipal::HelloProbe
         ) && matches!(target.principal, FixturePrincipal::SystemServer)
             && flags & super::parcel::ONE_WAY == 0
             && code == 21
             && settings_read(&parcel.bytes).unwrap_or(false);
-        source.allocate_graphics =
-            matches!(
-                endpoint.principal,
-                FixturePrincipal::SystemUi | FixturePrincipal::HomeProbe
-            ) && matches!(target.principal, FixturePrincipal::GraphicsAllocator)
-                && code == 2
-                && flags & super::parcel::ONE_WAY == 0
-                && super::wire::Reader::new(&parcel.bytes)
-                    .interface(super::super::graphics_allocator::DESCRIPTOR)
-                    .is_ok();
+        // ActivityProbe and Hello use the same appId in different volumes.
+        // Reject the headless principal before the allocator sees any request.
+        if matches!(target.principal, FixturePrincipal::GraphicsAllocator)
+            && matches!(endpoint.principal, FixturePrincipal::ActivityProbe)
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        source.allocate_graphics = matches!(
+            endpoint.principal,
+            FixturePrincipal::SystemUi | FixturePrincipal::HomeProbe | FixturePrincipal::HelloProbe
+        ) && matches!(
+            target.principal,
+            FixturePrincipal::GraphicsAllocator
+        ) && code == 2
+            && flags & super::parcel::ONE_WAY == 0
+            && super::wire::Reader::new(&parcel.bytes)
+                .interface(super::super::graphics_allocator::DESCRIPTOR)
+                .is_ok();
         if matches!(
             parcel.region,
             Some(
@@ -849,7 +868,9 @@ impl Authority {
                 || endpoint.pid == 0
                 || !matches!(
                     endpoint.principal,
-                    FixturePrincipal::SystemUi | FixturePrincipal::HomeProbe
+                    FixturePrincipal::SystemUi
+                        | FixturePrincipal::HomeProbe
+                        | FixturePrincipal::HelloProbe
                 )
                 || !matches!(target.principal, FixturePrincipal::SurfaceFlinger)
                 || node.binder != 3
@@ -977,7 +998,9 @@ impl Authority {
                 || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
                 || !matches!(
                     caller.endpoint.principal,
-                    FixturePrincipal::ActivityProbe | FixturePrincipal::HomeProbe
+                    FixturePrincipal::ActivityProbe
+                        | FixturePrincipal::HomeProbe
+                        | FixturePrincipal::HelloProbe
                 ))
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
@@ -992,6 +1015,7 @@ impl Authority {
                     FixturePrincipal::SystemUi
                         | FixturePrincipal::ActivityProbe
                         | FixturePrincipal::HomeProbe
+                        | FixturePrincipal::HelloProbe
                 )
                 || !parcel.window_channel().unwrap_or(false))
         {
@@ -1007,7 +1031,9 @@ impl Authority {
                 || !matches!(endpoint.principal, FixturePrincipal::GraphicsAllocator)
                 || !matches!(
                     caller.endpoint.principal,
-                    FixturePrincipal::SystemUi | FixturePrincipal::HomeProbe
+                    FixturePrincipal::SystemUi
+                        | FixturePrincipal::HomeProbe
+                        | FixturePrincipal::HelloProbe
                 )))
             || (matches!(parcel.region, Some(super::SharedRegion::Settings(_)))
                 && (status_reply
@@ -1019,6 +1045,7 @@ impl Authority {
                         FixturePrincipal::SystemUi
                             | FixturePrincipal::ActivityProbe
                             | FixturePrincipal::HomeProbe
+                            | FixturePrincipal::HelloProbe
                     )))
             || (parcel.tube.is_some()
                 && (status_reply
@@ -1029,6 +1056,7 @@ impl Authority {
                         FixturePrincipal::SystemUi
                             | FixturePrincipal::ActivityProbe
                             | FixturePrincipal::HomeProbe
+                            | FixturePrincipal::HelloProbe
                     )))
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
@@ -1080,6 +1108,7 @@ fn font_binding(
             FixturePrincipal::SystemUi
                 | FixturePrincipal::ActivityProbe
                 | FixturePrincipal::HomeProbe
+                | FixturePrincipal::HelloProbe
         )
         && code == 5
         && flags & super::parcel::ONE_WAY != 0
@@ -1126,7 +1155,10 @@ fn window_add(
 ) -> bool {
     matches!(
         sender,
-        FixturePrincipal::SystemUi | FixturePrincipal::ActivityProbe | FixturePrincipal::HomeProbe
+        FixturePrincipal::SystemUi
+            | FixturePrincipal::ActivityProbe
+            | FixturePrincipal::HomeProbe
+            | FixturePrincipal::HelloProbe
     ) && matches!(receiver, FixturePrincipal::SystemServer)
         && flags & super::parcel::ONE_WAY == 0
         && code == 2
@@ -1164,10 +1196,14 @@ fn window_channel_reply_scope_is_specific_to_the_synchronous_session_call() {
     }
 }
 
-fn profile_request(bytes: &[u8]) -> std::io::Result<bool> {
+fn profile_request(bytes: &[u8], principal: FixturePrincipal) -> std::io::Result<bool> {
     let mut input = super::wire::Reader::new(bytes);
     input.interface("android.view.IGraphicsStats")?;
-    Ok(input.string()? == "dev.aether.activityprobe")
+    let package = input.string()?;
+    Ok(matches!(
+        principal,
+        FixturePrincipal::ActivityProbe | FixturePrincipal::HelloProbe
+    ) && package == principal.name())
 }
 
 #[test]
@@ -1180,6 +1216,11 @@ fn profile_lookup_is_specific_to_service_and_package() {
         ),
         ("android.view.IGraphicsStats", "android", false),
         (
+            "android.view.IGraphicsStats",
+            "dev.aether.probes.hello",
+            false,
+        ),
+        (
             "android.view.IWindowSession",
             "dev.aether.activityprobe",
             false,
@@ -1188,7 +1229,14 @@ fn profile_lookup_is_specific_to_service_and_package() {
         let mut w = super::wire::Writer::default();
         w.interface(service);
         w.string(package);
-        assert_eq!(profile_request(&w.bytes).unwrap_or(false), expected);
+        assert_eq!(
+            profile_request(&w.bytes, FixturePrincipal::HelloProbe).unwrap_or(false),
+            package == "dev.aether.probes.hello"
+        );
+        assert_eq!(
+            profile_request(&w.bytes, FixturePrincipal::ActivityProbe).unwrap_or(false),
+            expected
+        );
     }
 }
 

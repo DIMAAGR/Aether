@@ -7,8 +7,11 @@ struct HelloControl {
     @MainActor static func main() throws {
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
         guard let input = CGImageSourceCreateWithURL(source as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(input, 0, nil),
-              image.width == 1080, image.height == 2400 else { fatalError("reference") }
+              let screen = CGImageSourceCreateImageAtIndex(input, 0, nil),
+              screen.width == 1080, screen.height == 2400,
+              // Only this hash-pinned AVD capture contains system decorations.
+              // Trim the two empty margins around the centered greeting here.
+              let image = screen.cropping(to: CGRect(x: 0, y: 96, width: 1080, height: 2208)) else { fatalError("reference") }
         let width = image.width, height = image.height, stride = width + 4
         var pixels = Data(count: stride * 4 * height)
         pixels.withUnsafeMutableBytes { buffer in
@@ -82,6 +85,6 @@ struct HelloControl {
         do { try send(pixels, stride); fatalError("revoked presentation") }
         catch MacSurface.Failure.revoked {}
         precondition(!surface.visible && !app.windows.contains(where: { $0.isVisible && $0.title.hasPrefix("Aether · Hello") }))
-        print("AVD reference 1080x2400 stride=1084 visible=1 reused=1 revoked=1 stale=denied")
+        print("AVD reference content=1080x2208 stride=1084 visible=1 reused=1 revoked=1 stale=denied")
     }
 }

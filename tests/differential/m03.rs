@@ -147,12 +147,14 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
+const VISUAL_CLIENT_SHA: &str = "ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2";
 const DIRECT_CLIENT_SHA: &str = "be2494cd46bc58e9ab0480d39dfb71b58a50694ddaf6fb9fd3870e76c7b15045";
 const HOME_INSTALL_CLIENT_SHA: &str =
     "cf18b2acc9d590e389bb7e42311d383bd8107f413bead9b5ed7d47d9d7143d79";
 const INSTALL_CLIENT_SHA: &str = "8457d4547257f8e6cdd052d788414644b13edabb646677e9c6bc2810ddcdedb1";
 const LEGACY_INSTALL_CLIENT_SHA: &str =
     "19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b";
+const HELLO_HASH: &str = "9cc88327143c60d6ed2fda861512861293ebf313defedd29d94f5aaf4ba65f36";
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -193,6 +195,7 @@ fn binder_fixture_principal(
 ) -> Result<aether::linux::BinderFixturePrincipal, Box<dyn std::error::Error>> {
     match value {
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
+        "hello-probe" => Ok(aether::linux::BinderFixturePrincipal::HelloProbe),
         "activity-probe" => Ok(aether::linux::BinderFixturePrincipal::ActivityProbe),
         "home-probe" => Ok(aether::linux::BinderFixturePrincipal::HomeProbe),
         "android-ui" => Ok(aether::linux::BinderFixturePrincipal::SystemUi),
@@ -634,6 +637,19 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                 )
             }
             _ => (None, rest),
+        };
+        let (display, rest) = match rest {
+            [flag, fd, rest @ ..] if flag == "--hello-preview" => {
+                let (owner, grant) = display.ok_or("preview sem display")?;
+                if !descriptors.insert(fd.parse::<i32>()?) {
+                    return Err("descritor de preview repetido".into());
+                }
+                (
+                    Some((owner, grant.with_preview(inherited_policy_stream(fd)?)?)),
+                    rest,
+                )
+            }
+            _ => (display, rest),
         };
         let (control, rest) = match rest {
             [flag, fd, rest @ ..] if flag == "--display-control" => {
@@ -1493,6 +1509,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
     let home_app = std::env::var_os("AETHER_TEST_HOME_SEQUENCE").is_some();
+    let hello_app =
+        !home_app && std::env::var("AETHER_TEST_INSTALLED_HASH").as_deref() == Ok(HELLO_HASH);
     let probe_app = home_app || std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
     if probe_app && std::env::var_os("AETHER_TEST_SYSTEM_UI_SEQUENCE").is_some() {
         return Err("conflicting launch profiles".into());
@@ -1959,6 +1977,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     art_argv.extend([
                         if home_app {
                             "home-app"
+                        } else if probe_app && hello_app {
+                            "hello-app"
                         } else if probe_app {
                             "probe-app"
                         } else {
@@ -2129,6 +2149,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::BinderFixturePrincipal::SystemServer
                     } else if home_app {
                         aether::linux::BinderFixturePrincipal::HomeProbe
+                    } else if probe_app && hello_app {
+                        aether::linux::BinderFixturePrincipal::HelloProbe
                     } else if probe_app {
                         aether::linux::BinderFixturePrincipal::ActivityProbe
                     } else if ui_start.is_some() {
@@ -2365,9 +2387,30 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 // The shell has its own pinned InstallActivityProbe entry in both
                 // class paths. It never loads FrameworkProbe.
                 if direct_server {
+                    let visual = std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some();
+                    let path = artifacts.join(if visual {
+                        "framework-probe/visual-v2/classes.dex"
+                    } else {
+                        "framework-probe/direct/classes.dex"
+                    });
                     let probe = verified_classpath_file(
-                        &artifacts.join("framework-probe/direct/classes.dex"),
-                        "8b96574a4c34df477ca5a5f073dd24356a366be6e41fa0fa61e98504f6f936eb",
+                        &path,
+                        "8cc8a4df3d18f06339cc8af50923f6871957f8013f126878afbce3e1f4c95306",
+                    )
+                    .or_else(|error| {
+                        if visual {
+                            return Err(error);
+                        }
+                        verified_classpath_file(
+                            &path,
+                            "8b96574a4c34df477ca5a5f073dd24356a366be6e41fa0fa61e98504f6f936eb",
+                        )
+                    })?;
+                    aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
+                } else if probe_app && hello_app {
+                    let probe = verified_classpath_file(
+                        &artifacts.join("framework-probe/visual-v2/worker/classes.dex"),
+                        "482880d648ae14ffde53b00dcca166dd400c301b3ddba281014b4efd871986cc",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {
@@ -2396,6 +2439,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     use std::io::{Read, Seek};
                     let package = if home_app {
                         "dev.aether.home"
+                    } else if hello_app {
+                        "dev.aether.probes.hello"
                     } else {
                         "dev.aether.activityprobe"
                     };
@@ -3177,14 +3222,45 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             Ok("hosted") | Err(std::env::VarError::NotPresent) => "hosted",
                             _ => return Err("invalid shell launch mode".into()),
                         };
+                        // Only the four signed, pinned SDK fixtures may select the visual
+                        // installer. The shell receives a verified read-only FD, never a path.
+                        let visual_digest = if launch_activity {
+                            std::env::var("AETHER_TEST_VISUAL_DIGEST").unwrap_or_default()
+                        } else {
+                            signed_digest.clone()
+                        };
+                        let visual = include_str!("../fixtures/visual-probes/signed.lock")
+                            .lines()
+                            .filter_map(|line| line.split_once("  "))
+                            .find_map(|(digest, name)| (digest == visual_digest).then_some(name));
+                        let mode = match (visual, mode, launch_activity) {
+                            (None, _, _) => mode,
+                            (Some("hello.apk"), "hosted", false)
+                            | (Some("hello.apk"), "direct", true) => "visual-hello",
+                            (Some("counter.apk"), "hosted", false)
+                            | (Some("counter.apk"), "direct", true) => "visual-counter",
+                            (Some("input.apk"), "hosted", false)
+                            | (Some("input.apk"), "direct", true) => "visual-input",
+                            (Some("layout.apk"), "hosted", false)
+                            | (Some("layout.apk"), "direct", true) => "visual-layout",
+                            _ => return Err("unsupported visual fixture operation".into()),
+                        };
                         let guest = INSTALL_CLIENT.as_bytes();
                         aether::linux::publish_readonly_file(
                             guest,
-                            if mode == "direct" {
+                            if visual.is_some() {
+                                verified_classpath_file(
+                                    &artifacts.join("framework-probe/visual-v2/client/classes.dex"),
+                                    VISUAL_CLIENT_SHA,
+                                )
+                                .map_err(Into::into)
+                            } else if mode == "direct" {
                                 input("classes.dex", DIRECT_CLIENT_SHA)
+                                    .or_else(|_| input("classes.dex", VISUAL_CLIENT_SHA))
                             } else {
                                 match input("classes.dex", HOME_INSTALL_CLIENT_SHA)
                                     .or_else(|_| input("classes.dex", DIRECT_CLIENT_SHA))
+                                    .or_else(|_| input("classes.dex", VISUAL_CLIENT_SHA))
                                 {
                                     Err(_) if mode == "event" || mode == "no-home" => {
                                         input("classes.dex", INSTALL_CLIENT_SHA)
@@ -3206,7 +3282,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 if mode == "install-home" {
                                     "home.apk"
                                 } else {
-                                    "activity-probe.apk"
+                                    visual.unwrap_or("activity-probe.apk")
                                 },
                                 &signed_digest,
                             )?)?

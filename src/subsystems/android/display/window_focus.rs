@@ -110,6 +110,7 @@ mod tests {
                 config: 0,
                 scale: 1.,
                 endpoint: super::super::scene::Endpoint::Channel(Channel {
+                    occlusion: 0,
                     handles: [token, 8, 9],
                     application: "app".into(),
                     crop: id(3),

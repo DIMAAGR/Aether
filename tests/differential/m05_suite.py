@@ -105,7 +105,7 @@ def recover(path, store):
             "incomplete import recovery")
 
 
-def prepare(path, store):
+def prepare(path, store, apk=APK, digest=DIGEST):
     initial = custody(store)
     secure = store / "data/system/users/0/settings_secure.xml"
     for n in range(3):
@@ -116,7 +116,14 @@ def prepare(path, store):
                        *(ROOT / "src/core/app/activity.args").read_text().split(),
                        "--logs", case / "logs", "--prepare-user", "--launch-mode", "direct",
                        "--reopen-users", "--keystore", "reopen", "--user-store", store,
-                       "--window-manager-boundary", BOUNDARY, "--launch-activity", APK, DIGEST], FLAGS)
+                       "--window-manager-boundary", BOUNDARY, "--launch-activity", apk, digest], FLAGS)
+        if digest != DIGEST:
+            client = (case / "logs/installer.stdout").read_text()
+            name = store.name.split("-")[1]
+            expected = f"dev.aether.probes.{name}/dev.aether.visualprobes.{name.capitalize()}Activity"
+            require(f"PackageManager resolved {expected} uid=10009" in client.splitlines()
+                    and "user 0 unlocked=true" in client and not (case / "logs/activity-probe.stdout").exists(),
+                    "unexpected visual component, user or premature launch")
         require(custody(store) == initial, "owner changed")
         if previous == secure.read_bytes():
             return
@@ -171,10 +178,40 @@ def external(name, component, title, *args):
     return Case(name, component, title, lambda path: command(path, args))
 
 
+def install_visual(path, name, digest, key):
+    # Exclusive volumes. A failed session is evidence, never input for a retry.
+    store = WORK / f"m06-{name}-{key}"
+    output = command(path, ["sh", HERE / "session-companions.sh", store, BOUNDARY, "provision",
+                            WORK / "visual-probes/ref-m05-close4", digest], FLAGS)
+    entry, = re.findall(r"^target/differential/aet-030-window-manager-verified-[0-9a-f]{8}$", output, re.M)
+    logs = ROOT / entry
+    package = "dev.aether.probes." + name
+    require("PackageInstaller committed " + package in (logs / "installer.stdout").read_text().splitlines(),
+            "missing package confirmation")
+    apk, = (store / "data/app").glob(f"~~*/{package}-*/base.apk")
+    require(not apk.is_symlink() and hashlib.sha256(apk.read_bytes()).hexdigest() == digest
+            and not (logs / "activity-probe.stdout").exists(), "invalid installed fixture")
+
+
 def matrix(groups, key, hold=0):
-    require(groups <= {"local", "host", "custody", "baseline", "sandbox", "reset", "pair", "graphics"}, "unknown group")
+    require(groups <= {"local", "host", "custody", "baseline", "sandbox", "reset", "pair", "graphics", "visual-install"}, "unknown group")
     plan = []
     python = sys.executable
+    if "visual-install" in groups:
+        plan.append([external("visual-client", "M06 › Instalação", "Cliente PackageInstaller",
+                              "sh", ROOT / "tests/fixtures/framework-probe/build-direct.sh", "visual"),
+                     external("visual-pins", "M06 › Instalação", "Assinaturas, payload e negativas",
+                              python, HERE / "visual_identity_test.py")])
+        for line in (ROOT / "tests/fixtures/visual-probes/signed.lock").read_text().splitlines():
+            digest, file = line.split()
+            name = Path(file).stem
+            plan.append([Case("install-" + name, "M06 › Instalação", name.capitalize(),
+                              lambda path, n=name, d=digest: install_visual(path, n, d, key),
+                              ("visual-client", "visual-pins"))])
+            plan.append([Case("prepare-" + name, "M06 › Usuário", name.capitalize(),
+                              lambda path, n=name, d=digest: prepare(path, WORK / f"m06-{n}-{key}",
+                                                                     WORK / "visual-probes/ref-m05-close4", d),
+                              ("install-" + name,))])
     if "graphics" in groups:
         plan.append([Group("M06", (
             external("hello", "AppKit", "Janela com referência Hello do AVD", python, HERE / "hello-surface.py",
@@ -198,7 +235,7 @@ def matrix(groups, key, hold=0):
                               "--features", "keystore", "--lib", "--no-fail-fast")])
         plan.append([external("lint", "Rust", "Clippy", "cargo", "clippy", "--locked", "--features",
                               "keystore", "--all-targets", "--", "-D", "warnings")])
-    if groups - {"local", "baseline", "graphics"}:
+    if groups - {"local", "baseline", "graphics", "visual-install"}:
         plan.append([Case("apk", "APK", "Hash da fixture", lambda p: require(
             hashlib.sha256((APK / "activity-probe.apk").read_bytes()).hexdigest() == DIGEST, "unexpected fixture")),
             external("worker", "ART", "Build do worker", "cargo", "test", "--release", "--locked",
@@ -263,7 +300,7 @@ def main():
         numbers = identifiers(plan)
         reused = set()
         before = {}
-        if watching and groups - {"local", "baseline", "graphics"}:
+        if watching and groups - {"local", "baseline", "graphics", "visual-install"}:
             plan, reused = affected(plan, failed, lambda n: cache.unchanged(n, inputs(n)))
             if reused:
                 print("REUSED ·", ", ".join(sorted(reused)), flush=True)
@@ -300,7 +337,7 @@ def main():
 
     if watching:
         try:
-            watch(execute, [APK / "activity-probe.apk"] if groups - {"local", "baseline", "graphics"} else [])
+            watch(execute, [APK / "activity-probe.apk"] if groups - {"local", "baseline", "graphics", "visual-install"} else [])
         except KeyboardInterrupt:
             return 130
     return int(bool(execute(set())))

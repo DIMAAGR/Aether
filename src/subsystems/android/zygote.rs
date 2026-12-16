@@ -84,14 +84,34 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
     let [head @ .., map, bind, class, seq] = args else {
         return None;
     };
-    if (head != PROBE && head != HOME)
+    // The full package tuple must match. Only the supervisor with the
+    // corresponding pinned APK may consume the distinct visual launch tag.
+    let hello = head.len() == PROBE.len()
+        && head
+            .iter()
+            .zip(PROBE)
+            .all(|(given, expected)| match *expected {
+                "--nice-name=dev.aether.activityprobe" => {
+                    given == "--nice-name=dev.aether.probes.hello"
+                }
+                "--app-data-dir=/data/user/0/dev.aether.activityprobe" => {
+                    given == "--app-data-dir=/data/user/0/dev.aether.probes.hello"
+                }
+                "--package-name=dev.aether.activityprobe" => {
+                    given == "--package-name=dev.aether.probes.hello"
+                }
+                value => given == value,
+            });
+    if (head != PROBE && head != HOME && !hello)
         || bind != "--bind-mount-data-dirs"
         || class != "android.app.ActivityThread"
     {
         return None;
     }
     let sequence = seq.strip_prefix("seq=")?.parse::<i64>().ok()?;
-    let field = map.strip_prefix(if head == HOME {
+    let field = map.strip_prefix(if hello {
+        "--pkg-data-info-map=dev.aether.probes.hello,null,"
+    } else if head == HOME {
         "--pkg-data-info-map=dev.aether.home,null,"
     } else {
         "--pkg-data-info-map=dev.aether.activityprobe,null,"
@@ -105,7 +125,12 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
         return None;
     }
     // A zero second inode distinguishes both fixture tags from the three real system inodes.
-    Some([sequence as u64, inode, 0, u64::from(head == HOME)])
+    Some([
+        sequence as u64,
+        inode,
+        0,
+        if hello { 2 } else { u64::from(head == HOME) },
+    ])
 }
 
 fn system_ui(args: &[String]) -> Option<[u64; 4]> {
@@ -353,6 +378,16 @@ mod admission {
             .map(String::from),
         );
         assert_eq!(probe(&args), Some([11, 42, 0, 0]));
+        let visual: Vec<_> = args
+            .iter()
+            .map(|v| v.replace("dev.aether.activityprobe", "dev.aether.probes.hello"))
+            .collect();
+        assert_eq!(probe(&visual), Some([11, 42, 0, 2]));
+        for i in [7, 9, 10, 12] {
+            let mut mixed = visual.clone();
+            mixed[i].clone_from(&args[i]);
+            assert!(probe(&mixed).is_none());
+        }
         assert!(system_ui(&args).is_none());
         assert!(probe(&request()).is_none());
         for (index, replacement) in [

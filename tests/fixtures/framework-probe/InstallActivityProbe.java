@@ -30,6 +30,16 @@ public final class InstallActivityProbe {
     public static void main(String[] args) {
         try {
             String mode = args.length == 3 ? args[2] : "android";
+            String appPackage = mode.equals("install-home") ? HOME : PACKAGE;
+            switch (mode) {
+                case "visual-hello":
+                case "visual-counter":
+                case "visual-input":
+                case "visual-layout":
+                    appPackage = "dev.aether.probes." + mode.substring("visual-".length());
+                    mode = args[0].equals("launch") ? "direct" : "hosted";
+                    break;
+            }
             if (mode.equals("direct") || mode.equals("hosted") || mode.equals("event") || mode.equals("no-home")
                     || mode.equals("install-home") || mode.equals("transient") || mode.equals("window")) {
                 // AndroidRuntime registers these before main on Android.
@@ -39,9 +49,9 @@ public final class InstallActivityProbe {
                 args = new String[]{args[0].equals("launch") ? "launch" : "fd:" + args[0], args[1]};
             }
             if (args.length == 2 && args[0].equals("launch")) {
-                launch(args[1], mode);
+                launch(args[1], mode, appPackage);
             } else {
-                install(args, mode.equals("install-home") ? HOME : PACKAGE);
+                install(args, appPackage);
             }
             // The hosted CLI uses dalvikvm, not AppRuntime.onStarted. Its
             // native Binder pool remains attached when Java main returns.
@@ -53,7 +63,7 @@ public final class InstallActivityProbe {
         }
     }
 
-    private static void launch(String certificate, String mode) throws Exception {
+    private static void launch(String certificate, String mode, String pkg) throws Exception {
         if (android.os.Process.myUid() != 2000 || !certificate.matches("[0-9a-f]{64}")) {
             throw new SecurityException("expected shell and pinned certificate");
         }
@@ -66,14 +76,20 @@ public final class InstallActivityProbe {
                 .getMethod("getPackageManager").invoke(null);
         Class<?> pm = Class.forName("android.content.pm.IPackageManager");
         if (!(Boolean) pm.getMethod("hasSigningCertificate", String.class, byte[].class, int.class)
-                .invoke(manager, PACKAGE, digest, PackageManager.CERT_INPUT_SHA256)) {
+                .invoke(manager, pkg, digest, PackageManager.CERT_INPUT_SHA256)) {
             throw new SecurityException("unexpected installed signer");
         }
-        ComponentName component = new ComponentName(PACKAGE, PACKAGE + ".ProbeActivity");
+        String target = pkg + ".ProbeActivity";
+        if (!PACKAGE.equals(pkg)) {
+            String suffix = pkg.substring("dev.aether.probes.".length());
+            target = "dev.aether.visualprobes." + Character.toUpperCase(suffix.charAt(0))
+                    + suffix.substring(1) + "Activity";
+        }
+        ComponentName component = new ComponentName(pkg, target);
         ActivityInfo info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
                 long.class, int.class).invoke(manager, component, 0L, 0);
         if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
-                || !PACKAGE.equals(info.packageName) || !component.getClassName().equals(info.name)
+                || !pkg.equals(info.packageName) || !component.getClassName().equals(info.name)
                 || info.applicationInfo.uid < 10000 || info.applicationInfo.uid > 19999) {
             // Diagnostic only. Explicit direct-boot flags never select a
             // component for launching or change the original eligibility test.
@@ -126,7 +142,7 @@ public final class InstallActivityProbe {
                         long.class, int.class).invoke(manager, component, 0L, 0);
             }
             if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
-                    || !PACKAGE.equals(info.packageName) || !component.getClassName().equals(info.name)
+                    || !pkg.equals(info.packageName) || !component.getClassName().equals(info.name)
                     || info.applicationInfo.uid < 10000 || info.applicationInfo.uid > 19999) {
                 throw new SecurityException("unavailable Activity for user 0, unlocked=" + unlocked
                     + " resolved=" + (info != null) + " declared=" + (declared != null)
@@ -141,11 +157,15 @@ public final class InstallActivityProbe {
             System.out.println("direct: provisioned user without application launch");
             return;
         }
-        Intent intent = new Intent(PACKAGE + ".RUN", Uri.parse("aether-probe://activity/open"))
+        Intent intent = new Intent(pkg + ".RUN", Uri.parse("aether-probe://activity/open"))
                 .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("probe", "first");
+        if (!PACKAGE.equals(pkg)) {
+            intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
+        }
         start(intent);
-        System.out.println("ActivityManager accepted dev.aether.activityprobe/.ProbeActivity");
+        System.out.println("ActivityManager accepted " + component.flattenToShortString());
     }
 
     private static void requestSystemHome(Class<?> pm, Object manager, String mode) throws Exception {

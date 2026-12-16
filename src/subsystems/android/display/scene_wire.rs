@@ -133,14 +133,15 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
         if name.is_empty()
             || name.len() > 512
             || !matches!(
-                (uid, package.as_str(), flags as u32),
-                (1000, "android", 0x1810120) | (10010, "dev.aether.home", 0x80810120)
+                (uid, package.as_str(), flags as u32, occlusion),
+                (1000, "android", 0x1810120, 0)
+                    | (10010, "dev.aether.home", 0x80810120, 0)
+                    | (10009, "dev.aether.probes.hello", 0x81810120, 0 | 1)
             )
             || kind != 1
             || timeout != 5_000_000_000
             || inset != 0
             || scale != 1.1111112
-            || occlusion != 0
             || pid == 0
             || config & !PAUSE_DISPATCHING != 0
             || display != 0
@@ -187,6 +188,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             config,
             scale,
             endpoint: Endpoint::Channel(Channel {
+                occlusion,
                 handles: [channel, app, token],
                 application,
                 crop,
@@ -308,6 +310,8 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
         .string(&sink.name)
         .i32(if channel.is_none() {
             0
+        } else if sink.uid == 10009 {
+            0x81810120u32 as i32
         } else if sink.uid == 10010 {
             0x80810120u32 as i32
         } else {
@@ -339,12 +343,15 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     // requested occlusion policy by dropping it during serialization.
     w.i32(match &sink.endpoint {
         Endpoint::Passive { occlusion, .. } => *occlusion,
+        Endpoint::Channel(channel) => channel.occlusion,
         _ => 0,
     })
     .i32(sink.pid as i32)
     .i32(sink.uid as i32)
     .string(if passive {
         "dev.aether.activityprobe"
+    } else if channel.is_some() && sink.uid == 10009 {
+        "dev.aether.probes.hello"
     } else if sink.uid == 10010 {
         "dev.aether.home"
     } else if channel.is_some() {

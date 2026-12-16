@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+const HELLO: &str = "9cc88327143c60d6ed2fda861512861293ebf313defedd29d94f5aaf4ba65f36";
 const APK: &str = "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826";
 const PROFILE: &str = include_str!("activity.args");
 
@@ -51,23 +52,54 @@ fn admit(
     channel.write_all(&[1])
 }
 
-/// Run only the signed Activity Probe in a named, checkout-local environment.
+/// The visual diagnostic uses only a previously provisioned Hello volume.
+/// The Activity Probe installation and admission profile remain independent.
 /// A failed install leaves evidence and is never silently retried or replaced.
 pub fn run(name: &str, apk: &Path, install: bool) -> io::Result<bool> {
+    execute(name, apk, install, false)
+}
+
+/// Observe one submitted buffer only, without claiming interactive presentation.
+pub fn preview(name: &str, apk: &Path) -> io::Result<bool> {
+    execute(name, apk, false, true)
+}
+
+fn execute(name: &str, apk: &Path, install: bool, visual: bool) -> io::Result<bool> {
     if !valid_name(name)
-        || apk.file_name() != Some("activity-probe.apk".as_ref())
+        || (visual
+            && !name
+                .strip_prefix("m06-hello-")
+                .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit())))
+        || apk.file_name()
+            != Some(
+                if visual {
+                    "hello.apk"
+                } else {
+                    "activity-probe.apk"
+                }
+                .as_ref(),
+            )
         || !apk.symlink_metadata()?.is_file()
         || apk.metadata()?.len() > 16 * 1024 * 1024
-        || sha256_hex(&fs::read(apk)?) != APK
+        || sha256_hex(&fs::read(apk)?) != if visual { HELLO } else { APK }
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let client = apk.canonicalize()?;
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     let workspace = checkout.join("target/differential").canonicalize()?;
-    let store = workspace.join(format!("m05-close-{name}"));
+    let store = if visual {
+        workspace.join(name)
+    } else {
+        workspace.join(format!("m05-close-{name}"))
+    };
     if !install {
-        return session(&workspace, &store, &client, Phase::Open);
+        return session(
+            &workspace,
+            &store,
+            &client,
+            if visual { Phase::Preview } else { Phase::Open },
+        );
     }
     if !session(&workspace, &store, &client, Phase::Install)? {
         return Ok(false);
@@ -99,6 +131,7 @@ enum Phase {
     Install,
     Prepare,
     Open,
+    Preview,
 }
 
 fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::Result<bool> {
@@ -177,7 +210,7 @@ fn session(workspace: &Path, store: &Path, client: &Path, phase: Phase) -> io::R
     }
     command
         .arg(client.parent().ok_or(io::ErrorKind::InvalidInput)?)
-        .arg(APK);
+        .arg(if phase == Phase::Preview { HELLO } else { APK });
     println!("evidência {}", logs.display());
     let mut worker = command.spawn()?;
     drop(command);

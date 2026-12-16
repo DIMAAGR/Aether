@@ -592,16 +592,24 @@ pub(crate) fn supervise(
     }
     let compositor = if property_channel.is_some() {
         display
-            .as_ref()
+            .as_mut()
             .map(|(_, display)| {
-                UnixStream::pair().map(|(server, client)| (display.view(), server, client))
+                let preview = display.preview.take();
+                if preview.is_some()
+                    && !participants
+                        .iter()
+                        .any(|(_, role, _)| matches!(role, FixturePrincipal::HelloProbe))
+                {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                UnixStream::pair().map(|(server, client)| (display.view(), server, client, preview))
             })
             .transpose()?
     } else {
         None
     };
     std::thread::scope(|scope| {
-        let compositor = compositor.map(|(display, server, client)| {
+        let compositor = compositor.map(|(display, server, client, preview)| {
             let authority = &authority;
             let endpoint = scope.spawn(move || {
                 serve(
@@ -618,7 +626,7 @@ pub(crate) fn supervise(
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 if display.alive() {
-                    crate::subsystems::android::display::serve(client, display)
+                    crate::subsystems::android::display::serve(client, display, preview)
                 } else {
                     Ok(())
                 }

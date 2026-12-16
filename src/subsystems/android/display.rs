@@ -47,6 +47,7 @@ impl DisplayConfiguration {
 /// Unique, non-cloneable grant. Moving it into the authenticated endpoint
 /// binds its lifetime to that channel, including an incomplete handshake.
 pub struct PrivateDisplay {
+    pub(crate) preview: Option<std::os::unix::net::UnixStream>,
     identity: [u8; 16],
     configuration: DisplayConfiguration,
     disconnection: Arc<File>,
@@ -64,10 +65,22 @@ impl PrivateDisplay {
         Self {
             identity,
             configuration,
+            preview: None,
             disconnection: Arc::new(reader.into()),
             lifetime: Arc::new(Mutex::new(Some(writer))),
             vsync_connections: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    /// Bind a one-shot, host-only diagnostic before handing off this display.
+    /// No endpoint is installed on ordinary launches.
+    pub fn with_preview(
+        mut self,
+        endpoint: std::os::unix::net::UnixStream,
+    ) -> std::io::Result<Self> {
+        endpoint.set_nonblocking(true)?;
+        self.preview = Some(endpoint);
+        Ok(self)
     }
 
     /// Retain host control after binding this grant to its worker. The handle

@@ -18,8 +18,13 @@ public final class HeadlessServer {
         return method.invoke(owner);
     }
 
-    private static int checkFirewall(Object tasks) throws Exception {
-        String pkg = "dev.aether.activityprobe";
+    private static int checkFirewall(Object tasks, String pkg) throws Exception {
+        String component = pkg + ".ProbeActivity";
+        if (!pkg.equals("dev.aether.activityprobe")) {
+            String suffix = pkg.substring("dev.aether.probes.".length());
+            component = "dev.aether.visualprobes." + Character.toUpperCase(suffix.charAt(0))
+                    + suffix.substring(1) + "Activity";
+        }
         Object pm = Class.forName("android.app.ActivityThread").getMethod("getPackageManager").invoke(null);
         android.content.pm.ApplicationInfo app = (android.content.pm.ApplicationInfo)
                 Class.forName("android.content.pm.IPackageManager")
@@ -33,8 +38,9 @@ public final class HeadlessServer {
         Method check = firewall.getClass().getMethod("checkStartActivity", android.content.Intent.class,
                 int.class, int.class, String.class, android.content.pm.ApplicationInfo.class);
         for (String action : new String[]{"RUN", "DENIED"}) {
-            android.content.Intent intent = new android.content.Intent(pkg + "." + action)
-                    .setClassName(pkg, pkg + ".ProbeActivity");
+            android.content.Intent intent = new android.content.Intent(action.equals("DENIED")
+                    ? "dev.aether.activityprobe.DENIED" : pkg + ".RUN")
+                    .setClassName(pkg, component);
             boolean allowed = (boolean) check.invoke(firewall, intent, android.os.Process.myUid(),
                     android.os.Process.myPid(), null, app);
             if (allowed != action.equals("RUN")) throw new SecurityException("firewall " + action);
@@ -59,7 +65,7 @@ public final class HeadlessServer {
         System.out.println("headless: display 0 trusted public access=" + uid + " 1080x2400 420dpi resources");
     }
 
-    private static boolean onIdle() {
+    private static boolean onIdle(String pkg) {
         try {
             if (Looper.myLooper() != Looper.getMainLooper() || android.os.Process.myUid() != 1000) {
                 throw new IllegalStateException("not SystemServer main");
@@ -77,7 +83,7 @@ public final class HeadlessServer {
                     || !tasks.getClass().getName().equals("com.android.server.wm.ActivityTaskManagerService")) {
                 throw new IllegalStateException("services not ready for headless idle");
             }
-            int uid = checkFirewall(tasks);
+            int uid = checkFirewall(tasks, pkg);
             synchronized (read(tasks, "mGlobalLock")) {
                 Object root = read(tasks, "mRootWindowContainer");
                 checkDisplay(root, uid);
@@ -95,7 +101,7 @@ public final class HeadlessServer {
         return false;
     }
 
-    private static void storageReady(Object storage, boolean direct) {
+    private static void storageReady(Object storage, int request) {
         try {
             // H_SYSTEM_READY was posted in phase 550. The same queue must
             // be available to run H_BOOT_COMPLETED (volume reset) before
@@ -119,10 +125,19 @@ public final class HeadlessServer {
                 }
             }
             System.out.println("headless: storage handler ready with vold");
-            if (!direct) return;  // The diagnostic HOME owns the idle transition.
+            if (request == 2) return;  // The diagnostic HOME owns the idle transition.
+            final String pkg;
+            switch (request) {
+                case 1: case 3: pkg = "dev.aether.activityprobe"; break;
+                case 5: pkg = "dev.aether.probes.hello"; break;
+                case 6: pkg = "dev.aether.probes.counter"; break;
+                case 7: pkg = "dev.aether.probes.input"; break;
+                case 8: pkg = "dev.aether.probes.layout"; break;
+                default: throw new SecurityException("unexpected fixture selector");
+            }
             Looper main = Looper.getMainLooper();
             if (main == null || !new Handler(main).post(() ->
-                    Looper.myQueue().addIdleHandler(HeadlessServer::onIdle))) {
+                    Looper.myQueue().addIdleHandler(() -> onIdle(pkg)))) {
                 throw new IllegalStateException("no main queue");
             }
         } catch (Exception error) {
@@ -136,12 +151,12 @@ public final class HeadlessServer {
                 // One private command from the supervisor for direct idle or
                 // the storage barrier alone. It cannot grant storage or start an Activity.
                 int request = System.in.read();
-                if (request != 1 && request != 2 && request != 3) return;
+                if (request < 1 || request == 4 || request > 8) return;
                 Object storage = Class.forName("android.os.ServiceManager")
                         .getMethod("getService", String.class).invoke(null, "mount");
                 if (storage == null || !storage.getClass().getName().equals(
                         "com.android.server.StorageManagerService")
-                        || !((Handler) read(storage, "mHandler")).post(() -> storageReady(storage, request != 2))) {
+                        || !((Handler) read(storage, "mHandler")).post(() -> storageReady(storage, request))) {
                     throw new IllegalStateException("no local storage handler");
                 }
                 // Fault control on a disposable environment only. Request the
