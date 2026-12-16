@@ -48,3 +48,12 @@ Dez rodadas intercalaram os quatro perfis em cada fixture, com 120 amostras. App
 | memory | 620,23 (613,20–629,55) | 678,39 (657,44–691,37) | 59,48 (40,09–64,30) | 665 / 465,74 / 464,80 |
 
 O tempo de `memory` inclui a espera de 400 ms da fixture. O Aether sem trace registrou zero linhas de syscall em todas as amostras. O par invertido em `references` permanece na dispersão. As amostras, saídas e validações constam no [manifesto das medições](evidencias/095-097-medicoes.tsv).
+
+## Extensão pós-M06 aberta · atribuição por vida do worker
+
+A seleção histórica de trace permanece validada. A [auditoria do Counter](../docs/research/auditoria-workers.md) encontrou cobertura parcial de CPU em 10/17 filhos. Sete têm só uma amostra e o installer cobre 0,61 ms. A AET-043 precisa do custo terminal sem ligar o trace de toda syscall.
+
+- [x] Reproduzir sessões em [worker_inventory.py](../tests/differential/worker_inventory.py). Os quatro testes de identidade, relógio, Binder e projeção e os dois replays passaram.
+- [ ] Em `src/core/app/activity/session.py` (a64bf45, activation_event 40 e process 84), medir criação, primeiro uso, resposta, último uso e saída por geração. Avaliar coleta final pelo único dono de wait contra amostragem externa. Evitar disputa com Popen, reaping duplo, PID reutilizado e polling periódico.
+- [ ] Testar filho curto, saída por sinal, contador regressivo e permissão de observação recusada. Comparar Counter com e sem coleta em pares intercalados na AET-043. Manter o resultado do processo, identidade, isolamento, callbacks e diferencial Android. Não alterar regras de admissão ou despacho.
+- [ ] Aceitar somente com cobertura final de todos os filhos suportados, lacunas explícitas nos demais, unidade e relógio por métrica e overhead medido com dispersão. Se mudar resultado, medição silenciosa ou ordem de encerramento, retirar a coleta nova e preservar o replay.

@@ -34,3 +34,11 @@ As páginas adaptadas continuam privadas. As demais seguem W^X e publicação ú
 - [ ] Medir por ELF as páginas intactas e as adaptadas.
 - [ ] Prototipar e medir RSS, footprint e tempo de carga, ou registrar o impedimento do host.
 - [ ] Registrar a decisão. Se adotada, comprovar isolamento e falhas de escrita em páginas compartilhadas e verificar a baseline do M00.
+
+## Extensão pós-M06 condicional · provar duplicação física
+
+A [auditoria do Counter](../docs/research/auditoria-workers.md) encontrou 58 pares caminho/hash comuns ao managed, shell e APK. A duplicação física segue sem prova. AET-097 e AET-043 devem delimitar as regiões e marcos antes de ativar qualquer mudança.
+
+- [ ] Cruzar manifestos com identidade de arquivos abertos e regiões VM por geração em `src/subsystems/execution/process/mod.rs:37,61–135` (art_file_relro e load). Separar segmentos originais de código adaptado, relocação, TLS, heap e regiões sujas. Usar os marcos e classes de memória da auditoria. Não compartilhar estado mutável ou somar RSS.
+- [ ] Se a memória privada atribuída for relevante, comparar implementação atual com mapeamento imutável validado por versão, ABI, alinhamento, assinatura, digest e proteção. Medir footprint, memória privada, faltas e latência por pares intercalados de Counter em repouso e após encerramento. Invalidar mudanças de versão ou cache entre variantes.
+- [ ] Testar hash incorreto, troca de arquivo, alinhamento e geração obsoleta, escrita recusada e revogação de um entre dois consumidores. Comparar loader, ART e lifecycle com fixtures Android. Exigir W^X e isolamento intactos, nenhuma retenção indevida e redução física acima da dispersão. Em divergência, manter mapa privado por processo. Nenhum ganho atribuído até aqui.

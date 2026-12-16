@@ -64,3 +64,11 @@ O build de diagnóstico registra o início do bootstrap e a entrada de `exit_gro
 ## Controles das cargas interpretadas
 
 A série no M3 de oito processos por build manteve os checksums e 12 coletas por processo. O build de diagnóstico separou a preparação do host (47,72 ms), a inicialização convidada (103,36 ms), `main` (2.139,48 ms), o encerramento convidado (2,81 ms) e o recolhimento (2,40 ms), pelas medianas por janela. O experimento em DEX separado isolou a diferença agregada entre formatar e reutilizar strings, alocar e reutilizar arrays e executar o monitor sem disputa. A fase histórica `synchronized` permaneceu sem futex em todas as oito janelas. Os custos internos de TLS, codec e GC por fase, bem como a decomposição equivalente com o Android SS, seguem abertos. [Controles, condições e amostras](../docs/engineering/backend-memoria-convidada.md)
+
+## Extensão pós-M06 aberta · custo ART de cada papel
+
+O [replay do Counter](../docs/research/auditoria-workers.md) confirma ART no managed, cliente shell e APK. A CPU parcial de 8.038,79 ms do managed inclui serviços, portanto ainda não isola o runtime. Depende da AET-095 e do cenário instalado AET-043.
+
+- [ ] Segregar o mapa do intérprete em `src/subsystems/execution/process/mod.rs:61–135` das etapas de Bionic e ART de `tests/differential/m03.rs:1961–1964,2152–2159,2972`. Correlacionar por PID com Runtime::Init, DEX, classes, JNI, heap, GC e interpretação conforme a matriz da auditoria. Não introduzir JIT nem substituir o ART.
+- [ ] Comparar atribuição por pilhas com marcas esparsas no mesmo perfil. Investigar retirar o cliente Java transitório somente após medir entrega e autorização. Caso um método domine, isolar seu custo com entradas do Counter e controle upstream antes de uma alteração. Medir distribuição e overhead pareados.
+- [ ] Exercitar PID alheio e JNI recusado em worker_inventory_test, cliente negado, morte antes da entrega e relançamento. Exigir saída das fixtures references, barriers e memory, diferencial de lifecycle e apresentação Counter e ausência de perda de isolamento. Aceitar atribuição com janelas comparáveis e custo exclusivo sem somar concorrência. Retirar marcas invasivas e conservar cliente original se divergirem identidade, callback ou erro. Ganho de substituição permanece desconhecido.

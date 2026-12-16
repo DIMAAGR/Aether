@@ -1,0 +1,3309 @@
+{
+  "session": "activity-877d95440dbb2325614a013314479885",
+  "first_from_prepare_ns": 10655427333,
+  "coverage": {
+    "started": 17,
+    "reaped": 17,
+    "forced": 0,
+    "unmatched": 0,
+    "withdrawn": true,
+    "activity_pids": [
+      43981
+    ],
+    "preview_exit": [
+      0
+    ],
+    "sampled_workers": 10,
+    "sampled_cpu_ms": 9102.77,
+    "sampled_idle_wakeups": 146,
+    "largest_worker_mib": 183.52,
+    "largest_worker_threads": 132,
+    "presentations": 8,
+    "drops": 1,
+    "revoked": true
+  },
+  "common_projection": [
+    [
+      "/apex/com.android.art/javalib/apache-xml.jar",
+      "8b82b08a272137dc44cfc728869bbb214bffd25a22386af31b09d0830f7cab62"
+    ],
+    [
+      "/apex/com.android.art/javalib/bouncycastle.jar",
+      "5af7f3e2505fb51fd506e99313a3874c5d6bd96b94d73da049b0108baa9775a6"
+    ],
+    [
+      "/apex/com.android.art/javalib/core-libart.jar",
+      "43ccd4e29eb1b8f88145ecbb714026b6548f2bdf462bf1c74c66e4725a6b2fed"
+    ],
+    [
+      "/apex/com.android.art/javalib/core-oj.jar",
+      "d4a32f3e7dfd980599e28cbdc1229e547fff1aac680cba2fcc849fd4e4859d8b"
+    ],
+    [
+      "/apex/com.android.art/javalib/okhttp.jar",
+      "8f59f08612bb175b88d657802493856cbd2f1d1c35d1c6b9cac2c7f326ba6d86"
+    ],
+    [
+      "/apex/com.android.art/lib64/libandroidio.so",
+      "a19b0d5a5b1277657ced00ae46dc45670861c50ae9ead731340ffe3b82ea50c3"
+    ],
+    [
+      "/apex/com.android.art/lib64/libart.so",
+      "77b129f6262e42d0ff567f81fd32cb1bb9ce8971058d8a15f3bfbb6e27ed83ba"
+    ],
+    [
+      "/apex/com.android.art/lib64/libartbase.so",
+      "4bc3be40f731bc9c966190da8fc55b5e1db3815028716e29b898d5a11e6f5e16"
+    ],
+    [
+      "/apex/com.android.art/lib64/libartpalette.so",
+      "c80c03946468f8e4a92eefcf8754a7f924beda0d0acfbdd2b0093a4a88978ed3"
+    ],
+    [
+      "/apex/com.android.art/lib64/libbase.so",
+      "7e390ac59fc4db81b3f4319b41cac9fc5a59ef748a1e01dc2f9e19c6d27ff9a2"
+    ],
+    [
+      "/apex/com.android.art/lib64/libc++.so",
+      "794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195"
+    ],
+    [
+      "/apex/com.android.art/lib64/libdexfile.so",
+      "9abc8dd530dea52f78544d1e49b937e429f90954492f1d1cdebd1f3531e91819"
+    ],
+    [
+      "/apex/com.android.art/lib64/libexpat.so",
+      "5cad3f0405e3c80f82f608a7131d6dfcd9b8d495c7480fc7765049dd388e2115"
+    ],
+    [
+      "/apex/com.android.art/lib64/libjavacore.so",
+      "8bbc8d933d24766597dda8e71f25821ddf33e26351993d68ca61b89b482eb957"
+    ],
+    [
+      "/apex/com.android.art/lib64/liblz4.so",
+      "f21f549f30f3f144a84b307b9b3b0ca463374ae20a172f2eb24c7c29bb324d1f"
+    ],
+    [
+      "/apex/com.android.art/lib64/liblzma.so",
+      "c847404b6a4cb005005e37ca6423717d90ddce6a6498e5db5e56d6d7123f808a"
+    ],
+    [
+      "/apex/com.android.art/lib64/libnativebridge.so",
+      "9882c4de83e53a57246ece176b95031da8a5642516a15fe2c09d122aa87c0f00"
+    ],
+    [
+      "/apex/com.android.art/lib64/libnativehelper.so",
+      "b669eee4efa0c3bffcadd210e87f820c78602024058a225d8dfd1633131f4010"
+    ],
+    [
+      "/apex/com.android.art/lib64/libnativeloader.so",
+      "cb8c50276d978545b0b4865e5f2dfdfb6a9c1b563627984e32991f19120ab98d"
+    ],
+    [
+      "/apex/com.android.art/lib64/libopenjdk.so",
+      "af587c648d61815f2b2243edd0776e92021203bbd05bee9333ca03570fc23bec"
+    ],
+    [
+      "/apex/com.android.art/lib64/libopenjdkjvm.so",
+      "c3b67b3045402d890328bb7684071900776d3509e271f1ea31b52052944f9e57"
+    ],
+    [
+      "/apex/com.android.art/lib64/libprofile.so",
+      "3f4e20adf3003587db98b3f9c7ecef8d5ad54e0859cc685d089e93b0d1700b73"
+    ],
+    [
+      "/apex/com.android.art/lib64/libsigchain.so",
+      "5960b4f3b9cfc733827cb54848107af5af52f7db57baf1fc0f77a23320a0f4de"
+    ],
+    [
+      "/apex/com.android.art/lib64/libunwindstack.so",
+      "9117a6d788900dba55f5ad5a87c16da0a11da58e27d20522f7dce248c3c62099"
+    ],
+    [
+      "/apex/com.android.i18n/javalib/core-icu4j.jar",
+      "12e50068c1ae182cede4b62909a2680cd9580beb715a3aeac1b91fa5173902b9"
+    ],
+    [
+      "/apex/com.android.i18n/lib64/libicu.so",
+      "3635d431b94b607884b5aaddd31e1da658e7724a912cdd6f24b63d6e52cd01bf"
+    ],
+    [
+      "/apex/com.android.i18n/lib64/libicu_jni.so",
+      "51e422b207786b7a618b57826ce8d43610fd5c4df23f3acb4a2790928d1a5f2d"
+    ],
+    [
+      "/apex/com.android.i18n/lib64/libicui18n.so",
+      "4d736410041b87354fe7723676265d5cdefac836f315e2bf419a0148fe98c6f1"
+    ],
+    [
+      "/apex/com.android.i18n/lib64/libicuuc.so",
+      "89826d80f2237b32003e2a77633b3855891032c599a963aa732365ad756f4847"
+    ],
+    [
+      "/apex/com.android.os.statsd/lib64/libstatspull.so",
+      "e5a708b39fb1599968401c4b5cc6ad60275487802a96ac7b5ea2f5a48164fa91"
+    ],
+    [
+      "/apex/com.android.os.statsd/lib64/libstatssocket.so",
+      "8b7f5a2248ac1638231df4307cf13ea924aaaee7bff56c87264b38e6c0f96f41"
+    ],
+    [
+      "/apex/com.android.runtime/lib64/bionic/libc.so",
+      "1c793885eb53259c0777f235161ca21667cbf57f786ec0a2edd65a3cc535b3c5"
+    ],
+    [
+      "/apex/com.android.runtime/lib64/bionic/libdl.so",
+      "4841d2c7d1959019ccbdb252a9b844bd874f7c9c53003189353b18cd69bef747"
+    ],
+    [
+      "/apex/com.android.runtime/lib64/bionic/libdl_android.so",
+      "c007614917439e9e4f6a357d7990367ae797f8c6a50a026467a43248efdb1cdd"
+    ],
+    [
+      "/apex/com.android.runtime/lib64/bionic/libm.so",
+      "9cc799be57e74ba89f62cc264389d88db99f14f2444ff600fb2ea3804f1747c0"
+    ],
+    [
+      "/system/lib64/heapprofd_client_api.so",
+      "bd235d14db5c78cb930424143b5693117ec349ea1832a28a6a646e66a22c68eb"
+    ],
+    [
+      "/system/lib64/libapexsupport.so",
+      "d4a1ca458e961a3d8570cc079726acbe46d4b04d3985fd5ffa29f34dcaf62eb2"
+    ],
+    [
+      "/system/lib64/libartpalette-system.so",
+      "cda50769017f3e91c961a199db6ecccdb6906911f59b4b5d0259b086af1586b9"
+    ],
+    [
+      "/system/lib64/libbase.so",
+      "7e390ac59fc4db81b3f4319b41cac9fc5a59ef748a1e01dc2f9e19c6d27ff9a2"
+    ],
+    [
+      "/system/lib64/libbinder.so",
+      "6cf17e8f81892df1cf6c04907e7345256689dbc531faac000b7ca1f0e7564b30"
+    ],
+    [
+      "/system/lib64/libbinder_ndk.so",
+      "2d856e4588b3244818ff25e912cb6508dfaf0c5821c7ce63ebaf736b8d13a472"
+    ],
+    [
+      "/system/lib64/libc++.so",
+      "794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195"
+    ],
+    [
+      "/system/lib64/libcgrouprc.so",
+      "8f9227586a14442878de80287b5a5a6e59098e73f2cba49c09d0f6814d145c1f"
+    ],
+    [
+      "/system/lib64/libcutils.so",
+      "ccd02e23cd08b837d8d79c389e267f9da62acea0b71acde0ca5524466c1facee"
+    ],
+    [
+      "/system/lib64/libdebugstore_cxx.so",
+      "d6a22b7ec89c449c6e70f24e05cdb78769e66df89d77843db3f057f1b23f69e3"
+    ],
+    [
+      "/system/lib64/liblog.so",
+      "80ef3aaea996b8048b5436514696006e18d9e62706ff082d295a10f80e3656ae"
+    ],
+    [
+      "/system/lib64/liblzma.so",
+      "41a7941fa47c3343b330d92cf307f90090a7403094867262b95425f2df85d383"
+    ],
+    [
+      "/system/lib64/libnetd_client.so",
+      "1207b665253e04fb609064eb273f54d779138900a63cb7f6660c66b06a51b322"
+    ],
+    [
+      "/system/lib64/libpackagelistparser.so",
+      "edc6c3623f26166a38c1df1c4306a841f6f9385c0b0c5f99c2600601af14287d"
+    ],
+    [
+      "/system/lib64/libpcre2.so",
+      "8946c94b8bb6a10c994d8f687fc4c1ccc7e990d7feb74cfae15ee6113416d9e2"
+    ],
+    [
+      "/system/lib64/libprocessgroup.so",
+      "f35857ced420d1327f32692b3ee7d987599e942caa0af8e42c96593a6c4fa1e3"
+    ],
+    [
+      "/system/lib64/libprocinfo.so",
+      "e42fe9acfafb0c4fbbccc4b423b88f4fd4356b28cc70970c2099b318f6f11e95"
+    ],
+    [
+      "/system/lib64/libselinux.so",
+      "e4e466ea2b537243710031971121d153ecc9ee4370e3520cd544393bad966af4"
+    ],
+    [
+      "/system/lib64/libtombstoned_client.so",
+      "5fef7d7bb1cd65683755871e014f8f17e99e66afdc1ed7043cf9f3dc20269bae"
+    ],
+    [
+      "/system/lib64/libunwindstack.so",
+      "c048d3970cf411bd1fb53b3f8032711f766689400052b581e32e841766ad749a"
+    ],
+    [
+      "/system/lib64/libutils.so",
+      "f231ef8701b9ae7e2571be5d95568228aaf58934fa778f3811b70f204c08e1e5"
+    ],
+    [
+      "/system/lib64/libvndksupport.so",
+      "7b843c18ccaeca1304dd14df0d3a8c637925a9fc768e4c0422f934b42910c574"
+    ],
+    [
+      "/system/lib64/libz.so",
+      "a34363d3751750ca0f3fcac4461881f55db99a6bd6866a3f01a2eaaa9f55f001"
+    ]
+  ],
+  "workers": [
+    {
+      "name": "authority",
+      "pid": 43951,
+      "offers": [
+        [
+          "SurfaceFlingerAIDL",
+          290324
+        ],
+        [
+          "SurfaceFlinger",
+          290722
+        ]
+      ],
+      "first_dispatches": [
+        [
+          9503753,
+          "surfaceflinger",
+          "inputflinger",
+          3,
+          43959
+        ]
+      ],
+      "spawn_ns": 447240000,
+      "reap_ns": 13925291333,
+      "exit": 0,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.authority.started",
+          "ns": 447240000,
+          "resident_bytes": 32768,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "authority.before_launch",
+          "ns": 6660279208,
+          "resident_bytes": 8896512,
+          "footprint_bytes": 3817976,
+          "wired_bytes": 0,
+          "threads": 27
+        },
+        {
+          "event": "authority.before_stop",
+          "ns": 13821782083,
+          "resident_bytes": 8044544,
+          "footprint_bytes": 4243960,
+          "wired_bytes": 0,
+          "threads": 28
+        }
+      ],
+      "delta": {
+        "pageins": 111,
+        "disk_read": 1875968,
+        "disk_write": 0,
+        "idle_wakeups": 65,
+        "interrupt_wakeups": 2586,
+        "mach_calls": 323,
+        "unix_calls": 150559,
+        "switches": 33098,
+        "user_ns": 51868000,
+        "system_ns": 208403791,
+        "wall_ns": 13374542083
+      },
+      "max_observed": {
+        "resident_bytes": 8896512,
+        "footprint_bytes": 4243960,
+        "wired_bytes": 0,
+        "threads": 28
+      },
+      "received_first_dispatches": [
+        [
+          2716054,
+          "SurfaceFlingerAIDL",
+          7,
+          43959
+        ],
+        [
+          4196969,
+          "SurfaceFlingerAIDL",
+          3,
+          43959
+        ],
+        [
+          4197517,
+          "SurfaceFlingerAIDL",
+          65,
+          43959
+        ],
+        [
+          4256602,
+          "SurfaceFlingerAIDL",
+          52,
+          43959
+        ],
+        [
+          4258307,
+          "SurfaceFlingerAIDL",
+          43,
+          43959
+        ],
+        [
+          4317206,
+          "SurfaceFlinger",
+          8,
+          43959
+        ],
+        [
+          5773305,
+          "SurfaceFlingerAIDL",
+          51,
+          43959
+        ],
+        [
+          5786666,
+          "SurfaceFlingerAIDL",
+          9,
+          43959
+        ],
+        [
+          6613003,
+          "SurfaceFlingerAIDL",
+          1,
+          43959
+        ],
+        [
+          9440190,
+          "SurfaceFlingerAIDL",
+          3,
+          43981
+        ],
+        [
+          9444768,
+          "SurfaceFlingerAIDL",
+          2,
+          43981
+        ],
+        [
+          9489799,
+          "SurfaceFlingerAIDL",
+          64,
+          43981
+        ],
+        [
+          9490652,
+          "SurfaceFlinger",
+          8,
+          43981
+        ],
+        [
+          13266608,
+          "SurfaceFlingerAIDL",
+          27,
+          43959
+        ]
+      ]
+    },
+    {
+      "name": "manager",
+      "pid": 43952,
+      "offers": [],
+      "first_dispatches": [],
+      "spawn_ns": 479448250,
+      "reap_ns": 13925091791,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.manager.started",
+          "ns": 479448250,
+          "resident_bytes": 114688,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "manager.before_stop",
+          "ns": 13821458916,
+          "resident_bytes": 8486912,
+          "footprint_bytes": 12665936,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": {
+        "pageins": 1,
+        "disk_read": 181444608,
+        "disk_write": 0,
+        "idle_wakeups": 1,
+        "interrupt_wakeups": 2,
+        "mach_calls": 33345,
+        "unix_calls": 19703,
+        "switches": 7107,
+        "user_ns": 125005833,
+        "system_ns": 160866833,
+        "wall_ns": 13342010666
+      },
+      "max_observed": {
+        "resident_bytes": 8486912,
+        "footprint_bytes": 12665936,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "interpreter_map_ns": 2504584,
+      "tls_sites": 664,
+      "received_first_dispatches": []
+    },
+    {
+      "name": "installd",
+      "pid": 43953,
+      "offers": [
+        [
+          "installd",
+          311212
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 756798166,
+      "reap_ns": 13924850958,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.installd.started",
+          "ns": 756798166,
+          "resident_bytes": 475136,
+          "footprint_bytes": 180296,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": null,
+      "max_observed": {
+        "resident_bytes": 475136,
+        "footprint_bytes": 180296,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "received_first_dispatches": [
+        [
+          2439067,
+          "installd",
+          39,
+          43959
+        ],
+        [
+          3457002,
+          "installd",
+          49,
+          43959
+        ],
+        [
+          3459929,
+          "installd",
+          5,
+          43959
+        ],
+        [
+          3467658,
+          "installd",
+          8,
+          43959
+        ],
+        [
+          3478466,
+          "installd",
+          11,
+          43959
+        ],
+        [
+          6770881,
+          "installd",
+          1,
+          43959
+        ],
+        [
+          6788523,
+          "installd",
+          45,
+          43959
+        ]
+      ]
+    },
+    {
+      "name": "vold",
+      "pid": 43954,
+      "offers": [
+        [
+          "vold",
+          320596
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 769110541,
+      "reap_ns": 13924724625,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.vold.started",
+          "ns": 769110541,
+          "resident_bytes": 245760,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": null,
+      "max_observed": {
+        "resident_bytes": 245760,
+        "footprint_bytes": 81992,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "received_first_dispatches": [
+        [
+          4438506,
+          "vold",
+          1,
+          43959
+        ],
+        [
+          4441046,
+          "vold",
+          45,
+          43959
+        ],
+        [
+          6073310,
+          "vold",
+          62,
+          43959
+        ],
+        [
+          6074039,
+          "vold",
+          53,
+          43959
+        ],
+        [
+          6618520,
+          "vold",
+          57,
+          43959
+        ],
+        [
+          6649136,
+          "vold",
+          4,
+          43959
+        ],
+        [
+          6650644,
+          "vold",
+          6,
+          43959
+        ],
+        [
+          6652167,
+          "vold",
+          12,
+          43959
+        ],
+        [
+          6770223,
+          "vold",
+          48,
+          43959
+        ]
+      ]
+    },
+    {
+      "name": "netd",
+      "pid": 43955,
+      "offers": [
+        [
+          "netd",
+          325610
+        ],
+        [
+          "dnsresolver",
+          325872
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 774420208,
+      "reap_ns": 13924607291,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.netd.started",
+          "ns": 774420208,
+          "resident_bytes": 278528,
+          "footprint_bytes": 131144,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "netd.before_stop",
+          "ns": 13821722416,
+          "resident_bytes": 4931584,
+          "footprint_bytes": 1802648,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": {
+        "pageins": 0,
+        "disk_read": 0,
+        "disk_write": 0,
+        "idle_wakeups": 0,
+        "interrupt_wakeups": 0,
+        "mach_calls": 172,
+        "unix_calls": 443,
+        "switches": 71,
+        "user_ns": 2504041,
+        "system_ns": 1430583,
+        "wall_ns": 13047302208
+      },
+      "max_observed": {
+        "resident_bytes": 4931584,
+        "footprint_bytes": 1802648,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "received_first_dispatches": [
+        [
+          4862414,
+          "netd",
+          90,
+          43959
+        ],
+        [
+          6248217,
+          "netd",
+          49,
+          43959
+        ],
+        [
+          6284999,
+          "netd",
+          76,
+          43959
+        ],
+        [
+          6286256,
+          "dnsresolver",
+          13,
+          43959
+        ],
+        [
+          6300598,
+          "netd",
+          70,
+          43959
+        ]
+      ]
+    },
+    {
+      "name": "lmkd",
+      "pid": 43956,
+      "offers": [],
+      "first_dispatches": [],
+      "spawn_ns": 780082958,
+      "reap_ns": 13924399750,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.lmkd.started",
+          "ns": 780082958,
+          "resident_bytes": 475136,
+          "footprint_bytes": 180296,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "lmkd.before_stop",
+          "ns": 13821639083,
+          "resident_bytes": 5324800,
+          "footprint_bytes": 2113968,
+          "wired_bytes": 0,
+          "threads": 2
+        }
+      ],
+      "delta": {
+        "pageins": 0,
+        "disk_read": 4096,
+        "disk_write": 0,
+        "idle_wakeups": 0,
+        "interrupt_wakeups": 7,
+        "mach_calls": 183,
+        "unix_calls": 476,
+        "switches": 83,
+        "user_ns": 2729541,
+        "system_ns": 2273375,
+        "wall_ns": 13041556125
+      },
+      "max_observed": {
+        "resident_bytes": 5324800,
+        "footprint_bytes": 2113968,
+        "wired_bytes": 0,
+        "threads": 2
+      },
+      "received_first_dispatches": []
+    },
+    {
+      "name": "health",
+      "pid": 43957,
+      "offers": [
+        [
+          "android.hardware.health.IHealth/default",
+          337591
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 786584333,
+      "reap_ns": 13924299166,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.health.started",
+          "ns": 786584333,
+          "resident_bytes": 540672,
+          "footprint_bytes": 180296,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "health.before_stop",
+          "ns": 13821575541,
+          "resident_bytes": 5521408,
+          "footprint_bytes": 2032024,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": {
+        "pageins": 42,
+        "disk_read": 81920,
+        "disk_write": 0,
+        "idle_wakeups": 0,
+        "interrupt_wakeups": 0,
+        "mach_calls": 198,
+        "unix_calls": 276,
+        "switches": 46,
+        "user_ns": 2553875,
+        "system_ns": 2349041,
+        "wall_ns": 13034991208
+      },
+      "max_observed": {
+        "resident_bytes": 5521408,
+        "footprint_bytes": 2032024,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "received_first_dispatches": [
+        [
+          3877609,
+          "android.hardware.health.IHealth/default",
+          1,
+          43959
+        ],
+        [
+          3881547,
+          "android.hardware.health.IHealth/default",
+          3,
+          43959
+        ]
+      ]
+    },
+    {
+      "name": "provider",
+      "pid": 43958,
+      "offers": [
+        [
+          "apexservice",
+          556559
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 791777958,
+      "reap_ns": 13924208125,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.provider.started",
+          "ns": 791777958,
+          "resident_bytes": 360448,
+          "footprint_bytes": 163912,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": null,
+      "max_observed": {
+        "resident_bytes": 360448,
+        "footprint_bytes": 163912,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "interpreter_map_ns": 2540625,
+      "tls_sites": 664,
+      "received_first_dispatches": [
+        [
+          2429587,
+          "apexservice",
+          7,
+          43959
+        ],
+        [
+          2955370,
+          "apexservice",
+          8,
+          43959
+        ],
+        [
+          6074880,
+          "apexservice",
+          4,
+          43959
+        ],
+        [
+          6692754,
+          "apexservice",
+          23,
+          43959
+        ],
+        [
+          6787974,
+          "apexservice",
+          15,
+          43959
+        ]
+      ]
+    },
+    {
+      "name": "managed",
+      "pid": 43959,
+      "offers": [
+        [
+          "system_server_dumper",
+          2412309
+        ],
+        [
+          "platform_compat",
+          2434152
+        ],
+        [
+          "platform_compat_native",
+          2434700
+        ],
+        [
+          "file_integrity",
+          2437135
+        ],
+        [
+          "device_identifiers",
+          2439720
+        ],
+        [
+          "feature_flags",
+          2441405
+        ],
+        [
+          "uri_grants",
+          2444084
+        ],
+        [
+          "powerstats",
+          2448149
+        ],
+        [
+          "android.frameworks.stats.IStats/default",
+          2448593
+        ],
+        [
+          "memtrack.proxy",
+          2449218
+        ],
+        [
+          "activity_task",
+          2477413
+        ],
+        [
+          "batterystats",
+          2650160
+        ],
+        [
+          "appops",
+          2650603
+        ],
+        [
+          "dataloader_manager",
+          2662937
+        ],
+        [
+          "power",
+          2683812
+        ],
+        [
+          "thermalservice",
+          2685532
+        ],
+        [
+          "recovery",
+          2689831
+        ],
+        [
+          "lights",
+          2693139
+        ],
+        [
+          "display",
+          2715686
+        ],
+        [
+          "domain_verification",
+          2768963
+        ],
+        [
+          "permissionmgr",
+          2814483
+        ],
+        [
+          "permission_checker",
+          2815269
+        ],
+        [
+          "legacy_permission",
+          2824940
+        ],
+        [
+          "package",
+          3746478
+        ],
+        [
+          "package_native",
+          3797064
+        ],
+        [
+          "user",
+          3810259
+        ],
+        [
+          "activity",
+          3811100
+        ],
+        [
+          "procstats",
+          3811403
+        ],
+        [
+          "meminfo",
+          3811888
+        ],
+        [
+          "gfxinfo",
+          3812327
+        ],
+        [
+          "dbinfo",
+          3812722
+        ],
+        [
+          "cpuinfo",
+          3813128
+        ],
+        [
+          "permission",
+          3813600
+        ],
+        [
+          "processinfo",
+          3814053
+        ],
+        [
+          "cacheinfo",
+          3814412
+        ],
+        [
+          "overlay",
+          3851829
+        ],
+        [
+          "resources",
+          3852619
+        ],
+        [
+          "sensor_privacy",
+          3867575
+        ],
+        [
+          "system_config",
+          3869902
+        ],
+        [
+          "sensorservice",
+          3870629
+        ],
+        [
+          "battery",
+          3885952
+        ],
+        [
+          "batteryproperties",
+          3887024
+        ],
+        [
+          "usagestats",
+          3899413
+        ],
+        [
+          "binder_calls_stats",
+          3903009
+        ],
+        [
+          "looper_stats",
+          3904369
+        ],
+        [
+          "rollback",
+          3938304
+        ],
+        [
+          "bugreport",
+          3941933
+        ],
+        [
+          "remote_provisioning",
+          3943887
+        ],
+        [
+          "sec_key_att_app_id_provider",
+          3948914
+        ],
+        [
+          "transparency",
+          3951856
+        ],
+        [
+          "scheduling_policy",
+          3953690
+        ],
+        [
+          "telephony.registry",
+          3960937
+        ],
+        [
+          "account",
+          3977702
+        ],
+        [
+          "content",
+          3983051
+        ],
+        [
+          "settings",
+          4100109
+        ],
+        [
+          "device_config",
+          4101419
+        ],
+        [
+          "dropbox",
+          4153046
+        ],
+        [
+          "ecm_enhanced_confirmation",
+          4155954
+        ],
+        [
+          "performance_hint",
+          4159552
+        ],
+        [
+          "role",
+          4164888
+        ],
+        [
+          "external_vibrator_service",
+          4176898
+        ],
+        [
+          "vibrator_manager",
+          4177821
+        ],
+        [
+          "dynamic_system",
+          4178803
+        ],
+        [
+          "alarm",
+          4190517
+        ],
+        [
+          "inputflinger",
+          4199063
+        ],
+        [
+          "device_state",
+          4218778
+        ],
+        [
+          "window",
+          4262583
+        ],
+        [
+          "input",
+          4263024
+        ],
+        [
+          "network_watchlist",
+          4364006
+        ],
+        [
+          "pinner",
+          4367721
+        ],
+        [
+          "app_integrity",
+          4373193
+        ],
+        [
+          "logcat",
+          4374533
+        ],
+        [
+          "input_method",
+          4391589
+        ],
+        [
+          "accessibility",
+          4417435
+        ],
+        [
+          "mount",
+          4434360
+        ],
+        [
+          "storagestats",
+          4445685
+        ],
+        [
+          "uimode",
+          4451578
+        ],
+        [
+          "locale",
+          4467551
+        ],
+        [
+          "grammatical_inflection",
+          4468881
+        ],
+        [
+          "app_hibernation",
+          4473097
+        ],
+        [
+          "lock_settings",
+          4778612
+        ],
+        [
+          "testharness",
+          4780134
+        ],
+        [
+          "deviceidle",
+          4790489
+        ],
+        [
+          "device_policy",
+          4836252
+        ],
+        [
+          "statusbar",
+          4841995
+        ],
+        [
+          "texttospeech",
+          4846168
+        ],
+        [
+          "wearable_sensing",
+          4851990
+        ],
+        [
+          "on_device_intelligence",
+          4855281
+        ],
+        [
+          "speech_recognition",
+          4856500
+        ],
+        [
+          "network_management",
+          4862932
+        ],
+        [
+          "font",
+          4864652
+        ],
+        [
+          "textservices",
+          4866892
+        ],
+        [
+          "textclassification",
+          4870322
+        ],
+        [
+          "network_score",
+          4873326
+        ],
+        [
+          "netstats",
+          4906014
+        ],
+        [
+          "netpolicy",
+          4921678
+        ],
+        [
+          "pac_proxy",
+          4923971
+        ],
+        [
+          "connectivity",
+          5046480
+        ],
+        [
+          "ipsec",
+          5047332
+        ],
+        [
+          "servicediscovery",
+          5047755
+        ],
+        [
+          "nearby",
+          5048137
+        ],
+        [
+          "security_state",
+          5049199
+        ],
+        [
+          "vpn_management",
+          5054152
+        ],
+        [
+          "vcn_management",
+          5062084
+        ],
+        [
+          "system_update",
+          5064794
+        ],
+        [
+          "updatelock",
+          5066132
+        ],
+        [
+          "notification",
+          5151236
+        ],
+        [
+          "devicestoragemonitor",
+          5157754
+        ],
+        [
+          "time_detector",
+          5167576
+        ],
+        [
+          "location",
+          5191430
+        ],
+        [
+          "country_detector",
+          5195242
+        ],
+        [
+          "time_zone_detector",
+          5203669
+        ],
+        [
+          "android.frameworks.location.altitude.IAltitudeService/default",
+          5204739
+        ],
+        [
+          "location_time_zone_manager",
+          5208723
+        ],
+        [
+          "search",
+          5211120
+        ],
+        [
+          "audio",
+          5291060
+        ],
+        [
+          "soundtrigger_middleware",
+          5306647
+        ],
+        [
+          "DockObserver",
+          5308966
+        ],
+        [
+          "adb",
+          5339028
+        ],
+        [
+          "serial",
+          5340007
+        ],
+        [
+          "color_display",
+          5348129
+        ],
+        [
+          "jobscheduler",
+          5391315
+        ],
+        [
+          "soundtrigger",
+          5395390
+        ],
+        [
+          "trust",
+          5399617
+        ],
+        [
+          "voiceinteraction",
+          5410079
+        ],
+        [
+          "diskstats",
+          5414668
+        ],
+        [
+          "runtime",
+          5416569
+        ],
+        [
+          "emergency_affordance",
+          5418098
+        ],
+        [
+          "blob_store",
+          5426670
+        ],
+        [
+          "dreams",
+          5434688
+        ],
+        [
+          "graphicsstats",
+          5436084
+        ],
+        [
+          "attestation_verification",
+          5441652
+        ],
+        [
+          "virtualdevice",
+          5445640
+        ],
+        [
+          "virtualdevice_native",
+          5446079
+        ],
+        [
+          "restrictions",
+          5448459
+        ],
+        [
+          "media_session",
+          5456115
+        ],
+        [
+          "media_router",
+          5466947
+        ],
+        [
+          "biometric",
+          5482418
+        ],
+        [
+          "auth",
+          5488762
+        ],
+        [
+          "shortcut",
+          5508152
+        ],
+        [
+          "launcherapps",
+          5513202
+        ],
+        [
+          "crossprofileapps",
+          5515613
+        ],
+        [
+          "people",
+          5518920
+        ],
+        [
+          "media_metrics",
+          5521824
+        ],
+        [
+          "background_install_control",
+          5524537
+        ],
+        [
+          "media_projection",
+          5535428
+        ],
+        [
+          "slice",
+          5538735
+        ],
+        [
+          "statscompanion",
+          5542284
+        ],
+        [
+          "statsmanager",
+          5542924
+        ],
+        [
+          "reboot_readiness",
+          5550521
+        ],
+        [
+          "statsbootstrap",
+          5552261
+        ],
+        [
+          "incidentcompanion",
+          5553795
+        ],
+        [
+          "sdk_sandbox",
+          5571224
+        ],
+        [
+          "adservices_manager",
+          5580785
+        ],
+        [
+          "ondevicepersonalization_system_service",
+          5586294
+        ],
+        [
+          "profiling_service",
+          5595456
+        ],
+        [
+          "clipboard",
+          5601262
+        ],
+        [
+          "app_binding",
+          5603153
+        ],
+        [
+          "connmetrics",
+          5805688
+        ],
+        [
+          "netd_listener",
+          5806098
+        ],
+        [
+          "game",
+          6086365
+        ],
+        [
+          "safety_center",
+          6104224
+        ],
+        [
+          "app_search",
+          6130079
+        ],
+        [
+          "media_communication",
+          6133634
+        ],
+        [
+          "healthconnect",
+          6163064
+        ],
+        [
+          "sensitive_content_protection_service",
+          6702101
+        ],
+        [
+          "tracing.proxy",
+          6810040
+        ]
+      ],
+      "first_dispatches": [
+        [
+          2429587,
+          "system_server",
+          "apexservice",
+          7,
+          43958
+        ],
+        [
+          2439067,
+          "system_server",
+          "installd",
+          39,
+          43953
+        ],
+        [
+          2716054,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          7,
+          43951
+        ],
+        [
+          2955370,
+          "system_server",
+          "apexservice",
+          8,
+          43958
+        ],
+        [
+          3457002,
+          "system_server",
+          "installd",
+          49,
+          43953
+        ],
+        [
+          3459929,
+          "system_server",
+          "installd",
+          5,
+          43953
+        ],
+        [
+          3467658,
+          "system_server",
+          "installd",
+          8,
+          43953
+        ],
+        [
+          3478466,
+          "system_server",
+          "installd",
+          11,
+          43953
+        ],
+        [
+          3877609,
+          "system_server",
+          "android.hardware.health.IHealth/default",
+          1,
+          43957
+        ],
+        [
+          3881547,
+          "system_server",
+          "android.hardware.health.IHealth/default",
+          3,
+          43957
+        ],
+        [
+          4196969,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          3,
+          43951
+        ],
+        [
+          4197517,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          65,
+          43951
+        ],
+        [
+          4256602,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          52,
+          43951
+        ],
+        [
+          4258307,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          43,
+          43951
+        ],
+        [
+          4317206,
+          "system_server",
+          "SurfaceFlinger",
+          8,
+          43951
+        ],
+        [
+          4438506,
+          "system_server",
+          "vold",
+          1,
+          43954
+        ],
+        [
+          4441046,
+          "system_server",
+          "vold",
+          45,
+          43954
+        ],
+        [
+          4862414,
+          "system_server",
+          "netd",
+          90,
+          43955
+        ],
+        [
+          5244548,
+          "system_server",
+          "media.audio_policy",
+          51,
+          43965
+        ],
+        [
+          5244884,
+          "system_server",
+          "media.audio_policy",
+          52,
+          43965
+        ],
+        [
+          5245077,
+          "system_server",
+          "media.audio_policy",
+          53,
+          43965
+        ],
+        [
+          5245281,
+          "system_server",
+          "media.audio_policy",
+          80,
+          43965
+        ],
+        [
+          5248314,
+          "system_server",
+          "media.audio_flinger",
+          23,
+          43965
+        ],
+        [
+          5248969,
+          "system_server",
+          "media.audio_flinger",
+          21,
+          43965
+        ],
+        [
+          5250237,
+          "system_server",
+          "media.audio_policy",
+          26,
+          43965
+        ],
+        [
+          5257511,
+          "system_server",
+          "media.audio_policy",
+          23,
+          43965
+        ],
+        [
+          5257816,
+          "system_server",
+          "media.audio_policy",
+          24,
+          43965
+        ],
+        [
+          5266582,
+          "system_server",
+          "media.audio_flinger",
+          71,
+          43965
+        ],
+        [
+          5275076,
+          "system_server",
+          "media.audio_policy",
+          74,
+          43965
+        ],
+        [
+          5275560,
+          "system_server",
+          "media.audio_policy",
+          84,
+          43965
+        ],
+        [
+          5276143,
+          "system_server",
+          "media.audio_policy",
+          66,
+          43965
+        ],
+        [
+          5276317,
+          "system_server",
+          "media.audio_policy",
+          6,
+          43965
+        ],
+        [
+          5276832,
+          "system_server",
+          "media.audio_flinger",
+          11,
+          43965
+        ],
+        [
+          5278760,
+          "system_server",
+          "media.audio_flinger",
+          19,
+          43965
+        ],
+        [
+          5278962,
+          "system_server",
+          "media.audio_flinger",
+          18,
+          43965
+        ],
+        [
+          5288459,
+          "system_server",
+          "media.audio_flinger",
+          47,
+          43965
+        ],
+        [
+          5289195,
+          "system_server",
+          "media.audio_policy",
+          85,
+          43965
+        ],
+        [
+          5292565,
+          "system_server",
+          "media.audio_policy",
+          18,
+          43965
+        ],
+        [
+          5312208,
+          "system_server",
+          "media.audio_policy",
+          19,
+          43965
+        ],
+        [
+          5337467,
+          "system_server",
+          "media.audio_policy",
+          82,
+          43965
+        ],
+        [
+          5356108,
+          "system_server",
+          "media.audio_policy",
+          21,
+          43965
+        ],
+        [
+          5363513,
+          "system_server",
+          "media.audio_policy",
+          68,
+          43965
+        ],
+        [
+          5374890,
+          "system_server",
+          "media.audio_policy",
+          17,
+          43965
+        ],
+        [
+          5773305,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          51,
+          43951
+        ],
+        [
+          5786666,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          9,
+          43951
+        ],
+        [
+          6073310,
+          "system_server",
+          "vold",
+          62,
+          43954
+        ],
+        [
+          6074039,
+          "system_server",
+          "vold",
+          53,
+          43954
+        ],
+        [
+          6074880,
+          "system_server",
+          "apexservice",
+          4,
+          43958
+        ],
+        [
+          6248217,
+          "system_server",
+          "netd",
+          49,
+          43955
+        ],
+        [
+          6254469,
+          "system_server",
+          "media.audio_policy",
+          44,
+          43965
+        ],
+        [
+          6254918,
+          "system_server",
+          "media.audio_policy",
+          49,
+          43965
+        ],
+        [
+          6256487,
+          "system_server",
+          "media.audio_flinger",
+          54,
+          43965
+        ],
+        [
+          6258871,
+          "system_server",
+          "media.audio_policy",
+          40,
+          43965
+        ],
+        [
+          6284999,
+          "system_server",
+          "netd",
+          76,
+          43955
+        ],
+        [
+          6286256,
+          "system_server",
+          "dnsresolver",
+          13,
+          43955
+        ],
+        [
+          6300598,
+          "system_server",
+          "netd",
+          70,
+          43955
+        ],
+        [
+          6582098,
+          "system_server",
+          "media.audio_policy",
+          75,
+          43965
+        ],
+        [
+          6613003,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          1,
+          43951
+        ],
+        [
+          6618520,
+          "system_server",
+          "vold",
+          57,
+          43954
+        ],
+        [
+          6649136,
+          "system_server",
+          "vold",
+          4,
+          43954
+        ],
+        [
+          6650644,
+          "system_server",
+          "vold",
+          6,
+          43954
+        ],
+        [
+          6652167,
+          "system_server",
+          "vold",
+          12,
+          43954
+        ],
+        [
+          6692754,
+          "system_server",
+          "apexservice",
+          23,
+          43958
+        ],
+        [
+          6716766,
+          "system_server",
+          "android.system.keystore2.IKeystoreService/default",
+          2,
+          43967
+        ],
+        [
+          6770223,
+          "system_server",
+          "vold",
+          48,
+          43954
+        ],
+        [
+          6770881,
+          "system_server",
+          "installd",
+          1,
+          43953
+        ],
+        [
+          6787974,
+          "system_server",
+          "apexservice",
+          15,
+          43958
+        ],
+        [
+          6788523,
+          "system_server",
+          "installd",
+          45,
+          43953
+        ],
+        [
+          13266608,
+          "system_server",
+          "SurfaceFlingerAIDL",
+          27,
+          43951
+        ]
+      ],
+      "spawn_ns": 1011795375,
+      "reap_ns": 13924098083,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.managed.started",
+          "ns": 1011795375,
+          "resident_bytes": 475136,
+          "footprint_bytes": 180296,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "managed.spawn",
+          "ns": 1012018166,
+          "resident_bytes": 671744,
+          "footprint_bytes": 245856,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "managed.after.shell",
+          "ns": 7794877833,
+          "resident_bytes": 210157568,
+          "footprint_bytes": 192434160,
+          "wired_bytes": 0,
+          "threads": 132
+        },
+        {
+          "event": "session.stop.requested",
+          "ns": 13821861708,
+          "resident_bytes": 91668480,
+          "footprint_bytes": 127569832,
+          "wired_bytes": 0,
+          "threads": 131
+        }
+      ],
+      "delta": {
+        "pageins": 3607,
+        "disk_read": 400617472,
+        "disk_write": 2056192,
+        "idle_wakeups": 78,
+        "interrupt_wakeups": 4548,
+        "mach_calls": 1116307,
+        "unix_calls": 281417,
+        "switches": 119345,
+        "user_ns": 5138359250,
+        "system_ns": 1731711333,
+        "wall_ns": 12810066333
+      },
+      "max_observed": {
+        "resident_bytes": 210157568,
+        "footprint_bytes": 192434160,
+        "wired_bytes": 0,
+        "threads": 132
+      },
+      "interpreter_map_ns": 2349083,
+      "tls_sites": 664,
+      "art": {
+        "runtime_log": true,
+        "imageless_fallback": true,
+        "framework_dex": true,
+        "native_load_ok": [
+          "libaether_classloader.so",
+          "libaether_framework_asset_manager.so",
+          "libaether_framework_binder.so",
+          "libaether_framework_queue.so",
+          "libalarm_jni.so",
+          "libandroid_net_connectivity_com_android_net_module_util_jni.so",
+          "libandroid_servers.so",
+          "libartservice.so",
+          "libframework-connectivity-tiramisu-jni.so",
+          "libicu_jni.so",
+          "libjavacore.so",
+          "libjavacrypto.so",
+          "libmedia_jni.so",
+          "libopenjdk.so",
+          "libservice-connectivity.so",
+          "libstats_jni.so",
+          "libvintf_jni.so"
+        ]
+      },
+      "received_first_dispatches": [
+        [
+          4483096,
+          "package",
+          1598968902,
+          43964
+        ],
+        [
+          4789957,
+          "activity",
+          1598968902,
+          43964
+        ],
+        [
+          4857424,
+          "package",
+          169,
+          43964
+        ],
+        [
+          4874175,
+          "package",
+          11,
+          43964
+        ],
+        [
+          4940985,
+          "activity",
+          114,
+          43964
+        ],
+        [
+          7243973,
+          "activity",
+          140,
+          43964
+        ],
+        [
+          8750252,
+          "activity",
+          25,
+          43981
+        ],
+        [
+          9102157,
+          "display",
+          41,
+          43981
+        ],
+        [
+          9106268,
+          "display",
+          55,
+          43981
+        ],
+        [
+          9106736,
+          "display",
+          1,
+          43981
+        ],
+        [
+          9128183,
+          "network_management",
+          31,
+          43981
+        ],
+        [
+          9188548,
+          "package",
+          110,
+          43981
+        ],
+        [
+          9208834,
+          "activity",
+          257,
+          43981
+        ],
+        [
+          9219080,
+          "connectivity",
+          32,
+          43981
+        ],
+        [
+          9222614,
+          "package",
+          20,
+          43981
+        ],
+        [
+          9223207,
+          "package",
+          9,
+          43981
+        ],
+        [
+          9224249,
+          "package",
+          104,
+          43981
+        ],
+        [
+          9230837,
+          "package",
+          3,
+          43981
+        ],
+        [
+          9238666,
+          "activity",
+          26,
+          43981
+        ],
+        [
+          9257229,
+          "window",
+          41,
+          43981
+        ],
+        [
+          9259126,
+          "package",
+          145,
+          43981
+        ],
+        [
+          9263185,
+          "activity_task",
+          17,
+          43981
+        ],
+        [
+          9300800,
+          "activity",
+          30,
+          43981
+        ],
+        [
+          9356209,
+          "window",
+          73,
+          43981
+        ],
+        [
+          9362889,
+          "accessibility",
+          3,
+          43981
+        ],
+        [
+          9367064,
+          "accessibility",
+          19,
+          43981
+        ],
+        [
+          9367484,
+          "accessibility",
+          25,
+          43981
+        ],
+        [
+          9367888,
+          "accessibility",
+          26,
+          43981
+        ],
+        [
+          9419358,
+          "voiceinteraction",
+          51,
+          43981
+        ],
+        [
+          9430040,
+          "input_method",
+          1,
+          43981
+        ],
+        [
+          9432531,
+          "window",
+          4,
+          43981
+        ],
+        [
+          9450823,
+          "package",
+          209,
+          43981
+        ],
+        [
+          9467046,
+          "input_method",
+          25,
+          43981
+        ],
+        [
+          9472209,
+          "display",
+          5,
+          43981
+        ],
+        [
+          9503753,
+          "inputflinger",
+          3,
+          43951
+        ],
+        [
+          9524649,
+          "input_method",
+          13,
+          43981
+        ]
+      ],
+      "projection_count": {
+        ".so": 55,
+        ".jar": 19
+      }
+    },
+    {
+      "name": "installer",
+      "pid": 43964,
+      "offers": [],
+      "first_dispatches": [
+        [
+          4483096,
+          "shell",
+          "package",
+          1598968902,
+          43959
+        ],
+        [
+          4789957,
+          "shell",
+          "activity",
+          1598968902,
+          43959
+        ],
+        [
+          4857424,
+          "shell",
+          "package",
+          169,
+          43959
+        ],
+        [
+          4874175,
+          "shell",
+          "package",
+          11,
+          43959
+        ],
+        [
+          4940985,
+          "shell",
+          "activity",
+          114,
+          43959
+        ],
+        [
+          7243973,
+          "shell",
+          "activity",
+          140,
+          43959
+        ]
+      ],
+      "spawn_ns": 4282649666,
+      "reap_ns": 7794789208,
+      "exit": 0,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.installer.started",
+          "ns": 4282649666,
+          "resident_bytes": 32768,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "shell.spawn",
+          "ns": 4283103125,
+          "resident_bytes": 32768,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": {
+        "pageins": 0,
+        "disk_read": 0,
+        "disk_write": 0,
+        "idle_wakeups": 0,
+        "interrupt_wakeups": 0,
+        "mach_calls": 0,
+        "unix_calls": 0,
+        "switches": 0,
+        "user_ns": 0,
+        "system_ns": 0,
+        "wall_ns": 453459
+      },
+      "max_observed": {
+        "resident_bytes": 32768,
+        "footprint_bytes": 81992,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "interpreter_map_ns": 3154667,
+      "tls_sites": 664,
+      "art": {
+        "runtime_log": true,
+        "imageless_fallback": true,
+        "framework_dex": true,
+        "native_load_ok": [
+          "libaether_framework_asset_manager.so",
+          "libaether_framework_binder.so",
+          "libaether_framework_queue.so",
+          "libicu_jni.so",
+          "libjavacore.so",
+          "libopenjdk.so"
+        ]
+      },
+      "received_first_dispatches": [],
+      "projection_count": {
+        ".so": 52,
+        ".jar": 6
+      }
+    },
+    {
+      "name": "audio",
+      "pid": 43965,
+      "offers": [
+        [
+          "media.audio_policy",
+          3874147
+        ],
+        [
+          "media.audio_flinger",
+          3874358
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 4284698833,
+      "reap_ns": 13923992833,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.audio.started",
+          "ns": 4284698833,
+          "resident_bytes": 32768,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "audio.registered",
+          "ns": 4326843000,
+          "resident_bytes": 6520832,
+          "footprint_bytes": 1819032,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "audio.before_shutdown",
+          "ns": 13904904916,
+          "resident_bytes": 5472256,
+          "footprint_bytes": 2015640,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": {
+        "pageins": 53,
+        "disk_read": 1667072,
+        "disk_write": 0,
+        "idle_wakeups": 0,
+        "interrupt_wakeups": 1,
+        "mach_calls": 179,
+        "unix_calls": 8862,
+        "switches": 2309,
+        "user_ns": 5720583,
+        "system_ns": 21113666,
+        "wall_ns": 9620206083
+      },
+      "max_observed": {
+        "resident_bytes": 6520832,
+        "footprint_bytes": 2015640,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "received_first_dispatches": [
+        [
+          5244548,
+          "media.audio_policy",
+          51,
+          43959
+        ],
+        [
+          5244884,
+          "media.audio_policy",
+          52,
+          43959
+        ],
+        [
+          5245077,
+          "media.audio_policy",
+          53,
+          43959
+        ],
+        [
+          5245281,
+          "media.audio_policy",
+          80,
+          43959
+        ],
+        [
+          5248314,
+          "media.audio_flinger",
+          23,
+          43959
+        ],
+        [
+          5248969,
+          "media.audio_flinger",
+          21,
+          43959
+        ],
+        [
+          5250237,
+          "media.audio_policy",
+          26,
+          43959
+        ],
+        [
+          5257511,
+          "media.audio_policy",
+          23,
+          43959
+        ],
+        [
+          5257816,
+          "media.audio_policy",
+          24,
+          43959
+        ],
+        [
+          5266582,
+          "media.audio_flinger",
+          71,
+          43959
+        ],
+        [
+          5275076,
+          "media.audio_policy",
+          74,
+          43959
+        ],
+        [
+          5275560,
+          "media.audio_policy",
+          84,
+          43959
+        ],
+        [
+          5276143,
+          "media.audio_policy",
+          66,
+          43959
+        ],
+        [
+          5276317,
+          "media.audio_policy",
+          6,
+          43959
+        ],
+        [
+          5276832,
+          "media.audio_flinger",
+          11,
+          43959
+        ],
+        [
+          5278760,
+          "media.audio_flinger",
+          19,
+          43959
+        ],
+        [
+          5278962,
+          "media.audio_flinger",
+          18,
+          43959
+        ],
+        [
+          5288459,
+          "media.audio_flinger",
+          47,
+          43959
+        ],
+        [
+          5289195,
+          "media.audio_policy",
+          85,
+          43959
+        ],
+        [
+          5292565,
+          "media.audio_policy",
+          18,
+          43959
+        ],
+        [
+          5312208,
+          "media.audio_policy",
+          19,
+          43959
+        ],
+        [
+          5337467,
+          "media.audio_policy",
+          82,
+          43959
+        ],
+        [
+          5356108,
+          "media.audio_policy",
+          21,
+          43959
+        ],
+        [
+          5363513,
+          "media.audio_policy",
+          68,
+          43959
+        ],
+        [
+          5374890,
+          "media.audio_policy",
+          17,
+          43959
+        ],
+        [
+          6254469,
+          "media.audio_policy",
+          44,
+          43959
+        ],
+        [
+          6254918,
+          "media.audio_policy",
+          49,
+          43959
+        ],
+        [
+          6256487,
+          "media.audio_flinger",
+          54,
+          43959
+        ],
+        [
+          6258871,
+          "media.audio_policy",
+          40,
+          43959
+        ],
+        [
+          6582098,
+          "media.audio_policy",
+          75,
+          43959
+        ]
+      ]
+    },
+    {
+      "name": "gatekeeper",
+      "pid": 43966,
+      "offers": [
+        [
+          "android.service.gatekeeper.IGateKeeperService",
+          3880751
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 4328729125,
+      "reap_ns": 13923894208,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.gatekeeper.started",
+          "ns": 4328729125,
+          "resident_bytes": 32768,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": null,
+      "max_observed": {
+        "resident_bytes": 32768,
+        "footprint_bytes": 81992,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "received_first_dispatches": []
+    },
+    {
+      "name": "keystore",
+      "pid": 43967,
+      "offers": [
+        [
+          "android.system.keystore2.IKeystoreService/default",
+          4020637
+        ],
+        [
+          "android.security.maintenance",
+          4021215
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 4335852541,
+      "reap_ns": 13923710958,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.keystore.started",
+          "ns": 4335852541,
+          "resident_bytes": 196608,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": null,
+      "max_observed": {
+        "resident_bytes": 196608,
+        "footprint_bytes": 81992,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "received_first_dispatches": [
+        [
+          6716766,
+          "android.system.keystore2.IKeystoreService/default",
+          2,
+          43959
+        ]
+      ]
+    },
+    {
+      "name": "graphics-allocator",
+      "pid": 43979,
+      "offers": [
+        [
+          "android.hardware.graphics.allocator.IAllocator/default",
+          7327399
+        ]
+      ],
+      "first_dispatches": [],
+      "spawn_ns": 7753445875,
+      "reap_ns": 13861257000,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.graphics-allocator.started",
+          "ns": 7753445875,
+          "resident_bytes": 32768,
+          "footprint_bytes": 81992,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "allocator.ready",
+          "ns": 7780227750,
+          "resident_bytes": 6537216,
+          "footprint_bytes": 1802648,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "allocator.before_stop",
+          "ns": 13821297083,
+          "resident_bytes": 5062656,
+          "footprint_bytes": 1802648,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": {
+        "pageins": 50,
+        "disk_read": 1462272,
+        "disk_write": 0,
+        "idle_wakeups": 0,
+        "interrupt_wakeups": 0,
+        "mach_calls": 178,
+        "unix_calls": 506,
+        "switches": 92,
+        "user_ns": 3543083,
+        "system_ns": 5514208,
+        "wall_ns": 6067851208
+      },
+      "max_observed": {
+        "resident_bytes": 6537216,
+        "footprint_bytes": 1802648,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "layout_sizes": [
+        12801600,
+        12801600,
+        12801600
+      ],
+      "received_first_dispatches": [
+        [
+          9496245,
+          "android.hardware.graphics.allocator.IAllocator/default",
+          1598968902,
+          43981
+        ],
+        [
+          9496484,
+          "android.hardware.graphics.allocator.IAllocator/default",
+          16777215,
+          43981
+        ],
+        [
+          9497341,
+          "android.hardware.graphics.allocator.IAllocator/default",
+          4,
+          43981
+        ],
+        [
+          9498340,
+          "android.hardware.graphics.allocator.IAllocator/default",
+          2,
+          43981
+        ]
+      ]
+    },
+    {
+      "name": "angle-display",
+      "pid": 43980,
+      "offers": [],
+      "first_dispatches": [],
+      "spawn_ns": 7820126500,
+      "reap_ns": 13861084208,
+      "exit": 0,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.angle-display.started",
+          "ns": 7820126500,
+          "resident_bytes": 262144,
+          "footprint_bytes": 98376,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": null,
+      "max_observed": {
+        "resident_bytes": 262144,
+        "footprint_bytes": 98376,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "received_first_dispatches": []
+    },
+    {
+      "name": "activity-probe",
+      "pid": 43981,
+      "offers": [],
+      "first_dispatches": [
+        [
+          8750252,
+          "dev.aether.probes.counter",
+          "activity",
+          25,
+          43959
+        ],
+        [
+          9102157,
+          "dev.aether.probes.counter",
+          "display",
+          41,
+          43959
+        ],
+        [
+          9106268,
+          "dev.aether.probes.counter",
+          "display",
+          55,
+          43959
+        ],
+        [
+          9106736,
+          "dev.aether.probes.counter",
+          "display",
+          1,
+          43959
+        ],
+        [
+          9128183,
+          "dev.aether.probes.counter",
+          "network_management",
+          31,
+          43959
+        ],
+        [
+          9188548,
+          "dev.aether.probes.counter",
+          "package",
+          110,
+          43959
+        ],
+        [
+          9208834,
+          "dev.aether.probes.counter",
+          "activity",
+          257,
+          43959
+        ],
+        [
+          9219080,
+          "dev.aether.probes.counter",
+          "connectivity",
+          32,
+          43959
+        ],
+        [
+          9222614,
+          "dev.aether.probes.counter",
+          "package",
+          20,
+          43959
+        ],
+        [
+          9223207,
+          "dev.aether.probes.counter",
+          "package",
+          9,
+          43959
+        ],
+        [
+          9224249,
+          "dev.aether.probes.counter",
+          "package",
+          104,
+          43959
+        ],
+        [
+          9230837,
+          "dev.aether.probes.counter",
+          "package",
+          3,
+          43959
+        ],
+        [
+          9238666,
+          "dev.aether.probes.counter",
+          "activity",
+          26,
+          43959
+        ],
+        [
+          9257229,
+          "dev.aether.probes.counter",
+          "window",
+          41,
+          43959
+        ],
+        [
+          9259126,
+          "dev.aether.probes.counter",
+          "package",
+          145,
+          43959
+        ],
+        [
+          9263185,
+          "dev.aether.probes.counter",
+          "activity_task",
+          17,
+          43959
+        ],
+        [
+          9300800,
+          "dev.aether.probes.counter",
+          "activity",
+          30,
+          43959
+        ],
+        [
+          9356209,
+          "dev.aether.probes.counter",
+          "window",
+          73,
+          43959
+        ],
+        [
+          9362889,
+          "dev.aether.probes.counter",
+          "accessibility",
+          3,
+          43959
+        ],
+        [
+          9367064,
+          "dev.aether.probes.counter",
+          "accessibility",
+          19,
+          43959
+        ],
+        [
+          9367484,
+          "dev.aether.probes.counter",
+          "accessibility",
+          25,
+          43959
+        ],
+        [
+          9367888,
+          "dev.aether.probes.counter",
+          "accessibility",
+          26,
+          43959
+        ],
+        [
+          9419358,
+          "dev.aether.probes.counter",
+          "voiceinteraction",
+          51,
+          43959
+        ],
+        [
+          9430040,
+          "dev.aether.probes.counter",
+          "input_method",
+          1,
+          43959
+        ],
+        [
+          9432531,
+          "dev.aether.probes.counter",
+          "window",
+          4,
+          43959
+        ],
+        [
+          9440190,
+          "dev.aether.probes.counter",
+          "SurfaceFlingerAIDL",
+          3,
+          43951
+        ],
+        [
+          9444768,
+          "dev.aether.probes.counter",
+          "SurfaceFlingerAIDL",
+          2,
+          43951
+        ],
+        [
+          9450823,
+          "dev.aether.probes.counter",
+          "package",
+          209,
+          43959
+        ],
+        [
+          9467046,
+          "dev.aether.probes.counter",
+          "input_method",
+          25,
+          43959
+        ],
+        [
+          9472209,
+          "dev.aether.probes.counter",
+          "display",
+          5,
+          43959
+        ],
+        [
+          9489799,
+          "dev.aether.probes.counter",
+          "SurfaceFlingerAIDL",
+          64,
+          43951
+        ],
+        [
+          9490652,
+          "dev.aether.probes.counter",
+          "SurfaceFlinger",
+          8,
+          43951
+        ],
+        [
+          9496245,
+          "dev.aether.probes.counter",
+          "android.hardware.graphics.allocator.IAllocator/default",
+          1598968902,
+          43979
+        ],
+        [
+          9496484,
+          "dev.aether.probes.counter",
+          "android.hardware.graphics.allocator.IAllocator/default",
+          16777215,
+          43979
+        ],
+        [
+          9497341,
+          "dev.aether.probes.counter",
+          "android.hardware.graphics.allocator.IAllocator/default",
+          4,
+          43979
+        ],
+        [
+          9498340,
+          "dev.aether.probes.counter",
+          "android.hardware.graphics.allocator.IAllocator/default",
+          2,
+          43979
+        ],
+        [
+          9524649,
+          "dev.aether.probes.counter",
+          "input_method",
+          13,
+          43959
+        ]
+      ],
+      "spawn_ns": 7821865125,
+      "reap_ns": 13860898291,
+      "exit": -15,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.activity-probe.started",
+          "ns": 7821865125,
+          "resident_bytes": 475136,
+          "footprint_bytes": 180296,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "activity.spawn",
+          "ns": 7822099583,
+          "resident_bytes": 704512,
+          "footprint_bytes": 278648,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "core.visual.attached",
+          "ns": 7822405375,
+          "resident_bytes": 147456,
+          "footprint_bytes": 196728,
+          "wired_bytes": 0,
+          "threads": 1
+        },
+        {
+          "event": "core.visual.finish",
+          "ns": 13696980333,
+          "resident_bytes": 67747840,
+          "footprint_bytes": 79120472,
+          "wired_bytes": 0,
+          "threads": 10
+        },
+        {
+          "event": "core.visual.destroyed",
+          "ns": 13789892208,
+          "resident_bytes": 69992448,
+          "footprint_bytes": 79169624,
+          "wired_bytes": 0,
+          "threads": 10
+        },
+        {
+          "event": "visual.preview.closed",
+          "ns": 13790120416,
+          "resident_bytes": 70008832,
+          "footprint_bytes": 79169624,
+          "wired_bytes": 0,
+          "threads": 10
+        }
+      ],
+      "delta": {
+        "pageins": 749,
+        "disk_read": 275013632,
+        "disk_write": 0,
+        "idle_wakeups": 2,
+        "interrupt_wakeups": 19,
+        "mach_calls": 267929,
+        "unix_calls": 30071,
+        "switches": 9615,
+        "user_ns": 1234234583,
+        "system_ns": 402590250,
+        "wall_ns": 5968255291
+      },
+      "max_observed": {
+        "resident_bytes": 70008832,
+        "footprint_bytes": 79169624,
+        "wired_bytes": 0,
+        "threads": 10
+      },
+      "interpreter_map_ns": 3338583,
+      "tls_sites": 664,
+      "art": {
+        "runtime_log": true,
+        "imageless_fallback": true,
+        "framework_dex": true,
+        "native_load_ok": [
+          "libaether_classloader.so",
+          "libaether_framework_asset_manager.so",
+          "libaether_framework_binder.so",
+          "libframework-connectivity-jni.so",
+          "libframework-connectivity-tiramisu-jni.so",
+          "libicu_jni.so",
+          "libjavacore.so",
+          "libjavacrypto.so",
+          "libopenjdk.so",
+          "libstats_jni.so"
+        ]
+      },
+      "received_first_dispatches": [],
+      "projection_count": {
+        ".so": 52,
+        ".jar": 13
+      }
+    },
+    {
+      "name": "preview",
+      "pid": 43982,
+      "offers": [],
+      "first_dispatches": [],
+      "spawn_ns": 7824189666,
+      "reap_ns": 13787029666,
+      "exit": 0,
+      "kill_requested": false,
+      "samples": [
+        {
+          "event": "worker.preview.started",
+          "ns": 7824189666,
+          "resident_bytes": 409600,
+          "footprint_bytes": 180296,
+          "wired_bytes": 0,
+          "threads": 1
+        }
+      ],
+      "delta": null,
+      "max_observed": {
+        "resident_bytes": 409600,
+        "footprint_bytes": 180296,
+        "wired_bytes": 0,
+        "threads": 1
+      },
+      "presentations": 8,
+      "received_first_dispatches": []
+    }
+  ]
+}
