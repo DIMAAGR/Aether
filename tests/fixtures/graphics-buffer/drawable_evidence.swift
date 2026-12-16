@@ -100,7 +100,14 @@ final class LayoutProbe {
     private var secondScroll = false
 
     func advance(_ window: NSWindow, size: SIMD2<Int>) {
-        guard window.isKeyWindow, window.isVisible else { return }
+        guard window.isVisible else { return }
+        guard window.isKeyWindow else {
+            switch phase {
+            case .initial, .live, .square, .landscape, .portrait: recoverFocus(window)
+            default: break
+            }
+            return
+        }
         switch phase {
         case .initial where size == SIMD2(1200, 1920):
             phase = .live
@@ -129,6 +136,14 @@ final class LayoutProbe {
         }
     }
 
+    private var requestedFocus = false
+    private func recoverFocus(_ window: NSWindow) {
+        guard !requestedFocus, window.isVisible else { return }
+        requestedFocus = true
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
     private var scheduled = false
     private func resize(_ window: NSWindow) {
         guard phase == .live, window.isKeyWindow, !scheduled else { return }
@@ -137,6 +152,8 @@ final class LayoutProbe {
             guard let self, let window, let view = window.contentView else { return }
             scheduled = false
             guard window.isKeyWindow else {
+                // Resume via the key-window delegate, only before any pointer down.
+                recoverFocus(window)
                 print("layout live paused step=\(step)")
                 return
             }
@@ -160,11 +177,14 @@ final class LayoutProbe {
                 // A submitted gesture is cancelled by the real window delegate.
                 // Only a gesture that never started can be attempted on refocus.
                 phase = step == 0 ? .portrait : .interrupted
+                if step == 0 { recoverFocus(window) }
                 print("layout drag withheld without focus step=\(step)")
                 return
             }
+            // Two explicit drags must cover the list without relying on
+            // frame-rate-dependent fling velocity. Stop below the header.
             let at = view.convert(NSPoint(x: view.bounds.midX,
-                             y: view.bounds.height * (0.22 + CGFloat(min(step, 10)) * 0.052)), to: nil)
+                             y: view.bounds.height * (0.22 + CGFloat(min(step, 10)) * 0.064)), to: nil)
             let kind: NSEvent.EventType = step == 0 ? .leftMouseDown : step == 12 ? .leftMouseUp : .leftMouseDragged
             guard let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,

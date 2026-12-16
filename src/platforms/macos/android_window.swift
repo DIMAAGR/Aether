@@ -124,6 +124,30 @@ private final class AndroidContent: NSView {
 
 #if AETHER_DRAWABLE_EVIDENCE || AETHER_KEY_SEQUENCE || AETHER_PAIR
 extension NSWindow {
+    // Reserve host chrome below the title. Never overlay the APK, resize
+    // its viewport or change the coordinate space of the input responder.
+    func showAutomationWarning() {
+        let size = contentLayoutRect.size
+        let strip = NSView(frame: NSRect(x: 0, y: 0, width: size.width, height: 36))
+        strip.autoresizingMask = [.width]
+        strip.wantsLayer = true
+        strip.layer?.backgroundColor = NSColor(srgbRed: 1, green: 0.81, blue: 0.12, alpha: 1).cgColor
+        let label = NSTextField(labelWithString: "NÃO TIRAR O FOCO")
+        label.textColor = .black
+        label.font = .systemFont(ofSize: 16, weight: .bold)
+        label.alignment = .center
+        label.sizeToFit()
+        label.frame = NSRect(x: 0, y: floor((36 - label.frame.height) / 2),
+                             width: size.width, height: label.frame.height)
+        label.autoresizingMask = [.width]
+        strip.addSubview(label)
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.layoutAttribute = .bottom
+        accessory.view = strip
+        addTitlebarAccessoryViewController(accessory)
+        setContentSize(size)
+    }
+
     func sendFixtureEvent(_ event: NSEvent, shortcut: Bool = false) {
         #if AETHER_DRAWABLE_EVIDENCE
         guard event.windowNumber == windowNumber, let view = contentView as? AndroidContent else { return }
@@ -280,7 +304,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.title = "Aether · " + CommandLine.arguments[3] + " (APK)"
-        #if AETHER_KEY_SEQUENCE || AETHER_DRAWABLE_EVIDENCE
+        #if AETHER_KEY_SEQUENCE || AETHER_DRAWABLE_EVIDENCE || AETHER_PAIR
+        w.showAutomationWarning()
         w.title = "AUTOMÁTICO · NÃO CLICAR · " + CommandLine.arguments[3]
         #endif
         w.contentMinSize = NSSize(width: 220, height: 180)

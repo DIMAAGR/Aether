@@ -64,6 +64,10 @@ private func scheduleClick(_ window: NSWindow, _ delay: Double, remaining: Int =
         guard NSApp.isActive, window.isKeyWindow, let view = window.contentView else {
             // Wait only before dispatch. Replaying a submitted gesture could
             // increment twice when the guest is slow.
+            if retries == 10 && window.isVisible {
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
             if retries > 0 {
                 scheduleClick(window, 0.1, remaining: remaining, retries: retries - 1)
             } else {

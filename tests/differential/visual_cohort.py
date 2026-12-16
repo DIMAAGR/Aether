@@ -147,7 +147,8 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False, k
                 if (len(points) != len(pointer) or points[0] != points[1]
                         or any(abs(x - 540) > 1 for x, _ in points)
                         or abs(points[0][1] - 540) > 2
-                        or abs(points[2][1] - 1872) > 2 or points[2:] != points[2:15] * 2):
+                        or abs(points[2][1] - 1872) > 2 or abs(points[14][1] - 336) > 2
+                        or points[2:] != points[2:15] * 2):
                     raise RuntimeError("unexpected coordinates across square and portrait")
                 summary["points"] = points
             summary["ended_at"] = time.monotonic()
