@@ -1035,6 +1035,9 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("netd") {
         return m03::netd(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref() == Some("storaged") {
+        return m03::storaged(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     if std::env::args().nth(1).as_deref() == Some("vold") {
         return m03::vold(&std::env::args().skip(2).collect::<Vec<_>>());
     }

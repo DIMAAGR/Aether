@@ -6,7 +6,11 @@ use super::binder::{
     host_service::{Call, HostClient, HostService, Service, Stability},
     wire::{Reader, Writer},
 };
-use std::{io, os::unix::net::UnixStream};
+use std::{
+    fs::File,
+    io,
+    os::unix::{fs::MetadataExt, net::UnixStream},
+};
 
 const DESCRIPTOR: &str = "android.os.IVold";
 const SET_LISTENER: u32 = 1;
@@ -43,12 +47,29 @@ fn needs_checkpoint(slot_successful: Option<bool>, marker: Option<&[u8]>) -> boo
 pub struct DirectoryBoot {
     prepared_ce: bool,
     launch: Option<LaunchStorage>,
+    media: Option<File>,
     checkpoint: bool,
     block_mounts: usize,
     ce_policies: Vec<i32>,
 }
 
 impl DirectoryBoot {
+    /// Dedicated media/0, pinned after installd verifies this environment.
+    /// No mount, FUSE grant or external storage path is exported.
+    pub fn with_media_directory(mut self, directory: File) -> io::Result<Self> {
+        let meta = directory.metadata()?;
+        if !self.prepared_ce
+            || self.launch.is_none()
+            || !meta.is_dir()
+            || meta.nlink() == 0
+            || meta.mode() & 0o7777 != 0o700
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.media = Some(directory);
+        Ok(self)
+    }
+
     /// Supervisor inventory after installd verified the preprovisioned
     /// layout under the environment lock. No filesystem authority in vold.
     pub fn with_prepared_ce(mut self) -> Self {
@@ -78,6 +99,7 @@ impl DirectoryBoot {
         Ok(Self {
             prepared_ce: false,
             launch: None,
+            media: None,
             checkpoint,
             block_mounts,
             ce_policies,
@@ -92,6 +114,7 @@ enum LaunchStorage {
     Pending(UnixStream),
     Reset(UnixStream),
     Prepared(UnixStream),
+    Restoring,
     Revoked,
 }
 
@@ -127,6 +150,7 @@ impl LaunchStorage {
 
 struct Vold<'a> {
     user_zero_serial: Option<i32>,
+    started: bool,
     secure_keyguard: bool,
     service: &'a HostService,
     boot: DirectoryBoot,
@@ -141,6 +165,7 @@ pub fn serve(channel: UnixStream, boot: DirectoryBoot) -> io::Result<()> {
     println!("vold: registered");
     service.run(&mut Vold {
         user_zero_serial: None,
+        started: false,
         secure_keyguard: true,
         service: &service,
         boot,
@@ -181,11 +206,8 @@ fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
         let len = usize::try_from(input.i32().map_err(|_| BAD_PARCEL)?).map_err(|_| BAD_PARCEL)?;
         input.take(len).map_err(|_| BAD_PARCEL)?;
     }
-    // StorageManagerService can replay onUserStarted during reset. A valid
-    // request requires emulated volume creation and listener notifications.
-    // DirectoryBoot has neither. Distinguish that from a malformed parcel.
-    if call.code == USER_STARTED {
-        input.i32().map_err(|_| BAD_PARCEL)?;
+    if call.code == USER_STARTED && input.i32().map_err(|_| BAD_PARCEL)? != 0 {
+        return Err(UNSUPPORTED);
     }
     let flags = if call.code == USER_ADDED {
         let user = input.i32().map_err(|_| BAD_PARCEL)?;
@@ -213,13 +235,50 @@ fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
     if !input.is_empty() || call.objects.len() != usize::from(handle.is_some()) {
         return Err(BAD_PARCEL);
     }
-    if call.code == USER_STARTED {
-        return Err(UNSUPPORTED);
-    }
     Ok((flags, handle))
 }
 
 impl Vold<'_> {
+    // VolumeBase::{create,destroy} and IVoldListener r1. The emulated
+    // volume is backed by the pinned directory but remains unmounted.
+    fn volume(&mut self, create: bool) -> Result<(), i32> {
+        if self.started == create {
+            return Ok(());
+        }
+        let handle = self.listener.ok_or(ILLEGAL_STATE)?;
+        let send = |code, values: &[i32]| {
+            let mut out = Writer::default();
+            out.interface("android.os.IVoldListener")
+                .string("emulated;0");
+            if code == 5 {
+                out.i32(2).string("").string("").i32(0);
+            }
+            for value in values {
+                out.i32(*value);
+            }
+            self.service
+                .notify(handle, code, out.bytes)
+                .map_err(|_| ILLEGAL_STATE)
+        };
+        if create {
+            send(5, &[])?;
+            send(6, &[0, 0])?;
+        } else {
+            send(6, &[7, 0])?;
+            send(10, &[])?;
+        }
+        self.started = create;
+        eprintln!(
+            "vold: emulated;0 {}",
+            if create {
+                "created unmounted"
+            } else {
+                "removed"
+            }
+        );
+        Ok(())
+    }
+
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Writer, i32> {
         let (flags, binder) = request(call)?;
         let mut out = Writer::default();
@@ -248,14 +307,34 @@ impl Vold<'_> {
             // CE state by the single Binder receive loop (watchdog barrier).
             MONITOR => eprintln!("vold: monitor"),
             // VolumeManager::reset clears users, preserving CE and keyguard.
-            // DirectoryBoot admits no disks, FUSE connections, emulated
-            // volumes, started users or shared profiles to tear down.
+            // A prepared application loses its lease permanently. Replaying
+            // the user's storage state cannot reauthorize the retired APK.
             RESET if self.listener.is_some() && self.boot.block_mounts == 0 => {
                 if let Some(launch) = &mut self.boot.launch {
-                    launch.reset()?;
+                    if self.boot.media.is_some() && matches!(launch, LaunchStorage::Prepared(_)) {
+                        *launch = LaunchStorage::Restoring;
+                        eprintln!("vold: application storage retired before replay");
+                    } else {
+                        launch.reset()?;
+                    }
                 }
+                self.volume(false)?;
                 self.user_zero_serial = None;
                 eprintln!("vold: reset user inventory, no volumes");
+            }
+            USER_STARTED => {
+                let directory = self.boot.media.as_ref().ok_or(UNSUPPORTED)?;
+                if self.user_zero_serial != Some(0)
+                    || !matches!(
+                        self.boot.launch,
+                        Some(LaunchStorage::Prepared(_) | LaunchStorage::Restoring)
+                    )
+                    || directory.metadata().map_err(|_| ILLEGAL_STATE)?.nlink() == 0
+                {
+                    return Err(ILLEGAL_STATE);
+                }
+                self.volume(true)?;
+                eprintln!("vold: started user 0");
             }
             USER_ADDED => {
                 self.user_zero_serial = Some(flags);
@@ -264,6 +343,9 @@ impl Vold<'_> {
             KEYGUARD_CHANGED => {
                 // No pending disks can be created by this endpoint.
                 self.secure_keyguard = flags != 0;
+                if self.started && matches!(self.boot.launch, Some(LaunchStorage::Restoring)) {
+                    eprintln!("vold: restored user 0 after keyguard replay");
+                }
                 eprintln!("vold: secure keyguard showing={}", self.secure_keyguard);
             }
             // Android 15 r1 FsCrypt.cpp:735 returns before reading the
@@ -351,6 +433,7 @@ impl Service for Vold<'_> {
         if let Some(handle) = self.listener
             && u64::from(handle) == cookie
         {
+            self.started = false;
             self.listener = None;
             if let Some(launch) = &mut self.boot.launch {
                 launch.revoke();
@@ -509,7 +592,7 @@ mod tests {
         assert_eq!(parse(RESET, &[0], 1000), Err(BAD_PARCEL));
         assert_eq!(parse(RESET, &[], 2000), Err(SECURITY));
         assert_eq!(parse(USER_ADDED, &[0, 0, -1], 1000), Ok((0, None)));
-        assert_eq!(parse(USER_STARTED, &[0], 1000), Err(UNSUPPORTED));
+        assert_eq!(parse(USER_STARTED, &[0], 1000), Ok((0, None)));
         assert_eq!(parse(USER_STARTED, &[1], 1000), Err(UNSUPPORTED));
         assert_eq!(parse(USER_STARTED, &[], 1000), Err(BAD_PARCEL));
         assert_eq!(parse(USER_STARTED, &[0, 0], 1000), Err(BAD_PARCEL));

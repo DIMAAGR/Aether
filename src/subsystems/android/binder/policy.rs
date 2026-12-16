@@ -23,6 +23,7 @@ pub enum FixturePrincipal {
     Health,
     GraphicsAllocator,
     Vold,
+    Storaged,
     Netd,
     AudioServer,
     Gatekeeper,
@@ -48,6 +49,7 @@ impl FixturePrincipal {
             Self::Gatekeeper => "u:r:gatekeeperd:s0",
             Self::AudioServer => "u:r:audioserver:s0",
             Self::Vold => "u:r:vold:s0",
+            Self::Storaged => "u:r:storaged:s0",
             Self::GraphicsAllocator => "u:r:hal_graphics_allocator_default:s0",
             Self::Health => "u:r:hal_health_default:s0",
             Self::SurfaceFlinger => "u:r:surfaceflinger:s0",
@@ -64,7 +66,7 @@ impl FixturePrincipal {
             | Self::SystemUi
             | Self::Health
             | Self::GraphicsAllocator => 1000,
-            Self::Apexd | Self::Installd | Self::Vold | Self::Netd => 0,
+            Self::Apexd | Self::Installd | Self::Vold | Self::Storaged | Self::Netd => 0,
             Self::Artd => 1082,
             Self::Lmkd => 1069,
             Self::AudioServer => 1041,
@@ -91,6 +93,7 @@ impl FixturePrincipal {
             Self::Keystore => "keystore",
             Self::AudioServer => "audioserver",
             Self::Vold => "vold",
+            Self::Storaged => "storaged",
             Self::GraphicsAllocator => "hal_graphics_allocator_default",
             Self::Health => "hal_health_default",
             Self::SurfaceFlinger => "surfaceflinger",
@@ -106,6 +109,7 @@ impl FixturePrincipal {
                 | Self::Keystore
                 | Self::AudioServer
                 | Self::Vold
+                | Self::Storaged
                 | Self::Installd
                 | Self::Lmkd
                 | Self::GraphicsAllocator

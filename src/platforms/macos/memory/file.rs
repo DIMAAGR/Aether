@@ -132,7 +132,25 @@ fn check_shm(file: &File, length: u64, access: i32) -> io::Result<bool> {
 
 /// A private empty object for views whose unpopulated pages must fault with SIGBUS.
 pub(crate) fn empty_backing() -> io::Result<File> {
-    let mut path = *b"/tmp/aether-vm.XXXXXXXX\0";
+    // Darwin resolves the process-private temporary directory within App
+    // Sandbox. Never take a guest path or grant access to global /tmp.
+    let mut path = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: confstr writes at most path.len() bytes including the NUL.
+    let size = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            path.as_mut_ptr().cast(),
+            path.len(),
+        )
+    };
+    if size < 2 || size > path.len() || path[0] != b'/' || path[size - 1] != 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    path.truncate(size - 1);
+    if !path.ends_with(b"/") {
+        path.push(b'/');
+    }
+    path.extend_from_slice(b"aether-vm.XXXXXXXX\0");
     // SAFETY: the path is a writable NUL-terminated template. mkstemp creates
     // the object exclusively and returns a new descriptor owned by the caller.
     let fd = unsafe { libc::mkstemp(path.as_mut_ptr().cast()) };
@@ -150,4 +168,23 @@ pub(crate) fn empty_backing() -> io::Result<File> {
         return Err(io::Error::last_os_error());
     }
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn binder_backing_has_no_name_content_or_exec_inheritance() {
+        let file = empty_backing().unwrap();
+        let meta = file.metadata().unwrap();
+        assert_eq!(
+            (meta.len(), meta.nlink(), meta.mode() & 0o777),
+            (0, 0, 0o600)
+        );
+        // SAFETY: file keeps this owned descriptor live throughout the call.
+        let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
+        assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
+    }
 }

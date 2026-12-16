@@ -205,6 +205,7 @@ fn binder_fixture_principal(
         "gatekeeperd" => Ok(aether::linux::BinderFixturePrincipal::Gatekeeper),
         "audioserver" => Ok(aether::linux::BinderFixturePrincipal::AudioServer),
         "netd" => Ok(aether::linux::BinderFixturePrincipal::Netd),
+        "storaged" => Ok(aether::linux::BinderFixturePrincipal::Storaged),
         "vold" => Ok(aether::linux::BinderFixturePrincipal::Vold),
         "installd" => Ok(aether::linux::BinderFixturePrincipal::Installd),
         "lmkd" => Ok(aether::linux::BinderFixturePrincipal::Lmkd),
@@ -344,6 +345,29 @@ pub(super) fn netd(args: &[String]) -> ExitCode {
     }
 }
 
+pub(super) fn storaged(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let [fd, directory] = args else {
+            return Err("invalid storaged arguments".into());
+        };
+        if fd.parse::<i32>()? == directory.parse::<i32>()? {
+            return Err("duplicate descriptor".into());
+        }
+        aether::android::storaged::serve(
+            inherited_policy_stream(fd)?,
+            fs::File::from(inherited_binder_fd(directory)?),
+        )?;
+        Ok(())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("storaged: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 pub(super) fn vold(args: &[String]) -> ExitCode {
     use aether::android::vold;
     let run = || -> Result<(), Box<dyn std::error::Error>> {
@@ -375,6 +399,15 @@ pub(super) fn vold(args: &[String]) -> ExitCode {
                 let boot = match layout {
                     [] => boot,
                     [state] if state == "verified-ce" => boot.with_prepared_ce(),
+                    [state, channel, media] if state == "verified-ce" => {
+                        let fds = [fd.parse::<i32>()?, channel.parse()?, media.parse()?];
+                        if fds[0] == fds[1] || fds[0] == fds[2] || fds[1] == fds[2] {
+                            return Err("duplicate storage descriptor".into());
+                        }
+                        boot.with_prepared_ce()
+                            .with_launch_storage(inherited_policy_stream(channel)?)
+                            .with_media_directory(fs::File::from(inherited_binder_fd(media)?))?
+                    }
                     [state, channel] if state == "verified-ce" => {
                         if channel.parse::<i32>()? == fd.parse::<i32>()? {
                             return Err("duplicate storage descriptor".into());
@@ -798,6 +831,38 @@ fn open_private_device_root(path: impl AsRef<std::path::Path>) -> std::io::Resul
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(path)
+}
+
+fn check_hosted_profile(outside: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    let excluded: i32 = std::env::var("AETHER_TEST_EXCLUDED")?.parse()?;
+    // SAFETY: F_GETFD only queries a descriptor number. It never assumes ownership.
+    if unsafe { libc::fcntl(excluded, libc::F_GETFD) } != -1
+        || std::io::Error::last_os_error().raw_os_error() != Some(libc::EBADF)
+    {
+        return Err("unexpected inherited descriptor".into());
+    }
+    if fs::read(root().join("outside"))? != b"A" {
+        return Err("missing bundle resource".into());
+    }
+    for name in ["outside", "indirect"] {
+        if fs::File::open(outside.join(name))
+            .err()
+            .and_then(|e| e.raw_os_error())
+            != Some(libc::EPERM)
+        {
+            return Err("external file not confined".into());
+        }
+    }
+    let port: u16 = std::env::var("AETHER_TEST_PORT")?.parse()?;
+    if std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+        .err()
+        .and_then(|e| e.raw_os_error())
+        != Some(libc::EPERM)
+    {
+        return Err("unexpected network result".into());
+    }
+    eprintln!("hosted sandbox: bundle allowed, direct/link/network EPERM, excluded EBADF");
+    Ok(())
 }
 
 fn inherited_policy_stream(
@@ -1377,6 +1442,11 @@ fn publish_selinuxfs(root: &std::path::Path) -> Result<(), Box<dyn std::error::E
 }
 
 fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn std::error::Error>> {
+    // Check the excluded slot before the snapshot opens hundreds of files.
+    // A later F_GETFD could observe an unrelated file reusing that number.
+    if let Some(outside) = std::env::var_os("AETHER_TEST_OUTSIDE") {
+        check_hosted_profile(std::path::Path::new(&outside))?;
+    }
     let root = root();
     let artifacts = root.join("target/differential");
     let transport_fd;
@@ -2033,7 +2103,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 && let Some(fd) = std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD")
             {
                 let fd = fd.into_string().map_err(|_| "descritor Binder inválido")?;
-                publish_binder_session_snapshot(&snapshot)?;
+                publish_binder_session_snapshot(&snapshot)
+                    .map_err(|err| format!("Binder snapshot: {err}"))?;
                 if server_bootstrap_probe
                     && let Some(archive) = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
                 {
@@ -2289,7 +2360,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             if class == "FrameworkProbe" {
                 let system_fs =
                     bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
-                publish_framework_jar(std::path::Path::new(&args[1]), system_fs)?;
+                publish_framework_jar(std::path::Path::new(&args[1]), system_fs)
+                    .map_err(|err| format!("framework jar: {err}"))?;
                 // The shell has its own pinned InstallActivityProbe entry in both
                 // class paths. It never loads FrameworkProbe.
                 if direct_server {
@@ -2334,14 +2406,25 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         if home_app && parent == "user" {
                             continue;
                         }
-                        let data = std::path::PathBuf::from(
-                            std::env::var_os(key).ok_or("missing probe directory")?,
-                        );
                         for name in ["cache", "code_cache"] {
+                            let cache = if std::env::var_os("AETHER_TEST_OUTSIDE").is_some() {
+                                let fd = std::env::var(format!("{key}_{name}"))?;
+                                let cache = fs::File::from(inherited_binder_fd(&fd)?);
+                                if !cache.metadata()?.is_dir() {
+                                    return Err("invalid cache".into());
+                                }
+                                cache
+                            } else {
+                                let data = std::path::PathBuf::from(
+                                    std::env::var_os(key).ok_or("missing probe directory")?,
+                                );
+                                open_private_device_root(data.join(name))?
+                            };
                             aether::linux::publish_probe_cache(
-                                open_private_device_root(data.join(name))?,
+                                cache,
                                 format!("/data/{parent}/0/{package}/{name}").as_bytes(),
-                            )?;
+                            )
+                            .map_err(|e| format!("probe {parent}/{name}: {e}"))?;
                         }
                     }
                     let driver = root.join("target/m05-egl/libGLES.so");
@@ -2465,7 +2548,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         publish_connectivity_native(&artifacts, staged, &snapshot, false)?;
                     }
                     if companions {
-                        publish_system_fonts()?;
+                        publish_system_fonts().map_err(|err| format!("fonts: {err}"))?;
                         use std::io::{Read, Seek};
                         for &(guest, digest, size) in COMPANIONS.iter().chain(SHARED_SERVICES) {
                             let name = guest.rsplit('/').next().unwrap();
@@ -2707,11 +2790,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                     let staged = std::path::Path::new(&args[1]);
                     let (binder_image, binder_digest) = if ui_start.is_some() {
-                        publish_mapper(&artifacts, "/vendor/lib64/hw/mapper.aether.so")?;
-                        publish_activity_hwui(staged, &snapshot)?;
-                        publish_connectivity_native(&artifacts, staged, &snapshot, true)?;
+                        publish_mapper(&artifacts, "/vendor/lib64/hw/mapper.aether.so")
+                            .map_err(|err| format!("mapper: {err}"))?;
+                        publish_activity_hwui(staged, &snapshot)
+                            .map_err(|err| format!("HWUI: {err}"))?;
+                        publish_connectivity_native(&artifacts, staged, &snapshot, true)
+                            .map_err(|err| format!("connectivity: {err}"))?;
                         // Typeface preloads files by path before consuming the shared map.
-                        publish_system_fonts()?;
+                        publish_system_fonts().map_err(|err| format!("fonts: {err}"))?;
                         (
                             "libaether_activity_binder_pool.so",
                             "b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e",
@@ -3141,7 +3227,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             )?;
                             aether::linux::publish_filesystem(guest.as_bytes(), data_fs)?;
                         }
-                    } else {
+                    } else if !probe_app {
+                        // The installed process has only its signed /data/app
+                        // projection. The unsigned parser input is unrelated.
                         let app = root.join(
                             "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk",
                         );
@@ -3634,7 +3722,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
                     .ok_or("snapshot do artd ausente")?,
             );
-            publish_binder_session_snapshot(&snapshot)?;
+            publish_binder_session_snapshot(&snapshot)
+                .map_err(|err| format!("Binder snapshot: {err}"))?;
             let objects = std::path::Path::new(&args[1]);
             let object = |digest: &str| objects.join(&digest[..2]).join(digest);
             let staged = std::path::Path::new(&args[2]);

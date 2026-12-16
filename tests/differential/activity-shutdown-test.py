@@ -59,6 +59,8 @@ class ShutdownTest(unittest.TestCase):
 
     def test_late_reset_never_counts_as_normal_even_with_all_callbacks(self):
         check(trace("386d3104"), "reset", True, "direct")
+        with self.assertRaises(ValueError):
+            check(trace("386d3104"), "restore", True, "direct")
         check(trace("37166de3"), "normal", True, "direct")
         for run, wrong in (("386d3104", "normal"), ("37166de3", "reset")):
             with self.assertRaises(ValueError):
@@ -122,6 +124,16 @@ class ShutdownTest(unittest.TestCase):
         history = ("vold: reset user inventory, no volumes\nvold: added user 0 serial=0\n"
                    "vold: prepareUserStorage internal CE user 0, layout verified\nvold: listener died")
         self.assertTrue(check_order(phase + reset + unlock, history))
+        replay = ("vold: application storage retired before replay", *history.splitlines()[:2],
+                  "vold: emulated;0 created unmounted", "vold: started user 0",
+                  "vold: restored user 0 after keyguard replay")
+        server = phase + reset + unlock + reset + "Ignoring volume emulated;0 because user 0 does not support external storage."
+        full = history.replace("vold: listener died", "\n".join((*replay, "vold: listener died")))
+        self.assertTrue(check_order(server, full, True))
+        self.assertFalse(check_order(server, full))
+        for marker in replay:
+            self.assertFalse(check_order(server, full.replace(marker, "", 1), True))
+        self.assertFalse(check_order(server, full + history.splitlines()[2], True))
         for invalid in (phase + unlock + reset, phase + reset + reset + unlock,
                         phase + reset + unlock + "UNLOCK_USER lost from vold reset"):
             self.assertFalse(check_order(invalid, history))

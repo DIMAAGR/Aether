@@ -231,6 +231,10 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
         used = False
         completed = False
         monitoring = False
+        sandbox_launch = None
+        if os.getenv("AETHER_TEST_SANDBOX_APP") == "1":
+            sandbox_launch = runpy.run_path(str(HERE / "host/hosted_profile.py"))["prepare"](
+                running, driver, framework, profile, ARTIFACTS["clone"])
         while True:
             if monitoring and storage in select.select([control, storage], [], [])[0]:
                 # Listener death, reset or worker loss retires this generation.
@@ -391,6 +395,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             name = "activity-probe" if app else "home-probe" if own else "android-ui"
             if app and monitoring and select.select([storage], [], [], 0)[0]:
                 raise RuntimeError("CE retired while preparing application")
+            if app and sandbox_launch:
+                sandbox_launch(command, handles, env)
             child = running.enter_context(process(command, handles, logs, name, env))
             if app or own:
                 client.close()
@@ -1062,10 +1068,28 @@ def start_keystore(driver, logs, stack, peer, root, mode):
         scope.callback(os.close, directory)
         identity = os.open("identity", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
         scope.callback(os.close, identity)
+        if os.getenv("AETHER_TEST_RECOVER_IMPORT") == "1":
+            files = set(os.listdir(directory))
+            if len(files) != 2 or "owner" not in files or not any(
+                    re.fullmatch(r"stage-[0-9a-f]{32}", name) for name in files):
+                raise RuntimeError("missing interrupted publication")
         fd = peer.fileno()
+        command = [driver, "keystore", str(fd), str(directory), str(identity), mode]
+        environment = None
+        if os.getenv("AETHER_TEST_INTERRUPT_IMPORT") == "1":
+            if mode != "create" or not root.name.startswith("m05-interrupt-"):
+                raise RuntimeError("interruption requires fresh disposable custody")
+            build = subprocess.check_output(
+                ["cargo", "test", "--locked", "--features", "keystore", "--lib",
+                 "--no-run", "--message-format=json"], cwd=ROOT, text=True)
+            executable, = [row["executable"] for row in map(json.loads, build.splitlines())
+                           if row.get("executable") and row["target"]["name"] == "aether"]
+            command = [executable, "--ignored", "--nocapture", "interrupt_locksettings_import"]
+            environment = dict(os.environ, AETHER_TEST_IMPORT_CHANNEL=str(fd),
+                               AETHER_TEST_IMPORT_DIRECTORY=str(directory),
+                               AETHER_TEST_IMPORT_IDENTITY=str(identity))
         service = stack.enter_context(process(
-            [driver, "keystore", str(fd), str(directory), str(identity), mode],
-            [fd, directory, identity], logs, "keystore"))
+            command, [fd, directory, identity], logs, "keystore", env=environment))
         peer.close()
     await_line(service, logs / "keystore.stdout", "keystore: registered")
 
@@ -1403,7 +1427,31 @@ def directory_boot(snapshot, volume, published_code=False):
     return inventory
 
 
-def start_vold(driver, logs, stack, peers, inventory, admission):
+def storage_directory(stack, root, components):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root, flags)
+    stack.callback(os.close, fd)
+    for component in components:
+        fd = os.open(component, flags, dir_fd=fd)
+        stack.callback(os.close, fd)
+    info = os.fstat(fd)
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise RuntimeError("non-private storage directory")
+    return fd
+
+
+def start_history(driver, logs, stack, peer, volume):
+    with ExitStack() as scope:
+        directory = storage_directory(scope, volume, ("misc_ce", "0", "storaged"))
+        fd = peer.fileno()
+        worker = stack.enter_context(process([driver, "storaged", str(fd), str(directory)],
+                                             [fd, directory], logs, "storaged"))
+        peer.close()
+    await_line(worker, logs / "storaged.stdout", "storaged: registered")
+    return worker
+
+
+def start_vold(driver, logs, stack, peers, inventory, admission, media=None):
     owner, intruder, *observers = peers
 
     def launch(channel, name, args):
@@ -1412,6 +1460,9 @@ def start_vold(driver, logs, stack, peers, inventory, admission):
         if name == "vold" and admission is not None:
             inherit.append(admission.fileno())
             args = [*args, str(admission.fileno())]
+            if media is not None:
+                inherit.append(media)
+                args.append(str(media))
         worker = stack.enter_context(process([driver, "vold", str(fd), *args], inherit, logs, name))
         channel.close()
         return worker
@@ -2328,23 +2379,32 @@ def check_direct_windows(server, graphics):
         raise RuntimeError("WindowManager layout failed during direct launch")
 
 
-def direct_storage_order(server, history):
+def direct_storage_order(server, history, replay=False):
     # Evidence only. Neither a log message nor the supervisor grants CE access.
     def ordered(text, markers):
-        if any(text.count(marker) != 1 for marker in markers):
+        if any(text.count(marker) != markers.count(marker) for marker in set(markers)):
             return False
-        offsets = [text.index(marker) for marker in markers]
-        return offsets == sorted(offsets)
+        at = 0
+        for marker in markers:
+            found = text.find(marker, at)
+            if found == -1:
+                return False
+            at = found + len(marker)
+        return True
 
+    reset = "StorageManagerService: Reset vold"
+    server_steps = ["SystemServiceManager: Starting phase 1000", reset,
+                    "ActivityManager: Started unlocking user 0"]
+    inventory = ["vold: reset user inventory, no volumes", "vold: added user 0 serial=0"]
+    steps = [*inventory, "vold: prepareUserStorage internal CE user 0, layout verified"]
+    if replay:
+        server_steps += [reset, "Ignoring volume emulated;0 because user 0 does not support external storage."]
+        steps += ["vold: application storage retired before replay", *inventory,
+                  "vold: emulated;0 created unmounted", "vold: started user 0",
+                  "vold: restored user 0 after keyguard replay"]
     return ("UNLOCK_USER lost from vold reset" not in server
-            and "vold: rejected" not in history
-            and ordered(server, ("SystemServiceManager: Starting phase 1000",
-                                 "StorageManagerService: Reset vold",
-                                 "ActivityManager: Started unlocking user 0"))
-            and ordered(history, ("vold: reset user inventory, no volumes",
-                                  "vold: added user 0 serial=0",
-                                  "vold: prepareUserStorage internal CE user 0, layout verified",
-                                  "vold: listener died")))
+            and "vold: rejected" not in history and ordered(server, server_steps)
+            and ordered(history, [*steps, "vold: listener died"]))
 
 
 def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice, server, setup):
@@ -2552,7 +2612,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     direct = launch_mode == "direct"
     window_barrier = (launch_mode == "window" and launching_activity
                       and os.environ.get("AETHER_TEST_WINDOW_BARRIER") == "1")
+    recovering = os.getenv("AETHER_TEST_RECOVER_IMPORT") == "1"
+    if recovering and (not user_store or not user_store.name.startswith("m05-interrupt-")
+                       or not reopen_users or keystore != "reopen" or setup
+                       or not install_activity or launching_activity):
+        raise RuntimeError("recovery requires interrupted first install")
     late_reset = os.getenv("AETHER_TEST_LATE_RESET") == "1"
+    restore = os.getenv("AETHER_TEST_RESTORE_RESET") == "1"
+    if restore and (not late_reset or not reopen_users or setup):
+        raise ValueError("restoration requires a late reset on a reopened session")
     if late_reset and (not direct or control_case or not user_store or not user_store.name.startswith("m05-close-")):
         raise ValueError("late reset requires a disposable direct control")
     observe_locked = launch_mode == "no-home"
@@ -2600,6 +2668,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles = (*roles, "shell")
         if netd:
             roles = (*roles, *NETD_ROLES)
+        if restore:
+            roles = (*roles, "storaged")
         if vold:
             roles = (*roles, *VOLD_ROLES)
         if aosp_profile:
@@ -2821,9 +2891,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         logs / "installd.stdout").read_text().splitlines():
                     raise RuntimeError("launch requires a provisioned CE layout")
                 inventory.append("verified-ce")
-            volume_service, observe_vold = start_vold(
-                driver, logs, stack, [managed_peers.pop() for _ in VOLD_ROLES][::-1],
-                inventory, admission)
+            with ExitStack() as scope:
+                media = storage_directory(scope, volume, ("media", "0")) if restore else None
+                volume_service, observe_vold = start_vold(
+                    driver, logs, stack, [managed_peers.pop() for _ in VOLD_ROLES][::-1],
+                    inventory, admission, media)
+            if restore:
+                history_service = start_history(driver, logs, stack, managed_peers.pop(), volume)
             if admission is not None:
                 admission.close()
         if netd:
@@ -3222,7 +3296,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if probe.poll() is not None:
                             raise RuntimeError("server died before revocation")
                         activation_event(logs, "storage.reset.reaped", app)
-                        contract_errors.append(RuntimeError("late reset control is never a valid session"))
+                        if restore:
+                            await_line(volume_service, logs / "vold.stderr",
+                                       "vold: restored user 0 after keyguard replay")
+                            await_line(history_service, logs / "storaged.stderr", "storaged: started user 0")
+                            await_line(probe, logs / "managed.stderr", "Ignoring volume emulated;0 because user 0 does not support external storage.")
+                            if probe.poll() is not None:
+                                raise RuntimeError("lost server during storage replay")
+                            activation_event(logs, "storage.reset.restored", probe)
+                        else:
+                            contract_errors.append(RuntimeError("late reset control is never a valid session"))
                     if storage is not None and not setup and not late_reset and not control_case and app_started.result().poll() is not None:
                         contract_errors.append(RuntimeError("cached application lost before session shutdown"))
                     activation_event(logs, "session.stop.requested", probe)
@@ -3241,7 +3324,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         if control_case != "partial" or child is not app_started.result():
                             child.terminate()
                         check_status(child, -15, role)
-                        if role == "cached Activity Probe" and not control_case and not late_reset:
+                        if role == "cached Activity Probe" and not control_case and (not late_reset or restore):
                             try:
                                 verify_activity_exit((logs / "activity-probe.stderr").read_text(
                                     errors="replace"), child.pid)
@@ -3417,7 +3500,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             raise RuntimeError("SettingsProvider did not finish")
                         if volume and reopen_users:
                             current = secure.read_bytes()
-                            if setup:
+                            if recovering:
+                                if created in transcript:
+                                    raise RuntimeError("recovery replaced Android identity")
+                                runpy.run_path(str(HERE / "secure-settings.py"))["recovered_defaults"](previous, current)
+                            elif setup:
                                 if created in transcript:
                                     raise RuntimeError("provisioning replaced Android identity")
                                 runpy.run_path(str(HERE / "secure-settings.py"))["provision_defaults"](previous, current)
@@ -3560,7 +3647,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             # On a new volume the initial dexopt worker can already have
             # retired before PackageInstaller requests another one. Drain
             # these generations before testing concurrent maintenance clients.
-            provisioning = bool(install_activity and not reopen_users)
+            provisioning = recovering or bool(install_activity and not reopen_users)
             if provisioning:
                 if before not in (1, 2):
                     raise RuntimeError("unexpected provision activation count")
@@ -3644,12 +3731,22 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         contract_errors.append(RuntimeError("unexpected M05 codec discovery"))
                 if direct or window_barrier:
                     check_server_evidence((logs / "managed.stdout").read_text(), direct)
-                if (direct or window_barrier) and not direct_storage_order(system, history):
+                if (direct or window_barrier) and not direct_storage_order(system, history, restore):
                     contract_errors.append(RuntimeError("unverified direct storage reset or CE preparation"))
                 if "Running fstrim idle maintenance" in system:
                     required = ("vold: needsCheckpoint false", "vold: fstrim finished without block targets")
                     if any(event not in history for event in required):
                         contract_errors.append(RuntimeError("incomplete IVold maintenance"))
+                if restore:
+                    history_service.terminate()
+                    check_status(history_service, -15, "storaged at shutdown")
+                    usage = (logs / "storaged.stderr").read_text()
+                    if ("storaged: rejected" in usage or "storaged: loaded empty CE history" not in usage
+                            or "vold: emulated;0 created unmounted" not in history
+                            or history.count("vold: reset user inventory") != 2
+                            or history.count("vold: added user 0 serial=0") != 2
+                            or history.count("vold: application storage retired") != 1):
+                        contract_errors.append(RuntimeError("invalid storage replay"))
                 volume_service.terminate()
                 check_status(volume_service, -15, "vold at session shutdown")
                 observe_vold("revoked", "system_server", 62, "None")

@@ -112,3 +112,25 @@ def provision_defaults(before, after):
             raise ValueError("unexpected restore flag")
         if set(fields) - {b"name", b"id", b"package", b"value", b"defaultValue", b"defaultSysSet", b"preserve_in_restore"}:
             raise ValueError("unexpected default attribute")
+
+
+def recovered_defaults(before, after):
+    """Interrupted first installation only. No change to identity or grants."""
+    a, b = records(before), records(after)
+    if b"android_id" not in a or set(b) != set(a) | {b"accessibility_enabled"}:
+        raise ValueError("unexpected recovery inventory")
+    for name, fields in b.items():
+        if fields == a.get(name):
+            continue
+        if name == b"accessibility_enabled" and name not in a:
+            value = b"0"
+        elif name == b"zen_settings_updated" and name in a:
+            value = b"1"
+        else:
+            raise ValueError("unexpected setting changed during recovery")
+        expected = {b"name": (2, name), b"package": (2, b"android"), b"value": (2, value),
+                    b"defaultValue": (2, value), b"defaultSysSet": (12, b"")}
+        if name in a:
+            expected[b"preserve_in_restore"] = (12, b"")
+        if not fields[b"id"][1].isdigit() or fields != expected | {b"id": fields[b"id"]}:
+            raise ValueError("unexpected recovered default")
