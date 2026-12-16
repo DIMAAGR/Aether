@@ -43,6 +43,12 @@ def verify(name, frames, refs):
         ok = (first[0] == last[0] == "Layout Probe" and rows(first) == rows(refs[0])
               and rows(first)[:3] == [1, 2, 3] and len(visible) >= 8 and min(visible) > 1
               and max(visible) > max(rows(first)) and visible == sorted(set(visible)))
+        if middle:
+            square, landscape, portrait = middle
+            ok = (ok and all(lines[0] == "Layout Probe" for lines in middle)
+                  and rows(portrait) == rows(first) and rows(square)[:3] == [1, 2, 3]
+                  and rows(landscape) == rows(square)[:len(rows(landscape))]
+                  and 2 <= len(rows(landscape)) < len(rows(square)) < len(rows(first)))
     else:
         raise ValueError(name)
     if not ok:
@@ -53,6 +59,8 @@ def check(path, log, name, pair):
     keys = {"counter": ["counter-initial", "counter-two"], "input": ["input-unicode"],
             "layout": ["layout-initial"], "hello": ["hello"]}[name]
     labels = ["first", "close"]
+    if name == "layout" and (log / "drawable-size-1200x1200.png").exists():
+        labels.extend(["size-1200x1200", "size-1200x750", "size-1200x2667"])
     if pair:
         labels.append("before")
         keys.append("counter-one")

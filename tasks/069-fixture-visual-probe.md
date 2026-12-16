@@ -49,3 +49,5 @@ Em 203009.QKtI5Fh8, reinstalados os mesmos arquivos no AVD dedicado API 35 de 16
 Hello, Counter, Input e Layout passaram na bateria hospedada. Permanece aberto o diferencial de Layout.
 
 [Painel de seleção do Input](evidencias/118/painel.md) · Dois buffers RGBA apresentados sobre a superfície principal, com retirada, conferência de pixels e foco preservado no campo Android.
+
+[Redimensionamento contínuo](evidencias/118/resize.md) · O Layout recalculou o conteúdo no quadrado, na paisagem e no retorno ao retrato. A densidade do display permaneceu fixa.

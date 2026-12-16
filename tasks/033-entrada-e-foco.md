@@ -30,3 +30,5 @@ Conectar eventos de janela e entrada do host ao app da fixture.
 O Counter A voltou a receber entrada após a retirada de B. A janela auxiliar do Input passou na prova de composição.
 
 [Painel de seleção do Input](evidencias/118/painel.md) · Dois buffers RGBA apresentados sobre a superfície principal, com retirada, conferência de pixels e foco preservado no campo Android.
+
+[Redimensionamento contínuo](evidencias/118/resize.md) · O Layout recalculou o conteúdo no quadrado, na paisagem e no retorno ao retrato. A densidade do display permaneceu fixa.

@@ -40,3 +40,5 @@ Exibir conteúdo próprio da Activity em uma janela macOS iniciada pela CLI.
 Em 15 dez. 2026 no mesmo M3, o teste em terminal com `./target/release/aether test graphics` permaneceu 15,0002 s no laço de eventos após a validação do conteúdo (9c5e5e3459, 2/2). Uma captura da própria NSWindow pelo número publicado no stdout mostrou “Hello, Android!” ao centro. A janela foi recolhida. A opção explícita de 20 s registrou 20,0016 s em ebc07fbf84. A execução automática sem espera passou em 2827924682. O teste recusa duração negativa, acima de 300, não inteira e opção fora do grupo gráfico. A inspeção de janela continua separada da prova de origem Android ao vivo.
 
 [Painel de seleção do Input](evidencias/118/painel.md) · Dois buffers RGBA apresentados sobre a superfície principal, com retirada, conferência de pixels e foco preservado no campo Android.
+
+[Redimensionamento contínuo](evidencias/118/resize.md) · O Layout recalculou o conteúdo no quadrado, na paisagem e no retorno ao retrato. A densidade do display permaneceu fixa.

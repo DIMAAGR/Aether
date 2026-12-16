@@ -29,3 +29,5 @@ Obrigatória antes de aprovar qualquer apresentação com buffers entre processo
 Os recibos do Metal foram correlacionados com a fila, o PID, a camada e o buffer anterior de cada apresentação principal. A validação de camadas auxiliares segue parcial.
 
 [Painel de seleção do Input](evidencias/118/painel.md) · Dois buffers RGBA apresentados sobre a superfície principal, com retirada, conferência de pixels e foco preservado no campo Android.
+
+[Redimensionamento contínuo](evidencias/118/resize.md) · O Layout recalculou o conteúdo no quadrado, na paisagem e no retorno ao retrato. A densidade do display permaneceu fixa.

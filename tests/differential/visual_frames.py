@@ -9,6 +9,8 @@ def correlate(lines, trace, package, pid):
     queued, visible, confirmed, buffers = [], [], [], set()
     popups, owners, draws, auxiliary = set(), set(), set(), {}
     panel_serials, panel_previous = [], {}
+    dimensions, groups, transitions = {}, {}, []
+    current_size = "1200x2667"
     layer = previous = None
     for line in lines:
         if not line.startswith("surfaceflinger: "):
@@ -24,6 +26,17 @@ def correlate(lines, trace, package, pid):
         elif m := re.fullmatch(r"surfaceflinger: drawing layer=(\d+) changes=\S+ producer=(\d+) bytes=Some\(\d+\) permitted=true", line):
             if int(m[1]) in popups and int(m[2]) == pid:
                 draws.add(int(m[1]))
+        elif m := re.fullmatch(r"surfaceflinger: evicted layer=(\d+) buffer=(\d+)", line):
+            current, buffer = map(int, m.groups())
+            if current != layer or buffer >> 32 != pid:
+                raise ValueError("foreign eviction")
+            matching, = [ids for ids in groups.values() if buffer in ids]
+            matching.remove(buffer)
+        elif m := re.fullmatch(r"surfaceflinger: canvas layer=(\d+) frame=(\d+) buffer=(\d+) extent=(\d+x\d+)", line):
+            key = tuple(map(int, m.groups()[:3]))
+            if key in dimensions:
+                raise ValueError("duplicate canvas")
+            dimensions[key] = m[4]
         elif m := re.fullmatch(r"surfaceflinger: queued layer=(\d+) number=(\d+) id=(\d+)", line):
             current, frame, buffer = map(int, m.groups())
             if current in popups:
@@ -40,7 +53,15 @@ def correlate(lines, trace, package, pid):
             layer = current
             queued.append((frame, buffer))
             buffers.add(buffer)
-            if len(buffers) > 3 or len(queued) - len(confirmed) > 3:
+            size = dimensions.get((current, frame, buffer), "1200x2667")
+            group = groups.setdefault(size, set())
+            if any(buffer in ids for other, ids in groups.items() if other != size):
+                raise ValueError("buffer changed dimensions")
+            group.add(buffer)
+            if size != current_size:
+                transitions.append((size, str(frame)))
+                current_size = size
+            if len(group) > 3 or len(queued) - len(confirmed) > 3:
                 raise ValueError("queue limit")
         elif m := re.fullmatch(r"surfaceflinger: panel presented layer=(\d+) frame=(\d+) buffer=(\d+) previous=(.+) serial=(\d+)", line):
             current, frame, buffer = map(int, m.groups()[:3])
@@ -68,13 +89,15 @@ def correlate(lines, trace, package, pid):
     receipts = [int(n) for n in re.findall(r"^presented=(\d+) time=[.\d]+$", trace, re.M)]
     if not receipts or receipts != confirmed or visible != confirmed or len(queued) != len(confirmed):
         raise ValueError("unmatched queue, offer or Metal receipt")
+    if transitions != re.findall(r"^resize presented=(\d+x\d+) frame=(\d+)$", trace, re.M):
+        raise ValueError("missing resized drawable")
     if auxiliary.keys() - owners:
         raise ValueError("unconfirmed popup owner")
     poses = [(int(s), float(a)) for s, a in re.findall(r"^panel receipt=(\d+) alpha=([.\d]+) time=[.\d]+$", trace, re.M)]
     if ([s for s, _ in poses] != list(range(1, len(poses)+1))
             or any(s > len(poses) or not 0 < poses[s-1][1] <= 1 for s in panel_serials)):
         raise ValueError("missing panel receipt")
-    return dict(panel_frames=len(panel_serials), panel_updates=len(poses), auxiliary_queued_unpresented=sum(map(len, auxiliary.values())),
+    return dict(resizes=transitions, panel_frames=len(panel_serials), panel_updates=len(poses), auxiliary_queued_unpresented=sum(map(len, auxiliary.values())),
                 layer=layer, buffers=len(buffers), frames=len(confirmed), previous=len(confirmed)-1)
 
 

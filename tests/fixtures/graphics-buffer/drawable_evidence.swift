@@ -8,10 +8,17 @@ final class DrawableEvidence {
     private var buffers: [MTLBuffer] = []
     private var next = 0
     private var last: Int64?
-    private let width = 1200, height = 2667
+    private var width = 1200, height = 2667
     private let pitch = 4864
 
     func encode(_ command: MTLCommandBuffer, _ target: MTLTexture) -> Bool {
+        if width != target.width || height != target.height {
+            guard target.width <= 1200, target.height <= 2667 else { return false }
+            width = target.width
+            height = target.height
+            buffers.removeAll()
+            next = 0
+        }
         if buffers.isEmpty {
             for _ in 0..<2 {
                 guard let b = target.device.makeBuffer(length: pitch * height, options: .storageModeShared)
@@ -87,15 +94,26 @@ final class DrawableEvidence {
 @MainActor
 func exerciseLayout(_ window: NSWindow) {
     guard CommandLine.arguments[3] == "Layout", let view = window.contentView else { return }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-        let old = view.bounds.size
+    // Exercise an uninterrupted stream faster than the old 120ms
+    // debounce, then wait at three independently verifiable sizes.
+    for step in 0...20 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 + Double(step) * 0.05) {
+            if step == 0 { print("layout live begin") }
+            window.setContentSize(NSSize(width: 320 + 8 * step, height: 480))
+            if step == 20 {
+                print("layout live end")
+                print("layout resized=\(view.bounds.size)")
+            }
+        }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) {
+        window.setContentSize(NSSize(width: 720, height: 450))
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.25) {
         window.setContentSize(NSSize(width: 252, height: 560))
-        window.displayIfNeeded()
-        guard old != view.bounds.size else { return }
-        print("layout resized=\(view.bounds.size)")
     }
     for step in 0...12 {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2 + Double(step) * 0.08) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.25 + Double(step) * 0.08) {
             guard window.isKeyWindow else { return }
             let at = view.convert(NSPoint(x: view.bounds.midX,
                              y: view.bounds.height * (0.22 + CGFloat(min(step, 10)) * 0.052)), to: nil)

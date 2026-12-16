@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -139,6 +140,20 @@ def exercise(path, name, volume, ready=None, lose=False):
             check(path, log, name, ready is not None)
             summary["frame_history"] = audit(log, name, summary["activity_pid"])
             history = summary["frame_history"]
+            if name == "layout":
+                live = trace.partition("layout live begin\n")[2].partition("layout live end\n")
+                if not live[1] or "resize presented=" not in live[0]:
+                    raise RuntimeError("layout changed only after resize ended")
+                history["during_resize"] = live[0].count("resize presented=")
+                for size, number in history["resizes"][-3:]:
+                    image = log / f"drawable-size-{size}.png"
+                    with image.open("rb") as stream:
+                        header = stream.read(24)
+                    if (header[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II",header[16:24]) != tuple(map(int,size.split("x")))
+                            or f"drawable evidence=size-{size} frame={number}\n" not in trace):
+                        raise RuntimeError("unconfirmed resize capture")
+            if name == "layout" and [s for s, _ in history["resizes"][-3:]] != ["1200x1200", "1200x750", "1200x2667"]:
+                raise RuntimeError("missing square, landscape or portrait layout")
             if name == "input" and (not history["panel_frames"] or history["auxiliary_queued_unpresented"]
                                     or not (log / "drawable-panel.png").is_file()):
                 raise RuntimeError("selection panel missing or incomplete")
