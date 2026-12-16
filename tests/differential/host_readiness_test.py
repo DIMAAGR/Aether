@@ -64,6 +64,36 @@ class Readiness(unittest.TestCase):
         self.assertEqual(len(os.listdir("/dev/fd")), count)
         self.assertLess(time.monotonic() - start, 2)
 
+    def test_metadata_preparation_needs_pm_and_ams_only(self):
+        pm = "V SystemServerTiming: StartPackageManagerService took to complete: 2ms"
+        ams = "V SystemServerTiming: SetSystemProcess took to complete: 1ms"
+        for lines in ([ams], [ams, pm], [pm], [pm, ams]):
+            with self.subTest(lines=lines):
+                self.path.write_text("")
+                child = self.writer("print(" + repr("\n".join(lines)) + ")")
+                if lines == [pm, ams]:
+                    domain["await_package_services"](child, self.path)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        domain["await_package_services"](child, self.path)
+                self.assertEqual(child.wait(timeout=2), 0)
+
+    def test_dead_client_cannot_request_unlock(self):
+        from concurrent.futures import Future
+        from io import BytesIO
+        from types import SimpleNamespace
+        logs = self.path.parent
+        (logs / "installer.stdout").write_text("direct: signed component waiting for user\n")
+        child = self.writer("pass")
+        child.wait(timeout=2)
+        server = SimpleNamespace(stdin=BytesIO())
+        notice = Future()
+        notice.set_result(None)
+        with self.assertRaisesRegex(RuntimeError, "exited before unlock"):
+            domain["complete_installer"](child, logs, ("unused", "probe", "hash"), "direct",
+                                         notice, server, False, False)
+        self.assertEqual(server.stdin.getvalue(), b"")
+
     def test_identity_exact_live_no_follow(self):
         with self.assertRaises(OSError):
             read(self.path)

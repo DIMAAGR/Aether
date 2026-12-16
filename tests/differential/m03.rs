@@ -147,7 +147,8 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const VISUAL_CLIENT_SHA: &str = "ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2";
+const VISUAL_CLIENT_SHA: &str = "7e8a3d3b1de629437c1fdaea604db5b4a6e2283c4adc6f30677aed698249f340";
+const SERIAL_CLIENT_SHA: &str = "ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2";
 const DIRECT_CLIENT_SHA: &str = "be2494cd46bc58e9ab0480d39dfb71b58a50694ddaf6fb9fd3870e76c7b15045";
 const HOME_INSTALL_CLIENT_SHA: &str =
     "cf18b2acc9d590e389bb7e42311d383bd8107f413bead9b5ed7d47d9d7143d79";
@@ -3314,10 +3315,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 .map_err(Into::into)
                             } else if mode == "direct" {
                                 input("classes.dex", DIRECT_CLIENT_SHA)
+                                    .or_else(|_| input("classes.dex", SERIAL_CLIENT_SHA))
                                     .or_else(|_| input("classes.dex", VISUAL_CLIENT_SHA))
                             } else {
                                 match input("classes.dex", HOME_INSTALL_CLIENT_SHA)
                                     .or_else(|_| input("classes.dex", DIRECT_CLIENT_SHA))
+                                    .or_else(|_| input("classes.dex", SERIAL_CLIENT_SHA))
                                     .or_else(|_| input("classes.dex", VISUAL_CLIENT_SHA))
                                 {
                                     Err(_) if mode == "event" || mode == "no-home" => {

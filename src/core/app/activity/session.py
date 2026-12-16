@@ -2236,7 +2236,16 @@ def direct_storage_order(server, history, replay=False):
             and ordered(history, [*steps, "vold: listener died"]))
 
 
-def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, boot_notice, server, setup, interactive=False):
+def await_package_services(server, trace):
+    # Scheduling evidence only. Both calls still use Binder as the shell UID.
+    ready = "V SystemServerTiming: SetSystemProcess took to complete:"
+    await_line(server, trace, ready, 180)
+    before, found, _ = trace.read_text(errors="replace").partition(ready)
+    if not found or "V SystemServerTiming: StartPackageManagerService took to complete:" not in before:
+        raise RuntimeError("missing PackageManager before SetSystemProcess")
+
+
+def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, ready, serial, mode):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
     snapshot = logs / "installer-session"
@@ -2257,43 +2266,52 @@ def install_probe(driver, logs, framework, artifacts, peer, inputs, ready, seria
         env["AETHER_TEST_ACTIVITY_INPUT"] = str(ROOT / "target/differential/framework-probe/direct/client")
     args = [driver, "linux-launch", "dex-high-heap", "--no-trace", "framework",
             str(framework.resolve()), "launch-activity" if launch else "install-activity"]
-    with process(args, [fd], logs, "installer", env) as client:
-        peer.close()
-        activation_event(logs, "shell.spawn", client)
-        if mode in ("event", "window", "direct"):
-            def signal_boot(_):
-                try:
-                    client.stdin.write(bytes([2 if setup else 1]))
-                    client.stdin.flush()
-                except (BrokenPipeError, ValueError):
-                    # Exited or closed. The checked shell status remains authoritative.
-                    return
-            boot_notice.add_done_callback(signal_boot)
-        if mode == "direct":
-            await_line(client, logs / "installer.stdout", "direct: signed component waiting for user", suffix=True)
-            activation_event(logs, "direct.request")
-            request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
-            if visual:
-                request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
-            if interactive:
-                request += 4
-            server.stdin.write(bytes([request]))
-            server.stdin.flush()
-            await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
-        try:
-            client.wait(timeout=60)
-        finally:
-            activation_event(logs, "shell.wait.end", client)
-        check_status(client, 0, "installer")
-        marker = ("direct: provisioned user without application launch" if setup else
-                  "PackageInstaller committed " + HOME if mode == "install-home" else
-                  "no-home: user locked and component unavailable" if mode == "no-home" else
-                  f"ActivityManager accepted {installed_package(inputs)}/dev.aether.visualprobes.{Path(visual).stem.capitalize()}Activity" if launch and visual else
-                  "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
-                  "PackageInstaller committed " + installed_package(inputs))
-        if mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines():
-            marker = "transient: user locked and component unavailable"
-        await_line(client, logs / "installer.stdout", marker, suffix=True)
+    client = stack.enter_context(process(args, [fd], logs, "installer", env))
+    peer.close()
+    activation_event(logs, "shell.spawn", client)
+    return client
+
+
+def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, interactive):
+    visual = VISUAL_FILES.get(inputs[1])
+    launch = len(inputs) == 3
+    if mode == "direct":
+        await_line(client, logs / "installer.stdout", "direct: signed component waiting for user", suffix=True)
+        if client.poll() is not None:
+            raise RuntimeError("direct client exited before unlock")
+    if mode in ("event", "window", "direct"):
+        def signal_boot(_):
+            try:
+                client.stdin.write(bytes([2 if setup else 1]))
+                client.stdin.flush()
+            except (BrokenPipeError, ValueError):
+                # Exited or closed. The checked shell status remains authoritative.
+                return
+        boot_notice.add_done_callback(signal_boot)
+    if mode == "direct":
+        activation_event(logs, "direct.request")
+        request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
+        if visual:
+            request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
+        if interactive:
+            request += 4
+        server.stdin.write(bytes([request]))
+        server.stdin.flush()
+        await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
+    try:
+        client.wait(timeout=60)
+    finally:
+        activation_event(logs, "shell.wait.end", client)
+    check_status(client, 0, "installer")
+    marker = ("direct: provisioned user without application launch" if setup else
+              "PackageInstaller committed " + HOME if mode == "install-home" else
+              "no-home: user locked and component unavailable" if mode == "no-home" else
+              f"ActivityManager accepted {installed_package(inputs)}/dev.aether.visualprobes.{Path(visual).stem.capitalize()}Activity" if launch and visual else
+              "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
+              "PackageInstaller committed " + installed_package(inputs))
+    if mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines():
+        marker = "transient: user locked and component unavailable"
+    await_line(client, logs / "installer.stdout", marker, suffix=True)
 
 
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
@@ -2991,9 +3009,21 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError(f"unexpected IFW reload sequence {counts}")
                 print("IntentFirewall: original RuleObserver reloaded private rules 1 -> 0 -> 1")
             if package_storage:
-                # What the boot needs and the session does not have yet.
+                installer = None
+                installer_scope = stack.enter_context(ExitStack()) if install_activity else None
+
+                def start_client():
+                    return prepare_installer(installer_scope, driver, logs, framework, artifacts, install_peer,
+                                             install_activity, ready_area, serial_area, launch_mode)
+
                 if window_manager_profile:
                     stderr = logs / "managed.stderr"
+                    # No WMS, UI, boot callback or unlocked storage for preflight.
+                    # The shell cannot advance past its private input until coupled.
+                    if visual_launch and direct and reopen_users:
+                        await_package_services(probe, stderr)
+                        activation_event(logs, "package.preflight.ready")
+                        installer = start_client()
                     started = "StartWindowManagerService took to complete"
                     attached = "D SystemServerTiming: SetWindowManagerService"
                     await_line(probe, stderr, attached, 180)
@@ -3066,8 +3096,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             await_line(probe, logs / "managed.stdout", "headless: storage handler ready with vold", suffix=True)
                             activation_event(logs, "storage.handler.ready")
                         try:
-                            install_probe(driver, logs, framework, artifacts, install_peer,
-                                          install_activity, ready_area, serial_area, launch_mode, boot_notice, probe, setup, visual_window is not None)
+                            with installer_scope:
+                                if installer is None:
+                                    installer = start_client()
+                                complete_installer(installer, logs, install_activity, launch_mode,
+                                                   boot_notice, probe, setup, visual_window is not None)
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
                         if len(install_activity) == 3:

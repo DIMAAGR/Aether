@@ -1,6 +1,6 @@
 import unittest
 
-from graphics_profile import MARKS, main_spans, phases
+from graphics_profile import MARKS, main_spans, phases, preflight
 
 
 class Clocks(unittest.TestCase):
@@ -25,6 +25,17 @@ class Clocks(unittest.TestCase):
 12-16 12:00:00.010 8 8 V SystemServerTiming: StartServices took to complete: 10ms""")
         self.assertEqual(rows, [["StartServices", 10, 3, 0], ["outer", 7, None, 1]])
         self.assertEqual(gaps, [["ServiceTiming", "child", None]])
+
+    def test_preflight_separates_preparation_from_authority(self):
+        names = ("managed.spawn", "package.preflight.ready", "launch.prepare", "shell.spawn",
+                 "managed.services.observed", "direct.request", "activity.authorized", "activity.spawn")
+        events = [dict(event=k, monotonic_ns=i*1000000) for i,k in enumerate(names)]
+        self.assertEqual(preflight(events)["direct.request"], 5)
+        for bad in (events[1:], events + events[:1], events[:4]+events[5:],
+                    events[:4]+events[5:6]+events[4:5]+events[6:],
+                    events[:-1]+[dict(event="activity.spawn", monotonic_ns=0)]):
+            with self.assertRaises(ValueError):
+                preflight(bad)
 
     def test_correlated_receipt(self):
         result = phases(self.events, 8500000)

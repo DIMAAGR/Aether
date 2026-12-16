@@ -54,6 +54,8 @@ def public_launch(path):
     log, = re.findall(r"^evidência (.+)$", output, re.M)
     require(re.fullmatch(re.escape(str(WORK)) + r"/activity-[a-f0-9]{32}", log), "unknown session")
     session = WORK / log.split("/")[-1]
+    from graphics_profile import preflight
+    preflight(map(json.loads, (session / "activation.jsonl").read_text().splitlines()))
     metrics = summarize(session)
     require_cleanup(metrics)
     trace = (session / "preview.stdout").read_text()

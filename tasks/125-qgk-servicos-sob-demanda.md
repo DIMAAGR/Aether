@@ -280,3 +280,20 @@ Usar o [Counter interativo](evidencias/033-counter-host.md) como referência CPU
 - [ ] Correlacionar por geração, consumidor e quadro os tempos de NSEvent, concessão de foco, InputDispatcher, execução do app, submissão, espera na fila, preparação do Metal, GPU e apresentação. Preservar domínios de relógio, medir overhead com coleta desligada e distinguir latência de throughput. Não atribuir um quadro ao clique só pela proximidade temporal.
 - [ ] Comparar mapeamentos persistentes por alocação e geração com o caminho atual. Avaliar IOSurface, interoperabilidade HWUI/Skia, GLES/Vulkan e formatos nativos que dispensem conversão. Validar fences, pressão de memória, falha e revogação antes de reusar qualquer recurso. Não conceder escrita ao apresentador.
 - [ ] Medir distribuição clique até apresentação, pacing a 60 e 120 Hz quando disponíveis, descartes, fila, CPU, GPU, memória e wakeups. Exercitar carga prolongada e múltiplos consumidores. Manter no M06 a prova funcional de ordem, isolamento, sincronização e encerramento.
+
+## Frente de consulta do pacote gráfico
+
+A abertura do APK instalado exige consultar o assinante, a Activity e o usuário pelo Binder do ambiente atual. O macOS não possui essa autoridade. Um resultado da instalação não garante o estado atual do componente. A preparação do cliente pode começar depois da publicação do PackageManager e do AMS, sem aguardar WMS ou StartServices. Manter um único cliente shell do pedido até a resposta. A falha do servidor durante a preparação deve recolher o cliente sem enviar comandos. A entrada pelo componente ainda depende da fase 600 real, do armazenamento, das verificações de identidade e do Core.
+
+| Caso | Resultado exigido | Camada |
+|---|---|---|
+| PM seguido de SetSystemProcess, sem WMS | Liberar apenas a consulta | host_readiness_test |
+| PM ausente, ordem invertida, término prematuro | Recusar preparação | host_readiness_test |
+| Cliente encerrado com registro anterior e aviso de boot | Nenhum pedido ao servidor | host_readiness_test |
+| Preparação duplicada, fora de ordem ou sem autorização | Rejeitar o rastro | graphics_profile_test |
+| Reabertura do Counter instalado | Iniciar shell antes da barreira, conferir desbloqueio, UID, certificado, autorização e recibo, recolher todos os processos | v6-public |
+| Instalação, perfis sem interface, reset, dois APKs e perda de foco | Preservar contratos originais | Consolidação M05 e M06, seguida de M00 |
+
+Reverter o agendamento e o cliente DEX juntos. Recompilar o cliente com `sh tests/fixtures/framework-probe/build-direct.sh visual` antes da build do worker. O APK permanece intacto. A comparação deve separar início do cliente, fim dos serviços e pedido direto. O intervalo entre preparação e pedido agora pode conter trabalho concorrente.
+
+Em 16/12/2026, os três grupos locais passaram em 55d35a3a96. [Counter 365d1b02d0](evidencias/043/public-preflight.jsonl) passou 2/2. Shell lançado 3130,569 ms antes de observar StartServices. Pedido 0,529 ms depois dessa observação. Quatro consultas até confirmar usuário desbloqueado, UID 10009, oito apresentações, um descarte e 17/17 processos recolhidos sem força. Primeira apresentação em 17015,436 ms desde session.prepare. Um ensaio com carga variável comprova a ordem e não estima ganho causal. O Android continua inicializando seus serviços. A antecipação do cliente aumenta o tempo de residência dele.

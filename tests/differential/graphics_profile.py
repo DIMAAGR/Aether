@@ -83,15 +83,30 @@ def sample(directory):
                 main_thread_ms=lane, unmatched=gaps)
 
 
+def preflight(events):
+    order = ("managed.spawn", "package.preflight.ready", "launch.prepare", "shell.spawn",
+             "managed.services.observed", "direct.request", "activity.authorized", "activity.spawn")
+    marks = {}
+    for event in events:
+        key = event["event"]
+        if key in order:
+            if key in marks:
+                raise ValueError("duplicate preflight event " + key)
+            marks[key] = event["monotonic_ns"]
+    if tuple(marks) != order or list(marks.values()) != sorted(marks.values()):
+        raise ValueError("missing or unordered preflight")
+    return {key: round((stamp - marks["managed.spawn"]) / 1e6, 3) for key, stamp in marks.items()}
+
+
 def public_sample(directory):
     row = sample(directory)
-    events = map(json.loads, (directory / "activation.jsonl").read_text().splitlines())
+    events = list(map(json.loads, (directory / "activation.jsonl").read_text().splitlines()))
     names = [e["event"] for e in events]
     scan, = re.findall(
         r"Finished scanning system apps\. Time: (\d+) ms, packageCount: (\d+) , timePerPackage: \d+ , cached: (\d+)",
         (directory / "managed.stderr").read_text(errors="replace"))
     preview = (directory / "preview.stdout").read_text()
-    timings = {}
+    timings = {"preflight_from_managed_ms": preflight(events)} if "package.preflight.ready" in names else {}
     for key in ("renderer_prepare_ms", "window_prepare_ms", "first_frame_ms"):
         values = re.findall(rf"^{key}=([0-9.]+)$", preview, re.M)
         if values or key != "renderer_prepare_ms":

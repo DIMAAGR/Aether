@@ -88,6 +88,11 @@ public final class InstallActivityProbe {
         ComponentName component = new ComponentName(pkg, target);
         ActivityInfo info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
                 long.class, int.class).invoke(manager, component, 0L, 0);
+        // Graphical preflight can run before the rest of SystemServer. Never
+        // fall through to start() without the supervisor's unlock protocol.
+        boolean visual = mode.equals("direct") && !PACKAGE.equals(pkg);
+        int preflightUid = -1;
+        if (visual && info != null) throw new SecurityException("expected a locked visual component");
         if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
                 || !pkg.equals(info.packageName) || !component.getClassName().equals(info.name)
                 || info.applicationInfo.uid < 10000 || info.applicationInfo.uid > 19999) {
@@ -102,6 +107,14 @@ public final class InstallActivityProbe {
             Object unlocked = running.invoke(service, 0, 4); // ActivityManager.FLAG_AND_UNLOCKED
             if (Boolean.FALSE.equals(unlocked) && info == null && declared != null
                     && !declared.directBootAware) {
+                if (visual) {
+                    preflightUid = declared.applicationInfo.uid;
+                    if (!declared.exported || !declared.enabled || !declared.applicationInfo.enabled
+                            || !pkg.equals(declared.packageName) || !target.equals(declared.name)
+                            || preflightUid < 10000 || preflightUid > 19999) {
+                        throw new SecurityException("invalid locked component");
+                    }
+                }
                 boolean observeOnly = mode.equals("no-home");
                 if (mode.equals("direct")) {
                     System.out.println("direct: signed component waiting for user");
@@ -148,6 +161,11 @@ public final class InstallActivityProbe {
                     + " resolved=" + (info != null) + " declared=" + (declared != null)
                     + " directBootAware=" + (declared != null && declared.directBootAware));
             }
+        }
+        if (visual && (info.applicationInfo.uid != preflightUid
+                || !(Boolean) pm.getMethod("hasSigningCertificate", String.class, byte[].class, int.class)
+                        .invoke(manager, pkg, digest, PackageManager.CERT_INPUT_SHA256))) {
+            throw new SecurityException("visual identity changed during unlock");
         }
         if (mode.equals("direct") && info != null && info.directBootAware) throw new IllegalStateException("unexpected Direct Boot component");
         if (mode.equals("no-home")) throw new IllegalStateException("user already ready");
