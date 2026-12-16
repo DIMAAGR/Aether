@@ -135,13 +135,23 @@ def provision_defaults(before, after, transcript):
             raise ValueError("unexpected default attribute")
 
 
-def recovered_defaults(before, after):
+def recovered_defaults(before, after, transcript):
     """Interrupted first installation only. No change to identity or grants."""
     a, b = records(before), records(after)
-    if b"android_id" not in a or set(b) != set(a) | {b"accessibility_enabled"}:
+    validate_recovery_records(a, b, transcript)
+
+
+def validate_recovery_records(a, b, transcript):
+    # Recovery is still first-user setup. ScheduleConditionProvider may
+    # publish the initial empty set before the protector is committed.
+    schedule = validate_schedule_default(a, b, transcript)
+    expected_names = set(a) | {b"accessibility_enabled"}
+    if schedule is not None:
+        expected_names.add(schedule)
+    if b"android_id" not in a or set(b) != expected_names:
         raise ValueError("unexpected recovery inventory")
     for name, fields in b.items():
-        if fields == a.get(name):
+        if name == schedule or fields == a.get(name):
             continue
         if name == b"accessibility_enabled" and name not in a:
             value = b"0"

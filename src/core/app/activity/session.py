@@ -3446,7 +3446,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             if recovering:
                                 if created in transcript:
                                     raise RuntimeError("recovery replaced Android identity")
-                                runpy.run_path(str(HERE / "secure-settings.py"))["recovered_defaults"](previous, current)
+                                runpy.run_path(str(HERE / "secure-settings.py"))["recovered_defaults"](previous, current, transcript)
                             elif setup:
                                 if created in transcript:
                                     raise RuntimeError("provisioning replaced Android identity")

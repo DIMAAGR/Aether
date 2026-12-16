@@ -20,3 +20,11 @@ Lote integrado com 31/31, 321 unidades com Keystore aprovadas e um auxiliar igno
 ## Verificação da repetição seletiva
 
 Após a integração, `target/release/aether test --watch sandbox` aprovou 3/3 em 230220b216. Salvar um arquivo Python descartável disparou d6000009ae com `REUSED · apk, worker` e 1/1. Os processos do APK foram 73554 e 73812. Cada execução recolheu 42 processos, sem SIGKILL. O controlador recebeu Ctrl+C enquanto aguardava e saiu com 130. A numeração original do subconjunto foi corrigida depois e verificada pelo teste local. O lote final 1b2936b7a7 passou 20/20 incluindo cinco testes do executor, três do painel e nova M00 com 383 aprovações. Os 11 testes do catálogo passaram separadamente.
+
+## Recuperação de instalação durante a validação gráfica · 16/12/2026
+
+O lote 12352455c6 reprovou a recuperação e uma reabertura concorrente. A configuração snoozed_schedule_condition_provider apareceu pela primeira vez em ambos os casos, com o registro de ScheduleConditionProvider fora do horário configurado. Nenhum valor privado foi copiado para a evidência.
+
+Durante a recuperação da **primeira instalação interrompida**, o oráculo aplica a mesma verificação de publicação inicial do provisionamento. Exige o evento correspondente do provedor, dono android, ID decimal exclusivo, campos exatos, conjunto vazio e flag de padrão do sistema. Recusa remoção, alteração posterior, chave inesperada e mudança de identidade. O supervisor exige volume de interrupção, reabertura do Keystore, instalação sem executar o app e ausência de criação de nova identidade. A abertura comum preserva a igualdade byte a byte de settings_secure.xml. A tentativa concorrente original continua reprovada. A reexecução usou o estado persistido pelo próprio Android sem editar o volume.
+
+Controle 125102.qA7qpxcu, dez testes locais com recusas. Lote 34cba3ed09, 125110.6IRpi9ti, 8/8. APK fixado, worker, interrupção após sincronização, recuperação, estabilidade, reabertura, CLI e duas sessões simultâneas. A validação de recuperação usa o modo exclusivo do laboratório e não é acionada nos cenários gráficos.

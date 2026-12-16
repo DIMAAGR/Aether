@@ -41,6 +41,26 @@ class VisualIdentity(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate({}, current | {b"other": {b"id": fields[b"id"]}}, log)
 
+    def test_recovery_only_allows_new_provider_default(self):
+        verify = runpy.run_path(str(HERE / "secure-settings.py"))["validate_recovery_records"]
+        name = b"snoozed_schedule_condition_provider"
+        log = ("ConditionProviders.SCP: notifyCondition condition://android/schedule?"
+               "days=1 STATE_FALSE reason=!meetsSchedule")
+        before = {b"android_id": {b"id": (2, b"1")}, b"accessibility_enabled": {b"id": (2, b"2")}}
+        record = {b"name": (2, name), b"id": (2, b"3"), b"package": (2, b"android"),
+                  b"value": (2, b""), b"defaultValue": (2, b""), b"defaultSysSet": (12, b"")}
+        current = before | {name: record}
+        verify(before, before, "")
+        verify(before, current, log)
+        verify(current, current, "")
+        for a, b, trace in [(before, current, ""), (before, current | {b"extra": {}}, log),
+                            (before, current | {b"android_id": {}}, log),
+                            (current, before, log),
+                            (current, current | {name: record | {b"id": (2, b"4")}}, log),
+                            (before, current | {name: record | {b"value": (2, b"x")}}, log)]:
+            with self.assertRaises(ValueError):
+                verify(a, b, trace)
+
     def test_frame_history(self):
         correlate = runpy.run_path(str(HERE / "visual_frames.py"))["correlate"]
         lines = [
