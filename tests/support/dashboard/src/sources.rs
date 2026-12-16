@@ -168,6 +168,10 @@ pub fn runs(names: &[String]) -> Vec<Row> {
         })
         .collect()
 }
+fn visual_case(key: &str) -> bool {
+    key.starts_with("m06-") || matches!(key, "v6-hello" | "v6-counter" | "v6-input" | "v6-layout")
+}
+
 pub fn history(names: &[String]) -> HashMap<String, Vec<(String, Value)>> {
     let mut all: HashMap<String, Vec<_>> = HashMap::new();
     for n in names.iter().take(32) {
@@ -178,7 +182,7 @@ pub fn history(names: &[String]) -> HashMap<String, Vec<(String, Value)>> {
                 if !id(&k) {
                     continue;
                 }
-                if k.starts_with("m06-") {
+                if visual_case(&k) {
                     v["summary"] = json(&base.join(&k).join("summary.json"));
                 }
                 let entries = all.entry(k).or_default();
@@ -197,8 +201,7 @@ pub fn probes(h: &History) -> Vec<Row> {
         let Some(name) = volume.split('-').nth(1) else {
             continue;
         };
-        if !volume.starts_with("m06-") || !matches!(name, "hello" | "counter" | "layout" | "input")
-        {
+        if !visual_case(volume) || !matches!(name, "hello" | "counter" | "layout" | "input") {
             continue;
         }
         let (batch, v) = &runs[0];
@@ -285,7 +288,7 @@ pub fn performance(h: &History) -> Vec<Row> {
             ))
         }
     }
-    let mut keys: Vec<_> = h.keys().filter(|k| k.starts_with("m06-")).collect();
+    let mut keys: Vec<_> = h.keys().filter(|k| visual_case(k)).collect();
     keys.sort();
     for k in keys {
         for key in [

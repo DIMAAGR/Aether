@@ -13,17 +13,23 @@ ZONES = {"hello": ["greeting"], "counter": ["value", "button"],
          "input": ["greeting", "notes"], "layout": ["title", "viewport"]}
 STEPS = {"hello": {"first": "hello", "close": "hello"},
          "counter": {"first": "counter-initial", "before": "counter-one", "close": "counter-two"},
-         "input": {"first": "input-unicode"}, "layout": {"first": "layout-initial"}}
+         "input": {"first": "input-unicode"}, "layout": {"first": "layout-initial", "close": "layout-end"}}
 
 
-def compare(tool, batch):
-    for path in sorted(batch.rglob("summary.json")):
+def compare(tool, batch, output=None):
+    paths = sorted(batch.rglob("summary.json"))
+    if not paths:
+        raise ValueError("no hosted sessions")
+    for path in paths:
         row = json.loads(path.read_text())
         if not re.fullmatch(r"activity-[0-9a-f]{32}", row["session"]):
             raise ValueError("unexpected generation")
         folder = ROOT / "target/differential" / row["session"]
         name = row["name"]
-        for label, step in STEPS[name].items():
+        steps = dict(STEPS[name])
+        if row.get("keyboard"):
+            steps["typed"] = "input-typed"
+        for label, step in steps.items():
             image = folder / f"drawable-{label}.png"
             if label == "before" and not image.exists():
                 continue
@@ -37,7 +43,7 @@ def compare(tool, batch):
                 raise ValueError("incomplete grid")
             print(json.dumps(dict(batch=batch.name, session=row["session"], step=step, frame=int(frame[1]),
                                   capture=label, sha256=hashlib.sha256(image.read_bytes()).hexdigest(),
-                                  regions=zones), sort_keys=True))
+                                  regions=zones), sort_keys=True), file=output, flush=True)
 
 
 if __name__ == "__main__":

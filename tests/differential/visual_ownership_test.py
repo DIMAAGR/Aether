@@ -1,0 +1,42 @@
+import unittest
+
+from visual_ownership import generations, receipts
+
+
+class Ownership(unittest.TestCase):
+    def test_receipts(self):
+        trace = ("metal completed frame=1\npresented=1 time=1\n"
+                 f"metal completed frame={(1 << 62)+1}\npanel receipt=1 alpha=1 time=2")
+        self.assertEqual(receipts(trace), 2)
+        for bad in (trace.replace("completed frame=1", "completed frame=3"),
+                    trace.replace("receipt=1", "receipt=2"), trace.split("\n", 1)[1],
+                    trace + "\nmetal completed frame=1", ""):
+            with self.assertRaises(ValueError):
+                receipts(bad)
+
+    def test_foreign_or_stale_buffer(self):
+        lines = [
+            "surfaceflinger: canvas layer=8 frame=1 buffer=4294967298 extent=1200x2667",
+            "surfaceflinger: accepted layer=8 generation=4 pid=1 frame=1 format=2 stride=1200 acquire=NO_FENCE",
+            "surfaceflinger: queued layer=8 number=1 id=4294967298",
+            "surfaceflinger: retired layer=8 generation=4 last=1 queued=0 died=false",
+        ]
+        def audit(stream, lost=False):
+            return generations(stream, 1, 8, 1, lost)
+        self.assertEqual(audit(lines)["allocations"], 1)
+        self.assertEqual(audit(lines[:-1], True)["unobserved_retirements"], [8])
+        for bad in (lines[:-1], lines + lines, lines[:2] + lines[3:] + lines[2:3]):
+            with self.assertRaises(ValueError):
+                audit(bad)
+        for i, before, after in [(0, "4294967298", "8589934594"), (1, "pid=1", "pid=2"),
+                                (1, "stride=1200", "stride=1199"), (1, "format=2", "format=1"),
+                                (1, "NO_FENCE", "unverified"), (3, "last=1", "last=2"),
+                                (3, "generation=4", "generation=5"), (3, "queued=0", "queued=1")]:
+            mutated = lines.copy()
+            mutated[i] = mutated[i].replace(before, after)
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                audit(mutated)
+
+
+if __name__ == "__main__":
+    unittest.main()

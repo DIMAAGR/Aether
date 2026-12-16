@@ -1,5 +1,7 @@
 # Suíte diferencial contra o Android de referência
 
+[M06](../../tasks/evidencias/118/lote-m06.md) · Preparar o observador gráfico com `sh tests/fixtures/binder-uapi/build.sh --visual-reader` e o DEX com `sh tests/fixtures/framework-probe/build-direct.sh visual`. `aether test m06 --list` descobre os casos. `aether test m06` usa as instalações e referências locais. `--only v6-counter` seleciona o ramo e as dependências. Consulte `aether dashboard --tab Tests`.
+
 Com um Hello instalado, `aether test visual --early-close m06-hello-<geração>` testa dois pedidos de fechar antes da primeira apresentação. Use o identificador local de dez dígitos hexadecimais. O dashboard aceita repetir esse caso isoladamente. O ensaio normal do Layout também verifica a última geometria solicitada antes do primeiro recibo. [Reprodução e resultados](../../tasks/evidencias/118/primeiro-quadro.md)
 
 [M06 · Hello instalado](../../tasks/evidencias/069-hello-host.md) · `aether test visual-install` provisiona os APKs assinados em volumes separados. `aether activity preview <ambiente> <hello.apk>` observa um quadro produzido no Mac. `aether test graphics` valida o host com uma captura da referência.

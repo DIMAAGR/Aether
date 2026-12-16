@@ -13,6 +13,10 @@ def command(names):
     from m05_suite import matrix, identifiers
     if not names:
         raise ValueError("nenhum caso selecionado")
+    if any(n.startswith("v6-") for n in names):
+        from m06_suite import plan, select
+        select(list(plan()), names)
+        return ["m06_suite.py", *(a for n in names for a in ("--only", n))]
     flags = []
     if len(names) == 1 and re.fullmatch(r"early-close-m06-hello-[a-f0-9]{10}", names[0]):
         names = [names[0].removeprefix("early-close-")]

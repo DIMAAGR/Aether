@@ -32,6 +32,21 @@ class Control(unittest.TestCase):
             with self.assertRaises(ValueError):
                 command([name])
 
+    def test_m06(self):
+        self.assertEqual(command(["v6-layout"]), ["m06_suite.py", "--only", "v6-layout"])
+        for bad in (["v6-../x"], ["v6-layout", "--list"], ["v6-missing"]):
+            with self.assertRaises(ValueError):
+                command(bad)
+        from m06_suite import plan, select
+        from batch import identifiers
+        cases = list(plan())
+        names = identifiers(select(cases, ["v6-layout"]))
+        self.assertIn("v6-build", names)
+        self.assertIn("v6-pixels-layout", names)
+        self.assertIn("v6-metrics-layout", names)
+        self.assertNotIn("v6-hello", names)
+        self.assertNotIn("M00", identifiers(cases))
+
     def test_local(self):
         self.assertEqual(command(["panel"]), ["m05_suite.py", "local", "--only", "panel"])
 

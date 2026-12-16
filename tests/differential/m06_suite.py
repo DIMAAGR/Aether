@@ -1,0 +1,220 @@
+"""M06 cases share the batch scheduler, Dashboard journal and hosted supervisor."""
+import argparse
+import hashlib
+import json
+import re
+import sys
+import uuid
+
+from m05_suite import HERE, ROOT, WORK, Case, Group, command, external, identifiers, matrix, require, run
+from batch import Blocked, flatten
+from source_watch import affected
+from visual_cohort import exercise, pair
+from visual_metrics import require_cleanup, summarize, verify_owner
+from visual_regions import compare
+
+CLI = ROOT / "target/release/aether"
+MAC = ROOT / "src/platforms/macos"
+PROBES = ROOT / "tests/fixtures/graphics-buffer"
+VOLUMES = {
+    "hello": "m06-hello-ba0a56b8ac",
+    "counter": "m06-counter-ba0a56b8ac",
+    "input": "m06-input-230977eed0",
+    "layout": "m06-layout-5a03477127",
+    "second": "m06-counter-06653d3d0f",
+}
+
+
+def volume(path, key):
+    name = VOLUMES[key]
+    folder = WORK / name
+    app = name.split("-")[1]
+    package = "dev.aether.probes." + app
+    path.mkdir()
+    if not folder.is_dir():
+        raise Blocked("instalação ausente " + name)
+    require(folder.resolve() == folder and (folder / "identity").lstat().st_size == 16
+            and not (folder / "identity").is_symlink(), "unsafe environment")
+    entries = list((folder / "data/app").glob(f"~~*/{package}-*/base.apk"))
+    require(len(entries) == 1 and entries[0].resolve() == entries[0], "ambiguous or linked base APK")
+    expected, = [line.split()[0] for line in (ROOT / "tests/fixtures/visual-probes/signed.lock").read_text().splitlines()
+                 if line.split()[1] == app + ".apk"]
+    for apk in [entries[0], WORK / "visual-probes/ref-m05-close4" / (app + ".apk")]:
+        require(apk.is_file() and not apk.is_symlink() and apk.stat().st_size <= 16 * 1024**2
+                and hashlib.sha256(apk.read_bytes()).hexdigest() == expected, "fixture or installed hash changed")
+    (path / "installed.json").write_text(json.dumps(dict(volume=name, package=package, digest=expected)))
+
+
+def public_launch(path):
+    installation = WORK / "installed-dev.aether.probes.counter"
+    if not installation.is_dir():
+        raise Blocked("Counter não instalado pela CLI")
+    output = command(path, [CLI, "run", "dev.aether.probes.counter", "-l", "--hold", "3"])
+    log, = re.findall(r"^evidência (.+)$", output, re.M)
+    require(re.fullmatch(re.escape(str(WORK)) + r"/activity-[a-f0-9]{32}", log), "unknown session")
+    session = WORK / log.split("/")[-1]
+    metrics = summarize(session)
+    require_cleanup(metrics)
+    trace = (session / "preview.stdout").read_text()
+    verify_owner(metrics, trace, (session / "managed.stdout").read_text())
+    require(metrics["presentations"] > 0 and "drawable evidence=" not in trace
+            and not (session / "visual-preview").exists(), "production presenter")
+    (path / "public.json").write_text(json.dumps(dict(session=session.name, metrics=metrics)))
+
+
+def region_check(path, key):
+    path.mkdir()
+    source = path.parent / ("v6-" + key)
+    with (path / "regions.jsonl").open("x") as output:
+        compare(path.parent / "v6-regions" / "compare", source, output)
+    rows = list(map(json.loads, (path / "regions.jsonl").read_text().splitlines()))
+    require(rows, "no pixel comparison")
+    for row in rows:
+        for zone, values in row["regions"].items():
+            if zone == "outside":
+                continue
+            # Compare visible contrast and positioning separately from exact
+            # RGB deltas. Preserve every measured difference in regions.jsonl.
+            ref, actual = values["referenceDark"], values["hostedDark"]
+            require(ref and actual and .65 <= actual / ref <= 1.35, f"{zone}: missing or clipped ink")
+            limits = [abs(a-b) for a, b in zip(values["referenceBounds"], values["hostedBounds"], strict=True)]
+            require(max(limits) <= 12, f"{zone}: divergent text bounds {limits}")
+
+
+def measurements(path, key):
+    path.mkdir()
+    row = json.loads((path.parent / ("v6-" + key) / "summary.json").read_text())
+    metrics = row["metrics"]
+    require(row["first_observed_s"] > 0 and metrics["sampled_workers"] > 0
+            and metrics["largest_worker_mib"] > 0 and metrics["sampled_cpu_ms"] > 0
+            and metrics["sampled_idle_wakeups"] >= 0, "incomplete worker samples")
+    (path / "metrics.json").write_text(json.dumps(dict(
+        session=row["session"], first_observed_s=row["first_observed_s"], **metrics), indent=2))
+
+
+def native_cases():
+    # One Rust build and run. Derive group verdicts from named individual
+    # results even when a sibling failed. A missing case can never pass.
+    cases = (case for group in matrix({"local"}, "m06") for case in flatten(group))
+    yield [next(case for case in cases if case.name == "unit")]
+
+
+def rust_case(path, required):
+    results = path.parent / "unit/stdout.log"
+    if not results.is_file():
+        raise Blocked("resultados do libtest indisponíveis")
+    path.mkdir()
+    rows = results.read_text(errors="replace").splitlines()
+    for key in required:
+        matches = [line for line in rows if line.startswith("test ") and "::" + key + " ... " in line]
+        if not matches:
+            raise Blocked("caso Rust ausente " + key)
+        with (path / "cases.log").open("a") as stream:
+            print(*matches, sep="\n", file=stream)
+        require(len(matches) == 1 and matches[0].endswith(" ... ok"), key)
+
+
+def plan():
+    python = sys.executable
+    builds = [
+        Case("v6-regions", "Visual Probe", "Compilar comparador de regiões",
+             lambda p: command(p, ["xcrun", "swiftc", "-O", "-warnings-as-errors",
+                                    PROBES / "compare_regions.swift", "-o", p / "compare"])),
+        Case("v6-metal-build", "Apresentação", "Compilar controles do apresentador",
+             lambda p: command(p, ["xcrun", "swiftc", "-parse-as-library", "-warnings-as-errors",
+                                    "-D", "AETHER_WINDOW_CHECKS", "-import-objc-header", MAC / "frame_reader.h",
+                                    MAC / "android_window.swift", PROBES / "window_checks.swift", "-o", p / "checks"])),
+    ]
+    yield [Group("M06", tuple(builds))]
+    yield [Group("M06", (
+        Case("v6-metal", "Buffers e sincronização", "GPU, recibos tardios e duas escalas",
+             lambda p: command(p, [p.parent / "v6-metal-build/checks"]), ("v6-metal-build",)),
+        external("v6-native", "Superfícies", "IOSurface, Metal, direitos e descritores",
+                 "sh", HERE / "graphics-buffer-macos.sh"),
+        external("v6-ownership", "Composição", "Recibos e gerações adulterados",
+                 python, HERE / "visual_ownership_test.py"),
+        external("v6-policy", "Autorização", "Assinaturas, identidade, revogação e saturação",
+                 python, HERE / "visual_identity_test.py"),
+        external("v6-cli", "CLI", "Perfil público e diagnóstico", python, HERE / "hosted_launch_test.py"),
+        external("v6-dashboard", "Executor", "Seleção no Dashboard", python, ROOT / "tests/support/dashboard/control_test.py"),
+    ))]
+    yield [Group("M06 › Instalações", tuple(Case("v6-store-" + key, key, "Volume privado e base assinada",
+           lambda p, k=key: volume(p, k)) for key in VOLUMES))]
+    yield from native_cases()
+    units = {
+        "grant": ("Core e QGK", ["admission_binds_both_owner_and_open_directory", "reservation_is_released_on_drop"]),
+        "shared": ("Concorrência", ["display_tokens_and_consumer_channels_are_scoped_to_the_admitted_session",
+                                    "receiver_close_and_session_revocation_leave_another_session_active"]),
+        "focus": ("Entrada e foco", ["stale_or_ambiguous_targets_cannot_inherit_focus",
+                                    "input_waits_only_for_the_exact_scene_and_listener_update",
+                                    "keyboard_requires_ordered_key_pairs_and_preserves_shift"]),
+        "producer": ("Isolamento", ["producer_context_cannot_be_transferred_between_packages",
+                                    "graphics_producer_is_bound_to_live_buffer_layer_and_window_identity",
+                                    "revocation_is_local_even_with_identical_layer_and_owner_numbers"]),
+        "buffer": ("Buffers e sincronização", ["visual_credit_waits_for_the_last_reference_and_home_stays_cumulative",
+                                              "finish_waits_for_admitted_frames_and_is_delivered_once",
+                                              "only_a_complete_matching_receipt_can_advance_the_display"]),
+        "panel": ("Composição", ["panel_requires_live_matching_producer_above_latched_input",
+                                 "a_popup_cannot_inherit_or_request_keyboard_focus"]),
+        "out": ("Encerramento e liberação", ["preview_is_single_use_and_cannot_cross_a_display_generation",
+                                           "independent_clients_cannot_recycle_a_revoked_connection"]),
+    }
+    yield [Group("M06", tuple(Case("v6-" + key, component, "Contratos Rust",
+           lambda p, names=names: rust_case(p, names)) for key, (component, names) in units.items()))]
+    yield [external("v6-build", "M06 › CLI", "Preparar executável e apresentador",
+                    "cargo", "build", "--release", "--locked", "--features", "keystore")]
+    yield [Case("v6-public", "M06 › CLI", "Counter instalado pelo package ID", public_launch, ("v6-build",))]
+    for key, name, group in [("hello", "hello", "Janelas e apresentação"), ("counter", "counter", "Entrada e foco"),
+                             ("input", "input", "Composição"), ("keyboard", "input", "Entrada e foco"),
+                             ("layout", "layout", "Redimensionamento"), ("early", "hello", "Encerramento")]:
+        yield [Case("v6-" + key, "M06 › " + group + " › " + name.capitalize(), {
+            "hello": "Primeiro drawable", "counter": "Três cliques e conteúdo",
+            "input": "Seleção, painel e atalhos", "keyboard": "Digitação, símbolos e setas",
+            "layout": "Cancelamento, três formatos e linha 24", "early": "Fechar antes do recibo",
+        }[key], lambda p, n=name, k=key: exercise(p, n, VOLUMES[n], early_close=k == "early", keyboard=k == "keyboard"),
+             ("v6-build", "v6-policy", "v6-store-" + name))]
+    for key in ["hello", "counter", "input", "keyboard", "layout"]:
+        yield [Case("v6-pixels-" + key, "M06 › Visual Probe › " + key, "Regiões, cores e limites",
+                    lambda p, k=key: region_check(p, k), ("v6-" + key, "v6-regions")),
+               Case("v6-metrics-" + key, "M06 › Desempenho", key + " · abertura e recursos",
+                    lambda p, k=key: measurements(p, k), ("v6-" + key,))]
+    for key, other, lose in [("same", "second", False), ("distinct", "layout", False),
+                             ("loss", "second", True), ("loss-distinct", "layout", True)]:
+        yield [Case("v6-" + key, "M06 › " + ("Recuperação de falhas" if lose else "Multi-instance"),
+                    "Counter + " + ("Counter" if other == "second" else "Layout"),
+                    lambda p, b=other, failure=lose: pair(p, VOLUMES["counter"], VOLUMES[b], lose=failure),
+                    ("v6-build", "v6-policy", "v6-store-counter", "v6-store-" + other))]
+
+
+def select(cases, names):
+    selected = set(names)
+    if not selected or selected.difference(identifiers(cases)):
+        raise ValueError("unknown or empty M06 selection")
+    # Include downstream evidence for changed producers, then prerequisites.
+    for group in cases:
+        for case in flatten(group):
+            if selected.intersection(case.needs):
+                selected.add(case.name)
+    if selected & {"v6-grant", "v6-shared", "v6-focus", "v6-producer", "v6-buffer", "v6-panel", "v6-out"}:
+        selected.add("unit")
+    return affected(cases, selected, lambda _: False)[0]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(prog="aether test m06", allow_abbrev=False)
+    parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--list", action="store_true")
+    args = parser.parse_args()
+    cases = list(plan())
+    numbers = identifiers(cases)
+    if args.only:
+        try:
+            cases = select(cases, args.only)
+        except ValueError as exc:
+            parser.error(str(exc))
+    if args.list:
+        for cohort in cases:
+            for item in flatten(cohort):
+                print(item.name, item.component, item.contract, *item.needs, sep="\t")
+        sys.exit(0)
+    sys.exit(run(cases, WORK / ("m05-suite-" + uuid.uuid4().hex[:10]), numbers=numbers, workers=2))

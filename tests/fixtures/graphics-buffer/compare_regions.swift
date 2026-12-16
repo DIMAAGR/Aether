@@ -27,6 +27,28 @@ struct Region: Encodable {
     var referenceRGB = [0, 0, 0], hostedRGB = [0, 0, 0]
     var count = 0, changed = 0, maximum = 0, absolute = 0
     var referenceInk = 0, hostedInk = 0
+    var referenceDark = 0, hostedDark = 0
+    var referenceBounds = [1080,2400,0,0], hostedBounds = [1080,2400,0,0]
+    mutating func text(_ a: [UInt8], _ i: Int, _ b: [UInt8], _ j: Int, _ x: Int, _ y: Int, neutral: Bool) {
+        // Material Light text. Keep geometry separate from the absolute
+        // RGB comparison (window shadows and dividers are not glyphs).
+        if max(a[i], a[i+1], a[i+2]) < 150 &&
+            (!neutral || (a[i] == a[i+1] && a[i] == a[i+2])) {
+            referenceDark += 1
+            referenceBounds[0] = min(referenceBounds[0], x)
+            referenceBounds[1] = min(referenceBounds[1], y)
+            referenceBounds[2] = max(referenceBounds[2], x)
+            referenceBounds[3] = max(referenceBounds[3], y)
+        }
+        if max(b[j], b[j+1], b[j+2]) < 150 &&
+            (!neutral || (b[j] == b[j+1] && b[j] == b[j+2])) {
+            hostedDark += 1
+            hostedBounds[0] = min(hostedBounds[0], x)
+            hostedBounds[1] = min(hostedBounds[1], y)
+            hostedBounds[2] = max(hostedBounds[2], x)
+            hostedBounds[3] = max(hostedBounds[3], y)
+        }
+    }
     mutating func add(_ a: [UInt8], _ i: Int, _ b: [UInt8], _ j: Int) {
         if count == 0 {
             referenceFirstRGB = Array(a[i..<(i+3)])
@@ -67,7 +89,16 @@ for y in 0..<2400 {
         case "layout": zone = y < 156 ? 1 : (42..<1038).contains(x) && (177..<2379).contains(y) ? 2 : 0
         default: throw Invalid.input
         }
-        stats[zone].add(a, 4*(y*1080+x), b, 4*(row*1200+col))
+        let i = 4*(y*1080+x), j = 4*(row*1200+col)
+        stats[zone].add(a, i, b, j)
+        // ScrollView thumb at the trailing edge and the Android system
+        // gesture indicator are not glyphs. Keep their full RGB deltas in
+        // the viewport above. Both masks are in reference dp at 420 dpi.
+        let decoration = args[1] == "layout" && zone == 2 &&
+            (x >= 1038 - 16 || y >= 2400 - 63) // trailing 6dp, bottom 24dp
+        // Input glyphs are neutral. Keep the independent teal caret and
+        // active underline in RGB, outside the glyph bounding box.
+        if !decoration { stats[zone].text(a, i, b, j, x, y, neutral: args[1] == "input") }
     }
 }
 FileHandle.standardOutput.write(try JSONEncoder().encode(stats))

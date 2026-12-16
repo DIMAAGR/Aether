@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 REF = ROOT / "target/differential/visual-probes/ref-m05-close5"
@@ -17,6 +18,15 @@ def reference(name):
     image = REF / (name + ".png")
     if hashlib.sha256(image.read_bytes()).hexdigest() != row["png_sha256"]:
         raise ValueError("reference changed")
+    xml = (REF / (name + ".xml")).read_bytes()
+    if hashlib.sha256(xml).hexdigest() != row["xml_sha256"]:
+        raise ValueError("reference hierarchy changed")
+    tree = ET.fromstring(xml)
+    package = "dev.aether.probes." + name.split("-")[0]
+    if (tree.get("rotation") != "0" or row["dpi"] != "420" or row["font_scale"] != "1.0"
+            or not any(n.get("package") == package and n.get("text") == row["text"]
+                       and n.get("bounds") == row["bounds_px"] for n in tree.iter("node"))):
+        raise ValueError(f"{name}: wrong reference node or scale")
     return image
 
 
@@ -42,7 +52,8 @@ def verify(name, frames, refs):
         visible = rows(last)
         ok = (first[0] == last[0] == "Layout Probe" and rows(first) == rows(refs[0])
               and rows(first)[:3] == [1, 2, 3] and len(visible) >= 8 and min(visible) > 1
-              and max(visible) > max(rows(first)) and visible == sorted(set(visible)))
+              and max(visible) > max(rows(first)) and visible == sorted(set(visible))
+              and visible == rows(refs[1]) and visible[-1] == 24)
         if middle:
             square, landscape, portrait = middle
             ok = (ok and all(lines[0] == "Layout Probe" for lines in middle)
@@ -55,12 +66,19 @@ def verify(name, frames, refs):
         raise RuntimeError(f"{name}: unexpected visible state")
 
 
-def check(path, log, name, pair):
+def check(path, log, name, pair, *, keyboard=False):
     keys = {"counter": ["counter-initial", "counter-two"], "input": ["input-unicode"],
-            "layout": ["layout-initial"], "hello": ["hello"]}[name]
+            "layout": ["layout-initial", "layout-end"], "hello": ["hello"]}[name]
     labels = ["first", "close"]
     if name == "layout" and (log / "drawable-size-1200x1200.png").exists():
         labels.extend(["size-1200x1200", "size-1200x750", "size-1200x2667"])
+    if keyboard:
+        keys.append("input-typed")
+        labels.append("typed")
+        trace = (log / "preview.stdout").read_text()
+        frame, = re.findall(r"^drawable evidence=typed frame=(\d+)$", trace, re.M)
+        if f"presented={frame} " not in trace:
+            raise ValueError("typed image without receipt")
     if pair:
         labels.append("before")
         keys.append("counter-one")
@@ -70,7 +88,19 @@ def check(path, log, name, pair):
         data = subprocess.check_output(args, stderr=err, timeout=35)
     (path / "vision.stdout.log").write_bytes(data)
     values = json.loads(data)
-    verify(name, values[:len(labels)], values[len(labels):])
+    if keyboard:
+        first, last, typed, initial, expected = values
+        if "android" not in typed:
+            with (path / "caret.stderr.log").open("wb") as err:
+                cleaned = subprocess.check_output([*args[:3], "--caret", log / "drawable-typed.png"],
+                                                  stderr=err, timeout=35)
+            (path / "caret.stdout.log").write_bytes(cleaned)
+            typed, = json.loads(cleaned)
+        if ("Notes" not in initial or "Notes" not in first or "android" not in expected
+                or "android" not in typed or not any(line.startswith("android") and len(line) > 7 for line in last)):
+            raise RuntimeError("missing typed word or punctuation")
+    else:
+        verify(name, values[:len(labels)], values[len(labels):])
 
 
 if __name__ == "__main__":
@@ -82,5 +112,5 @@ if __name__ == "__main__":
                 raise ValueError("unknown session")
             output = ROOT / "target/compat" / log.name
             output.mkdir(exist_ok=True)
-            check(output, log, row["name"], (log / "drawable-before.png").is_file())
+            check(output, log, row["name"], (log / "drawable-before.png").is_file(), keyboard=row.get("keyboard", False))
             print(log.name, row["name"], "visible state verified")

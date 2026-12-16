@@ -1,6 +1,5 @@
 """Sequential hosted M06 controls. Never substitute a reference screenshot."""
-from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from concurrent.futures import Future, ThreadPoolExecutor
 import argparse
 import ctypes
 import shutil
@@ -20,12 +19,16 @@ sys.path.insert(0, str(ROOT / "tests/support"))
 from batch import Blocked, Case, run
 from visual_content import check
 from visual_frames import audit
+from visual_ownership import verify as verify_ownership
 from visual_metrics import require_cleanup, summarize, verify_owner
 
 WORK = ROOT / "target/differential"
 
 
-def require_loss(log, metrics, trace, managed):
+LAYOUT_ACTIONS = [0, 3] + ([0] + [2] * 11 + [1]) * 2
+
+
+def require_loss(log, metrics, trace, managed, name="counter"):
     rows = list(map(json.loads, (log / "activation.jsonl").read_text().splitlines()))
     pid, = metrics["activity_pids"]
     order = ["visual.fault.requested", "visual.guest.lost", "session.stop.requested",
@@ -41,13 +44,14 @@ def require_loss(log, metrics, trace, managed):
             or "readiness withdrawn=false" not in (log / "reader.stdout").read_text()):
         raise RuntimeError("unverified guest loss or incomplete revocation")
     actions = re.findall(r"^visual: input finished pid=(\d+) action=(\d+)", managed, re.M)
-    if actions != [(str(pid), str(action)) for action in [0, 1] * 3]:
+    expected = LAYOUT_ACTIONS if name == "layout" else [0, 1] * 3
+    if actions != [(str(pid), str(action)) for action in expected]:
         raise RuntimeError("missing input before loss")
     window, = re.findall(r"^window=([1-9]\d*) source=APK ", trace, re.M)
     return int(window), pid
 
 
-def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
+def exercise(path, name, volume, ready=None, lose=False, *, early_close=False, keyboard=False):
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     display = cg.CGMainDisplayID()
     if not display or not cg.CGDisplayIsActive(display) or cg.CGDisplayIsAsleep(display):
@@ -63,12 +67,13 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
         env["AETHER_LAB_EARLY_CLOSE"] = "1"
     if lose:
         env["AETHER_LAB_LOSE_GUEST"] = "1"
+        env["AETHER_LAB_PAIR"] = "B"
     if name == "input":
-        env["AETHER_LAB_KEY_SEQUENCE"] = "selection"
+        env["AETHER_LAB_KEY_SEQUENCE"] = "input.apk" if keyboard else "selection"
     if name == "counter":
         env["AETHER_LAB_PAIR"] = "A" if ready else "B"
     apk = WORK / "visual-probes/ref-m05-close4" / (name + ".apk")
-    command = [ROOT / "target/release/aether", "activity", "run", volume, apk, "--hold", "60" if ready else "7"]
+    command = [ROOT / "target/release/aether", "activity", "run", volume, apk, "--hold", "150" if ready else "12" if name in ("layout", "input") else "7"]
     start = time.monotonic()
     shots = []
     summary = {"name": name, "volume": volume, "captures": shots}
@@ -79,7 +84,7 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
             first = None
             while proc.poll() is None:
                 now = time.monotonic()
-                if now - start > 210 or (first and now - first > (96 if ready else 40)):
+                if now - start > (330 if ready else 210) or (first and now - first > (180 if ready else 40)):
                     raise TimeoutError(name)
                 if not log:
                     m = re.search(r"^evidência (.+)$", (path / "stdout.log").read_text(), re.M)
@@ -94,9 +99,9 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
                     if window and "presented=" in trace:
                         if not first:
                             first = now
-                            if ready:
-                                ready.set()
                             summary["first_observed_s"] = round(now - start, 3)
+                        if ready and not ready.done() and "drawable evidence=before " in trace:
+                            ready.set_result((log, first))
                 time.sleep(.1 if log and (log / "preview.stdout").exists() else .35)
             if log and (log / "preview.stdout").is_file():
                 summary["metrics"] = summarize(log)
@@ -105,7 +110,7 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
             trace = (log / "preview.stdout").read_text()
             summary["focus_interruptions"] = [
                 line for line in trace.splitlines() if line.startswith((
-                    "layout drag withheld without focus", "selection focus timeout",
+                    "layout drag withheld without focus", "layout live paused", "selection focus timeout",
                     "pair lost focus before click", "pair focus timed out",
                 ))
             ]
@@ -116,7 +121,7 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
                                    "cached application lost before session shutdown",
                                    "visual guest exited before shutdown"]:
                     raise RuntimeError("unexpected failure before fault")
-                owner = require_loss(log, summary["metrics"], trace, events)
+                owner = require_loss(log, summary["metrics"], trace, events, name)
                 summary["negative_control"] = "guest lost, readiness withdrawn"
             else:
                 require_cleanup(summary["metrics"])
@@ -126,13 +131,27 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
             summary["pointer_actions"] = pointer
             if name == "counter" and pointer != [0, 1] * 3:
                 raise RuntimeError("unexpected Counter click sequence")
-            if name == "layout" and pointer != [0] + [2] * 11 + [1]:
+            if name == "layout" and (pointer != LAYOUT_ACTIONS or "layout scroll complete" not in trace):
                 raise RuntimeError("unexpected Layout drag sequence")
-            if name == "input" and pointer != [0, 1] * 3:
+            if keyboard:
+                actions = [int(n) for n in re.findall(r"^visual: input finished pid=\d+ action=(\d+)", events, re.M)]
+                if name != "input" or actions != [0, 1] * 2 + [4, 5] * 12:
+                    raise RuntimeError("unexpected keyboard sequence")
+                summary["keyboard"] = True
+            if name == "input" and not keyboard and pointer != [0, 1] * 3:
                 raise RuntimeError("unexpected Input selection sequence")
+            if name == "layout":
+                points = [(int(x), int(y)) for x, y in re.findall(
+                    r"^visual: input finished pid=\d+ action=[0-3] x=(\d+) y=(\d+)$", events, re.M)]
+                if (len(points) != len(pointer) or points[0] != points[1]
+                        or any(abs(x - 540) > 1 for x, _ in points)
+                        or abs(points[0][1] - 540) > 2
+                        or abs(points[2][1] - 1872) > 2 or points[2:] != points[2:15] * 2):
+                    raise RuntimeError("unexpected coordinates across square and portrait")
+                summary["points"] = points
             summary["ended_at"] = time.monotonic()
             summary["first_at"] = first
-            summary["receipts"] = trace.count("presented=")
+            summary["receipts"] = len(re.findall(r"^presented=", trace, re.M))
             if not summary["receipts"] or (not lose and not trace.endswith("revoked\n")):
                 raise RuntimeError("missing receipts or revocation")
             for label in ("first", "close"):
@@ -155,7 +174,7 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
                 raise RuntimeError("missing resize or scroll update")
             if len(shots) != 2:
                 raise RuntimeError("incomplete visual evidence")
-            check(path, log, name, ready is not None)
+            check(path, log, name, ready is not None, keyboard=keyboard)
             summary["frame_history"] = audit(log, name, summary["activity_pid"])
             history = summary["frame_history"]
             if name == "layout":
@@ -178,14 +197,18 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
                         raise RuntimeError("unconfirmed resize capture")
             if name == "layout" and [s for s, _ in history["resizes"][-3:]] != ["1200x1200", "1200x750", "1200x2667"]:
                 raise RuntimeError("missing square, landscape or portrait layout")
-            if name == "input" and (not history["panel_frames"] or history["auxiliary_queued_unpresented"]
+            if name == "input" and not keyboard and (not history["panel_frames"] or history["auxiliary_queued_unpresented"]
                                     or not (log / "drawable-panel.png").is_file()):
                 raise RuntimeError("selection panel missing or incomplete")
-            if name == "input":
+            if name == "input" and not keyboard:
                 delta, = re.findall(r"^panel changed=([1-9]\d*) outside=0 bounds=\d+,\d+,\d+,\d+$", trace, re.M)
                 history["panel_changed_pixels"] = int(delta)
                 if not re.search(r"^panel receipt=\d+ alpha=0\.0 time=", trace, re.M):
                     raise RuntimeError("selection panel never withdrawn")
+            if (log / "activity-probe.stdout").read_text().splitlines().count(
+                    "window: requested keep-screen-on for presented Activity") != 1:
+                raise RuntimeError("missing or repeated visible-window request")
+            summary["ownership"] = verify_ownership(log, trace, summary, lose)
             summary["content"] = "verified"
         finally:
             if proc.poll() is None:
@@ -201,23 +224,46 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
 
 def pair(path, left, right, lose=False):
     path.mkdir()
-    ready = Event()
+    # Compare privately. Never persist an environment credential in a report.
+    def identities():
+        ids = [(WORK / volume / "identity").read_bytes() for volume in (left, right)]
+        if any(len(value) != 16 for value in ids) or ids[0] == ids[1]:
+            raise ValueError("pair requires independent installations")
+        return ids
+    original = identities()
+    ready = Future()
     with ThreadPoolExecutor(max_workers=1) as pool:
         window = pool.submit(exercise, path / left, "counter", left, ready)
-        while not ready.wait(.5):
+        while not ready.done():
             if window.done():
                 window.result()
                 raise RuntimeError("first presenter ended")
-        time.sleep(3)
-        exercise(path / right, right.split("-")[1], right, lose=lose)
+            time.sleep(.1)
+        folder, first = ready.result()
+        try:
+            exercise(path / right, right.split("-")[1], right, lose=lose)
+            if lose and right.split("-")[1] == "layout":
+                # Cross the observed Android screen-off deadline with no
+                # synthetic touch or keepalive before recovering focus.
+                delay = first + 66 - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
+        finally:
+            (folder / "peer-ended").touch(exist_ok=False)
         window.result()
+    if identities() != original:
+        raise ValueError("installation changed during overlap")
     a, b = [json.loads((path / v / "summary.json").read_text()) for v in (left, right)]
-    if not (a["first_at"] < b["first_at"] < b["ended_at"] < a["first_at"] + 54 < a["ended_at"]):
+    if not (a["first_at"] < b["first_at"] < b["ended_at"] < a["ended_at"] - 5):
         raise RuntimeError("no overlap or independent recovery interval")
     for key in ("session", "window", "activity_pid"):
         if a[key] == b[key]:
             raise RuntimeError(f"overlapping instances reused {key}")
     traces = [(WORK / item["session"] / "preview.stdout").read_text() for item in (a, b)]
+    prefix, marker, suffix = traces[0].partition("pair peer ended\n")
+    if not marker or prefix.count("pair click dispatched") != 2 or not re.search(
+            r"pair focus confirmed\n(?:.*\n)*?pair click dispatched remaining=0\n", suffix):
+        raise RuntimeError("unconfirmed focus or click after peer shutdown")
     before = int(re.search(r"drawable evidence=before frame=(\d+)", traces[0])[1])
     if before >= a["captures"][-1]["frame"]:
         raise RuntimeError("no frame after reacquisition")
@@ -246,8 +292,8 @@ if __name__ == "__main__":
         else:
             cases.append([Case(volume, "M06", name + " · apresentação e retirada",
                                lambda p, n=name, v=volume: exercise(p, n, v))])
-    if options.lose_guest and (not options.pair or not options.volumes[-1].startswith("m06-counter-")):
-        parser.error("--lose-guest requires a pair of Counter fixtures")
+    if options.lose_guest and (not options.pair or not options.volumes[-1].startswith(("m06-counter-", "m06-layout-"))):
+        parser.error("--lose-guest requires Counter followed by Counter or Layout")
     if options.pair:
         volumes = options.volumes
         if len(set(volumes)) != 2 or len(volumes) != 2 or not volumes[0].startswith("m06-counter-"):

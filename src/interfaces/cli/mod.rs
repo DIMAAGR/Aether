@@ -20,7 +20,8 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether dashboard [--compact|--inline] [--run <id>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
      aether test graphics [--hold <segundos>]
-     aether test visual [--pair] <ambientes...>
+     aether test m06 [--list] [--only <caso> ...]
+     aether test visual [--early-close | --pair [--lose-guest]] <ambientes...>
      aether test corpus [--resume <lote>] [nome-ou-pacote...]
      aether test signatures
      aether test [--watch] [local|host|custody|baseline|reset|sandbox|pair|graphics|visual-install ...]
@@ -68,6 +69,7 @@ pub(crate) fn run() -> ExitCode {
             // Match the development runner to the checkout that built this binary.
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
             let (entry, rest) = match args.get(1).map(String::as_str) {
+                Some("m06") => ("m06_suite.py", &args[2..]),
                 Some("visual") => ("visual_cohort.py", &args[2..]),
                 Some("corpus") => ("compat_campaign.py", &args[2..]),
                 Some("signatures") if args.len() == 2 => ("signature_campaign.py", &args[2..]),
