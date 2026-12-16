@@ -2309,7 +2309,7 @@ def activity_events(transcript, pid):
                       transcript, re.MULTILINE)
 
 
-def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, host_input=None):
+def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, host_input=None, before_close=None):
     """The host can withdraw a snapshot even during a blocked pipe write."""
     deadline = time.monotonic() + timeout if timeout is not None else None
     pending = memoryview(pixels)
@@ -2360,6 +2360,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                     if action == 9:
                         if x or y:
                             raise RuntimeError("invalid close")
+                        before_close()
                         close_requested = True
                     if os.write(owners[2].stdin.fileno(), packet) != 13:
                         raise RuntimeError("incomplete input")
@@ -2374,9 +2375,16 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
 
 def present_visual(endpoint, app, logs, binary, storage, broker, server, title, hold, host_input):
     fd = endpoint.fileno()
+    package = "dev.aether.probes." + title.lower()
+
+    def observe_close():
+        app.stdin.write(b"\x01")
+        app.stdin.flush()
+        await_line(app, logs / "activity-probe.stdout", f"visual: observing {package}", 2, suffix=True)
+
     with process([binary, str(fd), str(app.pid), title, str(hold)], [fd], logs, "preview") as view:
         endpoint.close()
-        supervise_preview(view, (app, broker, server), storage, b"", timeout=hold + 25 if hold else None, host_input=host_input)
+        supervise_preview(view, (app, broker, server), storage, b"", timeout=hold + 25 if hold else None, host_input=host_input, before_close=observe_close)
     output = (logs / "preview.stdout").read_text()
     frames = [int(n) for n in re.findall(r"^presented=(\d+) ", output, re.M)]
     if not frames or frames != sorted(set(frames)) or not output.endswith("revoked\n"):
@@ -2384,6 +2392,11 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     if app.poll() is not None or select.select([storage], [], [], 0)[0]:
         raise RuntimeError("session retired before Activity finish")
     await_line(server, logs / "managed.stdout", f"visual: finish accepted pid={app.pid}", 5, suffix=True)
+    path = logs / "activity-probe.stdout"
+    await_line(app, path, f"visual: destroyed finishing {package}", 6, suffix=True)
+    events = [line for line in path.read_text().splitlines() if line.startswith("visual: ")]
+    if events != [f"visual: {event} {package}" for event in ("observing", "paused", "stopped", "destroyed finishing")]:
+        raise RuntimeError("unexpected visual Activity lifecycle")
     print(f"{title} presented {len(frames)} Android frames", flush=True)
 
 

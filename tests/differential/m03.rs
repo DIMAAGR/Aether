@@ -2440,7 +2440,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
                         &artifacts.join("framework-probe/visual-v2/worker/classes.dex"),
-                        "482880d648ae14ffde53b00dcca166dd400c301b3ddba281014b4efd871986cc",
+                        "c00ccb632daec2e896175ff4531e0841c1ce869b290f301a81a399e0fec69348",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {

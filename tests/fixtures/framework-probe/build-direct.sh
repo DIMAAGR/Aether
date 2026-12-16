@@ -22,7 +22,7 @@ if [ "${1:-direct}" = visual ]; then
     "$d8" --debug --min-api 35 --lib "$android_jar" --output "$work/worker" "$work/worker/FrameworkProbe.class"
     for file in server client worker; do
         case $file in
-            worker) expected=482880d648ae14ffde53b00dcca166dd400c301b3ddba281014b4efd871986cc ;;
+            worker) expected=c00ccb632daec2e896175ff4531e0841c1ce869b290f301a81a399e0fec69348 ;;
             server) expected=15065c7348dc2a63c7ea12f3048219c893d47e68c83f75506e55bd36a24a1224 ;;
             client) expected=ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2 ;;
         esac

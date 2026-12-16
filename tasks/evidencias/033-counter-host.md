@@ -24,3 +24,10 @@ O adaptador usa mmap somente leitura sobre a alocação do produtor e MTLBuffer 
 Ainda é preciso correlacionar o ciclo de vida final com a retirada das referências, validar teclado e seleção, variações de escala e foco entre consumidores. Reservar a campanha de estresse, distribuição de latência clique até apresentação e sincronização sob carga para depois da base funcional. A correção de propriedade, sincronização e liberação continua obrigatória no M06.
 
 Regressão da apresentação em 15 dez. 2026. 35 testes Rust de display e cinco controles de identidade aprovados. Bateria 6ac1594751, 25/25 incluindo graphics, sandbox do APK e M00. Registros 235512.XXbjjzgj, 235512.DD5H9sDj e 235536.NJk47cVF.
+
+## Observação do ciclo final da Activity
+
+O worker visual usa Application.ActivityLifecycleCallbacks ao receber o pedido de fechamento. A inscrição termina antes de ATMS receber finish. O observador confere a mesma instância em pausa, parada e destruição com isFinishing. O supervisor rejeita ausência, duplicação ou ordem diferente. O observador pertence ao laboratório e não altera o APK.
+
+- Counter, execução 235800.oDTbWObP, PID 10744, saída 0. Os três callbacks apareceram na ordem esperada antes do encerramento do processo.
+- Input, execução 235846.3GtcayXP, PID 11061, saída 0. A janela exibiu Olá 世界 e Notes. Mesma sequência de callbacks. Esta execução não testa digitação.
