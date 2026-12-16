@@ -15,6 +15,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect <app.apk>
      aether doctor <app.apk>
+     aether test [--watch] [local|host|custody|baseline|reset|sandbox|pair ...]
 
 Valida a biblioteca ELF Android ARM64, mapeia seus segmentos com W^X e chama
 uma função exportada em um processo filho.
@@ -41,6 +42,19 @@ pub(crate) fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some(RUNNER_MODE) => call::run_as_runner(&args[1..]),
+        Some("test") => {
+            use std::os::unix::process::CommandExt;
+            // Match the development runner to the checkout that built this binary.
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            let error = std::process::Command::new("python3")
+                .current_dir(root)
+                .arg("-u")
+                .arg(root.join("tests/differential/m05_suite.py"))
+                .args(&args[1..])
+                .exec();
+            eprintln!("executor de testes: {error}");
+            4
+        }
         Some("call") => match args::parse_call(&args[1..]) {
             Ok(request) => call::supervise(&request),
             Err(message) => usage_error(&message),

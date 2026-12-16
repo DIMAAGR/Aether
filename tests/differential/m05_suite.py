@@ -1,6 +1,7 @@
 """M05 on a prepared Mac. Keep raw results and continue independent cases."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ import uuid
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tests/support"))
-from batch import Case, Group, run, rust_results
+from batch import Case, Group, identifiers, run, rust_results
 
 WORK = ROOT / "target/differential"
 APK = WORK / "activity-installer-qgk-030"
@@ -29,7 +30,8 @@ def require(condition, message):
 
 
 def command(path, args, flags=(), expected=0):
-    path.mkdir(exist_ok=path.name == "unit")
+    path.mkdir()
+    (path / "expected.txt").write_text(f"{expected}\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_TEST_")}
     env.update({"AETHER_TEST_" + key: "1" for key in flags})
     (path / "argv.txt").write_text(repr(list(map(str, args))))
@@ -42,6 +44,14 @@ def command(path, args, flags=(), expected=0):
             code = subprocess.run(args, env=env, cwd=ROOT, stdout=out, stderr=err).returncode
     (path / "exit.txt").write_text(f"{code}\n")
     if code != expected:
+        for line in (path / "stdout.log").read_text(errors="replace").splitlines():
+            if re.fullmatch(r"target/differential/aet-030-window-manager-verified-[a-f0-9]{8}", line):
+                worker = ROOT / line / "activity-probe.stderr"
+                if worker.is_file():
+                    (path / "worker.txt").write_text(str(worker))
+                    for record in worker.read_text(errors="replace").splitlines():
+                        if record.startswith("erro: entrada M03:"):
+                            raise RuntimeError(f"{record} ({worker})")
         raise RuntimeError(f"{path.name} exit {code}, expected {expected}, see {path}")
     return (path / "stdout.log").read_text()
 
@@ -99,7 +109,8 @@ def prepare(path, store):
     secure = store / "data/system/users/0/settings_secure.xml"
     for n in range(3):
         previous = secure.read_bytes()
-        case = path.with_name(path.name + str(n))
+        path.mkdir(exist_ok=True)
+        case = path / str(n)
         command(case, [sys.executable, HERE / "binder-domain.py",
                        *(ROOT / "src/core/app/activity.args").read_text().split(),
                        "--logs", case / "logs", "--prepare-user", "--launch-mode", "direct",
@@ -131,7 +142,6 @@ def pair(path):
         logs, = re.findall(r"^evidência (.+)$", output, re.M)
         trace = ROOT / logs / "activation.jsonl"
         CHECK(trace, "normal", True, "direct")
-        import json
         events = {e["event"]: e["monotonic_ns"] for e in map(json.loads, trace.read_text().splitlines())}
         return events["activity.spawn"], events["session.stop.requested"]
 
@@ -160,10 +170,7 @@ def external(name, component, title, *args):
     return Case(name, component, title, lambda path: command(path, args))
 
 
-def main():
-    key = uuid.uuid4().hex[:10]
-    results = WORK / ("m05-suite-" + key)
-    groups = set(sys.argv[1:]) or {"local", "host", "custody", "baseline"}
+def matrix(groups, key):
     require(groups <= {"local", "host", "custody", "baseline", "sandbox", "reset", "pair"}, "unknown group")
     plan = []
     python = sys.executable
@@ -171,6 +178,7 @@ def main():
         parallel = [external(name, component, title, python, HERE / (name + ".py"))
                     for name, (component, title) in OFFLINE.items()]
         parallel.extend([
+            external("panel", "Lote", "Árvore, navegação e logs", python, ROOT / "tests/support/test_batch_view.py"),
             external("runner", "Lote", "Falha, bloqueio e paralelismo", python, ROOT / "tests/support/test_batch.py"),
             external("audio", "Áudio", "Erros sem saída física", python, HERE / "audio-none-test.py",
                      ROOT / "tasks/evidencias/130-window"),
@@ -187,7 +195,8 @@ def main():
         plan.append([Case("apk", "APK", "Hash da fixture", lambda p: require(
             hashlib.sha256((APK / "activity-probe.apk").read_bytes()).hexdigest() == DIGEST, "unexpected fixture")),
             external("worker", "ART", "Build do worker", "cargo", "test", "--release", "--locked",
-                     "--features", "keystore", "--test", "differential", "--no-run")])
+                     "--no-default-features", "--features", "keystore", "--test", "differential",
+                     "--no-run", "--message-format=json")])
     store = WORK / "m05-close-b"
     needs = ("worker", "apk")
     if groups & {"host", "reset"}:
@@ -208,7 +217,75 @@ def main():
         plan.append([Case("parallel", "Ambiente", "Mesmo APK em duas sessões", pair, ("binary", "worker", "apk"))])
     if "baseline" in groups:
         plan.append([external("M00", "M00", "Regressão integral", "env", "CARGO_BUILD_JOBS=1", "tests/verify.sh")])
-    return run(plan, results)
+    return plan
+
+
+def main():
+    from source_watch import RetainedInputs, affected, sources, stamp, watch
+    cache = RetainedInputs()
+    worker = None
+
+    def inputs(name):
+        if name == "apk":
+            return [APK / "activity-probe.apk"]
+        if name == "worker" and worker:
+            return [worker, *(p for p in sources() if p.suffix != ".py")]
+        return []
+    groups = set(sys.argv[1:])
+    watching = "--watch" in groups
+    groups.discard("--watch")
+    if not groups:
+        groups = {"local"} if watching else {"local", "host", "custody", "baseline"}
+
+    def execute(failed):
+        nonlocal worker
+        key = uuid.uuid4().hex[:10]
+        results = WORK / ("m05-suite-" + key)
+        plan = matrix(groups, key)
+        numbers = identifiers(plan)
+        reused = set()
+        before = {}
+        if watching and groups - {"local", "baseline"}:
+            plan, reused = affected(plan, failed, lambda n: cache.unchanged(n, inputs(n)))
+            if reused:
+                print("REUSED ·", ", ".join(sorted(reused)), flush=True)
+            for name in ("apk", "worker"):
+                if name in reused:
+                    continue
+                try:
+                    files = inputs(name) if name == "apk" else [p for p in sources() if p.suffix != ".py"]
+                    before[name] = {p: stamp(p) for p in files}
+                except OSError:
+                    pass
+        run(plan, results, numbers=numbers)
+        if reused:
+            (results / "reused.json").write_text(json.dumps(sorted(reused)))
+        rows = list(map(json.loads, (results / "results.jsonl").read_text().splitlines()))
+        if watching:
+            for row in rows:
+                if row["status"] == "APPROVED" and row["name"] in ("apk", "worker"):
+                    if row["name"] == "worker":
+                        stream = (results / "worker/stdout.log").read_text().splitlines()
+                        worker = next(Path(r["executable"]) for r in map(json.loads, stream)
+                                      if r.get("executable") and r["target"]["name"] == "differential")
+                    name = row["name"]
+                    cache.saved.pop(name, None)
+                    try:
+                        files = inputs(name)
+                        check = files[1:] if name == "worker" else files
+                        snapshot = {p: stamp(p) for p in files}
+                        if before.get(name) == {p: snapshot[p] for p in check}:
+                            cache.saved[name] = snapshot
+                    except OSError:
+                        pass
+        return {row["name"] for row in rows if row["status"] != "APPROVED"}
+
+    if watching:
+        try:
+            watch(execute, [APK / "activity-probe.apk"] if groups - {"local", "baseline"} else [])
+        except KeyboardInterrupt:
+            return 130
+    return int(bool(execute(set())))
 
 
 if __name__ == "__main__":

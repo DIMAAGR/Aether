@@ -4,7 +4,7 @@ import tempfile
 import threading
 import unittest
 
-from batch import Case, Group, run, rust_results
+from batch import Case, Group, identifiers, run, rust_results
 from io import BytesIO
 
 
@@ -25,7 +25,7 @@ class Batch(unittest.TestCase):
             self.assertEqual(run(plan, root), 1)
             rows = [json.loads(line) for line in (root / "results.jsonl").read_text().splitlines()]
             self.assertEqual({r["name"]: r["status"] for r in rows},
-                             dict(broken="RECUSED", peer="APPROVED", blocked="BLOCKED", live="APPROVED"))
+                             dict(broken="FAILED", peer="APPROVED", blocked="BLOCKED", live="APPROVED"))
             self.assertTrue(all((root / r["log"]).exists() for r in rows))
 
     def test_nested_groups_and_individual_results(self):
@@ -40,7 +40,59 @@ class Batch(unittest.TestCase):
             rust_results(BytesIO(sample), raw, root)
             self.assertEqual(raw.getvalue(), sample)
             self.assertEqual([json.loads(line)["status"] for line in (root / "tests.jsonl").read_text().splitlines()],
-                             ["APPROVED", "RECUSED", "IGNORED"])
+                             ["APPROVED", "FAILED", "SKIPPED"])
+
+    def test_only_stable_inputs_are_retained(self):
+        from source_watch import RetainedInputs, affected
+        with tempfile.TemporaryDirectory() as folder:
+            apk, source = Path(folder) / "apk", Path(folder) / "worker.rs"
+            apk.touch()
+            source.touch()
+            cache = RetainedInputs()
+            cache.remember("apk", [apk])
+            cache.remember("worker", [source])
+            plan = [[Case("apk", "A", "digest", None), Case("worker", "B", "build", None)],
+                    [Case("session", "C", "open", lambda path: path.mkdir(), ("apk", "worker"))]]
+            def retry():
+                return affected(plan, {"session"}, lambda key:
+                                cache.unchanged(key, [apk if key == "apk" else source]))
+            subset, reused = retry()
+            self.assertEqual(reused, {"apk", "worker"})
+            self.assertEqual(subset[0][0].needs, ())
+            out = Path(folder) / "retry"
+            self.assertEqual(run(subset, out, numbers=identifiers(plan)), 0)
+            self.assertEqual(json.loads((out / "results.jsonl").read_text())["number"], 3)
+            self.assertEqual(affected(plan, set(), lambda key: True)[1], {"apk", "worker"})
+            self.assertEqual(affected(plan, None, lambda key: True), (plan, set()))
+            source.write_text("changed")
+            subset, reused = retry()
+            self.assertEqual(reused, {"apk"})
+            self.assertEqual(subset[-1][0].needs, ("worker",))
+            apk.unlink()
+            self.assertEqual(retry()[1], set())
+
+    def test_save_retries_only_failure_then_runs_full_selection(self):
+        from unittest.mock import patch
+        import source_watch
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "worker.rs"
+            source.touch()
+            seen = []
+            class Stop(Exception):
+                pass
+
+            def attempt(failed):
+                seen.append(failed)
+                if len(seen) == 1:
+                    source.write_text("changed")
+                    return {"worker"}
+                if len(seen) == 3:
+                    raise Stop
+                return set()
+
+            with patch.object(source_watch, "sources", return_value=[source]), self.assertRaises(Stop):
+                source_watch.watch(attempt)
+            self.assertEqual(seen, [set(), {"worker"}, None])
 
     def test_invalid_plan_never_starts(self):
         with tempfile.TemporaryDirectory() as folder:
