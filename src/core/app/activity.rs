@@ -403,14 +403,14 @@ fn session(
                 };
                 setup.and_then(|()| request.authorize(&mut channel, store, &dir, &id))
             }
-            None => admit(&mut channel, store, &dir, &id),
+            None => admit(&mut channel, store, &dir, &id)
+                .map(|()| visual_request::VisualOutcome::Complete),
         }
     } else {
-        Ok(())
+        Ok(visual_request::VisualOutcome::Complete)
     };
     let result = worker.wait()?;
-    authorized?;
-    Ok(result.success())
+    Ok(authorized? == visual_request::VisualOutcome::Complete && result.success())
 }
 
 #[cfg(test)]

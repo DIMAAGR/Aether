@@ -45,12 +45,12 @@ def check_drag_interruption(pointer, trace):
 def require_loss(log, metrics, trace, managed, name="counter"):
     rows = list(map(json.loads, (log / "activation.jsonl").read_text().splitlines()))
     pid, = metrics["activity_pids"]
-    order = ["visual.fault.requested", "visual.guest.lost", "package.drained", "session.stop.requested",
+    order = ["visual.fault.requested", "visual.guest.lost", "core.visual.lost", "package.drained", "session.stop.requested",
              "worker.activity-probe.already_exited.reaped", "session.readiness.withdrawn"]
     events = [r for r in rows if r["event"] in order]
     if ([r["event"] for r in events] != order or rows[-1] != events[-1]
-            or any(events[i].get("pid") != pid for i in (0, 1, 4))
-            or events[4].get("returncode") != -9
+            or any(events[i].get("pid") != pid for i in (0, 1, 2, 5))
+            or events[5].get("returncode") != -9
             or managed.splitlines().count("headless: visual input withdrawn before finish") != 1
             or managed.splitlines().count("headless: package queue drained") != 1 or metrics["unmatched"]
             or metrics["started"] != metrics["reaped"]

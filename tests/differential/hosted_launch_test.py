@@ -73,9 +73,15 @@ class Launch(unittest.TestCase):
                 core.sendall(b"D")
                 with self.assertRaises(RuntimeError):
                     request.lifecycle(b"F", app, HOST)
+                with self.assertRaises(RuntimeError):
+                    request.lost(app, HOST)
                 app.poll.return_value = -9
                 with self.assertRaises(RuntimeError):
                     request.lifecycle(b"D", app, HOST)
+                self.assertEqual(core.recv(21), generation + struct.pack("<ci", b"F", 31))
+                core.sendall(b"L")
+                request.lost(app, HOST)
+                self.assertEqual(core.recv(21), generation + struct.pack("<ci", b"L", 31))
 
     def test_boot_and_failed_dispatch_cannot_release_worker(self):
         session = runpy.run_path(str(HOST / "session.py"))

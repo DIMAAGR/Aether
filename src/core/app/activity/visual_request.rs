@@ -6,6 +6,12 @@ const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
 const INODE: &std::ffi::CStr = c"aether.android.inode";
 const DATA_LABEL: &[u8] = b"10009 10009 700 u:object_r:app_data_file:s0:c9,c256,c512,c768";
 
+#[derive(Debug, PartialEq)]
+pub(super) enum VisualOutcome {
+    Complete,
+    OwnerLost,
+}
+
 pub(super) struct VisualRequest {
     app: VisualFixture,
     interactive: bool,
@@ -158,35 +164,41 @@ impl VisualRequest {
         root: &Path,
         volume: &File,
         owner: &[u8; 16],
-    ) -> io::Result<()> {
-        let read = |channel: &mut UnixStream, expected| -> io::Result<i32> {
+    ) -> io::Result<VisualOutcome> {
+        let read = |channel: &mut UnixStream, expected| -> io::Result<(u8, i32)> {
             let mut frame = [0; 21];
             channel.read_exact(&mut frame)?;
             let pid = i32::from_le_bytes(frame[17..].try_into().unwrap());
             if frame[..16] != self.generation
-                || frame[16] != expected
+                || !(frame[16] == expected || (expected != b'A' && frame[16] == b'L'))
                 || pid <= 0
                 || self.installed.metadata()?.nlink() != 1
             {
                 return Err(DENIED.into());
             }
             verify_owner(root, volume, owner)?;
-            Ok(pid)
+            Ok((frame[16], pid))
         };
-        let pid = read(channel, b'A')?;
+        let (_, pid) = read(channel, b'A')?;
         channel.write_all(b"A")?;
         // An interactive window can stay open indefinitely. The supervisor
         // closes its only endpoint on cancellation, owner loss or failure.
         channel.set_read_timeout(None)?;
-        if read(channel, b'F')? != pid {
-            return Err(DENIED.into());
+        for stage in *b"FD" {
+            let (observed, current) = read(channel, stage)?;
+            if current != pid {
+                return Err(DENIED.into());
+            }
+            // Loss consumes this generation and can only report child failure.
+            // EOF or a partial message remains a protocol error.
+            if observed == b'L' {
+                channel.write_all(b"L")?;
+                return Ok(VisualOutcome::OwnerLost);
+            }
+            channel.set_read_timeout(Some(Duration::from_secs(15)))?;
+            channel.write_all(&[stage])?;
         }
-        channel.set_read_timeout(Some(Duration::from_secs(15)))?;
-        channel.write_all(b"F")?;
-        if read(channel, b'D')? != pid {
-            return Err(DENIED.into());
-        }
-        channel.write_all(b"D")
+        Ok(VisualOutcome::Complete)
     }
 
     pub(super) fn authorize(
@@ -195,7 +207,7 @@ impl VisualRequest {
         root: &Path,
         volume: &File,
         owner: &[u8; 16],
-    ) -> io::Result<()> {
+    ) -> io::Result<VisualOutcome> {
         // Planning is not admission. Only the final reply allows the app worker.
         channel.write_all(&self.generation)?;
         let mut request = [0; 81];
@@ -213,9 +225,9 @@ impl VisualRequest {
         self.check_storage(volume, proof)?;
         admit(channel, root, volume, owner)?;
         if self.interactive {
-            self.supervise_finish(channel, root, volume, owner)?;
+            return self.supervise_finish(channel, root, volume, owner);
         }
-        Ok(())
+        Ok(VisualOutcome::Complete)
     }
 }
 
@@ -278,6 +290,11 @@ mod tests {
             "negative",
             "retired",
             "early",
+            "lost",
+            "lost-after-finish",
+            "lost-before-attach",
+            "lost-other-pid",
+            "lost-generation",
         ] {
             fixture(|root, volume, plan| {
                 let owner = [7; 16];
@@ -288,32 +305,44 @@ mod tests {
                         break;
                     }
                     let mut frame = plan.generation.to_vec();
-                    if fault == "generation" && stage == b'F' {
+                    if matches!(fault, "generation" | "lost-generation") && stage == b'F' {
                         frame[0] ^= 1;
                     }
                     frame.push(match (fault, stage) {
                         ("replay", b'D') => b'F',
                         ("early", b'A') => b'F',
+                        ("lost-before-attach", b'A')
+                        | ("lost" | "lost-other-pid" | "lost-generation", b'F')
+                        | ("lost-after-finish", b'D') => b'L',
                         _ => stage,
                     });
                     let pid: i32 = match (fault, stage) {
-                        ("pid", b'F') => 32,
+                        ("pid" | "lost-other-pid", b'F') => 32,
                         ("negative", _) => -1,
                         _ => 31,
                     };
                     frame.extend(pid.to_le_bytes());
                     peer.write_all(&frame)?;
+                    if frame[16] == b'L' {
+                        break;
+                    }
                 }
                 peer.shutdown(std::net::Shutdown::Write)?;
                 if fault == "retired" {
                     private_files::remove(volume, b"identity")?;
                 }
                 let result = plan.supervise_finish(&mut core, root, volume, &owner);
-                assert_eq!(result.is_ok(), fault.is_empty(), "{fault}: {result:?}");
+                match fault {
+                    "" => assert_eq!(result?, VisualOutcome::Complete),
+                    "lost" | "lost-after-finish" => assert_eq!(result?, VisualOutcome::OwnerLost),
+                    _ => assert!(result.is_err(), "{fault}: {result:?}"),
+                }
                 core.shutdown(std::net::Shutdown::Write)?;
                 let mut replies = Vec::new();
                 peer.read_to_end(&mut replies)?;
                 assert_eq!(replies == b"AFD", fault.is_empty());
+                assert_eq!(replies == b"AL", fault == "lost");
+                assert_eq!(replies == b"AFL", fault == "lost-after-finish");
                 Ok(())
             })?;
         }

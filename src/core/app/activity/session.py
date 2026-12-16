@@ -255,6 +255,14 @@ class VisualRequest:
         name = {b"A": "attached", b"F": "finish", b"D": "destroyed"}[stage]
         activation_event(logs, "core.visual." + name, app)
 
+    def lost(self, app, logs):
+        if not self.permits(self.digest) or app.poll() is None:
+            raise RuntimeError("unconfirmed visual loss")
+        self.channel.sendall(self.generation + struct.pack("<ci", b"L", app.pid))
+        if self.channel.recv(1) != b"L":
+            raise RuntimeError("Core refused visual loss")
+        activation_event(logs, "core.visual.lost", app)
+
     def proof(self, seq, tag, apk, ce, de):
         return self.generation + struct.pack("<5Q", seq, tag, apk, ce, de)
 
@@ -3376,6 +3384,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                         # Keep the failure and withdraw the remaining services.
                                         activation_event(logs, "visual.guest.lost", app)
                                         contract_errors.append(error)
+                                        try:
+                                            core.lost(app, logs)
+                                        except (OSError, RuntimeError) as lost_error:
+                                            # Still drain PMS and withdraw storage on protocol failure.
+                                            contract_errors.append(lost_error)
                                 if app.poll() is None:
                                     activation_event(logs, "visual.preview.closed", app)
                             else:
