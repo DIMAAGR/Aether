@@ -243,6 +243,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
         let owner = AndroidWindow()
+        // Only the admitted graphical session starts this presenter. Overlap
+        // its pipeline with Canvas, keeping the window gated on the first packet.
+        let start = CACurrentMediaTime()
+        guard owner.prepareRenderer() else { owner.finish(false); return }
+        print("renderer_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
         owner.observe()
         withExtendedLifetime(owner) { app.run() }
     }
@@ -266,7 +271,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func prepare() -> Bool {
+    private func prepareRenderer() -> Bool {
         guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue() else { return false }
         queue = commands
         // Android CPU Canvas supplies RGBX. Do not treat padding as alpha.
@@ -300,6 +305,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             guard let kernel = library.makeFunction(name: "present_rgbx") else { return false }
             renderer = try gpu.makeComputePipelineState(function: kernel)
         } catch { print(error); return false }
+        return true
+    }
+
+    private func prepareWindow() -> Bool {
+        guard let gpu = queue?.device, renderer != nil else { return false }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 667),
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
@@ -416,7 +426,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         }
         if window == nil {
             let start = CACurrentMediaTime()
-            guard prepare() else { finish(false); return }
+            guard prepareWindow() else { finish(false); return }
             print("window_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
         }
         let start = CACurrentMediaTime()
