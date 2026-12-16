@@ -31,3 +31,14 @@ O worker visual usa Application.ActivityLifecycleCallbacks ao receber o pedido d
 
 - Counter, execução 235800.oDTbWObP, PID 10744, saída 0. Os três callbacks apareceram na ordem esperada antes do encerramento do processo.
 - Input, execução 235846.3GtcayXP, PID 11061, saída 0. A janela exibiu Olá 世界 e Notes. Mesma sequência de callbacks. Esta execução não testa digitação.
+
+## Teclado do Input em 16 dez. 2026
+
+No ambiente m06-input-230977eed0, executar o mesmo comando com input.apk. A [receita do laboratório](../../tests/differential/README.md#janela-interativa-das-fixtures-assinadas) prepara os mapas originais e a variante automática claramente identificada.
+
+- 000309.diF3dl4X. InputDispatcher confirmou as teclas. O campo continuou vazio. O log do InputReader registrou ausência de mapa para Virtual. 000423.xAVo3CDt alcançou a leitura de Virtual.kcm e parou no conselho sequencial de acesso a arquivo. O Darwin agora recebe MADV_SEQUENTIAL apenas sobre páginas integralmente atribuídas ao convidado. Roteiro 000743.vrcjGyQS no Mac confirmou leitura inalterada, proteção r--, EINVAL para desalinhamento e ENOMEM após retirada. O caso do Android de referência ainda não foi executado.
+- 000640.ujQztw0o. Toque gerado no AppKit em (540, 1259) lógico e sequência de teclas. A janela mostrou android e o cursor antes da última letra, com os três callbacks finais. O deslocamento do cursor não comprova seleção.
+- 000725.FU041aud. Entrada manual e dois campos. O popup do cursor pediu uma transação de animação e depois retirada sem canal. A falha das threads do WMS invalidou o encerramento.
+- 000930.0KlwCJct. Controle AppKit local sobre o Input original. Alternância entre dois campos e digitação de `android!;'"` confirmada visualmente. A sessão apresentou 26 quadros e terminou com código 0. O painel auxiliar sem foco não recebe o foco de teclado da janela principal. Composição do marcador auxiliar e arraste de seleção continuam pendentes. A cobertura de teclado é parcial para caracteres ASCII. Não há prova de IME, composição de acentos ou repetição.
+- 001010.6aoOKMGg. Sessão manual de 60 s com teclado, sem a sequência sintética. 137 apresentações, retirada e callbacks finais confirmados, saída 0. A execução 001113.m0zjTCtP aprovou 38 testes unitários de display.
+- Regressão 001134.er1dcaOA, lote 626a24235b, 25/25 com sandbox e M00.

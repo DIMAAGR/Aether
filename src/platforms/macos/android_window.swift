@@ -9,6 +9,25 @@ import QuartzCore
 private final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
     var deliver: ((UInt64) -> Void)?
+    private var keys = [UInt16: UInt64]()
+    override func keyDown(with event: NSEvent) {
+        guard window?.isKeyWindow == true, !event.isARepeat, keys[event.keyCode] == nil,
+              event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { return }
+        let text = event.characters ?? ""
+        let key: UInt64
+        if text.unicodeScalars.count == 1, let scalar = text.unicodeScalars.first {
+            key = UInt64(scalar.value)
+        } else if text.isEmpty && event.keyCode == 39 {
+            key = 39
+        } else { return }
+        guard key <= 127 || (0xf700...0xf703).contains(key) else { return }
+        let bits = key | (event.modifierFlags.contains(.shift) ? 1 << 16 : 0)
+        keys[event.keyCode] = bits
+        deliver?((4 << 32) | bits)
+    }
+    override func keyUp(with event: NSEvent) {
+        if let bits = keys.removeValue(forKey: event.keyCode) { deliver?((5 << 32) | bits) }
+    }
     private var dragging = false
     private var position: UInt64 = 0
 
@@ -22,6 +41,8 @@ private final class AndroidContent: NSView {
         if dragging { emit(1, event); dragging = false }
     }
     func cancel() {
+        for bits in keys.values { deliver?((5 << 32) | bits) }
+        keys.removeAll()
         if dragging { deliver?((3 << 32) | position); dragging = false }
     }
     private func emit(_ action: UInt64, _ event: NSEvent) {
@@ -48,6 +69,23 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var last: Int64 = 0
     private var pending: Int64?
     private var retained: MTLBuffer?
+    private var retryLink: CADisplayLink?
+    private var remaining = 0
+
+    @objc private func retryFrame() {
+        retryLink?.invalidate()
+        retryLink = nil
+        guard let frame = retained, let number = pending, !ending else { return }
+        draw(frame, number, attempts: remaining)
+    }
+
+    private func deferFrame(_ attempts: Int) {
+        guard !ending, let view = window?.contentView else { return }
+        remaining = attempts
+        let link = view.displayLink(target: self, selector: #selector(retryFrame))
+        retryLink = link
+        link.add(to: .main, forMode: .common)
+    }
     private var ending = false
     private var closing = false
     private var receivedAt = 0.0
@@ -102,6 +140,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.title = "Aether · " + CommandLine.arguments[3] + " (APK)"
+        #if AETHER_KEY_SEQUENCE
+        w.title += " · TESTE AUTOMÁTICO"
+        #endif
         w.contentAspectRatio = NSSize(width: width, height: height)
         w.delegate = self
         let output = CAMetalLayer()
@@ -169,7 +210,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         let current = number
         pending = current
         retained = frame
-        draw(frame, current, attempts: 3)
+        draw(frame, current, attempts: 8)
     }
 
     private func draw(_ frame: MTLBuffer, _ current: Int64, attempts: Int) {
@@ -189,7 +230,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             DispatchQueue.main.async {
                 if when == 0 && attempts > 1 {
                     print("drawable dropped frame=\(current)")
-                    if let retry = self?.retained { self?.draw(retry, current, attempts: attempts - 1) }
+                    self?.deferFrame(attempts - 1)
                 } else {
                     self?.presented(current, when)
                 }
@@ -213,6 +254,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         presentTotal += presentation
         print("presented=\(number) time=\(when)")
         fflush(stdout)
+        #if AETHER_KEY_SEQUENCE
+        if last == 0, let window { exerciseKeys(window) }
+        #endif
         if last == 0 && hold > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(hold)) { [weak self] in self?.window?.performClose(nil) }
         }
@@ -221,6 +265,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         retained = nil
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        if let view = window?.contentView { window?.makeFirstResponder(view) }
+        print("window focus acquired")
+    }
     func windowDidResignKey(_ notification: Notification) { (window?.contentView as? AndroidContent)?.cancel() }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         // Stop accepting input, but keep presenting until WMS withdraws
@@ -240,6 +288,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private func finish(_ ok: Bool, line: Int = #line) {
         if ending { return }
         ending = true
+        retryLink?.invalidate()
+        retryLink = nil
         source?.cancel()
         window?.delegate = nil
         window?.orderOut(nil)

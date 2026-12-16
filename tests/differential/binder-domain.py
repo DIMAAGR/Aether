@@ -2355,7 +2355,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                     packet = data[:13]
                     del data[:13]
                     action, pid, x, y = struct.unpack(">BIII", packet)
-                    if close_requested or pid != owners[0].pid or (action > 3 and action != 9) or x >= 1080 or y >= 2400:
+                    if close_requested or pid != owners[0].pid or (action > 5 and action != 9) or x >= 1080 or y >= 2400:
                         raise RuntimeError("invalid visual input")
                     if action == 9:
                         if x or y:
@@ -2813,6 +2813,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             sources = ([mac / "surface.swift", ROOT / "tests/fixtures/graphics-buffer/live.swift"]
                        if visual_window is None else
                        ["-import-objc-header", mac / "frame_reader.h", mac / "android_window.swift"])
+            if visual_window is not None and os.environ.get("AETHER_LAB_KEY_SEQUENCE") == "input.apk":
+                if VISUAL_FILES[install_activity[1]] != "input.apk":
+                    raise RuntimeError("keyboard control requires Input")
+                sources.extend(["-D", "AETHER_KEY_SEQUENCE", ROOT / "tests/fixtures/graphics-buffer/key_sequence.swift"])
+
             def compile_window():
                 start = time.monotonic()
                 subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", "-parse-as-library",

@@ -1067,19 +1067,19 @@ fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn st
     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
     Ok(())
 }
-fn publish_system_fonts() -> Result<(), Box<dyn std::error::Error>> {
+fn publish_system_assets(manifest: &str) -> Result<(), Box<dyn std::error::Error>> {
     use std::io::{Read, Seek};
     let mut bytes = Vec::new();
     use std::os::unix::fs::OpenOptionsExt;
-    for row in include_str!("font-assets.lock").lines() {
+    for row in manifest.lines() {
         let mut fields = row.split_whitespace();
         let (Some(digest), Some(size), Some(guest), None) =
             (fields.next(), fields.next(), fields.next(), fields.next())
         else {
-            return Err("invalid font manifest".into());
+            return Err("invalid asset manifest".into());
         };
         if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("invalid font digest".into());
+            return Err("invalid asset digest".into());
         }
         let path = root()
             .join("target/store/sha256")
@@ -1101,7 +1101,7 @@ fn publish_system_fonts() -> Result<(), Box<dyn std::error::Error>> {
                 != metadata.len()
             || sha256(&bytes) != digest
         {
-            return Err(format!("invalid system font input {guest}").into());
+            return Err(format!("invalid system asset {guest}").into());
         }
         file.rewind()?;
         aether::linux::publish_system_image_node(guest.as_bytes(), file, 0, 0, 0o644)?;
@@ -2419,7 +2419,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     });
                     let probe = verified_classpath_file(
                         &path,
-                        "15065c7348dc2a63c7ea12f3048219c893d47e68c83f75506e55bd36a24a1224",
+                        "330371779e0089e2faee60794bdcbf235278ddaf6d46a2c84c1cb1e2cb1718c3",
                     )
                     .or_else(|error| {
                         if visual {
@@ -2622,8 +2622,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     if standalone {
                         publish_connectivity_native(&artifacts, staged, &snapshot, false)?;
                     }
+                    if direct_server && std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some() {
+                        publish_system_assets(include_str!("keyboard-assets.lock"))
+                            .map_err(|err| format!("keyboard: {err}"))?;
+                    }
                     if companions {
-                        publish_system_fonts().map_err(|err| format!("fonts: {err}"))?;
+                        publish_system_assets(include_str!("font-assets.lock"))
+                            .map_err(|err| format!("fonts: {err}"))?;
                         use std::io::{Read, Seek};
                         for &(guest, digest, size) in COMPANIONS.iter().chain(SHARED_SERVICES) {
                             let name = guest.rsplit('/').next().unwrap();
@@ -2885,11 +2890,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         publish_connectivity_native(&artifacts, staged, &snapshot, true)
                             .map_err(|err| format!("connectivity: {err}"))?;
                         // Typeface preloads files by path before consuming the shared map.
-                        publish_system_fonts().map_err(|err| format!("fonts: {err}"))?;
+                        publish_system_assets(include_str!("font-assets.lock"))
+                            .map_err(|err| format!("fonts: {err}"))?;
                         if probe_app && visual.is_some() {
                             (
                                 "libaether_visual_worker.so",
-                                "25d469ed2c6e81eaf6b7e9a5943b350f7b8493ce28386bbab22341b07a81333e",
+                                "b8a2d90792afa7fa61d927f5fb645516731e929bc3e9ba10fdac6405b135ebc8",
                             )
                         } else {
                             (

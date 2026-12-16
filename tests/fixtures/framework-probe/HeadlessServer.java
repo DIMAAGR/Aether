@@ -152,6 +152,7 @@ public final class HeadlessServer {
         String pkg = "dev.aether.probes." + new String[]{"hello", "counter", "input", "layout"}[request - 5];
         java.io.DataInputStream stream = new java.io.DataInputStream(System.in);
         long down = 0;
+        long[] held = new long[128];
         Object target = null;
         int producer = 0;
         for (;;) {
@@ -191,18 +192,32 @@ public final class HeadlessServer {
                 }
             }
             long now = android.os.SystemClock.uptimeMillis();
-            if (action > 3 || ((down == 0) != (action == 0))) throw new SecurityException("invalid gesture");
-            if (action == 0) down = now;
-            android.view.MotionEvent event = android.view.MotionEvent.obtain(down, now, action, x, y, 0);
+            android.view.InputEvent event;
+            if (action == 4 || action == 5) {
+                if (x >= held.length || y > 1 || (held[x] == 0) != (action == 4)) {
+                    throw new SecurityException("invalid key sequence");
+                }
+                if (action == 4) held[x] = now;
+                event = new android.view.KeyEvent(held[x], now, action - 4, x, 0,
+                        y == 1 ? android.view.KeyEvent.META_SHIFT_ON : 0,
+                        android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+                        android.view.InputDevice.SOURCE_KEYBOARD);
+                if (action == 5) held[x] = 0;
+            } else {
+                if (action > 3 || ((down == 0) != (action == 0))) throw new SecurityException("invalid gesture");
+                if (action == 0) down = now;
+                android.view.MotionEvent touch = android.view.MotionEvent.obtain(down, now, action, x, y, 0);
+                touch.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                event = touch;
+            }
             try {
-                event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
                 Object input = lookup.invoke(null, "input");
                 Method inject = Class.forName("android.hardware.input.IInputManager")
                         .getMethod("injectInputEventToTarget", android.view.InputEvent.class, int.class, int.class);
                 if (!(boolean) inject.invoke(input, event, 2, 10009)) throw new IllegalStateException("input rejected");
-                System.out.println("visual: input finished pid=" + pid + " action=" + action + " x=" + x + " y=" + y);
+                System.out.println("visual: input finished pid=" + pid + " action=" + action + (action < 4 ? " x=" + x + " y=" + y : ""));
             } finally {
-                event.recycle();
+                if (event instanceof android.view.MotionEvent) ((android.view.MotionEvent) event).recycle();
             }
             if (action == 1 || action == 3) down = 0;
         }

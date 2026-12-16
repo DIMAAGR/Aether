@@ -461,7 +461,20 @@ impl SurfaceFlinger<'_> {
             layers,
             focus,
             completion,
-        } = scene_wire::transaction(&mut request, display).inspect_err(|err|eprintln!("surfaceflinger: invalid server transaction {err:?} offset={} size={} objects={:?}",request.position(),call.parcel.len(),call.objects)).map_err(|error| match error.kind() {
+        } = scene_wire::transaction(
+            &mut request,
+            display,
+            matches!(self.preview, Some((_, _, Some(_)))),
+        )
+        .inspect_err(|err| {
+            eprintln!(
+                "surfaceflinger: invalid server transaction {err:?} offset={} size={} objects={:?}",
+                request.position(),
+                call.parcel.len(),
+                call.objects
+            )
+        })
+        .map_err(|error| match error.kind() {
             io::ErrorKind::PermissionDenied => {
                 eprintln!("surfaceflinger: transaction denial stage=decode");
                 -1

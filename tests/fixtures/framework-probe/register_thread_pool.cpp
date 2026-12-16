@@ -50,6 +50,8 @@ int register_android_os_GraphicsEnvironment(JNIEnv*);
 namespace android {
 int register_android_view_VelocityTracker(JNIEnv*);
 int register_android_view_MotionEvent(JNIEnv*);
+int register_android_view_KeyCharacterMap(JNIEnv*);
+int register_android_view_InputDevice(JNIEnv*);
 int register_android_view_KeyEvent(JNIEnv*);
 }
 #endif
@@ -103,6 +105,8 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     if (android::register_android_view_VelocityTracker(input) != 0 || input->ExceptionCheck()) return JNI_ERR;
 #ifdef AETHER_ACTIVITY
     if (android::register_android_view_MotionEvent(input) != 0 || input->ExceptionCheck()
+            || android::register_android_view_KeyCharacterMap(input) != 0 || input->ExceptionCheck()
+            || android::register_android_view_InputDevice(input) != 0 || input->ExceptionCheck()
             || android::register_android_view_KeyEvent(input) != 0 || input->ExceptionCheck()) return JNI_ERR;
 #endif
 #endif

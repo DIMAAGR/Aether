@@ -21,6 +21,7 @@ pub(super) struct Queue {
     receipt: [u8; 8],
     filled: usize,
     gesture: bool,
+    keys: u128,
     closing: bool,
 }
 
@@ -37,6 +38,7 @@ impl Queue {
             receipt: [0; 8],
             filled: 0,
             gesture: false,
+            keys: 0,
             closing: false,
         }
     }
@@ -191,7 +193,7 @@ impl SurfaceFlinger<'_> {
                     .sink
                     .endpoint
                     .channel()
-                    .is_some_and(|c| c.package == app.package())
+                    .is_some_and(|c| !c.panel && c.package == app.package())
                 && scene.producer(window.layer, window.sink.uid, window.sink.pid)
                 && self.pending.contains_key(&window.layer)
         });
@@ -236,8 +238,11 @@ impl SurfaceFlinger<'_> {
                     );
                     return Ok(());
                 }
-                let Some(packet) = gesture(message, producer, window.region, &mut queue.gesture)
-                else {
+                let packet = match (message as u64 >> 32) as u8 {
+                    4 | 5 => keyboard(message, producer, &mut queue.keys),
+                    _ => gesture(message, producer, window.region, &mut queue.gesture),
+                };
+                let Some(packet) = packet else {
                     eprintln!("surfaceflinger: invalid gesture");
                     return Ok(());
                 };
@@ -295,6 +300,107 @@ impl SurfaceFlinger<'_> {
         );
         Ok(())
     }
+}
+
+// A small hardware keyboard contract. Preserve OS shortcuts on the Mac.
+// Translate scalar values and AppKit function keys only after focus validation.
+fn keyboard(message: i64, pid: u32, held: &mut u128) -> Option<[u8; 13]> {
+    let bits = message as u64;
+    let action = (bits >> 32) as u8;
+    if pid == 0 || bits >> 40 != 1 << 23 || !matches!(action, 4 | 5) || bits & 0xfffe0000 != 0 {
+        return None;
+    }
+    let scalar = (bits & 0xffff) as u32;
+    // Punctuation on the verified Android Virtual.kcm. Resolve the actual
+    // AppKit character so shifted symbols follow the active host layout.
+    let mut shift = ((bits >> 16) & 1) as u8;
+    let shifted = b")!@#$%^&*(";
+    let symbols = [
+        (b',', b'<', 55),
+        (b'.', b'>', 56),
+        (b'`', b'~', 68),
+        (b'-', b'_', 69),
+        (b'=', b'+', 70),
+        (b'[', b'{', 71),
+        (b']', b'}', 72),
+        (92, b'|', 73),
+        (b';', b':', 74),
+        (39, b'"', 75),
+        (b'/', b'?', 76),
+    ];
+    let code = match scalar {
+        65..=90 => {
+            shift = 1;
+            scalar - 65 + 29
+        }
+        97..=122 => scalar - 97 + 29,
+        48..=57 => scalar - 48 + 7,
+        32 => 62,
+        127 => 67,
+        13 => 66,
+        9 => 61,
+        0xf700 => 19,
+        0xf701 => 20,
+        0xf702 => 21,
+        0xf703 => 22,
+        33..=126 => {
+            let ch = scalar as u8;
+            if let Some(index) = shifted.iter().position(|&x| x == ch) {
+                shift = 1;
+                7 + index as u32
+            } else {
+                let &(_, upper, code) = symbols.iter().find(|&&(a, b, _)| a == ch || b == ch)?;
+                if ch == upper {
+                    shift = 1;
+                }
+                code
+            }
+        }
+        _ => return None,
+    };
+    let mask = 1_u128 << code;
+    if (*held & mask == 0) != (action == 4) {
+        return None;
+    }
+    *held ^= mask;
+    let mut packet = [0; 13];
+    packet[0] = action;
+    packet[1..5].copy_from_slice(&pid.to_be_bytes());
+    packet[5..9].copy_from_slice(&code.to_be_bytes());
+    packet[12] = shift;
+    Some(packet)
+}
+
+#[test]
+fn punctuation_uses_the_virtual_key_map() {
+    for (scalar, code, shift) in [
+        (33, 8, 1),
+        (59, 74, 0),
+        (39, 75, 0),
+        (34, 75, 1),
+        (58, 74, 1),
+        (63, 76, 1),
+        (64, 9, 1),
+    ] {
+        let packet = keyboard(i64::MIN | (4 << 32) | scalar, 1, &mut 0).unwrap();
+        assert_eq!((packet[8], packet[12]), (code, shift));
+    }
+}
+
+#[test]
+fn keyboard_requires_ordered_key_pairs_and_preserves_shift() {
+    let mut held = 0;
+    let down = i64::MIN | (4 << 32) | (1 << 16) | 0xf702;
+    let up = down | (1 << 32);
+    assert!(keyboard(up, 1, &mut held).is_none());
+    assert_eq!(
+        keyboard(down, 1, &mut held).unwrap()[5..],
+        [0, 0, 0, 21, 0, 0, 0, 1]
+    );
+    assert!(keyboard(down, 1, &mut held).is_none());
+    assert!(keyboard(up, 1, &mut held).is_some());
+    assert_eq!(held, 0);
+    assert!(keyboard(down | (1 << 22), 1, &mut held).is_none());
 }
 
 // The native window supplies normalized Q16 coordinates. The compositor

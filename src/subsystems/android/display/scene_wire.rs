@@ -134,24 +134,32 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
     let package = r.string()?;
     let config = r.i32()?;
     let display = r.i32()?;
+    let panel = kind == 1002
+        && uid == 10009
+        && package == "dev.aether.probes.input"
+        && flags as u32 == 0x41800208
+        && config & !PAUSE_DISPATCHING == 4
+        && matches!(occlusion, 0 | 1);
     if let Some(channel) = channel {
         if name.is_empty()
             || name.len() > 512
-            || !matches!(
-                (uid, package.as_str(), flags as u32, occlusion),
-                (1000, "android", 0x1810120, 0) | (10010, "dev.aether.home", 0x80810120, 0)
-            ) && !(uid == 10009
-                && flags as u32 == 0x81810120
-                && matches!(occlusion, 0 | 1)
-                && crate::android::visual_fixture::VisualFixture::ALL
-                    .iter()
-                    .any(|app| app.package() == package))
-            || kind != 1
+            || !panel
+                && !matches!(
+                    (uid, package.as_str(), flags as u32, occlusion),
+                    (1000, "android", 0x1810120, 0) | (10010, "dev.aether.home", 0x80810120, 0)
+                )
+                && !(uid == 10009
+                    && flags as u32 == 0x81810120
+                    && matches!(occlusion, 0 | 1)
+                    && crate::android::visual_fixture::VisualFixture::ALL
+                        .iter()
+                        .any(|app| app.package() == package))
+            || (!panel && kind != 1)
             || timeout != 5_000_000_000
             || inset != 0
             || scale != 1.1111112
             || pid == 0
-            || config & !PAUSE_DISPATCHING != 0
+            || (!panel && config & !PAUSE_DISPATCHING != 0)
             || display != 0
         {
             eprintln!(
@@ -172,10 +180,22 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             return Err(invalid());
         }
         let mut region = Reader::new(blob(r)?);
-        for expected in [1, 0, 0, 1200, 2667] {
-            if region.i32()? != expected {
-                return Err(unsupported());
-            }
+        let bounds = [
+            region.i32()?,
+            region.i32()?,
+            region.i32()?,
+            region.i32()?,
+            region.i32()?,
+        ];
+        let valid_region = if panel {
+            bounds[..3] == [1, 0, 0]
+                && (1..=1200).contains(&bounds[3])
+                && (1..=2667).contains(&bounds[4])
+        } else {
+            bounds == [1, 0, 0, 1200, 2667]
+        };
+        if !valid_region {
+            return Err(unsupported());
         }
         if !region.is_empty() {
             return Err(invalid());
@@ -196,6 +216,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             config,
             scale,
             endpoint: Endpoint::Channel(Channel {
+                panel,
                 occlusion,
                 package,
                 handles: [channel, app, token],
@@ -211,7 +232,8 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
         && config == (SINK_CONFIG | NOT_TOUCHABLE | PREVENT_SPLITTING)
         && uid == 10009
         && pid != 0
-        && ((package == "dev.aether.activityprobe" && flags == 0)
+        && ((package == "dev.aether.probes.input" && flags == 0x41800208)
+            || (package == "dev.aether.activityprobe" && flags == 0)
             || (flags as u32 == 0x81810120
                 && crate::android::visual_fixture::VisualFixture::ALL
                     .iter()
@@ -325,7 +347,9 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     w.i64(if channel.is_some() { 5_000_000_000 } else { 0 })
         .i32(window.layer.sequence())
         .string(&sink.name)
-        .i32(if let Endpoint::Passive { flags, .. } = &sink.endpoint {
+        .i32(if channel.is_some_and(|c| c.panel) {
+            0x41800208
+        } else if let Endpoint::Passive { flags, .. } = &sink.endpoint {
             *flags
         } else if channel.is_none() {
             0
@@ -336,7 +360,9 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
         } else {
             0x1810120
         })
-        .i32(if passive {
+        .i32(if channel.is_some_and(|c| c.panel) {
+            1002
+        } else if passive {
             2
         } else if channel.is_some() {
             1
@@ -721,6 +747,7 @@ fn fixed_schedule(flags: i32) -> io::Result<()> {
     const EARLY_END: i32 = 0x10;
     const ONE_WAY: i32 = 0x20;
     if flags & !(EARLY_START | EARLY_END | ONE_WAY) != 0 {
+        eprintln!("surfaceflinger: schedule flags={flags:#x}");
         return Err(unsupported());
     }
     Ok(())
@@ -729,6 +756,7 @@ fn fixed_schedule(flags: i32) -> io::Result<()> {
 pub(super) fn transaction(
     r: &mut Reader<'_>,
     display: super::DisplayConfiguration,
+    interactive: bool,
 ) -> io::Result<Transaction> {
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
@@ -740,7 +768,12 @@ pub(super) fn transaction(
         1 => display_state(r, display)?,
         _ => return Err(unsupported()),
     }
-    fixed_schedule(r.i32()?)?;
+    let schedule = r.i32()?;
+    // eAnimation is attached to WMS leash updates, not to a new producer.
+    // Only an admitted interactive display can accept this schedule.
+    if !interactive || schedule != 2 || layers.is_empty() {
+        fixed_schedule(schedule)?;
+    }
     r.binder_token()?;
     let focus = focus_request(r)?;
     empty(r)?; // window info reporting

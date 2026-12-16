@@ -1239,3 +1239,7 @@ target/release/aether activity run m06-counter-ba0a56b8ac target/differential/vi
 ```
 
 Conferir [origem dos quadros e entrada](../../tasks/evidencias/033-counter-host.md) nos logs de cada sessão. A confirmação de finish e a sobrevivência do WindowAnimator são verificações distintas.
+
+O SystemServer da sessão visual usa os arquivos originais [Virtual.kcm](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/data/keyboards/Virtual.kcm) e [Generic.kl](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/data/keyboards/Generic.kl) do Android 15 r1. No checkout AOSP, preparar o CAS com `python3 tests/fixtures/framework-probe/keyboard.py "$AOSP/frameworks/base/data/keyboards"` na raiz do Aether. O manifesto fixa hashes e comprimentos. A publicação somente leitura fica restrita ao servidor visual. A resolução de teclas continua em Keyboard.cpp e KeyCharacterMap do Android, com dados Apache-2.0. O mapeamento de leitura sequencial usa MADV_SEQUENTIAL no Darwin dentro das páginas do convidado.
+
+Para o controle de teclado no laboratório, prefixar apenas a execução do Input com `AETHER_LAB_KEY_SEQUENCE=input.apk`. O título identifica a sequência sintética local. O controle envia NSEvent à própria janela e não usa acessibilidade nem envia teclas para outro processo. Conferir quadro, texto, seleção e encerramento separadamente. Uma execução sem a variável deve receber apenas eventos normais do AppKit.

@@ -23,7 +23,7 @@ pub(super) struct WindowFocus(Option<Pending>);
 fn matches(sink: &InputSink, token: u32) -> bool {
     sink.endpoint
         .channel()
-        .is_some_and(|c| c.handles[0] == token)
+        .is_some_and(|c| !c.panel && c.handles[0] == token)
 }
 
 impl WindowFocus {
@@ -110,6 +110,7 @@ mod tests {
                 config: 0,
                 scale: 1.,
                 endpoint: super::super::scene::Endpoint::Channel(Channel {
+                    panel: false,
                     occlusion: 0,
                     package: "android".into(),
                     handles: [token, 8, 9],
@@ -148,6 +149,27 @@ mod tests {
         assert!(idle.stage(request(), &[update(1, 10)], true).is_none());
         assert!(
             idle.stage(request(), &[update(1, 7), update(2, 7)], true)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_popup_cannot_inherit_or_request_keyboard_focus() {
+        let mut target = window(id(1), 42, 7);
+        let super::super::scene::Endpoint::Channel(channel) = &mut target.sink.endpoint else {
+            unreachable!()
+        };
+        channel.panel = true;
+        let mut focus = pending();
+        focus.reconcile(std::slice::from_ref(&target));
+        assert!(focus.take_acknowledged(true).is_none());
+        let update = Update {
+            sink: Some(target.sink),
+            ..Update::default()
+        };
+        assert!(
+            WindowFocus::default()
+                .stage(request(), &[(id(1), update)], true)
                 .is_none()
         );
     }

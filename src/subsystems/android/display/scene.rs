@@ -40,6 +40,7 @@ pub(super) enum Error {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
+    pub(super) panel: bool,
     pub(super) package: String,
     pub(super) occlusion: i32,
     pub(super) handles: [u32; 3],
@@ -406,6 +407,14 @@ impl Scene {
             {
                 return Err(Error::Unsupported);
             }
+            let panel = sink.endpoint.channel().is_some_and(|c| c.panel)
+                || matches!(
+                    sink.endpoint,
+                    Endpoint::Passive {
+                        flags: 0x41800208,
+                        ..
+                    }
+                );
             let mut path = Vec::new();
             let mut can_occlude = false;
             let mut hidden = false;
@@ -417,7 +426,7 @@ impl Scene {
             let mut cursor = id;
             loop {
                 let placement = at(cursor);
-                if placement.position != [0., 0.] || placement.relative_to.is_some() {
+                if (!panel && placement.position != [0., 0.]) || placement.relative_to.is_some() {
                     return Err(Error::Unsupported);
                 }
                 if placement.matrix != [1., 0., 0., 1.] {
@@ -760,6 +769,7 @@ mod tests {
                         config: 0,
                         scale: 1.,
                         endpoint: Endpoint::Channel(Channel {
+                            panel: false,
                             occlusion: 0,
                             package: "android".into(),
                             handles: [1, 2, 3],
