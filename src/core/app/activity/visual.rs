@@ -41,7 +41,18 @@ fn installed(root: &Path, app: VisualFixture) -> PathBuf {
     root.join(format!("installed-{}", app.package()))
 }
 
-fn reserve(dir: &Path) -> io::Result<File> {
+#[derive(Debug)]
+struct Reservation(File);
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        // A transient duplicate (e.g. across process creation) must not
+        // extend this CLI lease. The supervisor has its own volume lock.
+        crate::platforms::memory::file::unlock(self.0.as_fd());
+    }
+}
+
+fn reserve(dir: &Path) -> io::Result<Reservation> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
@@ -53,7 +64,7 @@ fn reserve(dir: &Path) -> io::Result<File> {
             err
         }
     })?;
-    Ok(file)
+    Ok(Reservation(file))
 }
 
 fn open(root: &Path, dir: &Path, app: VisualFixture, hold: u16) -> io::Result<bool> {
@@ -65,7 +76,7 @@ fn open(root: &Path, dir: &Path, app: VisualFixture, hold: u16) -> io::Result<bo
     // Serialize CLI launches before the expensive host bootstrap. The
     // supervisor still owns the separate volume lock and admission checks.
     let reservation = reserve(dir)?;
-    let expected = identity(&reservation)?;
+    let expected = identity(&reservation.0)?;
     // Older clients lock only the volume. Release this probe before
     // starting the supervisor, which must acquire its own exclusive lock.
     drop(reserve(&store)?);
@@ -169,7 +180,9 @@ fn reservation_is_released_on_drop() -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
     let first = reserve(&dir)?;
     assert_eq!(reserve(&dir).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    let duplicate = first.0.try_clone()?;
     drop(first);
     drop(reserve(&dir)?);
+    drop(duplicate);
     fs::remove_dir(dir)
 }

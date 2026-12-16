@@ -11,6 +11,13 @@ pub(crate) fn lock_exclusive(file: BorrowedFd<'_>) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "keystore")]
+pub(crate) fn unlock(file: BorrowedFd<'_>) {
+    // SAFETY: the descriptor remains live through flock. Closing the last
+    // descriptor also releases the lock if explicit unlock fails.
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+}
+
 /// # Safety
 /// Um endereço fixo deve pertencer integralmente ao espaço que chamou a função.
 pub(crate) unsafe fn map(
