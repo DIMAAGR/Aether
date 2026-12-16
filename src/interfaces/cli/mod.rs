@@ -17,6 +17,8 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether doctor <app.apk>
      aether install [--check] <caminho.apk> (build keystore)
      aether run <nome|pacote|caminho.apk> [--hold <segundos>] (build keystore)
+     aether dashboard [--compact|--inline] [--run <id>]
+     aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
      aether test graphics [--hold <segundos>]
      aether test visual [--pair] <ambientes...>
      aether test corpus [--resume <lote>] [nome-ou-pacote...]
@@ -48,6 +50,19 @@ pub(crate) fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some(RUNNER_MODE) => call::run_as_runner(&args[1..]),
+        Some("dashboard" | "task") => {
+            use std::os::unix::process::CommandExt;
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            let error = std::process::Command::new(root.join("target/release/aether-dashboard"))
+                .current_dir(root)
+                .env("AETHER_CLI_VERSION", env!("CARGO_PKG_VERSION"))
+                .args(&args)
+                .exec();
+            eprintln!(
+                "dashboard: {error}. Compile com cargo build --release --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target"
+            );
+            4
+        }
         Some("test") => {
             use std::os::unix::process::CommandExt;
             // Match the development runner to the checkout that built this binary.

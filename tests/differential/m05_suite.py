@@ -276,6 +276,7 @@ def main():
             return [worker, *(p for p in sources() if p.suffix != ".py")]
         return []
     parser = argparse.ArgumentParser(prog="aether test", allow_abbrev=False)
+    parser.add_argument("--only", action="append", default=[], metavar="CASE")
     parser.add_argument("--watch", action="store_true")
     parser.add_argument("--hold", type=int, metavar="SEGUNDOS",
                         help="manter a janela de graphics aberta por 1 a 300 segundos")
@@ -283,6 +284,8 @@ def main():
     options = parser.parse_intermixed_args()
     groups = set(options.groups)
     watching = options.watch
+    if watching and options.only:
+        parser.error("--only and --watch use different selection policies")
     if options.hold is not None and ("graphics" not in groups or not 1 <= options.hold <= 300):
         parser.error("use aether test graphics --hold SEGUNDOS (1 a 300)")
     if options.hold is None and groups == {"graphics"} and not watching and sys.stdout.isatty():
@@ -298,6 +301,14 @@ def main():
         results = WORK / ("m05-suite-" + key)
         plan = matrix(groups, key, options.hold)
         numbers = identifiers(plan)
+        if options.only:
+            selected = set(options.only)
+            if selected.difference(numbers):
+                parser.error("unknown case in selected groups")
+            # This stateful reset sequence shares a volume and must remain ordered.
+            if selected & {"reset-denied", "reset-restored", "reactivation"}:
+                selected.update(("reset-denied", "reset-restored", "reactivation"))
+            plan, _ = affected(plan, selected, lambda _: False)
         reused = set()
         before = {}
         if watching and groups - {"local", "baseline", "graphics", "visual-install"}:

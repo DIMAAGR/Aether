@@ -346,6 +346,8 @@ No comparative application performance advantage has been established yet.
 
 ## Getting started
 
+[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates.
+
 ### Requirements
 
 - Mac with Apple Silicon.
