@@ -40,7 +40,7 @@ private func scheduleClick(_ window: NSWindow, _ delay: Double) {
             guard let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [],
                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { return }
-            window.sendEvent(event)
+            window.sendFixtureEvent(event)
         }
     }
 }

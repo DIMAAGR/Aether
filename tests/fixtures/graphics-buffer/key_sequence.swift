@@ -12,7 +12,7 @@ func exerciseKeys(_ window: NSWindow) {
             guard let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [],
                          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                          context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { return }
-            window.sendEvent(event)
+            window.sendFixtureEvent(event)
         }
     }
     }
@@ -25,7 +25,7 @@ func exerciseKeys(_ window: NSWindow) {
                         modifierFlags: (pair.0 == 123 || pair.1 == "!" || pair.1 == "\"") ? .shift : [], timestamp: ProcessInfo.processInfo.systemUptime,
                         windowNumber: window.windowNumber, context: nil, characters: pair.1,
                         charactersIgnoringModifiers: pair.1, isARepeat: false, keyCode: pair.0) else {return}
-                window.sendEvent(event)
+                window.sendFixtureEvent(event)
             }
         }
     }

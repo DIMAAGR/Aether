@@ -10,10 +10,22 @@ private final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
     var deliver: ((UInt64) -> Void)?
     private var keys = [UInt16: UInt64]()
+    #if AETHER_DRAWABLE_EVIDENCE
+    // Automated captures must not forward unrelated typing from the host.
+    // Only the synchronous event sent by this window's fixture is admitted.
+    weak var scriptedEvent: NSEvent?
+    #endif
+    private func accepts(_ event: NSEvent) -> Bool {
+        #if AETHER_DRAWABLE_EVIDENCE
+        return event === scriptedEvent
+        #else
+        return true
+        #endif
+    }
     // Editing shortcuts stay in the focused Android environment. Never
     // synchronize the system pasteboard implicitly.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard window?.isKeyWindow == true, window?.firstResponder === self,
+        guard accepts(event), window?.isKeyWindow == true, window?.firstResponder === self,
               event.type == .keyDown,
               event.modifierFlags.intersection([.command,.control,.shift,.option]) == .command,
               let key = event.charactersIgnoringModifiers?.lowercased(),
@@ -28,6 +40,8 @@ private final class AndroidContent: NSView {
         return true
     }
     override func keyDown(with event: NSEvent) {
+        guard accepts(event) else { return }
+
         if event.modifierFlags.contains(.command), performKeyEquivalent(with: event) { return }
         guard window?.isKeyWindow == true, !event.isARepeat, keys[event.keyCode] == nil,
               event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { return }
@@ -44,18 +58,27 @@ private final class AndroidContent: NSView {
         deliver?((4 << 32) | bits)
     }
     override func keyUp(with event: NSEvent) {
+        guard accepts(event) else { return }
+
         if let bits = keys.removeValue(forKey: event.keyCode) { deliver?((5 << 32) | bits) }
     }
     private var dragging = false
     private var position: UInt64 = 0
 
     override func mouseDown(with event: NSEvent) {
+        guard accepts(event) else { return }
+
         guard window?.isKeyWindow == true, !dragging else { return }
         dragging = true
         emit(0, event)
     }
-    override func mouseDragged(with event: NSEvent) { if dragging { emit(2, event) } }
+    override func mouseDragged(with event: NSEvent) {
+        guard accepts(event) else { return }
+        if dragging { emit(2, event) }
+    }
     override func mouseUp(with event: NSEvent) {
+        guard accepts(event) else { return }
+
         if dragging { emit(1, event); dragging = false }
     }
     func cancel() {
@@ -72,6 +95,20 @@ private final class AndroidContent: NSView {
         deliver?((action << 32) | position)
     }
 }
+
+#if AETHER_DRAWABLE_EVIDENCE || AETHER_KEY_SEQUENCE || AETHER_PAIR
+extension NSWindow {
+    func sendFixtureEvent(_ event: NSEvent, shortcut: Bool = false) {
+        #if AETHER_DRAWABLE_EVIDENCE
+        guard event.windowNumber == windowNumber, let view = contentView as? AndroidContent else { return }
+        view.scriptedEvent = event
+        defer { view.scriptedEvent = nil }
+        #endif
+        if shortcut { _ = performKeyEquivalent(with: event) }
+        else { sendEvent(event) }
+    }
+}
+#endif
 
 @main
 @MainActor
@@ -161,8 +198,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.title = "Aether · " + CommandLine.arguments[3] + " (APK)"
-        #if AETHER_KEY_SEQUENCE
-        w.title += " · TESTE AUTOMÁTICO"
+        #if AETHER_KEY_SEQUENCE || AETHER_DRAWABLE_EVIDENCE
+        w.title = "AUTOMÁTICO · NÃO CLICAR · " + CommandLine.arguments[3]
         #endif
         w.contentAspectRatio = NSSize(width: width, height: height)
         w.delegate = self
@@ -191,7 +228,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         w.center()
         #if AETHER_PAIR
         let other = CommandLine.arguments[5] == "B"
-        w.title = "Aether " + (other ? "B" : "A") + " · " + CommandLine.arguments[3] + " · TESTE"
+        w.title = "AUTOMÁTICO · NÃO CLICAR · " + (other ? "B" : "A")
         w.setFrameOrigin(NSPoint(x: w.frame.minX + (other ? 180 : -180), y: w.frame.minY))
         #endif
         w.makeKeyAndOrderFront(nil)

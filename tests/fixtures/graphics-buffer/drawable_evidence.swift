@@ -51,6 +51,7 @@ final class DrawableEvidence {
         do {
             try png.write(to: file, options: .withoutOverwriting)
             print("drawable evidence=\(label) frame=\(frame)")
+            fflush(stdout)
         } catch { print("evidence failed: \(error)") }
     }
 }
@@ -75,7 +76,7 @@ func exerciseLayout(_ window: NSWindow) {
             guard let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, eventNumber: step + 1, clickCount: 1, pressure: 1) else { return }
-            window.sendEvent(event)
+            window.sendFixtureEvent(event)
         }
     }
 }
