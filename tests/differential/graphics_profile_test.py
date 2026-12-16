@@ -1,0 +1,42 @@
+import unittest
+
+from graphics_profile import MARKS, main_spans, phases
+
+
+class Clocks(unittest.TestCase):
+    def setUp(self):
+        self.events = [dict(event=k, monotonic_ns=(i+1)*10**6) for i,k in enumerate(MARKS)]
+
+    def test_nested_rounding_timezone_parallel_and_missing_begin(self):
+        rows, gaps = main_spans("""12-16 12:00:00.000 8 8 D SystemServerTiming: StartServices
+12-16 12:00:00.000 8 8 D PackageManagerTiming: inner
+12-16 12:00:00.003 8 9 D ServiceTiming: parallel
+12-16 09:00:00.006 8 8 V PackageManagerTiming: inner took to complete: 7ms
+12-16 09:00:00.008 8 8 V ServiceTiming: absent took to complete: 2ms
+12-16 09:00:00.010 8 8 V SystemServerTiming: StartServices took to complete: 10ms""")
+        self.assertEqual(rows, [["StartServices", 10, None, 0], ["inner", 7, 7, 1]])
+        self.assertEqual(gaps, [["ServiceTiming", "absent", 2]])
+
+    def test_missing_child_end_invalidates_only_direct_parent(self):
+        rows, gaps = main_spans("""12-16 12:00:00.000 8 8 D SystemServerTiming: StartServices
+12-16 12:00:00.001 8 8 D ServiceTiming: outer
+12-16 12:00:00.001 8 8 D ServiceTiming: child
+12-16 12:00:00.006 8 8 V ServiceTiming: outer took to complete: 7ms
+12-16 12:00:00.010 8 8 V SystemServerTiming: StartServices took to complete: 10ms""")
+        self.assertEqual(rows, [["StartServices", 10, 3, 0], ["outer", 7, None, 1]])
+        self.assertEqual(gaps, [["ServiceTiming", "child", None]])
+
+    def test_correlated_receipt(self):
+        result = phases(self.events, 8500000)
+        self.assertEqual(7.5, result["metal.presented"])
+        self.assertEqual(0, result["session.prepare"])
+
+    def test_reject_ambiguous_or_foreign_receipt(self):
+        for events, stamp in ((self.events, 0), (self.events, 11000000),
+                              (self.events*2, 8500000), (self.events[:-1], 8500000)):
+            with self.assertRaises((KeyError, ValueError)):
+                phases(events, stamp)
+
+
+if __name__ == "__main__":
+    unittest.main()

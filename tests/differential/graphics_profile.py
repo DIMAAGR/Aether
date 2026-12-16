@@ -1,0 +1,101 @@
+"""Replay one complete M06 cohort without launching Android or mixing clocks."""
+import argparse
+import json
+from pathlib import Path
+import re
+
+from home_profile import END, STAMP
+from visual_metrics import require_cleanup, summarize, verify_owner
+
+CASES = ("public", "hello", "counter", "input", "keyboard", "layout")
+MARKS = ("session.prepare", "managed.spawn", "launch.prepare", "direct.request",
+         "activity.authorized", "allocator.ready", "activity.spawn", "worker.preview.started",
+         "visual.preview.closed", "session.stop.requested", "session.readiness.withdrawn")
+
+
+def phases(events, presentation):
+    marks = {}
+    for event in events:
+        key = event["event"]
+        if key in MARKS:
+            if key in marks:
+                raise ValueError(f"duplicate {key}")
+            marks[key] = event["monotonic_ns"]
+    # On Darwin, Python monotonic and Metal presentedTime use the host uptime.
+    # Never correlate the Android wall clock to this axis.
+    ordered = [marks[name] for name in MARKS]
+    if ordered != sorted(ordered) or not ordered[7] <= presentation <= ordered[8]:
+        raise ValueError("mismatched host timebases or unordered session")
+    marks["metal.presented"] = presentation
+    return {k: round((v-ordered[0])/1e6, 3) for k,v in sorted(marks.items(), key=lambda item:item[1])}
+
+
+def main_spans(text):
+    # Rounding can place the computed start of a child 1 ms before its parent.
+    # Match begin/end in trace order across nested tags on this thread only.
+    records = [m for line in text.splitlines() if (m := STAMP.match(line)) and m[5] == m[6]]
+    main, = {m[5] for m in records if m[7] == "D" and m[9] == "StartServices"}
+    stack, rows, gaps = [], [], []
+    for match in records:
+        if match[5] != main:
+            continue
+        tag, message = match[8], match[9]
+        if match[7] == "D":
+            stack.append([tag, message, len(rows), 0, True])
+            rows.append(None)
+            continue
+        end = END.fullmatch(message)
+        if not end:
+            continue
+        name, duration = end[1], int(end[2])
+        if not any(entry[:2] == [tag, name] for entry in stack):
+            gaps.append([tag, name, duration])
+            if stack:
+                stack[-1][4] = False
+            continue
+        while stack[-1][:2] != [tag, name]:
+            unmatched = stack.pop()
+            gaps.append([*unmatched[:2], None])
+            stack[-1][4] = False
+        _, _, index, children, complete = stack.pop()
+        if stack:
+            stack[-1][3] += duration
+        # Negative residuals are unresolved rounding or missing events.
+        if duration:
+            rows[index] = [name, duration, duration-children if complete and children <= duration else None, len(stack)]
+    if stack:
+        raise ValueError("unclosed main thread spans")
+    return [row for row in rows if row], gaps
+
+
+def sample(directory):
+    metrics = summarize(directory)
+    require_cleanup(metrics)
+    trace = (directory / "preview.stdout").read_text()
+    verify_owner(metrics, trace, (directory / "managed.stdout").read_text())
+    first = re.search(r"^presented=\d+ time=(\d+\.\d+)$", trace, re.M)
+    if not first:
+        raise ValueError("missing Metal receipt")
+    events = list(map(json.loads, (directory / "activation.jsonl").read_text().splitlines()))
+    marks = phases(events, round(float(first[1])*1e9))
+    lane, gaps = main_spans((directory / "managed.stderr").read_text(errors="replace"))
+    return dict(generation=directory.name, host_ms=marks, resources=metrics,
+                main_thread_ms=lane, unmatched=gaps)
+
+
+def cohort(root):
+    if not re.fullmatch(r"\d{8}-\d{6}-[a-f0-9]{10}", root.name):
+        raise ValueError("expected an archived M06 batch")
+    for case in CASES:
+        directory, = (root / ("v6-" + case)).glob("activity-*")
+        if directory.is_symlink() or not re.fullmatch(r"activity-[a-f0-9]{32}",directory.name):
+            raise ValueError("ambiguous session")
+        yield dict(batch=root.name, case=case, **sample(directory))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("batch", type=Path)
+    data = list(cohort(parser.parse_args().batch))
+    for row in data:
+        print(json.dumps(row, separators=(",",":")))
