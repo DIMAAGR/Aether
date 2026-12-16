@@ -59,3 +59,18 @@ A leitura do código-fonte do AOSP explica um comportamento, mas não equivale a
 Salvar para cada prova o código-fonte da fixture, revisão do Aether, versões de compilador e NDK, referência Android por contrato, níveis de API quando relevantes, revisões upstream, arquitetura, tamanho de página e assinatura quando relevante e resultados esperados e observados. A [matriz](../compatibility/matriz.md) aponta para a evidência e mantém as limitações explícitas.
 
 Os critérios por etapa para diagnóstico, conformance diferencial e metas experimentais ficam no [plano de validação](validacao.md).
+
+## Validação em lote
+
+Aplique esta sequência a cada tarefa do roadmap.
+
+1. Relacione critérios, responsáveis, entradas, controles negativos, resultado esperado, dependências e necessidade de isolamento. Prepare a implementação e a matriz inteira antes das provas demoradas. Admita compilação e análise estática rápidas durante o desenvolvimento.
+2. Use [Case e run](../../tests/support/batch.py) quando houver uma bateria. Cada grupo contém casos independentes. As dependências apontam apenas para grupos anteriores. Declare em grupos exclusivos as medições, os builds que escrevem nos mesmos diretórios e as provas com estado compartilhado. Reutilize artefatos verificados. Prefira contratos locais, mutações de traços e testes unitários quando dispensarem o Android.
+3. Registre stdout, stderr, código de saída, duração, contrato e resultado. Um controle negativo só passa ao demonstrar a recusa esperada. Uma falha mantém a execução dos casos independentes. Dependências sem aprovação bloqueiam o consumidor. Ignore e ausência de execução nunca contam como aprovação. Agrupe falhas por componente, contrato e causa provável. Confirme a causa no log original.
+4. Corrija as falhas em conjunto, repita o recorte afetado e os casos desbloqueados. Termine com validação integrada e [M00](baseline-m00.md). Feche a tarefa apenas ao cobrir os critérios com evidência. Um lote verde atesta os casos executados, sem inferir cobertura de todo o código.
+
+### Terminal do VS Code
+
+Em **Tasks → Run Test Task**, escolha **Aether · Contratos locais** ou **Aether · M05 completo**. Também é possível executar `python3 -u tests/differential/m05_suite.py`. Sem argumentos o [plano M05](../../tests/differential/m05_suite.py) inclui a M00 ao final. Para uma rodada seletiva, passe um ou mais grupos entre `local`, `reset`, `sandbox`, `pair`, `custody`, `host` (reset, sandbox e par) e `baseline`. O laboratório completo exige macOS ARM64, artefatos locais da AET-030, APK próprio fixado e ambientes descartáveis independentes `b` e `public3` provisionados pela [CLI](../../tasks/evidencias/030-cli.md). A recuperação usa um volume novo a cada rodada.
+
+O número identifica o caso mesmo quando a ordem de término muda. Em um terminal com hyperlinks OSC 8, clique em **SHOW LOG** ou **APPROVED** com o modificador do terminal. Sem TTY o caminho é impresso. O histórico fica em `target/differential/m05-suite-*/results.jsonl`. Cada log de caso aponta para os arquivos brutos. Guarde os artefatos privados localmente e publique somente resultados saneados.

@@ -1,5 +1,7 @@
 <!-- Aether Project -->
 
+[Batch validation](docs/engineering/engenharia.md#validação-em-lote) · Run the VS Code test task **Aether · Contratos locais** or use `python3 -u tests/differential/m05_suite.py local`. The full M05 plan requires a provisioned lab.
+
 [Public Activity Probe command](tasks/evidencias/030-cli.md) · In a provisioned development checkout, build with `cargo build --release --locked --features keystore`. Run `target/release/aether activity install NAME PATH/TO/activity-probe.apk` once, then `target/release/aether activity open NAME PATH/TO/activity-probe.apk`. The Core checks the pinned APK and admits each environment. The differential Python backend still runs Android workers. Two volumes passed individually and concurrently at normal inherited priority. Three earlier background pairs failed the stricter exception check. M05 remains open for storage recovery, custody and isolation. [Window authority](tasks/119-substituicao-seletiva-componentes.md) gates M06.
 
 [Audio policy](tasks/056-audio-dispositivos.md) · M05 tests device-free Android policy and legitimate errors. Physical playback and capture require separate evidence.

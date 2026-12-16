@@ -1,0 +1,215 @@
+"""M05 on a prepared Mac. Keep raw results and continue independent cases."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import uuid
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "tests/support"))
+from batch import Case, Group, run, rust_results
+
+WORK = ROOT / "target/differential"
+APK = WORK / "activity-installer-qgk-030"
+DIGEST = "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"
+BOUNDARY = "D SystemServerTiming: UpdateWatchdogTimeout"
+CHECK = runpy.run_path(str(HERE / "activity-shutdown.py"))["check"]
+FLAGS = ("MEDIA_JNI", "ACTIVATION_TRACE", "NO_WALLPAPER", "PREPARE_AUDIO",
+         "NO_MEDIA_METRICS", "LOCAL_CODECS")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def command(path, args, flags=(), expected=0):
+    path.mkdir(exist_ok=path.name == "unit")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_TEST_")}
+    env.update({"AETHER_TEST_" + key: "1" for key in flags})
+    (path / "argv.txt").write_text(repr(list(map(str, args))))
+    with (path / "stdout.log").open("wb") as out, (path / "stderr.log").open("wb") as err:
+        if path.name == "unit":
+            with subprocess.Popen(args, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=err) as proc:
+                rust_results(proc.stdout, out, path)
+                code = proc.wait()
+        else:
+            code = subprocess.run(args, env=env, cwd=ROOT, stdout=out, stderr=err).returncode
+    (path / "exit.txt").write_text(f"{code}\n")
+    if code != expected:
+        raise RuntimeError(f"{path.name} exit {code}, expected {expected}, see {path}")
+    return (path / "stdout.log").read_text()
+
+
+def session(path, store, mode="reopen", *flags, launch=True, expected=0):
+    output = command(path, ["sh", HERE / "session-companions.sh", store, BOUNDARY, mode,
+                            APK, DIGEST, *(["direct"] if launch else [])], FLAGS + flags, expected)
+    name, = re.findall(r"^target/differential/aet-030-window-manager-verified-[0-9a-f]+$", output, re.M)
+    return ROOT / name
+
+
+def reset(path, store, restore):
+    flags = ("RESTORE_RESET",) if restore else ()
+    logs = session(path, store, "reopen", "LATE_RESET", *flags, expected=0 if restore else 1)
+    if not restore:
+        require("late reset control is never a valid session" in (path / "stderr.log").read_text(),
+                "unexpected reset failure")
+    CHECK(logs / "activation.jsonl", "restore" if restore else "reset", True, "direct")
+
+
+def sandbox(path, store):
+    logs = session(path, store, "reopen", "SANDBOX_APP")
+    require("hosted sandbox: bundle allowed, direct/link/network EPERM, excluded EBADF"
+            in (logs / "activity-probe.stderr").read_text(), "missing confinement proof")
+    CHECK(logs / "activation.jsonl", "normal", True, "direct")
+
+
+def custody(store):
+    return tuple((store / name).read_bytes() for name in ("identity", "keystore/owner"))
+
+
+def interrupt(path, store):
+    logs = session(path, store, "provision", "INTERRUPT_IMPORT", launch=False, expected=1)
+    require("keystore at shutdown: expected exit -15, observed 42" in (path / "stderr.log").read_text()
+            and "interrupted after sync before protector publication" in (logs / "keystore.stderr").read_text()
+            and "Failed to import secret key" in (logs / "managed.stderr").read_text()
+            and not (logs / "activity-probe.stderr").exists(), "wrong interruption boundary")
+    items = set((store / "keystore").iterdir())
+    items.remove(store / "keystore/owner")
+    stage, = items
+    require(re.fullmatch("stage-[a-f0-9]{32}", stage.name) and stage.stat().st_size == 129
+            and stage.stat().st_mode & 0o777 == 0o600, "wrong staged protector")
+
+
+def recover(path, store):
+    initial = custody(store)
+    logs = session(path, store, "reopen", "RECOVER_IMPORT", launch=False)
+    require(custody(store) == initial and not list((store / "keystore").glob("stage-*"))
+            and "node=2 method=3 status=0" in (logs / "keystore.stderr").read_text(),
+            "incomplete import recovery")
+
+
+def prepare(path, store):
+    initial = custody(store)
+    secure = store / "data/system/users/0/settings_secure.xml"
+    for n in range(3):
+        previous = secure.read_bytes()
+        case = path.with_name(path.name + str(n))
+        command(case, [sys.executable, HERE / "binder-domain.py",
+                       *(ROOT / "src/core/app/activity.args").read_text().split(),
+                       "--logs", case / "logs", "--prepare-user", "--launch-mode", "direct",
+                       "--reopen-users", "--keystore", "reopen", "--user-store", store,
+                       "--window-manager-boundary", BOUNDARY, "--launch-activity", APK, DIGEST], FLAGS)
+        require(custody(store) == initial, "owner changed")
+        if previous == secure.read_bytes():
+            return
+    raise RuntimeError("unstable user defaults")
+
+
+def reopen(path, store):
+    initial = custody(store)
+    logs = session(path, store)
+    require(custody(store) == initial and "node=2 method=3 status=0" not in
+            (logs / "keystore.stderr").read_text(), "replaced protector")
+    CHECK(logs / "activation.jsonl", "normal", True, "direct")
+
+
+def pair(path):
+    path.mkdir()
+    names = ["b", "public3"]
+    owners = [custody(WORK / ("m05-close-" + name)) for name in names]
+    require(all(a != b for a, b in zip(*owners)), "shared environment identity")
+
+    def launch(name):
+        output = command(path / name, [ROOT / "target/release/aether", "activity", "open",
+                                       name, APK / "activity-probe.apk"])
+        logs, = re.findall(r"^evidência (.+)$", output, re.M)
+        trace = ROOT / logs / "activation.jsonl"
+        CHECK(trace, "normal", True, "direct")
+        import json
+        events = {e["event"]: e["monotonic_ns"] for e in map(json.loads, trace.read_text().splitlines())}
+        return events["activity.spawn"], events["session.stop.requested"]
+
+    with ThreadPoolExecutor(2) as pool:
+        intervals = list(pool.map(launch, names))
+    require(max(a for a, _ in intervals) < min(b for _, b in intervals), "no overlap")
+    require(owners == [custody(WORK / ("m05-close-" + n)) for n in names], "changed owner")
+
+
+OFFLINE = {
+    "activation-report-test": ("Ativação", "Contadores e intervalos"),
+    "activity-events-test": ("Activity", "Sete eventos em ordem"),
+    "activity-shutdown-test": ("Sessão", "Revogação e encerramento"),
+    "application_profile_test": ("Activity", "Tempo exclusivo"),
+    "environment_identity_test": ("Ambiente", "Identidade e prontidão"),
+    "home-report-test": ("HOME", "Relatório de ativação"),
+    "home_campaign_test": ("HOME", "Ordem e contabilização"),
+    "property_timeout_test": ("Propriedades", "Prazos"),
+    "startup_lab_test": ("Inicialização", "Relógios e supervisão"),
+    "storage_overlap_test": ("Armazenamento", "Concorrência"),
+    "vold-inventory": ("IVold", "Inventário e políticas"),
+}
+
+
+def external(name, component, title, *args):
+    return Case(name, component, title, lambda path: command(path, args))
+
+
+def main():
+    key = uuid.uuid4().hex[:10]
+    results = WORK / ("m05-suite-" + key)
+    groups = set(sys.argv[1:]) or {"local", "host", "custody", "baseline"}
+    require(groups <= {"local", "host", "custody", "baseline", "sandbox", "reset", "pair"}, "unknown group")
+    plan = []
+    python = sys.executable
+    if "local" in groups:
+        parallel = [external(name, component, title, python, HERE / (name + ".py"))
+                    for name, (component, title) in OFFLINE.items()]
+        parallel.extend([
+            external("runner", "Lote", "Falha, bloqueio e paralelismo", python, ROOT / "tests/support/test_batch.py"),
+            external("audio", "Áudio", "Erros sem saída física", python, HERE / "audio-none-test.py",
+                     ROOT / "tasks/evidencias/130-window"),
+            external("format", "Rust", "Formatação", "cargo", "fmt", "--check"),
+            external("policy", "Keystore", "Política Binder", python, HERE / "keystore-policy.py"),
+            external("native", "Sandbox", "Recursos do host", python, HERE / "host/resource_profile.py"),
+        ])
+        plan.append([Group("Local", tuple(parallel))])
+        plan.append([external("unit", "Rust", "Unidades com Keystore", "cargo", "test", "--locked",
+                              "--features", "keystore", "--lib", "--no-fail-fast")])
+        plan.append([external("lint", "Rust", "Clippy", "cargo", "clippy", "--locked", "--features",
+                              "keystore", "--all-targets", "--", "-D", "warnings")])
+    if groups - {"local", "baseline"}:
+        plan.append([Case("apk", "APK", "Hash da fixture", lambda p: require(
+            hashlib.sha256((APK / "activity-probe.apk").read_bytes()).hexdigest() == DIGEST, "unexpected fixture")),
+            external("worker", "ART", "Build do worker", "cargo", "test", "--release", "--locked",
+                     "--features", "keystore", "--test", "differential", "--no-run")])
+    store = WORK / "m05-close-b"
+    needs = ("worker", "apk")
+    if groups & {"host", "reset"}:
+        plan.extend([[Case("reset-denied", "IVold", "Reset sem suporte", lambda p: reset(p, store, False), needs)],
+                     [Case("reset-restored", "IVold", "Restaurar sem readmitir", lambda p: reset(p, store, True), needs)],
+                     [Case("reactivation", "Activity", "Nova admissão", lambda p: reopen(p, store), needs)]])
+    if groups & {"host", "sandbox"}:
+        plan.append([Case("sandbox", "Sandbox", "Worker do APK", lambda p: sandbox(p, store), needs)])
+    if "custody" in groups:
+        fresh = WORK / ("m05-interrupt-" + key)
+        for action, title in [(interrupt, "Interrupção da gravação"), (recover, "Recuperação da instalação"),
+                              (prepare, "Estabilidade do usuário"), (reopen, "Reabrir com o mesmo protetor")]:
+            plan.append([Case(action.__name__, "Keystore", title, lambda p, f=action: f(p, fresh), needs)])
+            needs = (action.__name__,)
+    if groups & {"host", "pair"}:
+        plan.append([external("binary", "CLI", "Build com Keystore", "cargo", "build", "--release",
+                              "--locked", "--features", "keystore")])
+        plan.append([Case("parallel", "Ambiente", "Mesmo APK em duas sessões", pair, ("binary", "worker", "apk"))])
+    if "baseline" in groups:
+        plan.append([external("M00", "M00", "Regressão integral", "env", "CARGO_BUILD_JOBS=1", "tests/verify.sh")])
+    return run(plan, results)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

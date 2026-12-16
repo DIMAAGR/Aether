@@ -1,0 +1,32 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Aether · Testes ao vivo",
+            "type": "process",
+            "command": "python3",
+            "args": ["-u", "tests/support/watch_batch.py"],
+            "isBackground": true,
+            "presentation": {"reveal": "always", "panel": "dedicated", "clear": true},
+            "problemMatcher": []
+        },
+        {
+            "label": "Aether · M05 completo",
+            "type": "process",
+            "command": "python3",
+            "args": ["-u", "tests/differential/m05_suite.py"],
+            "group": "test",
+            "presentation": {"reveal": "always", "panel": "dedicated", "clear": true},
+            "problemMatcher": []
+        },
+        {
+            "label": "Aether · Contratos locais",
+            "type": "process",
+            "command": "python3",
+            "args": ["-u", "tests/differential/m05_suite.py", "local"],
+            "group": "test",
+            "presentation": {"reveal": "always", "panel": "dedicated", "clear": true},
+            "problemMatcher": []
+        }
+    ]
+}

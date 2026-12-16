@@ -1,0 +1,185 @@
+"""Ordered test plan. Only explicitly independent cohorts may overlap."""
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+import json
+import os
+import re
+from threading import Lock
+from pathlib import Path
+import shutil
+import sys
+import time
+import traceback
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class Case:
+    name: str
+    component: str
+    contract: str
+    action: Callable[[Path], None]
+    needs: tuple = ()
+
+
+@dataclass(frozen=True)
+class Group:
+    title: str
+    children: tuple
+
+
+def flatten(items, prefix=()):
+    for item in items:
+        if isinstance(item, Group):
+            yield from flatten(item.children, (*prefix, item.title))
+        else:
+            yield Case(item.name, " › ".join((*prefix, item.component)), item.contract, item.action, item.needs)
+
+
+DISPLAY = Lock()
+
+
+def show(number, case, state, log):
+    with DISPLAY:
+        render(str(number).zfill(2), case.component, case.contract, state, log)
+
+
+def render(number, group, title, state, log):
+    width = max(42, shutil.get_terminal_size().columns - 1)
+    tty = sys.stdout.isatty()
+    color = {"APPROVED": 32, "RECUSED": 31, "BLOCKED": 33, "RUNNING": 36, "IGNORED": 33}[state]
+    tag = state
+    if tty and "NO_COLOR" not in os.environ:
+        tag = f"\033[{color}m{state}\033[0m"
+    if state != "RUNNING" and tty:
+        link = f"\033]8;;{log.resolve().as_uri()}\033\\"
+        end = "\033]8;;\033\\"
+        if state == "APPROVED":
+            tag = link + tag + end
+        else:
+            tag += f" ({link}SHOW LOG{end})"
+    elif state != "RUNNING":
+        tag += f" ({log})"
+    title = f"{group} · {title}"
+    room = width - 26 - len(number)
+    if tty and len(title) > room:
+        title = title[:room-1] + "…"
+    print(f"{number} | {title:<{room}} | {tag}", flush=True)
+    if state != "RUNNING":
+        print("-" * width, flush=True)
+
+
+def cause(path, error):
+    # Record categories only. Never copy application output into the summary.
+    for stream in sorted(path.rglob("stderr.log")):
+        with stream.open("rb") as file:
+            file.seek(max(0, stream.stat().st_size - 8192))
+            tail = file.read()
+        for marker, label in [(b"No space left", "espaço em disco"), (b"error[E", "compilação Rust"),
+                              (b"Permission denied", "permissão"), (b"Timeout", "prazo excedido"),
+                              (b"FileNotFoundError", "arquivo ausente"), (b"AssertionError", "asserção")]:
+            if marker in tail:
+                return label
+    return type(error).__name__
+
+
+def run(plan, directory, workers=4):
+    """Validate the entire dependency graph before running any action."""
+    plan = [list(flatten(cohort)) for cohort in plan]
+    seen = set()
+    for cohort in plan:
+        for case in cohort:
+            if not set(case.needs) <= seen or Path(case.name).name != case.name or case.name in ("", ".."):
+                raise ValueError(case.name)
+        current = {case.name for case in cohort}
+        if seen & current or len(current) != len(cohort):
+            raise ValueError("duplicate case")
+        seen.update(current)
+    if not seen:
+        raise ValueError("empty plan")
+    directory.mkdir(mode=0o700)
+    (directory / "unit").mkdir()
+    (directory / "unit/tests.jsonl").touch()
+    print(directory, flush=True)
+    numbers = {c.name: n for n, c in enumerate((c for group in plan for c in group), 1)}
+    state = {}
+    failures = defaultdict(list)
+
+    def attempt(case, log):
+        started = time.monotonic()
+        blocked = [key for key in case.needs if state[key] != "APPROVED"]
+        path = directory / case.name
+        reason = ""
+        with log.open("a") as stream:
+            if blocked:
+                result = "BLOCKED"
+                reason = ", ".join(blocked)
+                print("Depende de", reason, file=stream)
+            else:
+                try:
+                    case.action(path)
+                    result = "APPROVED"
+                except Exception as error:
+                    traceback.print_exc(file=stream)
+                    result = "RECUSED"
+                    reason = cause(path, error)
+            for item in sorted(path.rglob("*.log")):
+                print(item, file=stream)
+            print(result, file=stream)
+        return result, reason, round(time.monotonic() - started, 3)
+
+    with ThreadPoolExecutor(workers) as pool, (directory / "results.jsonl").open("w") as out:
+        for cohort in plan:
+            jobs = {}
+            for case in cohort:
+                log = directory / (case.name + ".log")
+                log.write_text(f"{case.component} · {case.contract}\n")
+                if not sys.stdout.isatty():
+                    show(numbers[case.name], case, "RUNNING", log)
+            if sys.stdout.isatty():
+                print(f"▶ {cohort[0].component} · {cohort[0].contract}" if len(cohort) == 1
+                      else f"▶ {len(cohort)} casos independentes", flush=True)
+            for case in cohort:
+                log = directory / (case.name + ".log")
+                jobs[pool.submit(attempt, case, log)] = (case, log)
+            for job in as_completed(jobs):
+                case, log = jobs[job]
+                result, reason, seconds = job.result()
+                state[case.name] = result
+                row = dict(number=numbers[case.name], name=case.name, component=case.component, contract=case.contract,
+                           status=result, reason=reason, seconds=seconds, log=log.name)
+                print(json.dumps(row, ensure_ascii=False), file=out, flush=True)
+                show(numbers[case.name], case, result, log)
+                if reason:
+                    failures[case.component, case.contract, result, reason].append(case.name)
+    for key, cases in sorted(failures.items()):
+        print(" · ".join(key), "→", ", ".join(cases))
+    print(f"{len(state) - sum(map(len, failures.values()))}/{len(state)} aprovados · {directory}")
+    return int(bool(failures))
+
+
+def rust_results(source, raw, directory):
+    """Mirror libtest bytes verbatim. Parsed events are secondary evidence."""
+    statuses = {b"ok": "APPROVED", b"FAILED": "RECUSED", b"ignored": "IGNORED"}
+    group = None
+    index = 0
+    with (directory / "tests.jsonl").open("w") as events:
+        for line in source:
+            raw.write(line)
+            raw.flush()
+            match = re.fullmatch(rb"test ([\w:]+) \.\.\. (ok|FAILED|ignored)(?:, .*)?\n", line)
+            if not match:
+                continue
+            path, _, name = match[1].decode().rpartition("::")
+            label = path.removesuffix("::tests").replace("::", " › ")
+            status = statuses[match[2]]
+            index += 1
+            print(json.dumps(dict(number=index, group=label, test=name, status=status),
+                             ensure_ascii=False), file=events, flush=True)
+            if sys.stdout.isatty():
+                with DISPLAY:
+                    if label != group:
+                        print(f"  {label}")
+                        group = label
+                    render(f"  {index:03}", "Rust", name.replace("_", " "), status, directory / "stdout.log")
