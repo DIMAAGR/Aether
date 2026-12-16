@@ -69,3 +69,7 @@ Amostras Darwin de activation.jsonl, primeira e última amostra de mesmo PID e s
 A autoridade também faz trabalho de composição. Leituras são deltas disk_read do processo. Os tempos não isolam I/O físico, Binder ou ART por método. Não atribuir toda a CPU do servidor aos serviços removíveis. Regressões completas M05 e M06 e recorte sem servidor continuam abertos.
 
 A baseline M00 passou com `tests/verify.sh` em 181446.iOSaSoJX após integrar catálogo, drenagem e autorização de encerramento. Sem diferencial externo nessa bateria.
+
+## Origem do pedido de abertura
+
+[Counter 08fe22a14a](counter-08fe22a14a.jsonl) · [Inventário](inventory-08fe22a14a.jsonl) · [Controle do provisionamento do Hello anterior à mudança de cenário](hello-provisioning.jsonl). Em 16/12/2026, CLI instalada identificada por pacote com -l e 3 s de retenção. 2,141 ms em seleção, volume e catálogo, 2,332 ms adicionais até solicitar o supervisor, 177,761 ms até session.prepare, 10.776,873 ms dessa preparação até Metal. Total 10.959,107 ms desde a entrada no comando após parsing, não inclui criação do processo CLI. Não há dados de clique nesta execução. 17/17 recolhidos. Rust 183257.T7TU9suP 14/14, local f1a0ad11e3 4/4, M06 seletivo 2/2, M00 183353.sBMOnY8p passou. O DEX 1974f7d5 foi restaurado em 183255.Fiphb3fH. A intervenção de entrada foi retirada porque não reduziu o número de inicializações.

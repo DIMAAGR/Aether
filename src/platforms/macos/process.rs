@@ -295,6 +295,8 @@ pub(crate) fn absolute_to_nanos(absolute: u64) -> std::io::Result<u64> {
 }
 
 pub(crate) enum Clock {
+    #[cfg(feature = "keystore")]
+    UptimeRaw,
     Monotonic,
     BootTime,
     Realtime,
@@ -304,6 +306,8 @@ pub(crate) enum Clock {
 
 pub(crate) fn clock_time(clock: Clock) -> std::io::Result<(i64, i64)> {
     let clock_id = match clock {
+        #[cfg(feature = "keystore")]
+        Clock::UptimeRaw => libc::CLOCK_UPTIME_RAW,
         Clock::Monotonic => libc::CLOCK_MONOTONIC,
         Clock::BootTime => libc::CLOCK_MONOTONIC_RAW, // Tempo contínuo, inclusive suspensão.
         Clock::Realtime => libc::CLOCK_REALTIME,

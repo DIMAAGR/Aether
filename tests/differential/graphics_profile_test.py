@@ -1,11 +1,23 @@
 import unittest
 
-from graphics_profile import MARKS, main_spans, phases, preflight
+from graphics_profile import MARKS, installed_start, main_spans, phases, preflight
 
 
 class Clocks(unittest.TestCase):
     def setUp(self):
         self.events = [dict(event=k, monotonic_ns=(i+1)*10**6) for i,k in enumerate(MARKS)]
+
+    def test_installed_clock_preserves_old_origin(self):
+        sample = {"event": "session.prepare", "monotonic_ns": 9_000_000}
+        session = {"metal.presented": 17.25}
+        self.assertEqual(installed_start([sample], session), {})
+        sample["core_uptime_ns"] = [1_000_000, 2_000_000, 4_000_000]
+        self.assertEqual(installed_start([sample], session),
+                         dict(catalog_ms=1, pre_spawn_ms=2, supervisor_ms=5, request_to_metal_ms=25.25))
+        for invalid in ([1], [3, 2, 5], [0, 2, 3], [1, 2, 10_000_000], [1, 2, False]):
+            sample["core_uptime_ns"] = invalid
+            with self.assertRaises(ValueError):
+                installed_start([sample], session)
 
     def test_nested_rounding_timezone_parallel_and_missing_begin(self):
         rows, gaps = main_spans("""12-16 12:00:00.000 8 8 D SystemServerTiming: StartServices

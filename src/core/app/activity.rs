@@ -177,12 +177,25 @@ fn provision(
     ))
 }
 
+// Full diagnostics only. Darwin uptime matches Python mach_absolute_time
+// and Metal presentedTime, including their exclusion of system sleep.
+fn uptime_ns() -> io::Result<i64> {
+    let (seconds, nanos) = process::clock_time(process::Clock::UptimeRaw)?;
+    Ok(seconds * 1_000_000_000 + nanos)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Launch {
+    entry: catalog::Entry,
+    marks: Option<(i64, i64)>,
+}
+
 #[derive(PartialEq)]
 enum Phase {
     Install,
     Prepare,
     Open,
-    Preview(Option<u16>, Option<catalog::Entry>),
+    Preview(Option<u16>, Option<Launch>),
 }
 
 fn session(
@@ -310,7 +323,7 @@ fn session(
             let directory = File::open(store)?;
             let expected = identity(&directory)?;
             if let Phase::Preview(_, Some(owner)) = phase {
-                if expected != owner.owner || digest != owner.app.digest() {
+                if expected != owner.entry.owner || digest != owner.entry.app.digest() {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
             }
@@ -340,13 +353,26 @@ fn session(
     if logging == LaunchLogs::Full {
         println!("evidência {}", logs.display());
     }
+    if let Phase::Preview(
+        _,
+        Some(Launch {
+            marks: Some((start, resolved)),
+            ..
+        }),
+    ) = phase
+    {
+        command.env(
+            "AETHER_TEST_CORE_UPTIME",
+            format!("{start},{resolved},{}", uptime_ns()?),
+        );
+    }
     let mut worker = command.spawn()?;
     drop(command);
     let authorized = if let Some((mut channel, dir, id, visual)) = admission {
         match visual {
             Some(request) => {
                 let setup = match phase {
-                    Phase::Preview(_, Some(entry)) => entry.send(&mut channel),
+                    Phase::Preview(_, Some(launch)) => launch.entry.send(&mut channel),
                     _ => Ok(()),
                 };
                 setup.and_then(|()| request.authorize(&mut channel, store, &dir, &id))

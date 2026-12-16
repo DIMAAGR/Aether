@@ -96,6 +96,7 @@ fn open(
     app: VisualFixture,
     hold: u16,
     logs: LaunchLogs,
+    start: Option<i64>,
 ) -> io::Result<bool> {
     if !dir.symlink_metadata()?.is_dir() {
         return Err(io::ErrorKind::PermissionDenied.into());
@@ -108,12 +109,16 @@ fn open(
     // Older clients lock only the volume. Release this probe before
     // starting the supervisor, which must acquire its own exclusive lock.
     let entry = resolve_locked(&reservation, &reserve(&store)?, app)?;
+    let marks = match start {
+        Some(start) => Some((start, uptime_ns()?)),
+        None => None,
+    };
     session(
         root,
         &store,
         &client,
         app.digest(),
-        Phase::Preview(Some(hold), Some(entry)),
+        Phase::Preview(Some(hold), Some(Launch { entry, marks })),
         logs,
     )
 }
@@ -130,6 +135,7 @@ pub fn launch_visual(target: &str, hold: u16) -> io::Result<bool> {
     launch_visual_with_logs(target, hold, LaunchLogs::Off)
 }
 pub fn launch_visual_with_logs(target: &str, hold: u16, logs: LaunchLogs) -> io::Result<bool> {
+    let start = (logs == LaunchLogs::Full).then(uptime_ns).transpose()?;
     if hold > 300 {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -145,7 +151,7 @@ pub fn launch_visual_with_logs(target: &str, hold: u16, logs: LaunchLogs) -> io:
                 ),
             ));
         }
-        return open(&root, &dir, app, hold, logs);
+        return open(&root, &dir, app, hold, logs, start);
     }
     create(Path::new(target), Some(hold), logs)
 }
@@ -185,7 +191,7 @@ fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<b
         private_files::publish(&pinned, b"identity", &owner, false)?;
         catalog::Entry::resolve(&pinned, &volume, app, &bytes)?;
         if let Some(hold) = temporary {
-            open(&root, &dir, app, hold, logs)
+            open(&root, &dir, app, hold, logs, None)
         } else {
             println!("{} instalado. Use aether run {}", app.package(), app.stem());
             Ok(true)

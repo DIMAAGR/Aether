@@ -86,6 +86,7 @@ def provision_defaults(before, after, transcript):
             raise ValueError("unexpected restore flag")
         if set(fields) - {b"name", b"id", b"package", b"value", b"defaultValue", b"defaultSysSet", b"preserve_in_restore"}:
             raise ValueError("unexpected default attribute")
+    return a, b
 
 
 def recovered_defaults(before, after, transcript):

@@ -117,6 +117,21 @@ def preflight(events, *, dispatch=False, unlock=False, coupled=False, binder=Fal
     return {key: round((stamp - marks["managed.spawn"]) / 1e6, 3) for key, stamp in marks.items()}
 
 
+def installed_start(events, session_ms):
+    initial, = (e for e in events if e["event"] == "session.prepare")
+    if "core_uptime_ns" not in initial:
+        return {}  # Historical traces and temporary provisioning.
+    marks = [*initial["core_uptime_ns"], initial["monotonic_ns"]]
+    if (len(marks) != 4 or any(type(value) is not int or value <= 0 for value in marks)
+            or sorted(marks) != marks):
+        raise ValueError("invalid QuickCore uptime sequence")
+    start, resolved, spawn, prepared = marks
+    return {"catalog_ms": round((resolved-start)/1e6, 3),
+            "pre_spawn_ms": round((spawn-resolved)/1e6, 3),
+            "supervisor_ms": round((prepared-spawn)/1e6, 3),
+            "request_to_metal_ms": round((prepared-start)/1e6 + session_ms["metal.presented"], 3)}
+
+
 def public_sample(directory):
     row = sample(directory)
     events = list(map(json.loads, (directory / "activation.jsonl").read_text().splitlines()))
@@ -125,7 +140,7 @@ def public_sample(directory):
         r"Finished scanning system apps\. Time: (\d+) ms, packageCount: (\d+) , timePerPackage: \d+ , cached: (\d+)",
         (directory / "managed.stderr").read_text(errors="replace"))
     preview = (directory / "preview.stdout").read_text()
-    timings = {}
+    timings = installed_start(events, row["host_ms"])
     if "package.preflight.ready" in names or "package.binder.acquired" in names:
         timings["preflight_from_managed_ms"] = preflight(
             events, dispatch="storage.dispatch.available" in names, unlock="user.unlock.observed" in names,

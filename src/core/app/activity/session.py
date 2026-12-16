@@ -44,6 +44,10 @@ def activation_event(logs, event, child=None):
         return
     import ctypes
     entry = dict(event=event, monotonic_ns=time.monotonic_ns())
+    if event == "session.prepare" and not LAB and counters:
+        raw = os.environ.pop("AETHER_TEST_CORE_UPTIME", None)
+        if raw:
+            entry["core_uptime_ns"] = [int(x) for x in raw.split(",")]
     if child is not None:
         entry["pid"] = child.pid
         if not counters and child.poll() is not None:
@@ -3327,6 +3331,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 if app_started.done() or not boot_notice.done() or not consume_storage(storage):
                                     raise RuntimeError("invalid storage admission during setup")
                                 activation_event(logs, "user.setup")
+                                if not LAB and install_activity[1] in VISUAL_FILES:
+                                    reconcile_input_defaults(probe, logs, previous, secure)
                             elif control_case:
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             elif visual_launch:
@@ -3703,7 +3709,17 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             elif setup:
                                 if created in transcript:
                                     raise RuntimeError("provisioning replaced Android identity")
-                                runpy.run_path(str(HERE / "secure-settings.py"))["provision_defaults"](previous, current, transcript)
+                                oracle = runpy.run_path(str(HERE / "secure-settings.py"))
+                                before, after = oracle["provision_defaults"](previous, current, transcript)
+                                if not LAB and os.environ.get("AETHER_TEST_ACTIVATION_TRACE") == "1":
+                                    for name, fields in after.items():
+                                        old = before.get(name, {})
+                                        if old != fields:
+                                            # Only the allowlisted defaults just validated above.
+                                            delta = sorted(k.decode("ascii") for k in old.keys() | fields.keys()
+                                                           if old.get(k) != fields.get(k))
+                                            activation_event(logs, "user.settings." + name.decode("ascii")
+                                                             + "." + ",".join(delta))
                             elif created in transcript or current != previous:
                                 runpy.run_path(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
                                 mismatch = RuntimeError("SettingsProvider replaced the saved secure settings")

@@ -62,7 +62,7 @@ def public_launch(path):
     checks["verify_service_evidence"](trace, boundary)
     require(boundary in trace[trace.index("D SystemServerTiming: SetWindowManagerService"):],
             "watchdog boundary preceded display attachment")
-    from graphics_profile import preflight
+    from graphics_profile import preflight, public_sample
     from visual_ownership import focus_delivery
     authority = (session / "authority.stderr").read_text(errors="replace")
     focus_delivery(authority)
@@ -79,6 +79,9 @@ def public_launch(path):
                   "core.visual.destroyed", "package.drained", "session.stop.requested")
     require(tuple(e["event"] for e in events if e["event"] in milestones) == milestones,
             "missing or unordered visual ownership or withdrawal")
+    profile = public_sample(session)
+    require(profile["request_to_metal_ms"] >= profile["ms"]["metal.presented"],
+            "missing installed request origin")
     preflight(events, dispatch=True, unlock=True, coupled=True, binder=True, offers=True, independent=True)
     require(re.findall(r"^user 0 unlocked=(\w+) queries=(\d+) ", (session / "installer.stdout").read_text(), re.M)
             == [("true", "1")], "visual unlock must use a single authoritative recheck")
