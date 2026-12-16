@@ -11,6 +11,27 @@ fn main() {
     println!("cargo:rerun-if-changed={user}");
     println!("cargo:rerun-if-changed={source}");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let mac = "src/platforms/macos";
+    let header = format!("{mac}/frame_reader.h");
+    let presenter = format!("{mac}/android_window.swift");
+    println!("cargo:rerun-if-changed={header}");
+    println!("cargo:rerun-if-changed={presenter}");
+    let window = Command::new("xcrun")
+        .args([
+            "--sdk",
+            "macosx",
+            "swiftc",
+            "-warnings-as-errors",
+            "-parse-as-library",
+            "-import-objc-header",
+            &header,
+            &presenter,
+            "-o",
+        ])
+        .arg(out.join("aether-window"))
+        .status()
+        .unwrap();
+    assert!(window.success(), "AppKit build failed");
     let found = Command::new("xcrun")
         .args(["--find", "swiftc"])
         .output()

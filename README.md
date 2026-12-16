@@ -346,6 +346,8 @@ No comparative application performance advantage has been established yet.
 
 ## Getting started
 
+[Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
+
 [Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates.
 
 ### Requirements

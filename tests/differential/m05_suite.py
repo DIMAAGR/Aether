@@ -171,6 +171,7 @@ OFFLINE = {
     "startup_lab_test": ("Inicialização", "Relógios e supervisão"),
     "storage_overlap_test": ("Armazenamento", "Concorrência"),
     "vold-inventory": ("IVold", "Inventário e políticas"),
+    "hosted_launch_test": ("CLI", "Sessão pública e filtros de log"),
 }
 
 

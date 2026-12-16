@@ -1,5 +1,7 @@
 # AET-130 — Consolidação operacional do Core ao M06
 
+[AET-132 · caminho de abertura](132-caminho-run.md) · Medir sessões públicas separadas do laboratório. Manter a prova de autorização, revogação e limpeza por consumidor ao adiar serviços e reutilizar artefatos.
+
 **Dependências** — M06, AET-043, 116, 119 e 125. Incluir decisões e resultados aplicáveis das AET-044 e 129. Usar os cenários iniciais da AET-118.
 
 **[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — Consolidar Core, M05 e M06 juntos. Detectar transferência de custo entre processos e estado residual entre apps. Comparar os recortes individualmente e a composição completa contra a referência preservada.

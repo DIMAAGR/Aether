@@ -78,7 +78,9 @@ fn visual_environment(name: &str, app: VisualFixture) -> bool {
 }
 
 mod visual;
-pub use visual::{check_visual_source, install_visual, launch_visual};
+pub use visual::{
+    LaunchLogs, check_visual_source, install_visual, launch_visual, launch_visual_with_logs,
+};
 
 fn workspace() -> io::Result<std::path::PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -127,13 +129,20 @@ fn execute(
             &client,
             &digest,
             fixture.map_or(Phase::Open, |_| Phase::Preview(hold, None)),
+            LaunchLogs::Full,
         );
     }
-    provision(&workspace, &store, &client, &digest)
+    provision(&workspace, &store, &client, &digest, LaunchLogs::Full)
 }
 
-fn provision(workspace: &Path, store: &Path, client: &Path, digest: &str) -> io::Result<bool> {
-    if !session(workspace, store, client, digest, Phase::Install)? {
+fn provision(
+    workspace: &Path,
+    store: &Path,
+    client: &Path,
+    digest: &str,
+    logging: LaunchLogs,
+) -> io::Result<bool> {
+    if !session(workspace, store, client, digest, Phase::Install, logging)? {
         return Ok(false);
     }
     // Android publishes its input and trust defaults only upon first unlock.
@@ -143,7 +152,7 @@ fn provision(workspace: &Path, store: &Path, client: &Path, digest: &str) -> io:
     let secure = store.join("data/system/users/0/settings_secure.xml");
     for _ in 0..3 {
         let previous = fs::read(&secure)?;
-        if !session(workspace, store, client, digest, Phase::Prepare)? {
+        if !session(workspace, store, client, digest, Phase::Prepare, logging)? {
             return Ok(false);
         }
         if identity(&File::open(store)?)? != initial {
@@ -172,15 +181,47 @@ fn session(
     client: &Path,
     digest: &str,
     phase: Phase,
+    logging: LaunchLogs,
 ) -> io::Result<bool> {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut generation = [0; 16];
     process::entropy(&mut generation)?;
     let logs = workspace.join(format!("activity-{:032x}", u128::from_ne_bytes(generation)));
+    // Only the public visual launch uses the prebuilt host. The diagnostic
+    // activity command retains its own instrumentation and negative cohort.
+    let hosted = digest != APK && !matches!(phase, Phase::Preview(_, None));
     let mut command = Command::new("python3");
+    if hosted {
+        let window = Path::new(concat!(env!("OUT_DIR"), "/aether-window"));
+        if matches!(phase, Phase::Preview(..))
+            && fs::read(window)?
+                != include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice()
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        command
+            .arg("-I")
+            .arg("src/core/app/activity/hosted.py")
+            .arg(std::env::current_exe()?)
+            .arg(window)
+            .arg(match logging {
+                LaunchLogs::Off => "off".to_owned(),
+                LaunchLogs::Only { err, warn, policy } => [
+                    err.then_some("err"),
+                    warn.then_some("warn"),
+                    policy.then_some("policy"),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(","),
+                LaunchLogs::Full => "full".to_owned(),
+            });
+    } else {
+        command.arg("tests/differential/binder-domain.py");
+    }
     command
         .current_dir(checkout)
-        .arg("tests/differential/binder-domain.py")
         .args(PROFILE.split_ascii_whitespace())
         .arg("--logs")
         .arg(&logs)
@@ -192,19 +233,25 @@ fn session(
         ])
         .stdin(Stdio::null());
     for (key, _) in std::env::vars_os() {
-        if key.as_encoded_bytes().starts_with(b"AETHER_TEST_") {
+        if key.as_encoded_bytes().starts_with(b"AETHER_TEST_")
+            || (hosted && key.as_encoded_bytes().starts_with(b"AETHER_LAB_"))
+        {
             command.env_remove(key);
         }
     }
     for key in [
         "MEDIA_JNI",
-        "ACTIVATION_TRACE",
         "NO_WALLPAPER",
         "PREPARE_AUDIO",
         "NO_MEDIA_METRICS",
         "LOCAL_CODECS",
     ] {
         command.env(format!("AETHER_TEST_{key}"), "1");
+    }
+    if logging == LaunchLogs::Full {
+        command.env("AETHER_TEST_ACTIVATION_TRACE", "1");
+    } else {
+        command.stdout(Stdio::null());
     }
     if let Phase::Preview(Some(hold), _) = phase {
         command.arg("--visual-window").arg(hold.to_string());
@@ -213,10 +260,12 @@ fn session(
         if store.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
+        if !hosted {
+            command.arg("--artd-verify");
+        }
         command.args([
             "--launch-mode",
             "hosted",
-            "--artd-verify",
             "--keystore",
             "create",
             "--install-activity",
@@ -257,7 +306,9 @@ fn session(
     command
         .arg(client.parent().ok_or(io::ErrorKind::InvalidInput)?)
         .arg(digest);
-    println!("evidência {}", logs.display());
+    if logging == LaunchLogs::Full {
+        println!("evidência {}", logs.display());
+    }
     let mut worker = command.spawn()?;
     drop(command);
     let authorized = if let Some((mut channel, dir, id)) = admission {

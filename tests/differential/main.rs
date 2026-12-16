@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 
 mod abi_probe;
 mod arm64_bench;
+mod bionic_capture;
 mod bionic_resources;
 mod lifecycle;
 mod linux_memory;

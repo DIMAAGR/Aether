@@ -16,7 +16,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether inspect [--signature] <app.apk>
      aether doctor <app.apk>
      aether install [--check] <caminho.apk> (build keystore)
-     aether run <nome|pacote|caminho.apk> [--hold <segundos>] (build keystore)
+     aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold <segundos>] (build keystore)
      aether dashboard [--compact|--inline] [--run <id>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
      aether test graphics [--hold <segundos>]
@@ -171,7 +171,7 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String]) -> i32 {
-    const HELP: &str = "aether run <nome|pacote|caminho.apk> [--hold segundos] ou aether install [--check] <caminho.apk>";
+    const HELP: &str = "aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold segundos] ou aether install [--check] <caminho.apk>";
     let result = match (action, args) {
         ("install", [flag, apk]) if flag == "--check" => {
             aether::activity::check_visual_source(std::path::Path::new(apk)).map(|package| {
@@ -180,12 +180,11 @@ fn visual(action: &str, args: &[String]) -> i32 {
             })
         }
         ("install", [apk]) => aether::activity::install_visual(std::path::Path::new(apk)),
-        ("run", [target]) => aether::activity::launch_visual(target, 0),
-        ("run", [target, flag, value]) if flag == "--hold" => {
-            let Ok(n @ 1..=300) = value.parse::<u16>() else {
+        ("run", args) => {
+            let Some((target, hold, logging)) = parse_launch(args) else {
                 return usage_error(HELP);
             };
-            aether::activity::launch_visual(target, n)
+            aether::activity::launch_visual_with_logs(target, hold, logging)
         }
         _ => return usage_error(HELP),
     };
@@ -196,5 +195,94 @@ fn visual(action: &str, args: &[String]) -> i32 {
             eprintln!("{action}: {err}");
             exit::REJECTED
         }
+    }
+}
+
+#[cfg(feature = "keystore")]
+fn parse_launch(mut args: &[String]) -> Option<(&str, u16, aether::activity::LaunchLogs)> {
+    use aether::activity::LaunchLogs;
+    let (mut target, mut hold, mut log, mut filter) = (None, 0, false, None);
+    while !args.is_empty() {
+        match args {
+            [flag, rest @ ..] if flag == "-l" && !log => {
+                log = true;
+                args = rest
+            }
+            [flag, rest @ ..] if flag == "-e" && filter.is_none() => {
+                filter = Some("err");
+                args = rest
+            }
+            [flag, kind, rest @ ..] if flag == "--only" && filter.is_none() => {
+                filter = Some(kind.as_str());
+                args = rest
+            }
+            [flag, value, rest @ ..] if flag == "--hold" && hold == 0 => {
+                hold = value.parse().ok().filter(|n| (1..=300).contains(n))?;
+                args = rest
+            }
+            [value, rest @ ..] if !value.starts_with('-') && target.is_none() => {
+                target = Some(value.as_str());
+                args = rest
+            }
+            _ => return None,
+        }
+    }
+    let mode = match (log, filter) {
+        (true, Some(categories)) => {
+            let (mut err, mut warn, mut policy) = (false, false, false);
+            for key in categories.split(',').map(str::trim) {
+                match key {
+                    "err" | "error" => err = true,
+                    "warn" | "warning" => warn = true,
+                    "policy" | "policies" | "policys" => policy = true,
+                    _ => return None,
+                }
+            }
+            LaunchLogs::Only { err, warn, policy }
+        }
+        (true, None) => LaunchLogs::Full,
+        (false, None) => LaunchLogs::Off,
+        _ => return None,
+    };
+    Some((target?, hold, mode))
+}
+
+#[cfg(all(test, feature = "keystore"))]
+#[test]
+fn launch_logging_is_opt_in() {
+    use aether::activity::LaunchLogs;
+    let mode = |s: &str| {
+        parse_launch(&s.split_whitespace().map(String::from).collect::<Vec<_>>()).map(|(_, _, m)| m)
+    };
+    assert_eq!(mode("counter"), Some(LaunchLogs::Off));
+    assert_eq!(mode("-l counter --hold 4"), Some(LaunchLogs::Full));
+    for args in ["-l --only err counter", "counter --hold 4 -l -e"] {
+        assert_eq!(
+            mode(args),
+            Some(LaunchLogs::Only {
+                err: true,
+                warn: false,
+                policy: false
+            })
+        )
+    }
+    assert_eq!(
+        mode("counter -l --only err,warn,policys"),
+        Some(LaunchLogs::Only {
+            err: true,
+            warn: true,
+            policy: true
+        })
+    );
+    for args in [
+        "counter -l --only warn,",
+        "counter -e",
+        "counter -l -o err",
+        "counter --only err",
+        "counter -l --only debug",
+        "counter -l -l",
+        "counter --hold 0",
+    ] {
+        assert_eq!(mode(args), None)
     }
 }

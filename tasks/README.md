@@ -113,6 +113,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
+| AET-132 | [Separar a abertura pública do laboratório e medir o custo por etapa](132-caminho-run.md) | Em andamento | AET-032, AET-125 e AET-130 |
 | AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | Journal do executor em lote. Independente do M06 |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Concluída | AET-037 |

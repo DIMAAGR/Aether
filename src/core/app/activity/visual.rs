@@ -67,7 +67,13 @@ fn reserve(dir: &Path) -> io::Result<Reservation> {
     Ok(Reservation(file))
 }
 
-fn open(root: &Path, dir: &Path, app: VisualFixture, hold: u16) -> io::Result<bool> {
+fn open(
+    root: &Path,
+    dir: &Path,
+    app: VisualFixture,
+    hold: u16,
+    logs: LaunchLogs,
+) -> io::Result<bool> {
     if !dir.symlink_metadata()?.is_dir() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -89,10 +95,22 @@ fn open(root: &Path, dir: &Path, app: VisualFixture, hold: u16) -> io::Result<bo
         &client,
         app.digest(),
         Phase::Preview(Some(hold), Some(expected)),
+        logs,
     )
 }
 
+/// Retention is separate from lifecycle supervision and admission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchLogs {
+    Off,
+    Only { err: bool, warn: bool, policy: bool },
+    Full,
+}
+
 pub fn launch_visual(target: &str, hold: u16) -> io::Result<bool> {
+    launch_visual_with_logs(target, hold, LaunchLogs::Off)
+}
+pub fn launch_visual_with_logs(target: &str, hold: u16, logs: LaunchLogs) -> io::Result<bool> {
     if hold > 300 {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -108,9 +126,9 @@ pub fn launch_visual(target: &str, hold: u16) -> io::Result<bool> {
                 ),
             ));
         }
-        return open(&root, &dir, app, hold);
+        return open(&root, &dir, app, hold, logs);
     }
-    create(Path::new(target), Some(hold))
+    create(Path::new(target), Some(hold), logs)
 }
 
 /// Static preflight only. No grant, environment creation or worker startup.
@@ -120,10 +138,10 @@ pub fn check_visual_source(path: &Path) -> io::Result<&'static str> {
 }
 
 pub fn install_visual(path: &Path) -> io::Result<bool> {
-    create(path, None)
+    create(path, None, LaunchLogs::Off)
 }
 
-fn create(path: &Path, temporary: Option<u16>) -> io::Result<bool> {
+fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<bool> {
     let (app, bytes) = source(path)?;
     let root = workspace()?;
     let dir = if temporary.is_some() {
@@ -139,13 +157,13 @@ fn create(path: &Path, temporary: Option<u16>) -> io::Result<bool> {
         let filename = format!("{}.apk", app.stem());
         private_files::publish(&pinned, filename.as_bytes(), &bytes, false)?;
         let store = dir.join("volume");
-        if !provision(&root, &store, &dir.join(filename), app.digest())? {
+        if !provision(&root, &store, &dir.join(filename), app.digest(), logs)? {
             return Ok(false);
         }
         let owner = identity(&File::open(&store)?)?;
         private_files::publish(&pinned, b"identity", &owner, false)?;
         if let Some(hold) = temporary {
-            open(&root, &dir, app, hold)
+            open(&root, &dir, app, hold, logs)
         } else {
             println!("{} instalado. Use aether run {}", app.package(), app.stem());
             Ok(true)

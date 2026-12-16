@@ -1,5 +1,7 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
+[AET-132 · caminho de abertura](132-caminho-run.md) · Medir sessões públicas separadas do laboratório. Manter a prova de autorização, revogação e limpeza por consumidor ao adiar serviços e reutilizar artefatos.
+
 **Dependências** — M06 integrado, AET-043 gráfica, mapa inicial da AET-116 e casos da AET-118.
 
 **[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — SystemServer prepara ramos sem consumidor demonstrado. Classificar cada marcador, dependência interna e barreira de identidade. Comparar serviço Java, biblioteca isolada e adaptador do host. Implementar prontidão por operação e aquisição recursiva pelos donos existentes.

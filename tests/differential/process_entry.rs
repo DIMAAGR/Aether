@@ -47,7 +47,7 @@ pub(super) fn prepare(device: &Device, case: &Case, remote: &str) -> Result<(), 
                 return Err(format!("falha ao conferir a cópia de {path}"));
             }
         }
-        super::bionic_resources::capture(device)?;
+        super::bionic_capture::capture(device)?;
     } else {
         let name = "aether-interp";
         device.push(&root().join(BUILD).join(name), name)?;
