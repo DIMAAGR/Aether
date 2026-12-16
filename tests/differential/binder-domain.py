@@ -2303,7 +2303,43 @@ def activity_events(transcript, pid):
                       transcript, re.MULTILINE)
 
 
-def preview_hello(endpoint, app, logs, binary):
+def supervise_preview(view, owners, storage, pixels, timeout=20):
+    """The host can withdraw a snapshot even during a blocked pipe write."""
+    deadline = time.monotonic() + timeout
+    pending = memoryview(pixels)
+    pipe = view.stdin.fileno()
+    os.set_blocking(pipe, False)
+    with closing(select.kqueue()) as events:
+        changes = [select.kevent(child.pid, filter=select.KQ_FILTER_PROC,
+                                 flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                 fflags=select.KQ_NOTE_EXIT) for child in (*owners, view)]
+        changes.extend([select.kevent(storage.fileno(), filter=select.KQ_FILTER_READ,
+                                      flags=select.KQ_EV_ADD),
+                        select.kevent(pipe, filter=select.KQ_FILTER_WRITE, flags=select.KQ_EV_ADD)])
+        while True:
+            ready = events.control(changes, len(owners) + 3, max(0, deadline - time.monotonic()))
+            changes = []
+            if not ready:
+                raise RuntimeError("Hello preview timeout")
+            # Revocation takes priority over an overlapping write or normal close.
+            if any(event.flags & select.KQ_EV_ERROR or event.filter == select.KQ_FILTER_READ
+                   or (event.filter == select.KQ_FILTER_PROC and event.ident != view.pid)
+                   for event in ready):
+                raise RuntimeError("Hello preview revoked")
+            if any(event.filter == select.KQ_FILTER_PROC for event in ready):
+                if pending or view.wait(timeout=1) != 0:
+                    raise RuntimeError("Hello preview exited prematurely")
+                return
+            if pending:
+                try:
+                    pending = pending[os.write(pipe, pending):]
+                except BlockingIOError:
+                    continue
+                if not pending:
+                    view.stdin.close()  # closing removes this write filter
+
+
+def preview_hello(endpoint, app, logs, binary, storage, broker, server):
     # The broker holds the original pending buffer until retirement. No path
     # or write handle enters AppKit. This is a snapshot, never a present fence.
     endpoint.settimeout(20)
@@ -2325,8 +2361,9 @@ def preview_hello(endpoint, app, logs, binary):
     if len(pixels) != expected or app.poll() is not None:
         raise RuntimeError("incomplete or retired Hello frame")
     print("Hello RGBX SHA256", hashlib.sha256(pixels).hexdigest(), flush=True)
-    with (logs / "preview.stdout").open("wb") as output:
-        subprocess.run([binary], input=pixels, stdout=output, check=True, timeout=20)
+    activation_event(logs, "visual.snapshot.authorized", app)
+    with process([binary], [], logs, "preview") as view:
+        supervise_preview(view, (app, broker, server), storage, pixels)
     if app.poll() is not None or not re.fullmatch(
             r"window=[1-9][0-9]* source=APK RGBX=1200x2667\nrevoked\n",
             (logs / "preview.stdout").read_text()):
@@ -3246,9 +3283,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             elif visual_launch:
                                 app = app_started.result(timeout=15)
-                                await_line(app, logs / "authority.stderr", "surfaceflinger: queued layer=", 20)
-                                activation_event(logs, "visual.queued", app)
-                                preview_hello(receiver, app, logs, binary)
+                                preview_hello(receiver, app, logs, binary, storage, broker, probe)
                                 activation_event(logs, "visual.preview.closed", app)
                             else:
                                 require_activity(logs, probe, app_started)

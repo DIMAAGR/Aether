@@ -1,6 +1,9 @@
 """Admission checks for the SDK-built visual fixtures, without booting Android."""
 import csv
 import socket
+import subprocess
+import sys
+from contextlib import ExitStack
 import struct
 from types import SimpleNamespace
 from pathlib import Path
@@ -49,8 +52,34 @@ class VisualIdentity(unittest.TestCase):
                     socket.send_fds(sender, [b"\x01"], [file.fileno()])
                     sender.sendall(struct.pack("<I", producer))
                     with self.assertRaisesRegex(RuntimeError, "invalid Hello frame grant"):
-                        DOMAIN["preview_hello"](receiver, SimpleNamespace(pid=123), root, None)
+                        DOMAIN["preview_hello"](receiver, SimpleNamespace(pid=123), root, None, None, None, None)
                 self.assertFalse((root / "preview.stdout").exists())
+
+    def test_preview_lifetime(self):
+        for case in ("close", "storage", "owner", "timeout"):
+            with self.subTest(case=case), ExitStack() as stack:
+                storage, writer = [stack.enter_context(end) for end in socket.socketpair()]
+                logs = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                def child(name, code):
+                    return stack.enter_context(DOMAIN["process"](
+                        [sys.executable, "-c", code], [], logs, name))
+                owner = child("owner", "import time; time.sleep(5)")
+                view = child("view", "import sys; assert sys.stdin.buffer.read() == b'frame'"
+                             if case == "close" else "import time; time.sleep(5)")
+                supervise = DOMAIN["supervise_preview"]
+                if case == "close":
+                    supervise(view, (owner,), storage, b"frame", timeout=2)
+                    self.assertEqual(view.returncode, 0)
+                    continue
+                if case == "storage":
+                    writer.close()
+                if case == "owner":
+                    owner.terminate()
+                with self.assertRaisesRegex((RuntimeError, ProcessLookupError),
+                                            "timeout" if case == "timeout" else "revoked|No such process"):
+                    supervise(view, (owner,), storage, bytes(1024 * 1024),
+                              timeout=0.1 if case == "timeout" else 2)
+            self.assertIsNotNone(view.poll())
 
     def test_existing_headless_route(self):
         self.assertEqual(DOMAIN["installed_package"](None), "dev.aether.activityprobe")
