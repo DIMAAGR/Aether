@@ -5,12 +5,12 @@ from pathlib import Path
 import plistlib
 import runpy
 import socket
-import ctypes
 import time
 import tempfile
 
 PROFILE = runpy.run_path(str(Path(__file__).with_name("runner_profile.py")))
 ROOT = PROFILE["ROOT"]
+identity = runpy.run_path(str(ROOT / "src/platforms/macos/hosted_inode.py"))["inode_identity"]
 
 
 def prepare(stack, driver, framework, profile, clone_file):
@@ -46,19 +46,6 @@ def prepare(stack, driver, framework, profile, clone_file):
         name = Path(guest.lstrip("/"))
         if (profile / name).is_file():
             clone(profile / name, Path("WINDOW_MANAGER_PROFILE") / name)
-    get = ctypes.CDLL(None, use_errno=True).getxattr
-    get.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t,
-                    ctypes.c_uint32, ctypes.c_int]
-    get.restype = ctypes.c_ssize_t
-
-    def identity(path):
-        data = ctypes.create_string_buffer(1024)
-        # Darwin XATTR_NOFOLLOW. The buffer and both byte strings live through the call.
-        length = get(os.fsencode(path), b"aether.android.inode", data, len(data), 0, 1)
-        if length <= 0:
-            raise OSError(ctypes.get_errno(), "missing Android cache metadata")
-        return data.raw[:length]
-
     def launch(command, handles, env):
         start = time.monotonic()
         command[0] = worker

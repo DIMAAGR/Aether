@@ -1,0 +1,92 @@
+{"mode": "inode-cli", "wall_ms": 12.374542, "cpu_ms": 11.671000000000015, "workers": 3, "ok": true, "load": [3.5302734375, 3.89111328125, 4.40234375], "pair": 0}
+{"mode": "inode-native", "wall_ms": 0.196083, "cpu_ms": 0.20100000000000673, "workers": 0, "ok": true, "load": [3.5302734375, 3.89111328125, 4.40234375], "pair": 0}
+{"mode": "ready-poll", "wall_ms": 33.414084, "cpu_ms": 0.21700000000002273, "workers": 0, "ok": true, "load": [3.5302734375, 3.89111328125, 4.40234375], "pair": 0}
+{"mode": "ready-kqueue", "wall_ms": 3.269917, "cpu_ms": 0.3359999999999752, "workers": 0, "ok": true, "load": [3.5302734375, 3.89111328125, 4.40234375], "pair": 0}
+{"mode": "ready-kqueue", "wall_ms": 3.167583, "cpu_ms": 0.17800000000003924, "workers": 0, "ok": true, "load": [3.5302734375, 3.89111328125, 4.40234375], "pair": 1}
+{"mode": "ready-poll", "wall_ms": 35.220292, "cpu_ms": 0.22300000000000098, "workers": 0, "ok": true, "load": [3.5302734375, 3.89111328125, 4.40234375], "pair": 1}
+{"mode": "inode-native", "wall_ms": 0.160792, "cpu_ms": 0.16300000000002424, "workers": 0, "ok": true, "load": [3.5302734375, 3.89111328125, 4.40234375], "pair": 1}
+{"mode": "inode-cli", "wall_ms": 12.609834, "cpu_ms": 11.167999999999983, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 1}
+{"mode": "inode-cli", "wall_ms": 8.856875, "cpu_ms": 8.023000000000003, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 2}
+{"mode": "inode-native", "wall_ms": 0.119417, "cpu_ms": 0.12200000000001099, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 2}
+{"mode": "ready-poll", "wall_ms": 32.304, "cpu_ms": 0.17899999999998473, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 2}
+{"mode": "ready-kqueue", "wall_ms": 3.227791, "cpu_ms": 0.21099999999996122, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 2}
+{"mode": "ready-kqueue", "wall_ms": 3.195625, "cpu_ms": 0.14999999999998348, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 3}
+{"mode": "ready-poll", "wall_ms": 35.18075, "cpu_ms": 0.18400000000001748, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 3}
+{"mode": "inode-native", "wall_ms": 0.1015, "cpu_ms": 0.10300000000001974, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 3}
+{"mode": "inode-cli", "wall_ms": 10.661375, "cpu_ms": 10.256000000000043, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 3}
+{"mode": "inode-cli", "wall_ms": 9.2815, "cpu_ms": 8.412000000000031, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 4}
+{"mode": "inode-native", "wall_ms": 0.147167, "cpu_ms": 0.14999999999998348, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 4}
+{"mode": "ready-poll", "wall_ms": 30.254375, "cpu_ms": 0.34000000000000696, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 4}
+{"mode": "ready-kqueue", "wall_ms": 3.333125, "cpu_ms": 0.2910000000000412, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 4}
+{"mode": "ready-kqueue", "wall_ms": 3.201334, "cpu_ms": 0.17400000000000748, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 5}
+{"mode": "ready-poll", "wall_ms": 33.8595, "cpu_ms": 0.20900000000001473, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 5}
+{"mode": "inode-native", "wall_ms": 0.180584, "cpu_ms": 0.18499999999999073, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 5}
+{"mode": "inode-cli", "wall_ms": 12.33625, "cpu_ms": 10.307999999999984, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 5}
+{"mode": "inode-cli", "wall_ms": 15.817917, "cpu_ms": 10.131, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 6}
+{"mode": "inode-native", "wall_ms": 0.131917, "cpu_ms": 0.13499999999999623, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 6}
+{"mode": "ready-poll", "wall_ms": 34.482375, "cpu_ms": 0.27399999999999647, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 6}
+{"mode": "ready-kqueue", "wall_ms": 3.311667, "cpu_ms": 0.3910000000000302, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 6}
+{"mode": "ready-kqueue", "wall_ms": 3.154792, "cpu_ms": 0.17300000000003424, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 7}
+{"mode": "ready-poll", "wall_ms": 36.5235, "cpu_ms": 0.3589999999999982, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 7}
+{"mode": "inode-native", "wall_ms": 0.203625, "cpu_ms": 0.20799999999998597, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 7}
+{"mode": "inode-cli", "wall_ms": 23.416, "cpu_ms": 13.77299999999998, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 7}
+{"mode": "inode-cli", "wall_ms": 27.502209, "cpu_ms": 18.594999999999974, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 8}
+{"mode": "inode-native", "wall_ms": 0.717209, "cpu_ms": 0.5490000000000217, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 8}
+{"mode": "ready-poll", "wall_ms": 30.173375, "cpu_ms": 0.4490000000000327, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 8}
+{"mode": "ready-kqueue", "wall_ms": 2.40825, "cpu_ms": 0.3889999999999727, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 8}
+{"mode": "ready-kqueue", "wall_ms": 3.157625, "cpu_ms": 0.12299999999998423, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 9}
+{"mode": "ready-poll", "wall_ms": 30.615083, "cpu_ms": 0.17100000000003224, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 9}
+{"mode": "inode-native", "wall_ms": 0.178917, "cpu_ms": 0.18300000000004424, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 9}
+{"mode": "inode-cli", "wall_ms": 11.333041, "cpu_ms": 10.29800000000003, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 9}
+{"mode": "inode-cli", "wall_ms": 9.3825, "cpu_ms": 8.764999999999912, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 10}
+{"mode": "inode-native", "wall_ms": 0.103792, "cpu_ms": 0.10599999999993948, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 10}
+{"mode": "ready-poll", "wall_ms": 32.936, "cpu_ms": 0.36599999999997745, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 10}
+{"mode": "ready-kqueue", "wall_ms": 3.386459, "cpu_ms": 0.39600000000006297, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 10}
+{"mode": "ready-kqueue", "wall_ms": 3.19475, "cpu_ms": 0.19100000000005224, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 11}
+{"mode": "ready-poll", "wall_ms": 32.747833, "cpu_ms": 0.26599999999998847, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 11}
+{"mode": "inode-native", "wall_ms": 0.147, "cpu_ms": 0.14999999999998348, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 11}
+{"mode": "inode-cli", "wall_ms": 12.854667, "cpu_ms": 11.99300000000003, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 11}
+{"mode": "inode-cli", "wall_ms": 9.92425, "cpu_ms": 8.917999999999981, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 12}
+{"mode": "inode-native", "wall_ms": 0.124458, "cpu_ms": 0.12699999999998823, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 12}
+{"mode": "ready-poll", "wall_ms": 32.007125, "cpu_ms": 0.28200000000000447, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 12}
+{"mode": "ready-kqueue", "wall_ms": 3.502834, "cpu_ms": 0.4669999999999952, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 12}
+{"mode": "ready-kqueue", "wall_ms": 2.4395, "cpu_ms": 0.22699999999997722, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 13}
+{"mode": "ready-poll", "wall_ms": 29.267708, "cpu_ms": 0.3030000000000532, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 13}
+{"mode": "inode-native", "wall_ms": 0.343791, "cpu_ms": 0.3469999999999862, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 13}
+{"mode": "inode-cli", "wall_ms": 19.453833, "cpu_ms": 14.882000000000062, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 13}
+{"mode": "inode-cli", "wall_ms": 14.122833, "cpu_ms": 14.049999999999896, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 14}
+{"mode": "inode-native", "wall_ms": 0.131917, "cpu_ms": 0.13499999999999623, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 14}
+{"mode": "ready-poll", "wall_ms": 32.807583, "cpu_ms": 0.47399999999997444, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 14}
+{"mode": "ready-kqueue", "wall_ms": 3.3565, "cpu_ms": 0.3710000000000102, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 14}
+{"mode": "ready-kqueue", "wall_ms": 3.222292, "cpu_ms": 0.24400000000002198, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 15}
+{"mode": "ready-poll", "wall_ms": 27.358416, "cpu_ms": 0.21800000000005149, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 15}
+{"mode": "inode-native", "wall_ms": 0.1385, "cpu_ms": 0.14099999999994672, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 15}
+{"mode": "inode-cli", "wall_ms": 11.068416, "cpu_ms": 10.66200000000006, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 15}
+{"mode": "inode-cli", "wall_ms": 9.511625, "cpu_ms": 9.027000000000008, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 16}
+{"mode": "inode-native", "wall_ms": 0.116542, "cpu_ms": 0.12000000000000899, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 16}
+{"mode": "ready-poll", "wall_ms": 25.926625, "cpu_ms": 0.22299999999997322, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 16}
+{"mode": "ready-kqueue", "wall_ms": 3.18825, "cpu_ms": 0.20299999999995322, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 16}
+{"mode": "ready-kqueue", "wall_ms": 3.164, "cpu_ms": 0.138000000000027, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 17}
+{"mode": "ready-poll", "wall_ms": 35.128625, "cpu_ms": 0.12899999999999023, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 17}
+{"mode": "inode-native", "wall_ms": 0.079375, "cpu_ms": 0.0820000000000265, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 17}
+{"mode": "inode-cli", "wall_ms": 10.283, "cpu_ms": 9.577000000000002, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 17}
+{"mode": "inode-cli", "wall_ms": 10.824916, "cpu_ms": 9.689000000000004, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 18}
+{"mode": "inode-native", "wall_ms": 0.128584, "cpu_ms": 0.13099999999999223, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 18}
+{"mode": "ready-poll", "wall_ms": 35.284375, "cpu_ms": 0.29000000000001247, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 18}
+{"mode": "ready-kqueue", "wall_ms": 3.174625, "cpu_ms": 0.24299999999999322, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 18}
+{"mode": "ready-kqueue", "wall_ms": 3.151833, "cpu_ms": 0.140000000000029, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 19}
+{"mode": "ready-poll", "wall_ms": 35.177583, "cpu_ms": 0.18099999999998673, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 19}
+{"mode": "inode-native", "wall_ms": 0.118292, "cpu_ms": 0.12100000000003774, "workers": 0, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 19}
+{"mode": "inode-cli", "wall_ms": 10.758125, "cpu_ms": 9.871999999999993, "workers": 3, "ok": true, "load": [3.48779296875, 3.8759765625, 4.39404296875], "pair": 19}
+{"mode": "inode-cli", "metric": "cpu_ms", "attempts": 20, "failed": 0, "n": 20, "median": 10.277, "mad": 1.305, "p90": 14.049999999999896, "p95": 14.882000000000062}
+{"mode": "inode-cli", "metric": "wall_ms", "attempts": 20, "failed": 0, "n": 20, "median": 11.201, "mad": 1.532, "p90": 19.453833, "p95": 23.416}
+{"mode": "inode-cli", "metric": "workers", "attempts": 20, "failed": 0, "n": 20, "median": 3.0, "mad": 0.0, "p90": 3, "p95": 3}
+{"mode": "inode-native", "metric": "cpu_ms", "attempts": 20, "failed": 0, "n": 20, "median": 0.138, "mad": 0.022, "p90": 0.20799999999998597, "p95": 0.3469999999999862}
+{"mode": "inode-native", "metric": "wall_ms", "attempts": 20, "failed": 0, "n": 20, "median": 0.135, "mad": 0.022, "p90": 0.203625, "p95": 0.343791}
+{"mode": "inode-native", "metric": "workers", "attempts": 20, "failed": 0, "n": 20, "median": 0.0, "mad": 0.0, "p90": 0, "p95": 0}
+{"mode": "ready-kqueue", "metric": "cpu_ms", "attempts": 20, "failed": 0, "n": 20, "median": 0.219, "mad": 0.071, "p90": 0.3910000000000302, "p95": 0.39600000000006297}
+{"mode": "ready-kqueue", "metric": "wall_ms", "attempts": 20, "failed": 0, "n": 20, "median": 3.195, "mad": 0.039, "p90": 3.3565, "p95": 3.386459}
+{"mode": "ready-kqueue", "metric": "workers", "attempts": 20, "failed": 0, "n": 20, "median": 0.0, "mad": 0.0, "p90": 0, "p95": 0}
+{"mode": "ready-poll", "metric": "cpu_ms", "attempts": 20, "failed": 0, "n": 20, "median": 0.244, "mad": 0.06, "p90": 0.36599999999997745, "p95": 0.4490000000000327}
+{"mode": "ready-poll", "metric": "wall_ms", "attempts": 20, "failed": 0, "n": 20, "median": 32.872, "mad": 2.281, "p90": 35.220292, "p95": 35.284375}
+{"mode": "ready-poll", "metric": "workers", "attempts": 20, "failed": 0, "n": 20, "median": 0.0, "mad": 0.0, "p90": 0, "p95": 0}

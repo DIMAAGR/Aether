@@ -161,6 +161,7 @@ def pair(path):
 
 
 OFFLINE = {
+    "host_readiness_test": ("Sessão", "Identidade e sinais de prontidão do macOS"),
     "activation-report-test": ("Ativação", "Contadores e intervalos"),
     "activity-events-test": ("Activity", "Sete eventos em ordem"),
     "activity-shutdown-test": ("Sessão", "Revogação e encerramento"),

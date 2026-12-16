@@ -32,6 +32,8 @@ LAB = HOSTED is None
 HERE = Path(__file__).resolve().parents[4] / "tests/differential"
 LOCAL = runpy.run_path(str(HERE / "binder-policy.py"))
 ROOT = LOCAL["ROOT"]
+wait_marker = runpy.run_path(str(ROOT / "src/platforms/macos/hosted_log.py"))["wait_marker"]
+inode_identity = runpy.run_path(str(ROOT / "src/platforms/macos/hosted_inode.py"))["inode_identity"]
 ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 
 
@@ -103,19 +105,8 @@ def process(command, descriptors, logs, name, env=None, cwd=ROOT):
 
 
 def await_line(worker, path, expected, timeout=12, suffix=False):
-    deadline = time.monotonic() + timeout
-    with path.open("r") as log:
-        while time.monotonic() < deadline:
-            for line in log:
-                if (line.rstrip().endswith(expected) if suffix else expected in line):
-                    return
-                if (suffix and expected.startswith("D SystemServerTiming: ") or expected == AUDIO_POLICY_WAIT) and line.startswith(
-                        'Exception in thread "main" '):
-                    raise RuntimeError(f"main terminated before {expected!r}: {line.strip()}; see {path}")
-            if worker.poll() is not None:
-                break
-            time.sleep(0.025)
-    raise RuntimeError(f"expected {expected!r}, exit={worker.poll()}; see {path}")
+    fail_main = (suffix and expected.startswith("D SystemServerTiming: ")) or expected == AUDIO_POLICY_WAIT
+    wait_marker(worker, path, expected, timeout, suffix, fail_main)
 
 
 def check_status(worker, expected, name):
@@ -292,16 +283,16 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                         or app_started.done() or not 0 < seq < 2**63
                         or not stat.S_ISDIR(directory.lstat().st_mode) or directory.resolve() != directory
                         or device.resolve() != device or not stat.S_ISDIR(device.lstat().st_mode)
-                        or subprocess.check_output(["xattr", "-ps", "aether.android.inode", device]).strip() != identity
+                        or inode_identity(device) != identity
                         or inodes[0] != directory.lstat().st_ino
-                        or subprocess.check_output(["xattr", "-ps", "aether.android.inode", directory]).strip() != identity
+                        or inode_identity(directory) != identity
                         or activity_uid((logs / "installd.stderr").read_text(), 3, package) != str(uid)):
                     control.sendall(struct.pack("<i", -1))
                     continue
                 apk, = (user / "data/app").glob(f"~~*/{package}-*/base.apk")
                 if (not stat.S_ISREG(apk.lstat().st_mode) or apk.lstat().st_nlink != 1
                         or apk.resolve() != apk or hashlib.sha256(apk.read_bytes()).hexdigest() != (HOME_HASH if own else digest)
-                        or subprocess.check_output(["xattr", "-ps", "aether.android.inode", apk]).strip()
+                        or inode_identity(apk)
                         != b"1000 1000 644 u:object_r:apk_data_file:s0"):
                     raise RuntimeError("invalid installed Activity Probe")
                 if own:
@@ -330,7 +321,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 facts = [directory.lstat() for directory in dirs]
                 if (used or not 0 < seq < 2**63 or inodes != [item.st_ino for item in facts]
                         or not all(stat.S_ISDIR(item.st_mode) for item in facts)
-                        or any(subprocess.check_output(["xattr", "-ps", "aether.android.inode", d]).strip()
+                        or any(inode_identity(d)
                                != b"1000 1000 700 u:object_r:system_app_data_file:s0" for d in dirs)):
                     control.sendall(struct.pack("<i", -1))
                     continue
@@ -1677,10 +1668,8 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
             for name in ("cache", "code_cache"):
                 expected[f"{parent}/{package}/{name}"] = f"{app} {cache} 2771 u:object_r:{label}"
         for path, identity in expected.items():
-            observed = subprocess.run(["xattr", "-p", "aether.android.inode", data / path],
-                                      capture_output=True, text=True, check=True).stdout.strip()
-            if observed != identity:
-                raise RuntimeError(f"{path}: expected {identity!r}, observed {observed!r}")
+            if inode_identity(data / path) != identity.encode():
+                raise RuntimeError(f"{path}: unexpected Android inode identity")
     print(f"installd prepared the app data of {len(packages)} packages for PackageManager, "
           "with the owners, modes and labels of the reference Android")
 
