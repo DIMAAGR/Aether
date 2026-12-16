@@ -1,0 +1,132 @@
+"""Sequential hosted M06 controls. Never substitute a reference screenshot."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests/support"))
+from batch import Case, run
+
+WORK = ROOT / "target/differential"
+
+
+def exercise(path, name, volume, ready=None):
+    path.mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_LAB_")}
+    env["AETHER_LAB_DRAWABLE"] = "1"
+    if name == "input":
+        env["AETHER_LAB_KEY_SEQUENCE"] = "selection"
+    if name == "counter":
+        env["AETHER_LAB_PAIR"] = "A" if ready else "B"
+    apk = WORK / "visual-probes/ref-m05-close4" / (name + ".apk")
+    command = [ROOT / "target/release/aether", "activity", "run", volume, apk, "--hold", "60" if ready else "7"]
+    start = time.monotonic()
+    shots = []
+    summary = {"name": name, "volume": volume, "captures": shots}
+    with (path / "stdout.log").open("wb") as out, (path / "stderr.log").open("wb") as err:
+        proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=out, stderr=err, start_new_session=True)
+        try:
+            log = None
+            first = None
+            while proc.poll() is None:
+                now = time.monotonic()
+                if now - start > 210 or (first and now - first > (96 if ready else 40)):
+                    raise TimeoutError(name)
+                if not log:
+                    m = re.search(r"^evidência (.+)$", (path / "stdout.log").read_text(), re.M)
+                    if m:
+                        log = Path(m[1])
+                        if log.parent != WORK or not re.fullmatch("activity-[a-f0-9]{32}", log.name):
+                            raise ValueError(log)
+                        summary["session"] = log.name
+                if log and (log / "preview.stdout").exists():
+                    trace = (log / "preview.stdout").read_text()
+                    window = re.search(r"^window=(\d+) source=APK ", trace, re.M)
+                    if window and "presented=" in trace:
+                        if not first:
+                            first = now
+                            if ready:
+                                ready.set()
+                            summary["first_observed_s"] = round(now - start, 3)
+                time.sleep(.1 if log and (log / "preview.stdout").exists() else .35)
+            if proc.returncode or not log:
+                raise RuntimeError(f"{name} exit {proc.returncode}")
+            trace = (log / "preview.stdout").read_text()
+            summary["ended_at"] = time.monotonic()
+            summary["first_at"] = first
+            summary["receipts"] = trace.count("presented=")
+            if not summary["receipts"] or not trace.endswith("revoked\n"):
+                raise RuntimeError("missing receipts or revocation")
+            for label in ("first", "close"):
+                image = log / f"drawable-{label}.png"
+                match = re.search(rf"^drawable evidence={label} frame=(\d+)$", trace, re.M)
+                if image.is_file() and match and f"presented={match[1]} " in trace:
+                    shots.append({"path": image.name, "frame": int(match[1])})
+            if ready:
+                if not (log / "drawable-before.png").is_file() or trace.count("window focus acquired") < 2:
+                    raise RuntimeError("missing intermediate evidence or focus recovery")
+            if len(shots) != 2:
+                raise RuntimeError("incomplete visual evidence")
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGTERM)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait(timeout=5)
+            summary.update(exit=proc.returncode, elapsed_s=round(time.monotonic()-start, 3))
+            (path / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+
+
+def pair(path, left, right):
+    path.mkdir()
+    ready = Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        window = pool.submit(exercise, path / left, "counter", left, ready)
+        while not ready.wait(.5):
+            if window.done():
+                window.result()
+                raise RuntimeError("first presenter ended")
+        time.sleep(3)
+        exercise(path / right, right.split("-")[1], right)
+        window.result()
+    a, b = [json.loads((path / v / "summary.json").read_text()) for v in (left, right)]
+    if not (a["first_at"] < b["first_at"] < b["ended_at"] < a["first_at"] + 54 < a["ended_at"]):
+        raise RuntimeError("no overlap or independent recovery interval")
+    if a["session"] == b["session"]:
+        raise RuntimeError("reused generation")
+    traces = [(WORK / item["session"] / "preview.stdout").read_text() for item in (a, b)]
+    before = int(re.search(r"drawable evidence=before frame=(\d+)", traces[0])[1])
+    if before >= a["captures"][-1]["frame"]:
+        raise RuntimeError("no frame after reacquisition")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pair", action="store_true")
+    parser.add_argument("volumes", nargs="+")
+    cases = []
+    options = parser.parse_args()
+    for volume in options.volumes:
+        match = re.fullmatch(r"m06-(hello|counter|input|layout)-[0-9a-f]{10}", volume)
+        if not match:
+            parser.error("expected m06-<fixture>-<generation>")
+        name = match[1]
+        cases.append([Case(volume, "M06", name + " · apresentação e retirada",
+                           lambda p, n=name, v=volume: exercise(p, n, v))])
+    if options.pair:
+        volumes = options.volumes
+        if len(set(volumes)) != 2 or len(volumes) != 2 or not volumes[0].startswith("m06-counter-"):
+            parser.error("require Counter then a different installation")
+        cases = [[Case("pair", "M06", "Sobreposição e retomada", lambda p: pair(p, *volumes))]]
+    sys.exit(run(cases, WORK / ("m05-suite-" + uuid.uuid4().hex[:10]), workers=1))

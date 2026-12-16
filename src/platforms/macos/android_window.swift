@@ -108,6 +108,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var closing = false
     private var receivedAt = 0.0
     private var mapTotal = 0.0
+    #if AETHER_DRAWABLE_EVIDENCE
+    private let evidence = DrawableEvidence()
+    #endif
     private var presentTotal = 0.0
     private var displayed = 0
     private let width = 1200, height = 2667
@@ -248,6 +251,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: renderer.threadExecutionWidth, height: 4, depth: 1))
         encoder.endEncoding()
+        #if AETHER_DRAWABLE_EVIDENCE
+        guard evidence.encode(command, drawable.texture) else { finish(false); return }
+        #endif
         drawable.addPresentedHandler { [weak self] result in
             let when = result.presentedTime
             DispatchQueue.main.async {
@@ -271,6 +277,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard when > 0, pending == number else { print("drawable time=\(when) pending=\(String(describing:pending))"); finish(false); return }
         var receipt = number.littleEndian
         guard write(channel, &receipt, 8) == 8 else { finish(false); return }
+        #if AETHER_DRAWABLE_EVIDENCE
+        evidence.confirm(number)
+        if last == 0, let window { exerciseLayout(window) }
+        #if AETHER_PAIR
+        if last == 0 && CommandLine.arguments[5] == "A" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.evidence.save("before") }
+        }
+        #endif
+        #endif
         displayed += 1
         let presentation = when - receivedAt
         if displayed == 1 { print("first_frame_ms=\(presentation * 1000)") }
@@ -302,6 +317,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard !closing, !ending else { return false }
         guard last > 0 else { finish(false); return false }
         (sender.contentView as? AndroidContent)?.cancel()
+        #if AETHER_DRAWABLE_EVIDENCE
+        evidence.save("close")
+        #endif
         closing = true
         var close = (Int64.min | (9 << 32)).littleEndian
         guard write(channel, &close, 8) == 8 else { finish(false); return false }

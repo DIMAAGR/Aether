@@ -10,10 +10,24 @@ func exercisePair(_ window: NSWindow, other: Bool) {
     if !other {
         let delay = Double(CommandLine.arguments[4])! - 5
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            awaitKey(window, until: ProcessInfo.processInfo.systemUptime + 3)
         }
-        scheduleClick(window, delay + 1)
+
+    }
+}
+
+// Activation is asynchronous. Never synthesize input to a background view.
+@MainActor
+private func awaitKey(_ window: NSWindow, until deadline: TimeInterval) {
+    if NSApp.isActive && window.isKeyWindow {
+        print("pair focus confirmed")
+        scheduleClick(window, 0.25)
+    } else if ProcessInfo.processInfo.systemUptime < deadline {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { awaitKey(window, until: deadline) }
+    } else {
+        print("pair focus timed out")
     }
 }
 

@@ -2847,6 +2847,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError("invalid window pair control")
                 sources.extend(["-D", "AETHER_PAIR", ROOT / "tests/fixtures/graphics-buffer/pair.swift"])
 
+            if visual_window is not None and os.getenv("AETHER_LAB_DRAWABLE") == "1":
+                sources.extend(["-D", "AETHER_DRAWABLE_EVIDENCE",
+                                ROOT / "tests/fixtures/graphics-buffer/drawable_evidence.swift"])
+
             def compile_window():
                 start = time.monotonic()
                 subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", "-parse-as-library",
