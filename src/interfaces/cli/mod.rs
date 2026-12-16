@@ -13,7 +13,7 @@ const RUNNER_MODE: &str = "__runner";
 const USAGE: &str = "\
 uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
-     aether inspect <app.apk>
+     aether inspect [--signature] <app.apk>
      aether doctor <app.apk>
      aether install [--check] <caminho.apk> (build keystore)
      aether run <nome|pacote|caminho.apk> [--hold <segundos>] (build keystore)
@@ -108,6 +108,9 @@ pub(crate) fn run() -> ExitCode {
             ),
         },
         Some("inspect") => match &args[1..] {
+            [flag, apk] if flag == "--signature" => {
+                inspect::signature::run(std::path::Path::new(apk))
+            }
             [apk] => inspect::run(std::path::Path::new(apk)),
             _ => usage_error("informe somente o APK"),
         },

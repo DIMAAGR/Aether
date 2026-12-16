@@ -167,7 +167,7 @@ Trilha do [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incr
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-072 | [Especificar o container AET v1](072-especificacao-aet.md) | Planejada | [AET-020](020-inventario-apk.md) |
-| AET-073 | [Verificar a assinatura de um APK e extrair a identidade do signatário](073-assinatura-apk.md) | Planejada | [AET-020](020-inventario-apk.md) |
+| AET-073 | [Verificar a assinatura de um APK e extrair a identidade do signatário](073-assinatura-apk.md) | [Em andamento](evidencias/073-assinatura.md) | [AET-020](020-inventario-apk.md) |
 | AET-074 | [Instalar, listar e remover um APK próprio em container AET](074-instalacao-aet.md) | Planejada | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md) |
 | AET-075 | [Atualizar um app instalado de forma atômica](075-atualizacao-aet.md) | Planejada | [AET-074](074-instalacao-aet.md) |
 | AET-076 | [Executar um app instalado a partir do container](076-execucao-instalada.md) | Planejada | [AET-074](074-instalacao-aet.md), [AET-082](082-ambientes-de-execucao.md), [AET-083](083-politica-de-modos.md), [AET-031](031-activity-headless.md) |

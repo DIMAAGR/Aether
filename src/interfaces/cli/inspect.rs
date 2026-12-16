@@ -6,6 +6,8 @@ use aether::android::package::{self, Inventory, LIBRARY_ALIGNMENT};
 
 use super::exit;
 
+pub(super) mod signature;
+
 pub(super) fn run(path: &Path) -> i32 {
     match package::inspect_file(path) {
         Ok(inventory) => {

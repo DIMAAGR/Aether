@@ -1,6 +1,6 @@
 # Matriz de compatibilidade
 
-[M06 · quatro APKs próprios e 27 inspeções externas](../../tasks/evidencias/118/README.md) · AET-062 bloqueia a execução externa.
+[M06 · quatro APKs próprios e 27 inspeções externas](../../tasks/evidencias/118/README.md) · AET-062 bloqueia a execução externa. A [inspeção de assinaturas](../../tasks/evidencias/073-assinatura.md) conferiu certificados e rotação no recorte API 35.
 
 [Apresentação AppKit](../../tasks/032-superficie-2d-macos.md) · Controle de host com pixels capturados do Hello aprovado. [Hello hospedado](../../tasks/evidencias/069-hello-host.md) produziu um quadro RGBX observado no AppKit. [Counter instalado](../../tasks/evidencias/033-counter-host.md) apresentou quadros sucessivos por memória compartilhada e recebeu cliques via InputDispatcher. [Input](../../tasks/evidencias/033-counter-host.md#edição-no-input) copiou texto entre campos no mesmo ambiente. O perfil CPU requer NO_FENCE. Teclado, retirada e múltiplos consumidores em validação.
 
