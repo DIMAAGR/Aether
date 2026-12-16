@@ -76,7 +76,15 @@ static inline int aether_packet(int channel, uint32_t producer, int64_t *number,
         memcpy(&pid, header, sizeof(pid));
         memcpy(&frame, header + sizeof(pid), sizeof(frame));
         if (pid != producer || frame <= 0) goto fail;
-        if (frame < AETHER_PANEL_TAG) {
+        if (frame >= (INT64_C(1)<<61) && frame < AETHER_PANEL_TAG) {
+            if (!panel || fd < 0) goto fail;
+            int w = (int)((frame >> 48)&8191), h = (int)((frame >> 32)&65535);
+            frame &= UINT32_MAX;
+            if (!frame || w < 240 || w > 1200 || h < 240 || h > 2667 ||
+                st.st_size != ((((w+3)&~3)*h*4+16383)&~16383)) goto fail;
+            panel->width = w;
+            panel->height = h;
+        } else if (frame < AETHER_PANEL_TAG) {
             if (fd < 0 || st.st_size != ((1200 * 2667 * 4 + 16383) & ~16383)) goto fail;
         } else {
             uint8_t meta[24];

@@ -83,6 +83,7 @@ fn settings_array(name: &[u8], size: u64) -> bool {
 pub(super) struct Region(Mutex<State>);
 
 struct State {
+    credit: Option<Arc<File>>,
     graphics: Option<[u8; 28]>,
     name: Vec<u8>,
     size: u64,
@@ -93,6 +94,7 @@ struct State {
 }
 
 pub(super) struct View {
+    pub(super) credit: Option<Arc<File>>,
     pub(super) memory: Arc<File>,
     /// How the mapping appears in /proc/self/maps.
     pub(super) name: Vec<u8>,
@@ -104,6 +106,7 @@ impl Region {
     pub(super) fn new() -> Self {
         Self(Mutex::new(State {
             graphics: None,
+            credit: None,
             name: Vec::new(),
             size: 0,
             allowed: PROT_ALL,
@@ -144,6 +147,7 @@ impl Region {
         };
         let name = [DEVICE, b"/", state.name.as_slice(), b" (deleted)"].concat();
         Ok(View {
+            credit: state.credit.clone(),
             memory,
             name,
             may_write: state.allowed & PROT_WRITE != 0,
@@ -176,6 +180,7 @@ impl Region {
             memory: Some(Arc::new(memory)),
             reader: None,
             graphics: None,
+            credit: None,
         })))
     }
 
@@ -210,6 +215,7 @@ impl Region {
         memory: File,
         reader: File,
         words: [u8; 28],
+        credit: Option<Arc<File>>,
     ) -> Option<Self> {
         if !(1..=16 << 20).contains(&size)
             || !file::writable_shm(&memory, pages(size)).ok()?
@@ -224,11 +230,20 @@ impl Region {
             memory: Some(Arc::new(memory)),
             reader: Some(Arc::new(reader)),
             graphics: Some(words),
+            credit,
         })))
     }
 
     // Android 15 GraphicBuffer::flatten, prefixed by Parcel's length and
     // descriptor count. Match the immutable words issued with this region.
+    pub(super) fn graphics_credit(&self) -> Option<Arc<File>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .credit
+            .clone()
+    }
+
     pub(super) fn drawing(&self, prefix: &[u8]) -> Option<(u64, Arc<File>)> {
         let state = self.state();
         let issued = state.graphics?;
@@ -260,6 +275,7 @@ impl Region {
         }
         Some(Self(Mutex::new(State {
             graphics: None,
+            credit: None,
             name,
             size,
             allowed: 1,
@@ -455,7 +471,8 @@ mod tests {
         let mut bytes = header.map(u32::to_le_bytes).concat();
         bytes.extend_from_slice(&issued);
         let (memory, reader) = file::shared_memory(PAGE, true).unwrap();
-        let source = Region::received_graphics(3536, memory, reader.unwrap(), issued).unwrap();
+        let source =
+            Region::received_graphics(3536, memory, reader.unwrap(), issued, None).unwrap();
         assert!(region(3536).drawing(&bytes).is_none());
         for end in 0..bytes.len() {
             assert!(source.drawing(&bytes[..end]).is_none());

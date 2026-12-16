@@ -154,7 +154,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     #endif
     private var presentTotal = 0.0
     private var displayed = 0
-    private let width = 1200, height = 2667
+    private var width = 1200, height = 2667
+    private var resizing: SIMD2<Int>?
+    private var requested: SIMD2<Int>?
 
     static func main() {
         let app = NSApplication.shared
@@ -167,8 +169,16 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
 
     private func observe() {
         signal(SIGPIPE, SIG_IGN)
-        let input = DispatchSource.makeReadSource(fileDescriptor: channel, queue: .main)
-        input.setEventHandler { [weak self] in self?.receive() }
+        // AppKit runs a nested tracking loop while the resize handle is held.
+        // Schedule exactly one read there and re-arm after consuming a packet.
+        let input = DispatchSource.makeReadSource(fileDescriptor: channel, queue: .global(qos: .userInteractive))
+        input.setEventHandler { [weak self] in
+            input.suspend()
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated { self?.receive() }
+                input.resume()
+            }
+        }
         source = input
         input.resume()
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
@@ -191,8 +201,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                                  constant int2 &size [[buffer(3)]],
                                  texture2d<float, access::write> target [[texture(0)]],
                                  uint2 index [[thread_position_in_grid]]) {
-            if (index.x >= 1200 || index.y >= 2667) return;
-            float3 rgb = float3(pixels[index.y * 1200 + index.x].rgb) / 255.0f;
+            uint w = target.get_width();
+            if (index.x >= w || index.y >= target.get_height()) return;
+            float3 rgb = float3(pixels[index.y * ((w + 3u) & ~3u) + index.x].rgb) / 255.0f;
             if (pose.w > 0) {
                 float2 display = (float2(index) + 0.5f) * float2(1080.0f/1200,2400.0f/2667);
                 int2 p = int2(floor((display - pose.xy) / pose.z));
@@ -216,7 +227,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         #if AETHER_KEY_SEQUENCE || AETHER_DRAWABLE_EVIDENCE
         w.title = "AUTOMÁTICO · NÃO CLICAR · " + CommandLine.arguments[3]
         #endif
-        w.contentAspectRatio = NSSize(width: width, height: height)
+        w.contentMinSize = NSSize(width: 220, height: 180)
+        w.collectionBehavior.insert(.fullScreenPrimary)
         w.delegate = self
         let output = CAMetalLayer()
         output.device = gpu
@@ -236,7 +248,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         view.wantsLayer = true
         guard let backing = view.layer else { return false }
         output.frame = view.bounds
-        output.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        output.contentsGravity = .resizeAspect
         backing.addSublayer(output)
         window = w
         layer = output
@@ -247,7 +259,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         w.setFrameOrigin(NSPoint(x: w.frame.minX + (other ? 180 : -180), y: w.frame.minY))
         #endif
         w.makeKeyAndOrderFront(nil)
+        #if AETHER_DRAWABLE_EVIDENCE
         w.level = .floating
+        #endif
         w.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
         w.displayIfNeeded()
@@ -255,6 +269,37 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         print("window=\(w.windowNumber) source=APK RGBX=1200x2667")
         fflush(stdout)
         return true
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let view = window?.contentView as? AndroidContent, let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = view.bounds
+        layer.drawableSize = CGSize(width: width, height: height)
+        CATransaction.commit()
+        guard last > 0, !closing, !ending else { return }
+        view.cancel()
+        let aspect = view.bounds.width / max(1, view.bounds.height)
+        // Remain inside this session's admitted display. Round to ten
+        // Canvas pixels so Android's 0.9 compatibility scale is integral.
+        func bounded(_ value: CGFloat, _ limit: Int) -> Int {
+            max(240, min(limit, Int((value / 10).rounded()) * 10))
+        }
+        requested = SIMD2(bounded(2667 * aspect, 1200), bounded(1200 / aspect, 2667))
+        // Send the first live size immediately. While WMS/Metal is busy,
+        // replace only the waiting size. The receipt drains the newest one.
+        requestLayout()
+    }
+
+    private func requestLayout() {
+        guard !ending, !closing, resizing == nil, let size = requested,
+              let view = window?.contentView as? AndroidContent, window?.isKeyWindow == true else { return }
+        requested = nil
+        if size == SIMD2(width, height) { return }
+        resizing = size
+        print("resize requested=\(size.x)x\(size.y)")
+        view.deliver?((8 << 32) | (UInt64(size.y) << 16) | UInt64(size.x))
     }
 
     private func receive() {
@@ -293,7 +338,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             print("window_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
         }
         let start = CACurrentMediaTime()
-        guard number > last, pending == nil, let frame = mapPixels(fd, bytes: width * height * 4) else {
+        let size = meta.width == 0 ? SIMD2(1200, 2667) : SIMD2(Int(meta.width), Int(meta.height))
+        if size != SIMD2(width, height) {
+            guard resizing == size else { finish(false); return }
+            width = size.x
+            height = size.y
+            layer?.drawableSize = CGSize(width: width, height: height)
+        }
+        guard number > last, pending == nil, let frame = mapPixels(fd, bytes: ((width+3) & ~3) * height * 4) else {
             finish(false); return
         }
         mapTotal += CACurrentMediaTime() - start
@@ -335,12 +387,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         #endif
         drawable.addPresentedHandler { [weak self] result in
             let when = result.presentedTime
-            DispatchQueue.main.async {
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated {
                 if when == 0 && attempts > 1 {
                     print("drawable dropped frame=\(current)")
                     self?.deferFrame(attempts - 1)
                 } else {
                     self?.presented(current, when)
+                }
                 }
             }
         }
@@ -390,6 +444,16 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if last == 0 && hold > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(hold)) { [weak self] in self?.window?.performClose(nil) }
         }
+        if resizing == SIMD2(width,height) {
+            print("resize presented=\(width)x\(height) frame=\(number)")
+            resizing = nil
+            #if AETHER_DRAWABLE_EVIDENCE
+            if width == 1200 && [1200,750,2667].contains(height) {
+                evidence.save("size-\(width)x\(height)")
+            }
+            #endif
+            requestLayout()
+        }
         last = number
         pending = nil
         if CommandLine.arguments[3] != "Input" { retained = nil }
@@ -402,6 +466,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         if let view = window?.contentView { window?.makeFirstResponder(view) }
         print("window focus acquired")
+        requestLayout()
     }
     func windowDidResignKey(_ notification: Notification) { (window?.contentView as? AndroidContent)?.cancel() }
     func windowShouldClose(_ sender: NSWindow) -> Bool {

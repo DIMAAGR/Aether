@@ -142,6 +142,7 @@ impl AddressSpace {
             return Ok(-EACCES);
         }
         let file_view = file.as_ref().map(|f| FileView {
+            _credit: None,
             name: f.name.clone(),
             offset,
             file: Arc::clone(&f.file),
@@ -306,6 +307,7 @@ impl AddressSpace {
             },
             None,
             Some(FileView {
+                _credit: view.credit,
                 name: Arc::from(view.name),
                 offset: 0,
                 file: view.memory,
@@ -349,6 +351,7 @@ impl AddressSpace {
         let start =
             unsafe { file::map(backing.as_fd(), None, len, 0, true, protection) }.map_err(host)?;
         let view = FileView {
+            _credit: None,
             name: Arc::from(binder.device()),
             offset: 0,
             file: Arc::clone(&backing),

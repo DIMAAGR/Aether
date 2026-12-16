@@ -4,10 +4,46 @@
 // the APK, the system process or any other worker.
 public final class FrameworkProbe implements android.app.Application.ActivityLifecycleCallbacks {
     // Arm the observer only after the supervisor has received a close request.
-    // No mutation of Application, Instrumentation or the Activity is necessary.
+    // Resize only the single live window of this signed worker. WMS owns
+    // relayout, ViewRootImpl redraws and Android retains the Activity state.
+    private static void resize(int width, int height) {
+        try {
+            Class<?> type = Class.forName("android.app.ActivityThread");
+            Object thread = type.getMethod("currentActivityThread").invoke(null);
+            java.lang.reflect.Field records = type.getDeclaredField("mActivities");
+            records.setAccessible(true);
+            java.util.Map<?, ?> activities = (java.util.Map<?, ?>) records.get(thread);
+            if (activities.size() != 1) throw new SecurityException("ambiguous window");
+            android.app.Activity activity = (android.app.Activity) type
+                .getMethod("getActivity", android.os.IBinder.class)
+                .invoke(thread, activities.keySet().iterator().next());
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+            android.view.Window window = activity.getWindow();
+            if (!window.getDecorView().isAttachedToWindow() || !activity.hasWindowFocus()) return;
+            android.view.WindowManager.LayoutParams params = window.getAttributes();
+            params.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+            window.setLayout(width, height);
+            System.out.println("visual: window layout " + width + "x" + height);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
     private static void observeClose() {
         try {
-            if (System.in.read() != 1) return;
+            java.io.DataInputStream input = new java.io.DataInputStream(System.in);
+            for (;;) {
+                int opcode = input.read();
+                if (opcode < 0) return;
+                if (opcode == 1) break;
+                if (opcode != 8 || input.readInt() != android.os.Process.myPid())
+                    throw new SecurityException("invalid resize owner");
+                int width = input.readInt(), height = input.readInt();
+                if (width < 240 || width > 1200 || height < 240 || height > 2667)
+                    throw new SecurityException("invalid window geometry");
+                new android.os.Handler(android.os.Looper.getMainLooper())
+                    .post(() -> resize(width, height));
+            }
             android.app.Application app = (android.app.Application) Class.forName("android.app.ActivityThread")
                     .getMethod("currentApplication").invoke(null);
             app.registerActivityLifecycleCallbacks(new FrameworkProbe());

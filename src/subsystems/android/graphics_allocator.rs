@@ -29,14 +29,17 @@ pub fn serve(channel: UnixStream) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::GraphicsAllocator)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::Vintf)?;
     eprintln!("allocator: registered IAllocator/default");
-    // Cumulative issuance bound for the diagnostic session. No retained mappings.
+    // HOME remains cumulative. Visual applications retain credit until the
+    // last producer mapping and compositor reference are both gone.
     binder.run(&mut Allocator {
         remaining: 64 << 20,
+        outstanding: Vec::new(),
     })
 }
 
 struct Allocator {
     remaining: u64,
+    outstanding: Vec<(UnixStream, u64)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -77,7 +80,24 @@ fn descriptor(r: &mut Reader<'_>) -> io::Result<Option<Layout>> {
 }
 
 impl Allocator {
-    fn allocate(&mut self, layout: Layout) -> io::Result<Parcel> {
+    fn allocate(&mut self, layout: Layout, visual: bool) -> io::Result<Parcel> {
+        use std::io::Read;
+        // Check only at acquisition. No polling loop, guest release opcode or
+        // thread. Only EOF on our private socket can restore a charge.
+        if visual {
+            self.outstanding.retain_mut(|(socket, size)| {
+                if matches!(socket.read(&mut [0]), Ok(0)) {
+                    self.remaining += *size;
+                    eprintln!("allocator: retired pages={size}");
+                    false
+                } else {
+                    true
+                }
+            });
+            if self.outstanding.len() >= 64 {
+                return Err(io::ErrorKind::OutOfMemory.into());
+            }
+        }
         let pages = layout.size.next_multiple_of(16384);
         let remaining = self
             .remaining
@@ -112,6 +132,14 @@ impl Allocator {
         parcel.file = Some(Arc::new(memory));
         parcel.graphics_reader = reader;
         parcel.region = Some(SharedRegion::Graphics(layout.size));
+        if visual {
+            let (watch, owner) = UnixStream::pair()?;
+            watch.set_nonblocking(true)?;
+            parcel.graphics_credit = Some(Arc::new(std::fs::File::from(
+                std::os::fd::OwnedFd::from(owner),
+            )));
+            self.outstanding.push((watch, pages));
+        }
         self.remaining = remaining;
         eprintln!("allocator: allocated {layout:?}");
         Ok(parcel)
@@ -165,7 +193,7 @@ impl Allocator {
                     return Err((SERVICE_SPECIFIC, UNSUPPORTED_DESCRIPTOR));
                 };
                 return self
-                    .allocate(layout)
+                    .allocate(layout, call.uid == 10009)
                     .map_err(|_| (SERVICE_SPECIFIC, NO_RESOURCES));
             }
             _ => return Err((UNSUPPORTED, 0)),
@@ -249,7 +277,10 @@ mod tests {
 
     #[test]
     fn allocator_accepts_one_view_and_charges_actual_pages() {
-        let mut allocator = Allocator { remaining: 16384 };
+        let mut allocator = Allocator {
+            remaining: 16384,
+            outstanding: Vec::new(),
+        };
         let bytes = request(67, 0x933, 1);
         let reply = allocator.dispatch(&call(&bytes)).unwrap();
         assert_eq!(reply.file_offset().unwrap(), Some(40));
@@ -265,8 +296,48 @@ mod tests {
     }
 
     #[test]
+    fn visual_credit_waits_for_the_last_reference_and_home_stays_cumulative() {
+        let mut allocator = Allocator {
+            remaining: 16384,
+            outstanding: Vec::new(),
+        };
+        let bytes = request(67, 0x933, 1);
+        let mut request = call(&bytes);
+        request.uid = 10009;
+        request.security_context = b"u:r:untrusted_app:s0:c9,c256,c512,c768\0";
+        let issued = allocator.dispatch(&request).unwrap();
+        let view = issued
+            .graphics_credit
+            .as_ref()
+            .unwrap()
+            .try_clone()
+            .unwrap();
+        drop(issued);
+        assert_eq!(
+            allocator.dispatch(&request).err(),
+            Some((SERVICE_SPECIFIC, NO_RESOURCES))
+        );
+        drop(view);
+        drop(allocator.dispatch(&request).unwrap());
+        assert_eq!(allocator.outstanding.len(), 1);
+        let mut home = Allocator {
+            remaining: 16384,
+            outstanding: Vec::new(),
+        };
+        drop(home.dispatch(&call(&bytes)).unwrap());
+        assert!(home.outstanding.is_empty());
+        assert_eq!(
+            home.dispatch(&call(&bytes)).err(),
+            Some((SERVICE_SPECIFIC, NO_RESOURCES))
+        );
+    }
+
+    #[test]
     fn rejected_calls_do_not_allocate_or_consume_quota() {
-        let mut allocator = Allocator { remaining: 16384 };
+        let mut allocator = Allocator {
+            remaining: 16384,
+            outstanding: Vec::new(),
+        };
         let bytes = request(67, 0x933, 1);
         for cut in 0..bytes.len() {
             assert!(allocator.dispatch(&call(&bytes[..cut])).is_err());

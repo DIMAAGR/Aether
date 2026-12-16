@@ -40,6 +40,7 @@ pub(super) enum Error {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
+    pub(super) extent: [i32; 2],
     pub(super) panel: bool,
     pub(super) package: String,
     pub(super) occlusion: i32,
@@ -518,8 +519,12 @@ impl Scene {
                             region = [
                                 region[0].max(0),
                                 region[1].max(0),
-                                region[2].min(display.width as i32),
-                                region[3].min(display.height as i32),
+                                region[2]
+                                    .min(display.width as i32)
+                                    .min((channel.extent[0] * 9 + 5) / 10),
+                                region[3]
+                                    .min(display.height as i32)
+                                    .min((channel.extent[1] * 9 + 5) / 10),
                             ];
                         } else {
                             region = [0; 4];
@@ -735,6 +740,7 @@ mod tests {
                 config: 0,
                 scale: 1.,
                 endpoint: Endpoint::Channel(Channel {
+                    extent: [1200, 2667],
                     panel,
                     occlusion: 0,
                     package: "dev.aether.probes.input".into(),
@@ -918,6 +924,7 @@ mod tests {
                         config: 0,
                         scale: 1.,
                         endpoint: Endpoint::Channel(Channel {
+                            extent: [1200, 2667],
                             panel: false,
                             occlusion: 0,
                             package: "android".into(),

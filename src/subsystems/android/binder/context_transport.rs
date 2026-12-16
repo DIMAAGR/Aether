@@ -1368,6 +1368,9 @@ fn send_parcel_files(fd: std::os::fd::BorrowedFd<'_>, parcel: &Parcel) -> io::Re
     if let Some(reader) = &parcel.graphics_reader {
         unix_rights::send_marked_file(fd, reader)?;
     }
+    if let Some(credit) = &parcel.graphics_credit {
+        unix_rights::send_marked_file(fd, credit)?;
+    }
     if let Some(pair) = &parcel.tube {
         for file in pair {
             unix_rights::send_marked_file(fd, file)?;

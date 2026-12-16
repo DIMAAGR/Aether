@@ -2338,7 +2338,11 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
         events = resources.enter_context(closing(select.kqueue()))
         stalled = None
         if host_input is not None:
-            sink = owners[2].stdin.fileno()
+            server_sink = sink = owners[2].stdin.fileno()
+            worker_sink = owners[0].stdin.fileno() if before_close is not None else None
+            if worker_sink is not None:
+                resources.callback(os.set_blocking, worker_sink, os.get_blocking(worker_sink))
+                os.set_blocking(worker_sink, False)
             resources.callback(os.set_blocking, sink, os.get_blocking(sink))
             os.set_blocking(sink, False)
         changes = [select.kevent(child.pid, filter=select.KQ_FILTER_PROC,
@@ -2390,7 +2394,15 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                 while len(data) >= 13:
                     packet = data[:13]
                     action, pid, x, y = struct.unpack(">BIII", packet)
-                    if close_requested or pid != owners[0].pid or (action > 5 and action != 9) or x >= 1080 or y >= 2400:
+                    if action == 8:
+                        if worker_sink is None or not (240 <= x <= 1200 and 240 <= y <= 2667):
+                            raise RuntimeError("invalid resize")
+                        sink = worker_sink
+                    else:
+                        sink = server_sink
+                        if (action > 5 and action != 9) or x >= 1080 or y >= 2400:
+                            raise RuntimeError("invalid visual input")
+                    if close_requested or pid != owners[0].pid:
                         raise RuntimeError("invalid visual input")
                     if action == 9 and stalled is None:
                         if x or y:
@@ -2456,6 +2468,12 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     path = logs / "activity-probe.stdout"
     await_line(app, path, f"visual: destroyed finishing {package}", 6, suffix=True)
     events = [line for line in path.read_text().splitlines() if line.startswith("visual: ")]
+    layouts = [line.removeprefix("visual: window layout ") for line in events
+               if line.startswith("visual: window layout ")]
+    requested = re.findall(r"^resize requested=(\d+x\d+)$", output, re.M)
+    if layouts != requested or layouts != re.findall(r"^resize presented=(\d+x\d+) frame=\d+$", output, re.M):
+        raise RuntimeError("unconfirmed visual resize")
+    events = [line for line in events if not line.startswith("visual: window layout ")]
     if events != [f"visual: {event} {package}" for event in ("observing", "paused", "stopped", "destroyed finishing")]:
         raise RuntimeError("unexpected visual Activity lifecycle")
     print(f"{title} presented {len(frames)} Android frames", flush=True)

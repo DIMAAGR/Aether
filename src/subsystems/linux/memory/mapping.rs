@@ -33,6 +33,8 @@ pub(in crate::subsystems::linux) struct FileMapping {
 
 #[derive(Clone, Debug)]
 pub(super) struct FileView {
+    // A split mapping keeps this charge until both fragments are unmapped.
+    pub(super) _credit: Option<Arc<File>>,
     pub(super) name: Arc<[u8]>,
     pub(super) offset: u64,
     pub(super) file: Arc<File>,

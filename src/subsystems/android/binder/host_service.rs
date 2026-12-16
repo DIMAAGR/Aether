@@ -88,6 +88,7 @@ pub(crate) trait Service {
         _producer: u32,
         _size: u64,
         _reader: &std::fs::File,
+        _credit: Option<std::sync::Arc<std::fs::File>>,
     ) -> io::Result<()> {
         Err(ErrorKind::PermissionDenied.into())
     }
@@ -435,7 +436,13 @@ impl HostService {
                 if call.flags & ONE_WAY == 0 {
                     return Err(ErrorKind::InvalidData.into());
                 }
-                if let Err(error) = service.drawing(&request, producer, size, reader) {
+                if let Err(error) = service.drawing(
+                    &request,
+                    producer,
+                    size,
+                    reader,
+                    call.parcel.graphics_credit.clone(),
+                ) {
                     eprintln!("binder: rejected drawing {error:?}");
                 }
                 drop(call.parcel);

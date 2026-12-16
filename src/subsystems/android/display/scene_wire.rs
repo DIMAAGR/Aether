@@ -198,6 +198,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
                 && (0..=bottom).contains(&top)
         } else {
             bounds == [1, 0, 0, 1200, 2667]
+                || (uid == 10009 && matches!(bounds, [1, 0, 0, 240..=1200, 240..=2667]))
         };
         if !valid_region {
             eprintln!("surfaceflinger: invalid local region {bounds:?} panel={panel}");
@@ -222,6 +223,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             config,
             scale,
             endpoint: Endpoint::Channel(Channel {
+                extent: [bounds[3], bounds[4]],
                 panel,
                 occlusion,
                 package,

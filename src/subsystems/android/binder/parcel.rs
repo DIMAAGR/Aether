@@ -68,6 +68,8 @@ pub(crate) struct Parcel {
     // Companion read description retained by the runtime, never installed
     // into the producer's descriptor table.
     pub(crate) graphics_reader: Option<File>,
+    // Private lifetime witness. Never flattened into an Android parcel.
+    pub(crate) graphics_credit: Option<Arc<File>>,
     pub(crate) input_channel: bool,
     // Only the typed SurfaceFlinger stealReceiveChannel reply may hold a BitTube.
     pub(crate) tube: Option<[File; 2]>,
@@ -191,6 +193,7 @@ impl Parcel {
             file: None,
             region: None,
             graphics_reader: None,
+            graphics_credit: None,
             input_channel: false,
             tube: None,
         }
@@ -941,14 +944,14 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             parcel.region = Some(SharedRegion::Profile(u32::from_le_bytes(pid)));
             Some(Arc::new(file))
         }
-        6 | 7 => {
+        6 | 7 | 10 | 11 => {
             let mut size = [0; 8];
             stream.read_exact(&mut size)?;
             let size = u64::from_le_bytes(size);
             // SCM_RIGHTS follows the entire private envelope, including
             // the authenticated producer field in a drawing.
             let mut producer = [0; 4];
-            if header[1] == 7 {
+            if matches!(header[1], 7 | 11) {
                 stream.read_exact(&mut producer)?;
             }
             let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
@@ -957,7 +960,7 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             }
             use crate::platforms::memory::file::{readonly_shm, writable_shm};
             let length = size.next_multiple_of(16384);
-            if header[1] == 6 {
+            if matches!(header[1], 6 | 10) {
                 let reader = unix_rights::receive_marked_descriptor(stream.as_fd())?;
                 if !writable_shm(&file, length)? || !readonly_shm(&reader, length)? {
                     return Err(io::ErrorKind::InvalidData.into());
@@ -969,6 +972,14 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 parcel.region = Some(SharedRegion::Drawing(size, u32::from_le_bytes(producer)));
+            }
+            if matches!(header[1], 10 | 11) {
+                use std::os::unix::fs::FileTypeExt;
+                let credit = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+                if !credit.metadata()?.file_type().is_socket() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                parcel.graphics_credit = Some(Arc::new(credit));
             }
             Some(Arc::new(file))
         }
@@ -1044,6 +1055,14 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    if parcel.graphics_credit.is_some()
+        && !matches!(
+            parcel.region,
+            Some(SharedRegion::Graphics(_) | SharedRegion::Drawing(..))
+        )
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let kind = if parcel.input_channel {
         if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -1057,8 +1076,20 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
             (false, None) if parcel.clear && parcel.offsets.is_empty() => 8,
             (false, None) => 0,
             (true, None) => 1,
-            (true, Some(SharedRegion::Graphics(_))) => 6,
-            (true, Some(SharedRegion::Drawing(..))) => 7,
+            (true, Some(SharedRegion::Graphics(_))) => {
+                if parcel.graphics_credit.is_some() {
+                    10
+                } else {
+                    6
+                }
+            }
+            (true, Some(SharedRegion::Drawing(..))) => {
+                if parcel.graphics_credit.is_some() {
+                    11
+                } else {
+                    7
+                }
+            }
             (true, Some(SharedRegion::Fonts(_))) => 2,
             (true, Some(SharedRegion::Profile(_))) => 9,
             (true, Some(SharedRegion::Settings(_))) => 4,

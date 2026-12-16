@@ -558,6 +558,7 @@ fn submit_parcel(
                     );
                     return Ok(Err(-EACCES));
                 };
+                parcel.graphics_credit = region.graphics_credit();
                 parcel.region = Some(kind);
                 parcel.file = Some(view);
             } else if let Some((packet, blocking)) = files.unix_packets(fd) {
@@ -865,6 +866,7 @@ fn receive_parcel(
                                         .take()
                                         .ok_or(Pending("missing graphics reader"))?,
                                     issued.ok_or(Pending("missing issued graphics layout"))?,
+                                    parcel.parcel.graphics_credit.take(),
                                 )
                             }
                             SharedRegion::Drawing(..) => {

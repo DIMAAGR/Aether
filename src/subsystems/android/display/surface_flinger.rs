@@ -178,8 +178,9 @@ impl Service for SurfaceFlinger<'_> {
         producer: u32,
         size: u64,
         reader: &std::fs::File,
+        credit: Option<std::sync::Arc<std::fs::File>>,
     ) -> io::Result<()> {
-        self.submit(call, Some((producer, size, reader)))
+        self.submit(call, Some((producer, size, reader)), credit)
     }
 
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
@@ -359,6 +360,7 @@ impl SurfaceFlinger<'_> {
         &mut self,
         call: &Call<'_>,
         source: Option<(u32, u64, &std::fs::File)>,
+        credit: Option<std::sync::Arc<std::fs::File>>,
     ) -> io::Result<()> {
         if call.node != LEGACY_ROOT
             || call.code != SET_TRANSACTION_STATE
@@ -400,22 +402,24 @@ impl SurfaceFlinger<'_> {
         {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        let frame = scene_wire::drawing::parse(
-            &mut r,
-            mask,
-            producer,
-            size,
-            self.pending.get(&id).map(|q| q.generation),
-        )
+        let frame = scene_wire::drawing::parse(&mut r, mask, producer, size, |buffer| {
+            self.pending.get(&id)?.cached(buffer)
+        })
         .inspect_err(|_| {
             eprintln!("surfaceflinger: drawing refused at offset {}", r.position());
         })?;
         let (number, buffer) = (frame.number, frame.buffer);
+        eprintln!(
+            "surfaceflinger: canvas layer={} frame={number} buffer={buffer} extent={}x{}",
+            id.sequence(),
+            frame.width,
+            frame.height
+        );
         if let Some(queue) = self.pending.get_mut(&id) {
-            queue.enqueue(frame, reader)?;
+            queue.enqueue_charged(frame, reader, credit)?;
         } else {
             let mut queue = Queue::new(&frame);
-            queue.enqueue(frame, reader)?;
+            queue.enqueue_charged(frame, reader, credit)?;
             self.binder
                 .watch(queue.listener, PRODUCER_DEATH | id.sequence() as u64)?;
             self.pending.insert(id, queue);
@@ -428,11 +432,42 @@ impl SurfaceFlinger<'_> {
     }
 
     fn apply_transaction(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        if call.objects.len() == 2
+            && call.node == LEGACY_ROOT
+            && call.code == SET_TRANSACTION_STATE
+            && call.pid == 0
+            && call.uid == 10009
+            && super::super::graphics_allocator::authorized_producer(
+                call.uid,
+                call.security_context,
+            )
+            && matches!(self.preview, Some((_, _, Some(_))))
+            && self.display.configuration().is_some()
+        {
+            let mut r = Reader::with_objects(call.parcel, call.objects);
+            r.interface(LEGACY).map_err(|_| -1)?;
+            let (listener, buffer) = scene_wire::drawing::eviction(&mut r).map_err(|_| -1)?;
+            let id = self.offered.ok_or(-1)?;
+            let producer = (buffer >> 32) as u32;
+            if !self.windows.scene().producer(id, call.uid, producer)
+                || !self
+                    .pending
+                    .get_mut(&id)
+                    .is_some_and(|q| q.evict(listener, buffer))
+            {
+                return Err(-1);
+            }
+            eprintln!(
+                "surfaceflinger: evicted layer={} buffer={buffer}",
+                id.sequence()
+            );
+            return Ok(());
+        }
         if call.objects.len() == 6
             && call.uid == 10009
             && matches!(self.preview, Some((_, _, Some(_))))
         {
-            return self.submit(call, None).map_err(|err| {
+            return self.submit(call, None, None).map_err(|err| {
                 eprintln!("surfaceflinger: cached drawing rejected {err:?}");
                 -1
             });

@@ -44,6 +44,7 @@ impl Panel {
                     q.previous,
                     self.serial
                 );
+                q.held = q.charges.remove(&frame.buffer).flatten();
                 q.previous = Some((frame.buffer, frame.number));
             }
         }

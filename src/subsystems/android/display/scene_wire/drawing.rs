@@ -36,12 +36,43 @@ fn rect(r: &mut Reader<'_>) -> io::Result<[i32; 4]> {
     Ok([r.i32()?, r.i32()?, r.i32()?, r.i32()?])
 }
 
+// Android 15 SurfaceComposerClient::doUncacheBufferTransaction.
+// Only a single eviction, with no display, layer, input or listener changes.
+pub(in crate::subsystems::android::display) fn eviction(
+    r: &mut Reader<'_>,
+) -> io::Result<(u32, u64)> {
+    if blob_with_size(r)?.len() != 40 {
+        return Err(invalid());
+    }
+    empty(r)?;
+    empty(r)?;
+    expect(r, 0x20)?;
+    r.handle()?;
+    empty(r)?;
+    empty(r)?;
+    if r.i64()? < 0 {
+        return Err(invalid());
+    }
+    expect(r, 1)?;
+    expect(r, 1)?;
+    let listener = r.handle()?;
+    let buffer = r.i64()? as u64;
+    empty(r)?;
+    empty(r)?;
+    r.i64()?;
+    empty(r)?;
+    if !r.is_empty() {
+        return Err(invalid());
+    }
+    Ok((listener, buffer))
+}
+
 pub(in crate::subsystems::android::display) fn parse(
     r: &mut Reader<'_>,
     what: u64,
     pid: u32,
     size: Option<u64>,
-    cached_generation: Option<i32>,
+    cached: impl FnOnce(u64) -> Option<(i32, [i32; 2])>,
 ) -> io::Result<Frame> {
     const BUFFER: u64 = 0x200000;
     const CALLBACKS: u64 = 0x20000000;
@@ -112,7 +143,7 @@ pub(in crate::subsystems::android::display) fn parse(
     expect(r, 1)?;
     expect(r, 1)?; // BufferData
     expect(r, 7)?;
-    let (width, height, stride, format, generation, insert) = if let Some(size) = size {
+    let allocation = if let Some(size) = size {
         expect(r, 1)?; // fence, frame number, cache insertion
         expect(r, 80)?;
         expect(r, 1)?;
@@ -141,19 +172,10 @@ pub(in crate::subsystems::android::display) fn parse(
             return Err(invalid());
         }
         r.file_object()?;
-        (width, height, stride, format, generation, Some(buffer))
+        Some((width, height, stride, format, generation, buffer))
     } else {
-        // Only the fixed visual profile admits cached buffers. Queue
-        // checks the original layout before retaining any cache entry.
         empty(r)?;
-        (
-            1200,
-            2667,
-            1200,
-            2,
-            cached_generation.ok_or_else(invalid)?,
-            None,
-        )
+        None
     };
     // Fence::NO_FENCE is a flattened count of zero with no second fd.
     for value in [1, 4, 0, 0] {
@@ -169,10 +191,18 @@ pub(in crate::subsystems::android::display) fn parse(
         }
     }
     let buffer = r.i64()? as u64;
-    if buffer >> 32 != u64::from(pid) || insert.is_some_and(|id| id != buffer) {
+    if buffer >> 32 != u64::from(pid) {
         return Err(invalid());
     }
     empty(r)?;
+    let (width, height, stride, format, generation) = match allocation {
+        Some((w, h, s, f, g, id)) if id == buffer => (w, h, s, f, g),
+        Some(_) => return Err(invalid()),
+        None => {
+            let (g, [w, h]) = cached(buffer).ok_or_else(invalid)?;
+            (w, h, (w + 3) & !3, 2, g)
+        }
+    };
     r.i64()?; // no barrier
     let producer_id = r.i32()?;
     r.i64()?; // dequeue timestamp

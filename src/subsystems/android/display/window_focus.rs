@@ -188,6 +188,7 @@ mod tests {
                 config: 0,
                 scale: 1.,
                 endpoint: super::super::scene::Endpoint::Channel(Channel {
+                    extent: [1200, 2667],
                     panel: false,
                     occlusion: 0,
                     package: "android".into(),

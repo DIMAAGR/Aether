@@ -12,10 +12,42 @@ use std::{
     io::{Read, Write},
 };
 
+const INITIAL: [i32; 2] = [1200, 2667];
+
+fn resize(message: i64, producer: u32) -> Option<([i32; 2], [u8; 13])> {
+    let bits = message as u64;
+    let w = (bits & 65535) as i32;
+    let h = ((bits >> 16) & 65535) as i32;
+    if bits >> 32 != 0x80000008
+        || producer == 0
+        || !(240..=1200).contains(&w)
+        || !(240..=2667).contains(&h)
+    {
+        return None;
+    }
+    let mut packet = [0; 13];
+    packet[0] = 8;
+    packet[1..5].copy_from_slice(&producer.to_be_bytes());
+    packet[5..9].copy_from_slice(&w.to_be_bytes());
+    packet[9..].copy_from_slice(&h.to_be_bytes());
+    Some(([w, h], packet))
+}
+
+type Credit = Option<std::sync::Arc<File>>;
+struct Cached {
+    size: [i32; 2],
+    file: File,
+    credit: Credit,
+}
 pub(super) struct Queue {
+    held: Credit,
+    charges: BTreeMap<u64, Credit>,
+    recent: VecDeque<[i32; 2]>,
+    displayed: [i32; 2],
+    requested: Option<[i32; 2]>,
     pub(super) listener: u32,
     pub(super) generation: i32,
-    cache: BTreeMap<u64, File>,
+    cache: BTreeMap<u64, Cached>,
     producer: i32,
     frames: VecDeque<(Frame, File)>,
     previous: Option<(u64, i64)>,
@@ -30,6 +62,11 @@ pub(super) struct Queue {
 impl Queue {
     pub(super) fn new(frame: &Frame) -> Self {
         Self {
+            recent: VecDeque::new(),
+            held: None,
+            charges: BTreeMap::new(),
+            displayed: INITIAL,
+            requested: None,
             listener: frame.listener,
             generation: frame.generation,
             cache: BTreeMap::new(),
@@ -68,23 +105,80 @@ impl Queue {
         Ok(())
     }
 
-    pub(super) fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<()> {
+    pub(super) fn evict(&mut self, listener: u32, buffer: u64) -> bool {
+        // Only release the cache reference. The pending queue and Metal
+        // own independent references through the final presentation.
+        self.listener == listener && self.cache.remove(&buffer).is_some()
+    }
+
+    pub(super) fn cached(&self, id: u64) -> Option<(i32, [i32; 2])> {
+        self.cache
+            .get(&id)
+            .map(|entry| (self.generation, entry.size))
+    }
+
+    #[cfg(test)]
+    fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<()> {
+        self.enqueue_charged(frame, source, None)
+    }
+
+    pub(super) fn enqueue_charged(
+        &mut self,
+        frame: Frame,
+        source: Option<&File>,
+        mut credit: Credit,
+    ) -> io::Result<()> {
         self.check(&frame)?;
-        let file = if let Some(reader) = source {
-            let file = reader.try_clone()?;
-            if (frame.width, frame.height, frame.stride, frame.format) == (1200, 2667, 1200, 2) {
-                if self.cache.len() >= 3 || self.cache.contains_key(&frame.buffer) {
+        let size = [frame.width, frame.height];
+        let file = if frame.format == 2 {
+            if size != self.displayed && self.requested != Some(size) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            let file = if let Some(reader) = source {
+                if self.cache.contains_key(&frame.buffer)
+                    || self
+                        .cache
+                        .values()
+                        .filter(|entry| entry.size == size)
+                        .count()
+                        >= 3
+                {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                self.cache.insert(frame.buffer, reader.try_clone()?);
+                let file = reader.try_clone()?;
+                self.cache.insert(
+                    frame.buffer,
+                    Cached {
+                        size,
+                        file: reader.try_clone()?,
+                        credit: credit.clone(),
+                    },
+                );
+                file
+            } else {
+                let entry = self
+                    .cache
+                    .get(&frame.buffer)
+                    .filter(|entry| entry.size == size)
+                    .ok_or(io::ErrorKind::PermissionDenied)?;
+                credit = entry.credit.clone();
+                entry.file.try_clone()?
+            };
+            // Android can return to a previous allocation without sending
+            // its descriptor again. Keep at most three size sets per layer.
+            // In-flight frames hold independent rights until their receipt.
+            self.recent.retain(|s| *s != size);
+            self.recent.push_back(size);
+            if self.recent.len() > 3
+                && let Some(old) = self.recent.pop_front()
+            {
+                self.cache.retain(|_, entry| entry.size != old);
             }
             file
         } else {
-            self.cache
-                .get(&frame.buffer)
-                .ok_or(io::ErrorKind::PermissionDenied)?
-                .try_clone()?
+            source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?
         };
+        self.charges.insert(frame.buffer, credit);
         self.frames.push_back((frame, file));
         Ok(())
     }
@@ -236,9 +330,28 @@ impl SurfaceFlinger<'_> {
                     );
                     return Ok(());
                 }
+                if let Some((extent, packet)) = resize(message, producer) {
+                    if !queue.gesture && queue.requested.is_none() && queue.displayed != extent {
+                        input.write_all(&packet)?;
+                        queue.requested = Some(extent);
+                        eprintln!("surfaceflinger: resize producer={producer} extent={extent:?}");
+                    }
+                    return Ok(());
+                }
                 let packet = match (message as u64 >> 32) as u8 {
                     4 | 5 => keyboard(message, producer, &mut queue.keys),
-                    _ => gesture(message, producer, window.region, &mut queue.gesture),
+                    _ if queue.requested.is_none() => {
+                        let [w, h] = queue.displayed;
+                        let x = (message & 65535) * i64::from(w) / 1200;
+                        let y = ((message >> 16) & 65535) * i64::from(h) / 2667;
+                        gesture(
+                            (message & !0xffffffff) | (y << 16) | x,
+                            producer,
+                            window.region,
+                            &mut queue.gesture,
+                        )
+                    }
+                    _ => None,
                 };
                 let Some(packet) = packet else {
                     eprintln!("surfaceflinger: invalid gesture");
@@ -265,6 +378,15 @@ impl SurfaceFlinger<'_> {
                 frame.buffer,
                 queue.previous
             );
+            queue.displayed = [frame.width, frame.height];
+            if queue.requested == Some(queue.displayed) {
+                queue.requested = None;
+                eprintln!(
+                    "surfaceflinger: resized producer={producer} extent={:?} frame={}",
+                    queue.displayed, frame.number
+                );
+            }
+            queue.held = queue.charges.remove(&frame.buffer).flatten();
             queue.previous = Some((frame.buffer, frame.number));
         }
         if queue.in_flight.is_some() || self.panel.busy() {
@@ -287,20 +409,36 @@ impl SurfaceFlinger<'_> {
         let Some((frame, file)) = queue.frames.front() else {
             return Ok(());
         };
-        if frame.number >= panel::TAG
+        let size = [frame.width, frame.height];
+        if frame.number > i64::from(u32::MAX)
             || frame.buffer >> 32 != u64::from(producer)
-            || (frame.width, frame.height, frame.stride, frame.format) != (1200, 2667, 1200, 2)
+            || (size != queue.displayed && Some(size) != queue.requested)
+            || frame.format != 2
+            || frame.stride != (frame.width + 3) & !3
             || frame.dataspace != 0
             || frame.crop != [0; 4]
-            || frame.destination != [0, 0, 1200, 2667]
-            || !readonly_shm(file, 12_801_600_u64.next_multiple_of(16384))?
+            || frame.destination != [0, 0, frame.width, frame.height]
+            || !readonly_shm(
+                file,
+                ((frame.stride * frame.height * 4) as u64).next_multiple_of(16384),
+            )?
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
         unix_rights::send_marked_file(endpoint.as_fd(), file)?;
         endpoint.write_all(&producer.to_le_bytes())?;
         if events.is_some() {
-            endpoint.write_all(&frame.number.to_le_bytes())?;
+            // Bit 61 marks a non-default extent. Preserve the Android frame
+            // number in the low word for the ordinary presentation receipt.
+            let wire = if size == INITIAL {
+                frame.number
+            } else {
+                (1i64 << 61)
+                    | (i64::from(frame.width) << 48)
+                    | (i64::from(frame.height) << 32)
+                    | frame.number
+            };
+            endpoint.write_all(&wire.to_le_bytes())?;
             self.windows
                 .latch(id, display)
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
@@ -487,6 +625,36 @@ mod tests {
             crop: [0; 4],
             destination: [0, 0, 1200, 2667],
         }
+    }
+
+    #[test]
+    fn resize_is_scoped_and_eviction_preserves_in_flight_ownership() {
+        let packet = |w: i64, h: i64| i64::MIN | (8 << 32) | (h << 16) | w;
+        assert!(resize(packet(1200, 1200), 0).is_none());
+        assert!(resize(packet(1201, 1200), 1).is_none());
+        assert!(resize(packet(1200, 239), 1).is_none());
+        assert!(resize(packet(1200, 750) | (1 << 44), 1).is_none());
+        let (size, _) = resize(packet(1200, 750), 1).unwrap();
+        let mut q = Queue::new(&frame(1, 1));
+        let file = File::open("/dev/null").unwrap();
+        let landscape = || Frame {
+            height: 750,
+            destination: [0, 0, 1200, 750],
+            ..frame(2, 2)
+        };
+        q.enqueue(frame(1, 1), Some(&file)).unwrap();
+        assert!(q.enqueue(landscape(), Some(&file)).is_err());
+        q.requested = Some(size);
+        q.enqueue(landscape(), Some(&file)).unwrap();
+        assert_eq!(q.cached(1), Some((7, INITIAL)));
+        assert_eq!(q.cached(2), Some((7, size)));
+        assert!(!q.evict(13, 1));
+        assert!(q.evict(12, 1));
+        assert_eq!(q.cached(1), None);
+        assert!(!q.evict(12, 1));
+        assert!(q.frames[0].1.metadata().is_ok());
+        q.frames.clear();
+        assert!(q.enqueue(frame(2, 3), None).is_err());
     }
 
     #[test]
