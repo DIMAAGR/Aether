@@ -2,6 +2,15 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Aether · Ver Hello (30 segundos)",
+            "type": "process",
+            "command": "${workspaceFolder}/target/release/aether",
+            "args": ["test", "graphics", "--hold", "30"],
+            "group": "test",
+            "presentation": {"reveal": "always", "panel": "dedicated", "clear": true},
+            "problemMatcher": []
+        },
+        {
             "label": "Aether · Testes ao vivo",
             "type": "process",
             "command": "python3",

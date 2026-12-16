@@ -15,6 +15,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect <app.apk>
      aether doctor <app.apk>
+     aether test graphics [--hold <segundos>]
      aether test [--watch] [local|host|custody|baseline|reset|sandbox|pair|graphics ...]
 
 Valida a biblioteca ELF Android ARM64, mapeia seus segmentos com W^X e chama

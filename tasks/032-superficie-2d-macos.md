@@ -7,7 +7,7 @@
 
 ## Controle do host em 15 dez. 2026
 
-Executar `target/release/aether test graphics` no laboratório com sessão gráfica. O [controle do Hello](../tests/differential/hello-surface.py) verifica a assinatura, o conteúdo do APK e o digest da [captura do Android](evidencias/069-referencia.tsv). O [adaptador AppKit](../src/platforms/macos/surface.swift) recebe uma cópia RGBA imutável, com linha de 1084 pixels para 1080 úteis. A [prova Swift](../tests/fixtures/graphics-buffer/hello.swift) verifica as dimensões, os bytes entregues à camada, uma única janela visível para duas submissões, recusa de stride inválido, remoção da camada e recusa após revogação. Mac M3, macOS 27.0, swiftc do Xcode local. Lote 65b8e3f03d. O teste separado da AET-036 cobre IOSurface, Metal e memória compartilhada do host.
+Executar `target/release/aether test graphics` no laboratório com sessão gráfica. No terminal interativo, o grupo graphics sozinho permanece aberto por 15 s. Em lote, watch ou saída redirecionada não há espera implícita. Para inspeção manual, usar `./target/release/aether test graphics --hold 10`. A espera opcional de 1 a 300 segundos começa após verificar a camada e entra na duração do teste. Excluir essas rodadas de medições. O [controle do Hello](../tests/differential/hello-surface.py) verifica a assinatura, o conteúdo do APK e o digest da [captura do Android](evidencias/069-referencia.tsv). O [adaptador AppKit](../src/platforms/macos/surface.swift) recebe uma cópia RGBA imutável, com linha de 1084 pixels para 1080 úteis. A [prova Swift](../tests/fixtures/graphics-buffer/hello.swift) verifica as dimensões, os bytes entregues à camada, uma única janela visível para duas submissões, recusa de stride inválido, remoção da camada e recusa após revogação. Mac M3, macOS 27.0, swiftc do Xcode local. Lote 65b8e3f03d. O teste separado da AET-036 cobre IOSurface, Metal e memória compartilhada do host.
 
 **Limite da evidência.** A janela mostra a referência gravada. O adaptador ainda está isolado do compositor hospedado. Visibilidade e conteúdo da camada não demonstram apresentação do frame ao monitor. Não enviar confirmação de desenho ou liberar o buffer Android por esse sinal.
 
@@ -28,3 +28,7 @@ Exibir conteúdo próprio da Activity em uma janela macOS iniciada pela CLI.
 - [ ] Avaliar apresentação nativa por AppKit e Core Animation, adicionando IOSurface ou Metal quando o contrato de formato, vida útil e sincronização exigir. Comparar os pixels produzidos pelo app, fronteira de buffers, escala e resize. Validar autorização, isolamento e liberação do último frame. [Host Native First](../docs/compatibility/host-native-first.md)
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+### Inspeção interativa do Hello
+
+Em 15 dez. 2026 no mesmo M3, o teste em terminal com `./target/release/aether test graphics` permaneceu 15,0002 s no laço de eventos após a validação do conteúdo (9c5e5e3459, 2/2). Uma captura da própria NSWindow pelo número publicado no stdout mostrou “Hello, Android!” ao centro. A janela foi recolhida. A opção explícita de 20 s registrou 20,0016 s em ebc07fbf84. A execução automática sem espera passou em 2827924682. O teste recusa duração negativa, acima de 300, não inteira e opção fora do grupo gráfico. A inspeção de janela continua separada da prova de origem Android ao vivo.

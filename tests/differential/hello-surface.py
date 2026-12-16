@@ -1,4 +1,5 @@
 """M06 host control only. Never pass stored pixels to an Android session."""
+import argparse
 import csv
 import hashlib
 from pathlib import Path
@@ -12,6 +13,11 @@ LAB = ROOT / "target/differential/visual-probes"
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--hold", type=int, default=0)
+    hold = parser.parse_args().hold
+    if not 0 <= hold <= 300:
+        parser.error("invalid hold duration")
     with (ROOT / "tasks/evidencias/069-referencia.tsv").open() as stream:
         hello, = [row for row in csv.DictReader(stream, delimiter="\t") if row["step"] == "hello"]
     apk = LAB / "ref-m05-close4/hello.apk"
@@ -30,7 +36,7 @@ def main():
         subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", "-parse-as-library",
                         ROOT / "src/platforms/macos/surface.swift",
                         ROOT / "tests/fixtures/graphics-buffer/hello.swift", "-o", binary], check=True)
-        subprocess.run([binary, frame], check=True, timeout=12)
+        subprocess.run([binary, frame, str(hold)], check=True, timeout=12 + hold)
 
 
 if __name__ == "__main__":

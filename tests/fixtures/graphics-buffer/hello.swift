@@ -51,6 +51,31 @@ struct HelloControl {
         precondition(submitted.width == width && submitted.height == height)
         precondition(submitted.bytesPerRow == stride * 4)
         precondition(submitted.dataProvider!.data! as Data == pixels)
+        if let seconds = Int(CommandLine.arguments[2]), seconds > 0 {
+            window.styleMask.insert(.closable)
+            window.title = "Aether · Hello (AVD)"
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            window.level = .floating
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            window.displayIfNeeded()
+            app.updateWindows()
+            CATransaction.flush()
+            print("window=\(window.windowNumber)")
+            fflush(stdout)
+            let start = ProcessInfo.processInfo.systemUptime
+            let limit = Date().addingTimeInterval(TimeInterval(seconds))
+            while window.isVisible && Date() < limit {
+                guard let event = app.nextEvent(matching: .any, until: limit,
+                                                inMode: .default, dequeue: true) else { break }
+                if event.type == .keyDown && (event.keyCode == 53 ||
+                    (event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "w")) {
+                    break
+                }
+                app.sendEvent(event)
+            }
+            print("hold requested=\(seconds) elapsed=\(ProcessInfo.processInfo.systemUptime - start)")
+        }
         surface.revoke()
         surface.revoke()
         precondition(layers[0].superlayer == nil && layers[0].contents == nil)

@@ -1,5 +1,6 @@
 """M05 on a prepared Mac. Keep raw results and continue independent cases."""
 from concurrent.futures import ThreadPoolExecutor
+import argparse
 import hashlib
 import json
 import os
@@ -170,13 +171,14 @@ def external(name, component, title, *args):
     return Case(name, component, title, lambda path: command(path, args))
 
 
-def matrix(groups, key):
+def matrix(groups, key, hold=0):
     require(groups <= {"local", "host", "custody", "baseline", "sandbox", "reset", "pair", "graphics"}, "unknown group")
     plan = []
     python = sys.executable
     if "graphics" in groups:
         plan.append([Group("M06", (
-            external("hello", "AppKit", "Janela com referência Hello do AVD", python, HERE / "hello-surface.py"),
+            external("hello", "AppKit", "Janela com referência Hello do AVD", python, HERE / "hello-surface.py",
+                     *([] if not hold else ["--hold", str(hold)])),
             external("buffers", "IOSurface", "Buffer e sincronização do host", "sh", HERE / "graphics-buffer-macos.sh"),
         ))])
     if "local" in groups:
@@ -236,9 +238,20 @@ def main():
         if name == "worker" and worker:
             return [worker, *(p for p in sources() if p.suffix != ".py")]
         return []
-    groups = set(sys.argv[1:])
-    watching = "--watch" in groups
-    groups.discard("--watch")
+    parser = argparse.ArgumentParser(prog="aether test", allow_abbrev=False)
+    parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--hold", type=int, metavar="SEGUNDOS",
+                        help="manter a janela de graphics aberta por 1 a 300 segundos")
+    parser.add_argument("groups", nargs="*")
+    options = parser.parse_intermixed_args()
+    groups = set(options.groups)
+    watching = options.watch
+    if options.hold is not None and ("graphics" not in groups or not 1 <= options.hold <= 300):
+        parser.error("use aether test graphics --hold SEGUNDOS (1 a 300)")
+    if options.hold is None and groups == {"graphics"} and not watching and sys.stdout.isatty():
+        options.hold = 15
+    if options.hold:
+        print(f"Hello · referência Android · até {options.hold} s · feche a janela para terminar antes", flush=True)
     if not groups:
         groups = {"local"} if watching else {"local", "host", "custody", "baseline"}
 
@@ -246,7 +259,7 @@ def main():
         nonlocal worker
         key = uuid.uuid4().hex[:10]
         results = WORK / ("m05-suite-" + key)
-        plan = matrix(groups, key)
+        plan = matrix(groups, key, options.hold)
         numbers = identifiers(plan)
         reused = set()
         before = {}
