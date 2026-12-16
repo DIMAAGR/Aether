@@ -3028,10 +3028,6 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         } else {
                             "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"
                         };
-                        let archive_bytes = fs::read(&archive)?;
-                        if sha256(&archive_bytes) != expected {
-                            return Err("framework-res.apk fora da referência fixada".into());
-                        }
                         let guest = FRAMEWORK_RESOURCES.as_bytes();
                         if platform_scan {
                             aether::linux::publish_readonly_file_with_owner(
@@ -3043,7 +3039,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             aether::linux::publish_filesystem(b"/system", system_fs)?;
                             aether::linux::grant_platform_framework(
                                 fs::File::open(snapshot.join("system/framework"))?,
-                                &archive_bytes,
+                                fs::File::open(&archive)?,
+                                expected,
+                                std::env::var_os("AETHER_VERIFIED_FRAMEWORK_CACHE").as_deref()
+                                    == Some("1".as_ref()),
                                 system_fs,
                             )?;
                             if profile.is_some() {
@@ -3074,7 +3073,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 system_fs,
                             )?;
                         } else {
-                            aether::linux::publish_readonly_file(guest, fs::File::open(archive)?)?;
+                            aether::linux::publish_readonly_file(
+                                guest,
+                                verified_classpath_file(&archive, expected)?,
+                            )?;
                             aether::linux::publish_filesystem(guest, system_fs)?;
                         }
                     }

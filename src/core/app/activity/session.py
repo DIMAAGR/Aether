@@ -2470,6 +2470,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         raise ValueError("shutdown control requires a launch and partial or timeout")
     contract_errors = []
     env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
+    env.pop("AETHER_VERIFIED_FRAMEWORK_CACHE", None)
     if apex_archive:
         env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex))
     if aosp_profile:
@@ -2775,6 +2776,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     cache = runpy.run_path(str(Path(__file__).with_name("package_cache.py")))
                     preserved = cache["preserve"](volume, snapshot, aosp_profile.resolve(),
                                                   AOSP_PROFILE | SYSTEM_PROVIDERS)
+                    if cache["framework_cached"](volume, Path(env["AETHER_TEST_AOSP_PROFILE"])):
+                        env["AETHER_VERIFIED_FRAMEWORK_CACHE"] = "1"
                     if preserved:
                         activation_event(logs, f"platform.directories.preserved.{preserved}")
                 fused_installed = fused_location and (volume / "user_de/0" / FUSED["PACKAGE"]).is_dir()

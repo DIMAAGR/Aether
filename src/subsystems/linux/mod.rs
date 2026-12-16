@@ -443,13 +443,15 @@ pub fn publish_package_install_policy(path: &[u8], file: std::fs::File) -> std::
 #[doc(hidden)]
 pub fn grant_platform_framework(
     directory: std::fs::File,
-    archive: &[u8],
+    archive: std::fs::File,
+    expected: &str,
+    reuse_metadata: bool,
     volume: [u8; 120],
 ) -> std::io::Result<()> {
     FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .grant_platform_framework(directory, archive, volume)
+        .grant_platform_framework(directory, archive, expected, reuse_metadata, volume)
 }
 
 /// Grants a read-only regular file whose guest opens and closes are exclusively

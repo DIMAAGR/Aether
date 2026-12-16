@@ -31,6 +31,28 @@ class Projection(unittest.TestCase):
         return mod["eligible"](self.fd, self.file.name, hashlib.sha256(b"parsed").hexdigest(),
                                self.src, self.dst, hashlib.sha256(b"apk").hexdigest())
 
+    def test_framework_requires_known_product_and_exact_cache(self):
+        profile = self.root / "5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6eeb6f049e9bed6be17"
+        apk = profile / "system/framework/framework-res.apk"
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(b"fixture")
+        os.utime(apk, (10,10))
+        directory = self.root
+        for name in ("system", "package_cache", mod["VERSION"]):
+            directory = directory / name
+            directory.mkdir(mode=0o700)
+        cached = directory / mod["FRAMEWORK_CACHE"][0]
+        cached.write_bytes(b"parsed")
+        cached.chmod(0o600)
+        self.assertFalse(mod["framework_cached"](self.root,profile))
+        isolated = runpy.run_path(mod["framework_cached"].__globals__["__file__"])
+        verify = isolated["framework_cached"]
+        verify.__globals__["FRAMEWORK_CACHE"] = (cached.name,hashlib.sha256(b"parsed").hexdigest())
+        self.assertTrue(verify(self.root,profile))
+        self.assertFalse(verify(self.root,self.root))
+        os.utime(apk, (cached.stat().st_mtime+1,)*2)
+        self.assertFalse(verify(self.root,profile))
+
     def test_private_clone_only(self):
         cache_time = self.file.stat().st_mtime_ns
         self.assertTrue(self.preserve())

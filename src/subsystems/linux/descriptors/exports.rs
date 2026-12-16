@@ -69,10 +69,11 @@ impl Descriptors {
     pub(in crate::subsystems::linux) fn grant_platform_framework(
         &mut self,
         directory: File,
-        bytes: &[u8],
+        source: File,
+        expected: &str,
+        reuse_metadata: bool,
         volume: [u8; 120],
     ) -> std::io::Result<()> {
-        use crate::shared::algorithms::digest::sha256_hex;
         use std::io::ErrorKind;
         const APK: &[u8] = b"/system/framework/framework-res.apk";
         const DIGESTS: [&str; 3] = [
@@ -95,10 +96,15 @@ impl Descriptors {
         let read = (1 << 1) | (1 << 4) | (1 << 18);
         domain.require_initial_access("u:object_r:system_file:s0", 8, read | (1 << 28))?;
         domain.require_initial_access("u:object_r:system_file:s0", 6, read | (1 << 10))?;
-        if bytes.len() > 64 * 1024 * 1024 || !DIGESTS.contains(&sha256_hex(bytes).as_str()) {
+        if !DIGESTS.contains(&expected) {
             return Err(ErrorKind::InvalidData.into());
         }
-        let archive = crate::platforms::private_files::readonly_snapshot(&directory, bytes)?;
+        let archive = framework_snapshot(
+            &directory,
+            source,
+            expected,
+            reuse_metadata && expected == DIGESTS[2],
+        )?;
         self.publish(parent, directory, Some((0, 0)))?;
         self.publish(APK, archive, Some((0, 0)))?;
         self.exports
@@ -237,5 +243,110 @@ impl Descriptors {
         }
         self.relro.insert(path.to_vec(), span);
         Ok(())
+    }
+}
+
+/// Verify the private inode that the guest will read. The selected product
+/// digest must also belong to the platform allowlist in the caller.
+fn framework_snapshot(
+    directory: &File,
+    source: File,
+    expected: &str,
+    reuse_metadata: bool,
+) -> std::io::Result<File> {
+    use crate::platforms::{private_files, process, unix_rights};
+    use std::io::{ErrorKind, Read, Seek};
+    use std::os::unix::fs::MetadataExt;
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    let info = source.metadata()?;
+    // SAFETY: geteuid reads the current effective uid without arguments.
+    if directory.metadata()?.uid() != unsafe { libc::geteuid() }
+        || !unix_rights::read_only_regular(&source)?
+        || info.len() > LIMIT
+        || info.nlink() != 1
+    {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    if reuse_metadata {
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let name = format!("aether-{:032x}", u128::from_ne_bytes(nonce));
+        match private_files::readonly_clone(directory, &source, &name) {
+            Ok(mut file) => {
+                use sha2::{Digest, Sha256};
+                let mut digest = Sha256::new();
+                if file.metadata()?.len() != info.len() || !unix_rights::read_only_regular(&file)? {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                let mut chunk = vec![0; 256 * 1024];
+                let mut remaining = info.len() as usize;
+                while remaining > 0 {
+                    let length = remaining.min(chunk.len());
+                    file.read_exact(&mut chunk[..length])?;
+                    digest.update(&chunk[..length]);
+                    remaining -= length;
+                }
+                if crate::shared::algorithms::digest::digest_hex(&digest.finalize()) != expected {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                file.rewind()?;
+                return Ok(file);
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::Unsupported | ErrorKind::CrossesDevices
+                ) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    // Cold or unverified parser metadata uses a freshly dated snapshot.
+    let mut bytes = Vec::with_capacity(info.len() as usize);
+    source.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != info.len()
+        || crate::shared::algorithms::digest::sha256_hex(&bytes) != expected
+    {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    private_files::readonly_snapshot(directory, &bytes)
+}
+
+#[cfg(test)]
+mod framework_tests {
+    use super::*;
+    use std::{
+        fs,
+        io::Read,
+        os::unix::fs::{DirBuilderExt, MetadataExt},
+    };
+
+    #[test]
+    fn framework_is_private_and_exact_across_source_replacement() -> std::io::Result<()> {
+        let mut nonce = [0; 8];
+        crate::platforms::process::entropy(&mut nonce)?;
+        let root = std::env::temp_dir().join(format!(
+            "aether-framework-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let directory = File::open(&root)?;
+        let path = root.join("test.apk");
+        let digest = crate::shared::algorithms::digest::sha256_hex(b"verified");
+        for reuse in [false, true] {
+            fs::write(&path, b"verified")?;
+            let mut private = framework_snapshot(&directory, File::open(&path)?, &digest, reuse)?;
+            fs::write(&path, b"changed")?;
+            assert!(framework_snapshot(&directory, File::open(&path)?, &digest, reuse).is_err());
+            assert_eq!(private.metadata()?.nlink(), 0);
+            assert!(crate::platforms::unix_rights::read_only_regular(&private)?);
+            let mut content = Vec::new();
+            private.read_to_end(&mut content)?;
+            assert_eq!(content, b"verified");
+            assert_eq!(fs::read_dir(&root)?.count(), 1);
+        }
+        let writable = File::options().write(true).open(&path)?;
+        assert!(framework_snapshot(&directory, writable, &digest, true).is_err());
+        fs::remove_file(path)?;
+        fs::remove_dir(root)
     }
 }
