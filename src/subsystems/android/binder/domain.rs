@@ -5,6 +5,7 @@ use super::{
     first_use::FirstUse,
     host_service::HostEvent,
     members::{Member, Members},
+    offers::{Offer, PackageOffers},
     parcel::{Caller, Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
 };
@@ -126,6 +127,7 @@ impl Drop for RemoteLease {
 /// Autoridade compartilhada do domínio experimental, fora dos workers.
 pub(super) struct Authority {
     first_use: Option<Box<FirstUse>>,
+    pub(super) package_offers: Option<Mutex<PackageOffers>>,
     policy: Mutex<Policy>,
     context: Mutex<Context>,
     readiness: Option<Mutex<Readiness>>,
@@ -140,6 +142,7 @@ impl Authority {
     pub(super) fn new(channel: UnixStream, readiness: Option<Readiness>) -> std::io::Result<Self> {
         Ok(Self {
             first_use: FirstUse::enabled(),
+            package_offers: None,
             policy: Mutex::new(Policy::new(channel)?),
             context: Mutex::new(Context {
                 last_uid: None,
@@ -970,13 +973,17 @@ impl Authority {
         if !policy.binder_call(endpoint.principal, target.principal)? {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        let observation = self.first_use.as_ref().map(|trace| {
-            (
-                trace,
-                (endpoint.pid, endpoint.principal),
-                FirstUse::offer(target.principal, code, &parcel),
-            )
+        let packages = self.package_offers.as_ref().filter(|_| {
+            code == 3
+                && matches!(endpoint.principal, FixturePrincipal::SystemServer)
+                && matches!(target.principal, FixturePrincipal::ServiceManager)
         });
+        let offer = if packages.is_some() || self.first_use.is_some() {
+            Offer::decode(target.principal, code, &parcel)
+        } else {
+            None
+        };
+        let sender = (endpoint.pid, endpoint.principal);
         parcel.transfer(endpoint, source.tid, &target, |file| {
             if file {
                 if node.flags & FLAT_BINDER_FLAG_ACCEPTS_FDS == 0 {
@@ -999,10 +1006,16 @@ impl Authority {
                 })
                 .map(|caller| caller.transaction.clone()),
         }));
-        if result.is_ok()
-            && let Some((trace, sender, offer)) = observation
-        {
-            trace.dispatched(sender, target.pid, node.binder, code, offer);
+        if result.is_ok() {
+            if let (Some(gate), Some(Offer(_, name))) = (packages, &offer)
+                && matches!(name.as_str(), "package" | "activity")
+                && let Ok(mut gate) = gate.lock()
+            {
+                gate.observe(sender.0, name);
+            }
+            if let Some(trace) = &self.first_use {
+                trace.dispatched(sender, target.pid, node.binder, code, offer);
+            }
         }
         result.map(|()| target)
     }

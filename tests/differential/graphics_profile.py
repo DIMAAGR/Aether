@@ -83,13 +83,19 @@ def sample(directory):
                 main_thread_ms=lane, unmatched=gaps)
 
 
-def preflight(events, *, dispatch=False, unlock=False, coupled=False):
+def preflight(events, *, dispatch=False, unlock=False, coupled=False, binder=False, offers=False):
     order = ("managed.spawn", "package.preflight.ready", "launch.prepare", "shell.spawn",
              "managed.services.observed", "direct.request", "activity.authorized", "activity.spawn")
     if dispatch:
         order = (*order[:4], "storage.dispatch.available", "direct.request", "storage.handler.ready",
                  "activity.idle.confirmed", "environment.admitted", "storage.admitted",
                  "activity.authorized", "activity.spawn")
+    if binder:
+        if any(e["event"] == "package.preflight.ready" for e in events):
+            raise ValueError("mixed package acquisition paths")
+        order = (order[0], *order[2:4], "package.binder.acquired", *order[4:])
+    if offers:
+        order = (order[0], "package.offers.observed", *order[1:])
     if unlock:
         at = order.index("environment.admitted")
         order = (*order[:at], "user.unlock.observed", *order[at:])
@@ -117,10 +123,11 @@ def public_sample(directory):
         (directory / "managed.stderr").read_text(errors="replace"))
     preview = (directory / "preview.stdout").read_text()
     timings = {}
-    if "package.preflight.ready" in names:
-        timings["preflight_from_managed_ms"] = preflight(events, dispatch="storage.dispatch.available" in names,
-                                                       unlock="user.unlock.observed" in names,
-                                                       coupled="core.visual.dispatch" in names)
+    if "package.preflight.ready" in names or "package.binder.acquired" in names:
+        timings["preflight_from_managed_ms"] = preflight(
+            events, dispatch="storage.dispatch.available" in names, unlock="user.unlock.observed" in names,
+            coupled="core.visual.dispatch" in names, binder="package.binder.acquired" in names,
+            offers="package.offers.observed" in names)
     for key in ("renderer_prepare_ms", "window_prepare_ms", "first_frame_ms"):
         values = re.findall(rf"^{key}=([0-9.]+)$", preview, re.M)
         if values or key != "renderer_prepare_ms":

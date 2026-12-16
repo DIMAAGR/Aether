@@ -63,6 +63,18 @@ public final class InstallActivityProbe {
         }
     }
 
+    // Keep the two original Binder proxies for this request only. Neither
+    // registration nor the notification itself grants access to a package.
+    private static Object acquire(String name, String type) throws Exception {
+        IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                .getMethod("waitForService", String.class).invoke(null, name);
+        if (binder == null || !type.equals(binder.getInterfaceDescriptor())) {
+            throw new SecurityException("unexpected Binder endpoint for " + name);
+        }
+        return Class.forName(type + "$Stub").getMethod("asInterface", IBinder.class)
+                .invoke(null, binder);
+    }
+
     private static void launch(String certificate, String mode, String pkg) throws Exception {
         if (android.os.Process.myUid() != 2000 || !certificate.matches("[0-9a-f]{64}")) {
             throw new SecurityException("expected shell and pinned certificate");
@@ -72,8 +84,12 @@ public final class InstallActivityProbe {
         for (int i = 0; i < digest.length; i++) {
             digest[i] = (byte) Integer.parseInt(certificate.substring(2*i, 2*i+2), 16);
         }
-        Object manager = Class.forName("android.app.ActivityThread")
+        boolean visual = mode.equals("direct") && !PACKAGE.equals(pkg);
+        Object manager = visual ? acquire("package", "android.content.pm.IPackageManager")
+                : Class.forName("android.app.ActivityThread")
                 .getMethod("getPackageManager").invoke(null);
+        Object activity = visual ? acquire("activity", "android.app.IActivityManager") : null;
+        if (visual) System.out.println("direct: acquired package and activity");
         Class<?> pm = Class.forName("android.content.pm.IPackageManager");
         if (!(Boolean) pm.getMethod("hasSigningCertificate", String.class, byte[].class, int.class)
                 .invoke(manager, pkg, digest, PackageManager.CERT_INPUT_SHA256)) {
@@ -90,7 +106,6 @@ public final class InstallActivityProbe {
                 long.class, int.class).invoke(manager, component, 0L, 0);
         // Graphical preflight can run before the rest of SystemServer. Never
         // fall through to start() without the supervisor's unlock protocol.
-        boolean visual = mode.equals("direct") && !PACKAGE.equals(pkg);
         int preflightUid = -1;
         if (visual && info != null) throw new SecurityException("expected a locked visual component");
         if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
@@ -101,7 +116,7 @@ public final class InstallActivityProbe {
             ActivityInfo declared = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
                     long.class, int.class).invoke(manager, component,
                     (long) (PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE), 0);
-            Object service = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+            Object service = visual ? activity : Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
             Method running = Class.forName("android.app.IActivityManager")
                     .getMethod("isUserRunning", int.class, int.class);
             Object unlocked = running.invoke(service, 0, 4); // ActivityManager.FLAG_AND_UNLOCKED
@@ -189,7 +204,7 @@ public final class InstallActivityProbe {
             intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         }
-        start(intent);
+        start(intent, activity);
         System.out.println("ActivityManager accepted " + component.flattenToShortString());
     }
 
@@ -215,7 +230,7 @@ public final class InstallActivityProbe {
         if (mode.equals("transient")) {
             // NoDisplay must finish in resume. Require AMS acceptance and observe
             // the actual lifecycle in the supervisor, never invent a draw result.
-            start(intent);
+            start(intent, null);
             System.out.println("ActivityManager accepted transient HOME");
             return;
         }
@@ -237,8 +252,8 @@ public final class InstallActivityProbe {
         System.out.println(own ? "ActivityManager accepted window HOME" : "ActivityManager accepted SystemUserHome");
     }
 
-    private static void start(Intent intent) throws Exception {
-        Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+    private static void start(Intent intent, Object acquired) throws Exception {
+        Object am = acquired != null ? acquired : Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
         Method start = Class.forName("android.app.IActivityManager").getMethod(
                 "startActivityAsUserWithFeature", Class.forName("android.app.IApplicationThread"),
                 String.class, String.class, Intent.class, String.class, IBinder.class, String.class,

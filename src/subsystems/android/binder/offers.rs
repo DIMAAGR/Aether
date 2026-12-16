@@ -1,0 +1,129 @@
+//! One session-local wakeup for the package consumer. A queued registration
+//! is only a scheduling hint. The consumer must acquire both actual proxies.
+use super::{FixturePrincipal, Parcel, wire::Reader};
+use std::{io::Write, os::unix::net::UnixStream, sync::Mutex};
+
+pub(super) struct Offer(pub(super) u64, pub(super) String);
+
+impl Offer {
+    // Decode only the service name and object identity before parcel translation.
+    // No token, key, address or argument from an application call is logged.
+    pub(super) fn decode(target: FixturePrincipal, code: u32, parcel: &Parcel) -> Option<Offer> {
+        if !matches!(target, FixturePrincipal::ServiceManager) || code != 3 {
+            return None;
+        }
+        let mut reader = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+        reader.interface("android.os.IServiceManager").ok()?;
+        let name = reader.string().ok()?;
+        if name.is_empty()
+            || name.len() > 127
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
+        {
+            return None;
+        }
+        let offset = usize::try_from(reader.position()).ok()?;
+        if parcel.offsets.first().copied() != Some(reader.position())
+            || reader.i32().ok()? as u32 != 0x7362_2a85
+        {
+            return None;
+        }
+        let binder =
+            u64::from_le_bytes(parcel.bytes.get(offset + 8..offset + 16)?.try_into().ok()?);
+        (binder != 0).then_some(Offer(binder, name))
+    }
+}
+
+pub(super) struct PackageOffers {
+    sender: Option<UnixStream>,
+    package: Option<u32>,
+    activity: Option<u32>,
+}
+
+impl PackageOffers {
+    pub(super) fn new(sender: UnixStream) -> Mutex<Self> {
+        Mutex::new(Self {
+            sender: Some(sender),
+            package: None,
+            activity: None,
+        })
+    }
+
+    pub(super) fn observe(&mut self, pid: u32, name: &str) {
+        if self.sender.is_none() || pid == 0 {
+            return;
+        }
+        match name {
+            "package" => self.package = Some(pid),
+            "activity" => self.activity = Some(pid),
+            _ => return,
+        }
+        if self.package == self.activity
+            && let Some(mut sender) = self.sender.take()
+        {
+            // The receiver may already have cancelled. Never alter the result
+            // of a posted Binder transaction or retry a consumed notification.
+            let _ = sender.write_all(&[1]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subsystems::android::binder::wire::Writer;
+
+    #[test]
+    fn both_offers_same_owner_once_or_cancelled() {
+        use std::io::Read;
+        for (a, b) in [("activity", "package"), ("package", "activity")] {
+            let (tx, mut rx) = UnixStream::pair().unwrap();
+            rx.set_nonblocking(true).unwrap();
+            let offers = PackageOffers::new(tx);
+            let mut gate = offers.lock().unwrap();
+            for (pid, name) in [(0, b), (7, a), (7, a), (7, "activity_task"), (8, b)] {
+                gate.observe(pid, name);
+                assert_eq!(
+                    rx.read(&mut [0]).unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+            }
+            gate.observe(7, b);
+            gate.observe(7, a);
+            let mut result = Vec::new();
+            rx.read_to_end(&mut result).unwrap();
+            assert_eq!(result, [1]);
+        }
+        let (tx, rx) = UnixStream::pair().unwrap();
+        drop(rx);
+        let offers = PackageOffers::new(tx);
+        let mut gate = offers.lock().unwrap();
+        gate.observe(1, "package");
+        gate.observe(1, "activity");
+        assert!(gate.sender.is_none());
+    }
+
+    #[test]
+    fn only_manager_registration_with_listed_local_object_is_an_offer() {
+        let mut writer = Writer::default();
+        writer
+            .interface("android.os.IServiceManager")
+            .string("activity_task");
+        let offset = writer.bytes.len() as u64;
+        let mut bytes = writer.bytes;
+        bytes.extend(0x7362_2a85u32.to_le_bytes());
+        bytes.extend([0; 4]);
+        bytes.extend(27u64.to_le_bytes());
+        bytes.extend([0; 8]);
+        let mut parcel = Parcel::new(bytes, vec![offset]);
+        let manager = FixturePrincipal::ServiceManager;
+        assert!(
+            matches!(Offer::decode(manager,3,&parcel),Some(Offer(27,name)) if name=="activity_task")
+        );
+        assert!(Offer::decode(manager, 2, &parcel).is_none());
+        assert!(Offer::decode(FixturePrincipal::Shell, 3, &parcel).is_none());
+        parcel.offsets.clear();
+        assert!(Offer::decode(manager, 3, &parcel).is_none());
+    }
+}

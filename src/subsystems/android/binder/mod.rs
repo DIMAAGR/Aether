@@ -6,6 +6,7 @@ mod first_use;
 pub(crate) mod host_service;
 mod members;
 mod node_refs;
+mod offers;
 mod parcel;
 pub(crate) use node_refs::{STRONG, WEAK};
 mod policy;

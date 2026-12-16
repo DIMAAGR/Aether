@@ -569,7 +569,7 @@ pub(crate) fn supervise(
     property_participants: Vec<(UnixStream, FixturePrincipal)>,
     mut display: Option<(usize, crate::android::display::PrivateDisplay)>,
     mut artd: Option<UnixStream>,
-    activity_launch: Option<UnixStream>,
+    activity_launch: Option<(UnixStream, Option<UnixStream>)>,
 ) -> io::Result<()> {
     if let Some((index, _)) = &display {
         if !participants
@@ -591,7 +591,10 @@ pub(crate) fn supervise(
         None => (None, None),
     };
     let mut authority = Authority::new(policy, readiness)?;
-    authority.activity_launch = activity_launch;
+    if let Some((channel, offers)) = activity_launch {
+        authority.activity_launch = Some(channel);
+        authority.package_offers = offers.map(super::offers::PackageOffers::new);
+    }
     if let Some((index, _)) = &display {
         authority.authorize_display(participants[*index].1)?;
     }

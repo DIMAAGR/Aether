@@ -78,6 +78,31 @@ class Readiness(unittest.TestCase):
                         domain["await_package_services"](child, self.path)
                 self.assertEqual(child.wait(timeout=2), 0)
 
+    def test_package_offer_is_single_use_and_bounded(self):
+        import socket
+        for data in (None, b"", b"\x00", b"\x01\x01", b"\x01"):
+            sender, receiver = socket.socketpair()
+            with sender:
+                if data is not None:
+                    sender.sendall(data)
+                    sender.shutdown(socket.SHUT_WR)
+                if data == b"\x01":
+                    domain["await_package_offers"](receiver, .1)
+                else:
+                    with self.assertRaises((TimeoutError, RuntimeError)):
+                        domain["await_package_offers"](receiver, .01)
+                self.assertEqual(receiver.fileno(), -1)
+
+    def test_server_timing_is_not_client_acquisition(self):
+        logs = self.path.parent
+        for marker in ("SetSystemProcess took to complete: 1ms", "direct: acquired package",
+                       "direct: acquired package and activity"):
+            (logs / "installer.stdout").write_text(marker + "\n")
+            child = self.writer("pass")
+            child.wait(timeout=2)
+            with self.assertRaises(RuntimeError):
+                domain["await_package_client"](child, logs)
+
     def test_dead_client_cannot_request_unlock(self):
         from concurrent.futures import Future
         from io import BytesIO

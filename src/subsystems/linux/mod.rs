@@ -325,7 +325,10 @@ fn visual_product_requires_one_reviewed_consumer() {
 #[doc(hidden)]
 pub enum ActivityLaunch {
     Direct(std::os::unix::net::UnixStream),
-    Visual(std::os::unix::net::UnixStream),
+    Visual(
+        std::os::unix::net::UnixStream,
+        std::os::unix::net::UnixStream,
+    ),
     SystemHome(std::os::unix::net::UnixStream),
 }
 
@@ -355,14 +358,16 @@ pub unsafe fn supervise_session_with_display(
     let (areas, private_userdata, launch, no_metrics) = storage;
     let (product, control) = match launch {
         None => (SessionProduct::Framework, None),
-        Some(ActivityLaunch::Visual(channel)) => {
+        Some(ActivityLaunch::Visual(channel, offers)) => {
             if display.is_none() || !visual_product(participants.iter().map(|p| p.1)) {
                 return Err(std::io::ErrorKind::PermissionDenied.into());
             }
-            (SessionProduct::Visual, Some(channel))
+            (SessionProduct::Visual, Some((channel, Some(offers))))
         }
-        Some(ActivityLaunch::Direct(channel)) => (SessionProduct::Direct, Some(channel)),
-        Some(ActivityLaunch::SystemHome(channel)) => (SessionProduct::SystemHome, Some(channel)),
+        Some(ActivityLaunch::Direct(channel)) => (SessionProduct::Direct, Some((channel, None))),
+        Some(ActivityLaunch::SystemHome(channel)) => {
+            (SessionProduct::SystemHome, Some((channel, None)))
+        }
     };
     let areas = SessionAreas::open(areas)?;
     let (endpoint, context, serial) = readiness;

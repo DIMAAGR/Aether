@@ -486,7 +486,7 @@ def supervise_artd(control, driver, framework, logs, env, exits):
 
 
 def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
-           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False, preview=None, input_peer=None):
+           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False, preview=None, input_peer=None, package_signal=None):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -528,6 +528,9 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
             flag = "--direct-visual"
         args.extend((flag + ("-no-metrics" if no_metrics else ""), str(activity_channel.fileno())))
         extra.append(activity_channel.fileno())
+        if flag == "--direct-visual":
+            args.append(str(package_signal.fileno()))
+            extra.append(package_signal.fileno())
     if properties:
         root, property_peers, store = properties
         grants = ",".join(f"{peer.fileno()}:{role}" for peer, role in property_peers)
@@ -2316,6 +2319,22 @@ def verify_service_evidence(trace, boundary):
         raise RuntimeError("missing service completion evidence after idle")
 
 
+def await_package_offers(channel, timeout=180):
+    # Exactly one notification and EOF. Never interpret this hint as a grant.
+    with channel:
+        channel.settimeout(timeout)
+        if channel.recv(2) != bytes([1]) or channel.recv(1):
+            raise RuntimeError("invalid package offers")
+
+
+def await_package_client(client, logs):
+    # Bounded by producer exit or timeout even if the service never registers.
+    await_line(client, logs / "installer.stdout", "direct: acquired package and activity", 45, suffix=True)
+    if client.poll() is not None:
+        raise RuntimeError("package client exited before preflight")
+    activation_event(logs, "package.binder.acquired")
+
+
 def await_package_services(server, trace):
     # Scheduling evidence only. Both calls still use Binder as the shell UID.
     ready = "V SystemServerTiming: SetSystemProcess took to complete:"
@@ -2719,12 +2738,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             properties[1].append((manager_peer, "servicemanager"))
         host_control, broker_control = ([stack.enter_context(end) for end in socket.socketpair()]
                                         if revoke_display else (None, None))
+        package_wait, package_signal = ([stack.enter_context(end) for end in socket.socketpair()]
+                                        if visual_launch and not LAB else (None, None))
         with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control, artd_control=artd_control,
-                activity_channel=ui_control, direct=direct, preview=preview, input_peer=input_peer,
+                activity_channel=ui_control, direct=direct, preview=preview, input_peer=input_peer, package_signal=package_signal,
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
+        if package_signal is not None:
+            package_signal.close()
         if artd:
             artd_control.close()
             manager_peer.close()
@@ -3132,9 +3155,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     # No WMS, UI, boot callback or unlocked storage for preflight.
                     # The shell cannot advance past its private input until coupled.
                     if visual_launch and direct and reopen_users:
-                        await_package_services(probe, stderr)
-                        activation_event(logs, "package.preflight.ready")
+                        if LAB:
+                            await_package_services(probe, stderr)
+                            activation_event(logs, "package.preflight.ready")
+                        else:
+                            await_package_offers(package_wait)
+                            activation_event(logs, "package.offers.observed")
                         installer = start_client()
+                        if not LAB:
+                            await_package_client(installer, logs)
                     attached = "D SystemServerTiming: SetWindowManagerService"
                     if installer is None:
                         await_line(probe, stderr, attached, 180)

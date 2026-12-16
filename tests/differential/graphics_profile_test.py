@@ -51,6 +51,18 @@ class Clocks(unittest.TestCase):
         current = valid[:9] + [coupled] + valid[9:]
         for rows in (current, current + [dict(event="zygote.boot_completed", monotonic_ns=13000000)]):
             preflight(rows, dispatch=True, unlock=True, coupled=True)
+        acquired = dict(event="package.binder.acquired", monotonic_ns=3500000)
+        online = [current[0], *current[2:4], acquired, *current[4:]]
+        preflight(online, dispatch=True, unlock=True, coupled=True, binder=True)
+        offer = dict(event="package.offers.observed", monotonic_ns=1000000)
+        observed = online[:1] + [offer] + online[1:]
+        preflight(observed, dispatch=True, unlock=True, coupled=True, binder=True, offers=True)
+        for bad in (online, observed + [offer], [offer] + online):
+            with self.assertRaises(ValueError):
+                preflight(bad, dispatch=True, unlock=True, coupled=True, binder=True, offers=True)
+        for bad in (current, online + [current[1]], online + [acquired], [acquired] + online):
+            with self.assertRaises(ValueError):
+                preflight(bad, dispatch=True, unlock=True, coupled=True, binder=True)
         for bad in (valid, [coupled] + valid, current + [coupled]):
             with self.assertRaises(ValueError):
                 preflight(bad, dispatch=True, unlock=True, coupled=True)
