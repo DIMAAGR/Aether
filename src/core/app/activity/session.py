@@ -105,7 +105,10 @@ def process(command, descriptors, logs, name, env=None, cwd=ROOT):
 
 
 def await_line(worker, path, expected, timeout=12, suffix=False):
-    fail_main = (suffix and expected.startswith("D SystemServerTiming: ")) or expected == AUDIO_POLICY_WAIT
+    # Attachment waits use substring matching. A fatal main exception makes
+    # these future milestones impossible even if Binder threads stay alive.
+    fail_main = expected.startswith(("D SystemServerTiming: ", "V SystemServerTiming: ")) or expected in (
+        AUDIO_POLICY_WAIT, "StartAudioService took to complete")
     wait_marker(worker, path, expected, timeout, suffix, fail_main)
 
 
@@ -2768,6 +2771,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     volume.mkdir(mode=0o700)
                 if not stat.S_ISDIR(volume.lstat().st_mode) or stat.S_IMODE(volume.lstat().st_mode) != 0o700:
                     raise RuntimeError("invalid persistent installd volume")
+                if visual_launch and direct and reopen_users and aosp_profile and system_providers:
+                    cache = runpy.run_path(str(Path(__file__).with_name("package_cache.py")))
+                    preserved = cache["preserve"](volume, snapshot, aosp_profile.resolve(),
+                                                  AOSP_PROFILE | SYSTEM_PROVIDERS)
+                    if preserved:
+                        activation_event(logs, f"platform.directories.preserved.{preserved}")
                 fused_installed = fused_location and (volume / "user_de/0" / FUSED["PACKAGE"]).is_dir()
                 metadata_installed = module_metadata and (volume / "user_de/0" / MODULE["PACKAGE"]).is_dir()
                 secure = volume / "system/users/0/settings_secure.xml"

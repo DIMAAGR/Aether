@@ -42,6 +42,12 @@ class Readiness(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "main terminated"):
             wait(self.writer("pass"), self.path, "D SystemServerTiming: Ready", 1, True)
 
+    def test_substring_attachment_aborts_on_fatal_main_with_live_worker(self):
+        child = self.writer(r"""os.write(1,b'Exception in thread "main" failure\n');time.sleep(3)""")
+        with self.assertRaisesRegex(RuntimeError, "main terminated"):
+            wait(child, self.path, "D SystemServerTiming: SetWindowManagerService", 1)
+        self.assertIsNone(child.poll())
+
     def test_exit_drains_complete_lines_only(self):
         child = self.writer(r"os.write(1,b'ready later\nend\nready')")
         wait(child, self.path, "end", 1, True)

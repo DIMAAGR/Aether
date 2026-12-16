@@ -161,6 +161,8 @@ def pair(path):
 
 
 OFFLINE = {
+    "graphics_profile_test": ("Desempenho", "Hierarquia de fases e relógios Metal"),
+    "package_cache_test": ("PackageManager", "Elegibilidade do cache do perfil assinado"),
     "host_readiness_test": ("Sessão", "Identidade e sinais de prontidão do macOS"),
     "activation-report-test": ("Ativação", "Contadores e intervalos"),
     "activity-events-test": ("Activity", "Sete eventos em ordem"),
