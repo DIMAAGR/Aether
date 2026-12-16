@@ -199,8 +199,13 @@ impl RemoteContext {
 
     fn receive_stream(&self, request: u8) -> io::Result<UnixStream> {
         self.exchange(&[request], |channel, code| match code {
-            0 => unix_rights::receive_marked_descriptor(channel.as_fd())
-                .map(|file| UnixStream::from(OwnedFd::from(file))),
+            0 => {
+                let file = unix_rights::receive_marked_descriptor(channel.as_fd())?;
+                if request == CONNECT_DISPLAY_VSYNC {
+                    channel.write_all(&[CONNECT_DISPLAY_VSYNC])?;
+                }
+                Ok(UnixStream::from(OwnedFd::from(file)))
+            }
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             6 => Err(io::ErrorKind::NotConnected.into()),
             7 => Err(io::ErrorKind::WouldBlock.into()),
@@ -897,14 +902,24 @@ fn serve_endpoint(
                         .and_then(|grant| grant.connect_vsync());
                     match stream {
                         Ok(stream) => {
+                            // Keep a local owner while the socket exists only as
+                            // SCM_RIGHTS in transit. Serialize acceptance on the
+                            // already private request channel, not on each pulse.
+                            let owner = File::from(OwnedFd::from(stream));
                             if !reply(channel.write_all(&[0]).and_then(|()| {
-                                unix_rights::send_marked_file(
-                                    channel.as_fd(),
-                                    &OwnedFd::from(stream).into(),
-                                )
+                                unix_rights::send_marked_file(channel.as_fd(), &owner)
                             }))? {
                                 break;
                             }
+                            let previous = channel.read_timeout()?;
+                            channel.set_read_timeout(Some(Duration::from_secs(3)))?;
+                            let mut ack = [0];
+                            channel.read_exact(&mut ack)?;
+                            channel.set_read_timeout(previous)?;
+                            if ack != [CONNECT_DISPLAY_VSYNC] {
+                                return Err(io::ErrorKind::InvalidData.into());
+                            }
+                            drop(owner);
                             continue;
                         }
                         Err(error) => policy_error(error),
@@ -1503,4 +1518,114 @@ fn netd_end_of_enumeration_keeps_transport_but_invalid_status_revokes_it() {
         io::ErrorKind::InvalidData
     );
     assert!(remote.network_control(Request::Open).is_err());
+}
+
+#[test]
+fn display_tokens_and_consumer_channels_are_scoped_to_the_admitted_session() {
+    // The transport uses process-scoped endpoints and live descriptor
+    // passing. Keep them separate from descriptor lifecycle tests.
+    crate::shared::testing::isolated(
+        module_path!(),
+        "display_tokens_and_consumer_channels_are_scoped_to_the_admitted_session",
+        || {
+            for _ in 0..16 {
+                verify_display_channels().unwrap();
+            }
+        },
+    );
+}
+
+#[cfg(test)]
+fn verify_display_channels() -> io::Result<()> {
+    use crate::android::display::DisplayConfiguration;
+    use std::thread;
+    fn endpoint() -> io::Result<(RemoteContext, thread::JoinHandle<io::Result<()>>)> {
+        let grant = crate::display::private_display(DisplayConfiguration::new(1080, 2400, 420)?)?;
+        let (client, server) = UnixStream::pair()?;
+        let remote = RemoteContext::new(client)?;
+        Ok((
+            remote,
+            thread::spawn(move || {
+                let (channel, _policy) = UnixStream::pair()?;
+                let authority = Authority::new(channel, None)?;
+                serve(
+                    &authority,
+                    server,
+                    FixturePrincipal::SystemServer,
+                    None,
+                    None,
+                    Some(grant),
+                )
+                .inspect_err(|e| eprintln!("endpoint error: {e}"))
+            }),
+        ))
+    }
+    fn submit(context: &RemoteContext, op: u8, descriptor: &[u8; 32]) -> io::Result<u8> {
+        let mut body = [op; 17];
+        body[1..].copy_from_slice(&descriptor[..16]);
+        context.exchange(&body, |_, code| Ok(code))
+    }
+    fn pulse(client: &mut UnixStream) -> io::Result<()> {
+        client.set_read_timeout(Some(Duration::from_secs(2)))?;
+        // Mirror the guest's readiness-first consumption of this socket.
+        // Require data, not a hangup, before requesting the full record.
+        let queue = crate::platforms::fd_events::ReadQueue::new()?;
+        queue.change(client.as_fd(), Some(1))?;
+        client.write_all(&[1])?;
+        let ready = queue.wait(1, Some(Duration::from_secs(2)))?;
+        assert_eq!(ready.len(), 1);
+        assert!(ready[0].token == 1 && !ready[0].error && !ready[0].hangup);
+        let mut bytes = [0; 24];
+        client
+            .read_exact(&mut bytes)
+            .unwrap_or_else(|err| panic!("pulse record {client:?}: {err}"));
+        assert_ne!(&bytes[8..16], &[0; 8]);
+        Ok(())
+    }
+    let (a, first) = endpoint()?;
+    let (b, second) = endpoint()?;
+    let left = a.display_descriptor()?;
+    let right = b.display_descriptor()?;
+    assert_eq!(&left[16..], &right[16..]);
+    for op in [VERIFY_DISPLAY, REVOKE_DISPLAY] {
+        assert_eq!(submit(&a, op, &right)?, 2);
+        assert_eq!(submit(&b, op, &left)?, 2);
+    }
+    let mut pending = a.connect_display_vsync()?;
+    let mut live = a.connect_display_vsync()?;
+    let mut independent = b.connect_display_vsync()?;
+    pending.write_all(&[1])?;
+    drop(pending);
+    pulse(&mut live)?;
+    assert_eq!(submit(&a, REVOKE_DISPLAY, &left)?, 0);
+    assert_eq!(submit(&a, VERIFY_DISPLAY, &left)?, 2);
+    assert!(a.connect_display_vsync().is_err());
+    assert_eq!(live.read(&mut [0])?, 0);
+    pulse(&mut independent)?;
+    let (c, third) = endpoint()?;
+    assert_eq!(submit(&c, REVOKE_DISPLAY, &left)?, 2);
+    pulse(&mut c.connect_display_vsync()?)?;
+    // A descriptor without its acceptance marker must not survive.
+    let (abandoned, worker) = endpoint()?;
+    let mut stale = abandoned.exchange(&[CONNECT_DISPLAY_VSYNC], |socket, status| {
+        assert_eq!(status, 0);
+        let file = unix_rights::receive_marked_descriptor(socket.as_fd())?;
+        let stream = UnixStream::from(OwnedFd::from(file));
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("timeout before abandonment");
+        socket.write_all(&[0])?;
+        Ok(stream)
+    })?;
+    assert_eq!(
+        worker.join().unwrap().unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(stale.read(&mut [0]).expect("abandoned stream EOF"), 0);
+    pulse(&mut independent).expect("surviving consumer");
+    drop((a, b, c));
+    for worker in [first, second, third] {
+        worker.join().unwrap()?;
+    }
+    Ok(())
 }
