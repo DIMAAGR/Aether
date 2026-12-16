@@ -1,5 +1,6 @@
 """Correlate Android CPU Canvas buffer history and confirmed Metal receipts."""
 import json
+from visual_metrics import session_path
 from pathlib import Path
 import re
 import sys
@@ -113,6 +114,6 @@ if __name__ == "__main__":
             row = json.loads(path.read_text())
             if not re.fullmatch(r"activity-[0-9a-f]{32}", row["session"]):
                 raise ValueError("unexpected generation")
-            log = Path(arg).parent / row["session"]
+            log = session_path(path, row["session"])
             print(json.dumps(dict(batch=Path(arg).name, session=log.name, app=row["name"],
                                   **audit(log, row["name"], row["activity_pid"]))))

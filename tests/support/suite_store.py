@@ -1,0 +1,186 @@
+"""Storage for disposable test outputs only. Installations and caches live outside."""
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+
+LIMIT = 10
+GROUPS = ("m00", "m05", "m06", "aet073", "aet118")
+LEGACY = re.compile(r"m05-suite-([0-9a-f]{10})")
+DATED = re.compile(r"[0-9]{8}-[0-9]{6}-([0-9a-f]{10})")
+ROOT = Path(__file__).resolve().parents[2] / "target/differential"
+
+
+def folders(root):
+    if root.resolve() != root.absolute():
+        raise ValueError("unsafe suite root")
+    for parent in (root / "suites", *(root / "suites" / g for g in GROUPS)):
+        parent.mkdir(mode=0o700, exist_ok=True)
+        if parent.is_symlink():
+            raise ValueError("unsafe suite directory")
+    return [root / "suites" / g for g in GROUPS]
+
+
+def destination(root, group, key, timestamp=None):
+    if group not in GROUPS or not re.fullmatch("[a-f0-9]{10}", key):
+        raise ValueError("unknown group or run")
+    folders(root)
+    date = datetime.fromtimestamp(timestamp, timezone.utc) if timestamp else datetime.now(timezone.utc)
+    return root / "suites" / group / (date.strftime("%Y%m%d-%H%M%S-") + key)
+
+
+def runs(root):
+    entries = []
+    for parent in [root, *(root / "suites" / g for g in GROUPS)]:
+        if parent.is_symlink() or not parent.is_dir() or parent.resolve() != parent.absolute():
+            continue
+        pattern = LEGACY if parent == root else DATED
+        for path in parent.iterdir():
+            if pattern.fullmatch(path.name) and not path.is_symlink() and path.is_dir():
+                stat = path.stat()
+                entries.append((getattr(stat, "st_birthtime", stat.st_ctime), path))
+    return [p for _, p in sorted(entries, reverse=True)]
+
+
+def last(path):
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 4096))
+            row = json.loads(stream.readlines()[-1])
+            return row if isinstance(row, dict) else {}
+    except (IndexError, ValueError):
+        return {}
+
+
+def finished(path):
+    return last(path / "events.jsonl").get("done") is True and (path / "results.jsonl").is_file()
+
+
+def failures(root):
+    for folder in runs(root):
+        if not finished(folder):
+            continue
+        rows = [json.loads(line) for line in (folder / "results.jsonl").read_text().splitlines()]
+        if any(row["name"].startswith("v6-") for row in rows):
+            return [row["name"] for row in rows if row["status"] in ("FAILED", "BLOCKED")]
+    return []
+
+
+def discard(old):
+    """Dispose a completed sandbox clone. Never touch shared file modes or follow links."""
+    try:
+        shutil.rmtree(old)
+    except PermissionError:
+        # Cloned APEX directories are deliberately read-only. Only the
+        # disposable directory inode, never its hard-linked payload, may
+        # need owner write to unlink children during teardown.
+        fd = os.open(old, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for _, _, _, sub in os.fwalk(".", dir_fd=fd, follow_symlinks=False):
+                info = os.fstat(sub)
+                if info.st_uid == os.getuid() and not info.st_mode & 0o200:
+                    os.fchmod(sub, (info.st_mode & 0o777) | 0o200)
+        finally:
+            os.close(fd)
+        shutil.rmtree(old)
+
+
+def prune(root, completed=None):
+    if root.resolve() != root.absolute() or (root / "suites").is_symlink():
+        raise ValueError("unsafe group")
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise OSError("safe recursive removal unavailable")
+    with open(root / "suites/.retention", "a", opener=lambda path, flags:
+              os.open(path, flags | os.O_NOFOLLOW, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if completed is not None:
+            collect(root, completed)
+        done = [p for p in runs(root) if p.parent != root and finished(p)
+                and not os.path.lexists(p / ".keep")]
+        # Interrupted deletes stay outside discovery and are retried under the same lock.
+        trash = root / "suites/.expired"
+        trash.mkdir(mode=0o700, exist_ok=True)
+        if trash.is_symlink():
+            raise ValueError("unsafe trash")
+        for old in done[LIMIT:]:
+            old.rename(trash / old.name)
+        for old in trash.iterdir():
+            if DATED.fullmatch(old.name) and old.is_dir() and not old.is_symlink():
+                discard(old)
+
+
+def complete(directory):
+    if directory.parent.parent != ROOT / "suites" or directory.parent.name not in GROUPS:
+        return
+    try:
+        prune(ROOT, directory)
+    except (OSError, ValueError) as exc:
+        print("Retenção pendente", exc, file=sys.stderr)
+
+
+def collect(root, folder):
+    """Move only supervised outputs referenced by this batch after all consumers exit."""
+    prefix = ("evidência " + str(root) + "/activity-").encode()
+    for pattern in ("*/stdout.log", "*/*/stdout.log"):
+        for file in folder.glob(pattern):
+            if file.resolve() != file.absolute() or not file.is_file():
+                continue
+            with file.open("rb") as stream:
+                for line in stream:
+                    if not line.startswith((b"target/differential/", prefix)):
+                        continue
+                    match = re.fullmatch(rb"target/differential/(aet-030-window-manager-verified-[a-f0-9]{8})", line.strip())
+                    if match:
+                        name = match[1].decode()
+                    elif line.startswith(prefix):
+                        name = line.strip().split(b"/")[-1].decode()
+                        if not re.fullmatch("activity-[a-f0-9]{32}", name):
+                            continue
+                    else:
+                        continue
+                    src = root / name
+                    dest = file.parent / name
+                    if (src.is_symlink() or not src.is_dir() or os.path.lexists(src / ".keep")
+                            or os.path.lexists(dest)):
+                        continue
+                    if last(src / "activation.jsonl").get("event") in (
+                            "session.readiness.withdrawn", "worker.authority.already_exited.reaped",
+                            "worker.authority.kill_requested.reaped"):
+                        src.rename(dest)
+
+
+def migrate(root):
+    for path in runs(root):
+        if path.parent != root or not finished(path) or os.path.lexists(path / ".keep"):
+            continue
+        with (path / "results.jsonl").open() as f:
+            rows = list(map(json.loads, f))
+        names = {r["name"] for r in rows}
+        group = "m05"
+        if names == {"M00"}:
+            group = "m00"
+        elif any("M06" in r["component"] or r["name"].startswith(("m06-", "v6-")) for r in rows):
+            group = "m06"
+        elif any(r["component"] in ("F-Droid", "AOSP") for r in rows):
+            group = "aet118"
+        elif any("AET-073" in r["component"] for r in rows):
+            group = "aet073"
+        stat = path.stat()
+        dest = destination(root, group, LEGACY.fullmatch(path.name)[1], getattr(stat, "st_birthtime", stat.st_ctime))
+        if not os.path.lexists(dest):
+            path.rename(dest)
+            collect(root, dest)
+    folders(root)
+    prune(root)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--migrate"]:
+        sys.exit("suite_store.py --migrate")
+    migrate(ROOT)

@@ -7,6 +7,7 @@ import sys
 import uuid
 
 from m05_suite import HERE, ROOT, WORK, Case, Group, command, external, identifiers, matrix, require, run
+import suite_store
 from batch import Blocked, flatten
 from source_watch import affected
 from visual_cohort import exercise, pair
@@ -202,11 +203,18 @@ def select(cases, names):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="aether test m06", allow_abbrev=False)
-    parser.add_argument("--only", action="append", default=[])
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--failed", action="store_true")
+    selection.add_argument("--only", action="append", default=[])
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
     cases = list(plan())
     numbers = identifiers(cases)
+    if args.failed:
+        args.only = suite_store.failures(WORK)
+        if not args.only:
+            print("Nenhuma falha ou bloqueio em lote M06 disponível", file=sys.stderr)
+            sys.exit(0)
     if args.only:
         try:
             cases = select(cases, args.only)
@@ -217,4 +225,4 @@ if __name__ == "__main__":
             for item in flatten(cohort):
                 print(item.name, item.component, item.contract, *item.needs, sep="\t")
         sys.exit(0)
-    sys.exit(run(cases, WORK / ("m05-suite-" + uuid.uuid4().hex[:10]), numbers=numbers, workers=2))
+    sys.exit(run(cases, suite_store.destination(WORK, "m06", uuid.uuid4().hex[:10]), numbers=numbers, workers=2))

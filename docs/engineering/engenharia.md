@@ -71,11 +71,13 @@ Aplique esta sequência a cada tarefa do roadmap.
 3. Registre stdout, stderr, código de saída, duração, contrato e resultado. Um controle negativo só passa ao demonstrar a recusa esperada. Uma falha mantém a execução dos casos independentes. Dependências sem aprovação bloqueiam o consumidor. Ignore e ausência de execução nunca contam como aprovação. Agrupe falhas por componente, contrato e causa provável. Confirme a causa no log original.
 4. Corrija as falhas em conjunto, repita o recorte afetado e os casos desbloqueados. Reserve a validação integrada e a [M00](baseline-m00.md) para o encerramento, após a aprovação dos casos afetados. Não encadeie a M00 em cada repetição seletiva. Feche a tarefa apenas ao cobrir os critérios com evidência. Um lote verde atesta os casos executados, sem inferir cobertura de todo o código.
 
+Na investigação do M06, conferir `aether test m06 --failed --list`, repetir com `--failed` ou limitar a um produtor com `--only v6-counter`. O executor reaproveita os volumes e faz as comparações offline sobre a execução selecionada. O encerramento válido exige rodar o conjunto integral depois de corrigir as falhas. A faixa amarela nas janelas automatizadas sinaliza a necessidade de foco. [Rotação global dos últimos dez lotes](../../tests/differential/README.md).
+
 ### Terminal do VS Code
 
 Em **Tasks → Run Test Task**, escolha **Aether · Contratos locais** ou **Aether · M05 completo**. Também é possível executar `python3 -u tests/differential/m05_suite.py`. Sem argumentos o [plano M05](../../tests/differential/m05_suite.py) inclui a M00 ao final. Para uma rodada seletiva, passe um ou mais grupos entre `local`, `reset`, `sandbox`, `pair`, `custody`, `host` (reset, sandbox e par), `graphics` (controles independentes de AppKit e buffers com a referência local) e `baseline`. O laboratório completo exige macOS ARM64, artefatos locais da AET-030, APK próprio fixado e ambientes descartáveis independentes `b` e `public3` provisionados pela [CLI](../../tasks/evidencias/030-cli.md). A recuperação usa um volume novo a cada rodada.
 
-O número identifica o caso mesmo quando a ordem de término muda. Em um terminal com hyperlinks OSC 8, clique em **SHOW LOG** ou **APPROVED** com o modificador do terminal. Sem TTY o caminho é impresso. O histórico fica em `target/differential/m05-suite-*/results.jsonl`. Cada log de caso aponta para os arquivos brutos. Guarde os artefatos privados localmente e publique somente resultados saneados.
+O número identifica o caso mesmo quando a ordem de término muda. Em um terminal com hyperlinks OSC 8, clique em **SHOW LOG** ou **APPROVED** com o modificador do terminal. Sem TTY o caminho é impresso. O histórico fica em `target/differential/suites/<marco-ou-tarefa>/<data-UTC>-<id>/results.jsonl`. Cada log de caso aponta para os arquivos brutos. Guarde os artefatos privados localmente e publique somente resultados saneados.
 
 #### Observação e reexecução
 

@@ -1,3 +1,4 @@
+import suite_store as store
 import json
 from pathlib import Path
 import tempfile
@@ -6,6 +7,67 @@ import unittest
 
 from batch import Blocked, Case, Group, identifiers, run, rust_results
 from io import BytesIO
+
+
+class Storage(unittest.TestCase):
+    def test_groups_retention_and_failed_selection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            paths = []
+            for i in range(13):
+                path = store.destination(root, "m06" if i % 2 else "m05", f"{i:010x}")
+                path.mkdir()
+                paths.append(path)
+                if i == 1:
+                    continue
+                if i == 0:
+                    (path / ".keep").touch()
+                (path / "events.jsonl").write_text('{"done":true}\n')
+                (path / "results.jsonl").write_text('{"name":"v6-counter","status":"FAILED"}\n'
+                                                    '{"name":"v6-input","status":"APPROVED"}\n')
+            other = store.destination(root, "m05", "123456789a")
+            other.mkdir()
+            (paths[2] / "link").symlink_to(other)
+            apex = paths[2] / "apex"
+            apex.mkdir()
+            (apex / "asset").touch()
+            apex.chmod(0o555)
+            (other.parent / "20261216-120000-eeeeeeeeee").symlink_to(other)
+            store.prune(root)
+            self.assertTrue(paths[0].exists() and paths[1].exists() and other.exists())
+            self.assertEqual(len(store.runs(root)), 13)
+            self.assertEqual(store.failures(root), ["v6-counter"])
+            (paths[-1] / "results.jsonl").write_text('{"name":"v6-input","status":"APPROVED"}\n')
+            self.assertEqual(store.failures(root), [])
+
+    def test_only_terminal_sessions_migrate(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            batch = root / "m05-suite-0123456789"
+            case = batch / "v6-counter"
+            case.mkdir(parents=True)
+            (batch / "events.jsonl").write_text('{"done":true}\n')
+            (batch / "results.jsonl").write_text('{"name":"v6-counter","component":"M06"}\n')
+            for i in range(2):
+                session = root / ("activity-" + str(i)*32)
+                session.mkdir()
+                if i:
+                    (session / "activation.jsonl").write_text('{"event":"session.readiness.withdrawn"}\n')
+                with (case / "stdout.log").open("a") as out:
+                    print("evidência", session, file=out)
+            store.migrate(root)
+            new, = store.runs(root)
+            self.assertEqual(new.parent.name, "m06")
+            self.assertTrue((new / case.name / session.name).is_dir())
+            self.assertTrue((root / ("activity-" + "0"*32)).is_dir())
+            self.assertFalse(batch.exists())
+
+    def test_symlink_root_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "suites").symlink_to(root)
+            with self.assertRaises(ValueError):
+                store.destination(root, "m06", "0123456789")
 
 
 class Batch(unittest.TestCase):

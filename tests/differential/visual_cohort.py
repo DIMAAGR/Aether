@@ -16,6 +16,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/support"))
+import suite_store
 from batch import Blocked, Case, run
 from visual_content import check
 from visual_frames import audit
@@ -300,4 +301,4 @@ if __name__ == "__main__":
             parser.error("require Counter then a different installation")
         title = "Perda do segundo processo e retomada" if options.lose_guest else "Sobreposição e retomada"
         cases = [[Case("pair", "M06", title, lambda p: pair(p, *volumes, lose=options.lose_guest))]]
-    sys.exit(run(cases, WORK / ("m05-suite-" + uuid.uuid4().hex[:10]), workers=1))
+    sys.exit(run(cases, suite_store.destination(WORK, "m06", uuid.uuid4().hex[:10]), workers=1))

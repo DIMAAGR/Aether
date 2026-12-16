@@ -181,6 +181,8 @@ def run(plan, directory, workers=4, *, numbers=None):
         print(" · ".join(key), "→", ", ".join(cases))
     print(f"{len(state) - sum(map(len, failures.values()))}/{len(state)} aprovados · {directory}")
     journal.emit(done=True, exit=int(bool(failures)))
+    from suite_store import complete
+    complete(directory)
     return int(bool(failures))
 
 

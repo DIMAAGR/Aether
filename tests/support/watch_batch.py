@@ -13,6 +13,7 @@ import termios
 import time
 import tty
 
+from suite_store import folders, runs
 from batch_events import read_events
 from batch_view import Tree, clean, diff, frame
 
@@ -145,9 +146,12 @@ def follow():
     ROOT.mkdir(parents=True, exist_ok=True)
     interactive = sys.stdin.isatty() and sys.stdout.isatty() and os.getenv("TERM") != "dumb"
     with closing(select.kqueue()) as queue, ExitStack() as stack, screen(interactive):
-        fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY)
-        stack.callback(os.close, fd)
-        watch(queue, fd)
+        parents = set()
+        for path in [ROOT, *folders(ROOT)]:
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            parents.add(fd)
+            stack.callback(os.close, fd)
+            watch(queue, fd)
         if interactive:
             queue.control([select.kevent(0, filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD),
                            select.kevent(signal.SIGWINCH, filter=select.KQ_FILTER_SIGNAL,
@@ -159,8 +163,7 @@ def follow():
         while True:
             if changed:
                 changed = False
-                current = max((p for p in ROOT.glob("m05-suite-*") if re.fullmatch("m05-suite-[a-f0-9]{10}", p.name)
-                               and not p.is_symlink() and p.is_dir()), key=lambda p: p.stat().st_birthtime, default=None)
+                current = next(iter(runs(ROOT)), None)
                 if current and (not panel or current != panel.tree.root):
                     streams.close()
                     old = panel.previous if panel else []
@@ -192,7 +195,7 @@ def follow():
                 if event.filter == select.KQ_FILTER_SIGNAL:
                     if panel:
                         panel.previous = []
-                elif event.ident == fd:
+                elif event.ident in parents:
                     changed = True
                 elif event.ident == 0:
                     data = os.read(0, 256).decode(errors="replace")

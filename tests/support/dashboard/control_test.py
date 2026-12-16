@@ -47,6 +47,13 @@ class Control(unittest.TestCase):
         self.assertNotIn("v6-hello", names)
         self.assertNotIn("M00", identifiers(cases))
 
+    def test_counter_selection_excludes_unrelated_sessions(self):
+        self.assertEqual(command(["v6-counter"]), ["m06_suite.py", "--only", "v6-counter"])
+        from m06_suite import plan, select, flatten
+        names = {case.name for cohort in select(list(plan()), ["v6-counter"]) for case in flatten(cohort)}
+        self.assertTrue({"v6-counter", "v6-store-counter", "v6-pixels-counter", "v6-metrics-counter"} <= names)
+        self.assertFalse({"v6-layout", "v6-input", "v6-hello", "v6-same", "v6-distinct"} & names)
+
     def test_local(self):
         self.assertEqual(command(["panel"]), ["m05_suite.py", "local", "--only", "panel"])
 

@@ -5,6 +5,15 @@ import re
 import sys
 
 
+def session_path(summary, name):
+    if not re.fullmatch("activity-[0-9a-f]{32}", name):
+        raise ValueError("unexpected generation")
+    archived = summary.parent / name
+    if archived.is_dir() and not archived.is_symlink():
+        return archived
+    return Path(__file__).resolve().parents[2] / "target/differential" / name
+
+
 def summarize(log):
     events = list(map(json.loads, (log / "activation.jsonl").read_text().splitlines()))
     live = {}
@@ -82,4 +91,4 @@ if __name__ == "__main__":
             row = json.loads(f.read_text())
             if "session" in row:
                 print(json.dumps(dict(batch=path.name, app=row["name"], session=row["session"],
-                                      exit=row["exit"], **summarize(path.parent / row["session"]))))
+                                      exit=row["exit"], **summarize(session_path(f, row["session"])))))

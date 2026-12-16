@@ -2,6 +2,7 @@
 import csv
 import hashlib
 import json
+from visual_metrics import session_path
 from pathlib import Path
 import re
 import subprocess
@@ -107,7 +108,7 @@ if __name__ == "__main__":
     for directory in sys.argv[1:]:
         for file in sorted(Path(directory).rglob("summary.json")):
             row = json.loads(file.read_text())
-            log = ROOT / "target/differential" / row["session"]
+            log = session_path(file, row["session"])
             if not re.fullmatch(r"activity-[0-9a-f]{32}", row["session"]):
                 raise ValueError("unknown session")
             output = ROOT / "target/compat" / log.name

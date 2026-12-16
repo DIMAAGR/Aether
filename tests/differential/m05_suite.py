@@ -14,6 +14,7 @@ import uuid
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tests/support"))
+import suite_store
 from batch import Case, Group, identifiers, run, rust_results
 
 WORK = ROOT / "target/differential"
@@ -299,7 +300,8 @@ def main():
     def execute(failed):
         nonlocal worker
         key = uuid.uuid4().hex[:10]
-        results = WORK / ("m05-suite-" + key)
+        group = "m00" if groups == {"baseline"} else ("m06" if groups <= {"graphics", "visual-install"} else "m05")
+        results = suite_store.destination(WORK, group, key)
         plan = matrix(groups, key, options.hold)
         numbers = identifiers(plan)
         if options.only:

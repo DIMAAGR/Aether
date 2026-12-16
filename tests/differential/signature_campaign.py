@@ -8,6 +8,7 @@ import uuid
 
 from compat_sources import CACHE, FOSS, APPS, ROOT, SDK, TOOLS, checked, digest
 sys.path.insert(0, str(ROOT / "tests/support"))
+import suite_store
 from batch import Case, run
 
 BASE = ROOT / "tests/fixtures/probe-apk/build/probe.apk"
@@ -97,7 +98,7 @@ def compare(path, name, apk, valid):
 
 
 if __name__ == "__main__":
-    root = ROOT / "target/differential" / ("m05-suite-" + uuid.uuid4().hex[:10])
+    root = suite_store.destination(ROOT / "target/differential", "aet073", uuid.uuid4().hex[:10])
     plan = [[Case("keys", "AET-073", "Fixtures independentes", prepare)]]
     for label in ("legacy-v1", "v1", "v2", "v3", "rotation", "changed", "size", "truncated", "certificate", "unsigned"):
         plan.append([Case(label, "Assinatura", label, lambda path, n=label: compare(

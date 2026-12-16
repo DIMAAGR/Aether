@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+from visual_metrics import session_path
 from pathlib import Path
 import re
 import subprocess
@@ -24,7 +25,7 @@ def compare(tool, batch, output=None):
         row = json.loads(path.read_text())
         if not re.fullmatch(r"activity-[0-9a-f]{32}", row["session"]):
             raise ValueError("unexpected generation")
-        folder = ROOT / "target/differential" / row["session"]
+        folder = session_path(path, row["session"])
         name = row["name"]
         steps = dict(STEPS[name])
         if row.get("keyboard"):

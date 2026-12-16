@@ -11,6 +11,7 @@ from functools import lru_cache
 
 from compat_sources import APPS, CACHE, FOSS, ROOT, TOOLS, aosp, catalog, checked, digest, fdroid, system
 sys.path.insert(0, str(ROOT / "tests/support"))
+import suite_store
 from batch import Blocked, Case, run
 
 image = lru_cache(maxsize=1)(system)
@@ -115,7 +116,7 @@ def admission(path, name):
 
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
-    directory = ROOT / "target/differential" / ("m05-suite-" + uuid.uuid4().hex[:10])
+    directory = suite_store.destination(ROOT / "target/differential", "aet118", uuid.uuid4().hex[:10])
     plan = []
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--resume")
@@ -123,10 +124,10 @@ def main():
     args = parser.parse_args()
     previous = None
     if args.resume:
-        if not re.fullmatch("m05-suite-[0-9a-f]{10}", args.resume):
-            parser.error("expected m05-suite-<generation>")
-        previous = directory.parent / args.resume
-        if not previous.is_dir() or previous.is_symlink():
+        suffix = args.resume.removeprefix("m05-suite-")
+        previous = next((p for p in suite_store.runs(ROOT / "target/differential")
+                         if p.name.rsplit("-", 1)[-1] == suffix and suite_store.finished(p)), None)
+        if previous is None:
             parser.error("unknown batch")
     tools = checkpoint()
     requested = args.apps or APPS + FOSS
