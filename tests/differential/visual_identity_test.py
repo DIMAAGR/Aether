@@ -114,12 +114,21 @@ class VisualIdentity(unittest.TestCase):
             entries = list(csv.DictReader(stream, delimiter="\t"))
         self.assertEqual(set(PINS.values()), {"hello.apk", "counter.apk", "input.apk", "layout.apk"})
         self.assertEqual(len(PINS), 4)
+        verified = (DOMAIN["VISUAL_ROOT"] / "verified.lock").read_text().splitlines()
+        self.assertEqual(len(verified), len(PINS))
         for digest, name in PINS.items():
             with self.subTest(name=name):
                 step = Path(name).stem
                 self.assertEqual({r["apk_sha256"] for r in entries if r["step"].split("-")[0] == step}, {digest})
                 self.assertEqual(DOMAIN["installed_package"]([LAB, digest]), "dev.aether.probes." + step)
-                self.assertEqual(len(DOMAIN["verify_activity"](LAB, digest)), 64)
+                # Independently re-run the SDK signer and unsigned ZIP oracle
+                # at fixture validation time. A different valid signer, stale
+                # class or duplicated row must not pass on digest length alone.
+                signer = DOMAIN["verify_activity"](LAB, digest)
+                self.assertEqual(len(signer), 64)
+                package = DOMAIN["installed_package"]([LAB, digest])
+                component = "dev.aether.visualprobes." + step.capitalize() + "Activity"
+                self.assertEqual(verified.count(f"{digest} {name} {signer} {package} 1 {component}"), 1)
 
     def test_substitution_and_tampering(self):
         digest, = [key for key, value in PINS.items() if value == "hello.apk"]

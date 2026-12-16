@@ -103,6 +103,17 @@ impl Entry {
         Ok(entry)
     }
 
+    /// Setup follows a successful PackageInstaller commit. Rebind the exact
+    /// installed code on each pass without granting a worker or touching CE.
+    pub(super) fn preparation(volume: &File, digest: &str) -> io::Result<UnixStream> {
+        let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
+        visual_request::verified_code(volume, app)?;
+        let entry = Self::pinned(app, identity(volume)?)?;
+        let (mut sender, receiver) = UnixStream::pair()?;
+        entry.send(&mut sender)?;
+        Ok(receiver)
+    }
+
     pub(super) fn send(self, channel: &mut UnixStream) -> io::Result<()> {
         let record = format!(
             "{} {} {} {}",
@@ -150,6 +161,8 @@ mod tests {
             );
             assert!(Entry::resolve(&dir, &dir, entry.app, b"changed").is_err());
             assert!(!root.join("launcher-v1").exists());
+            assert!(Entry::preparation(&dir, entry.app.digest()).is_err());
+            assert!(Entry::preparation(&dir, "unknown").is_err());
             Ok(())
         })();
         fs::remove_dir_all(root)?;

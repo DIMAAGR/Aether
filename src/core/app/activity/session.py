@@ -1962,6 +1962,13 @@ def read_catalog(channel, digest):
     return signer, target
 
 
+def prepared_catalog(channel, digest):
+    record = read_catalog(channel, digest)
+    if channel.recv(1):
+        raise ValueError("unexpected setup grant")
+    return record
+
+
 def verify_activity(directory, digest):
     if digest in VISUAL_FILES:
         name = VISUAL_FILES[digest]
@@ -2412,7 +2419,7 @@ def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, r
     activation_event(logs, "shell.spawn", client)
     if visual and mode == "direct":
         # Java reads an ASCII subset of modified UTF-8. An empty field is the
-        # reference or preparation path only, never a hosted visual launch.
+        # differential reference path only, never a hosted visual launch.
         target = (component or "").encode("ascii")
         client.stdin.write(len(target).to_bytes(2, "big") + target)
         client.stdin.flush()
@@ -4174,7 +4181,15 @@ def parse_profile():
                        and not os.getenv("AETHER_TEST_ACTIVITY_SHUTDOWN") and not os.getenv("AETHER_TEST_LATE_RESET"))
             if HOME_PROFILE or not (fresh or args.prepare_user or opening):
                 parser.error("visual profile requires isolated installation or user preparation")
-        if core_visual:
+        if not LAB and args.prepare_user and args.install_activity[1] in VISUAL_FILES:
+            # The writer closed before spawn. A setup record has no generation,
+            # request channel or launch grant. PackageInstaller and LAB still
+            # verify the original certificate and unsigned payload independently.
+            with socket.socket(fileno=os.dup(0)) as prepared:
+                with open(os.devnull, "rb") as empty:
+                    os.dup2(empty.fileno(), 0)
+                certificate, args.catalog_component = prepared_catalog(prepared, args.install_activity[1])
+        elif core_visual:
             certificate, args.catalog_component = read_catalog(args.core_admission, args.install_activity[1])
         else:
             certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])

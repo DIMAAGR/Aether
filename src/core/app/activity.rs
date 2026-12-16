@@ -299,6 +299,12 @@ fn session(
         ]);
         if phase == Phase::Prepare {
             command.arg("--prepare-user");
+            if hosted {
+                let volume = File::open(store)?;
+                let record = catalog::Entry::preparation(&volume, digest)?;
+                let fd: std::os::fd::OwnedFd = record.into();
+                command.stdin(Stdio::from(fd));
+            }
             None
         } else {
             let directory = File::open(store)?;

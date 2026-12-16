@@ -110,13 +110,16 @@ class Launch(unittest.TestCase):
             self.assertEqual(version, "1")
             payload = " ".join([digest, signer, package, component]).encode()
             header = len(payload).to_bytes(2, "big")
-            def resolve(frame):
+            def resolve(frame, reader="read_catalog"):
                 with contextlib.ExitStack() as stack:
                     core, worker = map(stack.enter_context, socket.socketpair())
                     core.sendall(frame)
                     core.shutdown(socket.SHUT_WR)
-                    return session["read_catalog"](worker, digest)
+                    return session[reader](worker, digest)
             self.assertEqual(resolve(header + payload), (signer, component))
+            self.assertEqual(resolve(header + payload, "prepared_catalog"), (signer, component))
+            with self.assertRaises(ValueError):
+                resolve(header + payload + bytes(16), "prepared_catalog")
             for bad in (b"", b"\xff\xff", header + payload[:-1]):
                 with self.assertRaises(ValueError):
                     resolve(bad)
