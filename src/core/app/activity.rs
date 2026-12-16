@@ -214,12 +214,32 @@ fn session(
     // activity command retains its own instrumentation and negative cohort.
     let hosted = digest != APK && !matches!(phase, Phase::Preview(_, None));
     let mut command = Command::new("python3");
+    #[cfg(feature = "counter-audit")]
+    let audit = logging == LaunchLogs::Full
+        && digest == VisualFixture::Counter.digest()
+        && matches!(
+            phase,
+            Phase::Preview(Some(25), Some(Launch { marks: Some(_), .. }))
+        )
+        && std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref());
+    #[cfg(not(feature = "counter-audit"))]
+    let audit = false;
     if hosted {
-        let window = Path::new(concat!(env!("OUT_DIR"), "/aether-window"));
-        if matches!(phase, Phase::Preview(..))
-            && fs::read(window)?
-                != include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice()
-        {
+        let asset = (
+            Path::new(concat!(env!("OUT_DIR"), "/aether-window")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice(),
+        );
+        #[cfg(feature = "counter-audit")]
+        let asset = if audit {
+            (
+                Path::new(concat!(env!("OUT_DIR"), "/counter-clicks")),
+                include_bytes!(concat!(env!("OUT_DIR"), "/counter-clicks")).as_slice(),
+            )
+        } else {
+            asset
+        };
+        let (window, expected) = asset;
+        if matches!(phase, Phase::Preview(..)) && fs::read(window)? != expected {
             return Err(io::ErrorKind::InvalidData.into());
         }
         command
@@ -277,6 +297,12 @@ fn session(
         command.env("AETHER_TEST_ACTIVATION_TRACE", "1");
         if hosted && matches!(phase, Phase::Preview(..)) {
             command.env("AETHER_TEST_FIRST_USE", "1");
+            if audit {
+                command.env("AETHER_TEST_COUNTER_CLICKS", "1");
+                if std::env::var("AETHER_COUNTER_PREPARE").as_deref() == Ok("1") {
+                    command.env("AETHER_TEST_PREPARE_HIDDEN", "1");
+                }
+            }
         }
     } else {
         command.stdout(Stdio::null());

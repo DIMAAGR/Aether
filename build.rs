@@ -16,8 +16,9 @@ fn main() {
     let presenter = format!("{mac}/android_window.swift");
     println!("cargo:rerun-if-changed={header}");
     println!("cargo:rerun-if-changed={presenter}");
-    let window = Command::new("xcrun")
-        .args([
+    let compile = |output: &str, extra: &[&str]| {
+        let mut swift = Command::new("xcrun");
+        swift.args([
             "--sdk",
             "macosx",
             "swiftc",
@@ -26,12 +27,21 @@ fn main() {
             "-import-objc-header",
             &header,
             &presenter,
-            "-o",
-        ])
-        .arg(out.join("aether-window"))
-        .status()
-        .unwrap();
-    assert!(window.success(), "AppKit build failed");
+        ]);
+        let window = swift
+            .args(extra)
+            .arg("-o")
+            .arg(out.join(output))
+            .status()
+            .unwrap();
+        assert!(window.success(), "AppKit build failed");
+    };
+    compile("aether-window", &[]);
+    if env::var_os("CARGO_FEATURE_COUNTER_AUDIT").is_some() {
+        let fixture = "tests/fixtures/graphics-buffer/counter_clicks.swift";
+        println!("cargo:rerun-if-changed={fixture}");
+        compile("counter-clicks", &["-D", "AETHER_COUNTER_CLICKS", fixture]);
+    }
     let found = Command::new("xcrun")
         .args(["--find", "swiftc"])
         .output()

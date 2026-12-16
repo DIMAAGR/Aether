@@ -14,6 +14,8 @@ sha2 = "0.11.0"
 [features]
 # Custódia CryptoKit do perfil seletivo do SystemServer.
 keystore = []
+# Isolated Counter input/receipt audit. Never part of the public build.
+counter-audit = ["keystore"]
 # Variantes A, B e C da AET-090 e medições de componentes. A variante C usa ABI
 # privada do Darwin e nunca entra no build de produção.
 tls-variants = []

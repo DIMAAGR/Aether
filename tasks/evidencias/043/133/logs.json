@@ -1,0 +1,34 @@
+[
+  {
+    "raw": "run-20261216-184245.WfUHasvG",
+    "logs": "off",
+    "exit": 0,
+    "real": "12.66",
+    "user": "7.15",
+    "sys": "3.23"
+  },
+  {
+    "raw": "run-20261216-184258.8siOCcT8",
+    "logs": "full",
+    "exit": 0,
+    "real": "12.25",
+    "user": "7.10",
+    "sys": "3.13"
+  },
+  {
+    "raw": "run-20261216-184310.R5ILUPtT",
+    "logs": "full",
+    "exit": 0,
+    "real": "13.56",
+    "user": "8.77",
+    "sys": "3.79"
+  },
+  {
+    "raw": "run-20261216-184324.S8skDW0G",
+    "logs": "off",
+    "exit": 0,
+    "real": "15.26",
+    "user": "11.02",
+    "sys": "4.91"
+  }
+]

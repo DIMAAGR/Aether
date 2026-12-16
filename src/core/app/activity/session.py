@@ -2018,6 +2018,10 @@ def activity_events(transcript, pid):
 def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, host_input=None, before_close=None):
     """The host can withdraw a snapshot even during a blocked pipe write."""
     deadline = time.monotonic() + timeout if timeout is not None else None
+    audit = not LAB and os.environ.get("AETHER_TEST_COUNTER_CLICKS") == "1"
+    if audit:
+        import threading
+        gesture = 0
     pending = memoryview(pixels)
     pipe = view.stdin.fileno()
     os.set_blocking(pipe, False)
@@ -2080,6 +2084,9 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
             if stalled is None or any(event.filter == select.KQ_FILTER_WRITE and event.ident == sink
                                       for event in ready):
                 while len(data) >= 13:
+                    if audit:
+                        started_ns = time.monotonic_ns()
+                        cpu = time.thread_time_ns()
                     packet = data[:13]
                     action, pid, x, y = struct.unpack(">BIII", packet)
                     if action == 7:
@@ -2112,6 +2119,12 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                         changes.append(select.kevent(sink, filter=select.KQ_FILTER_WRITE,
                                                      flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT))
                         break
+                    if audit and action in (0, 1):
+                        forwarded = time.monotonic_ns()
+                        elapsed_cpu = time.thread_time_ns() - cpu
+                        gesture += int(action == 0)
+                        print(f"relay id={gesture} action={action} pid={os.getpid()} tid={threading.get_native_id()} "
+                              f"begin_ns={started_ns} forwarded_ns={forwarded} cpu_ns={elapsed_cpu}", flush=True)
                     if stalled is not None:
                         changes.append(select.kevent(host_input.fileno(), filter=select.KQ_FILTER_READ,
                                                      flags=select.KQ_EV_ENABLE))
@@ -2150,6 +2163,12 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
         core.lifecycle(b"F", app, logs)
 
     args = [binary, str(fd), str(app.pid), title, str(hold)]
+    if not LAB and os.environ.get("AETHER_TEST_COUNTER_CLICKS") == "1":
+        if title != "Counter" or hold != 25 or not logs.is_absolute():
+            raise RuntimeError("unexpected Counter diagnostic scope")
+        evidence = logs / "clicks"
+        evidence.mkdir(mode=0o700)
+        args.append(str(evidence))
     if os.environ.get("AETHER_LAB_PAIR") in {"A", "B"}:
         args.append(os.environ["AETHER_LAB_PAIR"])
     with process(args, [fd], logs, "preview") as view:

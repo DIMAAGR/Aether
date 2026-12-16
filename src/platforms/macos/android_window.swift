@@ -30,7 +30,7 @@ private final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
     var deliver: ((UInt64) -> Void)?
     private var keys = [UInt16: UInt64]()
-    #if AETHER_DRAWABLE_EVIDENCE
+    #if AETHER_DRAWABLE_EVIDENCE || AETHER_COUNTER_CLICKS
     // Automated captures must not forward unrelated typing from the host.
     // Only the synchronous event sent by this window's fixture is admitted.
     weak var scriptedEvent: NSEvent?
@@ -39,7 +39,7 @@ private final class AndroidContent: NSView {
         // Do not remember a down event if its matching up would be orphaned.
         guard deliver != nil, let window, event.windowNumber == window.windowNumber,
               NSApp.isActive, window.isKeyWindow else { return false }
-        #if AETHER_DRAWABLE_EVIDENCE
+        #if AETHER_DRAWABLE_EVIDENCE || AETHER_COUNTER_CLICKS
         return event === scriptedEvent
         #else
         return true
@@ -88,6 +88,9 @@ private final class AndroidContent: NSView {
     // A relayout invalidates the old coordinate space until the new
     // drawable has actually reached the display. Keyboard focus is separate.
     var presentedSize: CGSize?
+    #if AETHER_COUNTER_CLICKS
+    private var gesture = 0
+    #endif
     private var dragging = false
     private var position: UInt64 = 0
 
@@ -116,13 +119,24 @@ private final class AndroidContent: NSView {
         presentedSize.flatMap { PresentationArea(bounds: bounds, size: $0) }
     }
     private func emit(_ action: UInt64, _ event: NSEvent) {
+        #if AETHER_COUNTER_CLICKS
+        let received = CACurrentMediaTime()
+        if action == 0 { gesture += 1 }
+        #endif
         guard let area = viewport else { cancel(); return }
         position = area.position(convert(event.locationInWindow, from: nil))
+        #if AETHER_COUNTER_CLICKS
+        let mapped = CACurrentMediaTime()
+        #endif
         deliver?((action << 32) | position)
+        #if AETHER_COUNTER_CLICKS
+        let sent = CACurrentMediaTime()
+        print("pointer id=\(gesture) action=\(action) received_ns=\(UInt64(received * 1e9)) mapped_ns=\(UInt64(mapped * 1e9)) sent_ns=\(UInt64(sent * 1e9))")
+        #endif
     }
 }
 
-#if AETHER_DRAWABLE_EVIDENCE || AETHER_KEY_SEQUENCE || AETHER_PAIR
+#if AETHER_DRAWABLE_EVIDENCE || AETHER_KEY_SEQUENCE || AETHER_PAIR || AETHER_COUNTER_CLICKS
 extension NSWindow {
     // Reserve host chrome below the title. Never overlay the APK, resize
     // its viewport or change the coordinate space of the input responder.
@@ -149,7 +163,7 @@ extension NSWindow {
     }
 
     func sendFixtureEvent(_ event: NSEvent, shortcut: Bool = false) {
-        #if AETHER_DRAWABLE_EVIDENCE
+        #if AETHER_DRAWABLE_EVIDENCE || AETHER_COUNTER_CLICKS
         guard event.windowNumber == windowNumber, let view = contentView as? AndroidContent else { return }
         view.scriptedEvent = event
         defer { view.scriptedEvent = nil }
@@ -226,6 +240,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var ending = false
     private var closeDeferred = false
     private var closing = false
+    #if AETHER_COUNTER_CLICKS
+    private var submitTime = 0.0
+    private let clicks = CounterClicks()
+    #endif
     private var receivedAt = 0.0
     private var mapTotal = 0.0
     #if AETHER_DRAWABLE_EVIDENCE
@@ -239,6 +257,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var requested: SIMD2<Int>?
 
     static func main() {
+        #if AETHER_COUNTER_CLICKS
+        guard CommandLine.arguments.count == 6, CommandLine.arguments[3] == "Counter",
+              CommandLine.arguments[4] == "25", CommandLine.arguments[5].hasPrefix("/") else { exit(2) }
+        #endif
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
@@ -248,6 +270,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         let start = CACurrentMediaTime()
         guard owner.prepareRenderer() else { owner.finish(false); return }
         print("renderer_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
+        #if AETHER_COUNTER_CLICKS
+        if ProcessInfo.processInfo.environment["AETHER_TEST_PREPARE_HIDDEN"] == "1" {
+            let begin = CACurrentMediaTime()
+            guard owner.prepareWindow(), owner.window?.isVisible == false else {
+                owner.finish(false); return
+            }
+            print("window_hidden_ms=\((CACurrentMediaTime() - begin) * 1000)")
+        }
+        #endif
         owner.observe()
         withExtendedLifetime(owner) { app.run() }
     }
@@ -314,7 +345,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.title = "Aether · " + CommandLine.arguments[3] + " (APK)"
-        #if AETHER_KEY_SEQUENCE || AETHER_DRAWABLE_EVIDENCE || AETHER_PAIR
+        #if AETHER_KEY_SEQUENCE || AETHER_DRAWABLE_EVIDENCE || AETHER_PAIR || AETHER_COUNTER_CLICKS
         w.showAutomationWarning()
         w.title = "AUTOMÁTICO · NÃO CLICAR · " + CommandLine.arguments[3]
         #endif
@@ -345,6 +376,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         w.title = "AUTOMÁTICO · NÃO CLICAR · " + (other ? "B" : "A")
         w.setFrameOrigin(NSPoint(x: w.frame.minX + (other ? 180 : -180), y: w.frame.minY))
         #endif
+        return true
+    }
+
+    private func showWindow(_ w: NSWindow) {
         w.makeKeyAndOrderFront(nil)
         #if AETHER_DRAWABLE_EVIDENCE
         w.level = .floating
@@ -356,7 +391,6 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         CATransaction.flush()
         print("window=\(w.windowNumber) source=APK RGBX=1200x2667")
         fflush(stdout)
-        return true
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -424,9 +458,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             draw(base, number, attempts: 8)
             return
         }
-        if window == nil {
+        if last == 0 && pending == nil {
             let start = CACurrentMediaTime()
-            guard prepareWindow() else { finish(false); return }
+            guard window != nil || prepareWindow(), let window else { finish(false); return }
+            showWindow(window)
             print("window_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
         }
         let start = CACurrentMediaTime()
@@ -480,6 +515,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         #if AETHER_DRAWABLE_EVIDENCE
         guard evidence.encode(command, drawable.texture) else { finish(false); return }
         #endif
+        #if AETHER_COUNTER_CLICKS
+        guard clicks.encode(command, drawable.texture) else { finish(false); return }
+        #endif
         receipt = DisplayReceipt()
         drawable.addPresentedHandler { [weak self] result in
             let when = result.presentedTime
@@ -494,6 +532,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             }
         }
         command.present(drawable)
+        #if AETHER_COUNTER_CLICKS
+        submitTime = CACurrentMediaTime()
+        #endif
         command.commit()
     }
 
@@ -542,6 +583,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             pending = nil
             return
         }
+        #if AETHER_COUNTER_CLICKS
+        let acknowledged = CACurrentMediaTime()
+        print("frame id=\(number) received_ns=\(UInt64(receivedAt * 1e9)) submit_ns=\(UInt64(submitTime * 1e9)) presented_ns=\(UInt64(when * 1e9)) receipt_ns=\(UInt64(acknowledged * 1e9))")
+        #endif
         displayed += 1
         let presentation = when - receivedAt
         if displayed == 1 { print("first_frame_ms=\(presentation * 1000)") }
@@ -594,6 +639,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             // Publish only the newest size once the producer can accept input.
             requestLayout()
             publishGeometry()
+            #if AETHER_COUNTER_CLICKS
+            if let window { clicks.presented(window, frame: number, time: when) }
+            #endif
         }
     }
 
