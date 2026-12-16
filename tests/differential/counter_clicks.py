@@ -128,7 +128,26 @@ def scene(result, authority):
         count["buffer"] = int(buffers[0])
 
 
-def audit(log, relay=None):
+def dispatches(text, pid):
+    # System.nanoTime and Mach uptime have different origins. Use only
+    # differences on the Java lane and correlate by owner, gesture and edge.
+    fields = "received_ns authorized_ns created_ns injecting_ns finished_ns"
+    rows = [numbers(s, "id action pid tid " + fields)
+            for s in text.splitlines() if s.startswith("dispatch ")]
+    require(len(rows) == 4 and len({r["tid"] for r in rows}) == 1, "incomplete dispatch")
+    last = 0
+    for i, row in enumerate(rows):
+        require((row["id"], row["action"], row["pid"]) == (1+i//2, i%2, pid)
+                and row["tid"] > 0, "wrong dispatch owner or gesture")
+        stamps = [row[k] for k in fields.split()]
+        require(stamps == sorted(stamps) and stamps[0] >= last, "unordered dispatch")
+        last = stamps[-1]
+        row["durations_ns"] = dict(zip(("authorization", "motion", "lookup", "inject"),
+                                      (b-a for a, b in zip(stamps, stamps[1:])), strict=True))
+    return rows
+
+
+def audit(log, relay=None, require_dispatch=False):
     metrics = summarize(log)
     require_cleanup(metrics)
     trace = (log / "preview.stdout").read_text()
@@ -154,6 +173,8 @@ def audit(log, relay=None):
     scene(result, (log / "authority.stderr").read_text())
     result["preparation_ms"] = {k: float(v) for k, v in re.findall(
         r"^(renderer_prepare|window_hidden|window_prepare)_ms=([\d.]+)$", trace, re.M)}
+    if require_dispatch or any(s.startswith("dispatch ") for s in managed.splitlines()):
+        result["dispatch"] = dispatches(managed, pid)
     if relay:
         join_relay(result, relay.read_text())
     return result
@@ -163,5 +184,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--relay", type=Path, help="Raw stdout from the same run")
+    parser.add_argument("--require-dispatch", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(audit(args.directory, args.relay), indent=2))
+    print(json.dumps(audit(args.directory, args.relay, args.require_dispatch), indent=2))

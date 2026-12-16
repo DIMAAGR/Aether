@@ -169,19 +169,30 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
         }
     }
 
+    private static final int DRAIN_PACKAGES = 0x50;
+
     // Only the host supervisor owns stdin. No application can nominate
     // another process, target UID or display. Never wait for InputDispatcher
     // while holding the ATMS global lock.
-    private static void visualInput(int request) throws Exception {
+    // Return true only when withdrawal consumed the drain command itself.
+    private static boolean visualInput(int request) throws Exception {
         String pkg = "dev.aether.probes." + new String[]{"hello", "counter", "input", "layout"}[request - 5];
         java.io.DataInputStream stream = new java.io.DataInputStream(System.in);
+        final boolean trace = Boolean.getBoolean("aether.counter.trace");
+        int gesture = 0;
         long down = 0;
         long[] held = new long[128];
         Object target = null;
         int producer = 0;
         for (;;) {
             int action = stream.read();
-            if (action < 0) return;
+            if (action < 0) return false;
+            // A lost producer cannot send finish. P is a standalone supervisor
+            // command at a packet boundary, never an input action or a finish.
+            if (action == DRAIN_PACKAGES) {
+                System.out.println("headless: visual input withdrawn before finish");
+                return true;
+            }
             int pid = stream.readInt();
             int x = stream.readInt();
             int y = stream.readInt();
@@ -189,6 +200,7 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                 throw new SecurityException("invalid visual session");
             }
             producer = pid;
+            long received = trace ? System.nanoTime() : 0;
             Method lookup = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
             Object tasks = lookup.invoke(null, "activity_task");
             synchronized (read(tasks, "mGlobalLock")) {
@@ -206,7 +218,7 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                     int result = (int)finish.invoke(activity, "aether-host-close", true);
                     if (result == 0) throw new IllegalStateException("finish refused");
                     System.out.println("visual: finish accepted pid=" + pid);
-                    return;
+                    return false;
                 }
                 Object display = call(root, "getDefaultDisplay");
                 Object focused = read(display, "mCurrentFocus");
@@ -215,6 +227,7 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                     throw new SecurityException("visual target has no focus");
                 }
             }
+            long authorized = trace ? System.nanoTime() : 0;
             long now = android.os.SystemClock.uptimeMillis();
             android.view.InputEvent event;
             if (action == 4 || action == 5) {
@@ -235,10 +248,20 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                 event = touch;
             }
             try {
+                long created = trace ? System.nanoTime() : 0;
                 Object input = lookup.invoke(null, "input");
                 Method inject = Class.forName("android.hardware.input.IInputManager")
                         .getMethod("injectInputEventToTarget", android.view.InputEvent.class, int.class, int.class);
+                long injecting = trace ? System.nanoTime() : 0;
                 if (!(boolean) inject.invoke(input, event, 2, 10009)) throw new IllegalStateException("input rejected");
+                if (trace && action <= 1) {
+                    long finished = System.nanoTime();
+                    if (action == 0) gesture++;
+                    System.out.println("dispatch id=" + gesture + " action=" + action + " pid=" + pid
+                            + " tid=" + android.os.Process.myTid() + " received_ns=" + received
+                            + " authorized_ns=" + authorized + " created_ns=" + created
+                            + " injecting_ns=" + injecting + " finished_ns=" + finished);
+                }
                 System.out.println("visual: input finished pid=" + pid + " action=" + action + (action < 4 ? " x=" + x + " y=" + y : ""));
             } finally {
                 if (event instanceof android.view.MotionEvent) ((android.view.MotionEvent) event).recycle();
@@ -296,8 +319,10 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                         || !((Handler) read(storage, "mHandler")).post(() -> storageReady(storage, request))) {
                     throw new IllegalStateException("no local storage handler");
                 }
-                if (command > 8) visualInput(request);
-                if (request >= 5 && System.in.read() == 0x50) drainPackages();
+                boolean drainPending = command > 8 && visualInput(request);
+                if (request >= 5 && (drainPending || System.in.read() == DRAIN_PACKAGES)) {
+                    drainPackages();
+                }
                 // Fault control on a disposable environment only. Request the
                 // upstream handler reset after the real unlock and app cycle.
                 if (request == 3 && System.in.read() == 4) {

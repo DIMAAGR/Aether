@@ -3177,6 +3177,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 env["AETHER_TEST_DIRECT_SERVER"] = "1"
                 if install_activity and install_activity[1] in VISUAL_FILES:
                     env["AETHER_TEST_VISUAL_SERVER"] = "1"
+                    if not LAB and os.environ.get("AETHER_TEST_COUNTER_CLICKS") == "1":
+                        env["AETHER_TEST_COUNTER_CLICKS"] = "1"
                 if os.environ.get("AETHER_TEST_LOCAL_CODECS") == "1":
                     env["AETHER_TEST_LOCAL_CODECS"] = "1"
             activation_event(logs, "managed.prepare")

@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from counter_clicks import audit, COMPONENT, FLOW, PACKAGE
+from counter_clicks import audit, dispatches, COMPONENT, FLOW, PACKAGE
 
 
 class Receipts(unittest.TestCase):
@@ -50,6 +50,16 @@ class Receipts(unittest.TestCase):
 
     def write(self, name, lines):
         (self.log / name).write_text("\n".join(lines) + "\n")
+
+    def test_dispatch_intervals(self):
+        text = "\n".join(f"dispatch id={1+i//2} action={i%2} pid=9 tid=11 received_ns={10*i} "
+                         f"authorized_ns={10*i+1} created_ns={10*i+3} injecting_ns={10*i+4} "
+                         f"finished_ns={10*i+9}" for i in range(4))
+        self.assertEqual(dispatches(text, 9)[2]["durations_ns"]["inject"], 5)
+        for bad in ("", text+ "\n"+text, text.replace("pid=9", "pid=8"),
+                    text.replace("created_ns=3 ", "created_ns=0 ")):
+            with self.assertRaises(ValueError):
+                dispatches(bad, 9)
 
     def test_correlated(self):
         result = audit(self.log)

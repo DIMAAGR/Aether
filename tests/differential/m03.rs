@@ -1975,6 +1975,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             class
         },
     ];
+    if direct_server
+        && std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some()
+        && std::env::var_os("AETHER_TEST_COUNTER_CLICKS").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+    {
+        art_argv.insert(1, "-Daether.counter.trace=true");
+    }
     if system_server_jni.is_some() {
         art_argv.insert(1, "-Djava.library.path=/system/lib64");
     }
@@ -2435,7 +2442,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     });
                     let probe = verified_classpath_file(
                         &path,
-                        "1974f7d550fe0bef572842f3604241d241072edf654a565e7331d78473ccc78b",
+                        "064fa05b1465e1409bdbb3c2c2a36cfe82714e47119e04e82f17626460b40cb3",
                     )
                     .or_else(|error| {
                         if visual {
