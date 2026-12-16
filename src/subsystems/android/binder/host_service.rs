@@ -18,6 +18,7 @@ pub(crate) enum HostEvent<'a> {
     Display(std::os::fd::BorrowedFd<'a>, std::os::fd::BorrowedFd<'a>),
     Readable(std::os::fd::BorrowedFd<'a>),
     Disconnect(std::os::fd::BorrowedFd<'a>),
+    DisconnectUntil(std::os::fd::BorrowedFd<'a>, std::time::Instant),
 }
 
 const SERVICE_MANAGER: u32 = 0;

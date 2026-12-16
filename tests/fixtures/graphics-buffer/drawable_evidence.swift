@@ -114,7 +114,10 @@ func exerciseLayout(_ window: NSWindow) {
     }
     for step in 0...12 {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.25 + Double(step) * 0.08) {
-            guard window.isKeyWindow else { return }
+            guard window.isKeyWindow else {
+                print("layout drag withheld without focus step=\(step)")
+                return
+            }
             let at = view.convert(NSPoint(x: view.bounds.midX,
                              y: view.bounds.height * (0.22 + CGFloat(min(step, 10)) * 0.052)), to: nil)
             let kind: NSEvent.EventType = step == 0 ? .leftMouseDown : step == 12 ? .leftMouseUp : .leftMouseDragged

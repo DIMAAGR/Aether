@@ -39,7 +39,47 @@ struct Cached {
     file: File,
     credit: Credit,
 }
+// Update IDs are monotonic and unique inside this SurfaceFlinger. A
+// replacement listener or scene must never inherit a waiting input.
+#[derive(Clone, Copy)]
+struct WaitingInput {
+    message: i64,
+    update: i64,
+    until: std::time::Instant,
+}
+
+#[derive(Debug, PartialEq)]
+enum Admission {
+    Ready,
+    Await(i64),
+    Refused,
+}
+
+fn admission(
+    listeners: &BTreeMap<u32, Listener>,
+    display: DisplayConfiguration,
+    windows: &WindowList,
+    expected: Option<i64>,
+) -> Admission {
+    let mut state = Admission::Refused;
+    for listener in listeners.values() {
+        let Some((_, _, update)) = listener.sent.as_ref() else {
+            continue;
+        };
+        if expected.is_some_and(|id| id != *update) || !listener.current(Some(display), windows) {
+            continue;
+        }
+        match listener.offered {
+            None => return Admission::Ready,
+            Some(id) if id == *update => state = Admission::Await(id),
+            _ => {}
+        }
+    }
+    state
+}
+
 pub(super) struct Queue {
+    waiting: Option<WaitingInput>,
     held: Credit,
     charges: BTreeMap<u64, Credit>,
     recent: VecDeque<[i32; 2]>,
@@ -60,8 +100,13 @@ pub(super) struct Queue {
 }
 
 impl Queue {
+    pub(super) fn input_deadline(&self) -> Option<std::time::Instant> {
+        self.waiting.map(|input| input.until)
+    }
+
     pub(super) fn new(frame: &Frame) -> Self {
         Self {
+            waiting: None,
             recent: VecDeque::new(),
             held: None,
             charges: BTreeMap::new(),
@@ -305,8 +350,12 @@ impl SurfaceFlinger<'_> {
         let id = window.layer;
         let producer = window.sink.pid;
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
+        let waiting = queue.waiting.take();
         if let Some(input) = events
-            && let Some(message) = queue.receipt(endpoint)?
+            && let Some(message) = match waiting {
+                Some(event) => Some(event.message),
+                None => queue.receipt(endpoint)?,
+            }
         {
             if message < 0 {
                 if queue.closing {
@@ -321,14 +370,40 @@ impl SurfaceFlinger<'_> {
                     return Ok(());
                 }
                 let focused = self.windows.permits_input(window);
-                let acknowledged = self.listeners.values().any(|entry| {
-                    entry.offered.is_none() && entry.current(Some(display), &scene.windows)
-                });
-                if !focused || !acknowledged || queue.previous.is_none() {
-                    eprintln!(
-                        "surfaceflinger: input refused focus={focused} acknowledged={acknowledged}"
-                    );
+                let expired = waiting.is_some_and(|event| std::time::Instant::now() >= event.until);
+                if !focused || queue.previous.is_none() || expired {
+                    eprintln!("surfaceflinger: input refused focus={focused} expired={expired}");
                     return Ok(());
+                }
+                match admission(
+                    &self.listeners,
+                    display,
+                    &scene.windows,
+                    waiting.map(|event| event.update),
+                ) {
+                    Admission::Await(update) => {
+                        queue.waiting = Some(waiting.unwrap_or_else(|| {
+                            eprintln!("surfaceflinger: awaiting input update={update}");
+                            WaitingInput {
+                                message,
+                                update,
+                                until: std::time::Instant::now()
+                                    + std::time::Duration::from_millis(250),
+                            }
+                        }));
+                        return Ok(());
+                    }
+                    Admission::Refused => {
+                        eprintln!(
+                            "surfaceflinger: input refused focus={focused} acknowledged=false"
+                        );
+                        return Ok(());
+                    }
+                    Admission::Ready => {
+                        if let Some(event) = waiting {
+                            eprintln!("surfaceflinger: resumed input update={}", event.update);
+                        }
+                    }
                 }
                 if let Some((extent, packet)) = resize(message, producer) {
                     if !queue.gesture && queue.requested.is_none() && queue.displayed != extent {
@@ -603,6 +678,48 @@ fn coordinates_and_order_are_scoped_to_the_authorized_region() {
     assert!(gesture(center | (3 << 32), 7, full, &mut active).is_some());
     assert!(!active);
     assert!(gesture(center | (1 << 32), 7, full, &mut active).is_none());
+}
+
+#[test]
+fn input_waits_only_for_the_exact_scene_and_listener_update() {
+    let display = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let windows = WindowList::default();
+    let mut listeners = BTreeMap::new();
+    listeners.insert(
+        7,
+        Listener {
+            id: 1,
+            pid: 7,
+            offered: Some(8),
+            sent: Some((Some(display), windows.clone(), 8)),
+        },
+    );
+    assert_eq!(
+        admission(&listeners, display, &windows, None),
+        Admission::Await(8)
+    );
+    assert_eq!(
+        admission(&listeners, display, &windows, Some(8)),
+        Admission::Await(8)
+    );
+    listeners.get_mut(&7).unwrap().offered = None;
+    assert_eq!(
+        admission(&listeners, display, &windows, Some(8)),
+        Admission::Ready
+    );
+    assert_eq!(
+        admission(&listeners, display, &WindowList::default(), Some(8)),
+        Admission::Refused
+    );
+    assert_eq!(
+        admission(&listeners, display, &windows, Some(7)),
+        Admission::Refused
+    );
+    listeners.clear();
+    assert_eq!(
+        admission(&listeners, display, &windows, Some(8)),
+        Admission::Refused
+    );
 }
 
 #[cfg(test)]

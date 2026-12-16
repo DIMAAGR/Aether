@@ -102,14 +102,14 @@ struct Listener {
     id: i64,
     pid: u32,
     offered: Option<i64>,
-    sent: Option<(Option<DisplayConfiguration>, WindowList)>,
+    sent: Option<(Option<DisplayConfiguration>, WindowList, i64)>,
 }
 
 impl Listener {
     // The retained Arc is the generation of this private input scene. A late
     // acknowledgement for A must not acknowledge A → B → A with equal values.
     fn current(&self, display: Option<DisplayConfiguration>, windows: &WindowList) -> bool {
-        self.sent.as_ref().is_some_and(|(config, offered)| {
+        self.sent.as_ref().is_some_and(|(config, offered, _)| {
             *config == display && std::sync::Arc::ptr_eq(offered, windows)
         })
     }
@@ -260,7 +260,15 @@ impl Service for SurfaceFlinger<'_> {
     fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
         Ok(self.disconnect.as_ref().map(|fd| match &self.preview {
             Some((_, socket, Some(_))) if self.offered.is_some() => {
-                HostEvent::Display(fd.as_fd(), socket.as_fd())
+                // While one input awaits Binder, watching the socket would
+                // spin on the next queued event. Preserve disconnect and expiry.
+                match self
+                    .offered
+                    .and_then(|id| self.pending.get(&id)?.input_deadline())
+                {
+                    Some(until) => HostEvent::DisconnectUntil(fd.as_fd(), until),
+                    None => HostEvent::Display(fd.as_fd(), socket.as_fd()),
+                }
             }
             _ => HostEvent::Disconnect(fd.as_fd()),
         }))
@@ -303,7 +311,7 @@ impl Service for SurfaceFlinger<'_> {
                 Ok(()) => {
                     self.update_id = next;
                     entry.offered = Some(id);
-                    entry.sent = Some((snapshot, self.windows.scene().windows.clone()));
+                    entry.sent = Some((snapshot, self.windows.scene().windows.clone(), id));
                 }
                 Err(error)
                     if matches!(
@@ -900,7 +908,7 @@ impl SurfaceFlinger<'_> {
                     .find(|listener| listener.id == id)
                 {
                     if listener.offered == Some(update) {
-                        if let Some((_, windows)) = &listener.sent {
+                        if let Some((_, windows, _)) = &listener.sent {
                             for window in windows.iter() {
                                 eprintln!(
                                     "surfaceflinger: acknowledged update={update} listener={id} layer={} owner={} config={} hidden={} region={:?}",
@@ -1292,7 +1300,7 @@ mod tests {
             id: 1,
             pid: 7,
             offered: None,
-            sent: Some((Some(display), initial.clone())),
+            sent: Some((Some(display), initial.clone(), 1)),
         };
         assert!(listener.current(Some(display), &initial));
         assert!(!listener.current(None, &initial));

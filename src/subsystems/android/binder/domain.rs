@@ -26,9 +26,13 @@ use std::{
 fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::io::Result<bool> {
     use crate::platforms::fd_events::{Interest, poll};
     use std::io::ErrorKind;
+    let deadline = match host {
+        HostEvent::DisconnectUntil(_, deadline) => Some(deadline),
+        _ => None,
+    };
     let (fd, disconnect, extra) = match host {
         HostEvent::Readable(fd) => (fd, false, None),
-        HostEvent::Disconnect(fd) => (fd, true, None),
+        HostEvent::Disconnect(fd) | HostEvent::DisconnectUntil(fd, _) => (fd, true, None),
         HostEvent::Display(fd, ack) => (fd, true, Some(ack)),
     };
     let interests = [signal, fd, extra.unwrap_or(fd)].map(|fd| Interest {
@@ -38,14 +42,20 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
     });
     let interests = &interests[..if extra.is_some() { 3 } else { 2 }];
     loop {
-        let ready = match poll(interests, None) {
+        let ready = match poll(
+            interests,
+            deadline.map(|limit| limit.saturating_duration_since(std::time::Instant::now())),
+        ) {
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             result => result?,
         };
         if ready.iter().any(|r| r.error || r.invalid) || (ready[1].hangup && !disconnect) {
             return Err(ErrorKind::InvalidData.into());
         }
-        return Ok(ready[1..].iter().any(|r| r.read || r.hangup));
+        return Ok(
+            deadline.is_some_and(|limit| std::time::Instant::now() >= limit)
+                || ready[1..].iter().any(|r| r.read || r.hangup),
+        );
     }
 }
 
@@ -55,6 +65,15 @@ fn native_event_and_broker_close_remain_observable_together() {
     let [signal, broker] = pipe(false).map_err(std::io::Error::from).unwrap();
     let [host, writer] = pipe(true).map_err(std::io::Error::from).unwrap();
     let ready = || host_ready(signal.as_fd(), HostEvent::Readable(host.as_fd()));
+    let deadline = std::time::Instant::now() + Duration::from_millis(2);
+    assert!(
+        host_ready(
+            signal.as_fd(),
+            HostEvent::DisconnectUntil(host.as_fd(), deadline)
+        )
+        .unwrap()
+    );
+    assert!(std::time::Instant::now() >= deadline);
     write_marker(writer.as_fd()).unwrap();
     assert!(ready().unwrap());
     drop(broker);

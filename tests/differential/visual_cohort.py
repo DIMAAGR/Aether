@@ -103,6 +103,12 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False):
             if proc.returncode != (5 if lose else 0) or not log:
                 raise RuntimeError(f"{name} exit {proc.returncode}")
             trace = (log / "preview.stdout").read_text()
+            summary["focus_interruptions"] = [
+                line for line in trace.splitlines() if line.startswith((
+                    "layout drag withheld without focus", "selection focus timeout",
+                    "pair lost focus before click", "pair focus timed out",
+                ))
+            ]
             events = (log / "managed.stdout").read_text(errors="replace")
             if lose:
                 errors = (path / "stderr.log").read_text().splitlines()
