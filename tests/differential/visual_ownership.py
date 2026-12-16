@@ -2,6 +2,33 @@
 import re
 
 
+def focus_delivery(trace):
+    """Verify the first Counter focus transaction and balanced subsequent submissions."""
+    owner = acknowledged = held = False
+    delivered = 0
+    for line in trace.splitlines():
+        if line.startswith("surfaceflinger: bootFinished linked"):
+            if owner or line != "surfaceflinger: bootFinished linked window":
+                raise ValueError("unexpected boot coupling")
+            owner = True
+        elif line.startswith("surfaceflinger: acknowledged update="):
+            acknowledged = owner
+        elif line == "surfaceflinger: acquired inputflinger for acknowledged focus":
+            if not acknowledged or held:
+                raise ValueError("input before scene acknowledgement")
+            held = True
+        elif line == "surfaceflinger: submitted focus to inputflinger":
+            if not held:
+                raise ValueError("focus without input endpoint")
+            delivered += 1
+            held = False
+        elif line.startswith("surfaceflinger: focus submission failed"):
+            raise ValueError("input submission failure")
+    if held or not delivered:
+        raise ValueError("incomplete focus delivery")
+    return delivered
+
+
 def receipts(trace):
     pending = None
     count = 0

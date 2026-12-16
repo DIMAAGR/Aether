@@ -37,7 +37,7 @@ impl Target {
     }
 }
 
-pub(super) struct Pending {
+struct Pending {
     target: Option<Target>,
     pub(super) request: Focus,
 }
@@ -140,7 +140,24 @@ impl WindowFocus {
         }
     }
 
-    pub(super) fn take_acknowledged(&mut self, acknowledged: bool) -> Option<Pending> {
+    pub(super) fn deliver(
+        &mut self,
+        acknowledged: impl FnOnce() -> bool,
+        submit: impl FnOnce(&Focus) -> std::io::Result<()>,
+    ) -> std::io::Result<bool> {
+        if self.pending.is_none() {
+            return Ok(false);
+        }
+        let Some(pending) = self.take_acknowledged(acknowledged()) else {
+            return Ok(false);
+        };
+        // A failed lookup or submission cannot grant input or replay a stale request.
+        submit(&pending.request)?;
+        self.submitted(pending);
+        Ok(true)
+    }
+
+    fn take_acknowledged(&mut self, acknowledged: bool) -> Option<Pending> {
         if !acknowledged {
             return None;
         }
@@ -150,7 +167,7 @@ impl WindowFocus {
     // Called synchronously only after successful submission to InputFlinger.
     // Actual dispatch still requires the listener's current scene and Android's
     // target checks. Never revive a grant by recycling a Binder handle.
-    pub(super) fn submitted(&mut self, pending: Pending) {
+    fn submitted(&mut self, pending: Pending) {
         self.active = pending.target;
     }
 
@@ -278,6 +295,51 @@ mod tests {
                 .stage(request(), &[(id(1), update)], true)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn focus_lookup_requires_a_live_request_and_ack() {
+        let idle = |state: &mut WindowFocus| {
+            assert!(
+                !state
+                    .deliver(|| panic!("idle scan"), |_| panic!("idle lookup"))
+                    .unwrap()
+            );
+        };
+        idle(&mut WindowFocus::default());
+        let mut state = pending();
+        assert!(
+            !state
+                .deliver(|| false, |_| panic!("unacknowledged lookup"))
+                .unwrap()
+        );
+        state.release(id(1));
+        idle(&mut state);
+        let mut failed = pending();
+        assert!(
+            failed
+                .deliver(
+                    || true,
+                    |_| Err(std::io::ErrorKind::PermissionDenied.into())
+                )
+                .is_err()
+        );
+        assert!(!failed.permits(&window(id(1), 42, 7)));
+        idle(&mut failed);
+        let mut success = pending();
+        assert!(
+            success
+                .deliver(
+                    || true,
+                    |request| {
+                        assert_eq!(request.token, Some(7));
+                        Ok(())
+                    }
+                )
+                .unwrap()
+        );
+        assert!(success.permits(&window(id(1), 42, 7)));
+        idle(&mut success);
     }
 
     #[test]

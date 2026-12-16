@@ -1,6 +1,6 @@
 import unittest
 
-from visual_ownership import generations, receipts
+from visual_ownership import generations, receipts, focus_delivery
 
 
 class Ownership(unittest.TestCase):
@@ -12,6 +12,17 @@ class Ownership(unittest.TestCase):
         check_drag_interruption([0, 3, 0, 2, 3], "window focus lost")
         check_drag_interruption([0, 3, 0, 2, 1], loss)
         check_drag_interruption([0, 3, 2, 2, 3], loss)
+
+    def test_focus_requires_separate_lookup_after_ack(self):
+        boot = "surfaceflinger: bootFinished linked window"
+        ack = "surfaceflinger: acknowledged update=2 listener=1"
+        acquire = "surfaceflinger: acquired inputflinger for acknowledged focus"
+        send = "surfaceflinger: submitted focus to inputflinger"
+        self.assertEqual(focus_delivery("\n".join([boot, ack, acquire, send])), 1)
+        for rows in ([boot, acquire, ack, send], [boot, ack, send], [boot, ack, acquire],
+                     [boot, ack, acquire, acquire, send], [boot + " and inputflinger", ack, acquire, send]):
+            with self.assertRaises(ValueError):
+                focus_delivery("\n".join(rows))
 
     def test_receipts(self):
         trace = ("metal completed frame=1\npresented=1 time=1\n"

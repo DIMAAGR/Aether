@@ -2,7 +2,7 @@
 //! WMS still decides Activity placement. Only the compositor owns submitted frames.
 use super::{
     DisplayConfiguration, scene,
-    window_focus::{Focus, Pending, WindowFocus},
+    window_focus::{Focus, WindowFocus},
 };
 use crate::subsystems::android::binder::host_service::{HeldHandle, HostService};
 use std::collections::BTreeMap;
@@ -90,12 +90,13 @@ impl<'a> WindowAuthority<'a> {
         self.endpoints.clear();
     }
 
-    pub(super) fn take_acknowledged(&mut self, current: bool) -> Option<Pending> {
-        self.focus.take_acknowledged(current)
-    }
-
-    pub(super) fn submitted(&mut self, pending: Pending) {
-        self.focus.submitted(pending);
+    pub(super) fn deliver_focus(
+        &mut self,
+        acknowledged: impl FnOnce(&std::sync::Arc<Vec<scene::InputWindow>>) -> bool,
+        submit: impl FnOnce(&Focus) -> std::io::Result<()>,
+    ) -> std::io::Result<bool> {
+        self.focus
+            .deliver(|| acknowledged(&self.scene.windows), submit)
     }
 
     // Placement and token ownership outlive a dead producer. Neither alone

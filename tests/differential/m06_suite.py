@@ -55,6 +55,8 @@ def public_launch(path):
     require(re.fullmatch(re.escape(str(WORK)) + r"/activity-[a-f0-9]{32}", log), "unknown session")
     session = WORK / log.split("/")[-1]
     from graphics_profile import preflight
+    from visual_ownership import focus_delivery
+    focus_delivery((session / "authority.stderr").read_text(errors="replace"))
     preflight(map(json.loads, (session / "activation.jsonl").read_text().splitlines()), dispatch=True)
     metrics = summarize(session)
     require_cleanup(metrics)
@@ -148,7 +150,9 @@ def plan():
         "grant": ("Core e QGK", ["admission_binds_both_owner_and_open_directory", "reservation_is_released_on_drop"]),
         "shared": ("Concorrência", ["display_tokens_and_consumer_channels_are_scoped_to_the_admitted_session",
                                     "receiver_close_and_session_revocation_leave_another_session_active"]),
-        "focus": ("Entrada e foco", ["stale_or_ambiguous_targets_cannot_inherit_focus",
+        "focus": ("Entrada e foco", ["focus_lookup_requires_a_live_request_and_ack",
+                                    "equal_window_contents_do_not_transfer_an_ack_between_generations",
+                                    "stale_or_ambiguous_targets_cannot_inherit_focus",
                                     "input_waits_only_for_the_exact_scene_and_listener_update",
                                     "keyboard_requires_ordered_key_pairs_and_preserves_shift"]),
         "producer": ("Isolamento", ["producer_context_cannot_be_transferred_between_packages",

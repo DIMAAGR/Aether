@@ -7,7 +7,7 @@ use crate::{
     platforms::process::{Clock, clock_time},
     subsystems::android::binder::{
         Domain, FixturePrincipal, Parcel, STATUS_CODE,
-        host_service::{Call, HeldHandle, HostEvent, HostService, Service, Stability, push_binder},
+        host_service::{Call, HostEvent, HostService, Service, Stability, push_binder},
         wire::{Reader, Writer},
     },
 };
@@ -98,6 +98,13 @@ pub(crate) fn serve(
 
 type WindowList = std::sync::Arc<Vec<scene::InputWindow>>;
 
+// The binder watch retains the WMS endpoint until death or display withdrawal.
+// The input service is a separate, transaction-scoped dependency.
+struct WindowOwner {
+    handle: u32,
+    pid: u32,
+}
+
 struct Listener {
     id: i64,
     pid: u32,
@@ -106,6 +113,18 @@ struct Listener {
 }
 
 impl Listener {
+    fn authorizes_focus(
+        &self,
+        owner: &WindowOwner,
+        display: Option<DisplayConfiguration>,
+        windows: &WindowList,
+    ) -> bool {
+        self.pid == owner.pid
+            && self.offered.is_none()
+            && display.is_some()
+            && self.current(display, windows)
+    }
+
     // The retained Arc is the generation of this private input scene. A late
     // acknowledgement for A must not acknowledge A → B → A with equal values.
     fn current(&self, display: Option<DisplayConfiguration>, windows: &WindowList) -> bool {
@@ -132,7 +151,7 @@ struct SurfaceFlinger<'a> {
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
     windows: WindowAuthority<'a>,
-    boot: Option<(u32, HeldHandle<'a>)>,
+    boot: Option<WindowOwner>,
     // One bounded queue per layer. Only uncached submissions with an FD.
     // Retain the real read right and callback reference until consumption
     // or revocation, without claiming that presentation happened.
@@ -237,8 +256,8 @@ impl Service for SurfaceFlinger<'_> {
 
     fn died(&mut self, cookie: u64) {
         if cookie == WINDOW_DEATH {
-            if let Some((window, _)) = self.boot.take() {
-                let _ = self.binder.forget(window, WINDOW_DEATH, true);
+            if let Some(window) = self.boot.take() {
+                let _ = self.binder.forget(window.handle, WINDOW_DEATH, true);
             }
             self.windows.cancel_focus();
             return;
@@ -297,8 +316,8 @@ impl Service for SurfaceFlinger<'_> {
                 self.retire(id, false);
             }
             self.windows.revoke();
-            if let Some((window, _)) = self.boot.take() {
-                let _ = self.binder.forget(window, WINDOW_DEATH, false);
+            if let Some(window) = self.boot.take() {
+                let _ = self.binder.forget(window.handle, WINDOW_DEATH, false);
             }
         }
         let mut dead = Vec::new();
@@ -342,23 +361,27 @@ impl Service for SurfaceFlinger<'_> {
         for handle in dead {
             self.remove(handle, false);
         }
-        // Do not issue focus before InputDispatcher receives the new window.
-        if let Some((_, target)) = &self.boot {
-            let acknowledged = self.listeners.values().any(|entry| {
-                entry.offered.is_none() && entry.current(snapshot, &self.windows.scene().windows)
-            });
-            if let Some(focus) = self.windows.take_acknowledged(acknowledged) {
-                match self.binder.notify_parcel(
-                    target.handle(),
-                    SET_FOCUSED_WINDOW,
-                    focus.request.parcel(),
-                ) {
-                    Ok(()) => {
-                        self.windows.submitted(focus);
-                        eprintln!("surfaceflinger: submitted focus to inputflinger");
-                    }
-                    Err(error) => eprintln!("surfaceflinger: focus submission failed {error}"),
-                }
+        if let Some(owner) = &self.boot {
+            let binder = self.binder;
+            let listeners = &self.listeners;
+            let result = self.windows.deliver_focus(
+                |windows| {
+                    listeners
+                        .values()
+                        .any(|entry| entry.authorizes_focus(owner, snapshot, windows))
+                },
+                |request| {
+                    // The transport owns a submitted one-way parcel. Drop our
+                    // lookup reference on success and on every failure path.
+                    let input = binder.lookup("inputflinger")?;
+                    eprintln!("surfaceflinger: acquired inputflinger for acknowledged focus");
+                    binder.notify_parcel(input.handle(), SET_FOCUSED_WINDOW, request.parcel())
+                },
+            );
+            match result {
+                Ok(true) => eprintln!("surfaceflinger: submitted focus to inputflinger"),
+                Ok(false) => {}
+                Err(error) => eprintln!("surfaceflinger: focus submission failed {error}"),
             }
         }
     }
@@ -732,23 +755,21 @@ impl SurfaceFlinger<'_> {
                 if self.display.configuration().is_none() {
                     return Err(EX_ILLEGAL_STATE);
                 }
-                // r1 WindowManagerService sets service.bootanim.exit before
-                // calling us. The session owns no separate boot animation.
-                // Bind the input endpoint only at this transition.
-                if self.boot.is_none() {
-                    let lookup = |name| {
-                        self.binder.lookup(name).map_err(|e| {
-                            eprintln!("surfaceflinger: {name} lookup failed {e}");
-                            EX_ILLEGAL_STATE
-                        })
-                    };
-                    let window = lookup("window")?;
-                    let input = lookup("inputflinger")?;
+                // BOOT_FINISHED binds the WMS lifetime, not the input channel.
+                if let Some(owner) = &self.boot {
+                    if owner.pid != call.pid {
+                        return Err(EX_SECURITY);
+                    }
+                } else {
+                    let window = self.binder.lookup("window").map_err(|_| EX_ILLEGAL_STATE)?;
                     self.binder
                         .watch(window.handle(), WINDOW_DEATH)
                         .map_err(|_| EX_ILLEGAL_STATE)?;
-                    self.boot = Some((window.handle(), input));
-                    eprintln!("surfaceflinger: bootFinished linked window and inputflinger");
+                    self.boot = Some(WindowOwner {
+                        handle: window.handle(),
+                        pid: call.pid,
+                    });
+                    eprintln!("surfaceflinger: bootFinished linked window");
                 }
             }
             (ROOT, ADD_TUNNEL_LISTENER | REMOVE_TUNNEL_LISTENER) => {
@@ -1325,6 +1346,18 @@ mod tests {
             offered: None,
             sent: Some((Some(display), initial.clone(), 1)),
         };
+        let owner = WindowOwner { handle: 3, pid: 7 };
+        assert!(listener.authorizes_focus(&owner, Some(display), &initial));
+        assert!(!listener.authorizes_focus(
+            &WindowOwner { handle: 3, pid: 8 },
+            Some(display),
+            &initial
+        ));
+        assert!(!listener.authorizes_focus(&owner, None, &initial));
+        assert!(!listener.authorizes_focus(&owner, Some(display), &WindowList::default()));
+        let mut listener = listener;
+        listener.offered = Some(1);
+        assert!(!listener.authorizes_focus(&owner, Some(display), &initial));
         assert!(listener.current(Some(display), &initial));
         assert!(!listener.current(None, &initial));
         assert!(!listener.current(Some(display), &super::WindowList::default()));

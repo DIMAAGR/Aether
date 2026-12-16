@@ -1,0 +1,4 @@
+surfaceflinger: bootFinished linked window
+surfaceflinger: acknowledged update=2 listener=1 layer=49 owner=23322 config=0 hidden=true region=[0, 0, 0, 0]
+surfaceflinger: acquired inputflinger for acknowledged focus
+surfaceflinger: submitted focus to inputflinger
