@@ -2,7 +2,27 @@
 // provider cannot create an Android window surface. Let ViewRootImpl draw
 // into its real Surface via Canvas, without disabling drawing or changing
 // the APK, the system process or any other worker.
-public final class FrameworkProbe implements android.app.Application.ActivityLifecycleCallbacks {
+public final class FrameworkProbe implements android.app.Application.ActivityLifecycleCallbacks,
+        android.text.TextWatcher, android.view.ViewTreeObserver.OnDrawListener {
+    // Opt-in diagnostic for the pinned Counter. Do not replace its listener.
+    private int change;
+    private long before, after;
+    public void beforeTextChanged(CharSequence s, int start, int count, int next) {
+        before = System.nanoTime();
+    }
+    public void onTextChanged(CharSequence s, int start, int old, int count) {}
+    public void afterTextChanged(android.text.Editable s) {
+        after = System.nanoTime();
+        if (!s.toString().equals("Count: " + ++change)) throw new IllegalStateException("unexpected count");
+    }
+    public void onDraw() {
+        if (after == 0) return;
+        long draw = System.nanoTime();
+        System.out.println("mutation id=" + change + " pid=" + android.os.Process.myPid()
+                + " before_ns=" + before + " after_ns=" + after + " draw_ns=" + draw);
+        after = 0;
+    }
+
     // Arm the observer only after the supervisor has received a close request.
     // Resize only the single live window of this signed worker. WMS owns
     // relayout, ViewRootImpl redraws and Android retains the Activity state.
@@ -24,6 +44,15 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                 // A visible hosted window has no independent device sleep timer.
                 // WMS limits this request to visibility and releases it on death.
                 // The Mac retains its own display and sleep policy.
+                if (Boolean.getBoolean("aether.counter.text")
+                        && activity.getPackageName().equals("dev.aether.probes.counter")) {
+                    android.view.ViewGroup root = activity.findViewById(android.R.id.content);
+                    android.view.ViewGroup panel = (android.view.ViewGroup) root.getChildAt(0);
+                    android.widget.TextView value = (android.widget.TextView) panel.getChildAt(0);
+                    FrameworkProbe observer = new FrameworkProbe();
+                    value.addTextChangedListener(observer);
+                    value.getViewTreeObserver().addOnDrawListener(observer);
+                }
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 System.out.println("window: requested keep-screen-on for presented Activity");
                 return;

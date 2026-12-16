@@ -147,7 +147,20 @@ def dispatches(text, pid):
     return rows
 
 
-def audit(log, relay=None, require_dispatch=False):
+def mutations(text, pid):
+    rows = [numbers(line, "id pid before_ns after_ns draw_ns")
+            for line in text.splitlines() if line.startswith("mutation ")]
+    require(len(rows) == 2, "missing Counter mutation")
+    last = 0
+    for index, row in enumerate(rows, 1):
+        require(row["pid"] == pid and row["id"] == index and
+                last < row["before_ns"] <= row["after_ns"] <= row["draw_ns"],
+                "wrong mutation owner, sequence or draw")
+        last = row["draw_ns"]
+    return rows
+
+
+def audit(log, relay=None, require_dispatch=False, require_text=False):
     metrics = summarize(log)
     require_cleanup(metrics)
     trace = (log / "preview.stdout").read_text()
@@ -175,6 +188,8 @@ def audit(log, relay=None, require_dispatch=False):
         r"^(renderer_prepare|window_hidden|window_prepare)_ms=([\d.]+)$", trace, re.M)}
     if require_dispatch or any(s.startswith("dispatch ") for s in managed.splitlines()):
         result["dispatch"] = dispatches(managed, pid)
+    if require_text:
+        result["mutations"] = mutations((log / "activity-probe.stdout").read_text(), pid)
     if relay:
         join_relay(result, relay.read_text())
     return result
@@ -185,5 +200,6 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--relay", type=Path, help="Raw stdout from the same run")
     parser.add_argument("--require-dispatch", action="store_true")
+    parser.add_argument("--require-text", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(audit(args.directory, args.relay, args.require_dispatch), indent=2))
+    print(json.dumps(audit(args.directory, args.relay, args.require_dispatch, args.require_text), indent=2))

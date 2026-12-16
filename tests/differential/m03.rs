@@ -1975,6 +1975,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             class
         },
     ];
+    if activity_thread_probe
+        && probe_app
+        && visual == Some(VisualFixture::Counter)
+        && std::env::var_os("AETHER_TEST_COUNTER_TEXT").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+    {
+        art_argv.insert(1, "-Daether.counter.text=true");
+    }
     if direct_server
         && std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some()
         && std::env::var_os("AETHER_TEST_COUNTER_CLICKS").as_deref()
@@ -2463,7 +2471,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
                         &artifacts.join("framework-probe/visual-v2/worker/classes.dex"),
-                        "d5ca1b1237f126c4cfb35077bc2018e9cf3a20c998538ef97412aca604a1bb92",
+                        "0c42c6bb80e10f131977675d38646f12a2c458458d7faf01a11be1f9af64f240",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {

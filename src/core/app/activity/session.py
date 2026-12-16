@@ -494,6 +494,10 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
             name = "activity-probe" if app else "home-probe" if own else "android-ui"
             if app and monitoring and select.select([storage], [], [], 0)[0]:
                 raise RuntimeError("CE retired while preparing application")
+            if (app and visual == "counter.apk" and not LAB
+                    and os.getenv("AETHER_TEST_COUNTER_CLICKS") == "1"
+                    and os.getenv("AETHER_TEST_COUNTER_TEXT") == "1"):
+                env["AETHER_TEST_COUNTER_TEXT"] = "1"
             if app and sandbox_launch:
                 sandbox_launch(command, handles, env)
             child = running.enter_context(process(command, handles, logs, name, env))

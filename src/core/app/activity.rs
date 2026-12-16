@@ -299,6 +299,11 @@ fn session(
             command.env("AETHER_TEST_FIRST_USE", "1");
             if audit {
                 command.env("AETHER_TEST_COUNTER_CLICKS", "1");
+                for key in ["COUNTER_SETTLE", "COUNTER_TEXT"] {
+                    if std::env::var(format!("AETHER_{key}")).as_deref() == Ok("1") {
+                        command.env(format!("AETHER_TEST_{key}"), "1");
+                    }
+                }
                 if std::env::var("AETHER_COUNTER_PREPARE").as_deref() == Ok("1") {
                     command.env("AETHER_TEST_PREPARE_HIDDEN", "1");
                 }

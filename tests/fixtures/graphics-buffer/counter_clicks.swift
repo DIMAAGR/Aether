@@ -86,7 +86,12 @@ final class CounterClicks {
                 DispatchQueue.main.async { window.performClose(nil) }
             } else {
                 expected += 1
-                DispatchQueue.main.async { self.click(window, id: value + 1) }
+                // Space gestures only in the explicit quiet-window control.
+                if ProcessInfo.processInfo.environment["AETHER_TEST_COUNTER_SETTLE"] == "1" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.click(window, id: value + 1) }
+                } else {
+                    DispatchQueue.main.async { self.click(window, id: value + 1) }
+                }
             }
         } catch {
             try? png.write(to: directory.appendingPathComponent("failed-\(frame).png"), options: .withoutOverwriting)

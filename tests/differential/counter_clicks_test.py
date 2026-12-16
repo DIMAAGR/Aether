@@ -5,10 +5,19 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from counter_clicks import audit, dispatches, COMPONENT, FLOW, PACKAGE
+from counter_clicks import audit, mutations, dispatches, COMPONENT, FLOW, PACKAGE
 
 
 class Receipts(unittest.TestCase):
+    def test_text_draw_order(self):
+        text = ("mutation id=1 pid=9 before_ns=1 after_ns=2 draw_ns=3\n"
+                "mutation id=2 pid=9 before_ns=4 after_ns=5 draw_ns=6")
+        self.assertEqual(len(mutations(text, 9)), 2)
+        for bad in ("", text * 2, text.replace("pid=9", "pid=8"),
+                    text.replace("before_ns=4", "before_ns=2"), text.replace("id=2", "id=1")):
+            with self.assertRaises(ValueError):
+                mutations(bad, 9)
+
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
