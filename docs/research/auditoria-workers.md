@@ -109,3 +109,20 @@ Os três manifestos têm 58 pares caminho/SHA-256 comuns em /system e /apex. Tra
 2. Perfilar o managed entre criação, oferta, autorização e primeiro quadro, e o cliente efêmero até a entrega. Atribuir tempo exclusivo por pilha e intervalos concorrentes por união. Distinguir leitura/validação ELF, mmap, relocação, símbolos, Bionic, TLS, JNI, Runtime::Init, heap, classes, verificação, interpretação, GC, faltas, I/O e travessias Darwin. Sem essas pilhas, não há atribuição válida de custo por método.
 3. Correlacionar regiões VM, descritores e proprietários ao nascer, na oferta, na autorização, no primeiro quadro, em repouso após estabilização e antes de sair. Após coleta conferir resíduos no supervisor, host gráfico e caches. Separar regiões reservadas, privadas, compartilhadas e sujas, heaps Rust/ART, ELF e dylibs, DEX/JAR e recursos, Binder, stacks/TLS, buffers, texturas e Metal por ID. Reportar desconhecidos, inclusive recusas legítimas de inspeção do sandbox.
 4. Só isolar uma operação apontada no caminho crítico pelas pilhas. Na [AET-096](../../tasks/096-clock-gettime.md) e [AET-097](../../tasks/097-throughput-art.md), preservar entradas representativas, comparar controle e candidato alternados no mesmo host, registrar valores individuais, mediana e dispersão, e invalidar mudança de carga, perfil, entrada, identidade ou resultado. Repetir a [AET-043](../../tasks/043-bench-sessao.md) integrada antes de atribuir ganho ao usuário. Nenhum microbenchmark novo foi justificado pelo replay.
+
+## Amostra independente af42
+
+O [mapa de memória](../../tasks/evidencias/043/133/memory-af42.json) corresponde a um único Counter instalado em 16/12/2026. A captura 190945.vySH7YSU seguiu 17/17 identidades por PID e start_ticks. Mediu os valores do rusage V2 em intervalos de cerca de 250 ms e guardou os deslocamentos reais. A CLI usou keystore, -l e hold 10. O comando `python3 tests/differential/counter_memory.py` executa a coleta local, incluindo os arquivos memory.jsonl e managed.sample no diretório da sessão. O tempo até Metal foi 16.067,414 ms sob o profiler. Não comparar com a abertura normal como se a diferença fosse apenas CPU do observador.
+
+| Marco do host | Amostra relativa | SystemServer | Cliente shell | APK | AppKit |
+|---|---:|---:|---:|---:|---:|
+| managed.spawn | +45,010 ms | 47,8 | — | — | — |
+| launch.prepare | −118,308 ms | 263,9 | — | — | — |
+| activity.spawn | −62,221 ms | 149,7 | 100,8 | — | — |
+| metal.presented | +41,610 ms | 153,0 | — | 141,1 | 76,1 |
+
+Footprint em MiB por processo. Travessão indica ausência de amostra nessa fronteira. Os registros de vmmap são posteriores ao primeiro quadro, em instantes diferentes. O servidor tinha 404,9 G de espaço virtual sem reservas, 296,9 M residentes, 103,9 M residentes em arquivos mapeados e 832 K em pilhas. O APK registrou 284,2 M residentes, incluindo 94,2 M de arquivos mapeados. AppKit registrou IOSurface com 24,8 M residentes. Não atribuir automaticamente toda IOSurface ao framebuffer do APK. Falta separar heaps ART/Rust, TLS, DEX, Metal e páginas físicas compartilhadas por objeto.
+
+**Repouso observado.** A partir de quatro segundos depois do primeiro recibo até antes do pedido de fechamento, 6,236 s entre amostras utilizáveis. O APK não acumulou ticks de CPU, o apresentador acumulou 1,204 ms, o servidor 183,692 ms, a autoridade 76,668 ms, o provider 35,181 ms e o manager 30,079 ms. Respectivamente 0, 0, 13, 14, 0 e 1 idle wakeups. Os contadores não identificam o evento que causou cada despertar. Todos os filhos foram recolhidos. Não restou nenhum dos pares PID e início. Não medimos a memória residual global do macOS.
+
+**Limite causal.** sample PID 2 10 em 190947.x6ESK8UD. A primeira thread tem 131 amostras e endereços do convidado sem símbolos. No agregado de threads aparecem kevent em 4.085 topos e __psynch_cvwait em 1.791. Essas contagens incluem bloqueio simultâneo. Não equivalem a tempo de CPU nem sustentam um microbenchmark de ART. AET-097 ainda precisa associar PC, mapeamento ELF e método antes de atribuir o custo. Para repouso, priorizar a origem de eventos de managed e authority sobre o loop gráfico.

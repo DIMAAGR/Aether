@@ -1,0 +1,742 @@
+{
+  "profile": {
+    "session": "activity-af42475d47d371891c8e4523af43007c",
+    "ms": {
+      "session.prepare": 0.0,
+      "managed.spawn": 1110.036,
+      "launch.prepare": 7265.81,
+      "direct.request": 11310.938,
+      "activity.authorized": 12829.582,
+      "allocator.ready": 12843.633,
+      "activity.spawn": 12888.062,
+      "worker.preview.started": 12891.846,
+      "metal.presented": 15904.179,
+      "visual.preview.closed": 26485.128,
+      "session.stop.requested": 26507.208,
+      "session.readiness.withdrawn": 26600.626
+    },
+    "resources": {
+      "started": 17,
+      "reaped": 17,
+      "forced": 0,
+      "unmatched": 0,
+      "withdrawn": true,
+      "activity_pids": [
+        66848
+      ],
+      "preview_exit": [
+        0
+      ],
+      "sampled_workers": 10,
+      "sampled_cpu_ms": 17097.54,
+      "sampled_idle_wakeups": 57,
+      "largest_worker_mib": 149.72,
+      "largest_worker_threads": 135,
+      "presentations": 7,
+      "drops": 1,
+      "revoked": true
+    },
+    "directories": [
+      "platform.directories.preserved.4"
+    ],
+    "scan_ms": 234,
+    "system_count": 18,
+    "cached": 16,
+    "phases": [
+      [
+        "StartServices",
+        6601,
+        1,
+        0
+      ],
+      [
+        "StartPackageManagerService",
+        1490,
+        101,
+        2
+      ],
+      [
+        "create package manager",
+        1389,
+        1076,
+        3
+      ]
+    ],
+    "catalog_ms": 2.865,
+    "pre_spawn_ms": 3.457,
+    "supervisor_ms": 156.913,
+    "request_to_metal_ms": 16067.414,
+    "preflight_from_managed_ms": {
+      "managed.spawn": 0.0,
+      "package.offers.observed": 6155.476,
+      "launch.prepare": 6155.773,
+      "shell.spawn": 6163.674,
+      "package.binder.acquired": 7647.427,
+      "storage.dispatch.available": 10200.335,
+      "direct.request": 10200.902,
+      "storage.handler.ready": 10238.6,
+      "activity.idle.confirmed": 10943.89,
+      "user.unlock.observed": 11483.202,
+      "core.visual.dispatch": 11570.369,
+      "environment.admitted": 11719.332,
+      "storage.admitted": 11719.465,
+      "activity.authorized": 11719.546,
+      "activity.spawn": 11778.025
+    },
+    "renderer_prepare_ms": 46.539,
+    "window_hidden_ms": 497.157,
+    "window_prepare_ms": 24.964,
+    "first_frame_ms": 114.027
+  },
+  "tools": {
+    "stacks": {
+      "evidence": "run-20261216-190947.x6ESK8UD",
+      "exit": 0
+    },
+    "managed": {
+      "evidence": "run-20261216-191002.ZvTCtYBW",
+      "exit": 0
+    },
+    "activity-probe": {
+      "evidence": "run-20261216-191004.cN5Oy1Ai",
+      "exit": 0
+    },
+    "preview": {
+      "evidence": "run-20261216-191005.HXWXHtWq",
+      "exit": 0
+    }
+  },
+  "remaining": [],
+  "raw": "run-20261216-190945.bLqCGIFQ",
+  "memory": {
+    "activity-probe": {
+      "pid": 66848,
+      "count": 52,
+      "peak_sampled": {
+        "resident": 206536704,
+        "wired": 0,
+        "footprint": 147916912
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 85821528,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "angle-display": {
+      "pid": 66847,
+      "count": 52,
+      "peak_sampled": {
+        "resident": 1622016,
+        "wired": 0,
+        "footprint": 1130832
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 1130832,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "audio": {
+      "pid": 66829,
+      "count": 74,
+      "peak_sampled": {
+        "resident": 6553600,
+        "wired": 0,
+        "footprint": 2015640
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 1999256,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "authority": {
+      "pid": 66805,
+      "count": 100,
+      "peak_sampled": {
+        "resident": 10846208,
+        "wired": 0,
+        "footprint": 4325880
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 4063736,
+        "idle_wakeups": 14,
+        "cpu_ticks": 1840039,
+        "cpu_ms": 76.6683
+      }
+    },
+    "gatekeeper": {
+      "pid": 66830,
+      "count": 74,
+      "peak_sampled": {
+        "resident": 6619136,
+        "wired": 0,
+        "footprint": 1802648
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 1786264,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "graphics-allocator": {
+      "pid": 66846,
+      "count": 52,
+      "peak_sampled": {
+        "resident": 6602752,
+        "wired": 0,
+        "footprint": 1802648
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 1802648,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "health": {
+      "pid": 66811,
+      "count": 99,
+      "peak_sampled": {
+        "resident": 7176192,
+        "wired": 0,
+        "footprint": 2081200
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 2081200,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "installd": {
+      "pid": 66807,
+      "count": 99,
+      "peak_sampled": {
+        "resident": 7110656,
+        "wired": 0,
+        "footprint": 2245016
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 2228632,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "installer": {
+      "pid": 66828,
+      "count": 22,
+      "peak_sampled": {
+        "resident": 175226880,
+        "wired": 0,
+        "footprint": 105743992
+      }
+    },
+    "keystore": {
+      "pid": 66831,
+      "count": 74,
+      "peak_sampled": {
+        "resident": 9388032,
+        "wired": 0,
+        "footprint": 2818552
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 2802168,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "lmkd": {
+      "pid": 66810,
+      "count": 99,
+      "peak_sampled": {
+        "resident": 7192576,
+        "wired": 0,
+        "footprint": 2097584
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 2097584,
+        "idle_wakeups": 0,
+        "cpu_ticks": 9204,
+        "cpu_ms": 0.3835
+      }
+    },
+    "managed": {
+      "pid": 66813,
+      "count": 98,
+      "peak_sampled": {
+        "resident": 371785728,
+        "wired": 0,
+        "footprint": 287853400
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 127995552,
+        "idle_wakeups": 13,
+        "cpu_ticks": 4408598,
+        "cpu_ms": 183.6916
+      }
+    },
+    "manager": {
+      "pid": 66806,
+      "count": 100,
+      "peak_sampled": {
+        "resident": 107888640,
+        "wired": 0,
+        "footprint": 100779088
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 12977256,
+        "idle_wakeups": 1,
+        "cpu_ticks": 721893,
+        "cpu_ms": 30.0789
+      }
+    },
+    "netd": {
+      "pid": 66809,
+      "count": 99,
+      "peak_sampled": {
+        "resident": 6619136,
+        "wired": 0,
+        "footprint": 1802648
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 1802648,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    },
+    "preview": {
+      "pid": 66849,
+      "count": 51,
+      "peak_sampled": {
+        "resident": 50462720,
+        "wired": 0,
+        "footprint": 79938352
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 42763032,
+        "idle_wakeups": 0,
+        "cpu_ticks": 28900,
+        "cpu_ms": 1.2042
+      }
+    },
+    "provider": {
+      "pid": 66812,
+      "count": 99,
+      "peak_sampled": {
+        "resident": 155320320,
+        "wired": 0,
+        "footprint": 148227080
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 17810392,
+        "idle_wakeups": 0,
+        "cpu_ticks": 844331,
+        "cpu_ms": 35.1805
+      }
+    },
+    "vold": {
+      "pid": 66808,
+      "count": 99,
+      "peak_sampled": {
+        "resident": 6651904,
+        "wired": 0,
+        "footprint": 1835416
+      },
+      "steady": {
+        "wall_ns": 6235709875,
+        "footprint": 1819032,
+        "idle_wakeups": 0,
+        "cpu_ticks": 0,
+        "cpu_ms": 0.0
+      }
+    }
+  },
+  "timebase": [
+    125,
+    3
+  ],
+  "coverage": [
+    17,
+    17
+  ],
+  "vmmap": {
+    "managed": {
+      "footprint": [
+        "Physical footprint:         153.3M",
+        "Physical footprint (peak):  277.2M"
+      ],
+      "regions": [
+        "Activity Tracing                   256K      16K       0K      16K       0K      16K       0K        1",
+        "Deferred Reclaim                  64.0M      16K      16K       0K       0K       0K       0K        1",
+        "Dispatch Continuations            64.0M       0K       0K      96K       0K       0K       0K        1",
+        "Guard                            385.0G       0K       0K       0K       0K       0K       0K        1",
+        "Malloc Guard Page                 3504K       0K       0K       0K       0K       0K       0K        4         see MALLOC ZONE table below",
+        "Malloc Large                      2800K      16K      16K    2720K       0K       0K       0K        1         see MALLOC ZONE table below",
+        "Malloc Large (empty)              25.5M      80K      80K    2672K       0K       0K       0K        4         see MALLOC ZONE table below",
+        "Malloc Metadata                    160K      32K      32K     128K       0K       0K       0K        3         see MALLOC ZONE table below",
+        "Malloc Metadata metadata          1168K     208K     208K     272K       0K       0K       0K        2         see MALLOC ZONE table below",
+        "Malloc Small                      20.0M    2240K    2240K    4704K       0K       0K       0K        7         see MALLOC ZONE table below",
+        "Malloc Small (empty)              12.0M     144K     144K    3968K       0K       0K       0K        3         see MALLOC ZONE table below",
+        "Malloc Tiny                       4096K     112K     112K      32K       0K       0K       0K        1         see MALLOC ZONE table below",
+        "OS Alloc Once                       32K       0K       0K      16K       0K       0K       0K        1",
+        "Stack                            276.6M     832K     832K    1360K       0K       0K       0K      134",
+        "Stack Guard                       58.1M       0K       0K       0K       0K       0K       0K      134",
+        "Untagged                          17.2G    38.0M    38.0M    59.8M       0K       0K       0K     2027",
+        "Untagged (reserved)              367.9M       0K       0K       0K       0K       0K       0K      515         reserved VM address space (unallocated)",
+        "__AUTH                            1505K     519K       0K       48       0K       0K       0K      170",
+        "__AUTH_CONST                      18.8M    5869K       0K       0K       0K       0K       0K      330",
+        "__CTF                               824      824       0K       0K       0K       0K       0K        1",
+        "__DATA                            4809K    1353K      80K     141K       0K       0K       0K      339",
+        "__DATA_CONST                      17.6M    6311K      32K      16K       0K       0K       0K      328",
+        "__DATA_DIRTY                      1309K     467K      80K     265K       0K       0K       0K      289",
+        "__FONT_DATA                        2352     2352       0K       0K       0K       0K       0K        1",
+        "__LINKEDIT                         1.6G    12.2M       0K       0K       0K       0K       0K        2",
+        "__OBJC_RO                        118.0M    30.3M       0K       0K       0K       0K       0K        1",
+        "__OBJC_RW                         2735K    1376K       0K      47K       0K       0K       0K        1",
+        "__TEXT                           306.0M    90.7M       0K       0K       0K       0K       0K      394",
+        "__TPRO_CONST                       132K      20K      16K      32K       0K       0K       0K        4",
+        "mapped file                      222.3M   103.9M    1488K    8736K       0K       0K       0K      952",
+        "page table in kernel              2532K    2532K    2532K       0K       0K       0K       0K        1",
+        "shared memory                      688K      80K      80K     592K       0K       0K       0K        7",
+        "unused but dirty shlib __DATA      106K      32K      32K      74K       0K       0K       0K       50",
+        "TOTAL                            405.3G   296.9M    45.8M    85.1M       0K      16K       0K     5710"
+      ]
+    },
+    "activity-probe": {
+      "footprint": [
+        "Physical footprint:         81.8M",
+        "Physical footprint (peak):  164.6M"
+      ],
+      "regions": [
+        "Activity Tracing                   256K      16K      16K       0K       0K      16K       0K        1",
+        "Deferred Reclaim                  64.0M      16K      16K       0K       0K       0K       0K        1",
+        "Guard                            385.0G       0K       0K       0K       0K       0K       0K        1",
+        "Malloc Guard Page                 3872K       0K       0K       0K       0K       0K       0K        4         see MALLOC ZONE table below",
+        "Malloc Large                      2800K      32K      32K    2704K       0K       0K       0K        1         see MALLOC ZONE table below",
+        "Malloc Large (empty)              6128K    5984K    5984K       0K       0K       0K       0K        1         see MALLOC ZONE table below",
+        "Malloc Metadata                    160K      32K      32K     128K       0K       0K       0K        3         see MALLOC ZONE table below",
+        "Malloc Metadata metadata          1168K     320K     320K     128K       0K       0K       0K        2         see MALLOC ZONE table below",
+        "Malloc Nano metadata                32K      32K      32K       0K       0K       0K       0K        1         see MALLOC ZONE table below",
+        "Malloc Small                      16.0M    3088K    1952K     816K       0K       0K       0K        6         see MALLOC ZONE table below",
+        "Malloc Small (empty)              16.0M    1296K      32K     224K       0K       0K       0K        4         see MALLOC ZONE table below",
+        "Malloc Tiny                       4096K     112K     112K      16K       0K       0K       0K        1         see MALLOC ZONE table below",
+        "OS Alloc Once                       32K       0K       0K      16K       0K       0K       0K        1",
+        "Stack                             28.8M     192K     192K      48K       0K       0K       0K       12",
+        "Stack Guard                       56.2M       0K       0K       0K       0K       0K       0K       12",
+        "Untagged                          14.6G    40.2M    40.2M    18.1M       0K       0K       0K      910",
+        "Untagged (reserved)              548.2M       0K       0K       0K       0K       0K       0K       72         reserved VM address space (unallocated)",
+        "__AUTH                            1505K     482K       0K       48       0K       0K       0K      170",
+        "__AUTH_CONST                      18.8M    5682K       0K       0K       0K       0K       0K      330",
+        "__CTF                               824      824       0K       0K       0K       0K       0K        1",
+        "__DATA                            4809K    1266K      96K     125K       0K       0K       0K      339",
+        "__DATA_CONST                      17.6M    5972K      32K      16K       0K       0K       0K      328",
+        "__DATA_DIRTY                      1309K     436K     129K     216K       0K       0K       0K      289",
+        "__FONT_DATA                        2352     2352       0K       0K       0K       0K       0K        1",
+        "__LINKEDIT                         1.6G    9344K       0K       0K       0K       0K       0K        2",
+        "__OBJC_RO                        118.0M    29.3M       0K       0K       0K       0K       0K        1",
+        "__OBJC_RW                         2735K    1407K      47K       0K       0K       0K       0K        1",
+        "__TEXT                           306.0M    84.0M       0K       0K       0K       0K       0K      394",
+        "__TPRO_CONST                       132K      20K      16K      32K       0K       0K       0K        4",
+        "mapped file                      180.7M    94.2M    6208K    2272K       0K       0K       0K      758",
+        "page table in kernel              1442K    1442K    1442K       0K       0K       0K       0K        1",
+        "shared memory                      672K     192K     192K     480K       0K       0K       0K        6",
+        "unused but dirty shlib __DATA      106K      32K      32K      74K       0K       0K       0K       50",
+        "TOTAL                            402.5G   284.2M    56.7M    25.2M       0K      16K       0K     3708"
+      ]
+    },
+    "preview": {
+      "footprint": [
+        "Physical footprint:         41.8M",
+        "Physical footprint (peak):  76.3M"
+      ],
+      "regions": [
+        "Accelerate Framework               384K     384K       0K     384K       0K     384K       0K        3",
+        "Activity Tracing                   256K      32K      32K       0K       0K      32K       0K        1",
+        "ColorSync                           16K       0K       0K      16K       0K       0K       0K        1",
+        "CoreAnimation                      192K      64K      64K      80K       0K      64K       0K       10",
+        "CoreGraphics                        48K      48K      48K       0K       0K       0K       0K        3",
+        "CoreServices                        32K       0K       0K       0K       0K       0K       0K        1",
+        "CoreUI Image Data                  240K      96K      96K     144K       0K       0K       0K        3",
+        "Deferred Reclaim                  64.0M      16K      16K       0K       0K       0K       0K        1",
+        "Dispatch Continuations            64.0M     144K     144K      48K       0K       0K       0K        1",
+        "Foundation                          16K      16K      16K       0K       0K       0K       0K        1",
+        "Guard                            385.0G       0K       0K       0K       0K       0K       0K        1",
+        "IOAccelerator                       64K      64K      64K       0K       0K       0K       0K        2",
+        "IOAccelerator (graphics)           736K     480K     416K      64K       0K     480K     240K       15",
+        "IOKit                               96K      64K      64K       0K       0K      16K       0K        6",
+        "IOSurface                         24.8M    24.8M    17.4M    7568K       0K    24.8M       0K        3",
+        "Malloc                            1024K      16K      16K      64K       0K       0K       0K        1         see MALLOC ZONE table below",
+        "Malloc Guard Page                 3888K       0K       0K       0K       0K       0K       0K        4         see MALLOC ZONE table below",
+        "Malloc Metadata                    416K      64K      64K     352K       0K       0K       0K        5         see MALLOC ZONE table below",
+        "Malloc Metadata metadata          1168K     224K     224K     144K       0K       0K       0K        2         see MALLOC ZONE table below",
+        "Malloc Small                      32.0M    4912K    4912K    3712K       0K       0K       0K       53         see MALLOC ZONE table below",
+        "Malloc Small (empty)              16.0M      16K      16K     160K       0K       0K       0K        6         see MALLOC ZONE table below",
+        "Malloc Tiny                       4096K     240K     240K      80K       0K       0K       0K        1         see MALLOC ZONE table below",
+        "OS Alloc Once                       32K       0K       0K      16K       0K       0K       0K        1",
+        "Stack                             12.2M     256K     256K     144K       0K       0K       0K        9",
+        "Stack (reserved)                   544K       0K       0K       0K       0K       0K       0K        1         reserved VM address space (unallocated)",
+        "Stack Guard                       56.2M       0K       0K       0K       0K       0K       0K       10",
+        "Untagged                            32K      16K      16K      16K       0K       0K       0K        2",
+        "__AUTH                            3833K     918K     178K     212K       0K       0K       0K      362",
+        "__AUTH_CONST                      58.2M    14.1M       0K       0K       0K       0K       0K      597",
+        "__CTF                               824      824       0K       0K       0K       0K       0K        1",
+        "__DATA                            20.4M    3412K     866K     587K       0K       0K       0K      602",
+        "__DATA_CONST                      28.3M    9309K      32K       0K       0K       0K       0K      599",
+        "__DATA_DIRTY                      4374K    1298K    1028K     645K       0K       0K       0K      533",
+        "__FONT_DATA                        2352     2352       0K       0K       0K       0K       0K        1",
+        "__LINKEDIT                         1.6G    12.8M       0K       0K       0K       0K       0K        4",
+        "__OBJC_RO                        118.0M    29.4M       0K       0K       0K       0K       0K        1",
+        "__OBJC_RW                         2735K    1407K      47K       0K       0K       0K       0K        1",
+        "__TEXT                           756.9M   138.5M       0K       0K       0K       0K       0K      675",
+        "__TPRO_CONST                       132K      52K      48K      16K       0K       0K       0K        4",
+        "mapped file                      104.8M    7120K     368K      64K       0K       0K       0K       22",
+        "page table in kernel               545K     545K     545K       0K       0K       0K       0K        1",
+        "shared memory                      896K     208K     208K      64K       0K       0K       0K       16",
+        "unused but dirty shlib __DATA      421K     169K     169K     252K       0K       0K       0K      276",
+        "TOTAL                            387.9G   250.4M    27.3M    14.5M       0K    25.7M     240K     3842"
+      ]
+    }
+  },
+  "top_frames": [
+    "kevent  (in libsystem_kernel.dylib)        4085",
+    "__psynch_cvwait  (in libsystem_kernel.dylib)        1791",
+    "read  (in libsystem_kernel.dylib)        434",
+    "poll  (in libsystem_kernel.dylib)        171",
+    "__semwait_signal  (in libsystem_kernel.dylib)        169",
+    "__sigwait  (in libsystem_kernel.dylib)        131",
+    "__workq_kernreturn  (in libsystem_kernel.dylib)        49",
+    "__psynch_mutexwait  (in libsystem_kernel.dylib)        45",
+    "mach_msg2_trap  (in libsystem_kernel.dylib)        22",
+    "__fcntl  (in libsystem_kernel.dylib)        19",
+    "_RNvMNtNtNtCs2pWSS4nS0Kf_6aether10subsystems5linux6memoryNtB2_12AddressSpace10accessible  (in aether)        11"
+  ],
+  "samples": {
+    "session.prepare": {
+      "offset_ms": 113.372,
+      "footprint_bytes": {}
+    },
+    "managed.spawn": {
+      "offset_ms": 45.01,
+      "footprint_bytes": {
+        "authority": 2769376,
+        "manager": 100549664,
+        "installd": 1950104,
+        "vold": 1802648,
+        "netd": 1802648,
+        "lmkd": 2081200,
+        "health": 1819056,
+        "provider": 148194288,
+        "managed": 50102728
+      }
+    },
+    "launch.prepare": {
+      "offset_ms": -118.308,
+      "footprint_bytes": {
+        "authority": 3473912,
+        "manager": 100697144,
+        "installd": 2163096,
+        "vold": 1786264,
+        "netd": 1802648,
+        "lmkd": 2081200,
+        "health": 1802672,
+        "provider": 148227080,
+        "managed": 276679320
+      }
+    },
+    "direct.request": {
+      "offset_ms": -29.189,
+      "footprint_bytes": {
+        "authority": 3752440,
+        "manager": 12960872,
+        "installd": 2195864,
+        "vold": 1802648,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 99173384,
+        "managed": 199790240,
+        "installer": 105580152,
+        "audio": 1966488,
+        "gatekeeper": 1786264,
+        "keystore": 2523640
+      }
+    },
+    "activity.authorized": {
+      "offset_ms": -3.741,
+      "footprint_bytes": {
+        "authority": 3817976,
+        "manager": 12977256,
+        "installd": 2245016,
+        "vold": 1819032,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 99173384,
+        "managed": 156995256,
+        "installer": 105743992,
+        "audio": 2015640,
+        "gatekeeper": 1786264,
+        "keystore": 2818552
+      }
+    },
+    "allocator.ready": {
+      "offset_ms": -17.792,
+      "footprint_bytes": {
+        "authority": 3817976,
+        "manager": 12977256,
+        "installd": 2245016,
+        "vold": 1819032,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 99173384,
+        "managed": 156995256,
+        "installer": 105743992,
+        "audio": 2015640,
+        "gatekeeper": 1786264,
+        "keystore": 2818552
+      }
+    },
+    "activity.spawn": {
+      "offset_ms": -62.221,
+      "footprint_bytes": {
+        "authority": 3817976,
+        "manager": 12977256,
+        "installd": 2245016,
+        "vold": 1819032,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 99173384,
+        "managed": 156995256,
+        "installer": 105743992,
+        "audio": 2015640,
+        "gatekeeper": 1786264,
+        "keystore": 2818552
+      }
+    },
+    "worker.preview.started": {
+      "offset_ms": -66.005,
+      "footprint_bytes": {
+        "authority": 3817976,
+        "manager": 12977256,
+        "installd": 2245016,
+        "vold": 1819032,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 99173384,
+        "managed": 156995256,
+        "installer": 105743992,
+        "audio": 2015640,
+        "gatekeeper": 1786264,
+        "keystore": 2818552
+      }
+    },
+    "metal.presented": {
+      "offset_ms": 41.61,
+      "footprint_bytes": {
+        "authority": 4145656,
+        "manager": 12977256,
+        "installd": 2228632,
+        "vold": 1819032,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 17810392,
+        "managed": 160435896,
+        "audio": 1999256,
+        "gatekeeper": 1786264,
+        "keystore": 2818552,
+        "graphics-allocator": 1802648,
+        "angle-display": 1130832,
+        "activity-probe": 147916912,
+        "preview": 79823664
+      }
+    },
+    "visual.preview.closed": {
+      "offset_ms": 39.965,
+      "footprint_bytes": {
+        "authority": 4080120,
+        "manager": 12977256,
+        "installd": 2228632,
+        "vold": 1835416,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 17810392,
+        "managed": 0,
+        "audio": 1999256,
+        "gatekeeper": 1786264,
+        "keystore": 2818552,
+        "graphics-allocator": 1802648,
+        "angle-display": 1130832,
+        "activity-probe": 0
+      }
+    },
+    "session.stop.requested": {
+      "offset_ms": 17.885,
+      "footprint_bytes": {
+        "authority": 4080120,
+        "manager": 12977256,
+        "installd": 2228632,
+        "vold": 1835416,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 17810392,
+        "managed": 0,
+        "audio": 1999256,
+        "gatekeeper": 1786264,
+        "keystore": 2818552,
+        "graphics-allocator": 1802648,
+        "angle-display": 1130832,
+        "activity-probe": 0
+      }
+    },
+    "session.readiness.withdrawn": {
+      "offset_ms": -75.533,
+      "footprint_bytes": {
+        "authority": 4080120,
+        "manager": 12977256,
+        "installd": 2228632,
+        "vold": 1835416,
+        "netd": 1802648,
+        "lmkd": 2097584,
+        "health": 2081200,
+        "provider": 17810392,
+        "managed": 0,
+        "audio": 1999256,
+        "gatekeeper": 1786264,
+        "keystore": 2818552,
+        "graphics-allocator": 1802648,
+        "angle-display": 1130832,
+        "activity-probe": 0
+      }
+    }
+  }
+}

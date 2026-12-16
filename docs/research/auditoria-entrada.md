@@ -75,3 +75,18 @@ python3 tests/differential/counter_clicks.py "$SESSION" --relay "$STDOUT"
 ```
 
 Registros locais da execução 183959.kFdCjmzR, controle AET-069 183909.bbLKnA58, releitura dos três PNGs 184059.HmSeIFAo, testes isolados 184244.TP6SgD89 e correlação 184244.UNKGTKRW. A [fixture](../../tests/fixtures/graphics-buffer/counter_clicks.swift) limita os eventos ao próprio contentView. O [analisador](../../tests/differential/counter_clicks.py) rejeita recibos sem imagem correspondente, ordens inválidas e retirada incompleta. As verificações [isoladas](../../tests/differential/counter_clicks_test.py) usam sequências sintéticas exclusivamente para testar o analisador.
+
+## Intervalos Java do mesmo gesto
+
+[Prova a1b6](../../tasks/evidencias/043/35ab/dispatch-a1b6.json) · servidor 064fa05b em modo de diagnóstico, janela oculta, 17 processos recolhidos, 37 apresentações e zero descartes. Os três recortes foram idênticos byte a byte aos de 35ab. Execução 191100.bljmXc0E, correlação 191122.eCR0YI9i. Cada linha abaixo usa somente diferenças de System.nanoTime no TID Android 6. O PID 67088 é o alvo, não o servidor.
+
+| Gesto | Verificar alvo e foco | MotionEvent | Resolver método e serviço | Injeção síncrona |
+|---|---:|---:|---:|---:|
+| 1 DOWN | 1,317 | 0,228 | 1,015 | 47,242 |
+| 1 UP | 0,810 | 0,040 | 0,537 | 21,304 |
+| 2 DOWN | 1,150 | 0,076 | 0,531 | 25,924 |
+| 2 UP | 0,623 | 0,034 | 0,454 | 32,303 |
+
+Valores em ms desde a leitura do pacote completo. A primeira coluna inclui descoberta de activity_task, reflexão e aquisição do lock global. A injeção inclui espera de processamento e não isola o listener. O relógio do host registra UP até apresentação de 197,104 e 189,436 ms. Entre saída do supervisor e chegada do quadro alterado foram 163,693 e 156,575 ms. De submit até Metal foram 32,599 e 32,497 ms. Não somar esses intervalos às durações Java. Os eventos de Down e Up do apresentador são enviados em sequência e o servidor os trata em série. A maior duração observada no adaptador foi a injeção síncrona, ainda insuficiente para atribuir o restante do atraso a ART, InputDispatcher ou fila gráfica.
+
+A captura não altera o APK. A referência Android de 0 e 2 valida o oráculo, sem estabelecer equivalência de tempo. Repetir com os mesmos hashes e relógios antes de decidir sobre sincronização. A mudança de controle em HeadlessServer não promove o encerramento de um processo perdido a finish.

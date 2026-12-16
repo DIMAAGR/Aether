@@ -57,3 +57,9 @@ A seleção histórica de trace permanece validada. A [auditoria do Counter](../
 - [ ] Em `src/core/app/activity/session.py` (a64bf45, activation_event 40 e process 84), medir criação, primeiro uso, resposta, último uso e saída por geração. Avaliar coleta final pelo único dono de wait contra amostragem externa. Evitar disputa com Popen, reaping duplo, PID reutilizado e polling periódico.
 - [ ] Testar filho curto, saída por sinal, contador regressivo e permissão de observação recusada. Comparar Counter com e sem coleta em pares intercalados na AET-043. Manter o resultado do processo, identidade, isolamento, callbacks e diferencial Android. Não alterar regras de admissão ou despacho.
 - [ ] Aceitar somente com cobertura final de todos os filhos suportados, lacunas explícitas nos demais, unidade e relógio por métrica e overhead medido com dispersão. Se mudar resultado, medição silenciosa ou ordem de encerramento, retirar a coleta nova e preservar o replay.
+
+#### Amostragem independente do Counter
+
+Usar os PIDs nascidos na própria sessão de run, confirmar start_ticks antes de observar cada um e descartar amostras em troca de geração. Conservar contadores por PID, monitorar as três instâncias ART e o apresentador sem identificar processos pessoais. Comparar footprint, residente, threads e regiões VM com o inventário. Reutilizar threads de home_campaign e sample para testar a hipótese de que parte substancial de managed ocorre em execução interpretada, sem inferir isso de RSS. Coletar fora das outras baterias. Não usar essa sessão para ranking de tempo de abertura.
+
+Matriz anterior à coleta · testes de rejeição de geração errada, projeção das fases e taxas sem somar processos, execução única Counter instalado com primeiro recibo, retenção, retirada, resultado de cada ferramenta nativa e rechecagem dos PIDs ao final. Falha da ferramenta não valida a hipótese. Interromper a amostragem em troca de PID ou retirada. Não alterar o perfil do host.
