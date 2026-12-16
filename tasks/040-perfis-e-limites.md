@@ -3,6 +3,8 @@
 **Estado** — Planejada.  
 **Dependências** — [AET-039](039-identidade-e-isolamento-ipc.md).
 
+[Retirada com canal de entrada saturado](evidencias/118/README.md#revogação-durante-saturação-da-entrada) · Controle isolado do supervisor aprovado. Falta repetir com dois APKs gráficos e comprovar a retirada independente.
+
 ## Entrega
 
 Testar os limites de recursos sustentados pelo perfil de distribuição e sua revogação.

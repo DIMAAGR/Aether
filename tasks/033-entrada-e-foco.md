@@ -9,6 +9,8 @@
 **Estado** — Em andamento.
 **Dependências** — [AET-032](032-superficie-2d-macos.md) com concessão de superfície verificada.
 
+[Retirada com canal de entrada saturado](evidencias/118/README.md#revogação-durante-saturação-da-entrada) · Controle isolado do supervisor aprovado. Falta repetir com dois APKs gráficos e comprovar a retirada independente.
+
 ## Entrega
 
 Conectar eventos de janela e entrada do host ao app da fixture.

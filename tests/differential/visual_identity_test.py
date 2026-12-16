@@ -1,10 +1,12 @@
 """Admission checks for the SDK-built visual fixtures, without booting Android."""
 import csv
+import os
 import socket
 import subprocess
 import sys
 from contextlib import ExitStack
 import struct
+from threading import Timer
 from types import SimpleNamespace
 from pathlib import Path
 import runpy
@@ -83,6 +85,71 @@ class VisualIdentity(unittest.TestCase):
                     supervise(view, (owner,), storage, bytes(1024 * 1024),
                               timeout=0.1 if case == "timeout" else 2, layer=layer)
             self.assertIsNotNone(view.poll())
+
+    def test_interactive_backpressure(self):
+        for case in ("timeout", "unbounded", "resume", "storage", "owner", "foreign", "partial", "view"):
+            with self.subTest(case=case), ExitStack() as stack:
+                storage, revoke = [stack.enter_context(end) for end in socket.socketpair()]
+                channel, source = [stack.enter_context(end) for end in socket.socketpair()]
+                gate, release = [stack.enter_context(end) for end in socket.socketpair()]
+                logs = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+
+                def child(name, args, descriptors=()):
+                    return stack.enter_context(DOMAIN["process"](args, descriptors, logs, name))
+
+                owner = child("app", ["/bin/sleep", "5"])
+                broker = child("broker", ["/bin/sleep", "5"])
+                view = child("preview", ["/bin/sleep", "5"])
+                server = child("server", [sys.executable, "-c",
+                    f"import os,sys; os.read({gate.fileno()},1); "
+                    "sys.stdout.buffer.write(sys.stdin.buffer.read())"], [gate.fileno()])
+                sink = server.stdin.fileno()
+                os.set_blocking(sink, False)
+                filled = 0
+                try:
+                    while True:
+                        filled += os.write(sink, bytes(4096))
+                except BlockingIOError:
+                    pass
+                os.set_blocking(sink, True)
+                packet = struct.pack(">BIII", 9, broker.pid if case == "foreign" else owner.pid, 0, 0)
+                source.sendall(packet[:6] if case == "partial" else packet)
+                if case == "partial":
+                    source.close()
+                observers = []
+
+                def observe():
+                    observers.append(True)
+                    if case == "storage":
+                        revoke.close()
+                    elif case == "owner":
+                        owner.kill()
+                    elif case == "view":
+                        view.kill()
+                    elif case == "resume":
+                        timer = Timer(0.1, release.sendall, args=(b"x",))
+                        timer.start()
+                        stack.callback(timer.join)
+
+                # After resume, force an invalid second close. Only the first
+                # close can pass, even when the same write had to be retried.
+                if case == "resume":
+                    source.sendall(packet)
+                error = {"timeout": "timeout", "unbounded": "timeout", "resume": "invalid visual input",
+                         "foreign": "invalid visual input", "view": "prematurely"}.get(case, "revoked")
+                with self.assertRaisesRegex(RuntimeError, error):
+                    DOMAIN["supervise_preview"](view, (owner, broker, server), storage, b"",
+                        timeout={"timeout": 0.2, "unbounded": None}.get(case, 2),
+                        host_input=channel, before_close=observe)
+                self.assertTrue(os.get_blocking(sink))
+                self.assertEqual(len(observers), 0 if case in ("partial", "foreign") else 1)
+                if case == "resume":
+                    server.stdin.close()
+                    self.assertEqual(server.wait(timeout=2), 0)
+                    self.assertEqual((logs / "server.stdout").read_bytes(), bytes(filled) + packet)
+                self.assertIsNone(broker.poll())
+            for worker in (owner, broker, server, view):
+                self.assertIsNotNone(worker.returncode)
 
     def test_existing_headless_route(self):
         self.assertEqual(DOMAIN["installed_package"](None), "dev.aether.activityprobe")

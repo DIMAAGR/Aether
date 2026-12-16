@@ -2334,7 +2334,13 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
     pending = memoryview(pixels)
     pipe = view.stdin.fileno()
     os.set_blocking(pipe, False)
-    with closing(select.kqueue()) as events:
+    with ExitStack() as resources:
+        events = resources.enter_context(closing(select.kqueue()))
+        stalled = None
+        if host_input is not None:
+            sink = owners[2].stdin.fileno()
+            resources.callback(os.set_blocking, sink, os.get_blocking(sink))
+            os.set_blocking(sink, False)
         changes = [select.kevent(child.pid, filter=select.KQ_FILTER_PROC,
                                  flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
                                  fflags=select.KQ_NOTE_EXIT) for child in (*owners, view)]
@@ -2349,7 +2355,13 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
         if pending:
             changes.append(select.kevent(pipe, filter=select.KQ_FILTER_WRITE, flags=select.KQ_EV_ADD))
         while True:
-            ready = events.control(changes, len(owners) + 4, None if deadline is None else max(0, deadline - time.monotonic()))
+            limit = deadline
+            if stalled is not None:
+                limit = stalled if limit is None else min(limit, stalled)
+            left = None if limit is None else limit - time.monotonic()
+            if left is not None and left <= 0:
+                raise RuntimeError("Visual preview timeout")
+            ready = events.control(changes, len(owners) + 4, left)
             changes = []
             if not ready:
                 raise RuntimeError("Visual preview timeout")
@@ -2365,24 +2377,43 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
             if host_input is not None and any(event.filter == select.KQ_FILTER_READ for event in ready):
                 raw = host_input.recv(4096)
                 if not raw:
-                    # Broker closed its host stream. No more input can be granted.
+                    if not close_requested or data:
+                        raise RuntimeError("Visual preview input revoked")
                     events.control([select.kevent(host_input.fileno(), filter=select.KQ_FILTER_READ,
                                                   flags=select.KQ_EV_DELETE)], 0, 0)
                     host_input = None
                 data.extend(raw)
+            # At most one read plus a partial packet. Pause the source under
+            # backpressure but keep observing owner exit and revocation.
+            if stalled is None or any(event.filter == select.KQ_FILTER_WRITE and event.ident == sink
+                                      for event in ready):
                 while len(data) >= 13:
                     packet = data[:13]
-                    del data[:13]
                     action, pid, x, y = struct.unpack(">BIII", packet)
                     if close_requested or pid != owners[0].pid or (action > 5 and action != 9) or x >= 1080 or y >= 2400:
                         raise RuntimeError("invalid visual input")
-                    if action == 9:
+                    if action == 9 and stalled is None:
                         if x or y:
                             raise RuntimeError("invalid close")
                         before_close()
-                        close_requested = True
-                    if os.write(owners[2].stdin.fileno(), packet) != 13:
-                        raise RuntimeError("incomplete input")
+                    try:
+                        # 13 bytes <= PIPE_BUF: all or EAGAIN, no split grant.
+                        if os.write(sink, packet) != 13:
+                            raise RuntimeError("incomplete input")
+                    except BlockingIOError:
+                        if stalled is None:
+                            stalled = time.monotonic() + 2
+                            changes.append(select.kevent(host_input.fileno(), filter=select.KQ_FILTER_READ,
+                                                         flags=select.KQ_EV_DISABLE))
+                        changes.append(select.kevent(sink, filter=select.KQ_FILTER_WRITE,
+                                                     flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT))
+                        break
+                    if stalled is not None:
+                        changes.append(select.kevent(host_input.fileno(), filter=select.KQ_FILTER_READ,
+                                                     flags=select.KQ_EV_ENABLE))
+                        stalled = None
+                    del data[:13]
+                    close_requested = action == 9
             if pending:
                 try:
                     pending = pending[os.write(pipe, pending):]
