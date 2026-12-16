@@ -1295,6 +1295,52 @@ mod module_state_tests {
     }
 
     #[test]
+    fn private_wal_index_needs_a_distinct_mapping_grant() {
+        // AET-125 reproducer. Opening a volume file and even having file:map
+        // in policy do not confer a shared-memory grant on the descriptor.
+        use crate::subsystems::android::inode::Identity;
+        use crate::subsystems::linux::memory::AddressSpace;
+        let root = scratch();
+        let system = root.join("system");
+        fs::create_dir(&system).unwrap();
+        for path in [&root, &system] {
+            Identity {
+                uid: SYSTEM_UID,
+                gid: SYSTEM_UID,
+                mode: 0o771,
+                label: SYSTEM_DATA.label.into(),
+            }
+            .record(&File::open(path).unwrap())
+            .unwrap();
+        }
+        let path = b"/data/system/recoverablekeystore.db-shm";
+        let mut table = Descriptors::new();
+        table.attach_test_volume(File::open(&root).unwrap(), u32::MAX);
+        let fd = table.volume_open(path, 0x42, 0o600).unwrap().unwrap() as i32;
+        assert!(fd >= 3);
+        let alias = table.dup_record(fd, 9, true).unwrap() as i32;
+        assert_eq!(table.volume_truncate(fd, 32768), Some(0));
+        assert_eq!(table.close(fd), 0);
+        let mut space = AddressSpace::new();
+        let mut map = |files: &Descriptors, prot| {
+            space.map([0, 32768, prot, 1, alias as u64, 0], |n| {
+                files.mapping_source(n)
+            })
+        };
+        assert_eq!(map(&table, 3), Ok(-9));
+        assert_eq!(map(&table, 5), Ok(-9));
+        let mut other = Descriptors::new();
+        other.attach_test_apk_reader(File::open(&root).unwrap());
+        assert_eq!(other.volume_open(path, 0, 0), Ok(None));
+        assert_eq!(map(&other, 3), Ok(-9));
+        assert_eq!(table.volume_truncate(alias, 0), Some(0));
+        assert_eq!(map(&table, 3), Ok(-9));
+        assert_eq!(table.close(alias), 0);
+        assert_eq!(map(&table, 3), Ok(-9));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn system_sync_pins_both_directories_without_granting_volume_operations() {
         use super::super::{Content, O_CLOEXEC, O_PATH, volume::Backing};
         use crate::subsystems::android::inode::Identity;
