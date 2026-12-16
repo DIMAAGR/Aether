@@ -12,6 +12,7 @@ import sys
 import time
 import traceback
 from typing import Callable
+from batch_events import Journal
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ def show(number, case, state, log):
 def render(number, group, title, state, log):
     width = max(42, shutil.get_terminal_size().columns - 1)
     tty = sys.stdout.isatty()
-    color = {"APPROVED": 32, "RECUSED": 31, "BLOCKED": 33, "RUNNING": 36, "IGNORED": 33}[state]
+    color = {"APPROVED": 32, "FAILED": 31, "BLOCKED": 33, "RUNNING": 36, "SKIPPED": 33}[state]
     tag = state
     if tty and "NO_COLOR" not in os.environ:
         tag = f"\033[{color}m{state}\033[0m"
@@ -66,8 +67,6 @@ def render(number, group, title, state, log):
     if tty and len(title) > room:
         title = title[:room-1] + "…"
     print(f"{number} | {title:<{room}} | {tag}", flush=True)
-    if state != "RUNNING":
-        print("-" * width, flush=True)
 
 
 def cause(path, error):
@@ -76,7 +75,9 @@ def cause(path, error):
         with stream.open("rb") as file:
             file.seek(max(0, stream.stat().st_size - 8192))
             tail = file.read()
-        for marker, label in [(b"No space left", "espaço em disco"), (b"error[E", "compilação Rust"),
+        for marker, label in [(b"unexpected connections to lmkd", "conexão lmkd"),
+                              (b"Activity Probe exited", "worker encerrado antes de destroy"),
+                              (b"No space left", "espaço em disco"), (b"error[E", "compilação Rust"),
                               (b"Permission denied", "permissão"), (b"Timeout", "prazo excedido"),
                               (b"FileNotFoundError", "arquivo ausente"), (b"AssertionError", "asserção")]:
             if marker in tail:
@@ -84,11 +85,17 @@ def cause(path, error):
     return type(error).__name__
 
 
-def run(plan, directory, workers=4):
+def identifiers(plan):
+    return {c.name: n for n, c in enumerate((c for group in plan for c in flatten(group)), 1)}
+
+
+def run(plan, directory, workers=4, *, numbers=None):
     """Validate the entire dependency graph before running any action."""
     plan = [list(flatten(cohort)) for cohort in plan]
     seen = set()
     for cohort in plan:
+        if not cohort:
+            raise ValueError("empty cohort")
         for case in cohort:
             if not set(case.needs) <= seen or Path(case.name).name != case.name or case.name in ("", ".."):
                 raise ValueError(case.name)
@@ -99,10 +106,14 @@ def run(plan, directory, workers=4):
     if not seen:
         raise ValueError("empty plan")
     directory.mkdir(mode=0o700)
-    (directory / "unit").mkdir()
-    (directory / "unit/tests.jsonl").touch()
+    journal = Journal(directory)
     print(directory, flush=True)
-    numbers = {c.name: n for n, c in enumerate((c for group in plan for c in group), 1)}
+    if numbers is None:
+        numbers = identifiers(plan)
+    for group in plan:
+        for case in group:
+            journal.emit(number=numbers[case.name], name=case.name, component=case.component,
+                         contract=case.contract, status="PENDING", log=case.name + ".log")
     state = {}
     failures = defaultdict(list)
 
@@ -118,11 +129,12 @@ def run(plan, directory, workers=4):
                 print("Depende de", reason, file=stream)
             else:
                 try:
+                    journal.emit(name=case.name, status="RUNNING")
                     case.action(path)
                     result = "APPROVED"
                 except Exception as error:
                     traceback.print_exc(file=stream)
-                    result = "RECUSED"
+                    result = "FAILED"
                     reason = cause(path, error)
             for item in sorted(path.rglob("*.log")):
                 print(item, file=stream)
@@ -149,19 +161,24 @@ def run(plan, directory, workers=4):
                 state[case.name] = result
                 row = dict(number=numbers[case.name], name=case.name, component=case.component, contract=case.contract,
                            status=result, reason=reason, seconds=seconds, log=log.name)
+                journal.emit(**row)
                 print(json.dumps(row, ensure_ascii=False), file=out, flush=True)
                 show(numbers[case.name], case, result, log)
                 if reason:
                     failures[case.component, case.contract, result, reason].append(case.name)
+    for component in sorted({c.component for g in plan for c in g}):
+        subset = [state[c.name] for g in plan for c in g if c.component == component]
+        print(f"{component}  {subset.count('APPROVED')}/{len(subset)}")
     for key, cases in sorted(failures.items()):
         print(" · ".join(key), "→", ", ".join(cases))
     print(f"{len(state) - sum(map(len, failures.values()))}/{len(state)} aprovados · {directory}")
+    journal.emit(done=True, exit=int(bool(failures)))
     return int(bool(failures))
 
 
 def rust_results(source, raw, directory):
     """Mirror libtest bytes verbatim. Parsed events are secondary evidence."""
-    statuses = {b"ok": "APPROVED", b"FAILED": "RECUSED", b"ignored": "IGNORED"}
+    statuses = {b"ok": "APPROVED", b"FAILED": "FAILED", b"ignored": "SKIPPED"}
     group = None
     index = 0
     with (directory / "tests.jsonl").open("w") as events:
