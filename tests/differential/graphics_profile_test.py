@@ -37,6 +37,17 @@ class Clocks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 preflight(bad)
 
+    def test_storage_dispatch_does_not_authorize_activity(self):
+        names = ("managed.spawn", "package.preflight.ready", "launch.prepare", "shell.spawn",
+                 "storage.dispatch.available", "direct.request", "storage.handler.ready",
+                 "activity.idle.confirmed", "environment.admitted", "storage.admitted",
+                 "activity.authorized", "activity.spawn")
+        events = [dict(event=k, monotonic_ns=i*1000000) for i,k in enumerate(names)]
+        self.assertEqual(preflight(events, dispatch=True)["activity.authorized"], 10)
+        for i in range(len(names)):
+            with self.assertRaises(ValueError):
+                preflight(events[:i] + events[i+1:], dispatch=True)
+
     def test_correlated_receipt(self):
         result = phases(self.events, 8500000)
         self.assertEqual(7.5, result["metal.presented"])

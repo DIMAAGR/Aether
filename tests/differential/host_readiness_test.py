@@ -94,6 +94,29 @@ class Readiness(unittest.TestCase):
                                          notice, server, False, False)
         self.assertEqual(server.stdin.getvalue(), b"")
 
+    def test_storage_handler_before_global_completion(self):
+        trace = self.path.with_name("managed.stderr")
+        alarms = "".join(f"timerfd_create({i}) failed: Operation not permitted\n" for i in (8, 9))
+        stage = domain["STORAGE_DISPATCH"] + " 0ms\n"
+        boundary = "D SystemServerTiming: UpdateWatchdogTimeout"
+        end = domain["SERVICES_END"]
+        for data in (alarms, stage, alarms + "Failed to open alarm driver\n" + stage,
+                     alarms + stage, alarms + 'Exception in thread "main" failure\n' + stage):
+            trace.write_text(data)
+            child = self.writer("pass")
+            child.wait(timeout=2)
+            if data == alarms + stage:
+                domain["await_storage_dispatch"](child, self.path.parent)
+            else:
+                with self.assertRaises(RuntimeError):
+                    domain["await_storage_dispatch"](child, self.path.parent)
+        verify = domain["verify_service_evidence"]
+        verify(alarms + stage + boundary + "\n" + end, boundary)
+        for data in (alarms + stage, alarms + end, alarms + end + "\n" + boundary,
+                     alarms + boundary + "\n" + end + " Failed to open alarm driver"):
+            with self.assertRaises(RuntimeError):
+                verify(data, boundary)
+
     def test_identity_exact_live_no_follow(self):
         with self.assertRaises(OSError):
             read(self.path)

@@ -2236,6 +2236,36 @@ def direct_storage_order(server, history, replay=False):
             and ordered(history, [*steps, "vold: listener died"]))
 
 
+def check_alarm_delivery(trace):
+    if ("timerfd_create(8) failed: Operation not permitted" not in trace
+            or "timerfd_create(9) failed: Operation not permitted" not in trace
+            or "Failed to open alarm driver" in trace
+            or 'Exception in thread "main"' in trace):
+        raise RuntimeError("session alarm delivery unavailable")
+
+
+STORAGE_DISPATCH = ("V SystemServerTiming: OnBootPhase_550_"
+                    "com.android.server.StorageManagerService$Lifecycle took to complete:")
+SERVICES_END = "V SystemServerTiming: StartServices took to complete"
+
+
+def await_storage_dispatch(server, logs):
+    # Phase 550 posts H_SYSTEM_READY. Queue behind it, never read CE here.
+    # The server checks live vold, then ATMS, display and phase 600 on main idle.
+    trace = logs / "managed.stderr"
+    await_line(server, trace, STORAGE_DISPATCH, 180)
+    check_alarm_delivery(trace.read_text())
+    activation_event(logs, "storage.dispatch.available")
+
+
+def verify_service_evidence(trace, boundary):
+    # No wait: at main idle the startup record must already be complete.
+    check_alarm_delivery(trace)
+    before, found, _ = trace.partition(SERVICES_END)
+    if not found or not any(line.rstrip().endswith(boundary) for line in before.splitlines()):
+        raise RuntimeError("missing service completion evidence after idle")
+
+
 def await_package_services(server, trace):
     # Scheduling evidence only. Both calls still use Binder as the shell UID.
     ready = "V SystemServerTiming: SetSystemProcess took to complete:"
@@ -2287,7 +2317,8 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
             except (BrokenPipeError, ValueError):
                 # Exited or closed. The checked shell status remains authoritative.
                 return
-        boot_notice.add_done_callback(signal_boot)
+        if not (mode == "direct" and visual):
+            boot_notice.add_done_callback(signal_boot)
     if mode == "direct":
         activation_event(logs, "direct.request")
         request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
@@ -2297,7 +2328,13 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
             request += 4
         server.stdin.write(bytes([request]))
         server.stdin.flush()
+        if visual:
+            await_line(server, logs / "managed.stdout", "headless: storage handler ready with vold", suffix=True)
+            activation_event(logs, "storage.handler.ready")
         await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
+        if visual:
+            activation_event(logs, "activity.idle.confirmed")
+            boot_notice.add_done_callback(signal_boot)
     try:
         client.wait(timeout=60)
     finally:
@@ -3077,19 +3114,19 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 # Allow for a loaded host while still requiring the exact boot marker.
                 stage_marker = bool(window_manager_profile and failure_marker.startswith("D SystemServerTiming: "))
                 try:
-                    await_line(probe, logs / "managed.stderr", failure_marker,
-                               180 if system_providers else 90, suffix=stage_marker)
+                    early_dispatch = installer is not None
+                    if early_dispatch:
+                        await_storage_dispatch(probe, logs)
+                    else:
+                        await_line(probe, logs / "managed.stderr", failure_marker,
+                                   180 if system_providers else 90, suffix=stage_marker)
                     if install_activity:
-                        await_line(probe, logs / "managed.stderr", "V SystemServerTiming: StartServices took to complete", 45)
-                        transcript = (logs / "managed.stderr").read_text()
-                        if ("timerfd_create(8) failed: Operation not permitted" not in transcript
-                                or "timerfd_create(9) failed: Operation not permitted" not in transcript
-                                or "Failed to open alarm driver" in transcript
-                                or 'Exception in thread "main"' in transcript):
-                            raise RuntimeError("session alarm delivery unavailable")
+                        if not early_dispatch:
+                            await_line(probe, logs / "managed.stderr", SERVICES_END, 45)
+                            check_alarm_delivery((logs / "managed.stderr").read_text())
+                            activation_event(logs, "managed.services.observed", probe)
                         if launching_activity:
                             activation_event(logs, "authority.before_launch", broker)
-                        activation_event(logs, "managed.services.observed", probe)
                         if window_barrier:
                             probe.stdin.write(bytes([2]))
                             probe.stdin.flush()
@@ -3103,6 +3140,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                                    boot_notice, probe, setup, visual_window is not None)
                         finally:
                             activation_event(logs, "managed.after.shell", probe)
+                        if early_dispatch:
+                            verify_service_evidence((logs / "managed.stderr").read_text(), failure_marker)
+                            activation_event(logs, "managed.services.observed", probe)
                         if len(install_activity) == 3:
                             if launch_mode in ("transient", "window"):
                                 callbacks = re.findall(r"AetherHomeProbe: (.*)", (logs / "home-probe.stderr").read_text())
