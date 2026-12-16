@@ -1,7 +1,7 @@
 use crate::{commands, images, journal::*, state::*, views::TABS};
 use crossterm::event::*;
 use std::path::PathBuf;
-const HELP: &str = "1–6  abas   Tab / ⇧Tab  painéis   ↑↓ PgUp PgDn  navegar\nEnter  detalhes / anexar lote   Esc  voltar   q  fechar painel\n/  texto ou componente   f  estado / nível   h  lotes\nEspaço  grupo / follow   + −  expandir / recolher todos\nb  série e base local   l  log   [ stderr   ] stdout   L feed\no  editor   c  código   y  copiar   p  copiar caminho\nd  diferenças de pixels (Apps)   r  repetir caso   R  repetir falhas\nConfirme com Enter. Sem pausa ou cancelamento de processos.\nCtrl+P  paleta   ? ajuda";
+const HELP: &str = "1–6  abas   Tab / ⇧Tab  painéis   ↑↓ PgUp PgDn  navegar\nEnter  detalhes / anexar lote   Esc  voltar   q  fechar painel\n/  texto ou componente   f  estado / nível   h  lotes   a  ao vivo\nEspaço  grupo / follow   + −  expandir / recolher todos\nb  série e base local   l  log   [ stderr   ] stdout   L feed\no  editor   c  código   y  copiar   p  copiar caminho\nd  diferenças de pixels (Apps)   r  repetir caso   R  repetir falhas\nConfirme com Enter. Sem pausa ou cancelamento de processos.\nCtrl+P  paleta   ? ajuda";
 pub fn handle(s: &mut State, e: Event) -> bool {
     let k = match e {
         Event::Mouse(m) if !s.inline => match m.kind {
@@ -139,12 +139,18 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             }
             .min(rows.len().saturating_sub(1))
         }
+        Char('a') => {
+            s.pinned = false;
+            s.picker = false;
+            s.follow_latest(discover());
+        }
         Char('h') => {
             s.select(1);
             s.names = discover();
             s.picker = true
         }
         Enter if s.picker && !r.key.is_empty() => {
+            s.pinned = true;
             s.attach(r.key);
             s.select(1)
         }
@@ -210,7 +216,7 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             s.notice = commands::copy(&text).unwrap_or_else(|e| e.to_string())
         }
         Char('d') => {
-            s.overlay = images::compare(&r.image).unwrap_or_else(|e| e.to_string());
+            s.overlay = images::compare(&r.file, &r.image).unwrap_or_else(|e| e.to_string());
             s.scroll = 0
         }
         Char('r' | 'R') if !s.picker => {

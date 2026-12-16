@@ -51,11 +51,11 @@ fn main() -> io::Result<()> {
     while !args.is_empty() {
         match args {
             [flag, n, rest @ ..] if flag == "--run" && journal::id(n) => {
-                let key = if n.starts_with("m05-suite-") {
-                    n.clone()
-                } else {
-                    format!("m05-suite-{n}")
-                };
+                let suffix = n.strip_prefix("m05-suite-").unwrap_or(n);
+                let key = journal::discover()
+                    .into_iter()
+                    .find(|k| k.rsplit('-').next() == Some(suffix))
+                    .ok_or_else(|| io::Error::other("campanha indisponível"))?;
                 if !journal::safe(
                     &std::path::Path::new(journal::ROOT)
                         .join(&key)

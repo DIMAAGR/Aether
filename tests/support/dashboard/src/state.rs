@@ -32,6 +32,7 @@ pub struct State {
     pub failed: HashSet<String>,
     pub notice: String,
     pub picker: bool,
+    pub pinned: bool,
     pub follow: bool,
     pub log: PathBuf,
     pub logs: VecDeque<Row>,
@@ -46,9 +47,11 @@ pub struct State {
 }
 impl State {
     pub fn new(name: Option<String>) -> Self {
+        let pinned = name.is_some();
         let names = discover();
         let name = name.or_else(|| names.first().cloned()).unwrap_or_default();
         let mut s = Self {
+            pinned,
             names,
             meta: metadata(),
             apps: apps(),
@@ -68,7 +71,7 @@ impl State {
         self.picker = false;
         self.select(0);
         self.set_log(PathBuf::new());
-        self.refresh();
+        self.refresh_current();
         if self.run.exit.is_none() {
             self.index()
         }
@@ -95,6 +98,31 @@ impl State {
         self.pending.clear()
     }
     pub fn refresh(&mut self) -> bool {
+        if !self.pinned
+            && !self.picker
+            && !self.editing
+            && self.overlay.is_empty()
+            && self.follow_latest(discover())
+        {
+            return true;
+        }
+        self.refresh_current()
+    }
+    pub fn follow_latest(&mut self, names: Vec<String>) -> bool {
+        self.names = names;
+        if let Some(key) = self.names.first()
+            && key != &self.run.name
+            && !self.pinned
+        {
+            let tab = self.tab;
+            self.attach(key.clone());
+            self.select(tab);
+            self.notice = format!("Ao vivo · {}", self.run.name);
+            return true;
+        }
+        false
+    }
+    fn refresh_current(&mut self) -> bool {
         let before = self.run.exit;
         let mut changed = self.run.refresh();
         if before != self.run.exit {

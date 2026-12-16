@@ -18,11 +18,14 @@ fn decode(dir: &Path, label: &str) -> io::Result<(png::OutputInfo, Vec<u8>)> {
     }
     Ok((info, buf))
 }
-pub fn compare(session: &str) -> io::Result<String> {
+pub fn compare(log: &Path, session: &str) -> io::Result<String> {
     if !id(session) || !session.starts_with("activity-") {
         return Err(io::Error::other("sem par de capturas"));
     }
-    let p = Path::new(ROOT).join(session);
+    let mut p = log.with_extension("").join(session);
+    if !p.is_dir() {
+        p = Path::new(ROOT).join(session);
+    }
     let (a, first) = decode(&p, "first")?;
     let (b, last) = decode(&p, "close")?;
     if (a.width, a.height, a.color_type) != (b.width, b.height, b.color_type) {

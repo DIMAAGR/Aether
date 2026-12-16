@@ -47,20 +47,47 @@ pub fn json(p: &Path) -> Value {
     serde_json::from_str(&read(p)).unwrap_or_default()
 }
 pub fn discover() -> Vec<String> {
+    discover_in(Path::new(ROOT))
+}
+
+pub fn discover_in(root: &Path) -> Vec<String> {
     let mut list = vec![];
-    if let Ok(entries) = fs::read_dir(ROOT) {
+    let suites = root.join("suites");
+    let mut parents = vec![root.to_owned()];
+    if !suites.is_symlink()
+        && let Ok(entries) = fs::read_dir(suites)
+    {
+        for e in entries.flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) && id(&e.file_name().to_string_lossy()) {
+                parents.push(e.path());
+            }
+        }
+    }
+    for dir in parents {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with("m05-suite-")
+            if (dir != root || name.starts_with("m05-suite-"))
                 && id(&name)
-                && let Ok(meta) = e.path().join("events.jsonl").metadata()
+                && e.file_type().is_ok_and(|t| t.is_dir())
+                && let Ok(meta) = e.path().join("events.jsonl").symlink_metadata()
+                && meta.is_file()
             {
-                list.push((meta.modified().ok(), name))
+                // An older parallel run finishing must not take back the display.
+                let key = e
+                    .path()
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .to_string();
+                list.push((meta.created().ok(), key))
             }
         }
     }
     list.sort_unstable_by(|a, b| b.cmp(a));
-    list.into_iter().take(96).map(|(_, n)| n).collect()
+    list.into_iter().map(|(_, n)| n).collect()
 }
 
 #[derive(Default)]

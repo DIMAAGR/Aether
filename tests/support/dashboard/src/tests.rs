@@ -105,3 +105,37 @@ fn controls_and_sanitization() {
         .push_back(json!({"at":0,"agent":"a","event":"start"}));
     assert_eq!(s.active(), 0);
 }
+
+#[test]
+fn latest_batch_appears_without_reopening_or_stealing_history() {
+    let mut state = fixture();
+    state.select(1);
+    let first = "suites/m06/20261216-190000-aaaaaaaaaa".to_string();
+    let second = "suites/m06/20261216-191000-bbbbbbbbbb".to_string();
+    assert!(state.follow_latest(vec![first.clone()]));
+    assert_eq!(state.tab, 1);
+    assert!(state.run.cases.is_empty());
+    state.pinned = true;
+    assert!(!state.follow_latest(vec![second.clone(), first.clone()]));
+    assert_eq!(state.run.name, first);
+    state.pinned = false;
+    assert!(state.follow_latest(vec![second.clone(), first]));
+    assert_eq!(state.run.name, second);
+    assert!(!state.follow_latest(state.names.clone()));
+}
+
+#[test]
+fn discovers_nested_runs_without_following_symlinks() {
+    let root = std::env::temp_dir().join(format!("dashboard-discovery-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for key in [
+        "m05-suite-aaaaaaaaaa",
+        "suites/m06/20261216-190000-bbbbbbbbbb",
+    ] {
+        fs::create_dir_all(root.join(key)).unwrap();
+        fs::write(root.join(key).join("events.jsonl"), b"{}\n").unwrap();
+    }
+    std::os::unix::fs::symlink(root.join("suites/m06"), root.join("suites/m05")).unwrap();
+    assert_eq!(journal::discover_in(&root).len(), 2);
+    fs::remove_dir_all(root).unwrap();
+}
