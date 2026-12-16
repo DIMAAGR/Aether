@@ -21,6 +21,8 @@
 
 ## Implementação integral e validação em lote
 
+[ADR 075](docs/decisions/decisoes.md#adr-075--implementação-integral-e-validação-por-lote) · Para uma entrega de marco, concluir a implementação e a matriz de **todas** as tarefas aplicáveis antes da primeira bateria. Aguardar o fim do lote antes de corrigir. A regressão integral, a preservação dos marcos anteriores e a M00 entram somente no encerramento após aprovação específica. Commits intermediários não iniciam baterias.
+
 - Antes de iniciar provas demoradas, revise todos os critérios, implemente o recorte e prepare a matriz de contratos, controles negativos, dependências, artefatos e resultados esperados. Compilação e análise estática rápidas podem orientar a implementação.
 - Siga a [validação em lote](docs/engineering/engenharia.md#validação-em-lote) em todo o roadmap. Preserve a saída original e o resultado de cada caso. Continue casos independentes após falhas, marque dependentes bloqueados e paralelize apenas provas isoladas. Reutilize builds e artefatos verificados. Prefira testes locais para contratos que dispensam boot Android.
 - Agrupe falhas por componente, contrato e causa provável. Corrija o conjunto, repita os casos afetados e os anteriormente bloqueados, depois execute a validação integrada e a M00. Só encerre com evidência de todos os critérios.

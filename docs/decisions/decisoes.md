@@ -1039,3 +1039,16 @@ Após M06 e antes de M07, concluir AET-119 junto com AET-125 e AET-130. Permanec
 **Escopo da revisão do ADR 053.** Preservar o orçamento cumulativo da HOME e a recusa de alocações acima de 16 MiB. Para o produtor visual autorizado, manter 64 MiB simultâneos com contabilidade de páginas de 16 KiB. Cada alocação transfere uma referência privada pelo transporte do runtime. A tabela de descritores do Android não recebe esse direito. Descritores, mapeamentos, fila, cache e última apresentação conservam a referência. Somente EOF no lado do alocador devolve crédito em uma aquisição posterior. Sem thread adicional. Um pedido de descarte do cliente exige token Binder e produtor da camada admitida. Ele remove apenas a referência do cache. Não comprova liberação física.
 
 **Revisão.** [Prova e limites](../../tasks/evidencias/118/resize.md). Reavaliar quando houver displays dinâmicos, múltiplas Activities por processo, importação por GPU ou configuração de recursos por tarefa. Não estender a autorização a APKs externos pelo UID.
+
+## ADR 075 — Implementação integral e validação por lote
+
+**Decisão permanente do mantenedor em 16 dez. 2026.** Vale para todo o roadmap. Quando o escopo delegado é um marco, como o M06, a unidade de preparação é o marco completo. Uma tarefa ou um commit intermediário não libera a bateria.
+
+1. Auditar todas as tarefas, contratos, critérios, riscos, decisões e dependências. Distinguir trabalho entregue, parcial, ausente e condicional.
+2. Implementar o escopo funcional inteiro por dependência e preparar em paralelo a matriz de testes. Permitir compilação rápida, formatação, análise estática e somente experimentos indispensáveis para resolver incerteza técnica explícita.
+3. Conferir a cobertura de cada critério e a prontidão da implementação antes da primeira bateria. Registrar pré-requisitos, oráculos, isolamento, ferramentas e custos. Preparar um caso não o aprova.
+4. Executar o lote no executor e Dashboard. Preservar resultados, logs e JSONL. Paralelizar casos independentes quando seguro, bloquear dependentes indisponíveis e esperar todos os casos possíveis antes de corrigir.
+5. Agrupar causas primárias e consequências, corrigir em conjunto e repetir somente o conjunto afetado, dependentes e desbloqueados. Reutilizar evidência íntegra e invalidar artefatos pelas dependências.
+6. Após aprovação específica, validar integralmente o marco, preservar marcos anteriores e terminar com M00. Encerrar com evidências, limitações, documentação e commits. Ignorados, bloqueados e ausentes continuam pendentes.
+
+**Motivo e alternativa.** Cada ciclo por método reiniciava Android e repetia a M00 mesmo com falhas independentes por coletar. A execução em lote preserva tempo, causalidade e isolamento. O custo é detectar algumas falhas mais tarde. Mitigar com análise estática e casos locais preparados junto da implementação. Rever se houver evidência de dependência que só possa ser esclarecida por uma prova limitada. Conservar os critérios e os controles negativos em qualquer revisão.

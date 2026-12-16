@@ -62,6 +62,8 @@ Os critérios por etapa para diagnóstico, conformance diferencial e metas exper
 
 ## Validação em lote
 
+[ADR 075](../decisions/decisoes.md#adr-075--implementação-integral-e-validação-por-lote) · Para uma entrega de marco, concluir a implementação e a matriz de **todas** as tarefas aplicáveis antes da primeira bateria. Aguardar o fim do lote antes de corrigir. A regressão integral, a preservação dos marcos anteriores e a M00 entram somente no encerramento após aprovação específica. Commits intermediários não iniciam baterias.
+
 Aplique esta sequência a cada tarefa do roadmap.
 
 1. Relacione critérios, responsáveis, entradas, controles negativos, resultado esperado, dependências e necessidade de isolamento. Prepare a implementação e a matriz inteira antes das provas demoradas. Admita compilação e análise estática rápidas durante o desenvolvimento.
