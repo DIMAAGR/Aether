@@ -43,3 +43,7 @@ A execução em janela no Mac, teclado físico e seleção, escala, clipping, si
 O build Java 200404.1KQpPOVO validou os quatro hashes sem assinatura. Nas duas primeiras tentativas o XML mostrou o ANR do System UI sobre Hello (incluindo 201728.corNcGMa). A tentativa 202301.w0tpbjHA não obteve XML na preparação. Em 202435.gGYLNNaW a conferência antes da instalação não evitou o mesmo ANR. Preservados os quatro APKs assinados dessa tentativa.
 
 Em 203009.QKtI5Fh8, reinstalados os mesmos arquivos no AVD dedicado API 35 de 16 KiB, ocorreu ANR antes do exercício. O controle escolheu Wait uma vez, confirmou o desaparecimento do diálogo e invocou a rotina exercise original. Houve doze capturas e desinstalação dos quatro pacotes. A [tabela](evidencias/069-referencia.tsv) registra os resultados de 203212.o0PlCogk. Conferir texto e pacote no XML, rotação zero e PNG 1080 × 2400, 420 dpi e escala de fonte 1,0. Arquivos locais em target/differential/visual-probes/ref-m05-close4 (APKs) e ref-m05-close5 (XML e PNG). Hash integral serve à rastreabilidade. Falta o oráculo portátil de pixels e fontes por região para comparar o backend hospedado.
+
+## [Retomada gráfica de 16/12/2026](evidencias/118/retomada.md)
+
+Hello, Counter, Input e Layout passaram na bateria hospedada. Permanecem abertos o diferencial de Layout e a composição da janela auxiliar do Input.

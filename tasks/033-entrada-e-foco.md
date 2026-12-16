@@ -24,3 +24,7 @@ Conectar eventos de janela e entrada do host ao app da fixture.
 - [ ] Executar duas instâncias do mesmo APK Counter com contadores distintos, encerrar uma e confirmar continuidade e foco na outra. Repetir com APKs distintos e falha de uma sessão. Correlacionar entrada e foco com identidade de sessão, buffers e memória, e conferir revogação de recursos. [AET-039](039-identidade-e-isolamento-ipc.md)
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+## [Retomada gráfica de 16/12/2026](evidencias/118/retomada.md)
+
+O Counter A voltou a receber entrada após a retirada de B. A seleção do Input ainda tem uma janela auxiliar sem composição.

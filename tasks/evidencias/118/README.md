@@ -1,6 +1,6 @@
 # Campanha Android 15 no Mac · 16/12/2026
 
-[Corpus e decisões de admissão](matrix.md) · [Inventário técnico](inventory.json)
+[Retomada gráfica, foco e recibos Metal](retomada.md) · [Corpus e decisões de admissão](matrix.md) · [Inventário técnico](inventory.json)
 
 ## M06
 

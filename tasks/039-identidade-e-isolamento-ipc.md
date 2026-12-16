@@ -35,3 +35,7 @@ A sessão do [compositor](130-consolidacao-qgk.md#compositor--espera-por-revoga�
 [Prova concorrente pela CLI](evidencias/030-cli.md#veredito-após-encerramento) · Reprovados três pares por exceção de prioridade. Os dois volumes com appId 10009 e prioridade herdada normal passaram juntos com sobreposição de 522 ms. Faltam as negativas cruzadas no transporte real e a prova de consumidores distintos dentro de um único ambiente.
 
 [Counter em duas janelas](evidencias/033-counter-host.md#duas-janelas-e-configuração-tardia-de-volume) · Duas instalações do mesmo pacote exibiram valores independentes. A primeira recebeu entrada após o encerramento da segunda. Uma falha na verificação de volume invalidou o par. Faltam repetição integrada, pacotes distintos e controles negativos cruzados.
+
+## [Retomada gráfica de 16/12/2026](evidencias/118/retomada.md)
+
+Os pares usam volumes distintos. A retomada de A após a perda de B não cobre tentativas cruzadas com tokens revogados nem o compartilhamento no mesmo ambiente.

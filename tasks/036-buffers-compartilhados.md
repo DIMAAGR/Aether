@@ -23,3 +23,7 @@ Obrigatória antes de aprovar qualquer apresentação com buffers entre processo
 - [ ] Conferir um caso de acesso permitido e rejeitar um consumidor sem autorização.
 
 [Referência de escopo](../docs/roadmap/roadmap.md#provas-incrementais)
+
+## [Retomada gráfica de 16/12/2026](evidencias/118/retomada.md)
+
+Os recibos do Metal foram correlacionados com a fila, o PID, a camada e o buffer anterior de cada apresentação principal. A validação de camadas auxiliares segue parcial.

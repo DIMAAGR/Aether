@@ -1,0 +1,10 @@
+{"batch": "m05-suite-bb97f043d1", "session": "activity-bed91b4cd16df05c197858ae90cf0b98", "app": "counter", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 3, "frames": 68, "previous": 67}
+{"batch": "m05-suite-bb97f043d1", "session": "activity-99991f4bddffc91b76f117d0bc02ea14", "app": "counter", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 3, "frames": 65, "previous": 64}
+{"batch": "m05-suite-5ca210641a", "session": "activity-4e4cc5e9eac506ce3081ccd90f453083", "app": "counter", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 3, "frames": 80, "previous": 79}
+{"batch": "m05-suite-5ca210641a", "session": "activity-b3b68c595f58221adb1488699997496d", "app": "layout", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 3, "frames": 32, "previous": 31}
+{"batch": "m05-suite-0b5db3bd34", "session": "activity-0b158b83f4bcfe4ef718f558f5e94217", "app": "counter", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 3, "frames": 65, "previous": 64}
+{"batch": "m05-suite-0b5db3bd34", "session": "activity-bef58fe88b278a04e63929280f67588e", "app": "counter", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 3, "frames": 79, "previous": 78}
+{"batch": "m05-suite-fda515d8da", "session": "activity-40e1df78a8e38a5d0a15112898dbdcbd", "app": "counter", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 3, "frames": 68, "previous": 67}
+{"batch": "m05-suite-fda515d8da", "session": "activity-25c828aae817a2f066c85924ba086305", "app": "hello", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 1, "frames": 1, "previous": 0}
+{"batch": "m05-suite-fda515d8da", "session": "activity-57bf82c2cbde1ac012fc9f9010c96577", "app": "input", "auxiliary_queued_unpresented": 2, "layer": 49, "buffers": 3, "frames": 17, "previous": 16}
+{"batch": "m05-suite-fda515d8da", "session": "activity-58c6e0129590b31bd7714361d4dea4a0", "app": "layout", "auxiliary_queued_unpresented": 0, "layer": 49, "buffers": 3, "frames": 34, "previous": 33}
