@@ -15,6 +15,10 @@ from typing import Callable
 from batch_events import Journal
 
 
+class Blocked(Exception):
+    """An external prerequisite is unavailable. Never count as a pass."""
+
+
 @dataclass(frozen=True)
 class Case:
     name: str
@@ -132,6 +136,10 @@ def run(plan, directory, workers=4, *, numbers=None):
                     journal.emit(name=case.name, status="RUNNING")
                     case.action(path)
                     result = "APPROVED"
+                except Blocked as error:
+                    result = "BLOCKED"
+                    reason = str(error) or "pré-requisito externo"
+                    print(reason, file=stream)
                 except Exception as error:
                     traceback.print_exc(file=stream)
                     result = "FAILED"

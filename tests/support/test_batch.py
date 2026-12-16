@@ -4,11 +4,25 @@ import tempfile
 import threading
 import unittest
 
-from batch import Case, Group, identifiers, run, rust_results
+from batch import Blocked, Case, Group, identifiers, run, rust_results
 from io import BytesIO
 
 
 class Batch(unittest.TestCase):
+    def test_external_block_is_not_a_test_failure_or_approval(self):
+        def unavailable(path):
+            raise Blocked("policy")
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "batch"
+            plan = [[Case("policy", "security", "external", unavailable)],
+                    [Case("app", "launch", "dependent", lambda p: self.fail(), ("policy",)),
+                     Case("local", "launch", "independent", lambda p: p.mkdir())]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = [json.loads(s) for s in (root / "results.jsonl").read_text().splitlines()]
+            self.assertEqual({r["name"]: r["status"] for r in rows},
+                             {"policy": "BLOCKED", "app": "BLOCKED", "local": "APPROVED"})
+
     def test_failure_blocks_only_dependents(self):
         barrier = threading.Barrier(2, timeout=5)
 
