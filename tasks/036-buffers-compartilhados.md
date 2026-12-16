@@ -27,3 +27,5 @@ Obrigatória antes de aprovar qualquer apresentação com buffers entre processo
 ## [Retomada gráfica de 16/12/2026](evidencias/118/retomada.md)
 
 Os recibos do Metal foram correlacionados com a fila, o PID, a camada e o buffer anterior de cada apresentação principal. A validação de camadas auxiliares segue parcial.
+
+[Painel de seleção do Input](evidencias/118/painel.md) · Dois buffers RGBA apresentados sobre a superfície principal, com retirada, conferência de pixels e foco preservado no campo Android.

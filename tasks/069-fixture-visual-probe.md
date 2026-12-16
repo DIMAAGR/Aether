@@ -46,4 +46,6 @@ Em 203009.QKtI5Fh8, reinstalados os mesmos arquivos no AVD dedicado API 35 de 16
 
 ## [Retomada gráfica de 16/12/2026](evidencias/118/retomada.md)
 
-Hello, Counter, Input e Layout passaram na bateria hospedada. Permanecem abertos o diferencial de Layout e a composição da janela auxiliar do Input.
+Hello, Counter, Input e Layout passaram na bateria hospedada. Permanece aberto o diferencial de Layout.
+
+[Painel de seleção do Input](evidencias/118/painel.md) · Dois buffers RGBA apresentados sobre a superfície principal, com retirada, conferência de pixels e foco preservado no campo Android.

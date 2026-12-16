@@ -27,4 +27,6 @@ Conectar eventos de janela e entrada do host ao app da fixture.
 
 ## [Retomada gráfica de 16/12/2026](evidencias/118/retomada.md)
 
-O Counter A voltou a receber entrada após a retirada de B. A seleção do Input ainda tem uma janela auxiliar sem composição.
+O Counter A voltou a receber entrada após a retirada de B. A janela auxiliar do Input passou na prova de composição.
+
+[Painel de seleção do Input](evidencias/118/painel.md) · Dois buffers RGBA apresentados sobre a superfície principal, com retirada, conferência de pixels e foco preservado no campo Android.
