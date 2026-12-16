@@ -8,10 +8,10 @@ import subprocess
 
 def sources():
     names = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-                                     "--", "src", "tests/support", "tests/differential", "tests/*.rs",
+                                     "--", "src", "tests/support", "tests/differential", "tests/*.rs", "tests/fixtures/graphics-buffer",
                                      "Cargo.toml", "Cargo.lock", "build.rs"])
     return [p for name in names.split(b"\0") if name and (p := Path(os.fsdecode(name))).suffix
-            in (".py", ".rs", ".toml", ".lock") and p.is_file() and not p.is_symlink()]
+            in (".py", ".rs", ".toml", ".lock", ".swift", ".m") and p.is_file() and not p.is_symlink()]
 
 
 def watch(execute, extra=()):

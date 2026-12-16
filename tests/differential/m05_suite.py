@@ -171,9 +171,14 @@ def external(name, component, title, *args):
 
 
 def matrix(groups, key):
-    require(groups <= {"local", "host", "custody", "baseline", "sandbox", "reset", "pair"}, "unknown group")
+    require(groups <= {"local", "host", "custody", "baseline", "sandbox", "reset", "pair", "graphics"}, "unknown group")
     plan = []
     python = sys.executable
+    if "graphics" in groups:
+        plan.append([Group("M06", (
+            external("hello", "AppKit", "Janela com referência Hello do AVD", python, HERE / "hello-surface.py"),
+            external("buffers", "IOSurface", "Buffer e sincronização do host", "sh", HERE / "graphics-buffer-macos.sh"),
+        ))])
     if "local" in groups:
         parallel = [external(name, component, title, python, HERE / (name + ".py"))
                     for name, (component, title) in OFFLINE.items()]
@@ -191,7 +196,7 @@ def matrix(groups, key):
                               "--features", "keystore", "--lib", "--no-fail-fast")])
         plan.append([external("lint", "Rust", "Clippy", "cargo", "clippy", "--locked", "--features",
                               "keystore", "--all-targets", "--", "-D", "warnings")])
-    if groups - {"local", "baseline"}:
+    if groups - {"local", "baseline", "graphics"}:
         plan.append([Case("apk", "APK", "Hash da fixture", lambda p: require(
             hashlib.sha256((APK / "activity-probe.apk").read_bytes()).hexdigest() == DIGEST, "unexpected fixture")),
             external("worker", "ART", "Build do worker", "cargo", "test", "--release", "--locked",
@@ -245,7 +250,7 @@ def main():
         numbers = identifiers(plan)
         reused = set()
         before = {}
-        if watching and groups - {"local", "baseline"}:
+        if watching and groups - {"local", "baseline", "graphics"}:
             plan, reused = affected(plan, failed, lambda n: cache.unchanged(n, inputs(n)))
             if reused:
                 print("REUSED ·", ", ".join(sorted(reused)), flush=True)
@@ -282,7 +287,7 @@ def main():
 
     if watching:
         try:
-            watch(execute, [APK / "activity-probe.apk"] if groups - {"local", "baseline"} else [])
+            watch(execute, [APK / "activity-probe.apk"] if groups - {"local", "baseline", "graphics"} else [])
         except KeyboardInterrupt:
             return 130
     return int(bool(execute(set())))

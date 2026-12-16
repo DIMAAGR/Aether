@@ -1,6 +1,8 @@
 # Matriz de compatibilidade
 
-[Fechamento integrado](../../tasks/evidencias/030-lote.md) · M05 aprovado para o Activity Probe assinado, headless, com recuperação, custódia e isolamento por ambiente. AET-119 em aberto antes do M06.
+[Apresentação AppKit](../../tasks/032-superficie-2d-macos.md) · Controle de host com pixels capturados do Hello aprovado. Produção hospedada, fences e apresentação correlacionada pendentes.
+
+[Fechamento integrado](../../tasks/evidencias/030-lote.md) · M05 aprovado para o Activity Probe assinado, headless, com recuperação, custódia e isolamento por ambiente. AET-119 integral após M06 pelo ADR 072.
 
 [FWK e ENV · CLI](../../tasks/evidencias/030-cli.md) · APK próprio com appId 10009 em dois ambientes de desenvolvimento. [Áudio](../../tasks/056-audio-dispositivos.md) · Grupos e índices lógicos com topologia vazia, sem evidência de fluxo PCM, codec de reprodução ou microfone.
 
