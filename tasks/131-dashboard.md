@@ -38,3 +38,9 @@ Mac M3, 8 GB, macOS 27.0. Release, Counter assinado, lote 26a0e14aab. Evidence-r
 Rust 4/4 incluindo seis abas em sete dimensões, Clippy e formatação. Controles Python 3/3. Lote 4a314a81b2 executou somente panel e runner, 2/2, com IDs 12 e 13. A validação por pseudoterminal não cobre todos os emuladores de terminal nem atalhos físicos do VS Code.
 
 Regressão integrada 4eae237a12, local e baseline 20/20. M00 com 397 testes Rust aprovados. AET-131 permanece aberta para as lacunas registradas.
+
+### Visibilidade por critério · 16/12/2026
+
+Em Tasks, filtrar com / e o ID, confirmar com Enter e abrir os detalhes com Tab. A lista da tarefa selecionada usa as caixas Markdown do arquivo canônico. ✓ identifica uma evidência registrada, ○ um item pendente. O estado de encerramento vem do quadro e exige as regressões. O painel observa o quadro e o arquivo selecionado enquanto a aba está ativa. O diário mostra a etapa e a mensagem mais recentes. Ao navegar no histórico de testes, a retoma o acompanhamento automático.
+
+Validação em terminal local com AET-036, leitura de 2/2 e saída por q em 123854.sNkIzznK. O primeiro controle de saída não drenava o PTY. Corrigida a leitura no controle. Sete testes Rust de Dashboard em 123812.5F1s9Ozf e Clippy com avisos fatais em 123819.gpOAmhXG. A leitura do journal também confirmou troca para 9a45c93418 em um painel que já estava aberto.

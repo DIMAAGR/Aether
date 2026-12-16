@@ -13,6 +13,8 @@ pub struct State {
     pub names: Vec<String>,
     pub history: History,
     pub tasks: Vec<Row>,
+    pub board_time: Option<std::time::SystemTime>,
+    pub selected_time: Option<std::time::SystemTime>,
     pub apps: Vec<Row>,
     pub perf: Vec<Row>,
     pub agents: VecDeque<Value>,
@@ -145,6 +147,25 @@ impl State {
             }
             self.agents.push_back(v);
             changed = true
+        }
+        if self.tab == 4 && !self.picker {
+            let modified = |p: &Path| p.symlink_metadata().ok()?.modified().ok();
+            let board = modified(Path::new("tasks/README.md"));
+            if board != self.board_time {
+                self.board_time = board;
+                self.tasks = tasks();
+                changed = true;
+            }
+            let selected = self
+                .tasks
+                .iter()
+                .filter(|row| self.matches(row))
+                .nth(self.pos)
+                .and_then(|row| modified(&row.file));
+            if self.selected_time != selected {
+                self.selected_time = selected;
+                changed = true;
+            }
         }
         if self.tab == 5 {
             changed |= self.tail_log()

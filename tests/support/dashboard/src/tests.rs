@@ -139,3 +139,13 @@ fn discovers_nested_runs_without_following_symlinks() {
     assert_eq!(journal::discover_in(&root).len(), 2);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn task_progress_keeps_pending_checks_distinct_from_completion() {
+    let text = "Entrega\n- [x] buffer\n- [ ] retirada\n- outra nota\n- [X] foco";
+    assert_eq!(
+        sources::checklist(text),
+        "Critérios  2/3\n✓ buffer\n○ retirada\n✓ foco\n\n"
+    );
+    assert!(sources::checklist("Sem lista").is_empty());
+}

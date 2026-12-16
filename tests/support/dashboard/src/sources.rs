@@ -60,6 +60,34 @@ pub fn metadata() -> String {
         std::env::consts::ARCH
     )
 }
+pub fn checklist(text: &str) -> String {
+    let mut lines = Vec::new();
+    let mut done = 0;
+    for line in text.lines() {
+        let line = line.trim_start();
+        let (mark, item) = if let Some(item) = line
+            .strip_prefix("- [x] ")
+            .or_else(|| line.strip_prefix("- [X] "))
+        {
+            done += 1;
+            ("✓", item)
+        } else if let Some(item) = line.strip_prefix("- [ ] ") {
+            ("○", item)
+        } else {
+            continue;
+        };
+        lines.push(format!("{mark} {}", clean(item)));
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Critérios  {done}/{}\n{}\n\n",
+        lines.len(),
+        lines.join("\n")
+    )
+}
+
 pub fn tasks() -> Vec<Row> {
     let mut marks = HashMap::new();
     let mut mark = "";

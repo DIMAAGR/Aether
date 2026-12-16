@@ -156,10 +156,16 @@ pub fn draw(f: &mut Frame, s: &mut State) {
             }),
         ])
         .areas(a);
+        let progress = if s.tab == 4 && !s.picker {
+            crate::sources::checklist(&crate::journal::read(&r.file))
+        } else {
+            String::new()
+        };
         let text = format!(
-            "{}\n{}\n\n{}\n{}",
+            "{}\n{}\n\n{}{}\n{}",
             r.title,
             r.state,
+            progress,
             r.detail,
             r.file.display()
         );
