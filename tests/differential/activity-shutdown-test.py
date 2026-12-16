@@ -167,6 +167,25 @@ class ShutdownTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 check_windows(failure, "")
 
+    def test_drain_needs_live_acknowledgement(self):
+        from unittest.mock import Mock
+        drain = domain["drain_packages"]
+        for status, error in ((None, None), (0, None), (None, RuntimeError("missing ack"))):
+            server, marker, event = Mock(), Mock(side_effect=error), Mock()
+            server.poll.return_value = status
+            with patch.dict(drain.__globals__, await_line=marker, activation_event=event):
+                if status is None and error is None:
+                    drain(server, HERE)
+                    event.assert_called_once_with(HERE, "package.drained")
+                else:
+                    with self.assertRaises(RuntimeError):
+                        drain(server, HERE)
+                    event.assert_not_called()
+            server.stdin.write.assert_called_once_with(b"P")
+            server.stdin.flush.assert_called_once_with()
+            marker.assert_called_once_with(server, HERE / "managed.stdout",
+                                           "headless: package queue drained", 10, suffix=True)
+
     def test_interrupted_package_commit(self):
         ready = domain["package_commit_complete"]
         records = {p + suffix: ("new", 1, mode)

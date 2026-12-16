@@ -1434,6 +1434,15 @@ def package_commit_complete(records):
     return True
 
 
+def drain_packages(server, logs):
+    server.stdin.write(b"P")
+    server.stdin.flush()
+    await_line(server, logs / "managed.stdout", "headless: package queue drained", 10, suffix=True)
+    if server.poll() is not None:
+        raise RuntimeError("lost package manager at withdrawal")
+    activation_event(logs, "package.drained")
+
+
 def await_user_commit(user_store, previous, logs, timeout=5, *, packages=False):
     # UserManagerService.onUserLoggedIn schedules a deferred write. Observe
     # the directory, because each commit atomically replaces anchor/head.
@@ -3423,6 +3432,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         activation_event(logs, "home.before_stop", launched.result())
                         app_peer.close()
                     elif not observe_locked:
+                        if direct and package_storage and (visual_launch or (setup and install_activity[1] in VISUAL_FILES)):
+                            drain_packages(probe, logs)
                         await_user_commit(user_store, boot_notice.result(timeout=1), logs,
                                           packages=package_storage)
                         # Darwin discards proc_pid_rusage counters once a child exits.
@@ -3589,8 +3600,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         expected.add("users")
                     if package_storage:
                         expected |= {"packages.xml", "packages.xml.reservecopy", "packages.list"}
-                    if {entry.name for entry in system.iterdir()} != expected:
-                        raise RuntimeError("unexpected write in the private system directory")
+                    found = {entry.name for entry in system.iterdir()}
+                    if found != expected:
+                        raise RuntimeError(f"private system inventory mismatch, missing={sorted(expected - found)}, extra={len(found - expected)}")
                     print("DisplayManager committed the Android-verified 271-byte ABX with mode 0600")
                 if compiler_properties:
                     with (logs / "managed.stderr").open() as stderr:

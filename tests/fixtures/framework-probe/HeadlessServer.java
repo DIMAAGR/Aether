@@ -247,6 +247,40 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
         }
     }
 
+    // The last observed seal may precede a delayed PMS write. Serialize with
+    // the original handler and drain the settings branch of PMS.shutdown().
+    // Never wait on the host while holding the package manager lock.
+    private static void drainPackages() throws Exception {
+        Object binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String.class).invoke(null, "package");
+        Class<?> type = Class.forName("com.android.server.pm.PackageManagerService", false, binder.getClass().getClassLoader());
+        if (!binder.getClass().getName().equals(type.getName() + "$IPackageManagerImpl")) {
+            throw new SecurityException("unexpected package manager");
+        }
+        Object pm = type.cast(read(binder, "this$0"));
+        Handler handler = (Handler) read(pm, "mHandler");
+        Handler background = (Handler) read(pm, "mBackgroundHandler");
+        Object lock = read(pm, "mLock");
+        // Inlined by the pinned services.jar (3ba7e604…), classes2.dex,
+        // PackageManagerService.shutdown offsets 002b, 0035 and 003f.
+        final int WRITE_SETTINGS = 13, WRITE_DIRTY_PACKAGE_RESTRICTIONS = 14, WRITE_PACKAGE_LIST = 19;
+        Method write = type.getDeclaredMethod("writeSettings", boolean.class);
+        write.setAccessible(true);
+        java.util.concurrent.FutureTask<Boolean> task = new java.util.concurrent.FutureTask<>(() -> {
+            synchronized (lock) {
+                boolean pending = handler.hasMessages(WRITE_SETTINGS)
+                        || background.hasMessages(WRITE_DIRTY_PACKAGE_RESTRICTIONS)
+                        || handler.hasMessages(WRITE_PACKAGE_LIST);
+                if (pending) write.invoke(pm, true);
+                return pending;
+            }
+        });
+        if (!handler.post(task)) throw new IllegalStateException("package handler stopped");
+        boolean written = task.get();
+        System.out.println("headless: package write requested=" + written);
+        System.out.println("headless: package queue drained");
+    }
+
     public static void main(String[] args) throws Exception {
         Thread listener = new Thread(() -> {
             try {
@@ -263,6 +297,7 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                     throw new IllegalStateException("no local storage handler");
                 }
                 if (command > 8) visualInput(request);
+                if (request >= 5 && System.in.read() == 0x50) drainPackages();
                 // Fault control on a disposable environment only. Request the
                 // upstream handler reset after the real unlock and app cycle.
                 if (request == 3 && System.in.read() == 4) {
