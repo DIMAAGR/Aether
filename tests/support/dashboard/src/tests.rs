@@ -149,3 +149,21 @@ fn task_progress_keeps_pending_checks_distinct_from_completion() {
     );
     assert!(sources::checklist("Sem lista").is_empty());
 }
+
+#[test]
+fn task_id_selects_the_checklist_instead_of_dependents() {
+    let mut s = State::default();
+    s.select(4);
+    for (task, dependency) in [("AET-032", "AET-036"), ("AET-036", "buffers")] {
+        s.tasks.push(sources::Row {
+            key: task.into(),
+            ..sources::Row::new(task, "Concluída", dependency)
+        });
+    }
+    s.query = "aet-036".into();
+    let rows = s.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].key, "AET-036");
+    s.query = "buffers".into();
+    assert_eq!(s.rows().len(), 1);
+}

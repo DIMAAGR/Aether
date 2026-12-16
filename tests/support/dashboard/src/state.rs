@@ -401,6 +401,16 @@ impl State {
         rows
     }
     fn matches(&self, r: &Row) -> bool {
+        // An exact task ID selects its own checklist before mentions in dependencies.
+        let query = self.query.trim();
+        if self.tab == 4
+            && !self.picker
+            && query.len() == 7
+            && query.as_bytes()[..4].eq_ignore_ascii_case(b"AET-")
+            && query.as_bytes()[4..].iter().all(u8::is_ascii_digit)
+        {
+            return r.key.eq_ignore_ascii_case(query);
+        }
         (self.filter == 0 || r.state == self.filter_name())
             && (self.query.is_empty()
                 || format!("{} {} {} {}", r.title, r.state, r.key, r.detail)
