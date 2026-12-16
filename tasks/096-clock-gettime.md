@@ -4,7 +4,7 @@
 
 **Dependências** — [AET-019](019-syscall-direta.md), [AET-095](095-trace-configuravel.md).
 
-Tarefa técnica de desempenho e prioridade imediata da trilha. Nenhuma tarefa funcional depende dela. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
+Retomar após M06 conforme a causa atribuída pela [AET-116](116-coordenacao-otimizacoes.md) a partir dos cenários da AET-043. Nenhuma tarefa funcional depende dela. [Regras da trilha](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
 
 ## Entrega
 

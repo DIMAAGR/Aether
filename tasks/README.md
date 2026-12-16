@@ -128,7 +128,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 
 ## Desempenho do runner e do ART
 
-Esta trilha técnica partiu das medições da AET-023 e corre em paralelo aos marcos. Nenhuma tarefa funcional depende dela. A trilha está suspensa temporariamente. AET-095 está concluída. As pendências da AET-096 e da AET-097 e a coordenação da AET-116 ficam adiadas. AET-098 a AET-102 permanecem condicionais, sem prioridade imediata. Regras comuns: evidência antes da mudança, mesma carga, contratos, W^X e segurança preservados. [Regras e método](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
+Esta trilha técnica partiu das medições da AET-023 e corre em paralelo aos marcos. Nenhuma tarefa funcional depende dela. A trilha está suspensa temporariamente. AET-095 está concluída. AET-116 reavalia as pendências da AET-096 e da AET-097 após o M06 com a medição gráfica da AET-043. AET-098 a AET-102 permanecem condicionais, sem prioridade imediata. Regras comuns: evidência antes da mudança, mesma carga, contratos, W^X e segurança preservados. [Regras e método](../docs/engineering/validacao.md#trilha-de-desempenho-do-runner-e-do-art)
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |

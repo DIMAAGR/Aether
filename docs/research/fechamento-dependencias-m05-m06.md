@@ -489,7 +489,7 @@ flowchart LR
   A128[128 custódia] --> A030
   A030 --> A031[031 ciclo de vida]
   A031 --> M05
-  M06 --> A119[119 autoridade Rust] --> A130
+  A116 --> A119[119 autoridade Rust] --> A130
   M05 --> A032[032 apresentação]
   A069P[069.1 APKs e oráculos] --> A032
   A069P -. se exigido .-> API[034 EGL/GLES ou 035 Vulkan]
@@ -501,9 +501,13 @@ flowchart LR
   A039H --> A039G
   A069H --> M06
   A039G --> M06
-  M06 --> A125[125 aquisição granular]
-  A125 --> A130[130 segunda campanha]
-  A130 --> M07
-  M06 --> A118[118 estabilização]
-  A118 --> M07
+  M06 --> Casos[118 cenários de controle]
+  Casos --> A043[043 referência gráfica] --> A116[116 atribuição causal]
+  A116 --> A125[125 aquisição granular]
+  A125 -. se aplicável .-> A044[044 retenção e cache]
+  A125 -. se aplicável .-> A129[129 demais substituições]
+  A044 -. decisão .-> A130
+  A129 -. decisão .-> A130
+  A125 --> A130[130 integração]
+  A130 --> A118[118 validação final] --> M07
 ```
