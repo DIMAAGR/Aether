@@ -2,13 +2,13 @@
 
 [Batch validation](docs/engineering/engenharia.md#validação-em-lote) · Run the VS Code test task **Aether · Contratos locais** or use `python3 -u tests/differential/m05_suite.py local`. Use `target/release/aether test --watch sandbox` for selective retries and **Aether · Testes ao vivo** for the terminal tree. The full M05 plan requires a provisioned lab.
 
-[Public Activity Probe command](tasks/evidencias/030-cli.md) · In a provisioned development checkout, build with `cargo build --release --locked --features keystore`. Run `target/release/aether activity install NAME PATH/TO/activity-probe.apk` once, then `target/release/aether activity open NAME PATH/TO/activity-probe.apk`. The Core checks the pinned APK and admits each environment. The differential Python backend still runs Android workers. Two volumes passed individually and concurrently at normal inherited priority. Three earlier background pairs failed the stricter exception check. [M05 passed for this signed fixture](tasks/evidencias/030-lote.md). [Window authority](tasks/119-substituicao-seletiva-componentes.md) gates M06.
+[Public Activity Probe command](tasks/evidencias/030-cli.md) · In a provisioned development checkout, build with `cargo build --release --locked --features keystore`. Run `target/release/aether activity install NAME PATH/TO/activity-probe.apk` once, then `target/release/aether activity open NAME PATH/TO/activity-probe.apk`. The Core checks the pinned APK and admits each environment. The differential Python backend still runs Android workers. Two volumes passed individually and concurrently at normal inherited priority. Three earlier background pairs failed the stricter exception check. [M05 passed for this signed fixture](tasks/evidencias/030-lote.md). M06 reuses the existing Rust window authority and upstream WMS.
 
 [Audio policy](tasks/056-audio-dispositivos.md) · M05 tests device-free Android policy and legitimate errors. Physical playback and capture require separate evidence.
 
 [Protected headless session](tasks/evidencias/030-sessao-protegida.md) · All ten supervised launches passed on an initialized volume without HOME. Median time to Application was 16.75 s. A second storage reset revoked the process and failed the session. Reopening succeeded in a new generation. The later integrated run verified same-boot restoration and LockSettings custody.
 
-[Roadmap decision](docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha) · The first optimization campaign is closed. The native window contract gates M06. The next performance campaign covers Core and graphical apps after M06 and before M07.
+[Roadmap decision](docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha) · The first optimization campaign is closed. Full window authority migration joins the second campaign. The next performance campaign covers Core and graphical apps after M06 and before M07.
 
 The [final direct comparison](tasks/evidencias/130-lab/README.md#comparação-final-sem-home) passed 20 supervised launches on a provisioned volume without HOME. Local codec discovery reduced median time to Application from 16.88 to 14.23 seconds.
 
@@ -16,7 +16,7 @@ The [direct launch experiment](tasks/evidencias/130-lab/README.md#perfil-direto)
 
 The [M05 startup lab](tasks/evidencias/130-lab/README.md) compares the same signed APK on Android and Aether. All six hosted launches produced seven callbacks. One session failed storage restoration. The Rust display authority now owns input scene, focus and channel lifetime. Window placement still depends on WMS.
 
-**M06 is on hold.** The Core supervisor now monitors child exit and both output streams on one native queue. [Ten paired trials](tasks/evidencias/130-pipes.tsv) measured lower parent CPU usage. [QGK consolidation](tasks/130-consolidacao-qgk.md) covers the existing Core through M05, including application startup, service ownership and regression evidence. Functional milestone percentages do not measure this review.
+**M06 is underway.** In the provisioned lab, `target/release/aether test graphics` checks a native window using a recorded Android reference and runs the host buffer controls. Live APK presentation is pending. [Hello presentation](tasks/032-superficie-2d-macos.md) starts with the existing compositor under [ADR 072](docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta). The Core supervisor now monitors child exit and both output streams on one native queue. [Ten paired trials](tasks/evidencias/130-pipes.tsv) measured lower parent CPU usage. [QGK consolidation](tasks/130-consolidacao-qgk.md) covers the existing Core through M05, including application startup, service ownership and regression evidence. Functional milestone percentages do not measure this review.
 
 
 <div align="center">
@@ -411,7 +411,7 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 130 | 63 | 6 | 21 | 35 | 0 | 5 |
+| 130 | 63 | 8 | 20 | 34 | 0 | 5 |
 
 Overall `██████████░░░░░░░░░░` 48% (63/130)
 
@@ -425,8 +425,8 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | M03 · Managed Runtime | `████████████████████` 100% (3/3) |
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
-| Pré-M06 · Autoridade de janelas | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
-| M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
+| M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% (0/5) |
+| Pós-M06 · Segunda campanha | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
@@ -456,11 +456,11 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-029](tasks/029-binder-transacao.md) · [#32](https://github.com/DIMAAGR/Aether/issues/32) | Verify the first service transaction | Completed |
 | [AET-030](tasks/030-inicializacao-sessao.md) · [#33](https://github.com/DIMAAGR/Aether/issues/33) | Compose a minimal Android session | Completed |
 | [AET-031](tasks/031-activity-headless.md) · [#34](https://github.com/DIMAAGR/Aether/issues/34) | Verify the headless Activity lifecycle | Completed |
-| [AET-032](tasks/032-superficie-2d-macos.md) · [#35](https://github.com/DIMAAGR/Aether/issues/35) | Display a 2D surface in a Mac window | Planned |
+| [AET-032](tasks/032-superficie-2d-macos.md) · [#35](https://github.com/DIMAAGR/Aether/issues/35) | Display a 2D surface in a Mac window | In progress |
 | [AET-033](tasks/033-entrada-e-foco.md) · [#36](https://github.com/DIMAAGR/Aether/issues/36) | Deliver clicks, focus and close events to an Activity | Planned |
 | [AET-034](tasks/034-graficos-gles.md) · [#37](https://github.com/DIMAAGR/Aether/issues/37) | Evaluate an accelerated EGL and GLES path | Conditional |
 | [AET-035](tasks/035-graficos-vulkan.md) · [#38](https://github.com/DIMAAGR/Aether/issues/38) | Evaluate an initial Vulkan path on macOS | Conditional |
-| [AET-036](tasks/036-buffers-compartilhados.md) · [#39](https://github.com/DIMAAGR/Aether/issues/39) | Verify cross-process buffers and synchronization | Conditional |
+| [AET-036](tasks/036-buffers-compartilhados.md) · [#39](https://github.com/DIMAAGR/Aether/issues/39) | Verify cross-process buffers and synchronization | In progress |
 | [AET-119](tasks/119-substituicao-seletiva-componentes.md) | Establish native window authority in Rust | In progress |
 | [AET-120](tasks/120-build-aosp-vm-spot.md) | Build the AOSP recipe on a Google Cloud Spot VM | Conditional |
 | [AET-121](tasks/121-installd-rust.md) | Provide session installd in Rust | Completed |
@@ -646,7 +646,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | M03 | Managed Runtime | ✅ Complete |
 | M04 | JNI Integration | ✅ Complete |
 | M05 | Android Application Lifecycle | ✅ Activity Probe verified on Android and headless macOS |
-| M06 | Graphical Application | 📋 Planned |
+| M06 | Graphical Application | 🚧 Hello presentation |
 | M07 | Flutter Compatibility | 📋 After Android Native Compatibility & Stabilization |
 | M08 | Real Application Compatibility | 📋 Planned |
 | M09 | Application Management | 📋 Planned |
@@ -676,7 +676,7 @@ The [classpath trial](tasks/130-consolidacao-qgk.md#verificação-do-classpath-n
 
 The [property reader](tasks/130-consolidacao-qgk.md#espera-concorrente-pelo-resultado-de-propriedades) now verifies the deadline independently of startup work. The no-HOME control still leaves the user locked. The minimal window can complete all callbacks and still fail storage restoration.
 
-The [hosted Aether Home comparison](tasks/evidencias/119-ab.md) covered 40 cold sessions on one Mac. The platform HOME completed the seven events and supervised withdrawal in 8/10 attempts, the minimal window in 9/10. With the absent media collector disabled, median command-to-application latency was 63.27 s and 53.47 s respectively. The NoDisplay and no-HOME controls stayed locked. Audio rejections, graphics errors and the 30 s WMS timeout still block promotion. See the [timelines and sampled stacks](tasks/evidencias/119-ab.html) and [Android control](tasks/evidencias/119-home.md). The first [Rust focus check](tasks/evidencias/119-foco.md) preserved all seven events with the upstream WMS. After M05, [AET-119](tasks/119-substituicao-seletiva-componentes.md) must validate a Rust window authority before M06. The [upstream WMS](docs/research/home-window-manager.md) remains a reference and rollback option. The target launch path has no visible Android HOME or launcher and avoids a resident android:ui process.
+The [hosted Aether Home comparison](tasks/evidencias/119-ab.md) covered 40 cold sessions on one Mac. The platform HOME completed the seven events and supervised withdrawal in 8/10 attempts, the minimal window in 9/10. With the absent media collector disabled, median command-to-application latency was 63.27 s and 53.47 s respectively. The NoDisplay and no-HOME controls stayed locked. Audio rejections, graphics errors and the 30 s WMS timeout still block promotion. See the [timelines and sampled stacks](tasks/evidencias/119-ab.html) and [Android control](tasks/evidencias/119-home.md). The first [Rust focus check](tasks/evidencias/119-foco.md) preserved all seven events with the upstream WMS. After M06, [AET-119](tasks/119-substituicao-seletiva-componentes.md) validates the remaining transfer of authority to Rust. The [upstream WMS](docs/research/home-window-manager.md) remains a reference and rollback option. The target launch path has no visible Android HOME or launcher and avoids a resident android:ui process.
 
 The [compositor trial](tasks/130-consolidacao-qgk.md#compositor--espera-por-revogação) verified display revocation during a shared Binder wait and reproduced the reference layer lifecycle. The [session controls](tasks/evidencias/130-controls.tsv) passed with both windowed HOME variants, partial shutdown and a repeated timeout. The first timeout attempt failed before injection. The [app launch control](tasks/evidencias/030-qgk.md) reproduced all seven events of the signed APK against both Android 15 reference captures. The test supervisor now activates the allocator on an authorized HOME request and runs synthetic DEX maintenance separately. Without HOME the user remained locked for 45 seconds. A Zygote notification cut unlock queries from 41 to three, while the wait still took about 40 seconds. The graphical display contract remains open. [AET-043](tasks/043-bench-sessao.md) measures existing capabilities as [AET-125](tasks/125-qgk-servicos-sob-demanda.md) changes their lifetimes before M06. The [Binder and battery trials](tasks/130-consolidacao-qgk.md#checkpoint-2--espera-compartilhada-do-binder) reduced idle work while the hosted launch still hit the 30-second boot timeout.
 

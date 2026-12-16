@@ -909,11 +909,13 @@ Após o M06 e antes do M07, medir em AET-043 e aplicar o ciclo estrutural em AET
 
 ## ADR 066 — HOME e autoridade de janelas
 
+> A sequência foi revista pelo [ADR 072](#adr-072--m06-com-autoridade-composta). Os contratos e diferenciais continuam obrigatórios.
+
 **Decisão aprovada pelo mantenedor em 15 dez. 2026.** A autoridade de janelas do Aether será nativa, em Rust, com posse por ambiente e ciclo por consumidor. Esta revisão substitui a escolha experimental anterior. WMS Java permanece como controle funcional, diferencial e opção de reversão por sessão. A arquitetura definitiva deve executar o recorte sem depender dele. O APK, as interfaces Android e a identidade dos participantes permanecem originais.
 
 **Motivo e alternativas.** O [mapa de contratos](../research/home-window-manager.md) mostra que WMS e ATMS compartilham objetos e lock. Manter WMS Java com backends nativos conserva essa dependência. Substituir toda a plataforma antes do M06 ampliaria o risco além das necessidades da primeira janela. Escolhemos transferir a autoridade por capacidade, com adaptadores temporários e um único escritor para cada decisão. A direção independe de ganho de desempenho. Medições determinam custos e prioridades posteriores.
 
-**Ordem vinculante.** Fechar M05 com o caminho de referência e os sete eventos. Imediatamente depois, concluir a revisão das chamadas internas, implementar e validar a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) antes de abrir o M06. O primeiro recorte cobre uma janela lógica no display privado, sua sessão, transações, foco, entrada, composição e revogação. Testá-lo em modo headless sem exigir a apresentação ou interação do M06. AET-032, 033, 039 e a execução hospedada da 069 usam essa base. Depois do M06, AET-043 mede, AET-125 otimiza o ciclo estrutural e AET-129 avalia outras substituições antes do M07.
+**Ordem original, substituída pelo ADR 072.** Fechar M05 com o caminho de referência e os sete eventos. Imediatamente depois, concluir a revisão das chamadas internas, implementar e validar a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) antes de abrir o M06. O primeiro recorte cobre uma janela lógica no display privado, sua sessão, transações, foco, entrada, composição e revogação. Testá-lo em modo headless sem exigir a apresentação ou interação do M06. AET-032, 033, 039 e a execução hospedada da 069 usam essa base. Depois do M06, AET-043 mede, AET-125 otimiza o ciclo estrutural e AET-129 avalia outras substituições antes do M07.
 
 **Autoridade.** AMS mantém usuário, processo e identidade. ATMS mantém tarefa e ciclo da Activity. Adaptadores traduzem tokens, transições e notificações sem delegar ao WMS original a decisão transferida. Rust valida sessão, proprietário, geração e display, decide vinculação, geometria, visibilidade, ordem e foco lógico e coordena entrada e cena. DMS fornece configuração, IMS entrega e confirma eventos, o compositor aplica camadas e buffers. AppKit cuida da janela física no M06. Não duplicar o gerenciador de janelas do macOS. Nenhuma espera síncrona pelo host enquanto o lock compartilhado estiver retido.
 
@@ -965,6 +967,8 @@ A dependência de WMS e do boot global continua aberta sob os ADRs 066 e 068. A 
 
 ## ADR 069 — Fechamento funcional e segunda campanha
 
+> A sequência foi revista pelo [ADR 072](#adr-072--m06-com-autoridade-composta). Os contratos e diferenciais continuam obrigatórios.
+
 **Decisão do mantenedor em 15 dez. 2026.** Substitui a ordem do ADR 068. Encerrar a primeira campanha com a [série sem HOME](../../tasks/evidencias/130-lab/README.md#comparação-final-sem-home). A medição com o Probe sustenta preservar a composição atual. Antecipar toda a otimização gráfica exigiria decidir sem observar aplicações com interface.
 
 1. Fechar AET-030, 031 e a custódia exigida pela 128. Exigir autorização, identidade, DE e CE, Direct Boot, isolamento, persistência, restauração segura, sete eventos, falhas parciais, timeout, retirada de concessões e M00. Conservar a abertura sem HOME e repetir a baseline após mudanças no caminho medido.
@@ -974,6 +978,8 @@ A dependência de WMS e do boot global continua aberta sob os ADRs 066 e 068. A 
 Reabrir imediatamente o trabalho que afetar correção, segurança ou contratos. Reverter a variante responsável se o diferencial regredir. Metas de tempo orientam experimentos e não autorizam atalhos de prontidão.
 
 ## ADR 070 — Limites das provas do M05 e do M06
+
+> A sequência foi revista pelo [ADR 072](#adr-072--m06-com-autoridade-composta). Os contratos e diferenciais continuam obrigatórios.
 
 **Decisão do mantenedor em 15 dez. 2026.** A abertura pela CLI deve ser verificável com um perfil de desenvolvimento restrito à fixture assinada. O Core escolhe a composição, mantém a referência do ambiente e decide a admissão da geração. Reutilizar o backend diferencial durante a migração. Preservar controles negativos e separar instalação, inicialização do usuário e abertura. Só aprovar a integração após os controles funcionais de armazenamento, custódia e isolamento. O ADR 069 mantém a otimização profunda após o M06.
 
@@ -986,3 +992,18 @@ Promover EGL/GLES ou Vulkan somente diante de uso real. Se buffers cruzarem proc
 Em 15 dez. 2026, a [revisão da AET-056](../../tasks/056-audio-dispositivos.md) mantém os ADRs 037 e 064 no plano lógico. O recorte Rust traduz o protocolo Android, controla autorização e conserva estado observável. Delegar dispositivos e processamento físico às APIs públicas do hospedeiro. Uma segunda HAL física, um mixer geral e uma réplica dos dispositivos Android duplicariam o trabalho do host. Remover o endpoint agora bloquearia o AudioService upstream. Reavaliar sua ativação com o diferencial da AET-125.
 
 Consultar política, simular atenuação de curva ou alterar um índice lógico jamais concede reprodução, foco, gravação ou acesso ao dispositivo. Cada aquisição tem consumidor, identidade e geração comprovados. Uma revogação cancela callbacks e impede novas operações antes da drenagem e liberação. Falha de autorização ou formato retorna erro compatível. Não trocar a saída padrão nem escrever no volume global do host. Reverter ao perfil sem dispositivos em nova sessão caso o backend falhe no diferencial. O M05 exige somente o controle lógico utilizado pelo framework. A integração física depende de fixture e autorização próprias.
+
+## ADR 072 — M06 com autoridade composta
+
+Decisão do mantenedor em 15 dez. 2026. O M05 aprovado libera o M06. Substitui a ordem dos ADRs 066, 069 e 070. Adiar toda a apresentação até retirar o WMS impediria observar produtores e consumidores reais. Adiar a segurança até a retirada do WMS também foi descartado. Manter um único decisor por operação e escolher a composição antes da sessão.
+
+| Responsável no M06 | Contrato exigido antes de usar a capacidade |
+| --- | --- |
+| AMS, ATMS, WMS e DMS upstream | Processo e usuário admitidos, token de Activity, tarefa, placement, configuração, visibilidade e acesso ao display. Preservar erros, morte e locks. |
+| AET-032 e 036 | Vincular o produtor autenticado à geração de sessão, janela, display e superfície. Conferir formato, limites, stride, crop, número e fences. O Rust reutiliza WindowAuthority e a cena privada. AppKit apresenta somente a saída autorizada. Separar aceite, conclusão e apresentação. |
+| AET-033 | Validar canal e foco na cena Rust, escala, resize, entrega, cancelamento e ACK. Não bloquear ATMS esperando AppKit. |
+| AET-039 e 069 | Comparar pixels e comportamento Android. Recusar tokens cruzados e obsoletos, inclusive após reabertura. Revogar antes de drenar callbacks e liberar por consumidor. Comprovar encerramento independente e última saída. |
+
+Gate IN e Await só sob demanda, Couple por concessão, Execute direto, OUT e Free separados, com RAII e falha fechada. Nenhuma HOME. Regressão exige revogar, recolher e reverter em nova sessão sem repetir efeitos. Se o upstream impedir um contrato acima, implementar e testar apenas a operação necessária na tarefa consumidora.
+
+Após M06 e antes de M07, concluir AET-119 junto com AET-125 e AET-130. Permanecem obrigatórios o candidato independente de decisão Java no recorte, a migração de política e adaptadores internos, o diferencial com WMS, reversão e a medição de custo. A validação gráfica com WMS não aprova essa substituição. Não se exige replicar todo o WMS.

@@ -11,6 +11,19 @@ def issue(number, title, body=None, state="open", labels=()):
 
 
 class CatalogueTests(unittest.TestCase):
+    def test_window_migration_follows_graphics(self):
+        tasks, milestones = catalog.load()
+        order = list(milestones)
+        self.assertLess(order.index("M06"), order.index("Pós-M06"))
+        self.assertLess(order.index("Pós-M06"), order.index("M07"))
+        for number in ("032", "033", "036", "039", "069"):
+            task = tasks["AET-" + number]
+            self.assertIn("M06", task["milestones"])
+            self.assertNotIn("AET-119", task["dependencies"])
+        self.assertIn("AET-036", tasks["AET-032"]["dependencies"])
+        for number in ("119", "125", "130"):
+            self.assertEqual(tasks["AET-" + number]["milestones"], ["Pós-M06"])
+
     def test_sources_and_dashboard(self):
         tasks, names = catalog.load()
         self.assertEqual(len(tasks), len(list((catalog.ROOT / "tasks").glob("[0-9][0-9][0-9]-*.md"))))

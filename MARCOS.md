@@ -4,7 +4,7 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: Pré-M06 · Autoridade de janelas** — 0% (0 de 1 tarefas)
+**Marco atual: M06 · Graphical Application** — 0% (0 de 5 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -14,8 +14,8 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M03 · Managed Runtime | `████████████████████` 100% | 3 de 3 |
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
-| **Pré-M06 · Autoridade de janelas** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
-| M06 · Graphical Application | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 4 |
+| **M06 · Graphical Application** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
+| Pós-M06 · Segunda campanha | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 11 |
@@ -83,20 +83,23 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-128](tasks/128-keystore-locksettings.md) · Custódia de LockSettings | Concluída | — |
 | [AET-031](tasks/031-activity-headless.md) · Conferir o ciclo de vida da Activity sem janela | Concluída | — |
 
-## Pré-M06 · Autoridade de janelas · 0%
-
-| Tarefa | Estado | Dependências ainda abertas |
-| --- | --- | --- |
-| [AET-119](tasks/119-substituicao-seletiva-componentes.md) · Estabelecer a autoridade nativa de janelas em Rust | Em andamento. Autoridade parcial. Obrigatória antes do M06 | — |
-
 ## M06 · Graphical Application · 0%
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-032](tasks/032-superficie-2d-macos.md) · Apresentar uma superfície 2D em janela no Mac | Planejada | [AET-069.1](tasks/069-fixture-visual-probe.md#preparação), [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-036](tasks/036-buffers-compartilhados.md) se houver buffers entre processos |
-| [AET-033](tasks/033-entrada-e-foco.md) · Entregar clique, foco e fechamento à Activity | Planejada | [AET-032](tasks/032-superficie-2d-macos.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md) |
+| [AET-032](tasks/032-superficie-2d-macos.md) · Apresentar uma superfície 2D em janela no Mac | Em andamento | [AET-069.1](tasks/069-fixture-visual-probe.md#preparação), [AET-036](tasks/036-buffers-compartilhados.md) |
+| [AET-036](tasks/036-buffers-compartilhados.md) · Validar buffers e sincronização entre processos | Em andamento | [AET-069.1](tasks/069-fixture-visual-probe.md#preparação) |
+| [AET-033](tasks/033-entrada-e-foco.md) · Entregar clique, foco e fechamento à Activity | Planejada | [AET-032](tasks/032-superficie-2d-macos.md) |
 | [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Em andamento. Preparação em verificação. Hospedagem pendente | [AET-032](tasks/032-superficie-2d-macos.md), [AET-033](tasks/033-entrada-e-foco.md) |
-| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Em andamento | [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-033](tasks/033-entrada-e-foco.md) |
+| [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Em andamento | [AET-032](tasks/032-superficie-2d-macos.md), [AET-033](tasks/033-entrada-e-foco.md) |
+
+## Pós-M06 · Segunda campanha · 0%
+
+| Tarefa | Estado | Dependências ainda abertas |
+| --- | --- | --- |
+| [AET-119](tasks/119-substituicao-seletiva-componentes.md) · Estabelecer a autoridade nativa de janelas em Rust | Em andamento. Autoridade parcial. Consolidação após M06 | — |
+| [AET-125](tasks/125-qgk-servicos-sob-demanda.md) · Aplicar o QGK ao ambiente, serviços e recursos | Em andamento. [Revisão por dono e consumidor](125-qgk-servicos-sob-demanda.md#auditoria-por-nível) | [AET-043](tasks/043-bench-sessao.md) |
+| [AET-130](tasks/130-consolidacao-qgk.md) · Consolidar Core e M00–M06 conforme QGK | Em andamento. Primeira campanha encerrada. Segunda pendente antes de M07 | [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-043](tasks/043-bench-sessao.md), [AET-116](tasks/116-coordenacao-otimizacoes.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md) |
 
 ## M07 · Flutter Compatibility · 0%
 

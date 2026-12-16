@@ -41,7 +41,7 @@ generate() {
     }
 
     # Roadmap: | **M00 · Nome** | Dependência | Evidência | Tarefas |
-    FILENAME == ARGV[2] && /^\| \*\*(Pré-)?M[0-9]+ · / {
+    FILENAME == ARGV[2] && /^\| \*\*(Pós-)?M[0-9]+ · / {
         split($0, c, "|")
         name = trim(c[2]); gsub(/\*/, "", name)
         n_ms++
@@ -98,7 +98,7 @@ generate() {
                     nd = split(deps[id], d, " ")
                     for (j = 1; j <= nd; j++)
                         if (state[d[j]] != "Concluída")
-                            open_deps = open_deps (open_deps == "" ? "" : ", ") "[" d[j] "](tasks/" file[d[j]] ")" (d[j] == "AET-036" && id == "AET-032" ? " se houver buffers entre processos" : "")
+                            open_deps = open_deps (open_deps == "" ? "" : ", ") "[" d[j] "](tasks/" file[d[j]] ")"
                 }
                 if (open_deps == "") open_deps = "—"
                 printf "| [%s](tasks/%s) · %s | %s | %s |\n", id, file[id], title[id], state[id], open_deps

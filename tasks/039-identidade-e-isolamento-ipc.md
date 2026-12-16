@@ -1,7 +1,9 @@
 # AET-039 — Validar identidade e isolamento entre duas sessões
 
+[ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · O isolamento gráfico é obrigatório também na rota upstream.
+
 **Estado** — Em andamento.
-**Dependências** — [AET-029](029-binder-transacao.md) e [AET-038](038-isolamento-arquivos-e-rede.md) para a etapa headless. [AET-119](119-substituicao-seletiva-componentes.md) e AET-033 para os controles gráficos.
+**Dependências** — [AET-029](029-binder-transacao.md) e [AET-038](038-isolamento-arquivos-e-rede.md) para a etapa headless. Concessão de superfície da AET-032 e AET-033 para os controles gráficos.
 
 ## Isolamento headless
 
@@ -17,7 +19,7 @@ Exercitar identidade convidada e credenciais do transporte com duas sessões dis
 
 ## Isolamento gráfico
 
-- [ ] Provar isolamento da autoridade nativa da AET-119 com tentativas cruzadas de foco, alteração de camada e reutilização de token após revogação.
+- [ ] Provar isolamento da autoridade composta do M06 com tentativas cruzadas de foco, alteração de camada e reutilização de token após revogação.
 - [ ] Confirmar que a identidade usada para autorizar a operação vem da sessão verificada.
 - [ ] Negar acesso a dados, recursos e IPC da outra sessão e conferir a limpeza após falha.
 - [ ] No M06, correlacionar identidade do app e da sessão ao entregar entrada, possuir memória e superfícies, revogar acessos e encerrar ou falhar uma sessão sem alterar a outra. Repetir com duas instâncias do mesmo APK e dois APKs diferentes.

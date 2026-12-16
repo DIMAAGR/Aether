@@ -1,16 +1,18 @@
 # AET-119 — Estabelecer a autoridade nativa de janelas em Rust
 
+[ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Consolidar após M06 junto com AET-125 e 130. Cada garantia funcional do M06 pertence à tarefa consumidora.
+
 [Sessão protegida](evidencias/030-sessao-protegida.md) · O WMS confirmou display, confiança, acesso e recursos no perfil direto. Preservar o controle upstream ao validar o recorte nativo após M05. A consolidação integral de desempenho da AET-130 passa para depois do M06.
 
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · WindowAuthority agora possui conexões de SurfaceSession por nó, PID e UID. Continuam pendentes gerações de sessão e janela, posicionamento, transições e prova sem WMS. A abertura direta já dispensa a Activity HOME.
 
 **[Segundo ciclo da AET-130](evidencias/130-lab/README.md)** · WindowAuthority possui cena de entrada, foco e canais por instância de display. Testes cobrem identificadores coincidentes em instâncias diferentes, retirada e confirmação obsoleta. Pendem a geração autenticada de sessão, janela e display, a separação da política do WMS, equivalência de ATMS e reversão integrada.
 
-**Estado** — Preparação em andamento. Decisão aprovada no [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas). Validação obrigatória entre M05 e M06.
+**Estado** — Preparação em andamento. Decisão aprovada no [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas). Validação integral após M06 e antes de M07.
 
-**Dependências** — M05 concluído, incluindo [AET-030](030-inicializacao-sessao.md), [AET-031](031-activity-headless.md) e [AET-128](128-keystore-locksettings.md). Preservar as provas executáveis enquanto o M05 termina. A revisão e a implementação integrada são a primeira entrega após seu fechamento.
+**Dependências** — M06 integrado. Manter o controle da AET-031 e os diferenciais gráficos.
 
-## Resultado necessário para abrir o M06
+## Resultado necessário para concluir a AET-119
 
 Uma sessão headless admite e retira uma janela lógica de Activity própria em display privado. O Rust controla cada mutação do recorte. A composição em core/app seleciona o caminho antes de criar a sessão. O WMS original é controle reproduzível e rota de reversão. A execução candidata deve demonstrar o recorte sem exigir uma decisão do WMS Java. Adaptadores temporários preservam tipos, ABI, locks e chamadas de retorno. Registrar responsável e condição de remoção para cada adaptador.
 
@@ -20,7 +22,7 @@ A apresentação real, clique, redimensionamento e múltiplas janelas serão pro
 
 - [x] Mapear [Binder e dependências locais](../docs/research/home-window-manager.md), incluindo objetos e lock compartilhados, e registrar o custo de integração das alternativas.
 - [x] Separar a [decisão de encaminhar foco](../src/subsystems/android/display/window_focus.rs) por display, camada, PID e token. [Primeira prova com WMS upstream](evidencias/119-foco.md) e [ordem dos eventos](evidencias/119-focus-756be9db.log).
-- [ ] Depois do M05, revisar as transações reais, chamadores locais, locks, códigos de falha, referências e descritores. Congelar a matriz de autoridade por operação para os caminhos de controle e candidato. Exigir um único escritor e nenhuma espera por AppKit sob lock de ATMS.
+- [ ] Depois do M06, revisar as transações reais, chamadores locais, locks, códigos de falha, referências e descritores. Congelar a matriz de autoridade por operação para os caminhos de controle e candidato. Exigir um único escritor e nenhuma espera por AppKit sob lock de ATMS.
 - [ ] Gate In valida usuário, UID, PID, sequência de attach e morte em AMS, tarefa e token em ATMS, escopo e geração do display em DMS. Abrir a sessão Binder do cliente autorizado. Recusar token alheio, geração expirada e display fora do escopo sem efeito parcial.
 - [ ] Couple associa a janela ao consumidor, canal, camada e configuração. Em Rust, validar add, relayout, limites, ordem, visibilidade e remoção. Preservar os callbacks de configuração, insets e ciclo. Não criar janela AppKit no modo headless.
 - [ ] Execute coordena cena, buffer, fence, desenho quando houver, foco lógico e entrega por IMS. Diferenciar aceite da transação, confirmação de janela, evento de entrada e apresentação. Testar ACK atrasado, troca de dono, perda de foco, camada removida e recusa de produtor não autorizado.

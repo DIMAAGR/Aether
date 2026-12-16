@@ -1,5 +1,7 @@
 # AET-130 — Consolidação operacional do Core ao M05
 
+[ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Segunda campanha após M06. Exigir AET-119 e AET-125 para concluir antes do M07.
+
 [Série final](evidencias/130-lab/README.md#comparação-final-sem-home) · 20/20 sessões. O primeiro uso de codecs locais reduz a mediana em 2,65 s. O servidor ainda ocupa 7,12 s entre criação e preparação do cliente. Resolver a aquisição antecipada do snapshot que excede o limite de 256 descritores no LaunchServices.
 
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · Abertura direta pelo diferencial, sem HOME instalada. IVold ordenado no perfil direto e guarda de persistência para pacotes. Ainda exigimos boot global, WMS e o supervisor da suíte. O apksim foi executado isoladamente.
@@ -18,7 +20,7 @@
 
 - [ ] Auditar por dono todos os componentes do Core, interfaces, shared, platforms e subsistemas M00–M05. Para cada desvio registrar teste, correção ou justificativa verificável. Um inventário não encerra a auditoria.
 - [ ] Verificar o [QGK operacional](125-qgk-servicos-sob-demanda.md#auditoria-por-nível) com aquisição, preparação concorrente, prontidão, referência direta, retirada por consumidor e liberação física. Justificar a escolha de índice, resolução, roteamento, ciclo e política pelo contrato real.
-- [ ] Fechar AET-030, 031 e 128 com a sessão integral, sete eventos, identidade, autorização, negativa, persistência e saída. Manter [49 observações](evidencias/030-identidade.tsv) como controle.
+- [x] [Fechar AET-030, 031 e 128](evidencias/030-lote.md) com a sessão integral, sete eventos, identidade, autorização, negativa, persistência e saída. Manter [49 observações](evidencias/030-identidade.tsv) como controle.
 - [ ] Retirar do harness a composição operacional e provar a rota CLI headless sem HOME, boot global ou conta de dispositivo como requisito artificial. Preservar o controle e os contratos reais de Direct Boot e CE.
 - [ ] Validar AET-119, autoridade nativa de janelas com gerações e reversão pelo WMS. WindowFocus cobre apenas foco.
 - [ ] Com AET-043 e 116 medir e corrigir ELF, ART, runner, JNI, Binder, TLS, syscalls, memória, processos, I/O e caches. Repetir para os gargalos residuais. Avaliar APFS, Darwin e Metal onde aplicáveis ao recorte atual.

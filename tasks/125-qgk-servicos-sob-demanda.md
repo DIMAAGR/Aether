@@ -1,5 +1,7 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
+[ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Consolidar após M06 em paralelo com AET-119. Medir o controle upstream desde o primeiro frame.
+
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · A oferta e o primeiro despacho Binder distinguem publicação e uso entre processos. O consumidor de armazenamento resolve localmente a fábrica no ensaio sem player. Faltam dependências internas Java, cancelamento de aquisição e reativação compartilhada com dois APKs.
 
 **Prioridade vigente pelo [ADR 069](../docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha).** Preservar a baseline e corrigir regressões agora. Executar a segunda campanha da [AET-130](130-consolidacao-qgk.md) após M06 e antes de M07.
@@ -7,7 +9,7 @@
 
 **Estado** — Revisão arquitetural registrada em 15 dez. 2026. Implementação estrutural antecipada no recorte M00–M05, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
 
-**Dependências** — Medições do recorte atual da [AET-043](043-bench-sessao.md).
+**Dependências** — M06 para a segunda campanha. Medições do recorte atual da [AET-043](043-bench-sessao.md).
 
 **Origem** — Pedidos do mantenedor em 11 dez. 2026, o segundo com o modelo de subgates, as políticas e as medições: os serviços da sessão devem seguir o ciclo Gate In → Couple → Execute → Gate Out, divididos em submódulos acoplados só quando disponíveis e necessários, para manter ativos apenas os componentes essenciais.
 

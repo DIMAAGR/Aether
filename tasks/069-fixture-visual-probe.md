@@ -1,5 +1,7 @@
 # AET-069 — Preparar os APKs Android nativos do Visual Probe
 
+[ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Começar pelo Hello original. A captura da referência serve somente ao controle de pixels.
+
 **Estado** — Em investigação. APKs e primeira prova de referência preparados.
 
 **Dependências** — Preparação independente da execução no Mac. A validação hospedada requer [AET-032](032-superficie-2d-macos.md) e [AET-033](033-entrada-e-foco.md).

@@ -1,7 +1,9 @@
 # AET-033 — Entregar clique, foco e fechamento à Activity
 
+[ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Usar o foco Rust existente e comprovar entrega e retirada por geração.
+
 **Estado** — Planejada.  
-**Dependências** — [AET-032](032-superficie-2d-macos.md), [AET-119](119-substituicao-seletiva-componentes.md).
+**Dependências** — [AET-032](032-superficie-2d-macos.md) com concessão de superfície verificada.
 
 ## Entrega
 
@@ -9,7 +11,7 @@ Conectar eventos de janela e entrada do host ao app da fixture.
 
 ## Critérios de conclusão
 
-- [ ] Validar continuidade de identidade e geração da AET-119 entre clique, foco, confirmação do evento, fechamento e retirada do canal.
+- [ ] Validar continuidade de identidade e geração da janela entre clique, foco, confirmação do evento, fechamento e retirada do canal.
 - [ ] Um clique físico atualiza o Counter pelo APK. Verificar teclado, seleção, redimensionamento e mudança de escala, preservando coordenadas, foco e cancelamento.
 - [ ] Fechar a janela retira seu consumidor. Só o último consumidor pode liberar a infraestrutura comum. Validar a semântica de finish da Activity e a retirada após falha.
 - [ ] Traduzir entrada real do host para eventos Android dentro da janela e da sessão autorizadas. Conferir ordem dos eventos, coordenadas em duas escalas, perda e recuperação de foco, cancelamento e fechamento, incluindo um caso negativo de entrega para sessão sem foco ou já encerrada. [Host Native First](../docs/compatibility/host-native-first.md)

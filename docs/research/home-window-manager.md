@@ -36,7 +36,7 @@ Antes de portar, congelar descritor, código, flags, direção, formato Parcel, 
 | 2. Migração por capacidade | Custo intermediário por fronteira. Começar com tradução de geometria, configuração e apresentação. Calcular em paralelo em modo de observação, sem aplicar efeitos duas vezes. Um adaptador mantém referências, sincronização, erros e notificações Android. | Pode reduzir travessias ou cópias. Medir custo de serialização, filas, memória retida e inversão de lock. Desativar a capacidade na próxima sessão se houver divergência. |
 | 3. WMS nativo no recorte | Maior risco. Além de Binder exige substituir ou adaptar os consumidores Java de WindowState, DisplayContent, ActivityRecord, organização de tarefas, política, transições e lock compartilhado. Manter um único escritor por geração. | Só prototipar após demonstrar custo remanescente em 1 e 2. Exigir diferencial de todas as entradas admitidas, falhas e atualização upstream. Não inferir remoção de ART ou do SystemServer. |
 
-O ADR 066 escolheu a migração progressiva da alternativa 2 para alcançar autoridade nativa no recorte necessário. A alternativa 1 permanece como controle e reversão. A alternativa 3 em toda a abrangência de WMS fica fora do pré-M06. Ganhos de desempenho ainda precisam de medição.
+O ADR 066 escolheu a migração progressiva da alternativa 2 para alcançar autoridade nativa no recorte necessário. Pelo [ADR 072](../decisions/decisoes.md#adr-072--m06-com-autoridade-composta), a alternativa 1 atende a política ainda upstream no M06 e permanece como controle e reversão da consolidação posterior. A alternativa 3 integral continua fora do escopo. Ganhos de desempenho ainda precisam de medição.
 
 ### Posse e integração macOS
 

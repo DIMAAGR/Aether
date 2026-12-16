@@ -1,8 +1,10 @@
 # AET-036 — Validar buffers e sincronização entre processos
 
+[ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · A passagem de buffer do worker ao compositor exige esta prova no M06.
+
 Em 15 dez. 2026, `sh tests/differential/graphics-buffer-macos.sh` passou no M3 (200712.r0qTsEn7). Controle nativo de IOSurface, Metal e memória compartilhada. Ainda falta correlacionar o buffer do APK, as fences e a apresentação com a concessão do consumidor.
 
-**Estado** — Condicional.  
+**Estado** — Em andamento no caminho entre processos.
 **Dependências** — [Preparação da AET-069](069-fixture-visual-probe.md#preparação) e necessidade demonstrada pelo backend ou pela fixture.
 
 ## Entrega

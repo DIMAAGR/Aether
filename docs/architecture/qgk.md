@@ -1,5 +1,7 @@
 # QuickGate Kernel e a arquitetura do Aether
 
+[ADR 072](../decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · M06 reutiliza a cena privada e o foco Rust. Manter a política upstream não dispensa autorização por geração na aquisição, na apresentação e na entrega de eventos. A janela AppKit pertence à concessão. Revogar e drenar antes do descarte. AET-119 consolida a migração após M06.
+
 **Decisão aprovada** quanto à direção, registrada no [ADR 008](../decisions/decisoes.md#adr-008--aplicar-o-qgk-ao-comportamento-por-posse-tipos-e-composição). O QGK orienta o comportamento do Aether, não apenas a organização dos diretórios: posse explícita, estados representados por tipos, RAII, composição explícita e resolução seguida de invocação direta. Os mapeamentos específicos e as etapas da seção 16 continuam como propostas e não criam obrigações de implementação. Este documento registra a filosofia do QuickGate Kernel (QGK), compara com o código do Aether e define critérios para adotar seus conceitos. A organização do código continua definida pelas [regras de organização](../../RULES.md), pela [arquitetura](arquitetura.md) e pelos ADRs [002](../decisions/decisoes.md#adr-002--módulos-rust-e-núcleo-mínimo) e [007](../decisions/decisoes.md#adr-007--composição-de-capacidades-por-sessão).
 
 As referências a arquivos e linhas das seções 14 e 15 correspondem ao commit `b77d5ac`, que conclui o M00. As correções posteriores estão indicadas na seção 15.

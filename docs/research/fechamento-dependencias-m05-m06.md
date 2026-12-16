@@ -429,7 +429,7 @@ A compilação remota não foi iniciada.
 
 ## Investigação futura
 
-Após o M05, a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) valida a autoridade nativa de janelas antes do M06. Depois do M06, a [AET-129](../../tasks/129-substituicoes-apos-m06.md) avalia substituir seletivamente componentes internos Android por serviços e bibliotecas nativos do Aether. O APK do usuário fica original, e as implementações upstream ficam como referência diferencial. A sessão do M05 fornece a referência funcional para os dois momentos.
+Após o M06, a [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) valida a transferência de autoridade com os oráculos gráficos. Depois do M06, a [AET-129](../../tasks/129-substituicoes-apos-m06.md) avalia substituir seletivamente componentes internos Android por serviços e bibliotecas nativos do Aether. O APK do usuário fica original, e as implementações upstream ficam como referência diferencial. A sessão do M05 fornece a referência funcional para os dois momentos.
 
 
 ## Dependências observadas após InstallSystemProviders
@@ -474,7 +474,7 @@ A [AET-119](home-window-manager.md) detalha os ciclos locais ATMS ↔ WMS, WMS �
 
 ## Grafo vigente em 15 de dezembro
 
-[Fechamento integrado](../../tasks/evidencias/030-lote.md) · M05 aprovado para o Activity Probe assinado, headless, com recuperação, custódia e isolamento por ambiente. AET-119 em aberto antes do M06.
+[Fechamento integrado](../../tasks/evidencias/030-lote.md) · M05 aprovado para o Activity Probe assinado, headless, com recuperação, custódia e isolamento por ambiente. ADR 072 vigente. AET-119 integral após M06.
 
 [ADR 070](../decisions/decisoes.md#adr-070--limites-das-provas-do-m05-e-do-m06) · Cada seta indica um pré-requisito. Os sufixos identificam seções da tarefa, sem criar tarefas novas.
 
@@ -487,12 +487,12 @@ flowchart LR
   A128[128 custódia] --> A030
   A030 --> A031[031 ciclo de vida]
   A031 --> M05
-  M05 --> A119[119 autoridade Rust]
-  A119 --> A032[032 apresentação]
+  M06 --> A119[119 autoridade Rust] --> A130
+  M05 --> A032[032 apresentação]
   A069P[069.1 APKs e oráculos] --> A032
   A069P -. se exigido .-> API[034 EGL/GLES ou 035 Vulkan]
   API -. se exigido .-> A032
-  A036[036 buffers compartilhados] -. se entre processos .-> A032
+  A069P --> A036[036 buffers compartilhados] --> A032
   A032 --> A033[033 interação e consumidores]
   A033 --> A069H[069 validação hospedada]
   A033 --> A039G[039 isolamento gráfico]
