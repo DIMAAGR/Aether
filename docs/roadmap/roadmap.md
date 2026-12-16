@@ -4,7 +4,7 @@
 
 [ADR 070](../decisions/decisoes.md#adr-070--limites-das-provas-do-m05-e-do-m06) · [Grafo de aprovação](../research/fechamento-dependencias-m05-m06.md#grafo-vigente-em-15-de-dezembro). O isolamento headless precede a aprovação do M05. Preparar APKs Java e oráculos da AET-069 antes da AET-032. Exigir AET-036 se houver buffers entre processos. Validar os APKs hospedados e o isolamento gráfico após a AET-033.
 
-**Ordem vigente pelo [ADR 069](../decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha).** Fechar M05 com AET-030, 031 e 128, preservar a [baseline sem HOME](../../tasks/evidencias/130-lab/README.md#comparação-final-sem-home) e validar o recorte da AET-119 para entrar no M06.
+**Ordem vigente pelo [ADR 069](../decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha).** [M05 aprovado](../../tasks/evidencias/030-lote.md) com AET-030, 031, 038, 039.1 e 128. Preservar a [baseline sem HOME](../../tasks/evidencias/130-lab/README.md#comparação-final-sem-home) e validar o recorte da AET-119 para entrar no M06.
 
 Após M06, concluir a [segunda campanha](../../tasks/130-consolidacao-qgk.md) no Core, M05 e M06 antes de abrir M07. Otimizações adiadas permanecem pendentes.
 
@@ -111,3 +111,8 @@ Expandir a compatibilidade com um APK de referência por vez. Avaliar integraç�
 [Identidade por ambiente](../research/identidade-ambiente.md) · No M05, AET-030, 031 e 128 separam identidade do ambiente, elegibilidade por pacote e armazenamento da prontidão gráfica. Preservar a referência e verificar revogação antes de transferir autoridade. AET-119 continua após M05 e antes de M06.
 
 [AET-130 · dependências concorrentes](../../tasks/130-consolidacao-qgk.md#política-de-áudio-e-reposição-de-armazenamento) · AET-030 e 031 precisam cobrir reset antes e durante desbloqueio. Reabrir o recorte de IVold da AET-126 com a AET-128 antes de declarar a sessão independente de HOME. Conservar a referência WMS e a sequência M05 → AET-119 → M06.
+
+
+## Ferramentas de validação independentes do M05
+
+O [executor](../engineering/engenharia.md#terminal-do-vs-code) já oferece aether test, watch por seleção, repetição das falhas e painel de terminal. Evoluções abertas incluem filtros por subsistema, tarefa e marco, seleção persistente de falhas entre processos, histórico de regressões, exportação HTML e JUnit XML e integração ao VS Code Test Explorer.

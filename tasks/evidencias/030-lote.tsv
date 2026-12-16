@@ -1,0 +1,32 @@
+number	name	component	contract	status	seconds
+1	activation-report-test	Local › Ativação	Contadores e intervalos	APPROVED	0.084
+2	activity-events-test	Local › Activity	Sete eventos em ordem	APPROVED	0.419
+3	activity-shutdown-test	Local › Sessão	Revogação e encerramento	APPROVED	0.533
+4	application_profile_test	Local › Activity	Tempo exclusivo	APPROVED	0.121
+5	environment_identity_test	Local › Ambiente	Identidade e prontidão	APPROVED	0.17
+6	home-report-test	Local › HOME	Relatório de ativação	APPROVED	0.188
+7	home_campaign_test	Local › HOME	Ordem e contabilização	APPROVED	0.205
+8	property_timeout_test	Local › Propriedades	Prazos	APPROVED	0.937
+9	startup_lab_test	Local › Inicialização	Relógios e supervisão	APPROVED	0.226
+10	storage_overlap_test	Local › Armazenamento	Concorrência	APPROVED	0.15
+11	vold-inventory	Local › IVold	Inventário e políticas	APPROVED	0.33
+12	runner	Local › Lote	Falha, bloqueio e paralelismo	APPROVED	0.151
+13	audio	Local › Áudio	Erros sem saída física	APPROVED	0.269
+14	format	Local › Rust	Formatação	APPROVED	1.551
+15	policy	Local › Keystore	Política Binder	APPROVED	0.093
+16	native	Local › Sandbox	Recursos do host	APPROVED	1.307
+17	unit	Rust	Unidades com Keystore	APPROVED	9.791
+18	lint	Rust	Clippy	APPROVED	3.542
+19	apk	APK	Hash da fixture	APPROVED	0.004
+20	worker	ART	Build do worker	APPROVED	0.196
+21	reset-denied	IVold	Reset sem suporte	APPROVED	17.442
+22	reset-restored	IVold	Restaurar sem readmitir	APPROVED	19.115
+23	reactivation	Activity	Nova admissão	APPROVED	18.899
+24	sandbox	Sandbox	Worker do APK	APPROVED	25.647
+25	interrupt	Keystore	Interrupção da gravação	APPROVED	42.408
+26	recover	Keystore	Recuperação da instalação	APPROVED	42.617
+27	prepare	Keystore	Estabilidade do usuário	APPROVED	64.14
+28	reopen	Keystore	Reabrir com o mesmo protetor	APPROVED	19.922
+29	binary	CLI	Build com Keystore	APPROVED	0.294
+30	parallel	Ambiente	Mesmo APK em duas sessões	APPROVED	20.117
+31	M00	M00	Regressão integral	APPROVED	56.907

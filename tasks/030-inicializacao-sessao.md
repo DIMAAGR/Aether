@@ -1,10 +1,12 @@
 # AET-030 — Compor uma sessão Android mínima
 
-**Estado** — Em andamento.
+[Lote integrado do M05](evidencias/030-lote.md) · Reset tardio restaurado com revogação da admissão anterior.
+
+**Estado** — Concluída.
 
 **Dependências** — [AET-028](028-inventario-framework.md), [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md), [AET-122](122-lmkd-rust.md), [AET-124](124-hal-bateria-rust.md), [AET-126](126-vold-rust.md), [AET-127](127-netd-rust.md), [AET-128](128-keystore-locksettings.md) e [isolamento headless](039-identidade-e-isolamento-ipc.md#isolamento-headless).
 
-- [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Separar autorização do ambiente e estabilidade do volume da fase 1000. Provar DE antes de CE, reset posterior seguro, recusa de usuário sem autorização e retirada por geração sem fabricar eventos.
+- [x] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Separar autorização do ambiente e estabilidade do volume da fase 1000. Provar DE antes de CE, reset posterior seguro, recusa de usuário sem autorização e retirada por geração sem fabricar eventos.
 
 A sessão protegida exige restauração após reset tardio, custódia da AET-128 e isolamento da AET-039.1. [Sessão protegida](evidencias/030-sessao-protegida.md) · [20 ciclos sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) · [Instalação e abertura pela CLI](evidencias/030-cli.md)
 

@@ -1,6 +1,8 @@
 # AET-038 — Validar isolamento de arquivos e rede
 
-**Estado** — Em andamento. Perfil nativo experimental verificado. Falta provar o confinamento dos workers hospedados.
+[Lote integrado do M05](evidencias/030-lote.md) · Recurso interno permitido e negativas de arquivo, link, rede e descritor excluído.
+
+**Estado** — Concluída. Perfil experimental do worker do APK.
 **Dependências** — [AET-037](037-perfil-runner-macos.md).
 
 ## Entrega
@@ -9,8 +11,8 @@ Medir os limites da política de recursos a partir de código ARM64 controlado.
 
 ## Critérios de conclusão
 
-- [ ] Testar acessos permitidos e negados a arquivos, caminhos indiretos, descritores herdados e rede.
-- [ ] Registrar resultado por perfil do host e limpar temporários e conexões ao encerrar.
+- [x] Testar acessos permitidos e negados a arquivos, caminhos indiretos, descritores herdados e rede.
+- [x] Registrar resultado por perfil do host e limpar temporários e conexões ao encerrar.
 
 [Referência de escopo](../docs/engineering/validacao.md)
 
@@ -25,4 +27,4 @@ No M3 arm64 Darwin 27, executar `python3 tests/differential/host/resource_profil
 | Conectar ao listener local da prova | sucesso | EPERM |
 | Ler pipe entregue e consultar FD excluído | P e EBADF | P e EBADF |
 
-Os descritores são fechados ao sair dos blocos e o diretório é temporário. A prova termina com o processo nativo. Falta reproduzir as restrições nos workers da sessão Android e confirmar isolamento cruzado na AET-039. Sem alegação de distribuição notarizada ou suporte a APKs arbitrários.
+Os descritores são fechados ao sair dos blocos e o diretório é temporário. A prova termina com o processo nativo. O lote integrado repetiu as negativas no worker ART. Sem alegação de distribuição notarizada ou suporte a APKs arbitrários.

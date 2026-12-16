@@ -116,3 +116,15 @@
 116	Coordinate measured optimizations in existing work
 117	Clarify child exit status in the MAP_JIT protection test
 118	Stabilize native Android application compatibility before Flutter
+119	Establish native window authority in Rust
+120	Build the AOSP recipe on a Google Cloud Spot VM
+121	Provide session installd in Rust
+122	Provide session lmkd in Rust
+123	Validate lmkd with real applications
+124	Provide the session battery HAL in Rust
+125	Apply QGK to environments, services and resources
+126	Provide per-environment IVold in Rust
+127	Register per-environment INetd in Rust
+128	Protect the LockSettings key per environment
+129	Evaluate further selective replacements
+130	Consolidate QGK across Core and M00–M06

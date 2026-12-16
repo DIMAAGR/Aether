@@ -474,6 +474,8 @@ A [AET-119](home-window-manager.md) detalha os ciclos locais ATMS ↔ WMS, WMS �
 
 ## Grafo vigente em 15 de dezembro
 
+[Fechamento integrado](../../tasks/evidencias/030-lote.md) · M05 aprovado para o Activity Probe assinado, headless, com recuperação, custódia e isolamento por ambiente. AET-119 em aberto antes do M06.
+
 [ADR 070](../decisions/decisoes.md#adr-070--limites-das-provas-do-m05-e-do-m06) · Cada seta indica um pré-requisito. Os sufixos identificam seções da tarefa, sem criar tarefas novas.
 
 ```mermaid

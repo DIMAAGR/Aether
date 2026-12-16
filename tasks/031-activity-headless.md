@@ -1,10 +1,12 @@
 # AET-031 — Conferir o ciclo de vida da Activity sem janela
 
-**Estado** — Em andamento.
+[Lote integrado do M05](evidencias/030-lote.md) · Sete eventos sem HOME e encerramento supervisionado.
+
+**Estado** — Concluída.
 
 **Dependências** — [AET-030](030-inicializacao-sessao.md).
 
-Os critérios do APK foram observados. A aprovação integrada exige AET-030. [Sessão protegida](evidencias/030-sessao-protegida.md) · [20 ciclos sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) · [Instalação e abertura pela CLI](evidencias/030-cli.md)
+Os critérios do APK foram observados. A validação integrada com a AET-030 passou. [Sessão protegida](evidencias/030-sessao-protegida.md) · [20 ciclos sem HOME](evidencias/130-lab/README.md#comparação-final-sem-home) · [Instalação e abertura pela CLI](evidencias/030-cli.md)
 
 ## Entrega
 

@@ -1,8 +1,10 @@
 # Matriz de compatibilidade
 
+[Fechamento integrado](../../tasks/evidencias/030-lote.md) · M05 aprovado para o Activity Probe assinado, headless, com recuperação, custódia e isolamento por ambiente. AET-119 em aberto antes do M06.
+
 [FWK e ENV · CLI](../../tasks/evidencias/030-cli.md) · APK próprio com appId 10009 em dois ambientes de desenvolvimento. [Áudio](../../tasks/056-audio-dispositivos.md) · Grupos e índices lógicos com topologia vazia, sem evidência de fluxo PCM, codec de reprodução ou microfone.
 
-[SEC · perfil experimental](../../tasks/038-isolamento-arquivos-e-rede.md) · App Sandbox em bundle ad hoc recusou arquivo externo, symlink e conexão local. Pipe delegado e recurso próprio disponíveis. Isolamento dos workers Android em aberto.
+[SEC · perfil experimental](../../tasks/038-isolamento-arquivos-e-rede.md) · App Sandbox em bundle ad hoc recusou arquivo externo, symlink e conexão local. Pipe delegado e recurso próprio disponíveis. Controles repetidos no perfil dedicado do worker do APK.
 
 [FWK, SVC, SEC e ENV · sessão protegida](../../tasks/evidencias/030-sessao-protegida.md) · Android 15 ARM64 no Mac. O perfil direto confirma admissão CE, resolução de Intent, display e ciclo de vida. Segundo reset encerra a geração. Restauração no mesmo boot permanece sem suporte.
 

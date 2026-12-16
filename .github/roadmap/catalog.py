@@ -75,7 +75,7 @@ def load():
     milestones = {}
     names = {}
     for line in (ROOT / "docs/roadmap/roadmap.md").read_text().splitlines():
-        match = re.match(r"^\| \*\*(M\d+) · ([^*]+)\*\*", line)
+        match = re.match(r"^\| \*\*((?:Pré-)?M\d+) · ([^*]+)\*\*", line)
         if match:
             milestone, name = match.groups()
             names[milestone] = name
@@ -139,7 +139,7 @@ def block(tasks, names, links):
         "Percentages show the share of tracked roadmap tasks completed. They measure the planned work in this catalogue and do not measure product completion or Android compatibility coverage.", "",
         "| Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-        "| " + " | ".join(str(n) for n in (len(tasks), *(counts[s] for s in STATUS.values()))) + " |",
+        "| " + " | ".join(str(n) for n in (len(tasks), *(counts[s] for s in dict.fromkeys(STATUS.values())))) + " |",
         "", "Overall " + progress(tasks.values()), "",
         f"[GitHub Issues]({GITHUB}/issues) · [GitHub Projects]({project_url}) · [Contributing](CONTRIBUTING.md)", "",
     ]

@@ -5,7 +5,9 @@
 
 ## Isolamento headless
 
-- [ ] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Repetir appId em dois ambientes do mesmo usuário do host e recusar cruzamento de autorização, chaves, descritores e callbacks após reativação.
+[Lote integrado do M05](evidencias/030-lote.md) · Aprovada a etapa headless. Permanecem as provas de dois consumidores no mesmo ambiente e de isolamento gráfico.
+
+- [x] [Identidade por ambiente no M05](../docs/research/identidade-ambiente.md) · Repetir appId em dois ambientes do mesmo usuário do host e recusar cruzamento de autorização, chaves, descritores e callbacks após reativação.
 
 ## Entrega
 
@@ -22,7 +24,7 @@ Exercitar identidade convidada e credenciais do transporte com duas sessões dis
 
 [Referência de escopo](../docs/engineering/validacao.md)
 
-## Evidência parcial da consolidação
+## Histórico anterior ao lote integrado
 
 A sessão do [compositor](130-consolidacao-qgk.md#compositor--espera-por-revogação) retirou duas camadas enquanto outra concluiu a liberação normal. O [teste de VSync](../src/subsystems/android/display/vsync.rs) exercita dois consumidores, saída independente e outra sessão ativa. As [três tentativas em cópias do volume](evidencias/130-wallpaper.md) não constituem dois ambientes provisionados. Para a prova integral ainda faltam duas autoridades de armazenamento independentes, repetição do mesmo appId e os testes cruzados de tokens, dados e IPC.
 
