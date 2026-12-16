@@ -3778,7 +3778,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             elif setup:
                                 if created in transcript:
                                     raise RuntimeError("provisioning replaced Android identity")
-                                runpy.run_path(str(HERE / "secure-settings.py"))["provision_defaults"](previous, current)
+                                runpy.run_path(str(HERE / "secure-settings.py"))["provision_defaults"](previous, current, transcript)
                             elif created in transcript or current != previous:
                                 runpy.run_path(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
                                 mismatch = RuntimeError("SettingsProvider replaced the saved secure settings")

@@ -21,6 +21,26 @@ PINS = DOMAIN["VISUAL_FILES"]
 
 
 class VisualIdentity(unittest.TestCase):
+    def test_initial_schedule_default(self):
+        validate = runpy.run_path(str(HERE / "secure-settings.py"))["validate_schedule_default"]
+        name = b"snoozed_schedule_condition_provider"
+        log = ("ConditionProviders.SCP: notifyCondition condition://android/schedule?"
+               "days=1 STATE_FALSE reason=!meetsSchedule")
+        fields = {b"name": (2, name), b"id": (2, b"82"), b"package": (2, b"android"),
+                  b"value": (2, b""), b"defaultValue": (2, b""), b"defaultSysSet": (12, b"")}
+        current = {name: fields}
+        self.assertEqual(validate({}, current, log), name)
+        self.assertIsNone(validate(current, current, log))
+        self.assertIsNone(validate({}, {}, ""))
+        for patch in ({b"value": (2, b"x")}, {b"package": (2, b"shell")},
+                      {b"id": (2, b"")}, {b"defaultSysSet": (13, b"")}, {b"extra": (2, b"")}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate({}, {name: fields | patch}, log)
+        with self.assertRaises(ValueError):
+            validate({}, current, "")
+        with self.assertRaises(ValueError):
+            validate({}, current | {b"other": {b"id": fields[b"id"]}}, log)
+
     def test_reference_packages(self):
         with (ROOT / "tasks/evidencias/069-referencia.tsv").open() as stream:
             entries = list(csv.DictReader(stream, delimiter="\t"))

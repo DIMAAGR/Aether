@@ -82,7 +82,25 @@ def diagnose(before, after):
             print("settings_secure:", label, "added" if not old else "removed" if not new else "changed", fields)
 
 
-def provision_defaults(before, after):
+def validate_schedule_default(previous, current, transcript):
+    """ScheduleConditionProvider persists the empty snooze set outside its schedule."""
+    name = b"snoozed_schedule_condition_provider"
+    if name in previous or name not in current:
+        return  # Existing records remain subject to the unchanged-record check.
+    fields = current[name]
+    record_id = fields.get(b"id", (0, b""))
+    if (not any("ConditionProviders.SCP: notifyCondition condition://android/schedule?" in line
+                and line.endswith(" STATE_FALSE reason=!meetsSchedule")
+                for line in transcript.splitlines())
+            or record_id[0] != 2 or not record_id[1].isdigit()
+            or any(other != name and row.get(b"id") == record_id for other, row in current.items())
+            or fields != {b"name": (2, name), b"id": record_id, b"package": (2, b"android"),
+                          b"value": (2, b""), b"defaultValue": (2, b""), b"defaultSysSet": (12, b"")}):
+        raise ValueError("unexpected schedule provider default")
+    return name
+
+
+def provision_defaults(before, after, transcript):
     """Only the initial user setup, with no grant to the application.
 
     UserManager and SettingsProvider allocate record IDs as settings are
@@ -95,7 +113,10 @@ def provision_defaults(before, after):
     a, b = records(before), records(after)
     if not a.keys() <= b.keys() or not defaults.keys() <= b.keys():
         raise ValueError("missing user settings")
+    initial_schedule = validate_schedule_default(a, b, transcript)
     for name, fields in b.items():
+        if name == initial_schedule:
+            continue
         if name not in defaults:
             if fields != a.get(name):
                 raise ValueError("unexpected change outside initial user defaults")
