@@ -415,10 +415,19 @@ pub(crate) fn serve_participant(
         let (mut owner, client) = UnixStream::pair()?;
         let client = File::from(std::os::fd::OwnedFd::from(client));
         unix_rights::send_marked_file(control.as_fd(), &client)?;
+        // Keep the sent right until the reply has been written. An immediate
+        // close after SCM_RIGHTS can race the receiver on Darwin (short EOF).
+        // This is one bounded exchange per participant. A silent client with
+        // no explicit shutdown is subject to the original read deadline.
+        if let Err(error) = serve(&mut owner, &set) {
+            // No key, value or caller data. A failed reply may follow a committed
+            // write. Never replay it or tear down unrelated participants.
+            eprintln!(
+                "property service: connection failed kind={:?}",
+                error.kind()
+            );
+        }
         drop(client);
-        // Each Bionic connection carries one operation. Requests from
-        // other participants have their own transport and are unaffected.
-        let _ = serve(&mut owner, &set);
     }
 }
 
@@ -459,5 +468,81 @@ impl PropertyClient {
             DENIED => Err(io::ErrorKind::PermissionDenied.into()),
             status => Err(io::Error::other(format!("property refused: {status:#x}"))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platforms::unix_stream::Connected;
+
+    #[test]
+    fn property_replies_survive_immediate_close_and_deny_without_replay() -> io::Result<()> {
+        let (owner, peer) = UnixStream::pair()?;
+        let broker = std::thread::spawn(move || {
+            serve_participant(owner, |key, value, durable| {
+                assert!(durable);
+                assert_eq!(key, b"test");
+                if value == b"1" { 0 } else { DENIED }
+            })
+        });
+        let mut client = PropertyClient::new(peer)?;
+        for i in 0..4096 {
+            let receiver = Connected::new(client.connect()?)?;
+            let mut request = SET.to_le_bytes().to_vec();
+            request.extend_from_slice(&4u32.to_le_bytes());
+            request.extend_from_slice(b"test");
+            request.extend_from_slice(&1u32.to_le_bytes());
+            request.push(if i % 2 == 0 { b'1' } else { b'0' });
+            assert_eq!(receiver.send(&request)?, request.len());
+            let mut status = [0xff; 4];
+            assert_eq!(
+                receiver.receive_property_status(&mut status)?,
+                4,
+                "reply {i}"
+            );
+            assert_eq!(
+                u32::from_le_bytes(status),
+                if i % 2 == 0 { 0 } else { DENIED }
+            );
+        }
+        drop(client);
+        broker.join().unwrap()
+    }
+
+    #[test]
+    fn partial_property_request_cannot_commit_or_consume_the_next_reply() -> io::Result<()> {
+        let (owner, peer) = UnixStream::pair()?;
+        let broker = std::thread::spawn(move || {
+            serve_participant(owner, |key, value, durable| {
+                assert_eq!((key, value, durable), (&b"test"[..], &b"1"[..], true));
+                DENIED
+            })
+        });
+        let mut client = PropertyClient::new(peer)?;
+        let mut partial = client.connect()?;
+        partial.write_all(&SET.to_le_bytes())?;
+        partial.shutdown(Shutdown::Write)?;
+        assert_eq!(number(&mut partial, Instant::now() + TIMEOUT)?, READ_DATA);
+        assert_eq!(
+            client.set("test", "1").unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        drop(client);
+        broker.join().unwrap()
+    }
+
+    #[test]
+    fn truncated_property_reply_never_becomes_success() -> io::Result<()> {
+        for bytes in 0..4 {
+            let (mut sender, receiver) = UnixStream::pair()?;
+            let receiver = Connected::new(receiver)?;
+            sender.write_all(&[0; 4][..bytes])?;
+            drop(sender);
+            let mut status = [0xff; 4];
+            assert_eq!(receiver.receive_property_status(&mut status)?, bytes);
+            assert_ne!(status, [0; 4]);
+        }
+        Ok(())
     }
 }

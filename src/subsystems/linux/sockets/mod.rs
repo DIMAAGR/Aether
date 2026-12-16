@@ -322,8 +322,14 @@ pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
         let mut status = [0; 4];
         let count = match stream.connected.receive_property_status(&mut status) {
             Ok(count) => count,
-            Err(error) => return transport_error(error),
+            Err(error) => {
+                eprintln!("property service: receive failed kind={:?}", error.kind());
+                return transport_error(error);
+            }
         };
+        if count != status.len() {
+            eprintln!("property service: short status bytes={count}");
+        }
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         return Ok(
             if write_guest(&space, address as usize, &status[..count])? {
