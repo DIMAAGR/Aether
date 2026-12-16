@@ -66,6 +66,11 @@ impl<'a> WindowAuthority<'a> {
         self.scene.create(pid, creation)
     }
 
+    pub(super) fn retire_producer(&mut self, id: scene::LayerId) {
+        self.focus.release(id);
+        self.scene.retire_producer(id);
+    }
+
     pub(super) fn release(&mut self, id: scene::LayerId) {
         self.focus.release(id);
         self.scene.release(id);

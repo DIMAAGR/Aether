@@ -1417,6 +1417,12 @@ def await_user_commit(user_store, previous, logs, timeout=5, *, packages=False):
                 return
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not queue.control(None, 1, remaining):
+                # Distinguish a writer failure from delayed publication. Never
+                # expose record contents or accept an unfinished replacement.
+                if packages and not package_commit_complete(records):
+                    diagnostic = logs / "managed.stderr"
+                    if diagnostic.is_file() and 'Exception in thread "PackageManager"' in diagnostic.read_text(errors="replace"):
+                        raise RuntimeError("PackageManager writer failed with incomplete protected records")
                 raise RuntimeError("incomplete protected records at shutdown")
 
 
@@ -1945,6 +1951,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
         data = bytearray()
         interactive = host_input is not None
         close_requested = False
+        presented = False
         if host_input is not None:
             changes.append(select.kevent(host_input.fileno(), filter=select.KQ_FILTER_READ, flags=select.KQ_EV_ADD))
         if layer is not None:
@@ -1988,7 +1995,11 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                 while len(data) >= 13:
                     packet = data[:13]
                     action, pid, x, y = struct.unpack(">BIII", packet)
-                    if action == 8:
+                    if action == 7:
+                        if presented or x or y or worker_sink is None:
+                            raise RuntimeError("invalid window presentation")
+                        sink = worker_sink
+                    elif action == 8:
                         if worker_sink is None or not (240 <= x <= 1200 and 240 <= y <= 2667):
                             raise RuntimeError("invalid resize")
                         sink = worker_sink
@@ -2019,6 +2030,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                                                      flags=select.KQ_EV_ENABLE))
                         stalled = None
                     del data[:13]
+                    presented |= action == 7
                     close_requested = action == 9
             if pending:
                 try:
@@ -2036,7 +2048,7 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     def observe_close():
         # Differential-only loss of the actual guest before any finish request.
         # Never accept a PID from the test driver or signal the healthy peer.
-        if (os.getenv("AETHER_LAB_LOSE_GUEST") == "1" and title == "Counter"
+        if (LAB and os.getenv("AETHER_LAB_LOSE_GUEST") == "1" and title in {"Counter", "Layout"}
                 and os.getenv("AETHER_LAB_PAIR") == "B" and os.getenv("AETHER_LAB_DRAWABLE") == "1"):
             activation_event(logs, "visual.fault.requested", app)
             app.kill()
@@ -2492,6 +2504,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if VISUAL_FILES[install_activity[1]] != "input.apk":
                         raise RuntimeError("keyboard control requires Input")
                     source = "key_sequence.swift" if sequence == "input.apk" else "selection.swift"
+                    if sequence == "selection":
+                        sources.extend(["-D", "AETHER_SELECTION"])
                     sources.extend(["-D", "AETHER_KEY_SEQUENCE", ROOT / "tests/fixtures/graphics-buffer" / source])
 
                 if visual_window is not None and os.environ.get("AETHER_LAB_PAIR") in {"A", "B"}:
@@ -2660,7 +2674,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if LAB:
             args, fds = command(driver, observer, "shell", "readiness")
             reader_env=dict(env)
-            if permission_service:
+            reader_env.pop("AETHER_TEST_VISUAL_READER", None)
+            if visual_launch and visual_window is not None:
+                reader_env["AETHER_TEST_VISUAL_READER"]="1"
+            elif permission_service:
                 reader_env["AETHER_TEST_PACKAGE_BOOT_READER"]="1"
             client = stack.enter_context(process(args, fds, logs, "reader", reader_env))
             observer.close()

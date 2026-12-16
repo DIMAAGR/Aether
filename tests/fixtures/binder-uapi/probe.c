@@ -373,7 +373,11 @@ static int readiness_fixture(void) {
         return 118;
     puts("binder-uapi: readiness published=true and manager answered");
     fflush(stdout);
-#ifdef AETHER_PACKAGE_BOOT_READER
+#if defined(AETHER_VISUAL_READER)
+    // A graphical session can deliberately retain its window for 300s.
+    // The supervisor still bounds startup, close and child exit separately.
+    const struct timespec revocation_timeout = {.tv_sec = 420};
+#elif defined(AETHER_PACKAGE_BOOT_READER)
     // The upstream Installer waits ten seconds per connection attempt. Keep
     // the same revocation and serial assertions across a longer observed boot.
     const struct timespec revocation_timeout = {.tv_sec = 120};

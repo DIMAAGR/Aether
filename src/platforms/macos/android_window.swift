@@ -5,6 +5,26 @@ import Metal
 import QuartzCore
 
 
+// AppKit delivers points. Map the presented aspect-fit rectangle to the
+// display's Q16 coordinates independently of backing pixel density.
+struct PresentationArea {
+    let rect: CGRect
+
+    init?(bounds: CGRect, size: CGSize) {
+        guard bounds.width > 0, bounds.height > 0, size.width > 0, size.height > 0 else { return nil }
+        let ratio = min(bounds.width / size.width, bounds.height / size.height)
+        let width = size.width * ratio, height = size.height * ratio
+        rect = CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2,
+                      width: width, height: height)
+    }
+
+    func position(_ point: CGPoint) -> UInt64 {
+        let x = UInt64(max(0, min(65535, (point.x - rect.minX) * 65536 / rect.width)))
+        let y = UInt64(max(0, min(65535, (rect.maxY - point.y) * 65536 / rect.height)))
+        return (y << 16) | x
+    }
+}
+
 @MainActor
 private final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
@@ -17,7 +37,8 @@ private final class AndroidContent: NSView {
     #endif
     private func accepts(_ event: NSEvent) -> Bool {
         // Do not remember a down event if its matching up would be orphaned.
-        guard deliver != nil else { return false }
+        guard deliver != nil, let window, event.windowNumber == window.windowNumber,
+              NSApp.isActive, window.isKeyWindow else { return false }
         #if AETHER_DRAWABLE_EVIDENCE
         return event === scriptedEvent
         #else
@@ -64,13 +85,16 @@ private final class AndroidContent: NSView {
 
         if let bits = keys.removeValue(forKey: event.keyCode) { deliver?((5 << 32) | bits) }
     }
+    // A relayout invalidates the old coordinate space until the new
+    // drawable has actually reached the display. Keyboard focus is separate.
+    var presentedSize: CGSize?
     private var dragging = false
     private var position: UInt64 = 0
 
     override func mouseDown(with event: NSEvent) {
         guard accepts(event) else { return }
 
-        guard window?.isKeyWindow == true, !dragging else { return }
+        guard !dragging, let area = viewport, area.rect.contains(convert(event.locationInWindow, from: nil)) else { return }
         dragging = true
         emit(0, event)
     }
@@ -88,12 +112,12 @@ private final class AndroidContent: NSView {
         keys.removeAll()
         if dragging { deliver?((3 << 32) | position); dragging = false }
     }
+    private var viewport: PresentationArea? {
+        presentedSize.flatMap { PresentationArea(bounds: bounds, size: $0) }
+    }
     private func emit(_ action: UInt64, _ event: NSEvent) {
-        guard bounds.width > 0, bounds.height > 0 else { cancel(); return }
-        let at = convert(event.locationInWindow, from: nil)
-        let x = UInt64(max(0, min(65535, at.x * 65536 / bounds.width)))
-        let y = UInt64(max(0, min(65535, (bounds.height - at.y) * 65536 / bounds.height)))
-        position = (y << 16) | x
+        guard let area = viewport else { cancel(); return }
+        position = area.position(convert(event.locationInWindow, from: nil))
         deliver?((action << 32) | position)
     }
 }
@@ -112,7 +136,35 @@ extension NSWindow {
 }
 #endif
 
+// A drawable notification cannot by itself prove that the GPU command
+// succeeded. The callbacks may arrive in either order, on different threads.
+// Join them on the main actor, once per attempt, before issuing a receipt.
+struct DisplayReceipt {
+    enum Signal { case gpu(Bool), display(TimeInterval) }
+    enum Decision: Equatable { case wait, fail, dropped, presented(TimeInterval) }
+    private var completed = false
+    private var timestamp: TimeInterval?
+    private var consumed = false
+
+    mutating func accept(_ signal: Signal) -> Decision {
+        guard !consumed else { return .fail }
+        switch signal {
+        case .gpu(let success):
+            guard !completed, success else { consumed = true; return .fail }
+            completed = true
+        case .display(let time):
+            guard timestamp == nil, time.isFinite, time >= 0 else { consumed = true; return .fail }
+            timestamp = time
+        }
+        guard completed, let timestamp else { return .wait }
+        consumed = true
+        return timestamp == 0 ? .dropped : .presented(timestamp)
+    }
+}
+
+#if !AETHER_WINDOW_CHECKS
 @main
+#endif
 @MainActor
 final class AndroidWindow: NSObject, NSWindowDelegate {
     private let channel = Int32(CommandLine.arguments[1])!
@@ -154,6 +206,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var mapTotal = 0.0
     #if AETHER_DRAWABLE_EVIDENCE
     private let evidence = DrawableEvidence()
+    private let layoutProbe = LayoutProbe()
     #endif
     private var presentTotal = 0.0
     private var displayed = 0
@@ -235,6 +288,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         w.delegate = self
         let output = CAMetalLayer()
         output.device = gpu
+        output.contentsScale = w.backingScaleFactor
         output.pixelFormat = .bgra8Unorm
         output.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         output.framebufferOnly = false
@@ -263,6 +317,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         w.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
         w.displayIfNeeded()
+        print("window backing scale=\(w.backingScaleFactor)")
         CATransaction.flush()
         print("window=\(w.windowNumber) source=APK RGBX=1200x2667")
         fflush(stdout)
@@ -278,6 +333,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         CATransaction.commit()
         guard !closing, !closeDeferred, !ending else { return }
         view.cancel()
+        view.presentedSize = nil
         let aspect = view.bounds.width / max(1, view.bounds.height)
         // Remain inside this session's admitted display. Round to ten
         // Canvas pixels so Android's 0.9 compatibility scale is integral.
@@ -294,7 +350,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard last > 0, !ending, !closing, !closeDeferred, resizing == nil, let size = requested,
               let view = window?.contentView as? AndroidContent, window?.isKeyWindow == true else { return }
         requested = nil
-        if size == SIMD2(width, height) { return }
+        if size == SIMD2(width, height) {
+            view.presentedSize = CGSize(width: width, height: height)
+            return
+        }
         resizing = size
         print("resize requested=\(size.x)x\(size.y)")
         view.deliver?((8 << 32) | (UInt64(size.y) << 16) | UInt64(size.x))
@@ -386,24 +445,40 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         #if AETHER_DRAWABLE_EVIDENCE
         guard evidence.encode(command, drawable.texture) else { finish(false); return }
         #endif
+        receipt = DisplayReceipt()
         drawable.addPresentedHandler { [weak self] result in
             let when = result.presentedTime
             RunLoop.main.perform(inModes: [.common]) { [weak self] in
-                MainActor.assumeIsolated {
-                if when == 0 && attempts > 1 {
-                    print("drawable dropped frame=\(current)")
-                    self?.deferFrame(attempts - 1)
-                } else {
-                    self?.presented(current, when)
-                }
-                }
+                MainActor.assumeIsolated { self?.observe(.display(when), current, attempts) }
             }
         }
         command.addCompletedHandler { [weak self] result in
-            if result.status == .error { print(String(describing: result.error)); DispatchQueue.main.async { self?.finish(false) } }
+            let success = result.status == .completed
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated { self?.observe(.gpu(success), current, attempts) }
+            }
         }
         command.present(drawable)
         command.commit()
+    }
+
+    private var receipt = DisplayReceipt()
+
+    private func observe(_ signal: DisplayReceipt.Signal, _ number: Int64, _ attempts: Int) {
+        guard !ending else { return }
+        guard pending == number else { finish(false); return }
+        switch receipt.accept(signal) {
+        case .wait: return
+        case .dropped where attempts > 1:
+            print("drawable dropped frame=\(number)")
+            deferFrame(attempts - 1)
+        case .fail, .dropped: finish(false)
+        case .presented(let when):
+            #if AETHER_DRAWABLE_EVIDENCE
+            print("metal completed frame=\(number)")
+            #endif
+            presented(number, when)
+        }
     }
 
     private func presented(_ number: Int64, _ when: TimeInterval) {
@@ -417,11 +492,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             evidence.panelDelta(geometry, dimensions)
             evidence.save("panel")
             capturedPanel = true
+            #if AETHER_SELECTION
+            if let window { selectionPresented(window) }
+            #endif
         }
-        if last == 0, let window { exerciseLayout(window) }
         #if AETHER_PAIR
         if last == 0 && CommandLine.arguments[5] == "A" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.evidence.save("before") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { [weak self] in self?.evidence.save("before") }
         }
         #endif
         #endif
@@ -437,7 +514,17 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         print("presented=\(number) time=\(when)")
         fflush(stdout)
         #if AETHER_KEY_SEQUENCE
-        if last == 0, let window { exerciseKeys(window) }
+        if last == 0, let window {
+            #if AETHER_SELECTION
+            exerciseKeys(window)
+            #else
+            exerciseKeys(window) { [weak self] in
+                #if AETHER_DRAWABLE_EVIDENCE
+                self?.evidence.save("typed")
+                #endif
+            }
+            #endif
+        }
         #endif
         #if AETHER_PAIR
         if last == 0, let window { exercisePair(window, other: CommandLine.arguments[5] == "B") }
@@ -471,7 +558,30 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             // AppKit can resize a visible window before the first Metal receipt.
             // Publish only the newest size once the producer can accept input.
             requestLayout()
+            publishGeometry()
         }
+    }
+
+    private func publishGeometry() {
+        guard last > 0, !ending, !closing, resizing == nil, requested == nil,
+              let window, let view = window.contentView as? AndroidContent else { return }
+        view.presentedSize = CGSize(width: width, height: height)
+        #if AETHER_DRAWABLE_EVIDENCE
+        if CommandLine.arguments[3] == "Layout" {
+            layoutProbe.advance(window, size: SIMD2(width, height))
+        }
+        #endif
+    }
+
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        guard !ending, let window, let layer else { return }
+        (window.contentView as? AndroidContent)?.cancel()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contentsScale = window.backingScaleFactor
+        layer.drawableSize = CGSize(width: width, height: height)
+        CATransaction.commit()
+        print("window backing scale=\(window.backingScaleFactor)")
     }
 
     #if AETHER_DRAWABLE_EVIDENCE
@@ -482,8 +592,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if let view = window?.contentView { window?.makeFirstResponder(view) }
         print("window focus acquired")
         requestLayout()
+        publishGeometry()
     }
-    func windowDidResignKey(_ notification: Notification) { (window?.contentView as? AndroidContent)?.cancel() }
+    func windowDidResignKey(_ notification: Notification) {
+        (window?.contentView as? AndroidContent)?.cancel()
+        print("window focus lost")
+    }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         // Stop accepting input, but keep presenting until WMS withdraws
         // the channel. Otherwise a blocked Canvas can never process finish.
@@ -519,6 +633,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         retryLink?.invalidate()
         retryLink = nil
         source?.cancel()
+        if let view = window?.contentView as? AndroidContent {
+            view.deliver = nil
+            view.presentedSize = nil
+            view.cancel()
+        }
         window?.delegate = nil
         window?.orderOut(nil)
         layer?.removeFromSuperlayer()
@@ -526,6 +645,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         window = nil
         layer = nil
         renderer = nil
+        panel = nil
         retained = nil
         queue = nil
         close(channel)

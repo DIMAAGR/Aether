@@ -97,9 +97,27 @@ pub(super) struct Queue {
     gesture: bool,
     keys: u128,
     closing: bool,
+    finish_sent: bool,
 }
 
 impl Queue {
+    // The map has already withdrawn the layer and the endpoint is detached.
+    // Release our references only. Client mappings have independent lifetimes.
+    pub(super) fn retire(self, id: scene::LayerId, died: bool) {
+        let generation = self.generation;
+        let last = self.previous.map_or(0, |(_, frame)| frame);
+        let queued = self.frames.len();
+        drop(self);
+        eprintln!(
+            "surfaceflinger: retired layer={} generation={generation} last={last} queued={queued} died={died}",
+            id.sequence()
+        );
+    }
+
+    fn ready_to_finish(&self) -> bool {
+        self.closing && !self.finish_sent && self.frames.is_empty() && self.in_flight.is_none()
+    }
+
     pub(super) fn input_deadline(&self) -> Option<std::time::Instant> {
         self.waiting.map(|input| input.until)
     }
@@ -124,6 +142,7 @@ impl Queue {
             gesture: false,
             keys: 0,
             closing: false,
+            finish_sent: false,
         }
     }
 
@@ -362,11 +381,10 @@ impl SurfaceFlinger<'_> {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 if message == (i64::MIN | (9 << 32)) && queue.previous.is_some() {
-                    let mut close = [0u8; 13];
-                    close[0] = 9;
-                    close[1..5].copy_from_slice(&producer.to_be_bytes());
-                    input.write_all(&close)?;
                     queue.closing = true;
+                    // Let the outstanding drawable finish before WMS can
+                    // revoke its window. A later receipt resumes this turn.
+                    self.retry_update = true;
                     return Ok(());
                 }
                 let focused = self.windows.permits_input(window);
@@ -462,9 +480,26 @@ impl SurfaceFlinger<'_> {
                 );
             }
             queue.held = queue.charges.remove(&frame.buffer).flatten();
+            if queue.previous.is_none() {
+                let mut visible = [0u8; 13];
+                visible[0] = 7;
+                visible[1..5].copy_from_slice(&producer.to_be_bytes());
+                input.write_all(&visible)?;
+            }
             queue.previous = Some((frame.buffer, frame.number));
         }
         if queue.in_flight.is_some() || self.panel.busy() {
+            return Ok(());
+        }
+        if queue.ready_to_finish() {
+            let mut close = [0u8; 13];
+            close[0] = 9;
+            close[1..5].copy_from_slice(&producer.to_be_bytes());
+            events
+                .as_mut()
+                .ok_or(io::ErrorKind::NotConnected)?
+                .write_all(&close)?;
+            queue.finish_sent = true;
             return Ok(());
         }
         if *app == VisualFixture::Input && events.is_some() && queue.previous.is_some() {
@@ -804,6 +839,23 @@ mod tests {
         }
         q.enqueue(frame(7, 3), None).unwrap();
         assert!(Queue::new(&frame(7, 1)).enqueue(frame(7, 3), None).is_err());
+    }
+
+    #[test]
+    fn finish_waits_for_admitted_frames_and_is_delivered_once() {
+        let mut q = Queue::new(&frame(2, 4));
+        assert!(!q.ready_to_finish());
+        q.enqueue(frame(2, 4), Some(&File::open("/dev/null").unwrap()))
+            .unwrap();
+        q.closing = true;
+        assert!(!q.ready_to_finish());
+        q.in_flight = Some(12);
+        q.frames.pop_front();
+        assert!(!q.ready_to_finish());
+        q.in_flight = None;
+        assert!(q.ready_to_finish());
+        q.finish_sent = true;
+        assert!(!q.ready_to_finish());
     }
 
     #[test]

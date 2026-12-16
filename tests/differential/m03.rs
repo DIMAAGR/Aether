@@ -2440,7 +2440,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
                         &artifacts.join("framework-probe/visual-v2/worker/classes.dex"),
-                        "d18326846c86fab826049d52f940d8cfcd5b221b1da9eb35ff916a8a45dfba58",
+                        "d5ca1b1237f126c4cfb35077bc2018e9cf3a20c998538ef97412aca604a1bb92",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {
@@ -4020,6 +4020,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 BINDER_UAPI_ENTRY,
                 if args[2].starts_with("surface-") {
                     artifacts.join("aet-029/uapi/surface-probe")
+                } else if args[2] == "readiness"
+                    && std::env::var_os("AETHER_TEST_VISUAL_READER").is_some()
+                {
+                    artifacts.join("aet-029/uapi/visual-reader")
                 } else if args[2] == "readiness"
                     && std::env::var_os("AETHER_TEST_PACKAGE_BOOT_READER").is_some()
                 {

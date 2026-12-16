@@ -40,6 +40,7 @@ pub(super) enum Error {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
+    pub(super) flags: i32,
     pub(super) extent: [i32; 2],
     pub(super) panel: bool,
     pub(super) package: String,
@@ -132,6 +133,7 @@ struct Layer {
     metadata: BTreeMap<u32, Vec<u8>>,
     flags: u32,
     handle_alive: bool,
+    producer_retired: bool,
     placement: Placement,
 }
 
@@ -241,6 +243,22 @@ impl Scene {
 
     // WindowSurfaceController sets OWNER_UID and OWNER_PID at creation.
     // Producer rights never include control of the WindowManager hierarchy.
+    // Losing the drawing endpoint does not destroy WMS's SurfaceControl.
+    // Keep placement available for detach, but never reopen its queue.
+    pub(super) fn retire_producer(&mut self, id: LayerId) {
+        if let Some(layer) = self.layers.get_mut(&id) {
+            layer.producer_retired = true;
+        }
+    }
+
+    pub(super) fn may_submit(&self, id: LayerId, uid: u32, pid: u32) -> bool {
+        self.producer(id, uid, pid)
+            && self
+                .layers
+                .get(&id)
+                .is_some_and(|layer| !layer.producer_retired)
+    }
+
     pub(super) fn producer(&self, id: LayerId, uid: u32, pid: u32) -> bool {
         pid != 0
             && self.layers.get(&id).is_some_and(|layer| {
@@ -287,6 +305,7 @@ impl Scene {
                 metadata,
                 flags,
                 handle_alive: true,
+                producer_retired: false,
                 placement: Placement {
                     priority: -1,
                     category: (0, false),
@@ -740,6 +759,11 @@ mod tests {
                 config: 0,
                 scale: 1.,
                 endpoint: Endpoint::Channel(Channel {
+                    flags: if panel {
+                        0x41800208
+                    } else {
+                        0x81810120u32 as i32
+                    },
                     extent: [1200, 2667],
                     panel,
                     occlusion: 0,
@@ -823,6 +847,13 @@ mod tests {
         assert!(!scene.producer(layer, 1000, 9));
         assert!(!scene.producer(layer, 10009, 84));
         assert_eq!(scene.owned(84, layer).err(), Some(Error::Owner));
+        assert!(scene.may_submit(layer, 1000, 84));
+        let peer = scene.create(9, create(BUFFER_STATE)).unwrap();
+        scene.retire_producer(layer);
+        scene.retire_producer(layer);
+        assert!(!scene.may_submit(layer, 1000, 84));
+        assert!(scene.may_submit(peer, 1000, 84));
+        assert!(scene.name(9, layer).is_ok());
         scene.release(layer);
         assert!(!scene.producer(layer, 1000, 84));
         let next = scene.create(9, create(BUFFER_STATE)).unwrap();
@@ -924,6 +955,7 @@ mod tests {
                         config: 0,
                         scale: 1.,
                         endpoint: Endpoint::Channel(Channel {
+                            flags: 0x1810120,
                             extent: [1200, 2667],
                             panel: false,
                             occlusion: 0,

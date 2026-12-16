@@ -6,6 +6,13 @@ func exerciseKeys(_ window: NSWindow) {
     advance(window, step: 0, delay: 0.5, mayActivate: true)
 }
 
+// Copy only once the selection was actually composited. The caller
+// forwards the first positive-alpha panel receipt, never a predicted time.
+@MainActor
+func selectionPresented(_ window: NSWindow) {
+    advance(window, step: 2, delay: 0.1, mayActivate: false)
+}
+
 // Avoid silently losing a shortcut or reordering gestures when the host
 // changes focus. One bounded reacquisition for the entire fixture.
 @MainActor
@@ -40,7 +47,7 @@ private func advance(_ window: NSWindow, step: Int, delay: TimeInterval, mayActi
             }
         }
         print("selection dispatched step=\(step)")
-        if step < 4 {
+        if step < 4 && step != 1 {
             advance(window, step: step + 1, delay: [0.14, 0.61, 0.60, 0.45][step],
                     mayActivate: mayActivate, attempts: attempts)
         }

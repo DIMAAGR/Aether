@@ -149,7 +149,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
                     (1000, "android", 0x1810120, 0) | (10010, "dev.aether.home", 0x80810120, 0)
                 )
                 && !(uid == 10009
-                    && flags as u32 == 0x81810120
+                    && visual_flags(flags)
                     && matches!(occlusion, 0 | 1)
                     && crate::android::visual_fixture::VisualFixture::ALL
                         .iter()
@@ -223,6 +223,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             config,
             scale,
             endpoint: Endpoint::Channel(Channel {
+                flags,
                 extent: [bounds[3], bounds[4]],
                 panel,
                 occlusion,
@@ -242,7 +243,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
         && pid != 0
         && ((package == "dev.aether.probes.input" && flags == 0x41800208)
             || (package == "dev.aether.activityprobe" && flags == 0)
-            || (flags as u32 == 0x81810120
+            || (visual_flags(flags)
                 && crate::android::visual_fixture::VisualFixture::ALL
                     .iter()
                     .any(|app| app.package() == package)))
@@ -355,18 +356,10 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     w.i64(if channel.is_some() { 5_000_000_000 } else { 0 })
         .i32(window.layer.sequence())
         .string(&sink.name)
-        .i32(if channel.is_some_and(|c| c.panel) {
-            0x41800208
-        } else if let Endpoint::Passive { flags, .. } = &sink.endpoint {
-            *flags
-        } else if channel.is_none() {
-            0
-        } else if sink.uid == 10009 {
-            0x81810120u32 as i32
-        } else if sink.uid == 10010 {
-            0x80810120u32 as i32
-        } else {
-            0x1810120
+        .i32(match &sink.endpoint {
+            Endpoint::Channel(channel) => channel.flags,
+            Endpoint::Passive { flags, .. } => *flags,
+            Endpoint::Consumer => 0,
         })
         .i32(if channel.is_some_and(|c| c.panel) {
             1002
@@ -1038,6 +1031,24 @@ mod tests {
             let mut invalid = bytes.clone();
             invalid[4 * word..4 * word + 4].copy_from_slice(&value.to_le_bytes());
             assert!(validate(&invalid).is_err(), "field {word}");
+        }
+    }
+}
+
+// The signed application window can acquire and release KEEP_SCREEN_ON.
+// This bit changes neither focus nor input permissions. Preserve all flags
+// when serializing the scene back to the input listener.
+fn visual_flags(flags: i32) -> bool {
+    const KEEP_SCREEN_ON: u32 = 0x80;
+    (flags as u32 & !KEEP_SCREEN_ON) == 0x81810120
+}
+
+#[test]
+fn visible_window_preserves_only_the_supported_power_flag_change() {
+    for flags in [0x81810120u32, 0x818101a0] {
+        assert!(visual_flags(flags as i32));
+        for bit in 0..32 {
+            assert_eq!(visual_flags((flags ^ (1 << bit)) as i32), bit == 7);
         }
     }
 }

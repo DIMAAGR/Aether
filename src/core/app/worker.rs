@@ -213,6 +213,7 @@ unsafe fn probe_impl(
             | ARTD
             | SERVICE_MANAGER // Binder Service Manager bootstrap control
             | "4e2d13c4c709b5a72202330ede4258a7a78eb95735377f2a7994e62e518c0b4f" // Binder ProcessState
+            | "565b817edacb46fc3e7e86e033f8b8ad9805420ce535204ecbd8db9cfda178f3" // Visual readiness observer
             | "0a26a72f1106b11c5fa0e78b34b7b57a7c481f162f4dfc9bd22eebfc78b22a4d" // Package bootstrap readiness observer
             | "c9357880de91ce3da570aac829e4e91962e73d8a6d2818ce058f0b081a01c9b5" // Binder UAPI bootstrap
             | "1d6f483121bac61801802fcdba70718d154e6a0a481e1ce4a4308f563a50ccb2" // SurfaceFlinger scene probe

@@ -188,6 +188,7 @@ mod tests {
                 config: 0,
                 scale: 1.,
                 endpoint: super::super::scene::Endpoint::Channel(Channel {
+                    flags: 0x1810120,
                     extent: [1200, 2667],
                     panel: false,
                     occlusion: 0,

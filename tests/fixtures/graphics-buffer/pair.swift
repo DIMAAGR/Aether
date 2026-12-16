@@ -5,15 +5,43 @@ import AppKit
 @MainActor
 func exercisePair(_ window: NSWindow, other: Bool) {
     guard CommandLine.arguments[3] == "Counter" else { return }
-    scheduleClick(window, 0.6, remaining: other ? 3 : 2)
-    if !other {
-        let delay = Double(CommandLine.arguments[4])! - 5
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+    // A slow activation or a previous probe exiting may move the key
+    // window between the first drawable and the first local event.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+        if !NSApp.isActive || !window.isKeyWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+        scheduleClick(window, 0.15, remaining: other ? 3 : 2)
+    }
+    if !other { PairBarrier.arm(window) }
+}
+
+// Only the test coordinator, after reaping B, creates the marker inside
+// A's private log directory. Never send a real desktop click.
+@MainActor
+private enum PairBarrier {
+    static var watch: DispatchSourceFileSystemObject?
+
+    static func arm(_ window: NSWindow) {
+        let folder = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        let fd = open(folder.path, O_EVTONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+        watch = source
+        source.setCancelHandler { close(fd) }
+        source.setEventHandler { [weak window] in
+            guard let window, let active = watch,
+                  FileManager.default.fileExists(atPath: folder.appendingPathComponent("peer-ended").path)
+                  else { return }
+            watch = nil
+            active.cancel()
+            print("pair peer ended")
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
             awaitKey(window, until: ProcessInfo.processInfo.systemUptime + 3)
         }
-
+        source.resume()
     }
 }
 
@@ -51,6 +79,9 @@ private func scheduleClick(_ window: NSWindow, _ delay: Double, remaining: Int =
             window.sendFixtureEvent(event)
         }
         print("pair click dispatched remaining=\(remaining - 1)")
-        if remaining > 1 { scheduleClick(window, 0.5, remaining: remaining - 1, retries: retries) }
+        if remaining == 1 && CommandLine.arguments[5] == "A" && PairBarrier.watch == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { window.performClose(nil) }
+        }
+        if remaining > 1 { scheduleClick(window, 1.5, remaining: remaining - 1, retries: retries) }
     }
 }

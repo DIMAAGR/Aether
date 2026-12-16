@@ -79,6 +79,9 @@ impl PrivateDisplay {
         endpoint: std::os::unix::net::UnixStream,
         input: Option<UnixStream>,
     ) -> std::io::Result<Self> {
+        if self.preview.is_some() || !self.active() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         endpoint.set_nonblocking(true)?;
         if let Some(socket) = &input {
             socket.set_nonblocking(true)?;

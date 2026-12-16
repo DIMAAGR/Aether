@@ -6,7 +6,7 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
     // Arm the observer only after the supervisor has received a close request.
     // Resize only the single live window of this signed worker. WMS owns
     // relayout, ViewRootImpl redraws and Android retains the Activity state.
-    private static void resize(int width, int height) {
+    private static void configure(boolean presented, int width, int height) {
         try {
             Class<?> type = Class.forName("android.app.ActivityThread");
             Object thread = type.getMethod("currentActivityThread").invoke(null);
@@ -19,7 +19,16 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                 .invoke(thread, activities.keySet().iterator().next());
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
             android.view.Window window = activity.getWindow();
-            if (!window.getDecorView().isAttachedToWindow() || !activity.hasWindowFocus()) return;
+            if (!window.getDecorView().isAttachedToWindow()) return;
+            if (presented) {
+                // A visible hosted window has no independent device sleep timer.
+                // WMS limits this request to visibility and releases it on death.
+                // The Mac retains its own display and sleep policy.
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                System.out.println("window: requested keep-screen-on for presented Activity");
+                return;
+            }
+            if (!activity.hasWindowFocus()) return;
             android.view.WindowManager.LayoutParams params = window.getAttributes();
             params.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
             window.setLayout(width, height);
@@ -36,13 +45,14 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                 int opcode = input.read();
                 if (opcode < 0) return;
                 if (opcode == 1) break;
-                if (opcode != 8 || input.readInt() != android.os.Process.myPid())
+                if ((opcode != 7 && opcode != 8) || input.readInt() != android.os.Process.myPid())
                     throw new SecurityException("invalid resize owner");
                 int width = input.readInt(), height = input.readInt();
-                if (width < 240 || width > 1200 || height < 240 || height > 2667)
+                if (opcode == 7 ? width != 0 || height != 0
+                        : width < 240 || width > 1200 || height < 240 || height > 2667)
                     throw new SecurityException("invalid window geometry");
                 new android.os.Handler(android.os.Looper.getMainLooper())
-                    .post(() -> resize(width, height));
+                    .post(() -> configure(opcode == 7, width, height));
             }
             android.app.Application app = (android.app.Application) Class.forName("android.app.ActivityThread")
                     .getMethod("currentApplication").invoke(null);

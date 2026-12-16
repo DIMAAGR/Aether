@@ -90,31 +90,76 @@ final class DrawableEvidence {
     }
 }
 
-// Real window coordinates after resize. Keep title and scroll region separate.
+// Advance only from a confirmed drawable or a focus transition. No timer
+// stands in for a receipt. Timers below describe the user's physical motion.
 @MainActor
-func exerciseLayout(_ window: NSWindow) {
-    guard CommandLine.arguments[3] == "Layout", let view = window.contentView else { return }
-    // Exercise an uninterrupted stream faster than the old 120ms
-    // debounce, then wait at three independently verifiable sizes.
-    for step in 0...20 {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 + Double(step) * 0.05) {
-            if step == 0 { print("layout live begin") }
-            window.setContentSize(NSSize(width: 320 + 8 * step, height: 480))
-            if step == 20 {
+final class LayoutProbe {
+    private enum Phase { case initial, live, square, landscape, portrait, drag, done, interrupted }
+    private var phase = Phase.initial
+    private var step = 0
+    private var secondScroll = false
+
+    func advance(_ window: NSWindow, size: SIMD2<Int>) {
+        guard window.isKeyWindow, window.isVisible else { return }
+        switch phase {
+        case .initial where size == SIMD2(1200, 1920):
+            phase = .live
+            print("layout live begin")
+            resize(window)
+        case .live:
+            if !scheduled { resize(window) }
+        case .square where size == SIMD2(1200, 1200):
+            phase = .landscape
+            // Keep a pointer down through a real resize. The delegate must
+            // cancel it before the geometry change goes to the producer.
+            guard let view = window.contentView else { return }
+            let at = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+            guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { return }
+            window.sendFixtureEvent(down)
+            window.setContentSize(NSSize(width: 720, height: 450))
+        case .landscape where size == SIMD2(1200, 750):
+            phase = .portrait
+            window.setContentSize(NSSize(width: 252, height: 560))
+        case .portrait where size == SIMD2(1200, 2667):
+            phase = .drag
+            drag(window, step: 0)
+        default: break
+        }
+    }
+
+    private var scheduled = false
+    private func resize(_ window: NSWindow) {
+        guard phase == .live, window.isKeyWindow, !scheduled else { return }
+        scheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak window] in
+            guard let self, let window, let view = window.contentView else { return }
+            scheduled = false
+            guard window.isKeyWindow else {
+                print("layout live paused step=\(step)")
+                return
+            }
+            let index = step
+            step += 1
+            if index == 20 { phase = .square }
+            window.setContentSize(NSSize(width: 320 + 8 * index, height: 480))
+            if index == 20 {
                 print("layout live end")
                 print("layout resized=\(view.bounds.size)")
+            } else {
+                resize(window)
             }
         }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.3) {
-        window.setContentSize(NSSize(width: 720, height: 450))
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3.25) {
-        window.setContentSize(NSSize(width: 252, height: 560))
-    }
-    for step in 0...12 {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.25 + Double(step) * 0.08) {
-            guard window.isKeyWindow else {
+
+    private func drag(_ window: NSWindow, step: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, weak window] in
+            guard let self, let window, let view = window.contentView, phase == .drag else { return }
+            guard window.isKeyWindow, NSApp.isActive else {
+                // A submitted gesture is cancelled by the real window delegate.
+                // Only a gesture that never started can be attempted on refocus.
+                phase = step == 0 ? .portrait : .interrupted
                 print("layout drag withheld without focus step=\(step)")
                 return
             }
@@ -125,6 +170,15 @@ func exerciseLayout(_ window: NSWindow) {
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                     context: nil, eventNumber: step + 1, clickCount: 1, pressure: 1) else { return }
             window.sendFixtureEvent(event)
+            if step < 12 {
+                drag(window, step: step + 1)
+            } else if !secondScroll {
+                secondScroll = true
+                drag(window, step: 0)
+            } else {
+                phase = .done
+                print("layout scroll complete")
+            }
         }
     }
 }

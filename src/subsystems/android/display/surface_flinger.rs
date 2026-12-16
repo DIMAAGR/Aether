@@ -142,6 +142,19 @@ struct SurfaceFlinger<'a> {
     update_id: i64,
 }
 
+impl Drop for SurfaceFlinger<'_> {
+    fn drop(&mut self) {
+        // EOF or loss of the display owner can exit the Binder loop before
+        // another idle turn. Never call a disconnected peer from Drop.
+        self.preview = None;
+        self.offered = None;
+        self.windows.revoke();
+        for (id, queue) in std::mem::take(&mut self.pending) {
+            queue.retire(id, false);
+        }
+    }
+}
+
 /// Display-independent scene settings. An eventual renderer can consume
 /// these values when a layer actually needs a shadow.
 #[derive(PartialEq)]
@@ -353,6 +366,9 @@ impl Service for SurfaceFlinger<'_> {
 
 impl SurfaceFlinger<'_> {
     fn retire(&mut self, id: scene::LayerId, died: bool) {
+        if died && self.pending.contains_key(&id) {
+            self.windows.retire_producer(id);
+        }
         if self.offered == Some(id) {
             self.preview = None;
             self.offered = None;
@@ -361,6 +377,7 @@ impl SurfaceFlinger<'_> {
             let _ = self
                 .binder
                 .forget(frame.listener, PRODUCER_DEATH | id.sequence() as u64, died);
+            frame.retire(id, died);
         }
     }
 
@@ -397,7 +414,7 @@ impl SurfaceFlinger<'_> {
             }
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         };
-        let permitted = self.windows.scene().producer(id, call.uid, producer);
+        let permitted = self.windows.scene().may_submit(id, call.uid, producer);
         eprintln!(
             "surfaceflinger: drawing layer={} changes={mask:#x} producer={producer} bytes={size:?} permitted={permitted}",
             id.sequence()
@@ -417,6 +434,8 @@ impl SurfaceFlinger<'_> {
             eprintln!("surfaceflinger: drawing refused at offset {}", r.position());
         })?;
         let (number, buffer) = (frame.number, frame.buffer);
+        let generation = frame.generation;
+        let (format, stride) = (frame.format, frame.stride);
         eprintln!(
             "surfaceflinger: canvas layer={} frame={number} buffer={buffer} extent={}x{}",
             id.sequence(),
@@ -432,6 +451,10 @@ impl SurfaceFlinger<'_> {
                 .watch(queue.listener, PRODUCER_DEATH | id.sequence() as u64)?;
             self.pending.insert(id, queue);
         }
+        eprintln!(
+            "surfaceflinger: accepted layer={} generation={generation} pid={producer} frame={number} format={format} stride={stride} acquire=NO_FENCE",
+            id.sequence()
+        );
         eprintln!(
             "surfaceflinger: queued layer={} number={number} id={buffer}",
             id.sequence()
@@ -457,7 +480,7 @@ impl SurfaceFlinger<'_> {
             let (listener, buffer) = scene_wire::drawing::eviction(&mut r).map_err(|_| -1)?;
             let id = self.offered.ok_or(-1)?;
             let producer = (buffer >> 32) as u32;
-            if !self.windows.scene().producer(id, call.uid, producer)
+            if !self.windows.scene().may_submit(id, call.uid, producer)
                 || !self
                     .pending
                     .get_mut(&id)
