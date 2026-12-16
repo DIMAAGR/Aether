@@ -25,6 +25,14 @@ def summarize(log):
         if "start_ticks" in row:
             samples.setdefault((pid, row["start_ticks"]), []).append(row)
     counts["unmatched"] = len(live)
+    sequence = [row["event"] for row in events if row["event"] in {
+        "visual.preview.closed", "session.stop.requested", "session.readiness.withdrawn"}]
+    counts["withdrawn"] = sequence == [
+        "visual.preview.closed", "session.stop.requested", "session.readiness.withdrawn"
+    ] and events[-1]["event"] == "session.readiness.withdrawn"
+    counts["activity_pids"] = [row["pid"] for row in events if row["event"] == "worker.activity-probe.started"]
+    counts["preview_exit"] = [row.get("returncode") for row in events
+                              if row["event"].startswith("worker.preview.") and row["event"].endswith(".reaped")]
     cpu = 0
     wakes = 0
     footprint = 0
@@ -48,6 +56,23 @@ def summarize(log):
     counts.update(presentations=len(receipts), drops=trace.count("drawable dropped"),
                   revoked=trace.endswith("revoked\n"))
     return counts
+
+
+def verify_owner(metrics, trace, managed):
+    windows = re.findall(r"^window=([1-9]\d*) source=APK ", trace, re.M)
+    finished = re.findall(r"^visual: finish accepted pid=(\d+)$", managed, re.M)
+    deliveries = re.findall(r"^visual: input finished pid=(\d+) ", managed, re.M)
+    if (len(windows) != 1 or len(finished) != 1 or [int(finished[0])] != metrics["activity_pids"]
+            or any(pid != finished[0] for pid in deliveries)):
+        raise RuntimeError("ambiguous window, foreign input or missing Activity finish")
+    return int(windows[0]), int(finished[0])
+
+
+def require_cleanup(metrics):
+    if (not metrics["started"] or metrics["started"] != metrics["reaped"]
+            or metrics["forced"] or metrics["unmatched"] or not metrics["withdrawn"]
+            or metrics["preview_exit"] != [0] or not metrics["revoked"]):
+        raise RuntimeError("incomplete or forced visual shutdown")
 
 
 if __name__ == "__main__":

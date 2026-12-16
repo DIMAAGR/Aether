@@ -17,6 +17,8 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/support"))
 from batch import Blocked, Case, run
+from visual_content import check
+from visual_metrics import require_cleanup, summarize, verify_owner
 
 WORK = ROOT / "target/differential"
 
@@ -66,10 +68,14 @@ def exercise(path, name, volume, ready=None):
                                 ready.set()
                             summary["first_observed_s"] = round(now - start, 3)
                 time.sleep(.1 if log and (log / "preview.stdout").exists() else .35)
+            if log and (log / "preview.stdout").is_file():
+                summary["metrics"] = summarize(log)
             if proc.returncode or not log:
                 raise RuntimeError(f"{name} exit {proc.returncode}")
             trace = (log / "preview.stdout").read_text()
+            require_cleanup(summary["metrics"])
             events = (log / "managed.stdout").read_text(errors="replace")
+            summary['window'], summary['activity_pid'] = verify_owner(summary['metrics'], trace, events)
             pointer = [int(n) for n in re.findall(r"^visual: input finished pid=\d+ action=([0-3]) ", events, re.M)]
             summary["pointer_actions"] = pointer
             if name == "counter" and pointer != [0, 1] * 3:
@@ -95,6 +101,8 @@ def exercise(path, name, volume, ready=None):
                 raise RuntimeError("missing resize or scroll update")
             if len(shots) != 2:
                 raise RuntimeError("incomplete visual evidence")
+            check(path, log, name, ready is not None)
+            summary["content"] = "verified"
         finally:
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGTERM)
@@ -122,8 +130,9 @@ def pair(path, left, right):
     a, b = [json.loads((path / v / "summary.json").read_text()) for v in (left, right)]
     if not (a["first_at"] < b["first_at"] < b["ended_at"] < a["first_at"] + 54 < a["ended_at"]):
         raise RuntimeError("no overlap or independent recovery interval")
-    if a["session"] == b["session"]:
-        raise RuntimeError("reused generation")
+    for key in ("session", "window", "activity_pid"):
+        if a[key] == b[key]:
+            raise RuntimeError(f"overlapping instances reused {key}")
     traces = [(WORK / item["session"] / "preview.stdout").read_text() for item in (a, b)]
     before = int(re.search(r"drawable evidence=before frame=(\d+)", traces[0])[1])
     if before >= a["captures"][-1]["frame"]:
