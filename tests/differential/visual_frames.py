@@ -8,6 +8,7 @@ import sys
 def correlate(lines, trace, package, pid):
     queued, visible, confirmed, buffers = [], [], [], set()
     popups, owners, draws, auxiliary = set(), set(), set(), {}
+    panel_serials, panel_previous = [], {}
     layer = previous = None
     for line in lines:
         if not line.startswith("surfaceflinger: "):
@@ -28,9 +29,9 @@ def correlate(lines, trace, package, pid):
             if current in popups:
                 history = auxiliary.setdefault(current, [])
                 if (not current or current == layer or current not in draws or buffer >> 32 != pid
-                        or frame <= (history[-1] if history else 0) or len(history) >= 3):
+                        or frame <= (history[-1][0] if history else panel_previous.get(current, (0, 0))[1]) or len(history) >= 3):
                     raise ValueError("invalid auxiliary queue")
-                history.append(frame)
+                history.append((frame, buffer))
                 draws.remove(current)
                 continue
             if (current != (layer or current) or not current or buffer >> 32 != pid
@@ -41,6 +42,15 @@ def correlate(lines, trace, package, pid):
             buffers.add(buffer)
             if len(buffers) > 3 or len(queued) - len(confirmed) > 3:
                 raise ValueError("queue limit")
+        elif m := re.fullmatch(r"surfaceflinger: panel presented layer=(\d+) frame=(\d+) buffer=(\d+) previous=(.+) serial=(\d+)", line):
+            current, frame, buffer = map(int, m.groups()[:3])
+            prior = panel_previous.get(current)
+            if (not auxiliary.get(current) or auxiliary[current].pop(0) != (frame, buffer)
+                    or m[4] != ("None" if prior is None else f"Some({prior})")
+                    or int(m[5]) <= (panel_serials[-1] if panel_serials else 0)):
+                raise ValueError("panel presentation or release mismatch")
+            panel_serials.append(int(m[5]))
+            panel_previous[current] = (buffer, frame)
         elif m := re.fullmatch(r"surfaceflinger: visible package=(\S+) pid=(\d+) layer=(\d+) frame=(\d+)", line):
             if (m[1] != package or int(m[2]) != pid or int(m[3]) != layer
                     or len(visible) != len(confirmed) or len(visible) >= len(queued)
@@ -60,7 +70,11 @@ def correlate(lines, trace, package, pid):
         raise ValueError("unmatched queue, offer or Metal receipt")
     if auxiliary.keys() - owners:
         raise ValueError("unconfirmed popup owner")
-    return dict(auxiliary_queued_unpresented=sum(map(len, auxiliary.values())),
+    poses = [(int(s), float(a)) for s, a in re.findall(r"^panel receipt=(\d+) alpha=([.\d]+) time=[.\d]+$", trace, re.M)]
+    if ([s for s, _ in poses] != list(range(1, len(poses)+1))
+            or any(s > len(poses) or not 0 < poses[s-1][1] <= 1 for s in panel_serials)):
+        raise ValueError("missing panel receipt")
+    return dict(panel_frames=len(panel_serials), panel_updates=len(poses), auxiliary_queued_unpresented=sum(map(len, auxiliary.values())),
                 layer=layer, buffers=len(buffers), frames=len(confirmed), previous=len(confirmed)-1)
 
 

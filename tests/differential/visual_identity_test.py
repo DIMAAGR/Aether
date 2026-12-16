@@ -76,6 +76,12 @@ class VisualIdentity(unittest.TestCase):
         ack = "presented=1 time=1.1"
         result = correlate(lines, ack, package, 1)
         self.assertEqual((result["frames"], result["auxiliary_queued_unpresented"]), (1, 1))
+        presented = lines + ["surfaceflinger: panel presented layer=10 frame=1 buffer=4294967298 previous=None serial=1"]
+        receipt = ack + "\npanel receipt=1 alpha=0.5 time=1.2"
+        self.assertEqual(correlate(presented, receipt, package, 1)["panel_frames"], 1)
+        for bad in (ack, receipt.replace("alpha=0.5", "alpha=0"), receipt.replace("receipt=1", "receipt=2")):
+            with self.assertRaises(ValueError):
+                correlate(presented, bad, package, 1)
         for old, new in [("owner=1", "owner=2"), ("producer=1", "producer=2"),
                          ("4294967298", "8589934594"), ("PopupWindow", "Other")]:
             with self.subTest(old=old), self.assertRaises(ValueError):

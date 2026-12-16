@@ -138,6 +138,15 @@ def exercise(path, name, volume, ready=None, lose=False):
                 raise RuntimeError("incomplete visual evidence")
             check(path, log, name, ready is not None)
             summary["frame_history"] = audit(log, name, summary["activity_pid"])
+            history = summary["frame_history"]
+            if name == "input" and (not history["panel_frames"] or history["auxiliary_queued_unpresented"]
+                                    or not (log / "drawable-panel.png").is_file()):
+                raise RuntimeError("selection panel missing or incomplete")
+            if name == "input":
+                delta, = re.findall(r"^panel changed=([1-9]\d*) outside=0 bounds=\d+,\d+,\d+,\d+$", trace, re.M)
+                history["panel_changed_pixels"] = int(delta)
+                if not re.search(r"^panel receipt=\d+ alpha=0\.0 time=", trace, re.M):
+                    raise RuntimeError("selection panel never withdrawn")
             summary["content"] = "verified"
         finally:
             if proc.poll() is None:

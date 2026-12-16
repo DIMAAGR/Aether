@@ -3,10 +3,35 @@ import AppKit
 
 @MainActor
 func exerciseKeys(_ window: NSWindow) {
-    for (time, y, count) in [(0.50, 0.528, 1), (0.64, 0.528, 2), (1.85, 0.475, 1)] {
-        DispatchQueue.main.asyncAfter(deadline: .now() + time) {
-            guard window.isKeyWindow, let view = window.contentView else { return }
-            let at = view.convert(NSPoint(x: view.bounds.width * 0.035, y: view.bounds.height * y), to: nil)
+    advance(window, step: 0, delay: 0.5, mayActivate: true)
+}
+
+// Avoid silently losing a shortcut or reordering gestures when the host
+// changes focus. One bounded reacquisition for the entire fixture.
+@MainActor
+private func advance(_ window: NSWindow, step: Int, delay: TimeInterval, mayActivate: Bool, attempts: Int = 20) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        guard window.isVisible, let view = window.contentView else { return }
+        guard NSApp.isActive && window.isKeyWindow else {
+            if mayActivate {
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+            guard attempts > 0 else { print("selection focus timeout step=\(step)"); return }
+            advance(window, step: step, delay: 0.1, mayActivate: false, attempts: attempts - 1)
+            return
+        }
+        if step == 2 || step == 4 {
+            let key = step == 2 ? "c" : "v"
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                       modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                       windowNumber: window.windowNumber, context: nil, characters: key,
+                       charactersIgnoringModifiers: key, isARepeat: false, keyCode: step == 2 ? 8 : 9) else { return }
+            window.sendFixtureEvent(event, shortcut: true)
+        } else {
+            let count = step == 1 ? 2 : 1
+            let at = view.convert(NSPoint(x: view.bounds.width * 0.035,
+                                          y: view.bounds.height * (step == 3 ? 0.475 : 0.528)), to: nil)
             for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
                 guard let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [],
                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -14,15 +39,10 @@ func exerciseKeys(_ window: NSWindow) {
                 window.sendFixtureEvent(event)
             }
         }
-    }
-    for (time, key, code) in [(1.25, "c", UInt16(8)), (2.3, "v", UInt16(9))] {
-        DispatchQueue.main.asyncAfter(deadline: .now() + time) {
-            guard window.isKeyWindow,
-                let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
-                       modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
-                       windowNumber: window.windowNumber, context: nil, characters: key,
-                       charactersIgnoringModifiers: key, isARepeat: false, keyCode: code) else { return }
-            window.sendFixtureEvent(event, shortcut: true)
+        print("selection dispatched step=\(step)")
+        if step < 4 {
+            advance(window, step: step + 1, delay: [0.14, 0.61, 0.60, 0.45][step],
+                    mayActivate: mayActivate, attempts: attempts)
         }
     }
 }
