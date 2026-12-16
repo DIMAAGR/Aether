@@ -1,0 +1,140 @@
+// Instrumented presenter only. Never capture the desktop or post global events.
+import AppKit
+import CryptoKit
+import Metal
+import QuartzCore
+import Vision
+
+// AET-069, Counter at 420 dpi. The text spans [0,1081][1080,1193] in the
+// reference. Read only the projected band above the Increment button.
+private let band = CGRect(x: 0, y: 1184, width: 1200, height: 144)
+
+private func readCount(_ image: CGImage) throws -> (Int, String) {
+    for level: VNRequestTextRecognitionLevel in [.fast, .accurate] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.recognitionLanguages = ["en-US"]
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            .joined().filter { !$0.isWhitespace }
+        // Vision reads the initial zero as O on the pinned Android control.
+        if text == "Count:O" { return (0, text) }
+        if text.hasPrefix("Count:"), let value = Int(text.dropFirst(6)), text == "Count:\(value)" {
+            return (value, text)
+        }
+        print("counter unrecognized=\(text.debugDescription)")
+    }
+    throw CocoaError(.fileReadCorruptFile)
+}
+
+#if AETHER_COUNTER_CLICKS
+@MainActor
+final class CounterClicks {
+    private var buffer: MTLBuffer?
+    private var last: Data?
+    private var expected = 0
+    private var finished = false
+    private let pitch = 4864 // 1200 BGRA pixels aligned to 256 bytes.
+
+    // The presenter allows one pending drawable. Read the shared allocation
+    // only after BOTH command completion and a positive presentation receipt.
+    func encode(_ command: MTLCommandBuffer, _ target: MTLTexture) -> Bool {
+        guard !finished else { return true }
+        guard target.width == 1200, target.height == 2667, target.pixelFormat == .bgra8Unorm else {
+            return false
+        }
+        let bytes = pitch * Int(band.height)
+        if buffer == nil {
+            buffer = target.device.makeBuffer(length: bytes, options: .storageModeShared)
+        }
+        guard let buffer, let copy = command.makeBlitCommandEncoder() else { return false }
+        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0,
+                  sourceOrigin: MTLOrigin(x: 0, y: Int(band.minY), z: 0),
+                  sourceSize: MTLSize(width: Int(band.width), height: Int(band.height), depth: 1),
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: pitch, destinationBytesPerImage: bytes)
+        copy.endEncoding()
+        return true
+    }
+
+    func presented(_ window: NSWindow, frame: Int64, time: TimeInterval) {
+        guard !finished, time > 0, let buffer else { return }
+        let begin = CACurrentMediaTime()
+        let pixels = Data(bytes: buffer.contents(), count: buffer.length)
+        guard pixels != last else { return }
+        last = pixels
+        let flags = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
+        guard let provider = CGDataProvider(data: pixels as CFData),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = CGImage(width: Int(band.width), height: Int(band.height), bitsPerComponent: 8,
+                                  bitsPerPixel: 32, bytesPerRow: pitch, space: space, bitmapInfo: flags,
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { fail(window, "drawable"); return }
+        let directory = URL(fileURLWithPath: CommandLine.arguments[5], isDirectory: true)
+        do {
+            let start = CACurrentMediaTime()
+            let (value, text) = try readCount(image)
+            let end = CACurrentMediaTime()
+            guard value == expected else { fail(window, "unexpected_count_\(value)"); return }
+            try png.write(to: directory.appendingPathComponent("count-\(value).png"), options: .withoutOverwriting)
+            let hash = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+            print("counter value=\(value) frame=\(frame) begin_ns=\(UInt64(begin * 1e9)) ocr_ns=\(UInt64((end-start) * 1e9)) verified_ns=\(UInt64(CACurrentMediaTime() * 1e9)) sha256=\(hash) text=\(text)")
+            fflush(stdout)
+            if value == 2 {
+                finished = true
+                DispatchQueue.main.async { window.performClose(nil) }
+            } else {
+                expected += 1
+                DispatchQueue.main.async { self.click(window, id: value + 1) }
+            }
+        } catch {
+            try? png.write(to: directory.appendingPathComponent("failed-\(frame).png"), options: .withoutOverwriting)
+            fail(window, "verification_\(error)")
+        }
+    }
+
+    private func click(_ window: NSWindow, id: Int) {
+        guard !finished, id == expected else { return }
+        guard NSApp.isActive, window.isVisible, window.isKeyWindow, let view = window.contentView else {
+            fail(window, "focus"); return
+        }
+        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.height * 0.475), to: nil)
+        for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            guard window.isKeyWindow,
+                  let event = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [],
+                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                           context: nil, eventNumber: id, clickCount: 1, pressure: 1)
+            else { fail(window, "event"); return }
+            window.sendFixtureEvent(event)
+        }
+    }
+
+    private func fail(_ window: NSWindow, _ reason: String) {
+        finished = true
+        print("counter failure=\(reason)")
+        DispatchQueue.main.async { window.performClose(nil) }
+    }
+}
+#else
+// Offline check on preserved full drawables, cropped receipts or AET-069 images.
+@main
+private enum ReadCounter {
+    static func main() throws {
+        for path in CommandLine.arguments.dropFirst() {
+            guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw CocoaError(.fileReadCorruptFile) }
+            let region: CGRect
+            switch (image.width, image.height) {
+            case (1200, 2667): region = band
+            case (1200, 144): region = CGRect(origin: .zero, size: band.size)
+            case (1080, 2400): region = CGRect(x: 0, y: 1066, width: 1080, height: 129)
+            default: throw CocoaError(.fileReadCorruptFile)
+            }
+            guard let strip = image.cropping(to: region) else { throw CocoaError(.fileReadCorruptFile) }
+            let (value, text) = try readCount(strip)
+            print("\(path) value=\(value) text=\(text)")
+        }
+    }
+}
+#endif
