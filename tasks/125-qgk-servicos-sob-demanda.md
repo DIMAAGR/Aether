@@ -268,3 +268,11 @@ A [shell](evidencias/030-services-54c71b8c.log) fez 41 consultas em 40.507 ms at
 ## Áudio após M06 e antes de M07
 
 - [ ] Comparar o [perfil da AET-056](056-audio-dispositivos.md) com ativação no primeiro consumidor de cada contrato. Separar registro, primeiro despacho, configuração por stream e aplicação por dispositivo. Medir o custo do worker e testar a remoção de configurações globais sem consumidor. Manter o controle de 35 e 47 negativas por perfil, autorização, consultas, falhas e reativação. Justificar qualquer mudança de sequência pelo diferencial Android. O backend físico continua condicional.
+
+## Gráficos após M06 e antes de M07
+
+Usar o [Counter interativo](evidencias/033-counter-host.md) como referência CPU. O caminho observado usa Canvas em RGBX, um mapeamento de leitura e MTLBuffer por quadro, uma passagem de conversão no Metal e CAMetalLayer. O descritor atravessa IPC, sem vídeo. A capacidade de três buffers não indica a profundidade efetiva da fila em cada apresentação.
+
+- [ ] Correlacionar por geração, consumidor e quadro os tempos de NSEvent, concessão de foco, InputDispatcher, execução do app, submissão, espera na fila, preparação do Metal, GPU e apresentação. Preservar domínios de relógio, medir overhead com coleta desligada e distinguir latência de throughput. Não atribuir um quadro ao clique só pela proximidade temporal.
+- [ ] Comparar mapeamentos persistentes por alocação e geração com o caminho atual. Avaliar IOSurface, interoperabilidade HWUI/Skia, GLES/Vulkan e formatos nativos que dispensem conversão. Validar fences, pressão de memória, falha e revogação antes de reusar qualquer recurso. Não conceder escrita ao apresentador.
+- [ ] Medir distribuição clique até apresentação, pacing a 60 e 120 Hz quando disponíveis, descartes, fila, CPU, GPU, memória e wakeups. Exercitar carga prolongada e múltiplos consumidores. Manter no M06 a prova funcional de ordem, isolamento, sincronização e encerramento.
