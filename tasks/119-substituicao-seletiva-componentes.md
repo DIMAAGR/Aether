@@ -1,5 +1,11 @@
 # AET-119 — Estabelecer a autoridade nativa de janelas em Rust
 
+**Dependências** — M06 integrado, controles da AET-031, AET-043 gráfica, mapa inicial da AET-116 e cenários da AET-118.
+
+**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — A cena e o foco Rust ainda dependem de política do WMS. Transferir decisões do recorte em etapas. Comparar Java com backend nativo, adaptador mínimo e autoridade Rust independente conforme ADR 066.
+
+**Aceite e reversão** — Provar proprietário único por sessão, display, superfície e janela. Testar token trocado, resize, oclusão, foco, ACK, fences e morte em dois apps. Medir latência e IPC por frame. Preservar o WMS como controle e reverter em sessão nova. Aplicar os controles comuns de segurança, lote e evidência do plano.
+
 [ADR 073](../docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · Mapear por decisão a fronteira entre WMS, autoridade Rust e janela do host. Exigir isolamento por geração e reversão.
 
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Consolidar após M06 junto com AET-125 e 130. Cada garantia funcional do M06 pertence à tarefa consumidora.
@@ -12,7 +18,6 @@
 
 **Estado** — Preparação em andamento. Decisão aprovada no [ADR 066](../docs/decisions/decisoes.md#adr-066--home-e-autoridade-de-janelas). Validação integral após M06 e antes de M07.
 
-**Dependências** — M06 integrado. Manter o controle da AET-031 e os diferenciais gráficos.
 
 ## Resultado necessário para concluir a AET-119
 

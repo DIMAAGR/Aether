@@ -6,7 +6,7 @@
 
 **[Ordem vigente pelo ADR 072](../decisions/decisoes.md#adr-072--m06-com-autoridade-composta)** · [M05 aprovado](../../tasks/evidencias/030-lote.md). Preservar a baseline e iniciar o M06 pelo Hello.
 
-Após M06, concluir a [segunda campanha](../../tasks/130-consolidacao-qgk.md) no Core, M05 e M06 antes de abrir M07. Otimizações adiadas permanecem pendentes.
+Após M06, executar a [consolidação arquitetural e operacional](../research/consolidacao-pos-m06.md) conforme o [ADR 073](../decisions/decisoes.md#adr-073--execução-por-aplicativo). M07 requer a integração da AET-130 e o aceite final da AET-118. Otimizações adiadas permanecem pendentes.
 
 O primeiro alvo é macOS ARM64 pela CLI, em modo headless. O recorte de admissão é ELF Android ARM64 compatível com páginas de 16 KiB, contrato documentado no AOSP a partir do Android 15. Antes das provas, fixar as ferramentas, os artefatos e o ambiente externo usado para comparação. [Contrato de páginas de 16 KiB](../research/viabilidade.md#android-15-arm64-com-páginas-de-16-kib)
 
@@ -55,7 +55,7 @@ O M06 reutiliza controle upstream e autoridade Rust existente conforme o [mapa d
 
 AET-030 e AET-031 preservam o [ciclo do APK e os controles](../../tasks/evidencias/030-qgk.md) e corrigem acoplamentos com prova diferencial. AET-043 mede provisionamento, frio, reabertura e saída do último consumidor. AET-125 usa essa referência para estruturar ativação e liberação. AET-044 e AET-129 são experimentos condicionais posteriores. AET-119 usa os resultados gráficos para validar a transferência de autoridade após o M06. AET-116 retoma a coordenação do runner e ART no mesmo intervalo conforme o custo atribuído pela AET-043.
 
-Durante a consolidação anterior ao M06, a [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md) aplica o [QGK](../architecture/qgk.md#vida-útil-do-ambiente) ao ambiente, aos serviços, aos submódulos e aos recursos. O fechamento no M06 continua exigindo a saída independente de cada execução. O compartilhamento dentro de um ambiente e a dormência serão medidos na AET-125.
+AET-118 abre os cenários do M06, AET-043 fixa a referência gráfica e AET-116 atribui causas. AET-125 decompõe o SystemServer e mede o compartilhamento dentro de um ambiente. AET-119 transfere autoridade por contrato em paralelo. Avaliar retenção na AET-044 e demais substituições na AET-129 por hipótese. AET-130 integra os recortes antes da repetição final da AET-118. No M06, exigir desde já a saída independente de cada execução.
 
 ### Ordem de entrega do M02
 

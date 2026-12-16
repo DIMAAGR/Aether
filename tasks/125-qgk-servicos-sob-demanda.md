@@ -1,5 +1,11 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
+**Dependências** — M06 integrado, AET-043 gráfica, mapa inicial da AET-116 e casos da AET-118.
+
+**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — SystemServer prepara ramos sem consumidor demonstrado. Classificar cada marcador, dependência interna e barreira de identidade. Comparar serviço Java, biblioteca isolada e adaptador do host. Implementar prontidão por operação e aquisição recursiva pelos donos existentes.
+
+**Aceite e reversão** — Entregar fichas de serviços, primeira utilização e custos antes e após a retirada. Testar compartilhamento, exclusividade, grupos, cancelamento, revogação, DE e CE, reset e reativação. Reverter a dependência individual preservando autenticação, erros e notificações legítimas. Aplicar os controles comuns de segurança, lote e evidência do plano.
+
 [ADR 073](../docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · Trocar cada espera global por uma condição comprovada do consumidor. Preservar estados Android exigidos pela operação, inclusive DE, CE e revogação.
 
 [ADR 072](../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta) · Consolidar após M06 em paralelo com AET-119. Medir o controle upstream desde o primeiro frame.
@@ -11,7 +17,6 @@
 
 **Estado** — Revisão arquitetural registrada em 15 dez. 2026. Implementação estrutural antecipada no recorte M00–M05, conforme o [ADR 031](../docs/decisions/decisoes.md#adr-031--ciclo-de-vida-por-ambiente-e-por-consumidor).
 
-**Dependências** — M06 para a segunda campanha. Medições do recorte atual da [AET-043](043-bench-sessao.md).
 
 **Origem** — Pedidos do mantenedor em 11 dez. 2026, o segundo com o modelo de subgates, as políticas e as medições: os serviços da sessão devem seguir o ciclo Gate In → Couple → Execute → Gate Out, divididos em submódulos acoplados só quando disponíveis e necessários, para manter ativos apenas os componentes essenciais.
 

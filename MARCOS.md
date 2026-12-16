@@ -97,9 +97,16 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-119](tasks/119-substituicao-seletiva-componentes.md) · Estabelecer a autoridade nativa de janelas em Rust | Em andamento. Autoridade parcial. Consolidação após M06 | — |
-| [AET-125](tasks/125-qgk-servicos-sob-demanda.md) · Aplicar o QGK ao ambiente, serviços e recursos | Em andamento. [Revisão por dono e consumidor](125-qgk-servicos-sob-demanda.md#auditoria-por-nível) | [AET-043](tasks/043-bench-sessao.md) |
-| [AET-130](tasks/130-consolidacao-qgk.md) · Consolidar Core e M00–M06 conforme QGK | Em andamento. Primeira campanha encerrada. Segunda pendente antes de M07 | [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-043](tasks/043-bench-sessao.md), [AET-116](tasks/116-coordenacao-otimizacoes.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md) |
+| [AET-043](tasks/043-bench-sessao.md) · Medir startup, memória, CPU, IPC e frames | Segunda campanha pendente | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
+| [AET-116](tasks/116-coordenacao-otimizacoes.md) · Coordenar otimizações medidas nas trilhas existentes | Segunda campanha pendente | AET-043 gráfica e casos iniciais da AET-118. AET-071 e AET-095 a 102 conforme causa. |
+| [AET-118](tasks/118-android-native-stabilization.md) · Validar e estabilizar aplicações Android nativas antes do Flutter | Segunda campanha pendente | M06 aprovado com AET-033, 039 e 069 para abrir os cenários. AET-130 integrada para o aceite final. Terceiros somente após AET-062. |
+| [AET-119](tasks/119-substituicao-seletiva-componentes.md) · Estabelecer a autoridade nativa de janelas em Rust | Segunda campanha pendente | M06 integrado, controles da AET-031, AET-043 gráfica, mapa inicial da AET-116 e cenários da AET-118. |
+| [AET-125](tasks/125-qgk-servicos-sob-demanda.md) · Aplicar o ciclo do QGK aos serviços da sessão | Segunda campanha pendente | M06 integrado, AET-043 gráfica, mapa inicial da AET-116 e casos da AET-118. |
+| [AET-044](tasks/044-ativacao-e-cache.md) · Avaliar ativação sob demanda e cache | Condicional | AET-039, AET-043 gráfica e capacidades isoladas e validadas na AET-125. |
+| [AET-129](tasks/129-substituicoes-apos-m06.md) · Avaliar outras substituições seletivas após M06 | Condicional | M06, AET-043, recortes da AET-125 e casos iniciais da AET-118. Exclui janelas da AET-119. |
+| [AET-130](tasks/130-consolidacao-qgk.md) · Consolidação operacional do Core ao M06 | Segunda campanha pendente | M06, AET-043, 116, 119 e 125. Incluir decisões e resultados aplicáveis das AET-044 e 129. Usar os cenários iniciais da AET-118. |
+
+[Plano de consolidação](docs/research/consolidacao-pos-m06.md) · AET-118 fornece os cenários iniciais e encerra a validação depois da integração.
 
 ## M07 · Flutter Compatibility · 0%
 

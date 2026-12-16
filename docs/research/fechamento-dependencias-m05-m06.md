@@ -1,5 +1,7 @@
 # Fechamento de dependências AOSP do M05 e do M06
 
+[Consolidação posterior](consolidacao-pos-m06.md) · Perfil gráfico aceito → cenários nativos e medição → mapa causal → decomposição e autoridades → integração → validação final. A prévia de um único quadro não fecha M06.
+
 Auditoria feita em 9 dez. 2026, antes de qualquer nova compilação no Colab. O objetivo é saber o que ainda falta para o caminho entre o estado atual da [AET-030](../../tasks/030-inicializacao-sessao.md) e uma Activity Android original com interface gráfica e entrada nativa no macOS. O caminho passa pela [AET-031](../../tasks/031-activity-headless.md) e pelas tarefas do M06 ([032](../../tasks/032-superficie-2d-macos.md), [033](../../tasks/033-entrada-e-foco.md), [069](../../tasks/069-fixture-visual-probe.md) e [039](../../tasks/039-identidade-e-isolamento-ipc.md)). O recorte continua sendo o APK como aplicativo do macOS. A auditoria não propõe portar o userspace Android, não altera verificações de segurança e não compila componentes só por serem AOSP.
 
 Os tipos de afirmação seguem as [orientações do projeto](../../AGENTS.md):

@@ -96,13 +96,13 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
 | AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
 | AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Em andamento | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
-| AET-119 | [Estabelecer a autoridade nativa de janelas em Rust](119-substituicao-seletiva-componentes.md) | Em andamento. Autoridade parcial. Consolidação após M06 | M06 |
-| AET-129 | [Avaliar outras substituições seletivas](129-substituicoes-apos-m06.md) | Condicional entre M06 e M07 | M06 concluído, [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md), cenários da [AET-118](118-android-native-stabilization.md) |
+| AET-119 | [Estabelecer a autoridade nativa de janelas em Rust](119-substituicao-seletiva-componentes.md) | Em andamento. Autoridade parcial. Consolidação após M06 | M06 integrado, controles da AET-031, AET-043 gráfica, mapa inicial da AET-116 e cenários da AET-118. |
+| AET-129 | [Avaliar outras substituições seletivas](129-substituicoes-apos-m06.md) | Condicional entre M06 e M07 | M06, AET-043, recortes da AET-125 e casos iniciais da AET-118. Exclui janelas da AET-119. |
 | AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-128 | [Custódia de LockSettings](128-keystore-locksettings.md) | Concluída | [AET-029](029-binder-transacao.md) |
 | AET-127 | [Registro INetd do ambiente em Rust](127-netd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |
-| AET-130 | [Consolidar Core e M00–M06 conforme QGK](130-consolidacao-qgk.md) | Em andamento. Primeira campanha encerrada. Segunda pendente antes de M07 | M06, AET-119, AET-043, AET-116 e AET-125 |
-| AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos](125-qgk-servicos-sob-demanda.md) | Em andamento. [Revisão por dono e consumidor](125-qgk-servicos-sob-demanda.md#auditoria-por-nível) | M06 para a segunda campanha e medições atuais de [AET-043](043-bench-sessao.md) |
+| AET-130 | [Consolidar Core e M00–M06 conforme QGK](130-consolidacao-qgk.md) | Em andamento. Primeira campanha encerrada. Segunda pendente antes de M07 | M06, AET-043, 116, 119 e 125. Incluir decisões e resultados aplicáveis das AET-044 e 129. Usar os cenários iniciais da AET-118. |
+| AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos](125-qgk-servicos-sob-demanda.md) | Em andamento. [Revisão por dono e consumidor](125-qgk-servicos-sob-demanda.md#auditoria-por-nível) | M06 integrado, AET-043 gráfica, mapa inicial da AET-116 e casos da AET-118. |
 | AET-120 | [Compilar a receita AOSP numa VM spot do Google Cloud](120-build-aosp-vm-spot.md) | Condicional. Depois do build atual no Colab e de projeto GCP autorizado. | [AET-030](030-inicializacao-sessao.md) |
 
 ## Segurança, testes e desempenho
@@ -121,8 +121,8 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
 | AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
-| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento | AET-029, AET-031 para APK, M06 somente para frames futuros |
-| AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md) |
+| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
+| AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | AET-039, AET-043 gráfica e capacidades isoladas e validadas na AET-125. |
 | AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |
 | AET-090 | [Otimizar o hot path de TLS do convidado](090-otimizacao-tls.md) | Concluída | [AET-014](014-tls-e-registros.md) |
 
@@ -215,7 +215,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | AET-067 | [Comparar recursos e ambiente com o System Probe](067-system-probe-recursos.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-011](011-entrada-processo-elf.md) |
 | AET-068 | [Validar inicialização e finalização de bibliotecas ELF](068-ciclo-de-bibliotecas-elf.md) | Concluída | [AET-008](008-importacao-elf.md) |
 | AET-069 | [Preparar os APKs Android nativos do Visual Probe](069-fixture-visual-probe.md) | Em andamento. [Hello instalado, prévia estática](evidencias/069-hello-host.md). Interação pendente | Fontes e SDK disponíveis. Validação hospedada após AET-032 e AET-033 |
-| AET-118 | [Validar e estabilizar aplicações Android nativas antes do Flutter](118-android-native-stabilization.md) | Planejada | [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md), [AET-069](069-fixture-visual-probe.md) |
+| AET-118 | [Validar e estabilizar aplicações Android nativas antes do Flutter](118-android-native-stabilization.md) | Planejada | M06 aprovado com AET-033, 039 e 069 para abrir os cenários. AET-130 integrada para o aceite final. Terceiros somente após AET-062. |
 | AET-070 | [Validar fluxos de aplicativos Android reais](070-compatibilidade-apps-reais.md) | Condicional | [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md), [AET-062](062-admissao-apks-terceiros.md) |
 
 [Definição dos Probes](../docs/engineering/aether-probe.md) · [Marcos M00–M10](../docs/roadmap/roadmap.md#provas-incrementais)
@@ -238,7 +238,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-113 | [Compor o bootstrap do worker no QuickCore](113-composicao-worker.md) | Concluída | [AET-108](108-entrada-processo-offset.md), [AET-109](109-ownership-memoria-observacao.md) |
 | AET-114 | [Organizar o codec ZIP e o pacote Android](114-estrutura-zip-pacote.md) | Concluída | [AET-104](104-contratos-origem-worker.md) |
 | AET-115 | [Avaliar publicação recuperável e reúso do worker](115-publicacao-recuperavel.md) | Condicional | [AET-109](109-ownership-memoria-observacao.md), [AET-111](111-contexto-sinais-vm.md), [AET-113](113-composicao-worker.md) |
-| AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Planejada. Segunda campanha após M06. | [AET-043](043-bench-sessao.md) e, conforme a hipótese, [AET-071](071-reuso-analise-apk.md) ou [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art) |
+| AET-116 | [Coordenar otimizações medidas nas trilhas existentes](116-coordenacao-otimizacoes.md) | Planejada. Segunda campanha após M06. | AET-043 gráfica e casos iniciais da AET-118. AET-071 e AET-095 a 102 conforme causa. |
 
 ## Pendência independente do perfil experimental
 

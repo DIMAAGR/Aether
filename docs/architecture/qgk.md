@@ -357,3 +357,21 @@ No [perfil direto](../../tasks/evidencias/130-lab/README.md) o pedido pertence a
 A oferta Binder é evidência de publicação tentada. O primeiro despacho aceito pelo transporte por origem, destino e operação demonstra uso do canal. Nenhum deles comprova autorização pelo método, uso local em Java ou posse de todas as dependências internas. Para o armazenamento, o perfil fechado sem player pode resolver diretamente a fábrica local de codecs já utilizada como fallback. A descoberta de codecs continua antecipada pelo próprio StorageManagerService. Adiar a configuração de transcodificação exige identificar o primeiro consumidor e invalidar o resultado quando mudar o inventário.
 
 Cada display possui as conexões de SurfaceSession. A conexão valida nó monotônico, PID e UID antes da criação. A liberação de um cliente conserva referências SurfaceControl independentes. Revogar a autoridade impede nova conexão naquela instância. Faltam a ligação à geração de processo, a autoridade de posicionamento e a prova com dois APKs distintos no mesmo ambiente.
+
+## Aquisição por aplicativo na segunda campanha
+
+[ADR 073](../decisions/decisoes.md#adr-073--execução-por-aplicativo) · [Plano operacional](../research/consolidacao-pos-m06.md). Critérios para os donos existentes. Aplicar somente a recursos com aquisição, custo, compartilhamento ou retirada independentes.
+
+A definição estática não reserva recursos. A resolução escolhe o contrato e as dependências da operação. Gate IN solicita preparação apenas dessas dependências, após conferir se o pedido pode iniciá-la. Await observa prontidão ou erro por evento com prazo, sem consumir uma thread por espera. Uma capacidade pronta pode estar desacoplada. Gate Couple revalida autorização, geração e disponibilidade antes de conceder posse, inclusive no caminho rápido. Execute usa uma chamada direta enquanto vigorar a concessão. Um consumidor pode permanecer acoplado e ocioso. OUT encerra a posse local. Free libera a infraestrutura física após cessarem concessões, trabalho em voo e retenção válida. Dormência conserva apenas o estado necessário para nova aquisição autorizada.
+
+| Operação adicional | Invariante e falha a exercitar |
+| --- | --- |
+| Try e Cancel | Try retorna imediatamente se indisponível. Cancel retira apenas a espera pendente. Na corrida com Couple, há um único vencedor e nenhuma concessão órfã. |
+| Revoke | Invalidar antes de drenar. Recusar uso e callbacks antigos, inclusive após nova geração. Falha compartilhada acorda todos os dependentes afetados. |
+| Retain e Trim | Retenção limitada por bytes, prazo e ganho medido, sem guardar autorização. Pressão remove caches dispensáveis sem invalidar trabalho em voo. |
+| Suspend e Resume | Só suspender recursos compatíveis com suas obrigações. Revalidar disponibilidade e autorização na retomada, inclusive se houve bloqueio durante a pausa. |
+| Reset e Inspect | Recuperar somente após validar causa e limpar geração anterior. Consultar estado e contadores sem abrir dispositivo, criar processo ou provocar preparação. |
+
+Core admite a operação. Ambiente possui identidade, volumes e política. Serviço preserva o contrato. Subgate isola uma capacidade com vida independente. Recurso possui o handle por RAII. Consumidor detém a concessão. Contexto do app vincula pacote, processo, tarefa e geração. Exemplo de teste no M06, uma consulta ao display pode coexistir com compositor ativo e canal de entrada ainda dormente. Nenhum IN adquire toda a árvore.
+
+Preparar ramos independentes concorrentemente, compartilhar trabalho compatível com a mesma política e manter posse por consumidor. Em exclusividade, ordenar disputa e testar prazo e cancelamento. Em grupo, ordenar aquisições e desfazer em ordem inversa só o que a tentativa adquiriu. Exercitar dois consumidores, perda de um, falha parcial, último OUT, pressão e reativação. Medir custo de espera, caminho rápido, retenção e liberação contra chamada direta. Conservar tipos estáticos e composição local. Rejeitar roteador universal e política global de ativação.

@@ -1,4 +1,10 @@
-# AET-130 — Consolidação operacional do Core ao M05
+# AET-130 — Consolidação operacional do Core ao M06
+
+**Dependências** — M06, AET-043, 116, 119 e 125. Incluir decisões e resultados aplicáveis das AET-044 e 129. Usar os cenários iniciais da AET-118.
+
+**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — Consolidar Core, M05 e M06 juntos. Detectar transferência de custo entre processos e estado residual entre apps. Comparar os recortes individualmente e a composição completa contra a referência preservada.
+
+**Aceite e reversão** — Exigir resultados por cenário e geração, consumo total, prova de último OUT, ausência de concessão obsoleta, reativação e compatibilidade após mudança de backend. Entregar composição reproduzível para o aceite final da AET-118. Reverter em ordem inversa e provar a recuperação. Aplicar os controles comuns de segurança, lote e evidência do plano.
 
 [ADR 073](../docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · Medir a retirada de cada acoplamento ao modelo de dispositivo com apps gráficos, incluindo recursos residuais após o último consumidor.
 

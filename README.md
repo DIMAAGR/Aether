@@ -1,5 +1,7 @@
 <!-- Aether Project -->
 
+[Application-first architecture](docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · The [post-M06 review](docs/research/consolidacao-pos-m06.md) separates app contracts, upstream code, Aether authority, host resources and temporary device dependencies.
+
 [Batch validation](docs/engineering/engenharia.md#validação-em-lote) · Run the VS Code test task **Aether · Contratos locais** or use `python3 -u tests/differential/m05_suite.py local`. Use `target/release/aether test --watch sandbox` for selective retries and **Aether · Testes ao vivo** for the terminal tree. The full M05 plan requires a provisioned lab.
 
 [Public Activity Probe command](tasks/evidencias/030-cli.md) · In a provisioned development checkout, build with `cargo build --release --locked --features keystore`. Run `target/release/aether activity install NAME PATH/TO/activity-probe.apk` once, then `target/release/aether activity open NAME PATH/TO/activity-probe.apk`. The Core checks the pinned APK and admits each environment. The differential Python backend still runs Android workers. Two volumes passed individually and concurrently at normal inherited priority. Three earlier background pairs failed the stricter exception check. [M05 passed for this signed fixture](tasks/evidencias/030-lote.md). M06 reuses the existing Rust window authority and upstream WMS.

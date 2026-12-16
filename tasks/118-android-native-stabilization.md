@@ -1,10 +1,15 @@
 # AET-118 — Validar e estabilizar aplicações Android nativas antes do Flutter
 
+**Dependências** — M06 aprovado com AET-033, 039 e 069 para abrir os cenários. AET-130 integrada para o aceite final. Terceiros somente após AET-062.
+
+**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — O headless e uma imagem estática não cobrem interação. Fixar primeiro os APKs próprios e seus oráculos de referência. Depois ampliar o corpus somente com admissão válida.
+
+**Aceite e reversão** — Comparar Hello, Counter em duas instâncias, Input e Layout antes e depois de cada troca. Medir primeiro frame, resposta, falhas e interferência. Provar fechamento, morte e retomada isolados. Guardar traços e imagens por geração. Em divergência, restaurar o backend de controle e repetir o caso. Aplicar os controles comuns de segurança, lote e evidência do plano.
+
 **Estado** — Planejada.
 
-**Dependências** — [AET-033](033-entrada-e-foco.md), [AET-039](039-identidade-e-isolamento-ipc.md) e [AET-069](069-fixture-visual-probe.md). Execução de APKs de terceiros exige a admissão da [AET-062](062-admissao-apks-terceiros.md).
 
-Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) validados pela AET-119 como referência. Intercalar janela, foco, rotação e duas instâncias com a implementação upstream. Conferir callbacks, proprietário do token e ordem de revogação quando um processo terminar antes do outro.
+Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) como referência upstream inicial. Aplicar os mesmos casos ao candidato da AET-119 na validação final. Intercalar janela, foco, rotação e duas instâncias com a implementação upstream. Conferir callbacks, proprietário do token e ordem de revogação quando um processo terminar antes do outro.
 
 ## Entrega
 

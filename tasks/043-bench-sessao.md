@@ -1,5 +1,11 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+**Dependências** — M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível.
+
+**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — A fila do compositor antecede o conteúdo utilizável. Separar tempos inclusivos, espera e primeira utilização por consumidor. Comparar coleta nativa e instrumentação existente com o controle sem coleta.
+
+**Aceite e reversão** — Entregar rastros correlacionados por PID, geração e operação, custo residual e percentis por estado. Rejeitar séries com frames sem correlação, segredos ou trabalho oculto. Desligar a coleta e repetir o controle. [Dois rastros exploratórios](evidencias/043-hello-start.tsv). Aplicar os controles comuns de segurança, lote e evidência do plano.
+
 [Sessão protegida](evidencias/030-sessao-protegida.md) · [Baseline da campanha 1](evidencias/130-lab/m05-guarded.tsv) com dez processos novos no volume inicializado sem HOME. Repetir antes da entrada no M06 se mudar a composição. Usar também aplicações com interface na segunda campanha.
 
 **[Abertura direta](evidencias/130-lab/README.md#perfil-direto)** · Separar volume provisionado sem HOME dos volumes com HOME. Medir comando até Application, custos de retirada e mediana de sessões válidas por revisão. A espera remota de 5 s só se sobrepõe parcialmente ao caminho crítico.
@@ -10,7 +16,6 @@
 
 
 **Estado** — Em andamento no recorte atual.
-**Dependências** — [AET-029](029-binder-transacao.md), [AET-031](031-activity-headless.md), M06 apenas para cenários gráficos futuros.
 
 Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) validados pela AET-119 como referência. Medir separadamente tempo em WMS, espera pelo backend, foco e boot. Registrar fronteiras de amostragem e evitar comparar diretamente PSS Android e footprint macOS.
 

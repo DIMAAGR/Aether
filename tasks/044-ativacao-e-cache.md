@@ -1,10 +1,15 @@
 # AET-044 — Avaliar ativação sob demanda e cache
 
+**Dependências** — AET-039, AET-043 gráfica e capacidades isoladas e validadas na AET-125.
+
+**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — Uma preparação antecipada pode apenas deslocar o custo. Comparar frio, antecipação seletiva, retenção limitada e dormência por capacidade. Implementar política apenas com vantagem líquida.
+
+**Aceite e reversão** — Medir taxa de uso, preparação perdida, bytes × tempo, wakeups e latência de retomada. Exercitar pressão, mudança de pacote, autorização expirada e último consumidor. Exigir limites e invalidação. Desativar retenção e descartar caches do candidato na reversão. Aplicar os controles comuns de segurança, lote e evidência do plano.
+
 **Prioridade vigente pelo [ADR 069](../docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha).** Preservar a baseline e corrigir regressões agora. Executar a segunda campanha da [AET-130](130-consolidacao-qgk.md) após M06 e antes de M07.
 
 
 **Estado** — Condicional.  
-**Dependências** — [AET-039](039-identidade-e-isolamento-ipc.md), [AET-043](043-bench-sessao.md), [AET-125](125-qgk-servicos-sob-demanda.md).
 
 **[Campanha hospedada de 15 dez.](evidencias/119-ab.md)** Avaliar reuso de artefatos e ativação de gráficos depois do M06. A janela mínima ainda requer alocador e home-angle. Medir liberação ao fechar a última janela separadamente da retirada supervisionada.
 

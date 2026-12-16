@@ -1,11 +1,16 @@
 # AET-116 — Coordenar otimizações medidas nas trilhas existentes
 
+**Dependências** — AET-043 gráfica e casos iniciais da AET-118. AET-071 e AET-095 a 102 conforme causa.
+
+**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — Evitar que runner, ART, PackageManager e serviços contabilizem o mesmo ganho. Classificar por custo exclusivo, impacto na abertura e risco. Comparar eliminar, adiar, paralelizar, reutilizar ou manter cada operação.
+
+**Aceite e reversão** — Entregar por hipótese o dono, stack, consumidor, custo evitável e ganho medido. Conferir W^X, identidade de artefatos e invalidação. Isolar a reversão por alteração, preservando a referência de cada trilha. Aplicar os controles comuns de segurança, lote e evidência do plano.
+
 **Prioridade vigente pelo [ADR 069](../docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha).** Preservar a baseline e corrigir regressões agora. Executar a segunda campanha da [AET-130](130-consolidacao-qgk.md) após M06 e antes de M07.
 
 
-**Estado** — Retomada para Core e M00–M05.
+**Estado** — Campanha anterior encerrada. Coordenação gráfica planejada após M06.
 
-**Dependências** — [AET-043](043-bench-sessao.md) e, conforme a hipótese, [AET-071](071-reuso-analise-apk.md) ou [trilha AET-095 a AET-102](README.md#desempenho-do-runner-e-do-art).
 
 ## Sequência de trabalho
 

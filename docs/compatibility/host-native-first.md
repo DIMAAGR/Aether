@@ -1,5 +1,7 @@
 # Host Native First — matriz de reaproveitamento
 
+[Revisão operacional pós-M06](../research/consolidacao-pos-m06.md#fronteira-física-do-host) · Distinguir, em cada contrato, autoridade lógica, trabalho físico, políticas de ativação e retorno ao controle.
+
 Inventário da árvore `0d7b206`, em 7 dez. 2026. A estratégia é atribuída a um contrato ou a uma operação dele. **Observado** significa exercitado no recorte citado. **Candidato** significa que existe uma via a investigar. A coluna Windows descreve possibilidades futuras, sem implementação ou equivalência demonstrada. A confirmação de suporte ao app continua na matriz de compatibilidade. [ADR 018](../decisions/decisoes.md#adr-018--host-native-first--native-capability-reuse) · [Matriz de compatibilidade](matriz.md) · [Grafo de componentes](componentes.md)
 
 - **Nativa** usa uma operação do host sob o contrato já satisfeito pela fronteira existente.
