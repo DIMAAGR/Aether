@@ -1,5 +1,7 @@
 # Grafo de dependências e reaproveitamento
 
+[Counter · 146 classes e 223 relações](../research/counter_execution_audit.html#4) · [Consumidores Binder observados](../research/counter_execution_audit.html#7) · [Grafo das tarefas](../../tasks/116-coordenacao-otimizacoes.md#ordem-da-campanha-do-counter). A observação de um serviço requer distinguir produção, oferta, consulta e execução.
+
 [Controles pós-M06](../../tasks/evidencias/043/README.md) · O supervisor adquire o observador Darwin por espera pendente. O dono do canal de propriedades retém a extremidade enviada até a conclusão da resposta. A autoridade de janela consulta a geração do produtor antes de apresentação e entrada. O cache privado permanece subordinado ao PackageManager e ao volume exclusivo.
 
 A seta vai do consumidor à sua dependência. As camadas abaixo são cortes de investigação, com evidência estática nas arestas observadas e decisões de integração ainda em aberto. Uma aresta confirmada no Android descreve um contrato a entender. Ela só entra na composição do Aether quando o caso-alvo mostrar a necessidade de fornecê-la.

@@ -318,7 +318,9 @@ No comparative application performance advantage has been established yet.
 
 [First-frame checks](tasks/evidencias/118/primeiro-quadro.md) · The macOS presenter defers close and resize until the first Metal receipt. The lab can repeat early closure with `aether test visual --early-close <installed-hello-volume>`.
 
-[QuickCore ownership](tasks/evidencias/125/README.md) now covers offline launcher resolution for the four pinned fixtures and permission to finish the admitted interactive Activity. The latest installed Counter run took 10.66 s from session preparation to Metal and reaped 17/17 processes. Android still provides package policy, unlock, task management and window placement. Full M05 and M06 reruns remain pending.
+[QuickCore ownership](tasks/evidencias/125/README.md) covers offline launcher resolution for the four pinned fixtures, supervised finish and explicit loss of an admitted Activity. Android still provides package policy, unlock, task management and window placement.
+
+[Counter execution audit](docs/research/counter_execution_audit.html) · [AET-133](tasks/133-correlacao-counter.md) links 14 offline views to evidence. Two installed runs reached the first Metal frame in 8.767 s and 11.021 s after command entry. Preparing AppKit offscreen reduced the median first-packet-to-display interval from 365 ms to 116 ms in a four-run experiment. Separate gesture checks verified 0 → 1 → 2 on the APK's drawable. These samples do not establish a general startup or latency guarantee.
 
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 

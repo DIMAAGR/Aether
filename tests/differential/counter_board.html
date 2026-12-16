@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aether · Counter em execução</title>
+<style>
+svg.tree{height:auto;max-width:780px;display:block;margin:16px 0}svg.tree text{font:14px system-ui;fill:#eef}svg.tree path{stroke:#6bd7c3;fill:none}
+*{box-sizing:border-box}body{margin:0;background:#10151d;color:#e3ebf5;font:15px/1.5 system-ui}main{max-width:1180px;margin:auto;padding:4vw}a{color:#73dcd2}header,nav,summary,aside{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:clamp(32px,5vw,64px);letter-spacing:-.055em;margin:18px 0 0}h2{margin-bottom:0}p,small{color:#a4b6cd}nav{gap:6px;margin:28px 0}nav a,input{background:#1c2635;padding:7px 13px;border-radius:7px;color:inherit;text-decoration:none;border:1px solid #314158}nav [aria-current]{color:#091d22;background:#74ddcf}
+aside{margin:14px 0;justify-content:space-between}input{max-width:100%}section{border-top:1px solid #374054}details{border-bottom:1px solid #253143;--c:#6bd7c3}summary{display:grid;grid-template-columns:minmax(130px,1fr) 37% minmax(96px,auto);cursor:pointer;padding:11px 5px}summary:hover,details[open]{background:#1a2433}summary span{overflow-wrap:anywhere}summary span:before{content:"›  ";color:var(--c)}details[open] summary span:before{content:"⌄  "}svg{width:100%;height:12px;background:#283447;border-radius:4px;fill:var(--c)}b{font:14px ui-monospace,monospace;text-align:right;color:var(--c)}.gap{--c:#acb7cb}.idea{--c:#ffc179}.plan{--c:#b49bef}article{padding:6px 16px 18px;white-space:pre-line;overflow-wrap:anywhere;color:#c0cee3}em{color:var(--c,#6bd7c3);font-style:normal}img{width:32%;border-radius:5px}footer{margin-top:35px;color:#96abc5}
+@media(max-width:650px){summary{grid-template-columns:1fr auto}svg{grid-row:2;grid-column:1/-1}main{padding:18px}}
+</style>
+<main>
+<header><strong>AETHER &nbsp; / &nbsp; AET-133</strong><a href="../../tasks/133-correlacao-counter.md">Critérios e limites ↗</a></header>
+<h1>Counter em execução</h1>
+<p>16 dez 2026 · Mac M3 · APK instalado · 08fe22a14a até Metal. Cliques e experimentos em sessões próprias.</p>
+<nav aria-label="Diagramas"></nav>
+<h2></h2><p id="note"></p>
+<div id="pictures" hidden><img alt="Count 0" src="../../tasks/evidencias/043/35ab/clicks/count-0.png">
+<img alt="Count 1" src="../../tasks/evidencias/043/35ab/clicks/count-1.png">
+<img alt="Count 2" src="../../tasks/evidencias/043/35ab/clicks/count-2.png"></div>
+<aside><input type="search" placeholder="Filtrar componente…" aria-label="Filtrar componente"><small aria-live="polite"></small><a id="source"></a></aside>
+<aside><em>Observado</em><em class="gap">Lacuna ou descartado</em><em class="idea">Hipótese</em><em class="plan">Proposta</em></aside>
+<section></section>
+<footer>Selecione uma linha para ver os detalhes. Tamanhos de barra só são comparáveis dentro de cada escala. Nas propostas, indicam etapas sem duração.</footer>
+</main>
+<script>
+const pages=/*DATA*/[];
+const el=s=>document.querySelector(s);
+const nav=el('nav'), list=el('section'), filter=el('input');
+function add(parent,tag,text){
+ const n=document.createElement(tag);
+ n.textContent=text;parent.append(n);return n;
+}
+pages.forEach(([name],i)=>add(nav,'a',String(i+1).padStart(2,'0')+' · '+name).href='#'+(i+1));
+function search(){
+ let visible=0;
+ for(const d of list.children){
+   d.hidden=!d.textContent.toLowerCase().includes(filter.value.trim().toLowerCase());
+   if(!d.hidden)visible++;
+ }
+ el('small').textContent=visible+' de '+list.children.length;
+}
+function edges(parent,title,body){
+ const targets=body.split('\n↳ ').slice(1);
+ if(!targets.length)return;
+ const ns='http://www.w3.org/2000/svg';
+ const chart=document.createElementNS(ns,'svg'),h=targets.length*34+20;
+ chart.setAttribute('viewBox','0 0 780 '+h);
+ chart.setAttribute('class','tree');chart.setAttribute('aria-hidden','true');
+ function label(x,y,name){
+  const text=document.createElementNS(ns,'text');
+  text.setAttribute('x',x);text.setAttribute('y',y+5);
+  text.textContent=name.length>38?name.slice(0,37)+'…':name;
+  chart.append(text);
+ }
+ label(12,h/2,title.slice(0,29));
+ targets.forEach((v,i)=>{
+  const path=document.createElementNS(ns,'path'),y=i*34+27;
+  path.setAttribute('d','M270 '+h/2+' C315 '+h/2+' 315 '+y+' 370 '+y+' l-6 -4 m6 4 l-6 4');
+  chart.append(path);label(382,y,v.split('.').pop());
+ });
+ parent.prepend(chart);
+}
+function draw(){
+ const index=pages[Number(location.hash.slice(1))-1]?Number(location.hash.slice(1))-1:0;
+ const [name,note,href,label,rows]=pages[index];
+ Array.from(nav.children).forEach((link,i)=>i===index?link.setAttribute('aria-current','page'):link.removeAttribute('aria-current'));
+ el('h2').textContent=name;el('#note').textContent=note;
+ el('#source').href=href;el('#source').textContent=label+' ↗';
+ el('#pictures').hidden=index!==8;
+ list.replaceChildren();
+ for(const [title,value,body,width,start,state,depth] of rows){
+  const d=add(list,'details','');d.className=state;
+  const s=add(d,'summary','');add(s,'span',title).style.paddingLeft=depth*10+'px';
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const bar=document.createElementNS(svg.namespaceURI,'rect');
+  bar.setAttribute('x',start*100+'%');bar.setAttribute('width',width*100+'%');bar.setAttribute('height','100%');
+  svg.append(bar);s.append(svg);add(s,'b',value);const article=add(d,'article',body);
+  if(index===3)edges(article,title,body);
+ }
+ filter.value='';search();
+}
+filter.oninput=search;window.onhashchange=draw;draw();
+</script></html>

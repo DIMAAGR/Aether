@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[Counter · AET-133](../../tasks/133-correlacao-counter.md) · Aplicativo assinado instalado. Dois eventos DOWN/UP por gesto, quatro entregas e valores 0, 1 e 2 verificados na própria camada. [Fronteiras da prova](../research/auditoria-entrada.md). Sem conclusão sobre credenciais, terceiros ou latência de cliques físicos.
+
 [Controles pós-M06](../../tasks/evidencias/043/README.md) · M06 mantém o resultado da revisão de controle. A frente posterior verifica identidade exata dos inodes, espera por evento, propriedade da resposta e recorte do alvo gráfico. Não estender a aprovação a outras gerações sem repetir os fluxos.
 
 [M06 · quatro APKs próprios e 27 inspeções externas](../../tasks/evidencias/118/README.md) · AET-062 bloqueia a execução externa. A [inspeção de assinaturas](../../tasks/evidencias/073-assinatura.md) conferiu certificados e rotação no recorte API 35.

@@ -161,6 +161,11 @@ def pair(path):
 
 
 OFFLINE = {
+    "counter_memory_test": ("Memória", "Amostras por processo e intervalo estável"),
+    "worker_inventory_test": ("Sessão", "Workers, memória e procedência das amostras"),
+    "service_consumers_test": ("Binder", "Consumidores, ofertas e primeiros despachos"),
+    "counter_clicks_test": ("Entrada", "Correlação dos gestos e recibos do Counter"),
+    "counter_board_test": ("Desempenho", "Diagramas e procedência das evidências"),
     "service_inventory_test": ("SystemServer", "Fases, callbacks e gerações Binder"),
     "graphics_profile_test": ("Desempenho", "Hierarquia de fases e relógios Metal"),
     "package_cache_test": ("PackageManager", "Elegibilidade do cache do perfil assinado"),

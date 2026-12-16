@@ -1,5 +1,7 @@
 # Roadmap técnico
 
+[Campanha do Counter após M06](../../tasks/116-coordenacao-otimizacoes.md#ordem-da-campanha-do-counter) · AET-133 fornece a prova por gesto. AET-119, 125 e 130 conservam a responsabilidade sobre autoridade gráfica, identidade e serviços antes da expansão.
+
 [Validação integrada do M06](../../tasks/evidencias/118/lote-m06.md) · Evidências específicas, regressão gráfica, preservação do M05 e M00 em ordem.
 
 [Áudio pelo ADR 071](../research/audio-nativo.md) · Controle lógico sem dispositivos no M05. Medir ativação e travessias na AET-125 após M06. A [AET-056](../../tasks/056-audio-dispositivos.md) seleciona o backend físico somente após o ensaio comparativo e uma necessidade real.

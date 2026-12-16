@@ -41,3 +41,13 @@ Criar a linha de base da sessão, da primeira janela e do serviço mínimo.
 - [ ] Publicar mediana, p95 e falhas quando aplicável e distinguir as métricas de memória de cada host.
 
 [Referência de escopo](../docs/engineering/validacao.md)
+
+### Counter instalado · instrumentos da AET-133
+
+[Quadro navegável](../docs/research/counter_execution_audit.html) · [sessão pública](evidencias/043/133/public-9bf3ece27d.jsonl) · [experimento de janela](evidencias/043/133/window.jsonl) · [efeito da coleta](evidencias/043/133/logs.json).
+
+- [x] Separar origem pública, session.prepare, criação dos processos, despacho e Metal. Em 9bf3ece27d, 163,450 ms até preparação, mais 7.059,191 ms até spawn e 1.544,208 ms até Metal. As três parcelas cobrem 8.766,849 ms. O trecho final inclui trabalho concorrente do apresentador.
+- [x] Reproduzir os [293 intervalos positivos](evidencias/043/133/spans.json) e isolar um término sem início no controle 08fe22a14a. O residual da thread inclui bloqueio e filhos sem marcação.
+- [x] Comparar diagnósticos em ordem desligado, completo, completo, desligado. Release keystore, mesmo Counter e hold 3, /usr/bin/time -lp, tempos totais 12,66 / 12,25 / 13,56 / 15,26 s. Duas amostras por modo incluem encerramento. Não demonstram ganho nem custo causal. A variante sem log conserva a ausência de relógios adicionais.
+- [ ] Usar o mesmo gesto de AET-133 para separar fila de autorização, trabalho do InputManager e execução do callback. Nenhum contador de despachos distintos é throughput. Comparar a carga de coleta e as esperas por thread antes de mudar o transporte.
+- [ ] Validar reabertura, pressão de memória e longo repouso. Manter regressões de propriedade e a comparação com o Android. Um processo novo sobre instalação persistente não caracteriza cache de disco frio.

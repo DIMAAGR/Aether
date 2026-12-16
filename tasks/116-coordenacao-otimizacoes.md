@@ -43,3 +43,38 @@ O [mapa de candidatos](evidencias/125/closure.tsv) classifica 146 classes sobre 
 Entre as classes inventariadas, os pontos de entrada declarados alcançam 11 na instalação, 9 na resolução, 18 na execução, 21 na apresentação e 17 no encerramento, com 24 na união. O fecho é mínimo apenas para essas raízes e arestas. Invocações condicionais podem superestimar a necessidade. JNI, reflexão, Binder e callbacks podem introduzir outras dependências. Cruzar com os consumidores reais e retirar uma responsabilidade por vez sob diferencial antes de eliminar qualquer provedor.
 
 Destinos propostos para este perfil, com 97 upstream por precaução, 18 adaptações ao host, 14 interfaces Rust, 15 eliminações candidatas e 2 fronteiras de processo. Installer e LockSettingsService sinalizam a separação de installd e das credenciais protegidas, respectivamente. As classes Java não precisam de um processo novo cada. Preservar os contratos Android na adaptação e manter o caminho de referência.
+
+### Ordem da campanha do Counter
+
+A revisão das AET-001 a 132 mantém os donos de cada contrato. A [AET-133](133-correlacao-counter.md) separa a correlação da janela física com gestos e artefatos navegáveis. As setas indicam pré-requisito → dependente. Os ramos de investigação não exigem fechar as demais tarefas inteiras.
+
+```mermaid
+flowchart LR
+  adm[030/031 · admissão e ciclo] --> req[132 · pedido público]
+  req --> trace[043/095 · origem e intervalos]
+  trace --> visual[133 · quadro e gesto]
+  trace --> proc[096/097/101 · relógios, ART e memória]
+  trace --> consumers[125 · produtores e efeitos]
+  consumers --> identity[125/128 · identidade e CE]
+  consumers --> binder[130 · subgates Binder]
+  consumers --> audio[056 · política de áudio]
+  visual --> display[119 · posse e apresentação]
+  identity --> boot[125 · despacho independente de boot]
+  display --> boot
+  binder --> boot
+  boot --> gate[116/130 · consolidação]
+  proc --> gate
+  audio --> gate
+```
+
+**Ordem executável**. Reproduzir os três inventários sobre 08fe22a14a e o gesto sobre 35ab. Leitores offline podem trabalhar juntos. Reutilizar o mesmo release e a mesma instalação verificada em medições consecutivas. Serializar AppKit, controle do foco, testes com o mesmo volume e profiling. Reservar o par de sessões apenas aos controles de isolamento. Um caso bloqueado não cancela ramos independentes.
+
+| Recorte e tipo | Evidência e hipótese | Implementação, risco e decisão |
+|---|---|---|
+| 125/128 · remoção da barreira global, alta complexidade | [Pilha real](../docs/research/auditoria-servicos.md) de WMS até UserController. Observação aos 8.065,779 ms, sem atribuir esse total ao desbloqueio | Verificar WAL e autorização primeiro. Comparar DE e CE, cancelamento, reinício e revogação com o caminho upstream. Sem concessão CE válida, negar despacho. Conservar upstream se houver divergência |
+| 125/132 · eliminar o cliente ART intermediário, alta | [Três instâncias](../docs/research/auditoria-workers.md). O custo total do cliente shell ainda não está coberto | Provar Binder mínimo do chamador, assinatura antes e depois da mudança de usuário e invalidação em alteração de pacote. Comparar erros e efeitos com InstallActivityProbe. Bloquear promoção se algum principal mudar |
+| 130/056 · ativação por consumidor, alta | 158 ofertas sem despacho observado e 30 primeiras chaves de áudio do servidor | Confirmar efeitos locais e autorizações antes de retirar qualquer oferta. Testar corrida de dois consumidores, cancelamento de um, queda e nova geração. Reverter individualmente se mudar callback ou erro |
+| 119/133 · sobreposição AppKit, média | [ABBA](evidencias/043/133/window.jsonl). Preparação bloqueante mediana 292,598 → 24,313 ms | Janela invisível após attach. Somente ordenar após validar buffer. Testar foco, resize, perda de produtor e retirada antes da promoção. Voltar à criação tardia em regressão |
+| 095/096/097/101 · memória e CPU, alta | Dez pares de amostras para 17 filhos. [58 projeções comuns](../docs/research/auditoria-workers.md) não provam 58 cópias físicas | Amostrar regiões e stacks sem misturar clocks. Só então microbenchmark isolado e cache imutável por geração. Descartar se W^X, identidade ou isolamento divergirem |
+
+**Checkpoint**. Reproduções, métricas e comandos em [AET-133](133-correlacao-counter.md). Os pontos de maior impacto potencial antecedem o spawn do APK. O experimento gráfico independe das lacunas de identidade. M07 e expansão para terceiros permanecem fora deste lote.
