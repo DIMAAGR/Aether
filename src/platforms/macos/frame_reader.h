@@ -31,7 +31,11 @@ static inline int aether_header(int channel, uint8_t header[12]) {
     return 0;
 }
 
-static inline int aether_frame(int channel, uint32_t producer, int64_t *number) {
+// Marker 2 changes only an existing panel. It carries no rights.
+// Layout is width, height and four floats (display x, y, scale, opacity).
+typedef struct { int32_t width, height; float x,y,scale,alpha; } AetherPanel;
+#define AETHER_PANEL_TAG (INT64_C(1) << 62)
+static inline int aether_packet(int channel, uint32_t producer, int64_t *number, AetherPanel *panel) {
     uint8_t marker = 0;
     struct iovec data = {&marker, sizeof(marker)};
     union { struct cmsghdr align; unsigned char bytes[CMSG_SPACE(8 * sizeof(int))]; } control;
@@ -43,7 +47,7 @@ static inline int aether_frame(int channel, uint32_t producer, int64_t *number) 
     ssize_t received = recvmsg(channel, &msg, 0);
     if (!received) return -2;
     if (received != 1) return -1;
-    int fd = -1, valid = marker == 1 && !(msg.msg_flags & MSG_CTRUNC);
+    int fd = -1, valid = (marker == 1 || (marker == 2 && panel)) && !(msg.msg_flags & MSG_CTRUNC);
     // Darwin installs the received rights before returning. Close every
     // delivered descriptor on rejection, including unexpected extra rights.
     for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg,c)) {
@@ -59,18 +63,40 @@ static inline int aether_frame(int channel, uint32_t producer, int64_t *number) 
             else { close(right); valid = 0; }
         }
     }
-    if (fd < 0) return -1;
     struct stat st;
     uint8_t header[12];
-    if (valid && fcntl(fd,F_SETFD,FD_CLOEXEC) == 0 && (fcntl(fd,F_GETFL) & O_ACCMODE) == O_RDONLY &&
-        fstat(fd,&st) == 0 && !(st.st_mode & S_IFMT) && !st.st_nlink &&
-        st.st_size == ((1200 * 2667 * 4 + 16383) & ~16383) && !aether_header(channel, header)) {
+    if (marker == 1) {
+        valid = valid && fd >= 0 && fcntl(fd,F_SETFD,FD_CLOEXEC) == 0 &&
+            (fcntl(fd,F_GETFL) & O_ACCMODE) == O_RDONLY && !fstat(fd,&st) &&
+            !(st.st_mode & S_IFMT) && !st.st_nlink;
+    } else if (fd >= 0) valid = 0;
+    if (valid && !aether_header(channel, header)) {
         uint32_t pid;
         int64_t frame;
         memcpy(&pid, header, sizeof(pid));
         memcpy(&frame, header + sizeof(pid), sizeof(frame));
-        if (pid == producer && frame > 0) { *number = frame; return fd; }
+        if (pid != producer || frame <= 0) goto fail;
+        if (frame < AETHER_PANEL_TAG) {
+            if (fd < 0 || st.st_size != ((1200 * 2667 * 4 + 16383) & ~16383)) goto fail;
+        } else {
+            uint8_t meta[24];
+            if (!panel || frame == AETHER_PANEL_TAG ||
+                aether_header(channel,meta) || aether_header(channel,meta+12)) goto fail;
+            memcpy(panel,meta,sizeof(meta));
+            int w = panel->width, h = panel->height;
+            if (fd >= 0) {
+                if (w <= 0 || w > 1200 || h <= 0 || h > 2667 ||
+                    st.st_size != ((((w+3)&~3)*h*4+16383)&~16383)) goto fail;
+            } else if (w || h) goto fail;
+        }
+        *number = frame;
+        return fd < 0 ? -3 : fd;
     }
-    close(fd);
+fail:
+    if (fd >= 0) close(fd);
     return -1;
+}
+
+static inline int aether_frame(int channel, uint32_t producer, int64_t *number) {
+    return aether_packet(channel,producer,number,NULL);
 }

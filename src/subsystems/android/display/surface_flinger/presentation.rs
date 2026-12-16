@@ -2,7 +2,9 @@
 //! here: the producer has already completed CPU writes. The Metal endpoint
 //! reports the frame number only after the drawable is actually presented.
 use super::*;
+mod panel;
 use crate::platforms::{memory::file::readonly_shm, unix_rights};
+pub(super) use panel::Panel;
 use scene_wire::drawing::Frame;
 use std::{
     collections::VecDeque,
@@ -99,7 +101,7 @@ impl Queue {
         }
         self.filled = 0;
         let value = i64::from_le_bytes(self.receipt);
-        if value < 0 {
+        if !(0..panel::TAG).contains(&value) {
             return Ok(Some(value));
         }
         if self.in_flight.is_none()
@@ -245,6 +247,12 @@ impl SurfaceFlinger<'_> {
                 input.write_all(&packet)?;
                 return Ok(());
             }
+            if message >= panel::TAG {
+                self.panel
+                    .confirm(message, &mut self.pending, self.binder)?;
+                self.retry_update = true;
+                return Ok(());
+            }
             let latch = queue.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
             let (frame, _) = queue.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
             if let Some(parcel) = stats(id, &frame, queue.previous, latch, false) {
@@ -259,13 +267,28 @@ impl SurfaceFlinger<'_> {
             );
             queue.previous = Some((frame.buffer, frame.number));
         }
-        if queue.in_flight.is_some() {
+        if queue.in_flight.is_some() || self.panel.busy() {
             return Ok(());
         }
+        if *app == VisualFixture::Input && events.is_some() && queue.previous.is_some() {
+            let idle = queue.frames.is_empty();
+            if self.panel.update(
+                scene.input_panel(window),
+                producer,
+                &mut self.pending,
+                endpoint,
+                self.binder,
+                idle,
+            )? {
+                return Ok(());
+            }
+        }
+        let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
         let Some((frame, file)) = queue.frames.front() else {
             return Ok(());
         };
-        if frame.buffer >> 32 != u64::from(producer)
+        if frame.number >= panel::TAG
+            || frame.buffer >> 32 != u64::from(producer)
             || (frame.width, frame.height, frame.stride, frame.format) != (1200, 2667, 1200, 2)
             || frame.dataspace != 0
             || frame.crop != [0; 4]

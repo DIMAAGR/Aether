@@ -76,6 +76,7 @@ pub(crate) fn serve(
     eprintln!("surfaceflinger: registered private session compositor");
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
+        panel: Default::default(),
         interactive_schedule: matches!(preview, Some((_, _, Some(_)))),
         preview,
         offered: None,
@@ -122,6 +123,7 @@ struct SurfaceFlinger<'a> {
     // This scheduling hint never grants presentation or input rights.
     interactive_schedule: bool,
     offered: Option<scene::LayerId>,
+    panel: presentation::Panel,
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
     retry_update: bool,
@@ -264,8 +266,8 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn idle(&mut self) {
-        self.present_visible();
         self.retry_update = false;
+        self.present_visible();
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
             self.disconnect = None;

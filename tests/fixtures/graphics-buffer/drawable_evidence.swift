@@ -36,6 +36,33 @@ final class DrawableEvidence {
         if first { save("first") }
     }
 
+    // The first panel-only presentation must change the retained base
+    // inside the projected rectangle and leave every outside pixel intact.
+    func panelDelta(_ pose: SIMD4<Float>, _ size: SIMD2<Int32>) {
+        let before = buffers[next].contents()
+        let after = buffers[1 - next].contents()
+        let x0 = max(0, Int(floor(pose.x * Float(width) / 1080)))
+        let y0 = max(0, Int(floor(pose.y * Float(height) / 2400)))
+        let x1 = min(width, Int(ceil((pose.x + Float(size.x) * pose.z) * Float(width) / 1080)))
+        let y1 = min(height, Int(ceil((pose.y + Float(size.y) * pose.z) * Float(height) / 2400)))
+        guard x1 > x0 && y1 > y0 else { return }
+        var changed = 0
+        for y in 0..<height {
+            let a = before.advanced(by: y * pitch)
+            let b = after.advanced(by: y * pitch)
+            if memcmp(a, b, width * 4) == 0 { continue }
+            guard y >= y0 && y < y1, memcmp(a, b, x0 * 4) == 0,
+                  memcmp(a.advanced(by: x1 * 4), b.advanced(by: x1 * 4), (width - x1) * 4) == 0 else {
+                print("panel changed outside bounds")
+                return
+            }
+            for i in x0..<x1 where memcmp(a.advanced(by: i * 4), b.advanced(by: i * 4), 4) != 0 {
+                changed += 1
+            }
+        }
+        print("panel changed=\(changed) outside=0 bounds=\(x0),\(y0),\(x1),\(y1)")
+    }
+
     func save(_ label: String) {
         guard let frame = last else { return }
         let data = Data(bytes: buffers[1 - next].contents(), count: pitch * height)

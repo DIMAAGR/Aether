@@ -168,6 +168,55 @@ pub(super) struct Scene {
 }
 
 impl Scene {
+    // Window order is front to back. Only the admitted Input panel above
+    // its own main surface can be sampled. Coordinates here are display
+    // pixels, independent of the main Canvas backing scale.
+    pub(super) fn input_panel(&self, main: &InputWindow) -> Option<(LayerId, [f32; 4])> {
+        let package = crate::android::visual_fixture::VisualFixture::Input.package();
+        let channel = main.sink.endpoint.channel()?;
+        if channel.package != package || channel.panel || self.latched != Some(main.layer) {
+            return None;
+        }
+        for w in self.windows.iter().take_while(|w| w.layer != main.layer) {
+            let panel = match &w.sink.endpoint {
+                Endpoint::Channel(c) => c.panel && c.package == package,
+                Endpoint::Passive {
+                    package: name,
+                    flags: 0x41800208,
+                    ..
+                } => name == package,
+                _ => false,
+            };
+            if !panel
+                || w.hidden
+                || w.alpha <= 0.
+                || w.sink.pid != main.sink.pid
+                || w.sink.uid != main.sink.uid
+                || !self.producer(w.layer, w.sink.uid, w.sink.pid)
+            {
+                continue;
+            }
+            let mut next = Some(w.layer);
+            let (mut x, mut y, mut scale) = (0., 0., 1.);
+            while let Some(id) = next {
+                let p = &self.layers.get(&id)?.placement;
+                if p.hidden
+                    || p.relative_to.is_some()
+                    || p.corner_radius != 0.
+                    || !matches!(p.crop, [0, 0, -1, -1] | [0, 0, 0, 0] | [0, 0, 1080, 2400])
+                {
+                    return None;
+                }
+                x = x * p.matrix[0] + p.position[0];
+                y = y * p.matrix[3] + p.position[1];
+                scale *= p.matrix[0];
+                next = p.parent;
+            }
+            return Some((w.layer, [x, y, scale, w.alpha]));
+        }
+        None
+    }
+
     pub(super) fn revoke(&mut self) {
         if !self.layers.is_empty() {
             eprintln!("surfaceflinger: revoked {} scene layers", self.layers.len());
@@ -653,6 +702,99 @@ mod tests {
                 },
             )
             .unwrap()
+    }
+
+    #[test]
+    fn panel_requires_live_matching_producer_above_latched_input() {
+        let mut scene = Scene::default();
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let root = create(&mut scene, 1, None);
+        let make = |scene: &mut Scene| {
+            scene
+                .create(
+                    1,
+                    Creation {
+                        name: "surface".into(),
+                        flags: BUFFER_STATE,
+                        parent: Some(root),
+                        metadata: BTreeMap::from([
+                            (1, 10009u32.to_le_bytes().to_vec()),
+                            (6, 84u32.to_le_bytes().to_vec()),
+                        ]),
+                    },
+                )
+                .unwrap()
+        };
+        let main = make(&mut scene);
+        let panel = make(&mut scene);
+        let update = |panel| Update {
+            sink: Some(InputSink {
+                uid: 10009,
+                pid: 84,
+                name: "input".into(),
+                config: 0,
+                scale: 1.,
+                endpoint: Endpoint::Channel(Channel {
+                    panel,
+                    occlusion: 0,
+                    package: "dev.aether.probes.input".into(),
+                    handles: if panel { [4, 5, 6] } else { [1, 2, 3] },
+                    application: "app".into(),
+                    crop: root,
+                }),
+            }),
+            position: panel.then_some([-10., 1303.]),
+            z: Some((i32::from(panel), None)),
+            hidden: Some(false),
+            ..Default::default()
+        };
+        scene
+            .apply(
+                1,
+                vec![
+                    (
+                        root,
+                        Update {
+                            layer_stack: Some(0),
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (main, update(false)),
+                    (panel, update(true)),
+                ],
+                display,
+            )
+            .unwrap();
+        assert_eq!(scene.input_panel(&scene.windows[1]), None);
+        scene.latch(main, display).unwrap();
+        let base = scene.windows[1].clone();
+        assert_eq!(
+            scene.input_panel(&base),
+            Some((panel, [-10., 1303., 1., 1.]))
+        );
+        let mut foreign = base.clone();
+        foreign.sink.pid += 1;
+        assert_eq!(scene.input_panel(&foreign), None);
+        for (z, hidden) in [(-1, false), (1, true), (1, false)] {
+            scene
+                .apply(
+                    1,
+                    vec![(
+                        panel,
+                        Update {
+                            z: Some((z, None)),
+                            hidden: Some(hidden),
+                            ..Default::default()
+                        },
+                    )],
+                    display,
+                )
+                .unwrap();
+            assert_eq!(scene.input_panel(&base).is_some(), z > 0 && !hidden);
+        }
+        scene.release(panel);
+        assert_eq!(scene.input_panel(&base), None);
     }
 
     #[test]
