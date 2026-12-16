@@ -1,4 +1,5 @@
 """AET-062/070/118: sequential inventory. A static pass never authorizes a worker."""
+import argparse
 import json
 from pathlib import Path
 import re
@@ -8,7 +9,7 @@ import uuid
 import zipfile
 from functools import lru_cache
 
-from compat_sources import APPS, CACHE, FOSS, ROOT, TOOLS, aosp, catalog, checked, fdroid, system
+from compat_sources import APPS, CACHE, FOSS, ROOT, TOOLS, aosp, catalog, checked, digest, fdroid, system
 sys.path.insert(0, str(ROOT / "tests/support"))
 from batch import Blocked, Case, run
 
@@ -25,7 +26,33 @@ def capture(path, step, command, timeout=60, codes=(0,)):
     return (path / (step + ".stdout.log")).read_text(errors="replace")
 
 
-def inspect(path, name):
+def checkpoint():
+    # Evidence can be reused only for the same static tooling, never as a grant.
+    files = [Path(__file__), Path(__file__).with_name("compat_sources.py"),
+             TOOLS / "aapt2", TOOLS / "apksigner", TOOLS / "lib/apksigner.jar",
+             ROOT / "target/release/aether", ROOT / "src/interfaces/cli/inspect/VerifyApk.java"]
+    return {file.name: digest(file) for file in files}
+
+
+def prior_record(previous, name, tools, apk, record):
+    if previous is None:
+        return None
+    case = previous / name
+    meta = case / "fixture.json"
+    if not meta.is_file():
+        return None
+    try:
+        row = json.loads(meta.read_text())
+        if (row.get("tools") != tools or row.get("name") != name
+                or row.get("sha256") != record["sha256"] or digest(apk) != record["sha256"]
+                or row.get("admission") != "blocked AET-062" or not row.get("inspected")):
+            return None
+        return row
+    except (ValueError, OSError):
+        return None
+
+
+def inspect(path, name, previous, tools):
     path.mkdir()
     try:
         apk, record = fdroid(name, index()) if name in FOSS else aosp(name, image())
@@ -33,13 +60,24 @@ def inspect(path, name):
         if "absent from pinned" in str(exc):
             raise Blocked(str(exc)) from exc
         raise
-    record.update(name=name, bytes=apk.stat().st_size, admission="untested", inspected=False)
+    prior = prior_record(previous, name, tools, apk, record)
+    if prior:
+        (path / "reused.log").write_text(str(previous / name) + "\n")
+        (path / "fixture.json").write_text(json.dumps(prior, ensure_ascii=False, indent=2))
+        return
+    record.update(tools=tools, name=name, bytes=apk.stat().st_size, admission="untested", inspected=False)
     status = path / "fixture.json"
     status.write_text(json.dumps(record, indent=2))
     output = capture(path, "apksigner", [TOOLS / "apksigner", "verify", "--verbose", "--print-certs",
                                         "--min-sdk-version", "35", "--max-sdk-version", "35", apk])
     signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$", output, re.M)
     checked(signers and sorted(signers) == sorted(record.get("cert", signers)), "certificate mismatch")
+    cli = ROOT / "target/release/aether"
+    seal = capture(path, "signature", [cli, "inspect", "--signature", apk])
+    checked(sorted(re.findall(r"^signer=(.*)$", seal, re.M)) == sorted(signers)
+            and "SHA256=" + record["sha256"] in seal, "Aether signer or artifact mismatch")
+    record["scheme"] = re.search(r"scheme=(\S+)", seal)[1]
+    record["lineage"] = re.findall(r"^lineage=(.*)$", seal, re.M)
     badging = capture(path, "aapt2", [TOOLS / "aapt2", "dump", "badging", apk])
     package, code, version = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'", badging, re.M).groups()
     if name in FOSS:
@@ -56,7 +94,6 @@ def inspect(path, name):
                   inspected=True)
     status.write_text(json.dumps(record, indent=2))
     # Doctor is read-only. Absence of blockers here is never a grant.
-    cli = ROOT / "target/release/aether"
     diagnostic = capture(path, "doctor", [cli, "doctor", apk], 45, (0, 3, 7))
     record["doctor"] = diagnostic.strip().splitlines()[-1]
     record["checks"] = diagnostic.splitlines()[:-2]
@@ -80,11 +117,23 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     directory = ROOT / "target/differential" / ("m05-suite-" + uuid.uuid4().hex[:10])
     plan = []
-    requested = sys.argv[1:] or APPS + FOSS
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--resume")
+    parser.add_argument("apps", nargs="*")
+    args = parser.parse_args()
+    previous = None
+    if args.resume:
+        if not re.fullmatch("m05-suite-[0-9a-f]{10}", args.resume):
+            parser.error("expected m05-suite-<generation>")
+        previous = directory.parent / args.resume
+        if not previous.is_dir() or previous.is_symlink():
+            parser.error("unknown batch")
+    tools = checkpoint()
+    requested = args.apps or APPS + FOSS
     for name in requested:
         checked(name in FOSS + APPS, "unknown package")
         plan.append([Case(name, "F-Droid" if name in FOSS else "AOSP", name + " · inventário e recusa",
-                          lambda p, n=name: inspect(p, n))])
+                          lambda p, n=name: inspect(p, n, previous, tools))])
         plan.append([Case(name + "-admission", "AET-062", name + " · elegibilidade",
                           lambda p, n=name: admission(p, n), (name,))])
     return run(plan, directory, workers=1)

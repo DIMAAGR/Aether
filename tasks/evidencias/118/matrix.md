@@ -1,6 +1,6 @@
 # Corpus Android 15 · AET-062, AET-070 e AET-118
 
-Lote `m05-suite-0d7583e455`. [Inventário, certificados, permissões e dependências](inventory.json). A coluna Activity conta entradas launchable-activity de aapt2. Zero exige verificar aliases ou intents. O PackageManager hospedado ainda não resolveu essas Activities. O perfil indica a partição de origem, sem conceder privilégios.
+Lote `m05-suite-87ae08ab97`. [Inventário, certificados, permissões e dependências](inventory.json). A coluna Activity conta entradas launchable-activity de aapt2. Zero exige verificar aliases ou intents. O PackageManager hospedado ainda não resolveu essas Activities. O perfil indica a partição de origem, sem conceder privilégios.
 
 | Aplicativo | Origem | Versão | SDK mín./alvo | DEX | Activity | Bloqueio |
 |---|---|---|---|---|---|---|

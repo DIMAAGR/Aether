@@ -18,6 +18,9 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether install [--check] <caminho.apk> (build keystore)
      aether run <nome|pacote|caminho.apk> [--hold <segundos>] (build keystore)
      aether test graphics [--hold <segundos>]
+     aether test visual [--pair] <ambientes...>
+     aether test corpus [--resume <lote>] [nome-ou-pacote...]
+     aether test signatures
      aether test [--watch] [local|host|custody|baseline|reset|sandbox|pair|graphics|visual-install ...]
 
 Valida a biblioteca ELF Android ARM64, mapeia seus segmentos com W^X e chama
@@ -49,11 +52,17 @@ pub(crate) fn run() -> ExitCode {
             use std::os::unix::process::CommandExt;
             // Match the development runner to the checkout that built this binary.
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            let (entry, rest) = match args.get(1).map(String::as_str) {
+                Some("visual") => ("visual_cohort.py", &args[2..]),
+                Some("corpus") => ("compat_campaign.py", &args[2..]),
+                Some("signatures") if args.len() == 2 => ("signature_campaign.py", &args[2..]),
+                _ => ("m05_suite.py", &args[1..]),
+            };
             let error = std::process::Command::new("python3")
                 .current_dir(root)
                 .arg("-u")
-                .arg(root.join("tests/differential/m05_suite.py"))
-                .args(&args[1..])
+                .arg(root.join("tests/differential").join(entry))
+                .args(rest)
                 .exec();
             eprintln!("executor de testes: {error}");
             4

@@ -19,19 +19,19 @@ No par 0099cdc03d, as duas sessões terminaram com código 0, mas a primeira nã
 
 ## Procedência e controle de acesso
 
-O lote 0d7583e455 gerou 27 inspeções aprovadas e 31 casos bloqueados, incluindo a obtenção de dois módulos ausentes. A ausência de um artefato bloqueia a respectiva avaliação de admissão. Nos outros 27, o diagnóstico estático do doctor terminou indeterminado (7). A validação de assinaturas com SDK 36.1.0 no perfil API 35 é separada. O teste de negativa usa a mesma leitura da instalação via `install --check`, sem criar ambiente. Dezenove arquivos estão fora das fixtures próprias e oito ultrapassam o limite da CLI visual. Nenhuma execução externa foi autorizada. Faltam limites do host, isolamento entre consumidores, política de modos e validação criptográfica integrada. Não há exceção de hash para o corpus.
+O lote 87ae08ab97 gerou 27 inspeções aprovadas e 31 casos bloqueados, incluindo a obtenção de dois módulos ausentes. A ausência de um artefato bloqueia a respectiva avaliação de admissão. Nos outros 27, o diagnóstico estático do doctor terminou indeterminado (7). A validação de assinaturas com SDK 36.1.0 no perfil API 35 é separada. O teste de negativa usa a mesma leitura da instalação via `install --check`, sem criar ambiente. Dezenove arquivos estão fora das fixtures próprias e oito ultrapassam o limite da CLI visual. Nenhuma execução externa foi autorizada. Faltam limites do host, isolamento entre consumidores, política de modos e validação criptográfica integrada. Não há exceção de hash para o corpus.
 
 O AVD local contém substituições Google. A imagem default ARM64 r02 veio do [catálogo Android](https://dl.google.com/android/repository/sys-img/android/sys-img2-3.xml), com hash do ZIP conferido e SHA-256 fixados em compat_sources.py. Foram lidas as partições system, system_ext e product com debugfs em modo de leitura, incluindo os avisos de licença de cada uma. Launcher3 é a variante QuickStep. O índice v2 foi validado pelo entry.jar assinado com a [chave publicada pelo F-Droid](https://f-droid.org/en/docs/Release_Channels_and_Signing_Keys/). O inventário inclui hash, certificados e dependências declaradas. Não redistribuir os APKs. Nenhum emulador foi iniciado.
 
 ## Retomada
 
-Executar na raiz provisionada. Os lotes geram eventos do painel, resultados e logs em target/differential/m05-suite-*. O corpus usa cache privado em target/compat e reserva 2 GiB livres. Para repetir um subconjunto, passar apenas os nomes ou IDs após compat_campaign.py. O snapshot do catálogo está fixado. Uma versão mais recente requer conferir novamente a assinatura e atualizar os hashes.
+Executar na raiz provisionada. Os lotes geram eventos do painel, resultados e logs em target/differential/m05-suite-*. O corpus usa cache privado em target/compat e reserva 2 GiB livres. Para repetir um subconjunto, passar apenas os nomes ou IDs após `test corpus`. O snapshot do catálogo está fixado. Uma versão mais recente requer conferir novamente a assinatura e atualizar os hashes.
 
 ```sh
-python3 tests/differential/visual_cohort.py m06-hello-ba0a56b8ac m06-counter-ba0a56b8ac m06-input-230977eed0 m06-layout-5a03477127
-python3 tests/differential/visual_cohort.py --pair m06-counter-ba0a56b8ac m06-counter-06653d3d0f
-python3 tests/differential/compat_campaign.py
-python3 tests/differential/compat_report.py target/differential/m05-suite-0d7583e455
+target/release/aether test visual m06-hello-ba0a56b8ac m06-counter-ba0a56b8ac m06-input-230977eed0 m06-layout-5a03477127
+target/release/aether test visual --pair m06-counter-ba0a56b8ac m06-counter-06653d3d0f
+target/release/aether test corpus --resume m05-suite-87ae08ab97
+python3 tests/differential/compat_report.py target/differential/m05-suite-87ae08ab97
 ```
 
 ## Regressão, falha de apresentação e limpeza
@@ -56,3 +56,15 @@ A concessão de foco enviada ao InputFlinger fica na autoridade do display. Exig
 O lote 013339.gumf3201 conferiu IOSurface, textura Metal e 20 transferências locais no mesmo leitor usado pelo AppKit. A fila recusa escritor, PID alheio, frame zero, múltiplos direitos, EOF em cada posição do cabeçalho e um par que deixa o cabeçalho incompleto sem fechar. O prazo de 250 ms só se aplica ao restante do cabeçalho no socket privado após a transferência do descritor. O leitor libera os direitos rejeitados e volta a receber um quadro válido. Saldo zero no controle isolado. O teste não cobre fences de produtor GPU ou morte de um APK com outro no mesmo ambiente.
 
 Lote 3d667315b2, 013627.ngs0Vsr1 · 23/23 em local, sandbox e baseline M00. No sandbox houve 42 processos recolhidos, 5 negativas, 6 verificações de revogação e readiness final falsa.
+
+## Evidência por geração
+
+O lote 87ae08ab97 confrontou as assinaturas e os hashes dos 27 APKs com o adaptador do Aether. O lote 717c4e8f76 reutilizou as 27 inspeções estáticas negativas. Cada reaproveitamento requer correspondência do APK e das ferramentas registradas, inclusive o binário da CLI. A recompilação pode invalidar o cache. O parâmetro de compat_report.py identifica o lote a publicar. A retomada gera outro identificador. A bateria termina com código diferente de zero quando há casos bloqueados.
+
+O controle 014154.FqP2zIKG aplicou Vision localmente às imagens dos quatro drawables da tabela e às referências Android conferidas por SHA-256. Conferiu saudação, mudança do contador, transferência de Olá para o segundo campo e deslocamento das linhas. A leitura rápida confunde zero e a letra O também na referência. A comparação do Counter exige a mesma leitura das imagens rotuladas do Android e a sequência de entrada é verificada à parte. O sufixo CJK do Input continua sem confirmação. O teste 014203.10Bvf8Sa recusou o par 0099cdc03d cujo primeiro contador terminou em 2.
+
+A repetição de logs 014535.pnd655Tu aceitou sete encerramentos normais, recusou quatro saídas com retirada forçada e rejeitou 49 alterações individuais dos critérios de limpeza. A verificação 014716.BOsyI3Db comparou o PID registrado pelo supervisor com entrada e finish em sete sessões. Recusou 21 controles negativos em memória com PID alheio, janela duplicada ou finish ausente. Na próxima execução simultânea, os identificadores de janela, PID e geração devem ser distintos. Reproduzir logs não demonstra isolamento no transporte real nem aprova o par.
+
+A regressão ece9958a1b observou WouldBlock após soltar uma reserva de abertura. Uma duplicação de descritor pode prolongar o flock sem que o log determine a causa original. O guard da CLI agora libera a reserva explicitamente. O teste 014429.PlDSo6j4 manteve uma duplicata viva e verificou exclusão e reaquisição imediata. O lock do supervisor permanece independente. O lote 4521913381 passou nas unidades e no sandbox mas encontrou código sem uso na build sem Keystore. Após condicionar a função ao perfil do chamador, a M00 isolada passou em 8773764fad.
+
+Regressão integrada 014646.rV3EKGKA, lote 78ac1e92af · 23/23 aprovados em local, sandbox e M00. O sandbox recolheu 42 processos com 12 SIGTERM, zero SIGKILL, cinco negativas, seis controles de revogação e prontidão final retirada. O lote não inclui apresentação em tela.
