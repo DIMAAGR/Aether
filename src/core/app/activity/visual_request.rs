@@ -283,7 +283,7 @@ mod tests {
                 let owner = [7; 16];
                 private_files::publish(volume, b"identity", &owner, false)?;
                 let (mut core, mut peer) = UnixStream::pair()?;
-                for stage in [b'A', b'F', b'D'] {
+                for stage in *b"AFD" {
                     if fault == "eof" && stage == b'D' {
                         break;
                     }
