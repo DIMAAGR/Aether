@@ -350,3 +350,16 @@ Matriz da frente antes de rodar o lote:
 | Consolidação | M05 e M06, incluindo duas janelas, isolamento, revogação e reabertura, depois M00 |
 
 [Counter 052897132e](evidencias/125/counter-052897132e.jsonl) passou com o observador Binder na abertura gráfica com log integral. A seleção do QuickCore precedeu o primeiro worker. Os oito testes Rust do recorte de Activity passaram, assim como os dois grupos locais 84805cfec2 e os dois casos CLI. A sessão obteve sete apresentações, um descarte e 17 processos recolhidos sem força. A primeira apresentação ocorreu em 25,12 s desde session.prepare com carga elevada. Não usar como amostra controlada. O perfil anterior à incorporação do observador tem custo de diagnóstico distinto. O conjunto completo continua pendente.
+
+### Referências Binder por consumidor e validade da concessão
+
+[Auditoria técnica e matriz](../docs/research/auditoria-servicos.md) · [Controle 08fe22a14a](evidencias/125/consumers-08fe22a14a.json). FirstUse.dispatched em binder/first_use.rs:22–60 registrou 113 primeiras chaves e quatro sondagens de metadados. O cliente visual já reutiliza package e activity. A coleta atual não informa frequência de lookup, fila ou contenção. AET-029 e AET-039 preservam IPC e autoridade. Compartilhar a fixture de AET-125 e coordenar AET-119 para canais de janela.
+
+**Decisão experimental**. Comparar referência por consumidor com nova consulta explícita. Evitar cache global, novo dispatcher ou remoção de verificações de política. Uma referência obsoleta pode alcançar outro proprietário ou sobreviver à autorização. Usar a tabela de referências existente e invalidar por morte, republicação, sessão e mudança de política. Escopo limitado a proxies medidos. Nenhuma substituição do protocolo.
+
+- [x] Reproduzir oferta → primeira chave operacional → evidência independente. Distinguir metadados de operações, erro de proveniência e ausência de evidência.
+- [ ] Nos pontos linux/binder.rs:490, context_transport.rs:258 e domain.rs:804/1023, correlacionar por geração, TID e chamada pai as consultas, JNI, bytes, FDs, espera por lock, enqueue, retirada e reply. Medir oneway até entrega. Excluir payloads e descontar spans filhos por união no mesmo relógio.
+- [ ] Microbenchmark síncrono, oneway, callback reentrante, FD e morte com e sem coleta, variando tamanho e concorrência. Só experimentar retenção se lookup repetido explicar custo mensurável. Validar Cancel antes de Couple, revogação em voo, morte e Free após o último consumidor em parcel.rs:513,599,783.
+- [ ] Unitários de handle expirado, identidade trocada e descritor não autorizado. Integração com dois consumidores e um cancelado, sobrevivente e reabertura. Diferencial Binder Android 15, Activity Probe, Counter e Input. Comparar ordenação, erros, isolamento, número de chamadas, p50/p95, CPU e FDs finais.
+
+Aceitar apenas se o consumidor autorizado observar o mesmo contrato e o custo líquido diminuir sem retenção residual. Reverter ao lookup normal em nova geração diante de divergência, sem repetir operação pendente. Medição de repetição e ganho ainda pendentes.
