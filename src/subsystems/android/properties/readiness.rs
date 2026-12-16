@@ -1,6 +1,7 @@
 //! Bionic property-service wire profile for the session's Service Manager.
 
 use super::SessionProperty;
+use crate::android::visual_fixture::VisualFixture;
 use std::{
     fs::File,
     io::{self, Read, Write},
@@ -18,7 +19,7 @@ pub(crate) enum SessionProduct {
     Framework,
     SystemHome,
     Direct,
-    Visual,
+    Visual(VisualFixture),
 }
 
 pub(crate) struct Readiness {
@@ -48,10 +49,13 @@ impl Readiness {
         match product {
             SessionProduct::Framework => {}
             SessionProduct::SystemHome => session.system_user_home(&self.property.publisher)?,
-            SessionProduct::Direct | SessionProduct::Visual => {
+            SessionProduct::Direct | SessionProduct::Visual(_) => {
                 session.direct_product(&self.property.publisher)?;
-                if matches!(product, SessionProduct::Visual) {
+                if let SessionProduct::Visual(app) = product {
                     session.without_camera_provider(&self.property.publisher)?;
+                    if omit_text_classifier(app) {
+                        session.without_text_classifier(&self.property.publisher)?;
+                    }
                 }
             }
         }
@@ -130,4 +134,22 @@ pub(crate) fn serve_readiness(
         }
     };
     socket.write_all(&status.to_le_bytes())
+}
+
+// Only reviewed, non-selectable labels and a button. Never infer demand
+// from the UID, an empty Binder trace or the absence of an IME.
+fn omit_text_classifier(app: VisualFixture) -> bool {
+    match app {
+        VisualFixture::Hello | VisualFixture::Counter => true,
+        VisualFixture::Layout | VisualFixture::Input => false,
+    }
+}
+
+#[test]
+fn classifier_is_preserved_for_editing_and_layout() {
+    use VisualFixture::*;
+    assert!(omit_text_classifier(Hello));
+    assert!(omit_text_classifier(Counter));
+    assert!(!omit_text_classifier(Input));
+    assert!(!omit_text_classifier(Layout));
 }

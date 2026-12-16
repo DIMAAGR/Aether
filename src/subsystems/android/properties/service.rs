@@ -89,6 +89,17 @@ impl SessionAreas {
         )
     }
 
+    // Android 15 SystemServer.startOtherServices checks this product
+    // property before publishing textclassification or scheduling callbacks.
+    pub(super) fn without_text_classifier(&mut self, publisher: &Publisher) -> io::Result<()> {
+        self.boot_value(
+            publisher,
+            "config.disable_systemtextclassifier",
+            "true",
+            "u:object_r:config_prop:s0",
+        )
+    }
+
     // Only for the hosted product without a media.metrics collector.
     // The upstream client reads this nonpersistent switch before polling Binder.
     pub(super) fn disable_media_metrics(&mut self, publisher: &Publisher) -> io::Result<()> {

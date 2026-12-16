@@ -292,14 +292,18 @@ pub unsafe fn supervise_session_properties_fixture(
 
 // This product has no camera provider. It is scoped to a single reviewed
 // SDK fixture, never inferred from a shared UID or a missing Binder lookup.
-fn visual_product(roles: impl Iterator<Item = BinderFixturePrincipal>) -> bool {
+fn visual_product(
+    roles: impl Iterator<Item = BinderFixturePrincipal>,
+) -> Option<crate::android::visual_fixture::VisualFixture> {
     use crate::android::visual_fixture::VisualFixture::*;
     use BinderFixturePrincipal::*;
-    let mut found = false;
+    let mut found = None;
     for role in roles {
         match role {
-            VisualProbe(Hello | Counter | Input | Layout) if !found => found = true,
-            VisualProbe(_) | ActivityProbe | HomeProbe | SystemUi => return false,
+            VisualProbe(app @ (Hello | Counter | Input | Layout)) if found.is_none() => {
+                found = Some(app)
+            }
+            VisualProbe(_) | ActivityProbe | HomeProbe | SystemUi => return None,
             _ => {}
         }
     }
@@ -310,13 +314,16 @@ fn visual_product(roles: impl Iterator<Item = BinderFixturePrincipal>) -> bool {
 fn visual_product_requires_one_reviewed_consumer() {
     use crate::android::visual_fixture::VisualFixture;
     use BinderFixturePrincipal::*;
-    assert!(!visual_product([SystemServer].into_iter()));
+    assert_eq!(visual_product([SystemServer].into_iter()), None);
     for app in VisualFixture::ALL {
         let role = VisualProbe(app);
-        assert!(visual_product([SystemServer, role, Shell].into_iter()));
+        assert_eq!(
+            visual_product([SystemServer, role, Shell].into_iter()),
+            Some(app)
+        );
         for conflict in [ActivityProbe, HomeProbe, SystemUi, role] {
-            assert!(!visual_product([role, conflict].into_iter()));
-            assert!(!visual_product([conflict, role].into_iter()));
+            assert_eq!(visual_product([role, conflict].into_iter()), None);
+            assert_eq!(visual_product([conflict, role].into_iter()), None);
         }
     }
 }
@@ -359,10 +366,12 @@ pub unsafe fn supervise_session_with_display(
     let (product, control) = match launch {
         None => (SessionProduct::Framework, None),
         Some(ActivityLaunch::Visual(channel, offers)) => {
-            if display.is_none() || !visual_product(participants.iter().map(|p| p.1)) {
+            let Some(app) =
+                visual_product(participants.iter().map(|p| p.1)).filter(|_| display.is_some())
+            else {
                 return Err(std::io::ErrorKind::PermissionDenied.into());
-            }
-            (SessionProduct::Visual, Some((channel, Some(offers))))
+            };
+            (SessionProduct::Visual(app), Some((channel, Some(offers))))
         }
         Some(ActivityLaunch::Direct(channel)) => (SessionProduct::Direct, Some((channel, None))),
         Some(ActivityLaunch::SystemHome(channel)) => {

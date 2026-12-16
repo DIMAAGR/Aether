@@ -72,6 +72,14 @@ def public_launch(path):
             and not re.search(r"^binder-offer .* name=media\.camera(?:\.proxy)?$", authority, re.M),
             "unexpected visual product or missing Binder evidence")
     events = list(map(json.loads, (session / "activation.jsonl").read_text().splitlines()))
+    require("TextClassificationManagerService" not in trace
+            and not re.search(r"^binder-offer .* name=textclassification$", authority, re.M),
+            "unused text classifier in signed Counter profile")
+    names = [e["event"] for e in events]
+    require(names.count("angle.pending") == 1 and "angle.request" not in names
+            and "worker.angle-display.started" not in names
+            and names.index("activity.authorized") < names.index("angle.pending") < names.index("activity.spawn"),
+            "unexpected EGL acquisition in Canvas-only Counter")
     planned, = (e["monotonic_ns"] for e in events if e["event"] == "core.visual.planned")
     require(planned < min(e["monotonic_ns"] for e in events if e["event"].endswith(".started")),
             "workers before QuickCore selection")
