@@ -226,6 +226,21 @@ class VisualRequest:
         if len(selector) != 1 or selector[0] not in (range(9, 13) if interactive else range(5, 9)):
             raise RuntimeError("Core refused visual request")
         self.selector = selector
+        self.digest = digest
+        self.dispatch = Future()
+
+    def couple(self, digest):
+        # Called once by the private shell supervisor. A failed dispatch
+        # consumes the attempt. No Binder, CE or worker right is granted here.
+        if digest != self.digest or not self.dispatch.set_running_or_notify_cancel():
+            raise RuntimeError("invalid visual dispatch")
+        self.channel.sendall(self.generation + self.selector)
+        if self.channel.recv(1) != bytes([3]):
+            raise RuntimeError("Core refused dispatch")
+        self.dispatch.set_result(digest)
+
+    def permits(self, digest):
+        return self.dispatch.done() and not self.dispatch.cancelled() and self.dispatch.result() == digest
 
     def proof(self, seq, tag, apk, ce, de):
         return self.generation + struct.pack("<5Q", seq, tag, apk, ce, de)
@@ -298,7 +313,9 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 uid = 10010 if own else 10009
                 identity = f"{uid} {uid} 700 u:object_r:app_data_file:s0:c{uid-10000},c256,c512,c768".encode()
                 if ((own and (used or completed or launched.done()))
-                        or (app and (setup or not completed))
+                        or (app and (setup or not (
+                            core.permits(digest) if visual and core and storage is not None
+                            else completed and not visual)))
                         or (app and mode != "direct" and
                             (not launched.done() or launched.result().poll() is not None))
                         or app_started.done() or not 0 < seq < 2**63
@@ -2375,6 +2392,17 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
                        "headless: observed USER_UNLOCKED for user 0", 45, suffix=True)
             activation_event(logs, "user.unlock.observed")
             wake_client(None)
+            if not setup:
+                pkg = installed_package(inputs)
+                target = "dev.aether.visualprobes." + Path(visual).stem.capitalize() + "Activity"
+                await_line(client, logs / "installer.stdout",
+                           f"PackageManager resolved {pkg}/{target} uid=10009", suffix=True)
+                if client.poll() is not None:
+                    raise RuntimeError("visual client exited before dispatch")
+                core.couple(inputs[1])
+                activation_event(logs, "core.visual.dispatch")
+                client.stdin.write(bytes([3]))
+                client.stdin.flush()
     try:
         client.wait(timeout=60)
     finally:

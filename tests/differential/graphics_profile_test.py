@@ -47,6 +47,13 @@ class Clocks(unittest.TestCase):
         notice = dict(event="user.unlock.observed", monotonic_ns=7500000)
         valid = events[:8] + [notice] + events[8:]
         self.assertEqual(preflight(valid, dispatch=True, unlock=True)["user.unlock.observed"], 7.5)
+        coupled = dict(event="core.visual.dispatch", monotonic_ns=7700000)
+        current = valid[:9] + [coupled] + valid[9:]
+        for rows in (current, current + [dict(event="zygote.boot_completed", monotonic_ns=13000000)]):
+            preflight(rows, dispatch=True, unlock=True, coupled=True)
+        for bad in (valid, [coupled] + valid, current + [coupled]):
+            with self.assertRaises(ValueError):
+                preflight(bad, dispatch=True, unlock=True, coupled=True)
         for bad in (events, valid + [notice], [notice] + events, events + [notice]):
             with self.assertRaises(ValueError):
                 preflight(bad, dispatch=True, unlock=True)

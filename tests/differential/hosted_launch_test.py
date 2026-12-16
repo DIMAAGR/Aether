@@ -38,7 +38,28 @@ class Launch(unittest.TestCase):
                 plan = session["VisualRequest"](adapter, digest, interactive)
                 self.assertEqual(plan.selector, bytes([selector]))
                 self.assertEqual(core.recv(81), generation + digest.encode() + bytes([interactive]))
+                self.assertFalse(plan.permits(digest))
+                with self.assertRaises(RuntimeError):
+                    plan.couple("wrong")
+                core.sendall(bytes([3]))
+                plan.couple(digest)
+                self.assertEqual(core.recv(17), generation + bytes([selector]))
+                self.assertTrue(plan.permits(digest))
+                self.assertFalse(plan.permits("wrong"))
                 self.assertEqual(plan.proof(2, 3, 5, 7, 11), generation + struct.pack("<5Q", 2, 3, 5, 7, 11))
+
+    def test_boot_and_failed_dispatch_cannot_release_worker(self):
+        session = runpy.run_path(str(HOST / "session.py"))
+        digest = next(iter(session["VISUAL_FILES"]))
+        for reply in (b"", bytes([1])):
+            with contextlib.ExitStack() as stack:
+                core, adapter = map(stack.enter_context, socket.socketpair())
+                core.sendall(bytes(16) + bytes([5]) + reply)
+                core.shutdown(socket.SHUT_WR)
+                plan = session["VisualRequest"](adapter, digest, False)
+                with self.assertRaisesRegex(RuntimeError, "refused dispatch"):
+                    plan.couple(digest)
+                self.assertFalse(plan.permits(digest))
 
     def test_visual_request_fails_closed(self):
         session = runpy.run_path(str(HOST / "session.py"))

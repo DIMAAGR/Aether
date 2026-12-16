@@ -404,3 +404,7 @@ Na [AET-119](../../tasks/119-substituicao-seletiva-componentes.md#aquisição-de
 A aquisição começa no QuickCore com a identidade da sessão e o código instalado verificado. A resposta privada associa a seleção ao consumidor. Await aceita um aviso do produtor apenas como motivo para rever as condições. Couple exige o recibo da geração, o escopo de DE e CE e a autorização atual. Execute usa chamadas diretas. A perda de armazenamento retira o direito de continuar. OUT e Free distinguem a retirada do consumidor do recolhimento pelo supervisor.
 
 No display, registrar o listener autenticado antes de associar foco. O ACK identifica a geração exata da cena. O primeiro pedido confirmado adquire a supervisão da morte de window e cada envio adquire inputflinger. O aviso de boot preserva o contrato Android sem conceder foco. Morte do WMS revoga a entrada. A perda do último listener cancela o foco. A entrega de buffers continua separada.
+
+### Despacho da Activity visual
+
+O [despacho observado](../../tasks/evidencias/125/counter-da3e217c64.jsonl) separa três decisões. O receptor de USER_UNLOCKED acorda o cliente assinado. O cliente verifica novamente o usuário, o UID, a assinatura e a Activity. O Core revalida proprietário, geração, seletor e vínculo do arquivo antes de permitir a solicitação a AMS. O supervisor do Zygote ainda precisa de sequência, identidade, código, DE, CE e recibo vivo para admitir o worker. A retirada do privilégio de inicialização via boot_completed continua verificável no encerramento. O perfil sem janela conserva a ordem de referência.

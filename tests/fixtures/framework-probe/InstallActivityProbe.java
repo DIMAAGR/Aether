@@ -177,6 +177,11 @@ public final class InstallActivityProbe {
             System.out.println("direct: provisioned user without application launch");
             return;
         }
+        // This private pipe is held by the supervisor. Only a fresh Core
+        // decision for the resolved visual request permits dispatch to AMS.
+        if (visual && (info.applicationInfo.uid != 10009 || System.in.read() != 3)) {
+            throw new SecurityException("visual dispatch not admitted");
+        }
         Intent intent = new Intent(pkg + ".RUN", Uri.parse("aether-probe://activity/open"))
                 .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("probe", "first");

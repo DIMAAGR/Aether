@@ -83,7 +83,7 @@ def sample(directory):
                 main_thread_ms=lane, unmatched=gaps)
 
 
-def preflight(events, *, dispatch=False, unlock=False):
+def preflight(events, *, dispatch=False, unlock=False, coupled=False):
     order = ("managed.spawn", "package.preflight.ready", "launch.prepare", "shell.spawn",
              "managed.services.observed", "direct.request", "activity.authorized", "activity.spawn")
     if dispatch:
@@ -93,6 +93,9 @@ def preflight(events, *, dispatch=False, unlock=False):
     if unlock:
         at = order.index("environment.admitted")
         order = (*order[:at], "user.unlock.observed", *order[at:])
+    if coupled:
+        at = order.index("user.unlock.observed") + 1
+        order = (*order[:at], "core.visual.dispatch", *order[at:])
     marks = {}
     for event in events:
         key = event["event"]
@@ -116,7 +119,8 @@ def public_sample(directory):
     timings = {}
     if "package.preflight.ready" in names:
         timings["preflight_from_managed_ms"] = preflight(events, dispatch="storage.dispatch.available" in names,
-                                                       unlock="user.unlock.observed" in names)
+                                                       unlock="user.unlock.observed" in names,
+                                                       coupled="core.visual.dispatch" in names)
     for key in ("renderer_prepare_ms", "window_prepare_ms", "first_frame_ms"):
         values = re.findall(rf"^{key}=([0-9.]+)$", preview, re.M)
         if values or key != "renderer_prepare_ms":

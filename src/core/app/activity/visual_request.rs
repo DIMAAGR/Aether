@@ -99,6 +99,18 @@ impl VisualRequest {
         Ok(self.app.tag() as u8 + 3 + 4 * u8::from(self.interactive))
     }
 
+    // Separate dispatch to AMS from admission of the actual Zygote worker.
+    // The latter must still present matching installed code and CE/DE scope.
+    fn check_dispatch(&self, receipt: &[u8; 17], selector: u8) -> io::Result<()> {
+        if receipt[..16] != self.generation
+            || receipt[16] != selector
+            || self.installed.metadata()?.nlink() != 1
+        {
+            return Err(DENIED.into());
+        }
+        Ok(())
+    }
+
     fn check_storage(&self, volume: &File, proof: [u8; 56]) -> io::Result<()> {
         let mut fields = proof[16..]
             .chunks_exact(8)
@@ -147,6 +159,11 @@ impl VisualRequest {
         let selector = self.selector(&request)?;
         verify_owner(root, volume, owner)?;
         channel.write_all(&[selector])?;
+        let mut receipt = [0; 17];
+        channel.read_exact(&mut receipt)?;
+        self.check_dispatch(&receipt, selector)?;
+        verify_owner(root, volume, owner)?;
+        channel.write_all(&[3])?;
         let mut proof = [0; 56];
         channel.read_exact(&mut proof)?;
         self.check_storage(volume, proof)?;
@@ -218,6 +235,28 @@ mod tests {
                     assert!(plan.selector(&other).is_err());
                 }
             }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn dispatch_requires_the_live_plan_after_user_resolution() -> io::Result<()> {
+        fixture(|root, _, plan| {
+            let selector = plan.app.tag() as u8 + 7;
+            let mut receipt = [selector; 17];
+            receipt[..16].copy_from_slice(&plan.generation);
+            plan.check_dispatch(&receipt, selector)?;
+            for i in [0, 15, 16] {
+                let mut stale = receipt;
+                stale[i] ^= 1;
+                assert!(plan.check_dispatch(&stale, selector).is_err());
+            }
+            let path = root.join(format!(
+                "data/app/~~slot/{}-slot/base.apk",
+                plan.app.package()
+            ));
+            fs::remove_file(path)?;
+            assert!(plan.check_dispatch(&receipt, selector).is_err());
             Ok(())
         })
     }

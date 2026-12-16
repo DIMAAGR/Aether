@@ -23,6 +23,8 @@ Counter instalado, Android 15 ARM64, Mac Apple Silicon, lançamento público com
 | [Seleção pelo Core](counter-052897132e.jsonl) | [052897132e](inventory-052897132e.jsonl) | 25,123 s | 20,940 s | 23 | 148,44 | 134 | 17/17 |
 | [Sem proxy de câmera](counter-aea6ccd072.jsonl) | [aea6ccd072](inventory-aea6ccd072.jsonl) | 13,991 s | 13,530 s | 63 | 128,35 | 132 | 17/17 |
 | [Foco por cena](counter-148cd05af7.jsonl) | [148cd05af7](inventory-148cd05af7.jsonl) | 13,755 s | 13,528 s | 66 | 148,05 | 132 | 17/17 |
+| [Notificação real do usuário](counter-8fda72748c.jsonl) | [8fda72748c](inventory-8fda72748c.jsonl) | 13,780 s | 13,278 s | 89 | 183,25 | 132 | 17/17 |
+| [Despacho pelo Core](counter-da3e217c64.jsonl) | [da3e217c64](inventory-da3e217c64.jsonl) | 14,593 s | 14,274 s | 68 | 140,71 | 132 | 17/17 |
 
 O [ramo upstream](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/java/com/android/server/SystemServer.java#1616) deixou de construir [CameraServiceProxy](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/camera/CameraServiceProxy.java). Entre as duas primeiras sessões saíram 1 classe de ciclo de vida (134 → 133), 11 callbacks (1.378 → 1.367) e a oferta media.camera.proxy (182 → 181). A criação custou 7 ms no controle. Os mesmos 13 serviços receberam chamadas diretas do Counter. PhaseActivityManagerReady variou de 4.175 para 406 ms. A carga variou e os tempos inclusivos se sobrepõem. Preservar o lote 9a5726554d como falha de contexto de propriedade.
 
