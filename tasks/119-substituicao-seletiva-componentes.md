@@ -1,5 +1,7 @@
 # AET-119 — Estabelecer a autoridade nativa de janelas em Rust
 
+[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Exigir [latência e efeitos por gesto](137-gestos.md), [entrada e geometria](142-janelas.md) e [filas e repouso](143-quadros.md).
+
 [Frente pós-M06](evidencias/043/README.md) · A escolha do alvo de apresentação passa pela autoridade Rust com verificação do produtor. WMS ainda decide a colocação e ATMS mantém tarefas.
 
 **Dependências** — M06 integrado, controles da AET-031, AET-043 gráfica, mapa inicial da AET-116 e cenários da AET-118.

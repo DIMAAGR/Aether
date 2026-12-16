@@ -91,3 +91,27 @@ AET-043 marca o pedido recebido no Core, admissão, primeira instrução do app,
 Intercalar controle e candidato no mesmo Mac, APK, estado de volume, política, build e carga. Usar o laboratório e a TUI existentes, séries com e sem coleta, mediana, dispersão, caudas, falhas e custo do observador. Registrar CPU efetiva, espera, bloqueio, I/O, mudanças de contexto, wakeups, threads, processos, FDs, footprint privado e compartilhado, caches, cópias, alocações, Binder, JNI, atrasos e frames perdidos. Medir todo o conjunto incluindo auxiliares e preparação anterior ao pedido. Reconstruir dependências por thread e geração. Descontar filhos por união dos intervalos e atribuir o caminho crítico por dependências reais. Metas de repouso são CPU e wakeups desnecessários próximos de zero, memória residual mínima e retirada rápida. Justificar cada processo, thread e travessia mantida. Nenhum limite de tempo substitui aprovação funcional.
 
 Cada tarefa abaixo herda estes critérios. Preparar implementação e matriz completas antes dos testes longos. Usar grupos por serviço, contrato e consumidor, paralelismo só com isolamento, builds verificados reutilizáveis, falhas independentes continuando e dependentes bloqueados. Registrar por caso JSONL, logs, esperado, obtido, causa, ambiente, artefatos e revisão. Corrigir em conjunto, repetir afetados, integração e M00. Comparar AOSP, M05 protegido e M06 fixado, incluindo assinatura, autorização, DE e CE, isolamento, persistência, ciclo, visual, entrada, dois apps, revogação e encerramento. Um ganho sem paridade reprova. Reverter por capacidade em sessão nova após retirar concessões e confirmar a recuperação. Nunca recuar permissões ou reaproveitar tokens para manter o candidato.
+
+## Saída do Pós-M06
+
+O [quadro gerado](../../MARCOS.md) conta 15 entregas. A [AET-133](../../tasks/133-correlacao-counter.md) é a referência concluída. O cenário público c9fe61fcb2 levou 8.414,516 ms do preparo até spawn e 11.020,965 ms da entrada da CLI à apresentação. As duas origens diferem. Fixar os controles da AET-118 sem exigir sua expansão antecipada. AET-043 e 116 coordenam a medição de todas as frentes. Incorporar as decisões de cache da 044, substituições da 129 e custos de ART e runner na 141.
+
+```mermaid
+flowchart LR
+  B[133 · referência] --> K[139 · chaves] & S[140 · serviços] & W[138 · WAL] & P[136 · workers]
+  K & S --> A[134 · prontidão]
+  A & W & P --> Q[125 · capacidades]
+  B --> L[135 · cliente] & C[141 · reuso]
+  L & C --> R[132 · execução]
+  B --> I[137 · gestos]
+  I --> F[142 · foco e geometria] & G[143 · apresentação]
+  F & G --> J[119 · janelas]
+  Q & R & J --> T[130 · consolidação]
+  T --> V{Aceite integrado}
+  V -->|aprovado| X[Expandir controles da 118 antes do M07]
+  V -->|falha| Y[Reabrir origem no Pós-M06]
+```
+
+As setas regulam aceite. A investigação e os testes isolados podem progredir em paralelo. Antes da bateria, fixar a matriz, a revisão, os hashes, a condição inicial e os limites de regressão. Testar primeiro a mudança completa em isolamento, continuar casos independentes, identificar bloqueios e repetir só os afetados. Exigir M00, M05 e M06 na consolidação, inclusive perda do produtor, permissões, persistência e pares. Reverter por frente em sessão nova após retirar concessões e drenar recursos.
+
+Para aceitar desempenho, intercalar controle e candidato no mesmo Mac em pelo menos dez sessões por regime. Publicar contagem, falhas, mediana, dispersão e p95. Separar provisionamento, frio, quente, clique imediato e janela estabilizada. Cronometrar até efeito visível confirmado, com e sem instrumentação. Relatar CPU exclusiva, GPU, memória, threads, FDs, wakeups e repouso por 30 s. Comparar comportamento no Android de referência e tempos somente em condições comparáveis. Exigir redução reproduzível do caminho pré-spawn e da latência interativa acima da variação do controle, sem regressão funcional, perda de entrada ou resíduo sem dono. Justificar cada dependência mantida com consumidor, custo e teste de retirada. 500 ms frio e 100 ms quente continuam aspiracionais. Resultados inconclusivos mantêm a frente aberta. Nenhuma pendência estrutural migra para o M07.

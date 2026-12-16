@@ -1,5 +1,7 @@
 # AET-132 — Caminho de abertura de aether run
 
+[Aceite no Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Integrar [cliente sem ART auxiliar](135-cliente.md) e [invalidação por geração](141-reuso.md). A AET-130 consome esses resultados.
+
 [Frente pós-M06](evidencias/043/README.md) · A consulta de identidade mantém validação por aquisição. Comparar separadamente a CLI instrumentada e o laboratório com controles adicionais.
 
 **Estado** — Em andamento. Primeiro recorte medido em 16/12/2026. Vinculado a [AET-125](125-qgk-servicos-sob-demanda.md), [AET-130](130-consolidacao-qgk.md) e [AET-032](032-superficie-2d-macos.md). O perfil visual continua restrito às quatro fixtures assinadas. A AET-062 governa admissão de terceiros.

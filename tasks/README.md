@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · [14 diagramas da AET-133](../docs/research/counter_execution_audit.html) · [15 entregas e dependências](../MARCOS.md)
+
 **Campanha pós-M06 em andamento.** [146 componentes e cinco operações](116-coordenacao-otimizacoes.md#fronteira-transitiva-por-operação) · [Catálogo e retirada de pacotes](125-qgk-servicos-sob-demanda.md#catálogo-local-do-quickcore--primeira-entrega) · [Autorização de encerramento](119-substituicao-seletiva-componentes.md#propriedade-do-encerramento-visual-por-sessão). SystemServer, PM, WMS e o desbloqueio Android continuam necessários para executar os APKs.
 
 [Campanha estrutural em andamento](evidencias/125/README.md) · AET-116, AET-119, AET-125 e AET-130. A seleção pelo QuickCore antecede os workers. A independência do boot global permanece aberta.
@@ -104,13 +106,13 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-034 | [Avaliar o primeiro caminho EGL e GLES acelerado](034-graficos-gles.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
 | AET-035 | [Avaliar o primeiro caminho Vulkan no Mac](035-graficos-vulkan.md) | Condicional | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
 | AET-036 | [Validar buffers e sincronização entre processos](036-buffers-compartilhados.md) | Concluída | [AET-069.1](069-fixture-visual-probe.md#preparação) e requisito demonstrado pelo backend ou fixture |
-| AET-119 | [Estabelecer a autoridade nativa de janelas em Rust](119-substituicao-seletiva-componentes.md) | Em andamento. Autoridade parcial. Consolidação após M06 | M06 integrado, controles da AET-031, AET-043 gráfica, mapa inicial da AET-116 e cenários da AET-118. |
+| AET-119 | [Estabelecer a autoridade nativa de janelas em Rust](119-substituicao-seletiva-componentes.md) | Em andamento. Autoridade parcial. Consolidação após M06 | M06 integrado, controles da AET-031, AET-043 gráfica, mapa inicial da AET-116 e cenários da AET-118. Exige AET-142, AET-143. |
 | AET-129 | [Avaliar outras substituições seletivas](129-substituicoes-apos-m06.md) | Condicional entre M06 e M07 | M06, AET-043, recortes da AET-125 e casos iniciais da AET-118. Exclui janelas da AET-119. |
 | AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-128 | [Custódia de LockSettings](128-keystore-locksettings.md) | Concluída | [AET-029](029-binder-transacao.md) |
 | AET-127 | [Registro INetd do ambiente em Rust](127-netd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |
-| AET-130 | [Consolidar Core e M00–M06 conforme QGK](130-consolidacao-qgk.md) | Em andamento. Primeira campanha encerrada. Segunda em andamento antes de M07 | M06, AET-043, 116, 119 e 125. Incluir decisões e resultados aplicáveis das AET-044 e 129. Usar os cenários iniciais da AET-118. |
-| AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos](125-qgk-servicos-sob-demanda.md) | Em andamento. [Revisão por dono e consumidor](125-qgk-servicos-sob-demanda.md#auditoria-por-nível) | M06 integrado, AET-043 gráfica, mapa inicial da AET-116 e casos da AET-118. |
+| AET-130 | [Consolidar Core e M00–M06 conforme QGK](130-consolidacao-qgk.md) | Em andamento. Primeira campanha encerrada. Segunda em andamento antes de M07 | M06, AET-043, 116, 119 e 125. Incluir decisões e resultados aplicáveis das AET-044 e 129. Usar os cenários iniciais da AET-118. Exige AET-119, AET-125, AET-132. |
+| AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos](125-qgk-servicos-sob-demanda.md) | Em andamento. [Revisão por dono e consumidor](125-qgk-servicos-sob-demanda.md#auditoria-por-nível) | M06 integrado, AET-043 gráfica, mapa inicial da AET-116 e casos da AET-118. Exige AET-134, AET-136, AET-138. |
 | AET-120 | [Compilar a receita AOSP numa VM spot do Google Cloud](120-build-aosp-vm-spot.md) | Condicional. Depois do build atual no Colab e de projeto GCP autorizado. | [AET-030](030-inicializacao-sessao.md) |
 
 ## Segurança, testes e desempenho
@@ -119,8 +121,18 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-132 | [Separar a abertura pública do laboratório e medir o custo por etapa](132-caminho-run.md) | Em andamento | AET-032, AET-125 e AET-130 |
-| AET-133 | [Correlacionar o Counter instalado, dois gestos e apresentação](133-correlacao-counter.md) | Concluída · [14 diagramas](../docs/research/counter_execution_audit.html) | AET-032, 033, instrumentação de 043 e 132 |
+| AET-132 | [Separar a abertura pública do laboratório e medir o custo por etapa](132-caminho-run.md) | Em andamento | AET-032, AET-135 e AET-141 |
+| AET-133 | [Correlacionar o Counter instalado, dois gestos e apresentação](133-correlacao-counter.md) | Concluída | AET-032, AET-033, instrumentação inicial de 043 e 132 |
+| AET-134 | [Separar lançamento e boot global](134-prontidao.md) | Em andamento | AET-133, AET-139, AET-140 |
+| AET-135 | [Retirar o ART auxiliar do lançamento](135-cliente.md) | Em andamento | AET-133 |
+| AET-136 | [Reduzir workers por consumidor](136-workers.md) | Em andamento | AET-133 |
+| AET-137 | [Localizar a latência do Counter](137-gestos.md) | Em andamento | AET-133 |
+| AET-138 | [Conceder WAL privado com revogação](138-wal.md) | Planejada | AET-133 |
+| AET-139 | [Validar autorização e prontidão protegida](139-chaves.md) | Planejada | AET-133 |
+| AET-140 | [Extrair serviços e subgates do SystemServer](140-servicos.md) | Em andamento | AET-133 |
+| AET-141 | [Eliminar consultas e cargas repetidas](141-reuso.md) | Planejada | AET-133 |
+| AET-142 | [Reduzir latência de entrada e geometria](142-janelas.md) | Planejada | AET-137 |
+| AET-143 | [Controlar filas, sincronização e repouso](143-quadros.md) | Planejada | AET-137 |
 | AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | Journal do executor em lote. Independente do M06 |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Concluída | AET-037 |

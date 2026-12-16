@@ -1,5 +1,7 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Separar [efeito dos gestos](137-gestos.md) e [pacing e repouso](143-quadros.md) do tempo de inicialização.
+
 [Frente pós-M06](evidencias/043/README.md) · Preservar a diferença entre primeiro recibo Metal, evidência de conteúdo legível e abertura completa pela CLI.
 
 **Dependências** — M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível.
