@@ -4,6 +4,15 @@ from visual_ownership import generations, receipts
 
 
 class Ownership(unittest.TestCase):
+    def test_focus_interruption_requires_android_cancel_and_withheld_move(self):
+        from visual_cohort import check_drag_interruption, LayoutFocusInterrupted
+        loss = "window focus lost\nlayout drag withheld without focus step=2"
+        with self.assertRaises(LayoutFocusInterrupted):
+            check_drag_interruption([0, 3, 0, 2, 3], loss)
+        check_drag_interruption([0, 3, 0, 2, 3], "window focus lost")
+        check_drag_interruption([0, 3, 0, 2, 1], loss)
+        check_drag_interruption([0, 3, 2, 2, 3], loss)
+
     def test_receipts(self):
         trace = ("metal completed frame=1\npresented=1 time=1\n"
                  f"metal completed frame={(1 << 62)+1}\npanel receipt=1 alpha=1 time=2")

@@ -29,6 +29,19 @@ WORK = ROOT / "target/differential"
 LAYOUT_ACTIONS = [0, 3] + ([0] + [2] * 11 + [1]) * 2
 
 
+class LayoutFocusInterrupted(RuntimeError):
+    """The observed sequence still fails. Preserve the environmental cause."""
+
+
+def check_drag_interruption(pointer, trace):
+    # A focus change elsewhere is insufficient: require a gesture prefix, a
+    # real Android CANCEL and an explicit withheld move in the AppKit delegate.
+    if (len(pointer) > 3 and pointer[-1] == 3 and pointer[:-1] == LAYOUT_ACTIONS[:len(pointer)-1]
+            and re.search(r"^layout drag withheld without focus step=[1-9]\d*$", trace, re.M)
+            and "window focus lost" in trace):
+        raise LayoutFocusInterrupted("focus lost during Layout drag, Android cancelled input")
+
+
 def require_loss(log, metrics, trace, managed, name="counter"):
     rows = list(map(json.loads, (log / "activation.jsonl").read_text().splitlines()))
     pid, = metrics["activity_pids"]
@@ -47,6 +60,8 @@ def require_loss(log, metrics, trace, managed, name="counter"):
     actions = re.findall(r"^visual: input finished pid=(\d+) action=(\d+)", managed, re.M)
     expected = LAYOUT_ACTIONS if name == "layout" else [0, 1] * 3
     if actions != [(str(pid), str(action)) for action in expected]:
+        if name == "layout" and all(owner == str(pid) for owner, _ in actions):
+            check_drag_interruption([int(action) for _, action in actions], trace)
         raise RuntimeError("missing input before loss")
     window, = re.findall(r"^window=([1-9]\d*) source=APK ", trace, re.M)
     return int(window), pid
@@ -133,6 +148,7 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False, k
             if name == "counter" and pointer != [0, 1] * 3:
                 raise RuntimeError("unexpected Counter click sequence")
             if name == "layout" and (pointer != LAYOUT_ACTIONS or "layout scroll complete" not in trace):
+                check_drag_interruption(pointer, trace)
                 raise RuntimeError("unexpected Layout drag sequence")
             if keyboard:
                 actions = [int(n) for n in re.findall(r"^visual: input finished pid=\d+ action=(\d+)", events, re.M)]
