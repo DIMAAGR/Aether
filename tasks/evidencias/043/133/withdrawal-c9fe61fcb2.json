@@ -1,0 +1,348 @@
+[
+  {
+    "case": "v6-loss",
+    "session": "activity-c3862a6df9ba87ae63717dea858b3bef",
+    "app": "counter",
+    "loss": true,
+    "owner": 69876,
+    "actions": [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+    ],
+    "metrics": {
+      "started": 44,
+      "reaped": 44,
+      "forced": 1,
+      "unmatched": 0,
+      "withdrawn": false,
+      "activity_pids": [
+        69876
+      ],
+      "preview_exit": [
+        -9
+      ],
+      "sampled_workers": 11,
+      "sampled_cpu_ms": 14413.44,
+      "sampled_idle_wakeups": 97,
+      "largest_worker_mib": 126.74,
+      "largest_worker_threads": 134,
+      "presentations": 95,
+      "drops": 1,
+      "revoked": false
+    },
+    "events_ms": [
+      [
+        "core.visual.planned",
+        412.229
+      ],
+      [
+        "core.visual.dispatch",
+        10511.28
+      ],
+      [
+        "core.visual.attached",
+        10663.501
+      ],
+      [
+        "visual.fault.requested",
+        20426.138
+      ],
+      [
+        "worker.preview.kill_requested.reaped",
+        20441.613
+      ],
+      [
+        "visual.guest.lost",
+        20441.904
+      ],
+      [
+        "core.visual.lost",
+        20442.284
+      ],
+      [
+        "package.drained",
+        20489.419
+      ],
+      [
+        "session.stop.requested",
+        20490.703
+      ],
+      [
+        "session.readiness.withdrawn",
+        20627.038
+      ]
+    ],
+    "receipts": [
+      "headless: visual input withdrawn before finish",
+      "headless: package write requested=false",
+      "headless: package queue drained"
+    ]
+  },
+  {
+    "case": "v6-loss",
+    "session": "activity-64b871f9d64914cf82d22ae533d69b18",
+    "app": "counter",
+    "loss": false,
+    "owner": 69768,
+    "actions": [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+    ],
+    "metrics": {
+      "started": 44,
+      "reaped": 44,
+      "forced": 0,
+      "unmatched": 0,
+      "withdrawn": true,
+      "activity_pids": [
+        69768
+      ],
+      "preview_exit": [
+        0
+      ],
+      "sampled_workers": 10,
+      "sampled_cpu_ms": 12437.45,
+      "sampled_idle_wakeups": 150,
+      "largest_worker_mib": 186.33,
+      "largest_worker_threads": 133,
+      "presentations": 93,
+      "drops": 3,
+      "revoked": true
+    },
+    "events_ms": [
+      [
+        "core.visual.planned",
+        409.829
+      ],
+      [
+        "core.visual.dispatch",
+        7718.297
+      ],
+      [
+        "core.visual.attached",
+        7921.65
+      ],
+      [
+        "core.visual.finish",
+        44904.085
+      ],
+      [
+        "core.visual.destroyed",
+        44998.156
+      ],
+      [
+        "visual.preview.closed",
+        44998.327
+      ],
+      [
+        "package.drained",
+        45073.328
+      ],
+      [
+        "session.stop.requested",
+        45074.672
+      ],
+      [
+        "session.readiness.withdrawn",
+        45213.599
+      ]
+    ],
+    "receipts": [
+      "visual: finish accepted pid=69768",
+      "headless: package write requested=false",
+      "headless: package queue drained"
+    ]
+  },
+  {
+    "case": "v6-loss-distinct",
+    "session": "activity-a6c29cd976b1e1f1a8f81144b6f598a1",
+    "app": "counter",
+    "loss": false,
+    "owner": 70033,
+    "actions": [
+      0,
+      1,
+      0,
+      1,
+      0,
+      1
+    ],
+    "metrics": {
+      "started": 44,
+      "reaped": 44,
+      "forced": 0,
+      "unmatched": 0,
+      "withdrawn": true,
+      "activity_pids": [
+        70033
+      ],
+      "preview_exit": [
+        0
+      ],
+      "sampled_workers": 10,
+      "sampled_cpu_ms": 17262.13,
+      "sampled_idle_wakeups": 633,
+      "largest_worker_mib": 123.61,
+      "largest_worker_threads": 134,
+      "presentations": 93,
+      "drops": 1,
+      "revoked": true
+    },
+    "events_ms": [
+      [
+        "core.visual.planned",
+        455.181
+      ],
+      [
+        "core.visual.dispatch",
+        10800.925
+      ],
+      [
+        "core.visual.attached",
+        10940.004
+      ],
+      [
+        "core.visual.finish",
+        84833.802
+      ],
+      [
+        "core.visual.destroyed",
+        84891.056
+      ],
+      [
+        "visual.preview.closed",
+        84891.278
+      ],
+      [
+        "package.drained",
+        84960.519
+      ],
+      [
+        "session.stop.requested",
+        84962.284
+      ],
+      [
+        "session.readiness.withdrawn",
+        85097.39
+      ]
+    ],
+    "receipts": [
+      "visual: finish accepted pid=70033",
+      "headless: package write requested=false",
+      "headless: package queue drained"
+    ]
+  },
+  {
+    "case": "v6-loss-distinct",
+    "session": "activity-6b2ea00fa429fcb74e8d844cf5d36c2b",
+    "app": "layout",
+    "loss": true,
+    "owner": 70125,
+    "actions": [
+      0,
+      3,
+      0,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      1,
+      0,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      1
+    ],
+    "metrics": {
+      "started": 44,
+      "reaped": 44,
+      "forced": 1,
+      "unmatched": 0,
+      "withdrawn": false,
+      "activity_pids": [
+        70125
+      ],
+      "preview_exit": [
+        -9
+      ],
+      "sampled_workers": 11,
+      "sampled_cpu_ms": 16436.68,
+      "sampled_idle_wakeups": 162,
+      "largest_worker_mib": 129.36,
+      "largest_worker_threads": 134,
+      "presentations": 66,
+      "drops": 1,
+      "revoked": false
+    },
+    "events_ms": [
+      [
+        "core.visual.planned",
+        412.764
+      ],
+      [
+        "core.visual.dispatch",
+        11415.745
+      ],
+      [
+        "core.visual.attached",
+        11602.288
+      ],
+      [
+        "visual.fault.requested",
+        26681.449
+      ],
+      [
+        "worker.preview.kill_requested.reaped",
+        26699.155
+      ],
+      [
+        "visual.guest.lost",
+        26700.159
+      ],
+      [
+        "core.visual.lost",
+        26700.798
+      ],
+      [
+        "package.drained",
+        26741.359
+      ],
+      [
+        "session.stop.requested",
+        26746.571
+      ],
+      [
+        "session.readiness.withdrawn",
+        26877.798
+      ]
+    ],
+    "receipts": [
+      "headless: visual input withdrawn before finish",
+      "headless: package write requested=false",
+      "headless: package queue drained"
+    ]
+  }
+]

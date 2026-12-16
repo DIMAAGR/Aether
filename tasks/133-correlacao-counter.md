@@ -1,6 +1,6 @@
 # AET-133 — Correlação causal do Counter instalado
 
-**Em andamento** · pós-M06 · QuickCore e apresentação · depende de AET-032/033 e dos marcos de AET-043/132. Alimenta 119/125/130.
+**Concluída no recorte de correlação do Counter em 16/12/2026** · pós-M06 · QuickCore e apresentação · depende de AET-032/033 e dos marcos de AET-043/132. Alimenta 119/125/130.
 
 O mapa manual identifica o caminho provável. A contagem de quadros não distingue uma repintura do efeito do clique. Relacionar a entrada pública, a sessão, PID, gesto e drawable sem modificar o APK ou expor dados de outras janelas. AET-043 mantém o profiling geral, AET-119 mantém a autoridade de janelas. Aqui o produto é uma prova reproduzível por gesto e um quadro navegável.
 
@@ -9,8 +9,8 @@ O mapa manual identifica o caminho provável. A contagem de quadros não disting
 - [x] Build release comum e variante opt-in. Revisar seleção por digest instalado, diagnóstico completo e duração limitada. Recusar escopo inválido. Sem injeção global ou captura de tela do usuário.
 - [x] Unitários offline do correlacionador. Recusar eventos ausentes, duplicados, trocados, evidência adulterada e sessão incompleta.
 - [x] Integração em série, Counter AET-069 instalado. Verificar autorização, primeiro quadro, foco, dois pares down/up, Count 0 → 1 → 2, fechamento, revogação e coleta completa. Manter referência Android independente.
-- [ ] Medir entrada até apresentação e recibo em relógio comum. Separar efeito do OCR, esperas e CPU do encaminhamento. Indicar lacunas JNI, Binder e escalonamento. Comparar coleta ligada/desligada com a mesma retenção.
-- [ ] Confrontar mapas navegáveis com arquivos brutos, conferir agregações, ligações e limites. Regressões M00/05/06 no ponto de consolidação.
+- [x] Medir entrada até apresentação e recibo em relógio comum. Separar efeito do OCR, esperas e CPU do encaminhamento. Indicar lacunas JNI, Binder e escalonamento. Comparar coleta ligada/desligada com a mesma retenção.
+- [x] Confrontar mapas navegáveis com arquivos brutos, conferir agregações, ligações e limites. Regressões M00/05/06 no ponto de consolidação.
 
 ## Execução e reversão
 
@@ -60,3 +60,13 @@ O terminal L do canal privado consome a concessão após A ou F. O adaptador exi
 [Segundo controle público](evidencias/043/133/public-c9fe61fcb2.jsonl) · CLI até Metal 11.020,965 ms. Entre preparação e spawn 8.414,516 ms. Preparação oculta 901,298 ms, bloqueio de exposição 23,392 ms e pacote até apresentação 113,729 ms. O primeiro controle público foi mais rápido de ponta a ponta mesmo com exposição um pouco mais lenta. A abertura segue acima das metas. Preservar a validação separada do ganho local.
 
 [Perfil de memória af42](evidencias/043/133/memory-af42.json) · [quatro eventos no TID 6](evidencias/043/35ab/dispatch-a1b6.json). O painel agora inclui 14 diagramas. Corrigida a escala da faixa de injeção em ns após falha do teste de limites. Rerun 191455.RuvxRqmD 3/3 e WebKit 191455.EgJ5XjEo. Fontes do gerador em tests/differential/counter_board.py e counter_board.html. As capturas da segunda sessão usam os mesmos PNGs de 35ab, verificados byte a byte. A amostra af42 e A/B usam builds diferentes. Não agregar latências entre esses perfis.
+
+## Aceite delimitado em 16/12/2026
+
+5/5 grupos da matriz verificados. [M06 c9fe61fcb2](evidencias/043/133/m06-c9fe61fcb2.jsonl) 43/43 em 191428.AofaHCO6. [M05 62835fb34e](evidencias/043/133/m05-62835fb34e.jsonl) 42/42 em 192134.n615aoeu, incluindo a baseline M00 tests/verify.sh. Clippy aprovado após corrigir a sequência AFD, Rust com Keystore 357 aprovados e dois ignorados. A referência Android foi o oráculo já fixado, sem nova sessão Android. O painel preserva as lacunas de medição.
+
+[Eventos e recibos de retirada](evidencias/043/133/withdrawal-c9fe61fcb2.json). As quatro sessões dos dois pares recolheram 44/44 processos do laboratório cada uma. Cada perda injetada exigiu kill de preview pelo supervisor, identificado no evento de coleta. Nos sobreviventes, nenhuma retirada forçada. A perda não recebeu F ou D. Ambas as sessões saudáveis voltaram a receber entrada. No caminho público a contagem é 17/17. Após a bateria, nenhum executável de aplicação, janela ou diferencial do Aether permanecia em execução. Dez lotes sob retenção.
+
+**Limite do aceite**. A correlação confirma a entrega e a mudança observável. Custos exclusivos de listener, invalidação, ART, JNI, filas e escalonador continuam na AET-043/095/097. AET-119 mantém a transferência de autoridade. AET-125 mantém a remoção da barreira WMS/AMS e as provas WAL e IKeystoreAuthorization. AET-130 mantém ativação e retirada por consumidor. A aprovação desta tarefa não encerra a campanha estrutural.
+
+Os dois casos ignorados pela execução genérica exigem insumos específicos. O catálogo foi executado separadamente com os quatro APKs assinados, 192615.KChuW3g0 1/1. O teste de interrupção de importação exige os três descritores do supervisor e foi acionado no caso interrupt do M05, com falha intencional de publicação e recuperação verificada em recover. Não registrar uma segunda aprovação unitária pela interrupção.
