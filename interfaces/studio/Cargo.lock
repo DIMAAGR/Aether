@@ -92,6 +92,8 @@ version = "0.6.2+10"
 dependencies = [
  "aether-admin",
  "async-channel",
+ "core-foundation",
+ "core-foundation-sys",
  "futures",
  "gpui",
  "gpui_platform",

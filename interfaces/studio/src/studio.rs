@@ -813,10 +813,8 @@ impl Studio {
         let build = self.data.build.installed_parts();
         let version = match &build {
             Some((v, b)) => format!("v{v} · build {b}"),
-            None => format!(
-                "v{}",
-                aether_admin::release::label(aether_admin::release::CURRENT)
-            ),
+            None if self.data.pending(&[crate::collect::Feed::Build]) => "reading".into(),
+            None => "not built".into(),
         };
         let failed = self.data.batch.count("FAILED");
         let live = self.data.live().count();
@@ -995,7 +993,7 @@ impl Studio {
                 row()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(14.))
+                    .gap(px(10.))
                     .child(strong(self.page.name(), 15.).flex_none())
                     .when(!narrow, |d| {
                         d.child(
@@ -1004,7 +1002,10 @@ impl Studio {
                                 .truncate()
                                 .text_size(px(13.))
                                 .text_color(t().muted)
-                                .child(self.subtitle()),
+                                .child(match self.subtitle() {
+                                    s if s.is_empty() => s,
+                                    s => format!("· {s}"),
+                                }),
                         )
                     }),
             )
@@ -1085,6 +1086,7 @@ async fn pump(
                 .await;
             this.update(cx, |this, cx| {
                 this.data.loaded.insert(feed, now());
+                this.data.seen.insert(feed);
                 this.updated = now();
                 if let Some(change) = change {
                     change(&mut this.data);

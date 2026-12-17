@@ -377,3 +377,13 @@ fn a_page_holds_only_what_it_shows(cx: &mut TestAppContext) {
     seat.keys("cmd-7");
     seat.until("the next page", |s| s.data.logs.is_empty());
 }
+
+#[gpui::test]
+fn the_first_reading_is_not_shown_as_absence(cx: &mut TestAppContext) {
+    let desk = Desk::new();
+    let mut seat = Seat::open(desk.launch(Page::Overview), cx);
+    seat.until("the first reading", |s| !s.data.pending(&s.feeds()));
+    assert!(!seat.shows("reading"));
+    seat.studio.update(seat.cx, |s, _| s.data.seen.clear());
+    assert!(seat.shows("reading"), "an unread page claimed to be empty");
+}

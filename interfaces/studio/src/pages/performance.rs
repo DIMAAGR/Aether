@@ -1,4 +1,4 @@
-use super::when;
+use super::{overview::heading, when};
 use crate::{
     studio::Studio,
     theme::{MONO, t},
@@ -329,10 +329,11 @@ impl Studio {
                 row()
                     .gap(px(14.))
                     .pb(px(8.))
-                    .child(grow().truncate().child(strong(
-                        format!("Startup timeline · {} {}", s.app(), s.short()),
-                        13.,
-                    )))
+                    .child(
+                        heading("Startup timeline", &format!("{} {}", s.app(), s.short()))
+                            .flex_1()
+                            .min_w_0(),
+                    )
                     .child(legend(t().cyan, "critical path"))
                     .child(legend(t().raised, "concurrent"))
                     .child(self.session_picker("startup", s, cx)),
@@ -347,9 +348,9 @@ impl Studio {
             .when(!stages.is_empty(), |d| d.child(axis))
             .when_some(series.clone(), |d, x| {
                 d.child(
-                    strong(format!("Distribution · {} launches", x.samples.len()), 13.)
-                        .pt(px(28.))
-                        .pb(px(10.)),
+                    heading("Distribution", &format!("{} launches", x.samples.len()))
+                        .mt(px(28.))
+                        .mb(px(8.)),
                 )
                 .child(histogram(&x.samples, x.unit))
             });

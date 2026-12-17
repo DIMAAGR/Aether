@@ -16,7 +16,7 @@ use aether_admin::{
     workspace::{self, Build, Commit, Release},
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -218,6 +218,8 @@ impl Want {
         if !all.contains(&Feed::Build) {
             all.push(Feed::Build);
         }
+        // Walking a tree or asking the network must not delay the rest.
+        all.sort_by_key(|f| matches!(f, Feed::Sizes | Feed::Issues));
         all
     }
 }
@@ -264,6 +266,9 @@ impl Batch {
 #[derive(Default)]
 pub struct Data {
     pub loaded: HashMap<Feed, u64>,
+    /// Feeds read at least once and not dropped since. Until then an empty
+    /// list means nothing.
+    pub seen: HashSet<Feed>,
     pub sessions: Arc<Vec<Session>>,
     pub batches: Vec<String>,
     pub batch: Arc<Batch>,
@@ -288,6 +293,14 @@ pub struct Data {
     pub watched: usize,
 }
 impl Data {
+    /// Whether the first reading of a page is still under way. A network answer
+    /// and a measurement that repeats never hold the page back.
+    pub fn pending(&self, want: &[Feed]) -> bool {
+        want.iter().any(|f| {
+            !matches!(f, Feed::Issues | Feed::Usage | Feed::Own | Feed::Sizes)
+                && !self.seen.contains(f)
+        })
+    }
     pub fn live(&self) -> impl Iterator<Item = &Session> {
         self.sessions.iter().filter(|s| s.is_live())
     }
@@ -299,6 +312,7 @@ impl Data {
         let keep = want.feeds();
         if !keep.contains(&Feed::Logs) {
             self.logs = Arc::default();
+            self.seen.remove(&Feed::Logs);
         }
         if !keep.contains(&Feed::Usage) {
             self.usage.clear();
@@ -681,8 +695,11 @@ mod tests {
         d.usage.insert("a".into(), Live::default());
         d.loaded.insert(Feed::Logs, 1);
         d.loaded.insert(Feed::Build, 1);
+        d.seen.extend([Feed::Logs, Feed::Build]);
         d.release(&want(Page::Documentation));
         assert!(d.usage.is_empty());
         assert_eq!(d.loaded.keys().collect::<Vec<_>>(), [&Feed::Build]);
+        assert!(d.pending(&[Feed::Logs]) && !d.pending(&[Feed::Build]));
+        assert!(!d.pending(&[Feed::Issues, Feed::Own]), "GitHub held a page");
     }
 }
