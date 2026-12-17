@@ -56,3 +56,7 @@ No Android 15 de referência, UserController.finishUserUnlocked exige CE já dis
 ### Próxima leitura após 988a761
 
 [Dois chamadores da autorização](../../tasks/139-chaves.md#separar-descoberta-credencial-e-disponibilidade-de-ce) e [WAL](../../tasks/138-wal.md) reproduzidos nos logs de 2d86c3908b. Fontes Android 15 r1 lidas nos trechos relevantes em target/bench/post-m06/identity, links na AET-139. Continuar a revisão completa de armazenamento, política, flags Binder e ciclo de vida de credenciais. Prosseguir independentemente com a composição dos workers por domínio, rastreio de subgates e variantes gráficas. Fase 1 permanece aberta. Nenhuma bateria nova foi iniciada para o levantamento.
+
+### Apresentação e clique
+
+[Comparação visual e dados](../../tasks/137-gestos.md#onde-estão-os-190-ms) extraídos de quatro gravações. Cinco apresentações intermediárias por clique imediato e uma por clique estabilizado. [Cadência](../../tasks/145-transporte.md#cadência-nas-gravações-existentes) de 33,33 ms em 90/94 intervalos do Counter de laboratório e 7/7 de cada controle público curto. Hipótese a investigar com os relógios separados de produção, in_flight, submissão e apresentação. Verificar por que o primeiro drawable cai em dez das onze sessões, preservando o controle de teclado. Não há prova de ganho da remoção de um estágio da GPU.

@@ -24,3 +24,20 @@ Mac ARM64, Android 15, APK instalado inalterado. Repetir o [protocolo da AET-133
 | [01](evidencias/137/01.json) | 185,4 / 191,6 | 138,4 / 5,8 / 10,2 | 20,386 / 0,828 | 0,968 / 1,049 |
 
 Os quatro replays confirmaram os gestos e 16/16 filhos recolhidos. Cada sessão registrou um drawable inicial descartado e reapresentou o quadro 1. Nos cliques imediatos os efeitos chegaram nos quadros 7 e 13. A duração da injeção UP caiu de 43,1/32,0 em 00 para 0,55/0,66 em 10. A fila, as animações e a captura na thread principal ainda se confundem. O OCR do novo valor ocorre após o recibo. A leitura anterior pode ter produzido atraso acumulado. O intervalo de 1 s está fora da medida. O observador pode mudar o custo de edição de TextView. Não somar relógios nem atribuir a diferença a uma otimização do produto. Medir toque físico, quadro sem OCR, duração integral do listener e fim do Canvas antes de fechar.
+
+## Onde estão os 190 ms
+
+![Segundo clique de 00 e 10](../docs/research/figuras/counter-latencia.svg)
+
+[Oito gestos correlacionados](evidencias/145/clicks.jsonl). Reprocessar os quatro JSON desta tarefa por sessão e por ID do gesto. Usar up.received_ns como origem. Associar counts.value ao ID, obter o frame confirmado em counts.frame e buscar os timestamps do mesmo ID em frames. Enumerar apresentações estritamente entre UP e o valor comprovado. Não subtrair diretamente os timestamps de dispatch, que usam outro relógio.
+
+| Controle e gesto | Recibos intermediários | UP → chegada do quadro correto (ms) | Chegada → submissão (ms) | Submissão → apresentação (ms) | Total (ms) |
+|---|---:|---:|---:|---:|---:|
+| 00 · 2 | 5 | 154,804 | 0,159 | 32,048 | 187,010 |
+| 01 · 2 | 5 | 158,977 | 0,107 | 32,561 | 191,645 |
+| 10 · 2 | 1 | 56,768 | 0,270 | 31,922 | 88,959 |
+| 11 · 2 | 1 | 75,187 | 0,255 | 48,652 | 124,094 |
+
+Os dois gestos de cada sessão têm a mesma contagem intermediária. As parcelas foram arredondadas separadamente. O OCR do quadro correto vem depois da apresentação. A leitura da faixa e o OCR anteriores ainda podem ocupar a thread principal e alterar o momento do próximo evento. As cinco apresentações não provam cinco buffers simultaneamente enfileirados. Medir a idade do conteúdo na origem, não descartar frames indiscriminadamente.
+
+Próximo lote, correlacionar por sessão, PID, TID, display, geração de janela, gesto, ação, buffer e frame. Medir recepção local, processamento no apresentador, serialização, transporte, leitura Rust, autorização de foco, envio ao Android, construção do MotionEvent, injeção, despacho, listener, estado, invalidação, layout, desenho, produção, disponibilidade, recepção, submissão e apresentação. Separar CPU, bloqueios, sincronização, espera do próximo pulso, automação, OCR e custo de coleta. A fixture CounterClicks usa eventos locais e uma faixa RGB no drawable. Não mede o tempo físico do mouse ou do painel.

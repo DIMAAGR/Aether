@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 422" role="img" aria-labelledby="t d">
+<title id="t">Counter · dois gestos com e sem estabilização</title>
+<desc id="d">Segundo clique dos controles 00 e 10. Cinco apresentações intermediárias em 187,010 ms e uma em 88,959 ms. Cada barra termina na apresentação do novo valor. As marcas representam recibos de apresentação.</desc>
+<rect width="950" height="422" rx="18" fill="#111d30"/>
+<g font-family="system-ui,sans-serif" fill="#e8f2ff">
+<text x="32" y="43" font-size="23" font-weight="700">Counter · do mouse UP ao número 2 na janela</text>
+<text x="32" y="71" fill="#b6c8df" font-size="15">Segundo clique local automatizado · sem observador de texto · macOS ARM64</text>
+<g font-size="13" fill="#b6c8df" text-anchor="middle">
+<text x="172" y="112">0</text><text x="347" y="112">50</text><text x="522" y="112">100</text><text x="697" y="112">150</text><text x="872" y="112">200 ms</text>
+</g>
+<path stroke="#40546d" d="M172 122V290M347 122V290M522 122V290M697 122V290M872 122V290"/>
+<g font-size="15">
+<text x="32" y="157">Imediato · 00</text><text x="32" y="179" fill="#b6c8df">5 intermediários</text>
+<text x="32" y="244">Estável · 10</text><text x="32" y="266" fill="#b6c8df">1 intermediário</text>
+</g>
+<path stroke="#73bfff" stroke-width="33" d="M172 160H714.37M172 247H371.63"/>
+<path stroke="#59d8b5" stroke-width="33" d="M714.37 160H826.54M371.63 247H483.36"/>
+<path stroke="#122944" stroke-width="2.5" d="M243.2 144V176M359.87 144V176M476.54 144V176M593.21 144V176M709.88 144V176M366.69 231V263"/>
+<g font-size="14" font-weight="700"><text x="835" y="165">187,01 ms</text><text x="493" y="252">88,96 ms</text></g>
+<g font-size="14">
+<rect x="32" y="310" width="13" height="13" fill="#73bfff"/><text x="54" y="322">Até submissão do quadro atualizado</text>
+<rect x="374" y="310" width="13" height="13" fill="#59d8b5"/><text x="396" y="322">Até apresentação</text>
+<text x="32" y="361" fill="#c5d4e6">As marcas verticais indicam apresentações anteriores ao novo valor. OCR do resultado ocorre depois.</text>
+<text x="32" y="389" fill="#c5d4e6">A espera de 1 s antecede o gesto no controle 10. A diferença observada ainda não é ganho de produto.</text>
+</g></g></svg>
