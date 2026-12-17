@@ -17,6 +17,13 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 serde_json = "1"
 unicode-segmentation = "1"
 
+[dev-dependencies]
+gpui = { version = "0.3.0", default-features = false, features = ["font-kit", "test-support"] }
+
+# Headless tests need debug assertions. Line tables would only fill the disk.
+[profile.dev]
+debug = 0
+
 [profile.release]
 debug = 0
 strip = "debuginfo"

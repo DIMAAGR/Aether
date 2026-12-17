@@ -63,10 +63,9 @@ impl Studio {
             .unwrap_or(("not built".into(), String::new()));
         let live: Vec<_> = d.live().collect();
         let newest = live.iter().map(|s| s.started).min();
-        let (cpu, memory) = d
-            .usage
-            .values()
-            .fold((0f32, 0u64), |a, l| (a.0 + l.now(), a.1 + l.footprint()));
+        let (cpu, memory) = d.usage.values().fold((0f32, 0u64), |a, l| {
+            (a.0 + l.now().unwrap_or(0.), a.1 + l.footprint())
+        });
         let installed = d
             .environments
             .iter()
@@ -282,7 +281,7 @@ impl Studio {
                 ("failed".into(), t().red)
             };
             row()
-                .id(("failed", i))
+                .named(("failed", i))
                 .h(tall(36.))
                 .gap(px(12.))
                 .border_b_1()
@@ -503,7 +502,7 @@ impl Studio {
                         |(i, (case, batch, delta, detail, hard))| {
                             let name = case.clone();
                             row()
-                                .id(("regression", i))
+                                .named(("regression", i))
                                 .h(tall(40.))
                                 .gap(px(12.))
                                 .border_b_1()
@@ -629,7 +628,7 @@ impl Studio {
                             format!("{} · {}", p.agent, age(p.at))
                         });
                         col()
-                            .id(SharedString::from(format!("active-{}", task.id)))
+                            .named(SharedString::from(format!("active-{}", task.id)))
                             .py(px(9.))
                             .gap(px(7.))
                             .border_b_1()

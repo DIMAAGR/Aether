@@ -221,7 +221,7 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
-            .id("veil")
+            .named("veil")
             .absolute()
             .inset_0()
             .flex()
@@ -239,7 +239,7 @@ impl Studio {
             )
             .child(
                 col()
-                    .id("sheet")
+                    .named("sheet")
                     .w(px(width))
                     .max_w(gpui::relative(0.94))
                     .max_h(px(620.))
@@ -307,7 +307,7 @@ impl Studio {
             let items = menu.items.iter().enumerate().map(|(i, (text, on, run))| {
                 let run = run.clone();
                 row()
-                    .id(("menu", i))
+                    .named(("menu", i))
                     .h(px(28.))
                     .px(px(10.))
                     .gap(px(8.))
@@ -335,7 +335,7 @@ impl Studio {
                         .snap_to_window_with_margin(px(8.))
                         .child(
                             div()
-                                .id("menu")
+                                .named("menu")
                                 .occlude()
                                 .min_w(px(180.))
                                 .max_h(px(380.))
@@ -379,7 +379,7 @@ impl Studio {
             )
             .child(
                 div()
-                    .id("palette")
+                    .named("palette")
                     .max_h(px(440.))
                     .overflow_y_scroll()
                     .p(px(6.))
@@ -387,7 +387,7 @@ impl Studio {
                         let on = i == self.chosen;
                         let run = e.run.clone();
                         row()
-                            .id(("entry", i))
+                            .named(("entry", i))
                             .h(px(34.))
                             .px(px(10.))
                             .gap(px(10.))
@@ -437,7 +437,7 @@ impl Studio {
             )
             .child(
                 div()
-                    .id("notices")
+                    .named("notices")
                     .max_h(px(480.))
                     .overflow_y_scroll()
                     .px(px(18.))
@@ -556,7 +556,7 @@ impl Studio {
                         .child(lines("Signature", &i.signature))
                         .into_any_element(),
                     row().gap(px(8.)).child(close).when(admitted, |d| {
-                        d.child(button("install", "Install", Look::Primary).on_click(
+                        d.child(button("install-apk", "Install", Look::Primary).on_click(
                             cx.listener(move |this, _, _, cx| this.install(target.clone(), cx)),
                         ))
                     }),
@@ -568,7 +568,7 @@ impl Studio {
             .child(head)
             .child(
                 div()
-                    .id("report")
+                    .named("report")
                     .max_h(px(440.))
                     .overflow_y_scroll()
                     .px(px(20.))

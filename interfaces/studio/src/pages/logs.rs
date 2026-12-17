@@ -240,7 +240,7 @@ impl Studio {
                             let k = key(r);
                             Some(
                                 row()
-                                    .id(i)
+                                    .named(i)
                                     .w_full()
                                     .h(px(28.))
                                     .font_family(MONO)
@@ -331,7 +331,7 @@ impl Studio {
                     .child(table)
                     .children(detail.map(|d| {
                         div()
-                            .id("record")
+                            .named("record")
                             .flex_none()
                             .overflow_y_scroll()
                             .when(!narrow, |x| x.w(px(360.)).h_full().pl(px(32.)).border_l_1())
@@ -432,7 +432,7 @@ impl Studio {
             .children(near.into_iter().enumerate().map(|(i, o)| {
                 let k = key(o);
                 row()
-                    .id(("near", i))
+                    .named(("near", i))
                     .h(px(24.))
                     .gap(px(8.))
                     .cursor_pointer()

@@ -24,7 +24,7 @@ impl Studio {
             Verdict::ALL.into_iter().enumerate().map(|(i, v)| {
                 let n = catalog::count(&apps, v);
                 col()
-                    .id(("verdict", i))
+                    .named(("verdict", i))
                     .w(gpui::relative(0.125))
                     .min_w(px(108.))
                     .cursor_pointer()
@@ -98,7 +98,7 @@ impl Studio {
                     "—".into()
                 };
                 row()
-                    .id(("compat", i))
+                    .named(("compat", i))
                     .h(tall(44.))
                     .px(px(12.))
                     .gap(px(12.))
@@ -207,7 +207,7 @@ impl Studio {
                     };
                     let case = s.case.clone();
                     row()
-                        .id(("scenario", i))
+                        .named(("scenario", i))
                         .h(px(25.5))
                         .gap(px(10.))
                         .child(icon(name, 11., color))
@@ -229,7 +229,7 @@ impl Studio {
                 d.child(label("Evidence").pt(px(24.)).pb(px(8.))).child(row().flex_wrap().gap(px(8.)).children(a.screens.iter().enumerate().map(|(i, p)| {
                     let path = root.join(p);
                     div()
-                        .id(("screen", i))
+                        .named(("screen", i))
                         .w(px(64.))
                         .h(px(112.))
                         .rounded(px(4.))

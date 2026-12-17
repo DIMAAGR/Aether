@@ -296,7 +296,7 @@ impl Studio {
             _ => (task.group.clone(), t().sub),
         };
         col()
-            .id(SharedString::from(format!("card-{}", task.id)))
+            .named(SharedString::from(format!("card-{}", task.id)))
             .p(px(12.))
             .gap(px(6.))
             .rounded(px(8.))
@@ -350,7 +350,7 @@ impl Studio {
                         let (name, color, _) = mark(task.stage);
                         let waits = self.data.board.open_dependencies(task);
                         row()
-                            .id(SharedString::from(format!("row-{}", task.id)))
+                            .named(SharedString::from(format!("row-{}", task.id)))
                             .h(tall(32.))
                             .px(px(8.))
                             .gap(px(12.))
@@ -421,7 +421,7 @@ impl Studio {
             let (name, color, _) = mark(x.map_or(Stage::Later, |x| x.stage));
             let key = id.clone();
             row()
-                .id(SharedString::from(format!("{word}-{id}")))
+                .named(SharedString::from(format!("{word}-{id}")))
                 .h(px(23.))
                 .gap(px(7.))
                 .cursor_pointer()
@@ -487,7 +487,7 @@ impl Studio {
             .children(detail.links.iter().take(8).enumerate().map(|(i, (name, path))| {
                 let path = path.clone();
                 row()
-                    .id(("link", i))
+                    .named(("link", i))
                     .h(px(24.))
                     .cursor_pointer()
                     .text_size(px(12.))

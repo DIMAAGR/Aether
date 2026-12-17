@@ -83,7 +83,7 @@ impl Studio {
                 let (color, state) = live.map_or((t().muted, "Stored"), running);
                 let size = self.data.sizes.get(&x.path).map_or("…".into(), |s| format::bytes(s.0));
                 row()
-                    .id(("environment", i))
+                    .named(("environment", i))
                     .h(tall(44.))
                     .px(px(12.))
                     .gap(px(12.))

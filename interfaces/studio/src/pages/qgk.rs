@@ -146,7 +146,7 @@ impl Studio {
     fn gate_row(&self, id: &'static str, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let on = self.view.gate.as_deref().unwrap_or("display.buffers") == id;
         row()
-            .id(SharedString::from(format!("gate-{id}")))
+            .named(SharedString::from(format!("gate-{id}")))
             .rounded(px(4.))
             .when(on, |d| d.bg(t().raised))
             .cursor_pointer()
@@ -234,7 +234,7 @@ impl Studio {
     }
 
     fn gate_timeline(&self, shown: &[Gate], s: &Session, cx: &mut Context<Self>) -> AnyElement {
-        let end = s.duration.max(1.);
+        let end = s.elapsed().max(1.);
         let at = |ms: f64| relative((ms / end) as f32);
         col()
             .child(
@@ -343,7 +343,7 @@ impl Studio {
             .collect();
         let wide = place.iter().map(|p| p.0).fold(0f32, f32::max) + W;
         div()
-            .id("graph")
+            .named("graph")
             .w_full()
             .overflow_x_scroll()
             .child(
@@ -406,7 +406,7 @@ impl Studio {
     }
 
     fn gate_detail(&self, g: &Gate, s: &Session) -> impl IntoElement {
-        let end = s.duration.max(1.);
+        let end = s.elapsed().max(1.);
         let d = g.definition;
         let kept = holding(g);
         let steps: Vec<_> = Step::ALL
@@ -605,7 +605,7 @@ impl Studio {
             .child(label("Events · latest first").pt(px(20.)).pb(px(4.)))
             .children(g.marks.iter().rev().take(10).enumerate().map(|(i, m)| {
                 row()
-                    .id(("mark", i))
+                    .named(("mark", i))
                     .h(px(22.5))
                     .gap(px(7.))
                     .font_family(MONO)

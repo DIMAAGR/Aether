@@ -127,7 +127,7 @@ pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
                 Level::Warn => Severity::Warn,
                 Level::Error => Severity::Fail,
             },
-            source: if l.source == "activity-probe" {
+            source: if l.source == sessions::APP {
                 Source::Application
             } else {
                 Source::Runtime
