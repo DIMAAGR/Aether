@@ -1,0 +1,7 @@
+{"number": 1, "name": "v6-regions", "component": "M06 › Visual Probe", "contract": "Compilar comparador de regiões", "status": "APPROVED", "reason": "", "seconds": 1.081, "log": "v6-regions.log"}
+{"number": 7, "name": "v6-policy", "component": "M06 › Autorização", "contract": "Assinaturas, identidade, revogação e saturação", "status": "APPROVED", "reason": "", "seconds": 3.316, "log": "v6-policy.log"}
+{"number": 11, "name": "v6-store-counter", "component": "M06 › Instalações › counter", "contract": "Volume privado e base assinada", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-store-counter.log"}
+{"number": 23, "name": "v6-build", "component": "M06 › CLI", "contract": "Preparar executável e apresentador", "status": "APPROVED", "reason": "", "seconds": 0.168, "log": "v6-build.log"}
+{"number": 26, "name": "v6-counter", "component": "M06 › Entrada e foco › Counter", "contract": "Três cliques e conteúdo", "status": "APPROVED", "reason": "", "seconds": 19.261, "log": "v6-counter.log"}
+{"number": 34, "name": "v6-metrics-counter", "component": "M06 › Desempenho", "contract": "counter · abertura e recursos", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-metrics-counter.log"}
+{"number": 33, "name": "v6-pixels-counter", "component": "M06 › Visual Probe › counter", "contract": "Regiões, cores e limites", "status": "APPROVED", "reason": "", "seconds": 0.365, "log": "v6-pixels-counter.log"}

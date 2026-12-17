@@ -1,0 +1,41 @@
+{
+  "name": "counter",
+  "volume": "m06-counter-ba0a56b8ac",
+  "captures": [],
+  "session": "activity-7660cd37eea164454b74e7ae7af74272",
+  "first_observed_s": 11.221,
+  "metrics": {
+    "started": 44,
+    "reaped": 44,
+    "forced": 0,
+    "unmatched": 0,
+    "withdrawn": true,
+    "activity_pids": [
+      92013
+    ],
+    "preview_exit": [
+      0
+    ],
+    "sampled_workers": 10,
+    "sampled_cpu_ms": 9406.93,
+    "sampled_idle_wakeups": 149,
+    "largest_worker_mib": 155.58,
+    "largest_worker_threads": 133,
+    "presentations": 65,
+    "drops": 2,
+    "revoked": true
+  },
+  "focus_interruptions": [
+    "pair lost focus before click remaining=1"
+  ],
+  "window": 21856,
+  "activity_pid": 92013,
+  "pointer_actions": [
+    0,
+    1,
+    0,
+    1
+  ],
+  "exit": 0,
+  "elapsed_s": 18.844
+}

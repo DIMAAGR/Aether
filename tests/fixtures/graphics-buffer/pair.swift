@@ -86,6 +86,9 @@ private func scheduleClick(_ window: NSWindow, _ delay: Double, remaining: Int =
         if remaining == 1 && CommandLine.arguments[5] == "A" && PairBarrier.watch == nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { window.performClose(nil) }
         }
-        if remaining > 1 { scheduleClick(window, 1.5, remaining: remaining - 1, retries: retries) }
+        // The next gesture has its own focus budget. A previous activation
+        // may have consumed the only retry that makes this window key.
+        // Keep the original window deadline and never replay a sent click.
+        if remaining > 1 { scheduleClick(window, 1.5, remaining: remaining - 1) }
     }
 }

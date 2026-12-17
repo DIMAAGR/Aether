@@ -1,0 +1,44 @@
+{"number": 1, "name": "v6-regions", "component": "M06 › Visual Probe", "contract": "Compilar comparador de regiões", "status": "APPROVED", "reason": "", "seconds": 1.268, "log": "v6-regions.log"}
+{"number": 2, "name": "v6-metal-build", "component": "M06 › Apresentação", "contract": "Compilar controles do apresentador", "status": "APPROVED", "reason": "", "seconds": 1.474, "log": "v6-metal-build.log"}
+{"number": 3, "name": "v6-metal", "component": "M06 › Buffers e sincronização", "contract": "GPU, recibos tardios e duas escalas", "status": "APPROVED", "reason": "", "seconds": 0.235, "log": "v6-metal.log"}
+{"number": 4, "name": "v6-resize", "component": "M06 › Redimensionamento", "contract": "Arraste rápido, retorno e bordas sem iniciar Android", "status": "APPROVED", "reason": "", "seconds": 0.383, "log": "v6-resize.log"}
+{"number": 6, "name": "v6-ownership", "component": "M06 › Composição", "contract": "Recibos e gerações adulterados", "status": "APPROVED", "reason": "", "seconds": 0.078, "log": "v6-ownership.log"}
+{"number": 5, "name": "v6-native", "component": "M06 › Superfícies", "contract": "IOSurface, Metal, direitos e descritores", "status": "APPROVED", "reason": "", "seconds": 1.266, "log": "v6-native.log"}
+{"number": 8, "name": "v6-cli", "component": "M06 › CLI", "contract": "Perfil público e diagnóstico", "status": "APPROVED", "reason": "", "seconds": 0.462, "log": "v6-cli.log"}
+{"number": 9, "name": "v6-dashboard", "component": "M06 › Executor", "contract": "Seleção no Dashboard", "status": "APPROVED", "reason": "", "seconds": 0.096, "log": "v6-dashboard.log"}
+{"number": 7, "name": "v6-policy", "component": "M06 › Autorização", "contract": "Assinaturas, identidade, revogação e saturação", "status": "APPROVED", "reason": "", "seconds": 3.448, "log": "v6-policy.log"}
+{"number": 10, "name": "v6-store-hello", "component": "M06 › Instalações › hello", "contract": "Volume privado e base assinada", "status": "APPROVED", "reason": "", "seconds": 0.002, "log": "v6-store-hello.log"}
+{"number": 11, "name": "v6-store-counter", "component": "M06 › Instalações › counter", "contract": "Volume privado e base assinada", "status": "APPROVED", "reason": "", "seconds": 0.002, "log": "v6-store-counter.log"}
+{"number": 13, "name": "v6-store-layout", "component": "M06 › Instalações › layout", "contract": "Volume privado e base assinada", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-store-layout.log"}
+{"number": 12, "name": "v6-store-input", "component": "M06 › Instalações › input", "contract": "Volume privado e base assinada", "status": "APPROVED", "reason": "", "seconds": 0.002, "log": "v6-store-input.log"}
+{"number": 14, "name": "v6-store-second", "component": "M06 › Instalações › second", "contract": "Volume privado e base assinada", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-store-second.log"}
+{"number": 15, "name": "unit", "component": "Rust", "contract": "Unidades com Keystore", "status": "APPROVED", "reason": "", "seconds": 1.566, "log": "unit.log"}
+{"number": 17, "name": "v6-shared", "component": "M06 › Concorrência", "contract": "Contratos Rust", "status": "APPROVED", "reason": "", "seconds": 0.003, "log": "v6-shared.log"}
+{"number": 16, "name": "v6-grant", "component": "M06 › Core e QGK", "contract": "Contratos Rust", "status": "APPROVED", "reason": "", "seconds": 0.004, "log": "v6-grant.log"}
+{"number": 18, "name": "v6-focus", "component": "M06 › Entrada e foco", "contract": "Contratos Rust", "status": "APPROVED", "reason": "", "seconds": 0.003, "log": "v6-focus.log"}
+{"number": 19, "name": "v6-producer", "component": "M06 › Isolamento", "contract": "Contratos Rust", "status": "APPROVED", "reason": "", "seconds": 0.002, "log": "v6-producer.log"}
+{"number": 21, "name": "v6-panel", "component": "M06 › Composição", "contract": "Contratos Rust", "status": "APPROVED", "reason": "", "seconds": 0.002, "log": "v6-panel.log"}
+{"number": 20, "name": "v6-buffer", "component": "M06 › Buffers e sincronização", "contract": "Contratos Rust", "status": "APPROVED", "reason": "", "seconds": 0.002, "log": "v6-buffer.log"}
+{"number": 22, "name": "v6-out", "component": "M06 › Encerramento e liberação", "contract": "Contratos Rust", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-out.log"}
+{"number": 23, "name": "v6-build", "component": "M06 › CLI", "contract": "Preparar executável e apresentador", "status": "APPROVED", "reason": "", "seconds": 0.062, "log": "v6-build.log"}
+{"number": 24, "name": "v6-public", "component": "M06 › CLI", "contract": "Counter instalado pelo package ID", "status": "APPROVED", "reason": "", "seconds": 13.265, "log": "v6-public.log"}
+{"number": 25, "name": "v6-hello", "component": "M06 › Janelas e apresentação › Hello", "contract": "Primeiro drawable", "status": "APPROVED", "reason": "", "seconds": 21.98, "log": "v6-hello.log"}
+{"number": 26, "name": "v6-counter", "component": "M06 › Entrada e foco › Counter", "contract": "Três cliques e conteúdo", "status": "FAILED", "reason": "RuntimeError", "seconds": 18.848, "log": "v6-counter.log"}
+{"number": 27, "name": "v6-input", "component": "M06 › Composição › Input", "contract": "Seleção, painel e atalhos", "status": "APPROVED", "reason": "", "seconds": 24.314, "log": "v6-input.log"}
+{"number": 28, "name": "v6-keyboard", "component": "M06 › Entrada e foco › Input", "contract": "Digitação, símbolos e setas", "status": "APPROVED", "reason": "", "seconds": 27.719, "log": "v6-keyboard.log"}
+{"number": 29, "name": "v6-layout", "component": "M06 › Redimensionamento › Layout", "contract": "Cancelamento, três formatos e linha 24", "status": "APPROVED", "reason": "", "seconds": 25.65, "log": "v6-layout.log"}
+{"number": 30, "name": "v6-early", "component": "M06 › Encerramento › Hello", "contract": "Fechar antes do recibo", "status": "APPROVED", "reason": "", "seconds": 11.985, "log": "v6-early.log"}
+{"number": 32, "name": "v6-metrics-hello", "component": "M06 › Desempenho", "contract": "hello · abertura e recursos", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-metrics-hello.log"}
+{"number": 31, "name": "v6-pixels-hello", "component": "M06 › Visual Probe › hello", "contract": "Regiões, cores e limites", "status": "APPROVED", "reason": "", "seconds": 0.382, "log": "v6-pixels-hello.log"}
+{"number": 34, "name": "v6-metrics-counter", "component": "M06 › Desempenho", "contract": "counter · abertura e recursos", "status": "BLOCKED", "reason": "v6-counter", "seconds": 0.0, "log": "v6-metrics-counter.log"}
+{"number": 33, "name": "v6-pixels-counter", "component": "M06 › Visual Probe › counter", "contract": "Regiões, cores e limites", "status": "BLOCKED", "reason": "v6-counter", "seconds": 0.0, "log": "v6-pixels-counter.log"}
+{"number": 36, "name": "v6-metrics-input", "component": "M06 › Desempenho", "contract": "input · abertura e recursos", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-metrics-input.log"}
+{"number": 35, "name": "v6-pixels-input", "component": "M06 › Visual Probe › input", "contract": "Regiões, cores e limites", "status": "APPROVED", "reason": "", "seconds": 0.089, "log": "v6-pixels-input.log"}
+{"number": 38, "name": "v6-metrics-keyboard", "component": "M06 › Desempenho", "contract": "keyboard · abertura e recursos", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-metrics-keyboard.log"}
+{"number": 37, "name": "v6-pixels-keyboard", "component": "M06 › Visual Probe › keyboard", "contract": "Regiões, cores e limites", "status": "APPROVED", "reason": "", "seconds": 0.179, "log": "v6-pixels-keyboard.log"}
+{"number": 40, "name": "v6-metrics-layout", "component": "M06 › Desempenho", "contract": "layout · abertura e recursos", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "v6-metrics-layout.log"}
+{"number": 39, "name": "v6-pixels-layout", "component": "M06 › Visual Probe › layout", "contract": "Regiões, cores e limites", "status": "APPROVED", "reason": "", "seconds": 0.194, "log": "v6-pixels-layout.log"}
+{"number": 41, "name": "v6-same", "component": "M06 › Multi-instance", "contract": "Counter + Counter", "status": "APPROVED", "reason": "", "seconds": 40.831, "log": "v6-same.log"}
+{"number": 42, "name": "v6-distinct", "component": "M06 › Multi-instance", "contract": "Counter + Layout", "status": "APPROVED", "reason": "", "seconds": 45.19, "log": "v6-distinct.log"}
+{"number": 43, "name": "v6-loss", "component": "M06 › Recuperação de falhas", "contract": "Counter + Counter", "status": "APPROVED", "reason": "", "seconds": 39.986, "log": "v6-loss.log"}
+{"number": 44, "name": "v6-loss-distinct", "component": "M06 › Recuperação de falhas", "contract": "Counter + Layout", "status": "APPROVED", "reason": "", "seconds": 83.209, "log": "v6-loss-distinct.log"}

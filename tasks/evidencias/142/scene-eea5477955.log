@@ -1,0 +1,5 @@
+surfaceflinger: awaiting input update=5
+surfaceflinger: acknowledged update=5 listener=1 layer=49 owner=92980 config=0 hidden=false region=[0, 0, 1080, 2400]
+surfaceflinger: acknowledged update=5 listener=1 layer=50 owner=92963 config=5 hidden=false region=[-10800, -24000, 10800, 24000]
+surfaceflinger: resumed input update=5
+surfaceflinger: resize producer=92980 extent=[1200, 1920]
