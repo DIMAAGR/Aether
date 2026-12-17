@@ -812,6 +812,7 @@ impl Descriptors {
         flags: u32,
         virtual_file: Option<Content>,
     ) -> Result<i64, super::Pending> {
+        let started = super::scan_io::visual::start_open();
         const SUPPORTED: u32 = O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_PATH | O_DIRECTORY;
         if flags & 3 == 1 || flags & 3 == 2 {
             return Ok(-EACCES);
@@ -870,8 +871,10 @@ impl Descriptors {
                 },
             },
         );
-        if flags & O_PATH == 0 {
-            super::scan_io::visual::opened(canonical);
+        if flags & O_PATH == 0
+            && let Some(started) = started
+        {
+            super::scan_io::visual::opened(canonical, started);
         }
         self.notify_file(&self.opened[&number], super::inotify::OPEN);
         Ok(i64::from(number))

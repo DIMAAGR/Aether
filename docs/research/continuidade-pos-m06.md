@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base fda30d2. [Build 30](../../tasks/141-reuso.md#resultado-do-build-30). Omissão dos quatro DEX de laboratório confirmada em 17 publicações. CLI e5de2a9b87 e nativa 935e2dbd aprovadas, PTY ao vivo, CLI padrão restaurada. Preservar libGLES e reaberturas de JAR. Abertura instalada lenta, PM terminou antes das recusas WAL esperadas. Próximo lote AET-148 com AET-141 e AET-138. Investigar posse do lock do volume em tools/android_session/session.py:3517, visual.rs::reserve, activity.rs::session e admissão do cache. Evitar lacuna entre resolução e escrita, preservar exclusão de clientes antigos, encerramento e controle LAB. Revisar critérios do WAL sem promover a concessão instalada antecipadamente. Conferir espaço antes de compilar. Acompanhar Binder 48727d3d, áudio d3dc6c12f0 e apresentação 8678b4e4. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 29
+
 17/12 · Base 6aa4871. [Build 29](../../tasks/141-reuso.md#resultado-do-build-29). Catálogo visual indexado. CLI 988d18dee8 e nativa 22697b50 aprovadas, PTY ao vivo, CLI padrão restaurada. Todos os 195 arquivos HWUI e 34 JARs foram mapeados. Tempo até Metal maior nas três rotas, sem atribuição causal. Próxima investigação AET-141 com AET-148. Identificar arquivos por origem, incluindo quatro DEX de provas M03 do snapshot e uma DSO sem acesso, comparar consumidores e custo das aberturas duplicadas de JAR. Manter SHA na publicação RX, RELRO e W^X. Conferir espaço antes de builds. Acompanhar Binder 48727d3d, áudio d3dc6c12f0 e apresentação 8678b4e4. M06/M05/M00 integrais reservados ao encerramento.
 
 ## Histórico do build 28

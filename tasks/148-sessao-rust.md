@@ -204,3 +204,7 @@ cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-d
 ## Integração no build 28
 
 O [leitor Rust do worker](141-reuso.md#resultado-do-build-28) verifica e entrega o mesmo descritor para APEX, classes, bibliotecas e APK nos caminhos migrados. O app e o instalador com ART recebem só a opção de medição adicional no diagnóstico completo. A coordenação externa restante mantém a AET-148 aberta.
+
+## Integração no build 30
+
+A [seleção dos DEX de sessão](141-reuso.md#resultado-do-build-30) fica no publicador Rust hospedado. O controle diferencial não usa o filtro. A composição do adaptador e a posse do lock do volume ainda estão pendentes.

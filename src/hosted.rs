@@ -17,6 +17,32 @@ fn digest_hex(bytes: &[u8]) -> String {
     })
 }
 
+// These four LAB entry points share the base property image. Hosted ART
+// receives its actual entry DEX separately from the verified worker profile.
+fn session_file(path: &str) -> bool {
+    !matches!(
+        path.strip_prefix("/data/local/tmp/aether-diff/"),
+        Some("m03-probe.dex" | "m03-references.dex" | "m03-barriers.dex" | "m03-memory.dex")
+    )
+}
+
+fn publish_session_snapshot(
+    directory: &Path,
+    mutable: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let counts = bionic_resources::publish_selected(directory, mutable, session_file)?;
+    if ["AETHER_TEST_ACTIVATION_TRACE", "AETHER_TEST_ARTIFACT_IO"]
+        .iter()
+        .any(|key| std::env::var_os(key).as_deref() == Some("1".as_ref()))
+    {
+        eprintln!(
+            "session-snapshot files={} bytes={} omitted={}",
+            counts.files, counts.bytes, counts.omitted
+        );
+    }
+    Ok(())
+}
+
 // The two native services have no Java classpath. Preserve the common
 // linker dependencies, even when a basename has multiple namespace owners.
 fn native_file(path: &str) -> bool {
@@ -120,6 +146,52 @@ pub(crate) fn run() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosted_snapshot_excludes_only_lab_entries() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("session-filter-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        let manifest = dir.join("manifest.txt");
+        let mut rows = String::new();
+        for suffix in ["probe", "references", "barriers", "memory"] {
+            let path = format!("{DEVICE_DIR}/m03-{suffix}.dex");
+            assert!(!session_file(&path));
+            assert!(session_file(&format!("{path}.bak")));
+            assert!(session_file(&format!("/else/m03-{suffix}.dex")));
+            writeln!(rows, "file {path} {}\nfs {path} unused", sha256(b"lab")).unwrap();
+        }
+        assert!(session_file(
+            "/data/local/tmp/aether-diff/m05-framework.dex"
+        ));
+        std::fs::write(&manifest, rows)?;
+        let counts = bionic_resources::publish_selected(&dir, &[], session_file).unwrap();
+        assert_eq!((counts.omitted, counts.files, counts.bytes), (4, 0, 0));
+        assert!(bionic_resources::publish_snapshot(&dir).is_err());
+        for row in [
+            "alias /x /data/local/tmp/aether-diff/m03-memory.dex",
+            "alias /data/local/tmp/aether-diff/m03-probe.dex /x",
+        ] {
+            std::fs::write(&manifest, row)?;
+            assert!(
+                publish_session_snapshot(&dir, &[])
+                    .unwrap_err()
+                    .to_string()
+                    .contains("alias")
+            );
+        }
+        std::fs::write(
+            &manifest,
+            format!("file /retained.dex {}\n", sha256(b"good")),
+        )?;
+        std::fs::write(dir.join("retained.dex"), b"changed")?;
+        assert!(
+            publish_session_snapshot(&dir, &[])
+                .unwrap_err()
+                .to_string()
+                .contains("divergente")
+        );
+        std::fs::remove_dir_all(dir)
+    }
 
     #[test]
     fn native_workers_keep_linker_and_service_dependencies() {

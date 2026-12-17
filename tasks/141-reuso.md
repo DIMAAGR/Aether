@@ -269,3 +269,28 @@ rustc --edition 2024 --test -O tasks/evidencias/141/catalog.rs -o target/catalog
 target/catalog29 --nocapture --test-threads=1
 sh tasks/evidencias/141/visual_io.sh target/differential/suites/m06/*988d18dee8/v6-public/activity-* target/differential/suites/m06/*988d18dee8/v6-temporary/activity-b8bb4908* target/differential/activity-22697b50*
 ```
+
+## Plano do build 30 · base fda30d2
+
+O manifesto base de aet-029/property-snapshot inclui em /data/local/tmp/aether-diff os DEX m03-probe, m03-references, m03-barriers e m03-memory, total de 11.336 bytes. m03.rs:1779–1814 usa essas classes nas provas diferenciais. snapshot::create clona a mesma árvore para System, Installer com ART e App. Em m03.rs:2129, publish_binder_session_snapshot publica os arquivos antes de selecionar a classe hospedada. Os DEX do framework e do cliente vêm de verificações separadas. O gerenciador e o provedor já dispensam todos os DEX.
+
+Separar o publicador hospedado em src/hosted.rs do controle em tests/differential/main.rs. Omitir somente os quatro nomes completos no registro de exports do snapshot Binder, inclusive linhas de filesystem, recusar alias para nome omitido, manter a cópia privada e os demais pinos. Reverter pelo callback integral. Conferir nome próximo, alias nos dois sentidos, ausência de leitura dos omitidos, digest trocado, LAB integral e inventário independente por processo. No Counter exigir um DEX usado e preservação das demais contagens de arquivos em relação ao build 29.
+
+Para as 68 aberturas de JAR medir a primeira abertura de cada um e as repetições em Descriptors::open_inner até a inserção, sem contar resolução anterior e sem inferir custo de ART. Identificar a DSO sem acesso por SHA-256 do nome convidado exportado e cruzar offline com catálogo, sem caminho nem dados do usuário no log. Conservar toda a cadeia ELF. Executar matriz do build 29, auditorias dos snapshots e PTY. Cliente nativo dispensa o snapshot do instalador. A amostra usa diagnóstico completo.
+
+## Resultado do build 30
+
+17/12/2026 · Mac ARM64, Android 15, base fda30d2. [Publicador Rust](../src/hosted.rs) omite os quatro DEX de laboratório no snapshot Binder hospedado. As árvores privadas clonadas ainda contêm os arquivos. A [auditoria](evidencias/141/session_snapshot.rs) conferiu todos os manifestos após saída. [17 publicações](evidencias/141/session30a.jsonl) em sete sessões, sete SystemServer, seis instaladores ART, três apps e um artd. Cada uma dispensou quatro arquivos e 11.336 bytes de verificação, 192.712 bytes lógicos no lote. Sem inferência sobre disco físico ou RSS. O controle diferencial conserva a árvore completa.
+
+[Uso no Counter](evidencias/141/visual30a.jsonl). Nas três aberturas, somente um DEX publicado, aberto e mapeado. Mesmas contagens de acessos do build 29 para HWUI, bibliotecas, JAR e DEX. [Tempo e identidade](evidencias/141/files30a.jsonl). As 34 reaberturas de JAR somaram 42.580, 35.293 e 26.081 ns dentro de open_inner, respectivamente na instalada, temporária e nativa. Não alterar esse caminho com base nesses custos. Excluem resolução anterior, leituras e trabalho no ART. A [correspondência no catálogo](evidencias/141/resolve_dso.sh) em 193320.cxwiWR3z identificou /vendor/lib64/egl/libGLES.so. Manter o driver verificado e a concessão de display. Esta amostra do Canvas por software não cobre usos de EGL.
+
+Matriz iniciada em 192814.MRdVKy5K, cinco testes de binário por perfil, controles Rust, adaptador, formatação, Clippy, build diferencial e dashboard aprovados. PTY 193303.9UgGcMmo confirmou atualização ao vivo. CLI e5de2a9b87 3/3 e cliente nativo 935e2dbd aprovados. [Artefatos](evidencias/141/artifact30a.jsonl), [projeções nativas](evidencias/141/projection30a.jsonl), [reuso](evidencias/141/reuse30a.jsonl), [prontidão](evidencias/141/readiness30a.jsonl), [Counter](evidencias/141/counter30a.jsonl) e [coleta](evidencias/141/launch30a.jsonl) conferidos. 7, 9 e 7 apresentações, 16 processos recolhidos em cada abertura. CLI restaurada 70ba1f1c80c123df6fa000e01554a75d6ab92f63d50c9876d0c75af06374651e. Nativa a068e1ee25ce9dd9b21858e20023883538288a01596f8837e36ef45397162107.
+
+Até Metal foram 17,421, 9,683 e 7,701 s. Das 90 amostras de carga, uma detectou compilador e nenhuma detectou Studio. A rota instalada levou 8,433 s no intervalo de ofertas e 3.710 ms em StartPackageManagerService. No managed.stderr de 90c6408e esse serviço terminou às 22:31:43.686, antes das quatro recusas de mmap do índice WAL às 22:31:45.001–007. A rota instalada é o controle sem concessão da AET-138 e já tinha as mesmas quatro recusas nos builds 28 e 29. Não atribuir a lentidão do PackageManager ao índice nem ao Studio. AET-141 segue aberta.
+
+```sh
+rustc --edition 2024 -D warnings tasks/evidencias/141/session_snapshot.rs -o target/session_snapshot30
+target/session_snapshot30 target/differential/suites/m06/*e5de2a9b87/v6-*/activity-* target/differential/activity-935e2dbd*
+sh tasks/evidencias/141/visual_files.sh target/differential/suites/m06/*e5de2a9b87/v6-public/activity-* target/differential/suites/m06/*e5de2a9b87/v6-temporary/activity-d4e78d73* target/differential/activity-935e2dbd*
+sh tasks/evidencias/141/resolve_dso.sh tasks/evidencias/141/files30a.jsonl
+```

@@ -5,12 +5,15 @@ use std::{
     collections::{HashMap, HashSet},
     io::Write,
     sync::{OnceLock, atomic::AtomicU64},
+    time::Instant,
 };
 
 const GROUPS: [&str; 4] = ["hwui", "dso", "jar", "dex"];
 struct Entry {
     group: usize,
     opens: AtomicU64,
+    first_ns: AtomicU64,
+    repeat_ns: AtomicU64,
     io: Counts,
 }
 type Index = HashMap<Vec<u8>, Entry>;
@@ -36,6 +39,8 @@ fn index<'a>(names: impl Iterator<Item = &'a [u8]>, closure: &str) -> Index {
                 Entry {
                     group,
                     opens: AtomicU64::new(0),
+                    first_ns: AtomicU64::new(0),
+                    repeat_ns: AtomicU64::new(0),
                     io: Counts::default(),
                 },
             ))
@@ -50,9 +55,22 @@ pub(in crate::subsystems::linux) fn enable<'a>(
     INDEX.get_or_init(|| index(names, closure));
 }
 
-pub(in crate::subsystems::linux) fn opened(name: &[u8]) {
+pub(in crate::subsystems::linux) fn start_open() -> Option<Instant> {
+    INDEX.get().map(|_| Instant::now())
+}
+
+pub(in crate::subsystems::linux) fn opened(name: &[u8], start: Instant) {
     if let Some(entry) = INDEX.get().and_then(|i| i.get(name)) {
-        entry.opens.fetch_add(1, Relaxed);
+        let n = entry.opens.fetch_add(1, Relaxed);
+        if entry.group == 2 {
+            let elapsed = start.elapsed().as_nanos() as u64;
+            let bucket = if n == 0 {
+                &entry.first_ns
+            } else {
+                &entry.repeat_ns
+            };
+            bucket.fetch_add(elapsed, Relaxed);
+        }
     }
 }
 
@@ -86,6 +104,30 @@ fn totals(index: &Index) -> [[u64; 9]; 4] {
     sums
 }
 
+fn jar_summary(index: &Index) -> [u64; 4] {
+    let mut result = [0; 4];
+    for e in index.values().filter(|e| e.group == 2) {
+        let opens = e.opens.load(Relaxed);
+        result[0] += u64::from(opens != 0);
+        result[1] += opens.saturating_sub(1);
+        result[2] += e.first_ns.load(Relaxed);
+        result[3] += e.repeat_ns.load(Relaxed);
+    }
+    result
+}
+
+fn unused_libraries(index: &Index) -> impl Iterator<Item = String> + '_ {
+    index
+        .iter()
+        .filter(|(_, entry)| {
+            entry.group == 1
+                && entry.opens.load(Relaxed) == 0
+                && entry.io.reads.load(Relaxed) == 0
+                && entry.io.maps.load(Relaxed) == 0
+        })
+        .map(|(name, _)| crate::shared::algorithms::digest::sha256_hex(name))
+}
+
 pub(super) fn sample(fd: i32, bytes: &[u8]) {
     let Some(index) = INDEX.get() else { return };
     if fd != 1 {
@@ -98,6 +140,15 @@ pub(super) fn sample(fd: i32, bytes: &[u8]) {
     } else {
         return;
     };
+    let [first, repeats, first_ns, repeat_ns] = jar_summary(index);
+    let row = format!("visual-jars {stage} {first} {repeats} {first_ns} {repeat_ns}\n");
+    let _ = std::io::stderr().lock().write_all(row.as_bytes());
+    if stage == "destroyed" {
+        for id in unused_libraries(index) {
+            let row = format!("visual-idle-dso {id}\n");
+            let _ = std::io::stderr().lock().write_all(row.as_bytes());
+        }
+    }
     for (group, [files, opened, read, mapped, opens, reads, bytes, maps, span]) in
         GROUPS.into_iter().zip(totals(index))
     {
@@ -118,8 +169,18 @@ fn distinct_counts_only_include_exported_names() {
     a.io.record(7, false);
     a.io.record(0, false);
     a.io.record(16384, true);
+    assert_eq!(
+        unused_libraries(&index).collect::<Vec<_>>(),
+        [crate::shared::algorithms::digest::sha256_hex(b"b.so")]
+    );
     let rows = totals(&index);
     assert_eq!(rows[0], [1, 1, 1, 1, 2, 2, 7, 1, 16384]);
+    assert_eq!(jar_summary(&index), [0; 4]);
+    let jar = &index[b"c.jar".as_slice()];
+    jar.opens.store(3, Relaxed);
+    jar.first_ns.store(100, Relaxed);
+    jar.repeat_ns.store(204, Relaxed);
+    assert_eq!(jar_summary(&index), [1, 2, 100, 204]);
     for row in &rows[1..] {
         assert_eq!(*row, [1, 0, 0, 0, 0, 0, 0, 0, 0]);
     }

@@ -1294,7 +1294,7 @@ fn publish_mainline(
 fn publish_binder_session_snapshot(
     directory: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    publish_session_with(directory, bionic_resources::publish_snapshot_except)
+    publish_session_with(directory, super::publish_session_snapshot)
 }
 
 type SnapshotPublisher = fn(&std::path::Path, &[&str]) -> Result<(), Box<dyn std::error::Error>>;

@@ -24,6 +24,7 @@ mod bionic_capture;
 mod bionic_resources;
 // Keep the complete reference snapshot for the differential control.
 use bionic_resources::publish_snapshot_except as publish_native_snapshot;
+use bionic_resources::publish_snapshot_except as publish_session_snapshot;
 mod lifecycle;
 mod linux_memory;
 mod linux_threads;
