@@ -64,6 +64,20 @@ def temporary_launch(path):
     output = command(path, [CLI, "run", apk, "-l", "--hold", "1"])
     require(not set(WORK.glob("temporary-*")) - before, "temporary volume left after launch")
     result = verify_temporary(output, WORK)
+    # Keep historical replay independent of the current product choice.
+    install = WORK / result["sessions"][0]
+    events = [json.loads(line)["event"] for line in (install / "activation.jsonl").read_text().splitlines()]
+    required = ["install.media_metrics.disabled", "audio.prepare", "audio.registered"]
+    require([event for event in events if event in required] == required
+            and not {"audio.delayed", "activity.spawn", "core.visual.dispatch"}.intersection(events),
+            "unexpected install activation sequence")
+    log = (install / "managed.stderr").read_text(errors="replace")
+    elapsed = re.findall(r"StartAudioService took to complete: (\d+)ms", log)
+    require(len(elapsed) == 1 and "Waiting for service 'media.metrics'" not in log
+            and 'Access denied finding property "media.metrics.enabled"' not in log
+            and "AudioSystem: getService: waiting for media.audio_" not in log,
+            "unexpected audio lookup during install")
+    result["install_audio_ms"] = int(elapsed[0])
     (path / "temporary.json").write_text(json.dumps(result))
 
 

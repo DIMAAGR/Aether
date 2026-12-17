@@ -548,7 +548,7 @@ def supervise_artd(control, driver, framework, logs, env, exits):
 
 
 def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
-           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False, preview=None, input_peer=None, package_signal=None):
+           display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False, preview=None, input_peer=None, package_signal=None, install_no_metrics=False):
     policy, _ = stack.enter_context(LOCAL["authority"]())
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
@@ -574,6 +574,15 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
     if artd_control is not None:
         args.extend(("--artd-control", str(artd_control.fileno())))
         extra.append(artd_control.fileno())
+    if install_no_metrics:
+        if (activity_channel is not None or direct or preview is not None or not properties
+                or not readiness or artd_control is None):
+            raise RuntimeError("invalid installation property profile")
+        target = "u:r:system_server:s0 u:object_r:default_prop:s0 file"
+        LOCAL["expect"](policy, f"{target} write", 0)
+        for perm in ("read", "open", "getattr", "map"):
+            LOCAL["expect"](policy, f"{target} {perm}", 1)
+        args.append("--install-no-metrics")
     if activity_channel:
         status = "u:r:system_server:s0 u:object_r:init_service_status_private_prop:s0 file"
         LOCAL["expect"](policy, f"{status} write", 0)
@@ -2643,6 +2652,12 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
     await_line(client, logs / "installer.stdout", marker, suffix=True)
 
 
+def hosted_visual_install(request, mode, reopen, lab):
+    # Selection only. The original certificate and payload checks precede this call.
+    return bool(not lab and mode == "hosted" and not reopen and request
+                and len(request) == 2 and request[1] in VISUAL_FILES)
+
+
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
@@ -2674,6 +2689,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     system_area = areas / "u:object_r:system_prop:s0"
     launching_activity = bool(install_activity and len(install_activity) == 3)
     visual_launch = bool(launching_activity and not setup and install_activity[1] in VISUAL_FILES)
+    visual_install = hosted_visual_install(install_activity, launch_mode, reopen_users, LAB)
+    install_no_metrics = visual_install and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
     if property_service:
         read_only_areas = {"fingerprint_prop": "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6"}
         if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
@@ -2695,7 +2712,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         mutable = ["system_prop", "debug_prop", "dalvik_runtime_prop", "timezone_prop", cache_context]
         system_area.write_bytes(empty_area)
         cache_area.write_bytes(empty_area)
-        if install_activity and len(install_activity) == 3:
+        if install_no_metrics:
+            # Private volatile trie only. No config, boot status or Activity channel.
+            with (areas / "u:object_r:default_prop:s0").open("xb") as area:
+                area.write(empty_area)
+            mutable.append("default_prop")
+        if launching_activity:
             # No bootanimation process in this product. Let Bionic look up
             # init.svc.bootanim in an empty read-only trie. No state is published.
             status = "dev/__properties__/u:object_r:init_service_status_private_prop:s0"
@@ -2949,7 +2971,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
                 readiness=(address, context, serial), properties=properties, display_control=broker_control, artd_control=artd_control,
-                activity_channel=ui_control, direct=direct, preview=preview, input_peer=input_peer, package_signal=package_signal,
+                install_no_metrics=install_no_metrics, activity_channel=ui_control, direct=direct, preview=preview, input_peer=input_peer, package_signal=package_signal,
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
         if package_signal is not None:
             package_signal.close()
@@ -3084,6 +3106,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     raise RuntimeError("Service Manager did not publish readiness")
                 time.sleep(.005)
             activation_event(logs, "manager.ready")
+        if install_no_metrics:
+            product_area = areas / "u:object_r:default_prop:s0"
+            if property_value(product_area.read_bytes(), b"media.metrics.enabled") != b"0":
+                raise RuntimeError("missing installation media product policy")
+            activation_event(logs, "install.media_metrics.disabled")
         if launching_activity:
             ui_pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
         if LAB and property_service:
@@ -3379,9 +3406,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         await_line(probe, stderr, attached, 180)
                         check_display_order(stderr.read_text())
                     if audio_policy:
-                        prepare = (launching_activity and audio_parameters
+                        prepare = ((launching_activity or visual_install) and audio_parameters
                                    and os.environ.get("AETHER_TEST_PREPARE_AUDIO") == "1")
-                        # The activity profile needs logical policy. Overlap its
+                        # Both profiles need logical policy. Overlap its
                         # registration with display attachment and other services.
                         if not prepare:
                             await_line(probe, stderr, AUDIO_POLICY_WAIT, 180)

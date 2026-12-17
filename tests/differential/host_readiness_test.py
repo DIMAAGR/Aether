@@ -19,6 +19,18 @@ wait = domain["await_line"]
 
 
 class Readiness(unittest.TestCase):
+    def test_visual_install_profile(self):
+        select = domain["hosted_visual_install"]
+        for digest in domain["VISUAL_FILES"]:
+            install = ("dir", digest)
+            self.assertTrue(select(install, "hosted", False, False))
+            self.assertFalse(select(install, "hosted", False, True))
+            self.assertFalse(select(install, "hosted", True, False))
+            self.assertFalse(select(install, "direct", False, False))
+            self.assertFalse(select((*install, "component"), "hosted", False, False))
+        for request in (None, (), ("dir",), ("dir", "0" * 64)):
+            self.assertFalse(select(request, "hosted", False, False))
+
     def setUp(self):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)

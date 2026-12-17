@@ -710,6 +710,7 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             _ => (None, rest),
         };
         let (activity_launch, no_metrics, rest) = match rest {
+            [flag, tail @ ..] if flag == "--install-no-metrics" => (None, true, tail),
             [flag, fd, rest @ ..]
                 if matches!(
                     flag.as_str(),
@@ -783,6 +784,12 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
             }
             _ => (None, rest),
         };
+        if no_metrics
+            && activity_launch.is_none()
+            && (artd.is_none() || properties.is_none() || readiness.is_none())
+        {
+            return Err("installation requires supervised private properties".into());
+        }
         let mut admitted = Vec::new();
         for participant in participants {
             let fields: Vec<_> = participant.split(':').collect();
