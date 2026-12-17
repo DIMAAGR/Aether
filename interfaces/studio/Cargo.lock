@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "aether-admin"
-version = "0.6.2+10"
+version = "0.1.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "aether-studio"
-version = "0.6.2+10"
+version = "0.1.0"
 dependencies = [
  "aether-admin",
  "async-channel",

@@ -244,6 +244,21 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | AET-088 | [Medir o ciclo de desenvolvimento contra o Android Emulator](088-bench-ciclo-dev.md) | Condicional | [AET-051](051-flutter-debug.md), [AET-043](043-bench-sessao.md) |
 | AET-089 | [Executar testes Flutter e o Aether em CI](089-testes-flutter-e-ci.md) | Condicional | [AET-051](051-flutter-debug.md), [AET-054](054-perfis-e-automacao.md), [AET-010](010-toolchain-e-regressao.md) |
 
+## Interfaces administrativas
+
+Trilha independente dos marcos. Não atrasa nem bloqueia o Pós-M06. CLI, TUI e Studio observam o mesmo runtime sem assumir autoridade sobre ele. [Arquitetura](../docs/architecture/interfaces.md) · [ADR 090](../docs/decisions/decisoes.md#adr-090--modelo-administrativo-compartilhado) · [ADR 091](../docs/decisions/decisoes.md#adr-091--aether-studio-em-rust-com-gpui)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-160 | [Compartilhar o modelo administrativo entre TUI e Studio](160-modelo-administrativo.md) | Em andamento | AET-131 |
+| AET-161 | [Criar o Aether Studio.app](161-aether-studio.md) | Em andamento | AET-160 |
+| AET-162 | [Evoluir a TUI sobre o modelo compartilhado](162-evolucao-tui.md) | Em andamento | AET-131, AET-147, AET-160 |
+| AET-163 | [Contrato administrativo de instalações](163-contrato-instalacoes.md) | Planejada | AET-074 |
+| AET-164 | [Contrato administrativo de sessões](164-contrato-sessoes.md) | Planejada | AET-046, AET-148 |
+| AET-165 | [Contrato de inspeção de gates](165-contrato-gates.md) | Planejada | AET-125 |
+| AET-166 | [Executar uma série de benchmark pela CLI](166-contrato-benchmarks.md) | Planejada | AET-043, AET-146 |
+| AET-167 | [Distribuir o Aether Studio.app](167-distribuicao-studio.md) | Planejada | AET-161 |
+
 ## Expansão de plataforma e experiência desktop
 
 [Referência de escopo](../docs/foundation/estrategia.md#sequência-de-investimento)

@@ -8,7 +8,7 @@ target=${CARGO_TARGET_DIR:-$root/target}
 app="$target/studio/Aether Studio.app"
 cargo build --release --locked --manifest-path "$here/Cargo.toml" --target-dir "$target" "$@"
 
-full=$(sed -n 's/^version = "\(.*\)"/\1/p' "$here/Cargo.toml" | head -1)
+full=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 version=${full%%+*}
 build=${full#*+}
 work="$target/studio/new"
