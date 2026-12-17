@@ -1,13 +1,37 @@
-use crate::{commands, images, journal::*, state::*, views::TABS};
+use crate::{
+    commands, images,
+    journal::*,
+    palette::{Action, Palette},
+    rows::CLOSED,
+    state::*,
+};
 use crossterm::event::*;
 use std::path::PathBuf;
-const HELP: &str = "1–6  abas   Tab / ⇧Tab  painéis   ↑↓ PgUp PgDn  navegar\nEnter  detalhes / anexar lote   Esc  voltar   q  fechar painel\n/  texto ou componente   f  estado / nível   h  lotes   a  ao vivo\nEspaço  grupo / follow   + −  expandir / recolher todos\nb  série e base local   l  log   [ stderr   ] stdout   L feed\no  editor   c  código   y  copiar   p  copiar caminho\nd  diferenças de pixels (Apps)   r  repetir caso   R  repetir falhas\nConfirme com Enter. Sem pausa ou cancelamento de processos.\nCtrl+P  paleta   ? ajuda";
+const HELP: &str = "Navegar
+1–7  abas · Tab e ⇧Tab  painéis · ↑↓ PgUp PgDn Home End  linhas
+Ctrl+P  paleta · /  busca · f  filtro · g  agrupar por dono, estado ou lista
+Espaço  abrir ou fechar grupo · +  abrir todos · −  fechar todos
+Esc  voltar · q  sair
+
+Testes
+h  lotes · a  ao vivo · r  repetir caso · R  repetir falhas
+l  log · [  stderr · ]  stdout · i  histórico do caso · d  diferença de pixels
+
+Apps e runtime
+x  abrir o app em janela própria, pelo aether run
+Não há pausa nem encerramento daqui. Feche a janela do app.
+
+Arquivos
+o  editor · c  código do caso · y  copiar linha · p  copiar caminho
+L  registros reunidos · Espaço nos logs  acompanhar ou pausar";
 pub fn handle(s: &mut State, e: Event) -> bool {
     let k = match e {
         Event::Mouse(m) if !s.inline => match m.kind {
             MouseEventKind::ScrollUp => KeyCode::Up,
             MouseEventKind::ScrollDown => KeyCode::Down,
-            MouseEventKind::Down(MouseButton::Left) if s.overlay.is_empty() && !s.editing => {
+            MouseEventKind::Down(MouseButton::Left)
+                if s.overlay.is_empty() && s.palette.is_none() && !s.editing =>
+            {
                 if m.row == 0 {
                     if let Some(i) = s
                         .links
@@ -16,6 +40,13 @@ pub fn handle(s: &mut State, e: Event) -> bool {
                     {
                         s.select(i)
                     }
+                } else if let Some((_, tab)) = s
+                    .cards
+                    .iter()
+                    .find(|(a, _)| a.contains((m.column, m.row).into()))
+                    .copied()
+                {
+                    s.select(tab)
                 } else if let Some(i) = s
                     .areas
                     .iter()
@@ -42,12 +73,9 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             if k.modifiers.contains(KeyModifiers::CONTROL) {
                 match k.code {
                     KeyCode::Char('c') => return false,
-                    KeyCode::Char('p') if s.pending.is_empty() => {
-                        s.overlay = format!(
-                            "Comandos · selecione uma tecla\n1–6 {}\n{HELP}",
-                            TABS.join("  ")
-                        );
-                        s.scroll = 0;
+                    KeyCode::Char('p') if s.pending.is_empty() && s.launch.is_none() => {
+                        s.overlay.clear();
+                        s.palette = Some(Palette::new(s));
                         return true;
                     }
                     _ => return true,
@@ -58,6 +86,9 @@ pub fn handle(s: &mut State, e: Event) -> bool {
         _ => return true,
     };
     use KeyCode::*;
+    if s.palette.is_some() {
+        return choose(s, k);
+    }
     if s.editing {
         match k {
             Esc => {
@@ -81,7 +112,21 @@ pub fn handle(s: &mut State, e: Event) -> bool {
         if k == Esc {
             s.overlay.clear();
             s.pending.clear();
+            s.launch = None;
             s.scroll = 0;
+            return true;
+        }
+        if k == Enter
+            && let Some(l) = s.launch.take()
+        {
+            s.overlay.clear();
+            s.notice = match commands::launch(&l.app, true) {
+                Ok((child, log)) => {
+                    s.children.push((l.name.clone(), child, log));
+                    format!("Abrindo {} · acompanhe em 7 Runtime", l.name)
+                }
+                Err(e) => e.to_string(),
+            };
             return true;
         }
         if k == Enter && !s.pending.is_empty() {
@@ -91,18 +136,14 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             s.scroll = 0;
             return true;
         }
-        if s.overlay.starts_with("Comandos") && matches!(k, Char(_)) {
-            s.overlay.clear()
-        } else {
-            scroll(s, k);
-            return true;
-        }
+        scroll(s, k);
+        return true;
     }
     let rows = s.rows();
-    let r = rows.get(s.pos).cloned().unwrap_or_default();
+    let r = s.current(&rows).unwrap_or_default();
     s.notice.clear();
     match k {
-        Char('1'..='6') => {
+        Char('1'..='7') => {
             if let Char(c) = k {
                 s.select(c as usize - '1' as usize)
             }
@@ -118,7 +159,7 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             } else if s.picker {
                 s.picker = false;
                 s.pos = 0
-            } else if s.tab == 5 && !s.log.as_os_str().is_empty() {
+            } else if s.tab == LOGS && !s.log.as_os_str().is_empty() {
                 s.select(1)
             } else {
                 s.query.clear();
@@ -182,15 +223,21 @@ pub fn handle(s: &mut State, e: Event) -> bool {
         Char(' ') | Enter if r.group => toggle(s),
         Char('+') => s.closed.clear(),
         Char('-') => {
-            s.closed = s
-                .run
-                .cases
-                .iter()
-                .flat_map(|v| parents(&field(v, "component")))
-                .collect();
+            let open = std::mem::take(&mut s.closed);
+            let keys: Vec<_> = s.rows().into_iter().filter(|r| r.group).collect();
+            s.closed = open;
+            s.closed.extend(keys.into_iter().map(|r| r.key));
             s.pos = 0
         }
-        Char(' ') if s.tab == 5 => s.follow = !s.follow,
+        Char('g') if !s.picker => {
+            s.groups[s.tab] = (s.groups[s.tab] + 1) % 3;
+            s.pos = 0
+        }
+        Char('x') if !r.app.is_empty() => {
+            let name = aether_admin::sessions::app_name(&r.app);
+            confirm(s, Launch { app: r.app, name })
+        }
+        Char(' ') if s.tab == LOGS => s.follow = !s.follow,
         Enter | Char('b') => {
             s.focus = 1;
             s.scroll = 0
@@ -200,15 +247,18 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             s.follow = false
         }
         Char('f') => {
-            s.filter = (s.filter + 1) % if s.tab == 5 { 4 } else { 5 };
+            s.filter = (s.filter + 1) % s.filters().len();
             s.pos = 0
         }
         Char('L') => {
-            s.select(5);
+            s.select(LOGS);
             s.set_log(PathBuf::new())
         }
         Char('l' | '[' | ']')
-            if !r.key.is_empty() && !r.group && !s.picker && matches!(s.tab, 0..=2) =>
+            if !r.file.as_os_str().is_empty()
+                && !r.group
+                && !s.picker
+                && (id(&r.key) && s.tab <= APPS || s.tab == RUNTIME) =>
         {
             let mut p = r.file;
             if k != Char('l') {
@@ -218,7 +268,7 @@ pub fn handle(s: &mut State, e: Event) -> bool {
                     "stdout.log"
                 })
             }
-            s.select(5);
+            s.select(LOGS);
             s.notice = p.display().to_string();
             s.set_log(p)
         }
@@ -244,7 +294,7 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             s.overlay = images::compare(&r.file, &r.image).unwrap_or_else(|e| e.to_string());
             s.scroll = 0
         }
-        Char('r' | 'R') if !s.picker => {
+        Char('r' | 'R') if !s.picker && s.tab <= APPS => {
             s.pending = if k == Char('R') {
                 s.run
                     .cases
@@ -265,6 +315,63 @@ pub fn handle(s: &mut State, e: Event) -> bool {
                     "Reexecutar com pré-requisitos? Enter confirma · Esc cancela\n{}",
                     s.pending.join("\n")
                 )
+            }
+        }
+        _ => (),
+    }
+    true
+}
+fn confirm(s: &mut State, launch: Launch) {
+    s.overlay = format!(
+        "Abrir {} numa janela própria?\nEnter confirma · Esc cancela\n\naether run {} -l\nA sessão continua mesmo que este painel feche.",
+        launch.name, launch.app
+    );
+    s.scroll = 0;
+    s.launch = Some(launch)
+}
+fn choose(s: &mut State, k: KeyCode) -> bool {
+    use KeyCode::*;
+    let Some(p) = &mut s.palette else { return true };
+    let last = p.found().len().saturating_sub(1);
+    match k {
+        Esc => s.palette = None,
+        Up => p.pos = p.pos.saturating_sub(1),
+        Down => p.pos = (p.pos + 1).min(last),
+        Backspace => {
+            p.query.pop();
+            p.pos = 0
+        }
+        Char(c) if p.query.len() < 64 => {
+            p.query.push(c);
+            p.pos = 0
+        }
+        Enter => {
+            let Some(action) = p.found().get(p.pos).map(|i| i.action.clone()) else {
+                return true;
+            };
+            s.palette = None;
+            match action {
+                Action::Tab(i) => s.select(i),
+                Action::Key(c) => {
+                    return handle(s, Event::Key(KeyEvent::new(Char(c), KeyModifiers::NONE)));
+                }
+                Action::Open(l) => confirm(s, l),
+                Action::Session(id) => {
+                    s.select(RUNTIME);
+                    s.acquire();
+                    let key = format!("{CLOSED}s:{id}");
+                    s.closed.remove(&key);
+                    s.pos = s.rows().iter().position(|r| r.key == key).unwrap_or(0)
+                }
+                Action::Task(id) => {
+                    s.select(TASKS_TAB);
+                    s.query = id
+                }
+                Action::Batch(name) => {
+                    s.pinned = s.names.first() != Some(&name);
+                    s.attach(name);
+                    s.select(TESTS)
+                }
             }
         }
         _ => (),

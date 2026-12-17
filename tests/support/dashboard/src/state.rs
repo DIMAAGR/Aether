@@ -1,11 +1,71 @@
-use crate::{journal::*, sources::*};
+use crate::{
+    journal::*,
+    rows::{self, CLOSED},
+    sources::*,
+};
+use aether_admin::{
+    board::Board,
+    catalog::{self, App},
+    format,
+    history::{self, History as Past},
+    meter::Meter,
+    records::{self, Record},
+    series::{self, Series},
+    sessions::{self, Frames, Sessions},
+    workspace::{self, Commit},
+};
+use ratatui::layout::Rect;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    process::Child,
+    time::{Duration, SystemTime},
 };
+
+pub const OVERVIEW: usize = 0;
+pub const TESTS: usize = 1;
+pub const APPS: usize = 2;
+pub const PERFORMANCE: usize = 3;
+pub const TASKS_TAB: usize = 4;
+pub const LOGS: usize = 5;
+pub const RUNTIME: usize = 6;
+
+/// Sessions read by a tab that lists them.
+const SESSIONS: usize = 24;
+
+/// Records a tab reads. They are acquired when it opens and released when
+/// no visible panel needs them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// Results of each case, with the measurements of the visual ones.
+    Index,
+    /// Counts of the local batches.
+    Past,
+    Catalog,
+    Board,
+    Series,
+    Sessions,
+    Commits,
+    Records,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grouping {
+    /// Component of a case, milestone of a task.
+    Owner,
+    State,
+    List,
+}
+
+/// Request that waits for Enter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Launch {
+    pub app: String,
+    pub name: String,
+}
 
 #[derive(Default)]
 pub struct State {
@@ -13,10 +73,17 @@ pub struct State {
     pub details: crate::details::Details,
     pub names: Vec<String>,
     pub history: History,
+    pub past: Past,
     pub tasks: Vec<Row>,
-    pub board_time: Option<std::time::SystemTime>,
-    pub selected_time: Option<std::time::SystemTime>,
-    pub apps: Vec<Row>,
+    pub board: Board,
+    pub board_time: Option<SystemTime>,
+    pub catalog: Vec<App>,
+    pub series: Vec<Series>,
+    pub sessions: Sessions,
+    pub frames: HashMap<String, Frames>,
+    pub meter: Meter,
+    pub commits: Vec<Commit>,
+    pub records: Vec<Record>,
     pub perf: Vec<Row>,
     pub agents: VecDeque<Value>,
     pub updates: Tail,
@@ -31,6 +98,7 @@ pub struct State {
     pub compact: bool,
     pub inline: bool,
     pub filter: usize,
+    pub groups: [usize; 7],
     pub closed: HashSet<String>,
     pub failed: HashSet<String>,
     pub notice: String,
@@ -40,10 +108,19 @@ pub struct State {
     pub log: PathBuf,
     pub logs: VecDeque<Row>,
     pub overlay: String,
+    pub palette: Option<crate::palette::Palette>,
     pub pending: Vec<String>,
-    pub areas: [ratatui::layout::Rect; 3],
+    pub launch: Option<Launch>,
+    pub children: Vec<(String, Child, PathBuf)>,
+    pub areas: [Rect; 3],
     pub links: Vec<(u16, u16)>,
+    pub cards: Vec<(Rect, usize)>,
     pub host: String,
+    held: HashSet<Source>,
+    /// The tab was just selected and its cursor was not moved yet.
+    arrived: bool,
+    /// Sessions whose group already got its first state.
+    known: HashSet<String>,
     log_offset: u64,
     log_partial: Vec<u8>,
     log_skip: bool,
@@ -57,8 +134,6 @@ impl State {
             pinned,
             names,
             meta: metadata(),
-            apps: apps(),
-            tasks: tasks(),
             ..Self::default()
         };
         s.attach(name);
@@ -70,14 +145,13 @@ impl State {
             ..Run::default()
         };
         self.failed.clear();
-        self.closed.clear();
+        self.closed.retain(|k| k.starts_with(CLOSED));
         self.picker = false;
-        self.select(0);
+        self.select(OVERVIEW);
         self.set_log(PathBuf::new());
+        self.held.remove(&Source::Index);
+        self.held.remove(&Source::Records);
         self.refresh_current();
-        if self.run.exit.is_none() {
-            self.index()
-        }
     }
     pub fn index(&mut self) {
         let mut names = self.names.clone();
@@ -99,9 +173,146 @@ impl State {
         self.filter = 0;
         self.picker = false;
         self.overlay.clear();
+        self.palette = None;
         self.editing = false;
-        self.pending.clear()
+        self.pending.clear();
+        self.launch = None;
+        self.arrived = true
     }
+
+    /// What the visible panels read.
+    pub fn needs(&self) -> &'static [Source] {
+        use Source::*;
+        if self.picker {
+            return &[Past];
+        }
+        match self.tab {
+            OVERVIEW => &[Sessions, Board, Series, Past, Commits],
+            TESTS => &[Index],
+            APPS => &[Index, Past, Sessions, Catalog],
+            PERFORMANCE => &[Index, Series],
+            TASKS_TAB => &[Board],
+            LOGS if self.log.as_os_str().is_empty() => &[Sessions, Records],
+            LOGS => &[],
+            _ => &[Sessions],
+        }
+    }
+    /// Loads what the tab is missing and lets go of what it does not read.
+    pub fn acquire(&mut self) -> bool {
+        let needs = self.needs();
+        for old in self.held.clone() {
+            if !needs.contains(&old) {
+                self.held.remove(&old);
+                self.release(old);
+            }
+        }
+        let missing: Vec<_> = needs
+            .iter()
+            .filter(|n| !self.held.contains(n))
+            .copied()
+            .collect();
+        for source in &missing {
+            self.held.insert(*source);
+            self.load(*source);
+        }
+        // The current milestone is what the reader came for.
+        if std::mem::take(&mut self.arrived)
+            && self.tab == TASKS_TAB
+            && self.pos == 0
+            && self.query.is_empty()
+            && let Some(m) = self.board.current()
+        {
+            let key = format!("{CLOSED}t:{}", m.code);
+            self.pos = self.rows().iter().position(|r| r.key == key).unwrap_or(0)
+        }
+        !missing.is_empty()
+    }
+    fn release(&mut self, source: Source) {
+        match source {
+            Source::Index => {
+                self.history = Default::default();
+                self.perf = vec![]
+            }
+            Source::Past => self.past = Default::default(),
+            Source::Catalog => self.catalog = vec![],
+            Source::Board => {
+                self.board = Default::default();
+                self.tasks = vec![];
+                self.board_time = None
+            }
+            Source::Series => self.series = vec![],
+            Source::Sessions => {
+                self.sessions = Default::default();
+                self.frames = Default::default();
+                self.meter = Default::default()
+            }
+            Source::Commits => self.commits = vec![],
+            Source::Records => self.records = vec![],
+        }
+    }
+    fn load(&mut self, source: Source) {
+        match source {
+            Source::Index => self.index(),
+            Source::Past => self.past = Past::load(&self.names),
+            Source::Catalog => self.catalog = catalog::load(&self.past.latest()),
+            Source::Board => {
+                self.board_time = Board::stamp();
+                self.board = Board::load();
+                self.tasks = rows::tasks(&self.board);
+                for m in &self.board.milestones {
+                    let (done, total) = self.board.progress(m);
+                    if done == total && self.known.insert(m.code.clone()) {
+                        self.closed.insert(format!("{CLOSED}t:{}", m.code));
+                    }
+                }
+            }
+            Source::Series => self.series = series::load(),
+            Source::Sessions => {
+                self.load_sessions();
+            }
+            Source::Commits => self.commits = workspace::commits(8),
+            Source::Records => {
+                // Public sessions first. Executor sessions fill the gap.
+                let picked: Vec<_> = self.sessions.items.iter().take(2).collect();
+                let names: Vec<&str> = Some(self.run.name.as_str())
+                    .into_iter()
+                    .filter(|n| !n.is_empty())
+                    .collect();
+                let mut agents = aether_admin::board::Agents::default();
+                agents.refresh();
+                self.records = records::collect(&picked, &names, &agents.items)
+            }
+        }
+    }
+    fn load_sessions(&mut self) -> bool {
+        let before: Vec<_> = self.sessions.live().map(|s| s.id.clone()).collect();
+        let changed = self.sessions.refresh(SESSIONS);
+        self.meter.sample(self.sessions.live(), &[]);
+        for (i, s) in self.sessions.items.iter().enumerate() {
+            if s.is_live() || !self.frames.contains_key(&s.id) {
+                self.frames.insert(s.id.clone(), Frames::read(s));
+            }
+            if self.known.insert(s.id.clone()) && i > 0 && !s.is_live() {
+                self.closed.insert(format!("{CLOSED}s:{}", s.id));
+            }
+        }
+        self.frames
+            .retain(|id, _| self.sessions.items.iter().any(|s| &s.id == id));
+        for id in before {
+            if let Some(s) = self.sessions.items.iter().find(|s| s.id == id)
+                && !s.is_live()
+            {
+                self.notice = format!(
+                    "{} {} · {}",
+                    rows::name(s),
+                    rows::life(s),
+                    format::seconds(s.duration / 1000.)
+                )
+            }
+        }
+        changed
+    }
+
     pub fn refresh(&mut self) -> bool {
         if self.picker || self.pinned {
             let names = discover();
@@ -111,6 +322,9 @@ impl State {
                     .then(|| self.rows().get(self.pos).map(|r| r.key.clone()))
                     .flatten();
                 self.names = names;
+                if self.held.contains(&Source::Past) {
+                    self.load(Source::Past);
+                }
                 if let Some(key) = selected
                     && let Some(index) = self.rows().iter().position(|r| r.key == key)
                 {
@@ -119,7 +333,11 @@ impl State {
                 self.refresh_current();
                 return true;
             }
-        } else if !self.editing && self.overlay.is_empty() && self.follow_latest(discover()) {
+        } else if !self.editing
+            && self.overlay.is_empty()
+            && self.palette.is_none()
+            && self.follow_latest(discover())
+        {
             return true;
         }
         self.refresh_current()
@@ -134,6 +352,9 @@ impl State {
             self.attach(key.clone());
             self.select(tab);
             self.notice = format!("Ao vivo · {}", self.run.name);
+            if self.held.contains(&Source::Past) {
+                self.load(Source::Past)
+            }
             return true;
         }
         false
@@ -143,7 +364,11 @@ impl State {
         let mut changed = self.run.refresh();
         changed |= self.details.poll();
         if before != self.run.exit {
-            self.index()
+            for source in [Source::Index, Source::Past, Source::Catalog] {
+                if self.held.contains(&source) {
+                    self.load(source)
+                }
+            }
         }
         for v in &self.run.cases {
             if v["status"] == "FAILED" && self.failed.insert(field(v, "name")) {
@@ -163,29 +388,115 @@ impl State {
             self.agents.push_back(v);
             changed = true
         }
-        if self.tab == 4 && !self.picker {
-            let modified = |p: &Path| p.symlink_metadata().ok()?.modified().ok();
-            let board = modified(Path::new("tasks/README.md"));
-            if board != self.board_time {
-                self.board_time = board;
-                self.tasks = tasks();
-                changed = true;
-            }
-            let selected = self
-                .tasks
-                .iter()
-                .filter(|row| self.matches(row))
-                .nth(self.pos)
-                .and_then(|row| modified(&row.file));
-            if self.selected_time != selected {
-                self.selected_time = selected;
-                changed = true;
+        if self.held.contains(&Source::Board) && Board::stamp() != self.board_time {
+            self.load(Source::Board);
+            changed = true
+        }
+        if self.held.contains(&Source::Sessions) {
+            let moved = self.load_sessions();
+            changed |= moved || self.sessions.live().next().is_some();
+            if moved && self.held.contains(&Source::Catalog) {
+                self.load(Source::Catalog)
             }
         }
-        if self.tab == 5 {
+        if self.held.contains(&Source::Records) {
+            let last = self.records.last().cloned();
+            let len = self.records.len();
+            self.load(Source::Records);
+            changed |= len != self.records.len() || last.as_ref() != self.records.last()
+        }
+        if self.tab == LOGS {
             changed |= self.tail_log()
         }
         changed
+    }
+    /// Collects requests that ended. Their output stays in the log file.
+    pub fn reap(&mut self) -> bool {
+        let mut changed = false;
+        let notice = &mut self.notice;
+        self.children
+            .retain_mut(|(name, child, log)| match child.try_wait() {
+                Ok(None) => true,
+                Ok(Some(status)) => {
+                    let last = read(log)
+                        .lines()
+                        .rfind(|l| !l.trim().is_empty())
+                        .map(clean)
+                        .unwrap_or_default();
+                    *notice = if status.success() {
+                        format!("{name} encerrou")
+                    } else {
+                        format!("{name} não abriu · {last} · {}", log.display())
+                    };
+                    changed = true;
+                    false
+                }
+                Err(_) => false,
+            });
+        changed
+    }
+    /// Files whose change is worth a redraw of the visible tab.
+    pub fn watched(&self) -> Vec<PathBuf> {
+        let root = Path::new(ROOT);
+        let mut all = vec![
+            "target".into(),
+            root.to_path_buf(),
+            root.join("suites"),
+            root.join("suites/m05"),
+            root.join("suites/m06"),
+        ];
+        if self.run.exit.is_none() && !self.run.name.is_empty() {
+            all.push(self.run.path());
+            all.push(self.run.path().join("events.jsonl"));
+        }
+        if matches!(self.tab, OVERVIEW | TASKS_TAB | LOGS) {
+            all.extend(["target/dashboard".into(), PathBuf::from(TASKS)]);
+        }
+        if self.held.contains(&Source::Board) {
+            all.extend(["tasks", "tasks/README.md", "MARCOS.md"].map(PathBuf::from));
+            if let Some(r) = self.rows().get(self.pos).filter(|_| self.tab == TASKS_TAB) {
+                all.push(r.file.clone())
+            }
+        }
+        if self.held.contains(&Source::Sessions) {
+            all.extend(sessions::opening());
+            for s in self.sessions.live() {
+                all.push(s.path.clone());
+                all.push(s.path.join("activation.jsonl"));
+                all.push(s.path.join("preview.stdout"));
+                if self.held.contains(&Source::Records) {
+                    all.extend(
+                        ["managed", "activity-probe"].map(|w| s.path.join(format!("{w}.stdout"))),
+                    );
+                }
+            }
+        }
+        if self.tab == TESTS {
+            all.extend(self.details.watched());
+        }
+        if self.tab == LOGS && !self.log.as_os_str().is_empty() {
+            all.push(self.log.clone());
+        }
+        all.retain(|p| !p.as_os_str().is_empty());
+        all
+    }
+    /// Whether the host usage still waits for its second reading.
+    pub fn warming(&self) -> bool {
+        self.host.contains("host  —")
+    }
+    /// Period of the timer. None when only files can change the screen.
+    pub fn period(&self) -> Option<Duration> {
+        let live = self.sessions.live().next().is_some();
+        if self.run.clock.is_some() || live && matches!(self.tab, OVERVIEW | RUNTIME) {
+            Some(Duration::from_secs(1))
+        } else if live {
+            // A worker can die without writing to the journal.
+            Some(Duration::from_secs(5))
+        } else if self.tab == OVERVIEW {
+            Some(Duration::from_secs(if self.warming() { 1 } else { 15 }))
+        } else {
+            None
+        }
     }
     pub fn set_log(&mut self, p: PathBuf) {
         self.logs.clear();
@@ -266,55 +577,7 @@ impl State {
             .collect::<HashSet<_>>()
             .len()
     }
-    pub fn overview(&self) -> Vec<Row> {
-        let mut items = vec![Row::new(
-            format!("{}  ·  {:.1}s", self.run.name, self.run.displayed_elapsed()),
-            self.run.status(),
-            format!(
-                "{}  ·  rodada —\n{}\n{} eventos inválidos",
-                self.meta, self.host, self.run.tail.invalid
-            ),
-        )];
-        let stage = self
-            .tasks
-            .iter()
-            .filter(|r| r.detail.starts_with("M06 "))
-            .collect::<Vec<_>>();
-        let done = stage
-            .iter()
-            .filter(|r| r.state.starts_with("Concluída"))
-            .count();
-        items.push(Row::new(
-            "M06 · critérios no quadro",
-            format!("{done}/{}", stage.len()),
-            stage
-                .iter()
-                .map(|r| format!("{} · {}", r.title, r.state))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ));
-        for v in self.latest().into_iter().take(6) {
-            items.push(Row::new(agent(v), field(v, "stage"), agent(v)))
-        }
-        let mut slow = self.run.cases.iter().collect::<Vec<_>>();
-        slow.sort_by(|a, b| {
-            (b["status"] == "RUNNING")
-                .cmp(&(a["status"] == "RUNNING"))
-                .then_with(|| (b["status"] == "FAILED").cmp(&(a["status"] == "FAILED")))
-                .then_with(|| seconds(b).total_cmp(&seconds(a)))
-        });
-        for v in slow.into_iter().take(6) {
-            let mut r = self.case(v);
-            r.title = format!("  {:.2}s · {}", self.case_seconds(v), field(v, "contract"));
-            items.push(r)
-        }
-        items.extend(self.perf.iter().take(4).cloned());
-        for entry in self.run.feed.iter().rev().take(12) {
-            items.push(Row::new(entry, "", entry))
-        }
-        items
-    }
-    fn case_seconds(&self, v: &Value) -> f64 {
+    pub fn case_seconds(&self, v: &Value) -> f64 {
         if v["status"] == "RUNNING"
             && let Some(start) = v["elapsed"].as_f64()
         {
@@ -322,95 +585,110 @@ impl State {
         }
         seconds(v)
     }
-    fn case(&self, v: &Value) -> Row {
+    pub fn case(&self, v: &Value) -> Row {
         let k = field(v, "name");
         let file = self.run.path().join(format!("{k}.log"));
         let mut detail = format!(
-            "{}\n{}\n{}  {:.3}s\n{}\n{}\n",
+            "{}\n{}\n{}  {}\n{}\n{}\n",
             field(v, "component"),
             field(v, "contract"),
             k,
-            self.case_seconds(v),
+            format::seconds(self.case_seconds(v)),
             field(v, "reason"),
             file.display()
         );
         let mut samples = vec![];
-        let mut status = HashSet::new();
+        let (mut good, mut bad) = (0, 0);
+        let mut lines = String::new();
         if let Some(history) = self.history.get(&k) {
             for (batch, r) in history.iter().rev() {
                 if r["contract"] != v["contract"] {
                     continue;
                 }
-                detail += &format!("{batch}  {}  {:.3}s\n", field(r, "status"), seconds(r));
-                status.insert(field(r, "status"));
-                if r["status"] == "APPROVED" {
+                let status = field(r, "status");
+                lines += &format!(
+                    "{} {}  {}\n",
+                    match status.as_str() {
+                        "APPROVED" => "✓",
+                        "FAILED" => "×",
+                        _ => "○",
+                    },
+                    history::short(batch),
+                    format::seconds(seconds(r))
+                );
+                if status == "APPROVED" {
+                    good += 1;
                     samples.push(seconds(r))
                 }
+                bad += usize::from(status == "FAILED")
             }
         }
-        if status.contains("FAILED") && status.contains("APPROVED") {
-            detail += "⚠ resultados divergentes · investigar\n"
+        if good > 0 && bad > 0 {
+            detail += &format!("⚠ Instável  {bad} falhas em {} execuções\n", good + bad)
         }
         if samples.len() > 1 {
             let d = samples.last().unwrap() - samples[0];
-            detail += &format!("Δ vs base local {d:+.3}s\n")
+            detail += &format!("Δ ante a base local  {d:+.3} s\n")
+        }
+        if !lines.is_empty() {
+            detail += &format!("\nHistórico do mesmo contrato\n{lines}")
         }
         Row {
             key: k,
             file,
             samples,
+            unit: "s",
             ..Row::new(
                 format!(
-                    "{}  {}  {:.2}s",
+                    "{}  {}  {}",
                     v["number"],
                     field(v, "contract"),
-                    self.case_seconds(v)
+                    format::seconds(self.case_seconds(v))
                 ),
                 field(v, "status"),
                 detail,
             )
         }
     }
+    pub fn grouping(&self) -> Grouping {
+        [Grouping::Owner, Grouping::State, Grouping::List][self.groups[self.tab] % 3]
+    }
+    pub fn settled(&self) -> usize {
+        self.run
+            .cases
+            .iter()
+            .filter(|v| v["status"] != "PENDING" && v["status"] != "RUNNING")
+            .count()
+    }
+    fn groups_of(&self, case: &Value) -> Vec<String> {
+        match self.grouping() {
+            Grouping::Owner => parents(&field(case, "component")),
+            Grouping::State => vec![field(case, "status")],
+            Grouping::List => vec![],
+        }
+    }
     pub fn tree(&self) -> Vec<Row> {
         let mut rows = vec![];
-        let mut groups: HashMap<String, usize> = HashMap::new();
-        for v in &self.run.cases {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut cases: Vec<&Value> = self.run.cases.iter().collect();
+        if self.grouping() == Grouping::State {
+            cases.sort_by_key(|v| {
+                ["RUNNING", "FAILED", "BLOCKED", "PENDING", "APPROVED"]
+                    .iter()
+                    .position(|s| v["status"] == *s)
+            });
+        }
+        for v in cases {
             let mut r = self.case(v);
             if !self.matches(&r) {
                 continue;
             }
-            let path = parents(&field(v, "component"));
+            let path = self.groups_of(v);
             let mut hidden = false;
             for (depth, g) in path.iter().enumerate() {
                 let closed = self.closed.contains(g) && self.query.is_empty() && self.filter == 0;
-                if !groups.contains_key(g) {
-                    let mut counts = [0; 4];
-                    for case in &self.run.cases {
-                        if parents(&field(case, "component")).contains(g) {
-                            counts[match case["status"].as_str() {
-                                Some("APPROVED") => 0,
-                                Some("FAILED") => 1,
-                                Some("BLOCKED") => 2,
-                                _ => 3,
-                            }] += 1
-                        }
-                    }
-                    let summary = format!(
-                        "✓{} ×{} ⊘{} …{}",
-                        counts[0], counts[1], counts[2], counts[3]
-                    );
-                    let title = format!(
-                        "{}{} {}",
-                        "  ".repeat(depth),
-                        if closed { "▸" } else { "▾" },
-                        g.rsplit(" › ").next().unwrap_or("")
-                    );
-                    groups.insert(g.clone(), rows.len());
-                    rows.push(Row {
-                        group: true,
-                        key: g.clone(),
-                        ..Row::new(title, &summary, format!("{g}\n{summary}"))
-                    });
+                if seen.insert(g.clone()) {
+                    rows.push(self.branch(g, depth, closed));
                 }
                 if closed {
                     hidden = true;
@@ -424,10 +702,66 @@ impl State {
         }
         rows
     }
+    fn branch(&self, key: &str, depth: usize, closed: bool) -> Row {
+        let own: Vec<_> = self
+            .run
+            .cases
+            .iter()
+            .filter(|c| self.groups_of(c).iter().any(|g| g == key))
+            .collect();
+        let mut counts = [0; 4];
+        for case in &own {
+            counts[match case["status"].as_str() {
+                Some("APPROVED") => 0,
+                Some("FAILED") => 1,
+                Some("BLOCKED") => 2,
+                _ => 3,
+            }] += 1
+        }
+        let mut detail = format!(
+            "{key}\n\nAprovados  {}\nFalhas  {}\nBloqueados  {}\nPendentes  {}\nTempo somado  {}\n",
+            counts[0],
+            counts[1],
+            counts[2],
+            counts[3],
+            format::seconds(own.iter().map(|c| seconds(c)).sum())
+        );
+        for c in own.iter().filter(|c| c["status"] == "FAILED").take(12) {
+            detail += &format!("× {}  {}\n", field(c, "contract"), field(c, "reason"));
+        }
+        // Only what exists, so a clean group reads as one number.
+        let summary = [
+            ("✓", counts[0]),
+            ("×", counts[1]),
+            ("⊘", counts[2]),
+            ("…", counts[3]),
+        ]
+        .iter()
+        .filter(|(_, n)| *n > 0)
+        .rev()
+        .map(|(mark, n)| format!("{mark}{n}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+        Row {
+            group: true,
+            key: key.into(),
+            visual: Visual::Progress(counts[0], own.len()),
+            ..Row::new(
+                format!(
+                    "{}{} {}",
+                    "  ".repeat(depth),
+                    if closed { "▸" } else { "▾" },
+                    key.rsplit(" › ").next().unwrap_or("")
+                ),
+                summary,
+                detail,
+            )
+        }
+    }
     fn matches(&self, r: &Row) -> bool {
         // An exact task ID selects its own checklist before mentions in dependencies.
         let query = self.query.trim();
-        if self.tab == 4
+        if self.tab == TASKS_TAB
             && !self.picker
             && query.len() == 7
             && query.as_bytes()[..4].eq_ignore_ascii_case(b"AET-")
@@ -435,63 +769,115 @@ impl State {
         {
             return r.key.eq_ignore_ascii_case(query);
         }
-        (self.filter == 0 || r.state == self.filter_name())
+        let filter = self.filter_name();
+        (self.filter == 0 || r.state == filter || r.tags.contains(&filter))
             && (self.query.is_empty()
                 || format!("{} {} {} {}", r.title, r.state, r.key, r.detail)
                     .to_lowercase()
                     .contains(&self.query.to_lowercase()))
     }
-    pub fn filter_name(&self) -> &'static str {
-        if self.tab == 5 {
-            ["ALL", "ERROR", "WARN", "INFO"][self.filter % 4]
-        } else {
-            ["ALL", "FAILED", "BLOCKED", "APPROVED", "RUNNING"][self.filter % 5]
+    pub fn filters(&self) -> &'static [&'static str] {
+        if self.picker {
+            return &["ALL"];
         }
+        match self.tab {
+            APPS => &["ALL", "INSTALADOS", "PRÓPRIOS", "EXTERNOS"],
+            PERFORMANCE => &["ALL", "MACRO", "MESO", "MICRO", "PERFIL", "DIFERENCIAL"],
+            TASKS_TAB => &[
+                "ALL",
+                "Em andamento",
+                "Bloqueada",
+                "Planejada",
+                "Condicional",
+                "Concluída",
+            ],
+            LOGS => &[
+                "ALL", "ERROR", "WARN", "INFO", "executor", "runtime", "app", "admin",
+            ],
+            RUNTIME => &["ALL", "ATIVAS", "EM USO", "LIBERADOS"],
+            _ => &["ALL", "FAILED", "BLOCKED", "APPROVED", "RUNNING"],
+        }
+    }
+    pub fn filter_name(&self) -> &'static str {
+        let all = self.filters();
+        all[self.filter % all.len()]
+    }
+    /// The row under the cursor, complete.
+    pub fn current(&self, rows: &[Row]) -> Option<Row> {
+        let row = rows.get(self.pos)?.clone();
+        Some(
+            if self.tab == LOGS && self.log.as_os_str().is_empty() && !self.picker {
+                rows::record(self, row)
+            } else {
+                row
+            },
+        )
     }
     pub fn rows(&self) -> Vec<Row> {
         let mut rows = if self.picker {
-            runs(&self.names)
+            rows::batches(&self.names, &self.past)
         } else {
             match self.tab {
-                0 => self.overview(),
-                1 => return self.tree(),
-                2 => {
-                    let mut a = probes(&self.history);
-                    a.extend(self.apps.clone());
-                    a
-                }
-                3 => self.perf.clone(),
-                4 => self
-                    .tasks
-                    .iter()
-                    .map(|t| {
-                        let mut r = t.clone();
-                        for v in self
-                            .agents
-                            .iter()
-                            .rev()
-                            .filter(|v| v["task"] == t.key)
-                            .take(12)
-                        {
-                            r.detail += &format!("\n{}", agent(v))
+                OVERVIEW => rows::overview(self),
+                TESTS => return self.tree(),
+                APPS => rows::apps(self),
+                PERFORMANCE => {
+                    let mut all = vec![];
+                    if !self.perf.is_empty() {
+                        let key = format!("{CLOSED}p:CASOS");
+                        let shut =
+                            self.filter == 0 && self.query.is_empty() && self.closed.contains(&key);
+                        all.push(Row {
+                            group: true,
+                            key,
+                            ..Row::new(
+                                format!("{} Lote e histórico local", if shut { "▸" } else { "▾" }),
+                                self.perf.len().to_string(),
+                                "Medições dos casos visuais feitas pelo executor neste host",
+                            )
+                        });
+                        if !shut {
+                            all.extend(self.perf.iter().cloned().map(|mut r| {
+                                r.title = format!("  {}", r.title);
+                                r
+                            }))
                         }
-                        r
-                    })
-                    .collect(),
-                _ if self.log.as_os_str().is_empty() => self
-                    .run
-                    .feed
-                    .iter()
-                    .map(|s| Row::new(s, level(s), s))
-                    .collect(),
-                _ => self.logs.iter().cloned().collect(),
+                    }
+                    let filtering = self.filter != 0 || !self.query.is_empty();
+                    all.extend(measurements(&self.series, &|k| {
+                        !filtering && self.closed.contains(k)
+                    }));
+                    all
+                }
+                TASKS_TAB => {
+                    let list = self
+                        .tasks
+                        .iter()
+                        .filter(|r| self.matches(r))
+                        .cloned()
+                        .map(|mut r| {
+                            let own = self.agents.iter().rev().filter(|v| v["task"] == r.key);
+                            for (i, v) in own.take(12).enumerate() {
+                                if i == 0 {
+                                    r.detail += "\n\nPublicações"
+                                }
+                                r.detail += &format!("\n{}", agent(v))
+                            }
+                            r
+                        })
+                        .collect();
+                    return rows::grouped_tasks(self, list);
+                }
+                LOGS if self.log.as_os_str().is_empty() => rows::records(self),
+                LOGS => self.logs.iter().cloned().collect(),
+                _ => rows::runtime(self),
             }
         };
         rows.retain(|r| self.matches(r));
         rows
     }
 }
-fn seconds(v: &Value) -> f64 {
+pub fn seconds(v: &Value) -> f64 {
     v["seconds"].as_f64().unwrap_or_default()
 }
 pub fn parents(group: &str) -> Vec<String> {
