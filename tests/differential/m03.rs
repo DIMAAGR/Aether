@@ -450,6 +450,18 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
         let [channel, storage, seapp_contexts, mode @ ..] = args else {
             return Err("uso: installd CANAL DIRETORIO SEAPP_CONTEXTS".into());
         };
+        let (mode, proof) = match mode {
+            [flag, option, fd, package] if flag == "--reopen" && option == "--receipt" => {
+                if fd.parse::<i32>()? == channel.parse::<i32>()? {
+                    return Err("canal de recibo duplicado".into());
+                }
+                (
+                    &mode[..1],
+                    Some((package.clone(), inherited_policy_stream(fd)?)),
+                )
+            }
+            _ => (mode, None),
+        };
         Ok(aether::android::installd::serve(
             inherited_policy_stream(channel)?,
             fs::OpenOptions::new()
@@ -462,6 +474,7 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
                 [flag] if flag == "--reopen" => true,
                 _ => return Err("modo de volume inválido".into()),
             },
+            proof,
         )?)
     };
     match run() {

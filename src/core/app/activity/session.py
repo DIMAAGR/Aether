@@ -305,7 +305,7 @@ def angle_requested(gpu):
 
 
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
-                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage, core, setup):
+                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage, core, setup, receipt=None):
     # One process grant per profile. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
@@ -389,7 +389,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                         or inode_identity(device) != identity
                         or inodes[0] != directory.lstat().st_ino
                         or inode_identity(directory) != identity
-                        or activity_uid((logs / "installd.stderr").read_text(), 3, package) != str(uid)):
+                        or (not receipt.consume(package, uid, directory, device) if receipt is not None
+                            else activity_uid((logs / "installd.stderr").read_text(), 3, package) != str(uid))):
                     control.sendall(struct.pack("<i", -1))
                     continue
                 apk, = (user / "data/app").glob(f"~~*/{package}-*/base.apk")
@@ -1374,7 +1375,54 @@ def start_vold(driver, logs, stack, peers, inventory, admission, media=None):
 INSTALLD_ROLES = ("installd", "shell", "shell", "system_server", "system_server")
 
 
-def start_installd(driver, logs, stack, peers, volume=None, reopen=False):
+class InstallReceipt:
+    """One installed launch per private socket, under the environment lock."""
+    def __init__(self, stack, volume, package):
+        self.channel, self.sender = [stack.enter_context(end) for end in socket.socketpair()]
+        self.package = package
+        self.volume = volume
+        self.worker = None
+        self.used = False
+
+    def read(self, size, timeout):
+        deadline = time.monotonic() + timeout
+        data = bytearray()
+        while len(data) < size:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("incomplete installd receipt")
+            self.channel.settimeout(remaining)
+            part = self.channel.recv(size - len(data))
+            if not part:
+                break
+            data.extend(part)
+        return data
+
+    def registered(self, worker):
+        self.sender.close()
+        info = self.volume.lstat()
+        self.identity = (info.st_dev, info.st_ino)
+        if (self.read(20, 12) != struct.pack("<4sQQ", b"ICE1", *self.identity)
+                or worker.poll() is not None):
+            raise RuntimeError("unverified installd registration or CE volume")
+        self.worker = worker
+
+    def consume(self, package, uid, directory, device):
+        if self.used or self.worker is None:
+            return False
+        self.used = True
+        with self.channel:
+            expected = struct.pack("<4siiQQ", b"APP1", uid, 35,
+                                   directory.lstat().st_ino, device.lstat().st_ino) + package.encode()
+            # createAppData precedes spawn. Require a single record followed by EOF.
+            record = self.read(len(expected) + 1, 1)
+            info = self.volume.lstat()
+            return (record == expected and package == self.package
+                    and (info.st_dev, info.st_ino) == self.identity
+                    and self.worker.poll() is None)
+
+
+def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receipt=None):
     if hashlib.sha256(SEAPP_CONTEXTS.read_bytes()).hexdigest() != SEAPP_CONTEXTS_DIGEST:
         raise RuntimeError("seapp_contexts differs from the reference image")
     owner, *observers = peers
@@ -1390,7 +1438,11 @@ def start_installd(driver, logs, stack, peers, volume=None, reopen=False):
         args = [driver, "installd", str(fd), str(storage), str(SEAPP_CONTEXTS)]
         if volume and reopen and name == "installd":
             args.append("--reopen")
-        worker = stack.enter_context(process(args, [fd], logs, name))
+        descriptors = [fd]
+        if receipt is not None and name == "installd":
+            descriptors.append(receipt.sender.fileno())
+            args.extend(["--receipt", str(descriptors[-1]), receipt.package])
+        worker = stack.enter_context(process(args, descriptors, logs, name))
         channel.close()
         return worker
 
@@ -1410,7 +1462,10 @@ def start_installd(driver, logs, stack, peers, volume=None, reopen=False):
         if "installd: permission denied" not in (logs / "installd-intruder.stderr").read_text():
             raise RuntimeError("the Service Manager did not refuse the intruder")
     service = launch(owner, "installd")
-    await_line(service, logs / "installd.stdout", "installd: registered")
+    if receipt is not None:
+        receipt.registered(service)
+    else:
+        await_line(service, logs / "installd.stdout", "installd: registered")
     if LAB:
         observe("hidden", "shell", "not found")
         observe("active", "system_server", "status 0")
@@ -3088,9 +3143,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     previous = secure.read_bytes()
                     if not previous.startswith(b"ABX\x00") or b"android_id" not in previous:
                         raise RuntimeError("missing original secure settings")
+        receipt = None
+        if visual_launch and not LAB:
+            if not (direct and reopen_users and aosp_profile and volume and vold):
+                raise RuntimeError("installed visual launch requires private storage admission")
+            receipt = InstallReceipt(stack, volume, installed_package(install_activity))
         if aosp_profile:
             installd, observe_installd = start_installd(
-                driver, logs, stack, [managed_peers.pop() for _ in owners(INSTALLD_ROLES)][::-1], volume, reopen_users)
+                driver, logs, stack, [managed_peers.pop() for _ in owners(INSTALLD_ROLES)][::-1], volume, reopen_users, receipt)
         storage = admission = None
         if direct or window_barrier:
             if not vold:
@@ -3099,7 +3159,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if vold:
             inventory = directory_boot(snapshot, volume, bool(install_activity))
             if install_activity and len(install_activity) == 3:
-                if "installd: internal CE layout verified for user 0" not in (
+                if receipt is None and "installd: internal CE layout verified for user 0" not in (
                         logs / "installd.stdout").read_text().splitlines():
                     raise RuntimeError("launch requires a provisioned CE layout")
                 inventory.append("verified-ce")
@@ -3130,7 +3190,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                          window_manager_profile, snapshot,
                                          {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
                                                               "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
-                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage, core, setup)
+                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage, core, setup, receipt)
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)

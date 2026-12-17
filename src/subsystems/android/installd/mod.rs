@@ -15,7 +15,11 @@ use super::binder::{
 };
 use app_data::{AppData, CreateArgs, Created};
 use seapp::SeappContexts;
-use std::{fs::File, io, os::unix::net::UnixStream};
+use std::{
+    fs::File,
+    io::{self, Write},
+    os::unix::{fs::MetadataExt, net::UnixStream},
+};
 
 const DESCRIPTOR: &str = "android.os.IInstalld";
 
@@ -164,18 +168,36 @@ pub fn serve(
     storage: File,
     seapp_contexts: &str,
     reopen: bool,
+    mut proof: Option<(String, UnixStream)>,
 ) -> io::Result<()> {
+    let volume = if proof.is_some() {
+        if !reopen {
+            return Err(io::Error::other("receipt requires reopened volume"));
+        }
+        Some(storage.metadata()?)
+    } else {
+        None
+    };
     let contexts = SeappContexts::parse(seapp_contexts)?;
     let data = if reopen {
         layout::reopen(storage)?
     } else {
         layout::prepare(storage)?
     };
-    if layout::prepared_ce(&data)? {
+    let prepared = layout::prepared_ce(&data)?;
+    if prepared {
         println!("installd: internal CE layout verified for user 0");
     }
     let domain = Domain::remote(channel, FixturePrincipal::Installd)?;
     let service = HostService::register(domain, "installd", Stability::System)?;
+    if let (Some(meta), Some((_, stream))) = (volume, proof.as_mut()) {
+        if !prepared {
+            return Err(io::Error::other("missing internal CE layout"));
+        }
+        stream.write_all(b"ICE1")?;
+        stream.write_all(&meta.dev().to_le_bytes())?;
+        stream.write_all(&meta.ino().to_le_bytes())?;
+    }
     println!("installd: registered");
     let app_data = AppData {
         data,
@@ -186,7 +208,7 @@ pub fn serve(
                 .require_initial_access(label, class, permissions)
         }),
     };
-    service.run(&mut |call: &Call<'_>| answer(&app_data, call))
+    service.run(&mut |call: &Call<'_>| answer(&mut proof, &app_data, call))
 }
 
 fn transaction(method: &str) -> u32 {
@@ -205,7 +227,11 @@ pub fn observe(channel: UnixStream, principal: FixturePrincipal) -> io::Result<O
         .transpose()
 }
 
-fn answer(app_data: &AppData<'_>, call: &Call<'_>) -> Vec<u8> {
+fn answer(
+    proof: &mut Option<(String, UnixStream)>,
+    app_data: &AppData<'_>,
+    call: &Call<'_>,
+) -> Vec<u8> {
     let mut reply = Writer::default();
     match call.code {
         PING => {}
@@ -217,7 +243,7 @@ fn answer(app_data: &AppData<'_>, call: &Call<'_>) -> Vec<u8> {
                 .checked_sub(1)
                 .and_then(|index| METHODS.get(index))
                 .copied();
-            match dispatch(app_data, method, call) {
+            match dispatch(proof, app_data, method, call) {
                 Ok(value) => {
                     reply.i32(0);
                     reply.bytes.extend_from_slice(&value.bytes);
@@ -233,6 +259,7 @@ fn answer(app_data: &AppData<'_>, call: &Call<'_>) -> Vec<u8> {
 }
 
 fn dispatch(
+    proof: &mut Option<(String, UnixStream)>,
     app_data: &AppData<'_>,
     method: Option<&str>,
     call: &Call<'_>,
@@ -332,7 +359,7 @@ fn dispatch(
         "createAppData" => {
             let args = input.parcelable(create_args).map_err(malformed)?;
             app_data::check_user(args.user)?;
-            write_created(&mut output, create(app_data, &args));
+            write_created(&mut output, create(proof, app_data, &args));
         }
         "createAppDataBatched" => {
             let batch = input
@@ -343,7 +370,7 @@ fn dispatch(
             }
             output.i32(batch.len() as i32);
             for args in &batch {
-                write_created(&mut output, create(app_data, args));
+                write_created(&mut output, create(proof, app_data, args));
             }
         }
         _ => {
@@ -353,8 +380,35 @@ fn dispatch(
     Ok(output)
 }
 
-fn create(app_data: &AppData<'_>, args: &CreateArgs) -> Created {
+fn create(
+    proof: &mut Option<(String, UnixStream)>,
+    app_data: &AppData<'_>,
+    args: &CreateArgs,
+) -> Created {
     let created = app_data.create_app_data(args);
+    // This is a separate witness for the supervisor, never a Binder reply.
+    // Consume even on failure. Closing without a complete record denies launch.
+    if args.flags == 3
+        && args.user == 0
+        && args.uuid.is_none()
+        && proof
+            .as_ref()
+            .is_some_and(|(package, _)| package == &args.package)
+        && let Some((_, mut stream)) = proof.take()
+        && created.status.is_ok()
+        && created.ce_inode > 0
+        && created.de_inode > 0
+    {
+        let mut record = b"APP1".to_vec();
+        record.extend(args.app.to_le_bytes());
+        record.extend(args.target_sdk.to_le_bytes());
+        record.extend(created.ce_inode.to_le_bytes());
+        record.extend(created.de_inode.to_le_bytes());
+        record.extend(args.package.as_bytes());
+        if let Err(error) = stream.write_all(&record) {
+            eprintln!("installd: launch receipt: {error}");
+        }
+    }
     eprintln!("installd: {args:?} -> {created:?}");
     created
 }
@@ -430,11 +484,56 @@ mod tests {
     }
 
     #[test]
+    fn individual_receipt_requires_complete_success_for_the_selected_package() {
+        let sandbox = Sandbox::new();
+        let data = app_data(&sandbox);
+        for (package, flags, selected, success) in [
+            ("com.example", 1, "com.example", false),
+            ("com.example", 3, "com.other", false),
+            ("../outside", 3, "../outside", false),
+            ("com.example", 3, "com.example", true),
+        ] {
+            let (writer, mut reader) = UnixStream::pair().unwrap();
+            let mut proof = Some((selected.to_owned(), writer));
+            let parcel = request(|parcel| {
+                parcel.parcelable(|fields| {
+                    fields.i32(-1).string(package).i32(0).i32(flags);
+                    fields.i32(10_189).i32(0);
+                    fields.string("default:privapp:targetSdkVersion=35:complete");
+                    fields.i32(35);
+                });
+            });
+            let reply = answer(
+                &mut proof,
+                &data,
+                &Call {
+                    node: 1,
+                    pid: 1,
+                    security_context: &[],
+                    code: transaction("createAppData"),
+                    uid: AID_SYSTEM,
+                    parcel: &parcel,
+                    objects: &[],
+                },
+            );
+            assert_eq!(Reader::new(&reply).i32().unwrap(), 0);
+            assert_eq!(proof.is_none(), flags == 3 && package == selected);
+            drop(proof);
+            let mut bytes = Vec::new();
+            io::Read::read_to_end(&mut reader, &mut bytes).unwrap();
+            assert_eq!(bytes.starts_with(b"APP1"), success);
+        }
+    }
+
+    #[test]
     fn a_batch_reports_each_package_on_its_own() {
         let sandbox = Sandbox::new();
         let app_data = app_data(&sandbox);
         let parcel = batch(&["com.example", "../outside"]);
+        let (writer, mut reader) = UnixStream::pair().unwrap();
+        let mut receipt = Some(("com.example".to_owned(), writer));
         let reply = answer(
+            &mut receipt,
             &app_data,
             &Call {
                 node: 1,
@@ -455,6 +554,15 @@ mod tests {
             panic!("{results:?}");
         };
         assert!(first.0 > 0 && first.1 > 0 && first.0 != first.1);
+        assert!(receipt.is_none());
+        let mut bytes = Vec::new();
+        io::Read::read_to_end(&mut reader, &mut bytes).unwrap();
+        assert_eq!(&bytes[..4], b"APP1");
+        assert_eq!(&bytes[4..8], &10189_i32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &35_i32.to_le_bytes());
+        assert_eq!(&bytes[12..20], &first.0.to_le_bytes());
+        assert_eq!(&bytes[20..28], &first.1.to_le_bytes());
+        assert_eq!(&bytes[28..], b"com.example");
         assert_eq!((first.2, first.3.as_str()), (0, ""));
         assert_eq!(
             (second.0, second.1, second.2),
@@ -471,6 +579,7 @@ mod tests {
                 w.i32(-1).i32(0).i32(count);
             });
             let bytes = answer(
+                &mut None,
                 &app,
                 &Call {
                     node: 1,
@@ -504,6 +613,7 @@ mod tests {
                 w.i32(-1).i32(user).i32(serial).i32(flags);
             });
             let bytes = answer(
+                &mut None,
                 &app,
                 &Call {
                     node: 1,
@@ -568,6 +678,7 @@ mod tests {
             (53, AID_SYSTEM, &empty, EX_UNSUPPORTED_OPERATION),
         ] {
             let reply = answer(
+                &mut None,
                 &app_data,
                 &Call {
                     node: 1,

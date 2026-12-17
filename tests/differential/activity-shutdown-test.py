@@ -4,6 +4,9 @@ from pathlib import Path
 import runpy
 import socket
 import sys
+import struct
+from contextlib import ExitStack
+from unittest.mock import Mock
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,6 +18,67 @@ domain = runpy.run_path(str(HERE / "binder-domain.py"))
 
 def trace(run):
     return HERE.parents[1] / f"tasks/evidencias/030-activation-{run}.jsonl"
+
+
+class ReceiptTest(unittest.TestCase):
+    def setUp(self):
+        self.scope = ExitStack()
+        self.addCleanup(self.scope.close)
+        self.root = Path(self.scope.enter_context(tempfile.TemporaryDirectory()))
+        self.ce, self.de = self.root / "ce", self.root / "de"
+        self.ce.mkdir()
+        self.de.mkdir()
+        self.worker = Mock()
+        self.worker.poll.return_value = None
+        info = self.root.stat()
+        self.ready = struct.pack("<4sQQ", b"ICE1", info.st_dev, info.st_ino)
+        self.app = struct.pack("<4siiQQ", b"APP1", 10009, 35, self.ce.stat().st_ino,
+                               self.de.stat().st_ino) + b"dev.example"
+
+    def channel(self, data, ready=None):
+        receipt = domain["InstallReceipt"](self.scope, self.root, "dev.example")
+        receipt.sender.sendall((self.ready if ready is None else ready) + data)
+        receipt.registered(self.worker)
+        return receipt
+
+    def consume(self, receipt):
+        return receipt.consume("dev.example", 10009, self.ce, self.de)
+
+    def test_single_use(self):
+        receipt = self.channel(self.app)
+        self.assertTrue(self.consume(receipt))
+        self.assertFalse(self.consume(receipt))
+
+    def test_incomplete_or_wrong_volume(self):
+        for data in (b"", self.ready[:-1], b"ICE1" + bytes(16)):
+            with self.subTest(data=data), self.assertRaises(RuntimeError):
+                self.channel(b"", data)
+
+    def test_silence_has_deadline(self):
+        receipt = domain["InstallReceipt"](self.scope, self.root, "dev.example")
+        with self.assertRaises(TimeoutError):
+            receipt.read(1, 0.01)
+
+    def test_log_is_not_a_grant(self):
+        (self.root / "installd.stdout").write_text("installd: internal CE layout verified for user 0\n")
+        for data in (b"", self.app[:-1], self.app * 2, self.app[:-1] + b"x"):
+            with self.subTest(data=data):
+                self.assertFalse(self.consume(self.channel(data)))
+        for offset in (0, 4, 8, 12, 20):
+            data = bytearray(self.app)
+            data[offset] ^= 1
+            with self.subTest(offset=offset):
+                self.assertFalse(self.consume(self.channel(data)))
+
+    def test_dead_owner_or_replaced_directory(self):
+        receipt = self.channel(self.app)
+        self.worker.poll.return_value = 1
+        self.assertFalse(self.consume(receipt))
+        self.worker.poll.return_value = None
+        receipt = self.channel(self.app)
+        self.ce.rename(self.root / "old")
+        self.ce.mkdir()
+        self.assertFalse(self.consume(receipt))
 
 
 class ShutdownTest(unittest.TestCase):

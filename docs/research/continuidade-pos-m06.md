@@ -86,3 +86,15 @@ A [sequência privada e externa](../../tasks/139-chaves.md#prontidão-privada-e-
 ### Servidor e VM auxiliar após e4860b1
 
 [CPU do servidor](../../tasks/136-workers.md#trabalho-do-servidor-até-o-retorno-do-cliente) e [sobreposição do shell](../../tasks/135-cliente.md#quanto-custa-a-espera-da-vm-auxiliar). Em af42 o shell permaneceu com cerca de 101 MiB de footprint e quase sem CPU durante parte do boot enquanto managed acumulou 5.398 ms de CPU. Não equiparar duração de espera a economia. As amostras atuais do servidor já somam mais de um milhão de chamadas Mach por abertura. Investigar a distribuição por etapa antes de atribuir a uma primitiva. O levantamento não mudou os perfis nem disparou uma bateria.
+
+### Lote de prontidão privada · AET-132, 134, 139 e 141
+
+Levantamento fechado para a entrega de estado de installd. [Acionadores de serviços](../../tasks/140-servicos.md#origem-das-tentativas) permanecem fora da migração até provar equivalência. A prova anterior dependia de stdout, stderr e leitura integral de CreateArgs. Planejamento do lote sob ADR 077, sem alterar AIDL ou fabricar CE.
+
+1. Producer Rust installd/mod.rs serve após registro e layout real, create individual e em lote após status Ok. Um canal exclusivo por geração, sem novo worker, log, arquivo persistente ou singleton. Vincular dispositivo e inode do volume, pacote do catálogo, usuário, flags, SDK, UID e inodes CE/DE. Não aceitar campos de intenção do APK.
+2. m03::installd transfere apenas no reopen público. Rejeitar alias de fd. session.py start_installd substitui espera por texto e leitura de layout. supervise_ui consome uma vez antes da admissão, preserva flock, contexto, assinatura, hash, IVold e Core. Sem fallback em erro. Controle LAB permanece no contrato anterior.
+3. Matriz antes da bateria: produtor individual/batch, erro e flags parciais, canal alheio, morte, silêncio, duplicação, truncamento, troca de diretório, replay e log forjado. Exigir zero admissão indevida e zero leitura dos dois logs para as decisões migradas em qualquer filtro. Executar em paralelo casos offline independentes, depois Counter público isolado com registro de custo até processo e apresentação, comparar com 2d86c3908b. Repetir apenas falhas antes da consolidação M05/M06/M00. Não inferir ganho de startup por eliminação de leituras. Reverter produtor e consumidor juntos se houver divergência. WAL, Keystore, ART auxiliar, HOME e WMS continuam abertos.
+
+### Confirmação privada entregue · próxima investigação
+
+[Produtor, supervisor e resultados](../../tasks/139-chaves.md#confirmação-privada-de-installd). 18 testes Python, 27 Rust, Clippy, Counter público 2/2 e M00 aprovados. Sem ganho demonstrado. Investigar no mesmo relógio os 598 ms adicionais entre spawn e Metal em ebf7e99a99, comparando 2d86c3908b e demais amostras. Separar VM, buffers e apresentação. Não atribuir a uma mudança por uma única abertura. A aprovação transversal de M05/M06 permanece pendente. As obrigações de 134–147 continuam no Pós-M06.
