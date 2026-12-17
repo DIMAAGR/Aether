@@ -60,3 +60,5 @@ Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md
 De 93,63% a 94,31% da CPU do servidor observada entre seu spawn e o pedido de término está na primeira janela. Ele já tinha 132 threads no fim dela. Isso não atribui o custo ao APK nem identifica cada syscall. As quatro revisões não constituem um A/B. O contador de bytes não identifica páginas únicas ou o arquivo responsável.
 
 Antes de selecionar uma otimização do runner, reaproveitar as contagens por syscall e por operação de [memória convidada](../docs/engineering/backend-memoria-convidada.md) em managed separado do APK e do cliente. Verificar as contribuições de clock_gettime, validação de páginas, cópia, logs e IPC por fase. Não extrapolar a composição das microfixtures para o servidor. O vmmap -summary de af42 não conserva as bases ELF para simbolicar a captura. Coletar mapeamento por geração do próprio processo no instante das pilhas, sem acesso à memória de outros aplicativos.
+
+[Plano de provisionamento sem consumidor gráfico](125-qgk-servicos-sob-demanda.md#provisionamento-visual-sem-consumidor-gráfico) · dependências, controles e matriz compartilhados.

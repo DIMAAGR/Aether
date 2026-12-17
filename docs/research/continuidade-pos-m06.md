@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+**17/12 · 09bf01f, validação seletiva concluída.** [Preparação visual](../../tasks/125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) sem processo autorizado nem endpoint de app. Persistem três passagens ABX com 9, 3 e 0 mudanças, mediana das três durações de 7,31 s. AET-125 continua aberta. M00 3c8cb4ccab e CLI 49b8b17b0f passaram. AET-138 e AET-139 em investigação conjunta. Em v6-public de 49b8b17b0f, managed.stderr:5660 mantém EBADF em mmap do índice, antes de CleanupManager.verifyKnownUsers. Estudar concessão por volume, inode, duração dos mapas e truncamento. Não liberar mmap genérico. Validar o caso reproduzido e seus controles antes das regressões integrais.
+
+### Etapa anterior
+
 **17/12 · Consolidação seletiva e próxima investigação.** [AET-140](../../tasks/140-servicos.md#instalação-visual-e-áudio-lógico) em 43c6bbc e 107d35e. Instalação visual sem busca do coletor ausente e encerramento com retorno da fila de escrita. CLI 1a7ed01bf7 aprovada 3/3, M00 3558b89399 aprovada. Recompilar o DEX visual com sh tests/fixtures/framework-probe/build-direct.sh visual antes de reproduzir em outro checkout. A regressão integral M05/M06 ainda é necessária no próximo ponto transversal.
 
 Investigar agora as três passagens de provision em src/core/app/activity.rs. Somaram 29,15 s de 52,42 s no temporário. Comparar as chaves ABX modificadas, seus escritores e o momento do primeiro desbloqueio com a evidência da AET-125. Uma passagem só pode sair com identidade, autorização, IME, confiança e persistência equivalentes em reabertura. A rota instalada continua dependendo do SystemServer. Uma amostra de 8,56 s não estabelece ganho nessa rota.

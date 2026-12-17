@@ -6,6 +6,8 @@
 
 ## Sequência e responsabilidade
 
+[Provisionamento visual](../../tasks/125-qgk-servicos-sob-demanda.md#provisionamento-visual-sem-consumidor-gráfico) · AET-133 → AET-125 com AET-135, AET-136 e AET-140 → validação de reabertura. M07 continua bloqueado.
+
 1. M06 aprovado em 16/12/2026. [Matriz](../../tasks/evidencias/118/lote-m06.md) com os cinco contratos gráficos e as regressões de encerramento. [ADR 076](../decisions/decisoes.md#adr-076--consolidação-obrigatória-entre-m06-e-a-expansão-de-aplicativos) mantém a expansão bloqueada.
 2. AET-118 fixa os controles próprios de Hello, Counter, Input e Layout, inclusive em pares. A segunda campanha usa esse conjunto fechado. AET-043 mede o mesmo perfil. AET-116 cruza o caminho crítico com o trabalho antecipado, retido ou duplicado e distribui hipóteses aos donos. Usar os cenários iniciais da 118 sem exigir seu fechamento.
 3. AET-125 decompõe prontidão, identidade, SystemServer e subgates. Em paralelo, AET-119 transfere a autoridade de janelas com o WMS como controle. AET-044 experimenta políticas somente sobre capacidades já separadas. AET-129 avalia outras substituições onde houver justificativa. Registrar também decisões de manter upstream e motivos para descartar experimentos.

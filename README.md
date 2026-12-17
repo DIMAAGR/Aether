@@ -48,6 +48,8 @@ QuickCore resolves the installed launcher and controls admission. The current la
 
 Run `1a7ed01bf7` covers two different operations. [Installation audio startup](tasks/140-servicos.md#instalação-visual-e-áudio-lógico) fell from about 11.1 s to 64–85 ms. Complete temporary runs varied from 52.42 to 59.19 s. The [CLI checks](tasks/135-cliente.md#abertura-temporária-e-instalada) and M00 passed. Full M05 and M06 regression on the latest changes remains pending.
 
+[Visual provisioning](tasks/125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) in a later Counter trial took 22.01 s across three sessions, down from 29.15 s. The full temporary run took 48.27 s. The installed launch took 9.20 s. Both are individual observations under uncontrolled host load.
+
 ## The vision
 
 - **Native execution.** Run compatible ARM64 instructions directly on the CPU.

@@ -1,5 +1,7 @@
 # Roadmap técnico
 
+[Provisionamento visual](../../tasks/125-qgk-servicos-sob-demanda.md#provisionamento-visual-sem-consumidor-gráfico) · AET-133 → AET-125 com AET-135, AET-136 e AET-140 → validação de reabertura. M07 continua bloqueado.
+
 [Saída obrigatória do Pós-M06](../research/consolidacao-pos-m06.md#saída-do-pós-m06) · AET-133 estabelece a referência. As AET-134 a 147 permanecem neste marco até aprovação funcional, de segurança e de desempenho.
 
 [Campanha do Counter após M06](../../tasks/116-coordenacao-otimizacoes.md#ordem-da-campanha-do-counter) · AET-133 fornece a prova por gesto. AET-119, 125 e 130 conservam a responsabilidade sobre autoridade gráfica, identidade e serviços antes da expansão.

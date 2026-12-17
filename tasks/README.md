@@ -4,6 +4,8 @@
 
 **Pós-M06 · 17/12/2026** · 1 concluída, 13 em andamento, 3 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [AET-140](140-servicos.md#instalação-visual-e-áudio-lógico) retirou três esperas do instalador e sincronizou o encerramento com a escrita de restrições. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
 
+[AET-125 · preparação do Counter](125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) · três sessões sem endpoint do APK, 22,01 s agregados. Lote seletivo 49b8b17b0f e M00 aprovados.
+
 [Continuidade](../docs/research/continuidade-pos-m06.md) · [Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · [14 diagramas da AET-133](../docs/research/counter_execution_audit.html) · [19 entregas e dependências](../MARCOS.md)
 
 **Campanha pós-M06 em andamento.** [146 componentes e cinco operações](116-coordenacao-otimizacoes.md#fronteira-transitiva-por-operação) · [Catálogo e retirada de pacotes](125-qgk-servicos-sob-demanda.md#catálogo-local-do-quickcore--primeira-entrega) · [Autorização de encerramento](119-substituicao-seletiva-componentes.md#propriedade-do-encerramento-visual-por-sessão). SystemServer, PM, WMS e o desbloqueio Android continuam necessários para executar os APKs.
