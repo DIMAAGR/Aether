@@ -98,3 +98,5 @@ Levantamento fechado para a entrega de estado de installd. [Acionadores de servi
 ### Confirmação privada entregue · próxima investigação
 
 [Produtor, supervisor e resultados](../../tasks/139-chaves.md#confirmação-privada-de-installd). 18 testes Python, 27 Rust, Clippy, Counter público 2/2 e M00 aprovados. Sem ganho demonstrado. Investigar no mesmo relógio os 598 ms adicionais entre spawn e Metal em ebf7e99a99, comparando 2d86c3908b e demais amostras. Separar VM, buffers e apresentação. Não atribuir a uma mudança por uma única abertura. A aprovação transversal de M05/M06 permanece pendente. As obrigações de 134–147 continuam no Pós-M06.
+
+[Cinco sessões após spawn](../../tasks/145-transporte.md#do-processo-à-primeira-apresentação) localizam a variação antes da recepção do primeiro buffer. A marca core.visual.attached é de posse do PID. Investigar o intervalo até o attach Android, sem misturar instantes de relógios diferentes. Detalhes de reprodução na AET-145. A hipótese de gargalo de GPU para a variação entre essas duas sessões perdeu força.

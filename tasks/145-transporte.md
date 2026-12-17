@@ -26,3 +26,22 @@ Aplicar a mesma matriz de Hello, Counter, Layout e Input com painel, redimension
 No Counter isolado do laboratório, 95 apresentações com três IDs de buffer. Em 90 dos 94 intervalos a diferença foi próxima de 33,33 ms. Em cada execução pública sem clique, sete dos sete intervalos também ficaram nessa faixa. O marcador mean_map_ms foi de 0,083 ms no laboratório e 0,025–0,036 ms nas públicas. É tempo de parede do trecho de preparação do mapa. Não atribuir a diferença à compilação Swift nem inferir 30 FPS sustentados de uma abertura curta.
 
 A fila permite até três admissões, mas present_next não remete o próximo enquanto in_flight estiver ocupado. O apresentador une conclusão da GPU e presentedTime positivo em DisplayReceipt.accept antes de devolver o número do quadro. Um drawable descartado pode gerar nova tentativa de apresentação sem nova produção. O laboratório drawable_evidence.swift:14 copia a textura para leitura, e counter_clicks.swift:42 usa uma faixa de 1200 × 144. Esses caminhos são condicionais. Investigar o tempo restante até o próximo pulso após cada recibo, o custo da fila do produtor e a idade do quadro no envio. Não liberar a alocação antes do término efetivo do consumo.
+
+## Do processo à primeira apresentação
+
+[Cinco sessões públicas, em ms](evidencias/145/after-spawn.jsonl), extração offline 223239.1z0MXkVn de suites/m06/*/v6-public/activity-*. Comparar intervalos internos de cada relógio. Não somar as linhas.
+
+| Intervalo | 2d86c3908b | ebf7e99a99 |
+|---|---:|---:|
+| Criação do processo até primeiro recebimento no apresentador | 1754,048 | 2352,011 |
+| Recebimento até apresentação positiva do quadro 1 | 119,370 | 119,202 |
+| Carga do intérprete ELF, tempo decorrido | 2,860 | 65,004 |
+| Primeiro registro do runtime até primeira transação Java de código 25 | 530 | 736 |
+| Despacho attachApplication até finishAttachApplication | 390,663 | 395,840 |
+| Despacho attachApplication até IAllocator 4 | 591,678 | 597,751 |
+
+O primeiro intervalo usa public_sample.ms[metal.presented] menos activity.spawn menos first_frame_ms. Em android_window.swift:466,577,619 o relógio de recebimento é mantido durante a repetição do mesmo quadro. Houve um drawable inicial descartado nas cinco sessões. O custo da nova tentativa está incluído no intervalo de recebimento. Os 597,963 ms a mais antes do recebimento não podem ser explicados pelo custo posterior. O tempo até o alocador inclui o tempo até finishAttachApplication.
+
+Para reproduzir, filtrar authority.stderr por binder-first do PID de activity.spawn e papel do Counter. Usar diferenças de us para activity 25, activity 26 e android.hardware.graphics.allocator.IAllocator/default 4. pid_bound_ms usa core.visual.attached menos activity.spawn no activation.jsonl. Esse evento vincula PID vivo à geração via VisualRequest.supervise_finish e não prova attachApplication. interpreter_ms vem de activity-probe.stdout, process/mod.rs:98–128, inclui adaptação TLS e mapeamentos. apk_relative_ms em activity-probe.stderr usa carimbos relativos ao primeiro runtime.cc:1587, seguidos por InitDefaultPublicLibraries, carga de libaether_framework_binder.so, erro de recurso do classpath e primeiro texto with code 25. O último é marcador Java, só o registro Binder confirma o alvo. Não subtrair o relógio de logcat do relógio do host.
+
+Próxima comparação AET-141/143/145. Separar CPU de espera e I/O na preparação do processo, ART e carga JNI. No apresentador comparar primeira submissão imediata com alinhamento ao primeiro sinal de display após mostrar a janela. Usar o mesmo produtor, fila e dimensões. Exigir ausência de quadro em branco, perda de foco, recibo sem GPU e apresentação positiva, liberação antecipada ou trabalho recorrente em repouso. Medir primeira apresentação e descarte juntos. Um descarte a menos com latência maior não aprova a mudança. Manter controles de perda de janela e quadro durante resize.
