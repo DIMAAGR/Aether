@@ -1,0 +1,5 @@
+6531:12-17 00:31:48.801 96577 96577 D SystemServerTiming: StartAudioService
+6551:12-17 00:31:48.825 96577 96577 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setParameters: -19
+6552:12-17 00:31:48.826 96577 96577 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setParameters: -19
+6553:12-17 00:31:48.826 96577 96577 E AudioSystem-JNI: Command failed for android_media_AudioSystem_setParameters: -19
+6611:12-17 00:31:48.850 96577 96577 V SystemServerTiming: StartAudioService took to complete: 49ms

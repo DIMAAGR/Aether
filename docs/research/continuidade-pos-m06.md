@@ -60,3 +60,7 @@ No Android 15 de referência, UserController.finishUserUnlocked exige CE já dis
 ### Apresentação e clique
 
 [Comparação visual e dados](../../tasks/137-gestos.md#onde-estão-os-190-ms) extraídos de quatro gravações. Cinco apresentações intermediárias por clique imediato e uma por clique estabilizado. [Cadência](../../tasks/145-transporte.md#cadência-nas-gravações-existentes) de 33,33 ms em 90/94 intervalos do Counter de laboratório e 7/7 de cada controle público curto. Hipótese a investigar com os relógios separados de produção, in_flight, submissão e apresentação. Verificar por que o primeiro drawable cai em dez das onze sessões, preservando o controle de teclado. Não há prova de ganho da remoção de um estágio da GPU.
+
+### Workers e serviços lógicos
+
+[Mapa por PID](../../tasks/136-workers.md#atribuição-pública-na-revisão-0828d3f) atualizado. [Áudio](../../tasks/140-servicos.md#áudio-e-conectividade-no-counter-público) ainda acionado pelo sistema. Correlacionar duração efetivamente amostrada e duração até coleta antes de estimar qualquer economia. Priorizar o caminho de managed, a transição do usuário, os 5 quadros intermediários e a composição repetida no segundo APK. No levantamento restante, identificar no código o acionador de cada uma das 146 entradas do inventário, completar leitura dos componentes e classificar os vínculos ainda inferidos. Não fechar por contagem de testes.
